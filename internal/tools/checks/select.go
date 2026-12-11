@@ -35,8 +35,11 @@ func selectAll(file string) bool {
 // with what it reads: a path prefix relative to the module root, or "*.go"
 // for every Go file of the module. A change to a file a package reads selects
 // that package, as if the package itself had changed. A package declared with
-// nothing reads only outside the repository. The checks fail when a package
-// reads files by path and is not declared here (see UndeclaredReaders).
+// nothing reads only outside the repository. Entries are declared by hand and
+// are not detected: a package that adds a read by path adds its entry here,
+// and a test that checks a rule across all of the module's code declares
+// "*.go", so it runs on every change to Go code. A read a package does not
+// declare is caught by the scheduled full run (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 var Readers = map[string][]string{
 	// The purity and layering guard walks the core's packages.
 	"internal/core": {"internal/core/"},

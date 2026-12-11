@@ -201,21 +201,7 @@ func round(w io.Writer, base string, buildBudget, testBudget time.Duration) int 
 		fmt.Fprintln(w, err)
 		return 1
 	}
-	root, err := moduleRoot()
-	if err != nil {
-		fmt.Fprintln(w, err)
-		return 1
-	}
 	var failed []string
-	undeclared, err := UndeclaredReaders(root, pkgs, Readers)
-	if err != nil {
-		fmt.Fprintln(w, err)
-		return 1
-	}
-	for _, u := range undeclared {
-		fmt.Fprintln(w, u)
-		failed = append(failed, "("+u+")")
-	}
 	var selected []string
 	changed, err := changedFiles(base)
 	if err != nil {

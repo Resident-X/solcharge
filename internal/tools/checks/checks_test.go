@@ -2,9 +2,6 @@ package main
 
 import (
 	"errors"
-	"os"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -115,66 +112,6 @@ func TestAffectedByDeclaredReaders(t *testing.T) {
 		if all || !slices.Equal(short(got), c.want) {
 			t.Errorf("%s: %v (all %v), want %v", c.name, short(got), all, c.want)
 		}
-	}
-}
-
-// SOL-CORE-FOUNDATION.C1: a package that reads files by path without
-// declaring what it reads is named; declared packages, a parser given its
-// source, and a local that shadows a package name are not.
-// PER-MAINTAINER-001.C5
-func TestUndeclaredReadersAreNamed(t *testing.T) {
-	root := t.TempDir()
-	files := map[string]string{
-		"internal/x/x.go":      "package x\n\nimport \"os\"\n\nfunc F() ([]byte, error) { return os.ReadFile(\"specs/a.yaml\") }\n",
-		"internal/w/w_test.go": "package w\n\nimport fp \"path/filepath\"\n\nvar walk = fp.WalkDir\n",
-		"internal/v/v.go": "package v\n\nimport (\n\t\"go/parser\"\n\t\"go/token\"\n)\n\n" +
-			"func F() { parser.ParseFile(token.NewFileSet(), \"x.go\", nil, 0) }\n",
-		"internal/u/u.go": "package u\n\nimport . \"os/exec\"\n\nvar _ = Command\n",
-		"internal/ok/ok.go": "package ok\n\nimport (\n\t\"go/parser\"\n\t\"go/token\"\n\t\"os\"\n)\n\n" +
-			"func F(src string) { parser.ParseFile(token.NewFileSet(), \"x.go\", src, 0); os.Getenv(\"X\") }\n" +
-			"func G(os fake) { os.ReadFile() }\n",
-		"internal/declared/d.go": "package declared\n\nimport \"os\"\n\nvar _, _ = os.ReadFile(\"x\")\n",
-	}
-	var ps []Package
-	for rel, src := range files {
-		writeFile(t, root, rel, src)
-		dir, name := path.Split(rel)
-		p := Package{ImportPath: mod + "/" + strings.TrimSuffix(dir, "/"), Dir: strings.TrimSuffix(dir, "/")}
-		if strings.HasSuffix(name, "_test.go") {
-			p.TestGoFiles = []string{name}
-		} else {
-			p.GoFiles = []string{name}
-		}
-		ps = append(ps, p)
-	}
-	got, err := UndeclaredReaders(root, ps, map[string][]string{"internal/declared": {"internal/declared/"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var named []string
-	for _, g := range got {
-		named = append(named, strings.Fields(strings.SplitN(g, "package ", 2)[1])[0])
-	}
-	slices.Sort(named)
-	want := []string{mod + "/internal/u", mod + "/internal/v", mod + "/internal/w", mod + "/internal/x"}
-	if !slices.Equal(named, want) {
-		t.Errorf("undeclared readers %v, want %v\n%s", named, want, strings.Join(got, "\n"))
-	}
-	for _, g := range got {
-		if strings.Contains(g, "internal/x") && !strings.Contains(g, "os.ReadFile at internal/x/x.go:5") {
-			t.Errorf("finding does not name the read: %s", g)
-		}
-	}
-}
-
-func writeFile(t *testing.T, root, rel, src string) {
-	t.Helper()
-	p := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 
