@@ -9,6 +9,8 @@ text: |
   Give the rebuild a decision core that can be trusted before anything is built on it. The core is pure, with clock and inputs injected, so every control behaviour has a deterministic test, and it is checked against the predecessor's own engine and tests run as an oracle, so any difference is either a listed intentional divergence or a defect.
 
   Scope: one continuous load and everything that decides its command (surplus, raises, cuts, caps, holds, forced runs and falls to the floor). Several loads, demands and deadlines come with multi-load control.
+
+  As the first code, it also sets up the build's checks, so they are fast and limited to affected code from the start.
 links:
   - target: DEL-SINGLE-LOAD.C1
     type: derives-from

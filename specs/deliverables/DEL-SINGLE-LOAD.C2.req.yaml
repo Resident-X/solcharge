@@ -7,7 +7,7 @@ measurement_type: binary
 verification: demonstration
 closes_by: direct_evidence
 text: |
-  A one-off demonstration: for a full day at a real site, the new system runs in the predecessor's place on the site's live measurements, controlling a live simulated charger operated from the home-automation system, with no manual intervention.
+  A one-off demonstration: for a full day at a real site, the new system runs in the predecessor's place on the site's live measurements, controlling a live simulated charger operated from the home-automation system, with no restart, configuration edit or other intervention outside the home-automation system.
 links:
   - target: DEL-SINGLE-LOAD
     type: criterion-of

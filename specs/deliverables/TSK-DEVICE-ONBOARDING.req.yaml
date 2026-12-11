@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  Let a site connect a device on its message broker as the device comes, without a code change, while keeping the guarantee that nothing is controlled until it is proven to behave as described. A device profile maps the device's own topics onto the system's roles, and commissioning checks every mapped value and proposes corrections the installer adopts in one step.
+  Let a site connect a device through the device's own interface as it comes, without a code change, while keeping the guarantee that nothing is controlled until it is proven to behave as described. A device profile maps what the device publishes onto the system's roles, and commissioning checks every mapped value and proposes corrections the installer adopts in one step.
 links:
   - target: DEL-MULTI-LOAD.C2
     type: derives-from

@@ -1,0 +1,13 @@
+id: DEL-MULTI-LOAD.C4
+type: criterion
+title: On the unattended end-to-end day, all load-caused import is intended or attributed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: direct_evidence
+text: |
+  On the same unattended end-to-end day, every unit of load-caused import is either intended or attributed to the constraint that caused it.
+links:
+  - target: DEL-MULTI-LOAD
+    type: criterion-of

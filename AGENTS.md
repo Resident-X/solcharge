@@ -40,7 +40,7 @@ PR each. A level exists only where the work beneath it warrants one:
 - An epic groups several tasks. Do not create an epic over a single task.
 - Solutions attach to a task. A solution may attach directly to an existing epic when a task would only wrap that
   one solution; never author a task just to hold a single solution.
-- An epic or roadmap that delivers something a user would notice carries an end-to-end criterion closed by
+- A roadmap, an epic, or a task that stands as a phase by itself, that delivers something a user would notice, carries an end-to-end criterion closed by
   evidence (`direct_evidence`), not only by its children finishing. The proof is a one-off demonstration unless
   it guards regressions cheaply (for example in virtual time), in which case it is an ongoing test.
 - There is no milestone level. Upstream skills and docs that say "milestone" mean whichever of epic or task fits
@@ -64,9 +64,10 @@ Part of the point of this repo is to show that staircase fits a small project. G
 - **Minimal dependencies.** Go standard library first. No frameworks; no build step for the HA card.
 - Static binary, `CGO_ENABLED=0`, linux/amd64 target; must also build and test on darwin/arm64.
 - Every claim of "works" needs a command that proves it (a test, a simulator run, a curl).
-- **Fast builds.** A build runs only the fast tests of the packages a change affects, never whole suites. Slow
-  tests (end-to-end days, recorded days, benchmark, live simulation) are marked slow, run on demand for their
-  area, and run in full once a day against `main` (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
+- **Fast builds.** A build runs only the fast tests of the packages a change affects, never whole suites. A test
+  that cannot fit the configured budget (recorded days, benchmark, live simulation, or an end-to-end day that
+  outgrows it) is marked slow, runs on demand for its area, and runs in full once a day against `main`
+  (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Public-clean.** No secrets, no site addresses, hostnames or device identifiers, and no recorded site data
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
   otherwise. Synthetic scenarios are the main test data.

@@ -7,7 +7,7 @@ measurement_type: binary
 verification: test
 closes_by: direct_evidence
 text: |
-  An ongoing end-to-end test, kept because it guards multi-load behaviour cheaply in virtual time: an unattended day with variable solar and house load, driven through the released artefact with a simulated charger and a simulated water heater each on its own device interface, ends with every achievable need met and every unit of load-caused import intended or attributed.
+  An ongoing end-to-end check in virtual time, run in builds that affect the code it covers while it fits the configured budget and marked slow otherwise: an unattended synthetic day with variable solar and house load, driven through the released artefact with a simulated charger and a simulated water heater each on its own device interface, ends with every achievable need met.
 links:
   - target: DEL-MULTI-LOAD
     type: criterion-of

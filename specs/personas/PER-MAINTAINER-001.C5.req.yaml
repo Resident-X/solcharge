@@ -1,12 +1,12 @@
 id: PER-MAINTAINER-001.C5
 type: criterion
-title: Build checks are fast and limited to what the change touches
+title: Build checks finish within budget and skipped tests still report regressions in time
 status: active
 version: 1
 measurement_type: threshold
-verification: inspection
+verification: demonstration
 text: |
-  The checks a build must pass finish within the configured time budget and run only the tests that exercise what the change touched, not whole suites.
+  A build's checks finish within the configured time budget, and a regression in any test the build did not run is reported within the configured interval.
 links:
   - target: PER-MAINTAINER-001
     type: criterion-of
