@@ -51,7 +51,8 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 // only the fast tests of the packages a branch affects, compiles every test
 // (slow and unaffected ones included) without running slow ones, fails a fast
 // test over the per-test budget naming it, fails checks over the build
-// budget, and selects everything on a module-file change; full runs the slow tests too
+// budget, selects both packages of a rename, and selects everything on a
+// module-file change; full runs the slow tests too
 // and names each failure with its platform in the log and the run summary.
 // Slow: it builds and runs go and git many times.
 // PER-MAINTAINER-001.C5
@@ -70,8 +71,9 @@ func TestChecksEndToEnd(t *testing.T) {
 	}
 	dir := t.TempDir()
 	fixture(t, dir, map[string]string{
-		"go.mod": "module example.com/fx\n\ngo 1.26\n",
-		"a/a.go": "package a\n\nfunc A() int { return 1 }\n",
+		"go.mod":             "module example.com/fx\n\ngo 1.26\n",
+		"a/a.go":             "package a\n\nfunc A() int { return 1 }\n",
+		"a/testdata/day.txt": "a recorded day\n",
 		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\n" +
 			"func TestSlowA(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n\tt.Fatal(\"slow test ran\")\n}\n",
 		"b/b.go":      "package b\n\nimport \"example.com/fx/a\"\n\nfunc B() int { return a.A() }\n",
@@ -86,9 +88,24 @@ func TestChecksEndToEnd(t *testing.T) {
 
 	round := []string{"round", "-base", "main", "-build-budget", "60s", "-test-budget", "1s"}
 
+	// SOL-CORE-FOUNDATION.C1: a committed rename of a test-data file out of a
+	// into b changes both packages: a, which lost the file, is selected
+	// along with b, not only the destination's package.
+	fixture(t, dir, map[string]string{"b/testdata/day.txt": "a recorded day\n"})
+	if err := os.Remove(filepath.Join(dir, "a/testdata/day.txt")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "move a's test data to b")
+	out, code := checks(t, bin, dir, nil, round...)
+	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
+		t.Fatalf("rename out of a: exit %d\n%s", code, out)
+	}
+	git(t, dir, "branch", "-f", "main", "HEAD") // the rename is no longer part of the change
+
 	// A change to a: a and b are tested, c is not, a's slow test is skipped.
 	fixture(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 2 }\n"})
-	out, code := checks(t, bin, dir, nil, round...)
+	out, code = checks(t, bin, dir, nil, round...)
 	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
 		t.Fatalf("change to a: exit %d\n%s", code, out)
 	}

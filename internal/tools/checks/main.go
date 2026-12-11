@@ -9,10 +9,11 @@
 // test, slow ones included), a static linux/amd64 build with cgo disabled, and
 // the fast tests (go test -short) of the packages the change affects, worked
 // out from `go list` against the merge-base with the base branch, counting a
-// change to a file a package reads by path as a change to that package. A
-// package that reads repository files by path without declaring what it reads
-// (Readers), a fast test over the per-test budget, or checks over the build
-// budget, fail it.
+// change to a file a package reads by path, as the hand-declared table of
+// path readers (Readers) records, as a change to that package. A read by path
+// the table does not declare is not caught here but by the scheduled full run.
+// A fast test over the per-test budget, or checks over the build budget, fail
+// it.
 //
 // full runs the same compile checks and every test, slow ones included.
 //
@@ -172,13 +173,15 @@ func listPackages(module string) ([]Package, error) {
 }
 
 // changedFiles lists the files changed since the merge-base with base,
-// committed or not, including new untracked files.
+// committed or not, including new untracked files. A rename lists both its
+// source and its destination (--no-renames), so the package that lost the
+// file is changed too.
 func changedFiles(base string) ([]string, error) {
 	mb, err := output("git", "merge-base", "HEAD", base)
 	if err != nil {
 		return nil, err
 	}
-	diff, err := output("git", "diff", "--name-only", strings.TrimSpace(mb))
+	diff, err := output("git", "diff", "--name-only", "--no-renames", strings.TrimSpace(mb))
 	if err != nil {
 		return nil, err
 	}
