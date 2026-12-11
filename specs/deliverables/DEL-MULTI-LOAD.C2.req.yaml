@@ -5,9 +5,9 @@ status: active
 version: 1
 measurement_type: binary
 verification: demonstration
-closes_by: cascade
+closes_by: direct_evidence
 text: |
-  At the site, a simulated water heater described by a device profile runs live alongside the simulated charger, and the system controls both.
+  A one-off demonstration: at a real site, a simulated water heater described by a device profile runs live alongside the simulated charger for a full day, and the system controls both with no manual intervention.
 links:
   - target: DEL-MULTI-LOAD
     type: criterion-of

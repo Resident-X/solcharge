@@ -1,13 +1,13 @@
 id: DEL-SINGLE-LOAD.C2
 type: criterion
-title: The rebuilt system runs at a real site with a live simulated charger
+title: The new system runs a full day at a real site in the predecessor's place
 status: active
 version: 1
 measurement_type: binary
 verification: demonstration
-closes_by: cascade
+closes_by: direct_evidence
 text: |
-  At a site with live measurements, the rebuilt system controls a simulated charger running in real time, operated from the home-automation system.
+  A one-off demonstration: for a full day at a real site, the new system runs in the predecessor's place on the site's live measurements, controlling a live simulated charger operated from the home-automation system, with no manual intervention.
 links:
   - target: DEL-SINGLE-LOAD
     type: criterion-of

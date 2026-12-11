@@ -40,6 +40,9 @@ PR each. A level exists only where the work beneath it warrants one:
 - An epic groups several tasks. Do not create an epic over a single task.
 - Solutions attach to a task. A solution may attach directly to an existing epic when a task would only wrap that
   one solution; never author a task just to hold a single solution.
+- An epic or roadmap that delivers something a user would notice carries an end-to-end criterion closed by
+  evidence (`direct_evidence`), not only by its children finishing. The proof is a one-off demonstration unless
+  it guards regressions cheaply (for example in virtual time), in which case it is an ongoing test.
 - There is no milestone level. Upstream skills and docs that say "milestone" mean whichever of epic or task fits
   here.
 
