@@ -1,0 +1,267 @@
+package parity
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+)
+
+// fakeTest stands in for an oracle test so the harness's verdicts can be
+// observed.
+type fakeTest struct {
+	testing.TB
+	name     string
+	cleanups []func()
+	errs     []string
+	logs     []string
+}
+
+func (f *fakeTest) Name() string      { return f.name }
+func (f *fakeTest) Helper()           {}
+func (f *fakeTest) Cleanup(fn func()) { f.cleanups = append(f.cleanups, fn) }
+func (f *fakeTest) Error(args ...any) { f.errs = append(f.errs, fmt.Sprint(args...)) }
+func (f *fakeTest) Errorf(format string, args ...any) {
+	f.errs = append(f.errs, fmt.Sprintf(format, args...))
+}
+func (f *fakeTest) Fatalf(format string, args ...any) { f.Errorf(format, args...) }
+func (f *fakeTest) Log(args ...any)                   { f.logs = append(f.logs, fmt.Sprint(args...)) }
+
+// end runs the test's cleanups, as the testing package does when it ends.
+func (f *fakeTest) end() {
+	for i := len(f.cleanups) - 1; i >= 0; i-- {
+		f.cleanups[i]()
+	}
+}
+
+var t0 = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+
+// tick is a fresh tick with 3 kW export and the charger drawing draw watts.
+func tick(i int, oracle OracleCommand, drawW float64) Tick {
+	now := t0.Add(time.Duration(i) * 5 * time.Second)
+	return Tick{
+		Now: now, GridW: -3000, GridAt: now, PVW: 4000, PVAt: now, VoltageV: 230,
+		Connected: true, ChargerW: drawW, MeterAt: now,
+		StaleAfter: 60 * time.Second, MeterInterval: 10 * time.Second, FloorA: 6, StepA: 1,
+		Oracle: oracle,
+	}
+}
+
+var (
+	charge10 = OracleCommand{Kind: "charge", Amps: 10}
+	pause    = OracleCommand{Kind: "pause"}
+)
+
+func listed() (map[string]bool, error) { return map[string]bool{"grid-budget-dropped": true}, nil }
+
+// run feeds the ticks to a harness whose registry holds only TestSeeded with
+// the given entry, and ends the test.
+func run(entry Entry, ticks ...Tick) *fakeTest {
+	h := &Harness{Registry: map[string]Entry{"TestSeeded": entry}, Listed: listed}
+	ft := &fakeTest{name: "TestSeeded"}
+	for _, k := range ticks {
+		h.Observe(ft, "site", k)
+	}
+	ft.end()
+	return ft
+}
+
+// SOL-CORE-FOUNDATION.C3: a seeded difference in a compared test fails it,
+// and the report names the oracle test, the tick, the predecessor's command
+// in its own terms beside the core's, the inputs, and that no listed
+// divergence covers it.
+func TestHarnessReportsSeededDifference(t *testing.T) {
+	ft := run(Entry{Status: Compared}, tick(0, pause, 0), tick(1, pause, 0), tick(2, charge10, 0), tick(3, charge10, 0))
+	if len(ft.errs) != 1 {
+		t.Fatalf("want one failure, got %v", ft.errs)
+	}
+	rep := ft.errs[0]
+	for _, want := range []string{
+		"oracle test TestSeeded",
+		"2 of 4 ticks differ; the first is tick 3",
+		"10s after the stream's first tick",
+		"predecessor command: charge 10 A",
+		"new core command:    off in the predecessor's terms (0 W; binding constraint no-sustained-surplus)",
+		"grid -3000 W received 0s ago",
+		"PV 4000 W received 0s ago",
+		"load draw 0 W received 0s ago",
+		"floor 6 A (1380 W)",
+		"rests on no listed divergence",
+	} {
+		if !strings.Contains(rep, want) {
+			t.Errorf("report lacks %q:\n%s", want, rep)
+		}
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: a difference in a test excluded on a listed
+// divergence is reported, naming the key, without failing.
+func TestHarnessPassesListedDivergence(t *testing.T) {
+	ft := run(Entry{Status: Excluded, Key: "grid-budget-dropped"}, tick(0, charge10, 0))
+	if len(ft.errs) != 0 {
+		t.Fatalf("excluded test failed: %v", ft.errs)
+	}
+	if len(ft.logs) != 1 || !strings.Contains(ft.logs[0], `rests on the listed divergence "grid-budget-dropped"`) {
+		t.Errorf("report: %v", ft.logs)
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: an exclusion citing a key the divergence decision
+// does not list is refused, whether or not the test differs.
+func TestHarnessRefusesUnlistedKey(t *testing.T) {
+	for _, k := range []Tick{tick(0, charge10, 0), tick(0, pause, 0)} {
+		ft := run(Entry{Status: Excluded, Key: "made-up-divergence"}, k)
+		if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], `"made-up-divergence", which DEC-PREDECESSOR-DIVERGENCES does not list`) {
+			t.Errorf("unlisted key with oracle %s: %v", k.Oracle, ft.errs)
+		}
+	}
+	h := &Harness{Registry: map[string]Entry{"TestSeeded": {Status: Excluded, Key: "x"}},
+		Listed: func() (map[string]bool, error) { return nil, fmt.Errorf("no file") }}
+	ft := &fakeTest{name: "TestSeeded"}
+	h.Observe(ft, 1, tick(0, pause, 0))
+	ft.end()
+	if len(ft.errs) != 1 {
+		t.Errorf("an unreadable divergence list: %v", ft.errs)
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: a pending test's differences are reported without
+// failing, and its commands are recorded at every tick.
+func TestHarnessPendingReportsWithoutFailing(t *testing.T) {
+	ft := run(Entry{Status: Pending, Owner: "SOL-CORE-RAISE-AND-START"}, tick(0, pause, 0), tick(1, charge10, 0))
+	if len(ft.errs) != 0 {
+		t.Fatalf("pending test failed: %v", ft.errs)
+	}
+	if len(ft.logs) != 1 || !strings.Contains(ft.logs[0], "pending: SOL-CORE-RAISE-AND-START will compare it") ||
+		!strings.Contains(ft.logs[0], "1 of 2 ticks differ") {
+		t.Errorf("report: %v", ft.logs)
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: agreeing commands give no report; a test with no
+// registry entry, or registered as not a command test, fails when it calls
+// the decision step.
+func TestHarnessVerdicts(t *testing.T) {
+	ft := run(Entry{Status: Compared}, tick(0, pause, 0), tick(1, OracleCommand{Kind: "stop"}, 0), tick(2, OracleCommand{Kind: "none"}, 0))
+	if len(ft.errs)+len(ft.logs) != 0 {
+		t.Errorf("agreeing commands reported: %v %v", ft.errs, ft.logs)
+	}
+	h := &Harness{Registry: map[string]Entry{}, Listed: listed}
+	ft = &fakeTest{name: "TestUnregistered/sub"}
+	h.Observe(ft, 1, tick(0, pause, 0))
+	ft.end()
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "TestUnregistered calls the decision step but has no parity registry entry") {
+		t.Errorf("unregistered test: %v", ft.errs)
+	}
+	ft = run(Entry{Status: NotCommand}, tick(0, pause, 0))
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "not a command test") {
+		t.Errorf("not-a-command test calling the step: %v", ft.errs)
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: each stream of ticks in a test is its own load,
+// with its own core state and safety check, and reported by number.
+func TestHarnessKeepsStreamsApart(t *testing.T) {
+	h := &Harness{Registry: map[string]Entry{"TestSeeded": {Status: Compared}}, Listed: listed}
+	ft := &fakeTest{name: "TestSeeded"}
+	for i := range 3 {
+		h.Observe(ft, "a", tick(i, pause, 0))
+		h.Observe(ft, "b", tick(i, pause, 0)) // restarts at t0: a second load, not time running back
+	}
+	h.Observe(ft, "b", tick(3, charge10, 0))
+	ft.end()
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "stream 2") || !strings.Contains(ft.errs[0], "1 of 4 ticks differ") {
+		t.Errorf("streams: %v", ft.errs)
+	}
+	if len(h.tests) != 0 {
+		t.Error("the harness kept a finished test's streams")
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: the shim feeds the core the predecessor's inputs
+// for one continuous load and expresses the core's command in the
+// predecessor's terms.
+func TestShim(t *testing.T) {
+	k := tick(0, pause, 1380)
+	k.VoltageV = 0 // unknown: the predecessor assumes 230 V
+	cfg, in := CoreConfig(k), CoreInputs(k)
+	if cfg.Load.FloorW != 6*230 || cfg.Site.Grid.MaxAge != time.Minute || cfg.Load.Draw.MaxAge != 30*time.Second {
+		t.Errorf("config %+v", cfg)
+	}
+	if in.Site.Grid.Value != -3000 || in.Site.Grid.Received != k.GridAt || in.LoadDraw.Value != 1380 || in.Site.PV.Value != 4000 {
+		t.Errorf("inputs %+v", in)
+	}
+	k.Connected = false
+	if CoreInputs(k).LoadDraw != (CoreInputs(Tick{}).LoadDraw) {
+		t.Error("a disconnected charger still gives a draw measurement")
+	}
+	k.VoltageV, k.StepA = 240, 0.5
+	for _, c := range []struct {
+		w    float64
+		want OracleCommand
+	}{
+		{0, OracleCommand{Kind: "off"}},
+		{-5, OracleCommand{Kind: "off"}},
+		{1440, OracleCommand{Kind: "charge", Amps: 6}},
+		{1559, OracleCommand{Kind: "charge", Amps: 6}},
+		{1560, OracleCommand{Kind: "charge", Amps: 6.5}},
+	} {
+		if got := InOracleTerms(core.Command{W: c.w}, k); got != c.want {
+			t.Errorf("%v W: %+v, want %+v", c.w, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		oracle, core OracleCommand
+		same         bool
+	}{
+		{pause, OracleCommand{Kind: "off"}, true},
+		{OracleCommand{Kind: "stop"}, OracleCommand{Kind: "off"}, true},
+		{OracleCommand{Kind: "none"}, OracleCommand{Kind: "off"}, true},
+		{charge10, OracleCommand{Kind: "off"}, false},
+		{pause, OracleCommand{Kind: "charge", Amps: 6}, false},
+		{charge10, OracleCommand{Kind: "charge", Amps: 10}, true},
+		{charge10, OracleCommand{Kind: "charge", Amps: 9.5}, false},
+	} {
+		if got := Same(c.oracle, c.core); got != c.same {
+			t.Errorf("Same(%s, %s) = %v", c.oracle, c.core, got)
+		}
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: the listed divergence keys are read from the
+// decision's file in the graph, without the graph tool, and only list items
+// that open with a key count.
+func TestListedDivergencesReadFromGraph(t *testing.T) {
+	keys, err := ListedDivergences()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"grid-budget-dropped", "import-limit-cuts-to-off", "calibration-proposed-not-applied"} {
+		if !keys[k] {
+			t.Errorf("key %q not read from %s (got %v)", k, DivergencesFile, keys)
+		}
+	}
+	got := ParseDivergences("text: |\n  - `a-key`: why\n  - `b2`: why\n  - not a key\noptions_considered:\n  - option: `c-key`\n  mentions `d-key`: inline\n")
+	if len(got) != 2 || !got["a-key"] || !got["b2"] {
+		t.Errorf("parsed %v", got)
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: a pending owner is checked against the graph's
+// files.
+func TestNodeExists(t *testing.T) {
+	root, err := RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{
+		"SOL-CORE-RAISE-AND-START": true, "TSK-ENERGY-ACCOUNTING.C2": true, "TSK-MULTI-LOAD-CONTROL.C2": true,
+		"SOL-CORE-RAISE-AND-STRAT": false, "TSK-ENERGY-ACCOUNTING.C9": false, "": false,
+	} {
+		if got, err := NodeExists(root, id); err != nil || got != want {
+			t.Errorf("NodeExists(%q) = %v, %v; want %v", id, got, err, want)
+		}
+	}
+}

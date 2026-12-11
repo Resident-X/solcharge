@@ -26,7 +26,7 @@ func TestReviewNoRampWithoutChargerMeter(t *testing.T) {
 			Charger: ChargerState{Connected: true, Status: StatusCharging, TxActive: true, TxID: 1, TxStart: now},
 			Solar:   SolarInput{GridW: -600, GridAt: gridAt, VoltageV: 230},
 		}
-		r, st = Step(p, s, in, st, now)
+		r, st = parityStep(t, &st, p, s, in, st, now)
 		if r.LimitA > 6 {
 			t.Fatalf("at %s: ramped to %v A without charger meter data", time.Duration(i)*5*time.Second, r.LimitA)
 		}
@@ -50,7 +50,7 @@ func TestReviewBadChargerPower(t *testing.T) {
 					PowerW: power, CurrentA: current, VoltageV: 230, MeterAt: now},
 				Solar: SolarInput{GridW: 5000, GridAt: now, VoltageV: 230},
 			}
-			r, st = Step(p, s, in, st, now)
+			r, st = parityStep(t, &st, p, s, in, st, now)
 			if r.LimitA > 20 {
 				t.Fatalf("%s power %v: limit rose to %v", mode, power, r.LimitA)
 			}
@@ -99,7 +99,7 @@ func TestReviewResultFinite(t *testing.T) {
 	s := newSite(t, ModeSolar)
 	s.in.Charger.PowerW, s.in.Charger.MeterWh, s.in.Charger.VoltageV = math.NaN(), math.Inf(1), math.NaN()
 	s.in.Solar.PVW, s.in.Solar.VoltageV = math.NaN(), math.Inf(1)
-	r, _ := Step(s.p, s.s, s.in, s.st, s.now)
+	r, _ := parityStep(t, s, s.p, s.s, s.in, s.st, s.now)
 	for name, v := range map[string]float64{"ev": r.EVPowerW, "surplus": r.SurplusW, "volt": r.VoltageV, "kwh": r.Session.KWh, "limit": r.LimitA} {
 		if !finite(v) {
 			t.Errorf("%s = %v", name, v)

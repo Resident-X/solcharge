@@ -562,7 +562,7 @@ func TestStepDoesNotAliasSamples(t *testing.T) {
 	s := chargingAt(t, ModeSolar, 4000, 500)
 	before := append([]sample(nil), s.st.Samples...)
 	st := s.st
-	Step(s.p, s.s, s.in, st, s.now.Add(5*time.Second))
+	parityStep(t, s, s.p, s.s, s.in, st, s.now.Add(5*time.Second))
 	for i := range before {
 		if st.Samples[i] != before[i] {
 			t.Fatal("Step mutated the caller's state")
@@ -595,7 +595,7 @@ func TestChargerMeterIntervalUsed(t *testing.T) {
 	s := newSite(t, ModeFast)
 	s.in.Charger.MeterInterval = 30 * time.Second
 	s.in.Charger.Status, s.in.Charger.PowerW, s.in.Charger.MeterAt = StatusCharging, 1000, s.now.Add(-60*time.Second)
-	r, _ := Step(s.p, s.s, s.in, s.st, s.now)
+	r, _ := parityStep(t, s, s.p, s.s, s.in, s.st, s.now)
 	if r.EVPowerW != 1000 {
 		t.Fatalf("60 s old sample with a 30 s interval should be fresh: %v", r.EVPowerW)
 	}

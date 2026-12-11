@@ -128,7 +128,7 @@ func (s *site) step() Result {
 		s.in.Solar.GridAt = s.now
 		s.in.Solar.PVW, s.in.Solar.PVAt = s.pvW, s.now
 	}
-	r, st := Step(s.p, s.s, s.in, s.st, s.now)
+	r, st := parityStep(s.t, s, s.p, s.s, s.in, s.st, s.now)
 	s.st, s.last = st, r
 	if s.lag > 0 {
 		s.history = append(s.history, struct {

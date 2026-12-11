@@ -1,0 +1,39 @@
+package oracle
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/parity"
+)
+
+// parityStep is the predecessor's decision step routed through the parity
+// harness: every decision-step call in the predecessor's tests comes here.
+// It returns exactly what Step returns, and gives the harness the inputs Step
+// was fed and the command it gave. stream names the sequence of ticks the call
+// belongs to: the simulated site, or the state a test threads by hand.
+func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st State, now time.Time) (Result, State) {
+	t.Helper()
+	r, next := Step(p, s, in, st, now)
+	meterInterval := p.MeterInterval
+	if in.Charger.MeterInterval > 0 { // the interval the charger accepted, as Step uses it
+		meterInterval = in.Charger.MeterInterval
+	}
+	parity.Observe(t, stream, parity.Tick{
+		Now:           now,
+		GridW:         in.Solar.GridW,
+		GridAt:        in.Solar.GridAt,
+		PVW:           in.Solar.PVW,
+		PVAt:          in.Solar.PVAt,
+		VoltageV:      in.Solar.VoltageV,
+		Connected:     in.Charger.Connected,
+		ChargerW:      in.Charger.PowerW,
+		MeterAt:       in.Charger.MeterAt,
+		StaleAfter:    p.StaleAfter,
+		MeterInterval: meterInterval,
+		FloorA:        r.MinCurrent,
+		StepA:         p.StepA,
+		Oracle:        parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
+	})
+	return r, next
+}
