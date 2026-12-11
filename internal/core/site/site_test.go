@@ -329,3 +329,23 @@ func TestGapEndsTheRun(t *testing.T) {
 		t.Errorf("a 13 s gap seen only on arrival kept the run: %+v", jumped)
 	}
 }
+
+// SOL-CORE-FOUNDATION.C5: a gap bound longer than the grid's freshness bound
+// never lets a run survive a window in which its last measurement went
+// stale, even when no tick fell inside that window.
+// REQ-SUSTAINED-SURPLUS-001.C2
+func TestGapBoundNeverExceedsFreshness(t *testing.T) {
+	cfg := Config{Grid: grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
+	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
+	// The next reading arrives 90 s later and is sampled only at its own
+	// tick: the run must restart there, not carry on from t0.
+	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, at(90*time.Second))}, at(90*time.Second))
+	if run.Start != at(90*time.Second) || run.Duration() != 0 {
+		t.Errorf("run across a 90 s gap with a 60 s freshness bound: %+v, want a new run from the second reading", run)
+	}
+	// Within the freshness bound the wider gap bound still holds the run.
+	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, at(140*time.Second))}, at(140*time.Second))
+	if run.Start != at(90*time.Second) {
+		t.Errorf("a 50 s gap within both bounds ended the run: %+v", run)
+	}
+}

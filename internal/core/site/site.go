@@ -60,7 +60,8 @@ type Config struct {
 	// Grid bounds the site's grid measurement, which every site requires.
 	Grid Bounds
 	// MaxGap is the longest gap between consecutive fresh site measurements
-	// that a run of sustained surplus survives.
+	// that a run of sustained surplus survives. A run never survives a gap
+	// longer than Grid.MaxAge, whatever MaxGap says.
 	MaxGap time.Duration
 }
 
@@ -136,21 +137,24 @@ func (r Run) Duration() time.Duration {
 
 // NextRun advances the run by one tick. Stale site measurements end the run,
 // so surplus seen before they went stale never counts after fresh ones return.
-// A gap longer than cfg.MaxGap between consecutive fresh site measurements
+// A gap between consecutive fresh site measurements longer than the gap bound
 // also ends it: as soon as the gap since the last one exceeds the bound, and a
-// new run starts at the next fresh measurement.
+// new run starts at the next fresh measurement. The gap bound is cfg.MaxGap,
+// but never longer than the grid's freshness bound: a longer gap is a window
+// in which the last measurement went stale, even when no tick saw it stale.
 func NextRun(cfg Config, prev Run, in Inputs, now time.Time) Run {
 	if !cfg.Fresh(in, now) {
 		return Run{Last: prev.Last}
 	}
+	maxGap := min(cfg.MaxGap, cfg.Grid.MaxAge)
 	latest := in.Grid.Received
 	if !latest.After(prev.Last) { // no new fresh measurement this tick
-		if prev.Active() && now.Sub(prev.Last) > cfg.MaxGap {
+		if prev.Active() && now.Sub(prev.Last) > maxGap {
 			return Run{Last: prev.Last}
 		}
 		return prev
 	}
-	if prev.Active() && latest.Sub(prev.Last) <= cfg.MaxGap {
+	if prev.Active() && latest.Sub(prev.Last) <= maxGap {
 		return Run{Start: prev.Start, Last: latest}
 	}
 	return Run{Start: latest, Last: latest}
