@@ -52,6 +52,9 @@ Part of the point of this repo is to show that staircase fits a small project. G
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
   otherwise. Synthetic scenarios are the main test data.
 - Changes to a deployed host need the owner's confirmation first.
+- **Report in plain summaries.** Tell users the key points as a clear, simple summary of intent: what the system
+  will do and why. Leave out node lists, criteria and inventories unless asked; users ask for more detail when
+  they want it.
 
 ## Workflow
 
