@@ -2,11 +2,11 @@ id: SOL-CORE-RAISE-AND-START.C2
 type: criterion
 title: A start needs surplus that has sustained the floor
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The load is not started when surplus, together with its demand's grid allowance, has fallen below its floor at any time within the configured time. Surplus that sustained the floor before the load became available counts, so a load that becomes available after surplus has persisted starts at once. Out of scope: surplus left after other loads serving higher-ranked demands, which comes with multi-load control.
+text: |
+  The load is started only on an unbroken run of fresh site measurements covering the configured time, and is not started when surplus, together with its demand's grid allowance, has fallen below its floor at any time within that time. Surplus that sustained the floor before the load became available counts, so a load that becomes available after surplus has persisted starts at once. While the load is unavailable it is not started, and the core's decision names its unavailability as the binding constraint. Out of scope: surplus left after other loads serving higher-ranked demands, which comes with multi-load control; demand windows, targets and deadlines, which come with the plan layer (this slice treats the load's one demand as active whenever the load is available).
 links:
   - target: SOL-CORE-RAISE-AND-START
     type: criterion-of
