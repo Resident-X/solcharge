@@ -1,0 +1,16 @@
+id: REQ-UNCOMMANDED-DRAW-001
+type: requirement
+category: functional
+title: Every load's measured draw counts against surplus, whether or not the system commanded it
+status: active
+priority: must
+version: 1
+text: |
+  The system shall count each controlled load's measured draw against the surplus offered to other loads, whether or not the system commanded that draw.
+links:
+  - target: PER-OWNER-001.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C5
+    type: derives-from
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by

@@ -1,0 +1,14 @@
+id: REQ-SITE-RECORDER-001
+type: requirement
+category: functional
+title: A site's measurements can be recorded for replay under different control
+status: active
+priority: must
+version: 1
+text: |
+  The system shall record the site's measurements in a form the benchmark can replay under control behaviour different from that in force when they were recorded.
+links:
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: derives-from
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by

@@ -1,0 +1,12 @@
+id: JRN-SESSION-TARGET-001.C5
+type: criterion
+title: The household member learns whether a target will be met before relying on it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  As soon as a target and deadline are set, the household member is shown whether the system expects to meet the target by the deadline and whether doing so will need grid import.
+links:
+  - target: JRN-SESSION-TARGET-001
+    type: criterion-of

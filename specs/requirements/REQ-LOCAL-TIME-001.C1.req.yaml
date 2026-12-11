@@ -1,0 +1,12 @@
+id: REQ-LOCAL-TIME-001.C1
+type: criterion
+title: Windows keep their wall-clock times across a clock change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Across a daylight-saving change a window starts and ends at its stated local times.
+links:
+  - target: REQ-LOCAL-TIME-001
+    type: criterion-of

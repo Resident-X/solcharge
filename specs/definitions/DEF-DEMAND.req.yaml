@@ -2,13 +2,13 @@ id: DEF-DEMAND
 type: definition
 title: demand
 status: active
-version: 1
+version: 2
 text: |
   A demand is a request for energy on behalf of one controlled load. It has a target state (an amount of energy, a temperature, a charge level, or none for open-ended), a priority relative to the site's other demands, an optional time window in which it applies, and a grid allowance:
 
   - surplus only: served from surplus, never from the grid;
-  - grid up to a set power: the load may draw up to that power from the grid, with surplus on top (the load's floor is the common choice);
+  - a minimum power: the load runs at no less than that power, from the grid as needed, with surplus above it (the load's floor is the common choice);
   - grid first: served from the grid as needed from now until the target is reached, with surplus used where available;
-  - by a deadline: served from surplus until waiting any longer would miss the deadline, then from the grid as needed to reach the target by it.
+  - by a deadline: served from surplus until its latest start, then from the grid as needed to reach the target by the deadline.
 
   Demands, their targets, windows, deadlines, allowances and priorities come from the standing policy or one-off requests, never fixed by the system.

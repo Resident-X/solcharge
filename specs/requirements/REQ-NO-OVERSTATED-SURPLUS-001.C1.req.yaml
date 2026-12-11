@@ -1,0 +1,12 @@
+id: REQ-NO-OVERSTATED-SURPLUS-001.C1
+type: criterion
+title: An unmeasured load cannot enlarge another load's raise
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  While one load's own draw is not freshly measured, no other load is raised by more than the surplus would allow if that load's draw were counted as zero.
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001
+    type: criterion-of

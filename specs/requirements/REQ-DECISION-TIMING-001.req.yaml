@@ -1,0 +1,16 @@
+id: REQ-DECISION-TIMING-001
+type: requirement
+category: functional
+title: The system acts on each site measurement and on elapsed time within a bound
+status: active
+priority: must
+version: 1
+text: |
+  The system shall act on each new site measurement and on each time-dependent condition within the configured bound, whether or not other inputs arrive.
+links:
+  - target: OBL-OBJECTIVE-001.C6
+    type: derives-from
+  - target: OBL-SAFETY-001.C4
+    type: derives-from
+  - target: OBL-SAFETY-001.C11
+    type: derives-from

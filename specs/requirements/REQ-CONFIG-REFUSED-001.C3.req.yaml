@@ -1,0 +1,12 @@
+id: REQ-CONFIG-REFUSED-001.C3
+type: criterion
+title: Every load has a supported type and its own measurement
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load naming an unsupported device type, or with no source for its own measured draw, is refused and named.
+links:
+  - target: REQ-CONFIG-REFUSED-001
+    type: criterion-of

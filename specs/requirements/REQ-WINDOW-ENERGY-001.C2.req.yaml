@@ -1,0 +1,12 @@
+id: REQ-WINDOW-ENERGY-001.C2
+type: criterion
+title: Each occurrence starts afresh
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  At the next occurrence of the window, progress starts from zero.
+links:
+  - target: REQ-WINDOW-ENERGY-001
+    type: criterion-of

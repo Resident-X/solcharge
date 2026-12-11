@@ -1,0 +1,12 @@
+id: REQ-IMPORT-CONSERVATION-001.C2
+type: criterion
+title: No load is blamed beyond its own draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Over any interval the import attributed to a load never exceeds that load's measured energy.
+links:
+  - target: REQ-IMPORT-CONSERVATION-001
+    type: criterion-of

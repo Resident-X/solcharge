@@ -1,0 +1,12 @@
+id: OBL-USABILITY-001.C6
+type: criterion
+title: Each role's common tasks are close at hand
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The actions a person's role needs most often are reachable in a few steps from where they look for that load or for the site.
+links:
+  - target: OBL-USABILITY-001
+    type: criterion-of

@@ -1,0 +1,18 @@
+id: REQ-LATE-DEADLINE-001
+type: requirement
+category: functional
+title: A deadline demand past its latest start stays urgent until its target is reached or it ends
+status: active
+priority: must
+version: 1
+text: |
+  The system shall serve a deadline demand as urgent from its latest start until its target is reached or its window or session ends, including after its deadline has passed.
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: derives-from
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: derives-from
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEF-LATEST-START
+    type: uses-term

@@ -1,0 +1,36 @@
+id: DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+type: decision
+category: tactical
+title: Only device-type-declared constraints are device protections; the system's own holds are tuning that requests bypass
+status: active
+version: 1
+decided_by: claude (for owner review)
+text: |
+  A device protection is what a device type declares to protect the device; it ranks above one-off requests (OBL-SAFETY-001.C15) and is never bypassed. The system's own holds, such as how long it waits before raising, a minimum dwell it chooses, or a budget on how often it pauses a load, are control tuning: they shape automatic behaviour and give way at once to a one-off request, a fault or a hard limit. Every stop, whatever its cause, still counts toward any declared limit on starts or stops.
+rationale: |
+  ## Context
+  The predecessor's dwell and pause budget spared the charger's contactor by its own choice, not because the charger declared them, and requests bypassed them.
+
+  ## Trade-offs
+  A device type that does declare minimum on and off times gets the stricter behaviour.
+
+  ## Reversibility
+  A hold can be promoted to a declared protection per device type.
+
+  ## Consequences
+  A request is held back only by hard limits, declared protections, faults and confirmation of the last change.
+options_considered:
+  - option: Declared protections are never bypassed; the system's own holds give way to requests
+    reason_rejected: ""
+  - option: Treat every hold as a device protection
+    reason_rejected: A household member asking to stop or run now would wait on the controller's own tuning; the predecessor let requests bypass these and that was right.
+  - option: Let requests bypass declared protections too
+    reason_rejected: Risks the device the protection exists for.
+chosen: Declared protections are never bypassed; the system's own holds give way to requests
+links:
+  - target: OBL-SAFETY-001.C15
+    type: addresses
+  - target: OBL-SAFETY-001.C6
+    type: addresses
+  - target: PER-HOUSEHOLD-001.C2
+    type: addresses

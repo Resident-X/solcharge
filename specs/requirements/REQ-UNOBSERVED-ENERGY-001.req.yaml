@@ -1,0 +1,16 @@
+id: REQ-UNOBSERVED-ENERGY-001
+type: requirement
+category: functional
+title: Energy a load draws while the system is not observing it is accounted
+status: active
+priority: must
+version: 1
+text: |
+  The system shall include in a load's energy totals the energy it drew while the system was not observing it, wherever its device type reports cumulative energy.
+links:
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: derives-from
+  - target: JRN-REVIEW-ENERGY-001.C3
+    type: derives-from
+  - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
+    type: justified-by

@@ -1,0 +1,12 @@
+id: REQ-LOST-LOAD-001.C2
+type: criterion
+title: The site limit holds with a load lost
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With one load lost at a high last command, the other loads' commanded draws plus the lost load's possible draw stay within the site's hard limit.
+links:
+  - target: REQ-LOST-LOAD-001
+    type: criterion-of

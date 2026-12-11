@@ -1,0 +1,12 @@
+id: REQ-RECORDS-PERSIST-001.C2
+type: criterion
+title: Cumulative totals never go backwards
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A cumulative total only increases; if its stored record is missing or unreadable it restarts from zero, reports when counting restarted, and control proceeds.
+links:
+  - target: REQ-RECORDS-PERSIST-001
+    type: criterion-of

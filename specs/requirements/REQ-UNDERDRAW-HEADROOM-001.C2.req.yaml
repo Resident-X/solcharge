@@ -1,0 +1,12 @@
+id: REQ-UNDERDRAW-HEADROOM-001.C2
+type: criterion
+title: Normal raising resumes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When the load again draws within the configured tolerance of its commanded level, raises resume under the normal rules.
+links:
+  - target: REQ-UNDERDRAW-HEADROOM-001
+    type: criterion-of

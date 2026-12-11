@@ -1,0 +1,46 @@
+id: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+type: decision
+category: tactical
+title: Guaranteed draw takes surplus first; spare surplus follows priority; only uncovered guaranteed draw is intended import
+status: active
+version: 1
+decided_by: david
+text: |
+  Each load's guaranteed draw is served from surplus before any surplus-drawn power, whatever the priorities; the surplus left over is shared between demands in priority order (urgent demands first, as DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST already holds). Accounting follows the same rule: of the site's load-caused import, the part a load's guaranteed draw needed after its first claim on surplus is intended; the remainder is unintended and is attributed to controlled loads before house load, each up to its own draw, to surplus-drawn power before guaranteed draw, lowest priority first. Energy drawn while site measurements are stale is import, never solar.
+rationale: |
+  ## Context
+  The objective counts only unintended import, so it did not by itself say who gets surplus when one load will draw anyway. The owner ruled from the household's point of view: a surplus-only demand means "only if it causes no import".
+
+  ## Trade-offs
+  A lower-priority load's forced run can delay a higher-priority surplus-only demand; the reason shown names the forced run, so the owner can see why.
+
+  ## Reversibility
+  Allocation and accounting change together; changing either alone breaks the benchmark's attribution.
+
+  ## Consequences
+  Allocation and accounting share one definition (DEF-GUARANTEED-DRAW). Import cuts fall on surplus-drawn power before guaranteed draw.
+options_considered:
+  - option: Guaranteed draw is fed from surplus first; spare surplus goes by priority; intended import is only the guaranteed draw surplus could not cover
+    reason_rejected: ""
+  - option: Priority alone decides who gets surplus
+    reason_rejected: A higher-priority surplus-only demand would take the sun while a forced run imports the same amount; the house buys power so another load can be said to run on solar, which is the opposite of what surplus only asks for.
+  - option: A per-site policy setting
+    reason_rejected: No owner would choose to import more for the same solar; a setting doubles the allocation behaviours to test for no benefit.
+  - option: Blame unentitled draw first and treat all entitled draw alike (the pass-1 rule)
+    reason_rejected: Within one load it counted import inside a minimum-power allowance as unintended whenever the load also took surplus.
+chosen: Guaranteed draw is fed from surplus first; spare surplus goes by priority; intended import is only the guaranteed draw surplus could not cover
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C5
+    type: addresses
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: addresses
+  - target: JRN-UNATTENDED-DAY-001.C2
+    type: addresses
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term
+  - target: DEC-IMPORT-BLAME-UNENTITLED-LOWEST-PRIORITY-FIRST
+    type: supersedes

@@ -1,0 +1,12 @@
+id: REQ-GUARANTEED-DRAW-FIRST-001.C2
+type: criterion
+title: Spare surplus follows priority
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Surplus beyond every load's guaranteed draw is offered to demands in priority order.
+links:
+  - target: REQ-GUARANTEED-DRAW-FIRST-001
+    type: criterion-of

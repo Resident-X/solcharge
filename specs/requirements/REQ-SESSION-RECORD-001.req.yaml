@@ -1,0 +1,12 @@
+id: REQ-SESSION-RECORD-001
+type: requirement
+category: functional
+title: A session record carries its energy split and the outcome of its target
+status: active
+priority: must
+version: 1
+text: |
+  The system shall record, for each ended session, its energy in each class and the outcome of any target set for it.
+links:
+  - target: JRN-SESSION-TARGET-001.C3
+    type: derives-from

@@ -1,0 +1,14 @@
+id: REQ-WINDOW-ENERGY-001
+type: requirement
+category: functional
+title: An energy target of a recurring window counts only energy drawn in the current occurrence
+status: active
+priority: must
+version: 1
+text: |
+  The system shall measure progress toward the energy target of a windowed demand or scheduled forced run from the energy its load has drawn within the current occurrence of that window.
+links:
+  - target: REQ-DEMAND-WINDOWS-001.C1
+    type: derives-from
+  - target: JRN-OVERRIDE-001.C1
+    type: derives-from

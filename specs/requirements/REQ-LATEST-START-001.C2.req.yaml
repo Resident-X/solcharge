@@ -1,0 +1,12 @@
+id: REQ-LATEST-START-001.C2
+type: criterion
+title: Slow progress moves the latest start earlier
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When the load progresses more slowly than predicted, the latest start moves earlier and the demand becomes urgent no later than the new latest start.
+links:
+  - target: REQ-LATEST-START-001
+    type: criterion-of

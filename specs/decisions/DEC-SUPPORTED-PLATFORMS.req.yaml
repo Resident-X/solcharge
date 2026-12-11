@@ -1,0 +1,34 @@
+id: DEC-SUPPORTED-PLATFORMS
+type: decision
+category: tactical
+title: The system ships for linux/amd64 as one static artefact and builds and tests on darwin/arm64
+status: active
+version: 1
+decided_by: david
+text: |
+  The deployed artefact is a single statically linked linux/amd64 binary with no C dependencies; the build and the full test suite also pass on darwin/arm64. "Every supported platform" in the graph means these two.
+rationale: |
+  ## Context
+  The predecessor ran as a static binary in a minimal container with nothing else installed; maintainers work on darwin/arm64.
+
+  ## Trade-offs
+  None significant at this size.
+
+  ## Reversibility
+  Adding a target is cheap.
+
+  ## Consequences
+  Reproducibility criteria are checked on both platforms.
+options_considered:
+  - option: linux/amd64 deployed, darwin/arm64 for build and test
+    reason_rejected: ""
+  - option: A container image
+    reason_rejected: Requires a container runtime on the host.
+  - option: Dynamic linking
+    reason_rejected: Exposed to host library drift.
+chosen: linux/amd64 deployed, darwin/arm64 for build and test
+links:
+  - target: PER-INSTALLER-001.C1
+    type: addresses
+  - target: JRN-TUNE-CONTROL-001.C1
+    type: addresses

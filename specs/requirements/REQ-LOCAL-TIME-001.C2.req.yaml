@@ -1,0 +1,12 @@
+id: REQ-LOCAL-TIME-001.C2
+type: criterion
+title: A day with a clock change is a whole local day
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On a day with a daylight-saving change, a daily total covers exactly local midnight to local midnight.
+links:
+  - target: REQ-LOCAL-TIME-001
+    type: criterion-of

@@ -1,0 +1,36 @@
+id: DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
+type: decision
+category: tactical
+title: A recognised cycling house load is not chased through its off phases
+status: active
+version: 1
+decided_by: david
+text: |
+  After repeated import-prompted cuts of similar size at short intervals, the house load is treated as cycling, and continuous loads are held below the level before the step during its off phases until the swing subsides. Other cuts are followed by the normal rise rule with no headroom held. This is the one place headroom is held for house load not present at that moment; it is allowed because that load has occurred, repeatedly (OBL-OBJECTIVE-001.C3).
+rationale: |
+  ## Context
+  Repeating loads such as a cycling heater cause repeated reaction-lag import if chased.
+
+  ## Trade-offs
+  A synthetic day with identical repeating cloud dips looks like a cycle and loses capture; missed surplus on new recorded days is the thing to watch.
+
+  ## Reversibility
+  Benchmarked; can be switched off by configuration.
+
+  ## Consequences
+  Scenario generation must not use over-regular events (REQ-SCENARIO-GENERATOR-001) or it misranks this rule.
+options_considered:
+  - option: Hold through the off phases of a recognised cycling house load only
+    reason_rejected: ""
+  - option: No hold
+    reason_rejected: Most import on the cycling fixture, by a wide margin.
+  - option: Hold after any recognised load step
+    reason_rejected: Lowest import but a large loss of capture.
+  - option: Tell cloud from load by solar generation
+    reason_rejected: Recovered capture on cloud-like dips but added lag import on the recorded day.
+chosen: Hold through the off phases of a recognised cycling house load only
+links:
+  - target: OBL-OBJECTIVE-001.C3
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses

@@ -1,0 +1,18 @@
+id: REQ-COST-COMPONENTS-001
+type: requirement
+category: functional
+title: Energy cost is reported in components at the site's configured values
+status: active
+priority: must
+version: 1
+text: |
+  The system shall report each load's energy cost as its intended and unintended import each valued at the site's configured import value, and the solar it used valued at the site's configured export value.
+links:
+  - target: PER-OWNER-001.C4
+    type: derives-from
+  - target: JRN-SESSION-TARGET-001.C3
+    type: derives-from
+  - target: DEC-OBJECTIVE-FORM-FIXED-VALUES-CONFIGURED
+    type: justified-by
+  - target: DEC-ASSUME-FLAT-TARIFF
+    type: justified-by

@@ -1,0 +1,12 @@
+id: REQ-INTENDED-IMPORT-001.C1
+type: criterion
+title: Import from guaranteed draw is intended
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load at its minimum power with too little surplus has the resulting import classed as intended.
+links:
+  - target: REQ-INTENDED-IMPORT-001
+    type: criterion-of

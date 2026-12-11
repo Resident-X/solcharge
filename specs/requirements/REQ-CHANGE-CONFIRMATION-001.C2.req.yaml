@@ -1,0 +1,12 @@
+id: REQ-CHANGE-CONFIRMATION-001.C2
+type: criterion
+title: A measurement older than the site measurement does not confirm
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A raise never relies on a load measurement older than the site measurement it uses, even when that load measurement was taken after the change.
+links:
+  - target: REQ-CHANGE-CONFIRMATION-001
+    type: criterion-of

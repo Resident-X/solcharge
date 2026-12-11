@@ -1,0 +1,12 @@
+id: REQ-CAP-REDUCTION-001.C4
+type: criterion
+title: The site's import limit overrides device protections and the peak-import cap does not
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Import above the site's import limit reduces a load even against its device protections; import above the peak-import cap reduces a load only as its device protections allow.
+links:
+  - target: REQ-CAP-REDUCTION-001
+    type: criterion-of

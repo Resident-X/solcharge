@@ -1,0 +1,12 @@
+id: REQ-DISCRETE-ON-DRAW-001.C2
+type: criterion
+title: The expected on draw converges on the real one
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For a simulated discrete load whose actual on draw differs from its declared one, after the configured number of runs the start decision uses a draw within the configured tolerance of the actual one.
+links:
+  - target: REQ-DISCRETE-ON-DRAW-001
+    type: criterion-of

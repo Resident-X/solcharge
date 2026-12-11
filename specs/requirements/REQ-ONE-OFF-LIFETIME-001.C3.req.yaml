@@ -1,0 +1,12 @@
+id: REQ-ONE-OFF-LIFETIME-001.C3
+type: criterion
+title: The later request governs
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When a one-off request conflicts with an earlier one on the same load, the later applies and the earlier ends.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001
+    type: criterion-of

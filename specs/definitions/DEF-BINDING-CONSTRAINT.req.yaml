@@ -1,0 +1,7 @@
+id: DEF-BINDING-CONSTRAINT
+type: definition
+title: binding constraint
+status: active
+version: 1
+text: |
+  The binding constraint of a decision for a load is the one constraint that set that decision: for example a hard limit, a device protection, a lack of sustained surplus, stale measurements, a grid allowance, the load's own limit, or a request. Every decision for every load names exactly one.

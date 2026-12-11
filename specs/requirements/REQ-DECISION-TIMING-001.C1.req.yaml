@@ -1,0 +1,12 @@
+id: REQ-DECISION-TIMING-001.C1
+type: criterion
+title: Each measurement is acted on within the bound
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The response to a new site measurement is decided within the configured bound of its arrival, without waiting for a periodic decision.
+links:
+  - target: REQ-DECISION-TIMING-001
+    type: criterion-of

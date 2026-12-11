@@ -1,0 +1,16 @@
+id: REQ-CONFIG-REFUSED-001
+type: requirement
+category: functional
+title: An incomplete or ambiguous installation configuration is refused
+status: active
+priority: must
+version: 1
+text: |
+  The system shall refuse an installation configuration that contains an unrecognised or repeated item, or in which the site or any controlled load lacks an explicitly set hard limit, a supported device type, or a measurement of the load's own draw.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C2
+    type: derives-from
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by

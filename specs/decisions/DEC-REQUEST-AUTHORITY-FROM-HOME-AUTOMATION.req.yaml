@@ -1,0 +1,32 @@
+id: DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION
+type: decision
+category: tactical
+title: Who may change policy or make requests is enforced by the home-automation system's access control
+status: active
+version: 1
+decided_by: claude (for owner review)
+text: |
+  Requests reach the system through the home-automation system without an identity it can trust, so the system cannot tell an owner's policy change from a household member's request. Who may do what is left to the home-automation system's own users and permissions; the system bounds every request, from anyone, by the installation configuration and, for one-off requests, by the standing policy.
+rationale: |
+  ## Context
+  The personas split owner and household member by responsibility; the system cannot see which person sent a command.
+
+  ## Trade-offs
+  A household member with policy access in the home-automation system can change the policy.
+
+  ## Reversibility
+  Identity can be added if the home-automation system starts carrying it.
+
+  ## Consequences
+  Safety never depends on who sent a request.
+options_considered:
+  - option: Rely on the home-automation system's access control; bound every request by configuration and policy
+    reason_rejected: ""
+  - option: Authenticate users in the system
+    reason_rejected: Duplicates the home-automation system's user model and adds a second login.
+chosen: Rely on the home-automation system's access control; bound every request by configuration and policy
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: addresses
+  - target: PER-OWNER-001.C2
+    type: addresses

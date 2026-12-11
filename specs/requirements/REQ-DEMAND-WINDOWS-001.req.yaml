@@ -1,0 +1,14 @@
+id: REQ-DEMAND-WINDOWS-001
+type: requirement
+category: functional
+title: A standing demand applies only within its schedule's windows
+status: active
+priority: must
+version: 1
+text: |
+  The system shall treat a standing demand as active only within the time windows its schedule gives it.
+links:
+  - target: JRN-SET-POLICY-001.C1
+    type: derives-from
+  - target: PER-OWNER-001.C2
+    type: derives-from

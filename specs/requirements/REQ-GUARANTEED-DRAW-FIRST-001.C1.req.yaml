@@ -1,0 +1,12 @@
+id: REQ-GUARANTEED-DRAW-FIRST-001.C1
+type: criterion
+title: A forced run is fed from the sun first
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  While a forced run of any load is drawing, surplus covers it before any surplus-only demand is served, whatever their priorities.
+links:
+  - target: REQ-GUARANTEED-DRAW-FIRST-001
+    type: criterion-of

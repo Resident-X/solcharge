@@ -1,0 +1,16 @@
+id: REQ-RECORDED-DATA-PRIVATE-001
+type: requirement
+category: constraint
+title: Recorded site data is read only from a private location supplied at run time
+status: active
+priority: must
+version: 1
+text: |
+  The system shall read recorded site data only from a location supplied at run time from outside the repository.
+links:
+  - target: PER-OWNER-001.C5
+    type: derives-from
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: derives-from
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by

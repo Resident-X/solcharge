@@ -1,0 +1,12 @@
+id: REQ-UNOBSERVED-ENERGY-001.C1
+type: criterion
+title: Energy across a gap reaches the totals
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After a restart of the system or a lost link, the load's total energy rises by the increase in the device's cumulative energy over the gap.
+links:
+  - target: REQ-UNOBSERVED-ENERGY-001
+    type: criterion-of

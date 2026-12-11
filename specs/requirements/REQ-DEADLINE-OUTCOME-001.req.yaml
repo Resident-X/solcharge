@@ -1,0 +1,16 @@
+id: REQ-DEADLINE-OUTCOME-001
+type: requirement
+category: functional
+title: Each deadline's outcome is recorded with the cause of any miss
+status: active
+priority: must
+version: 1
+text: |
+  The system shall record, for each occurrence of a deadline demand, whether its target was reached by the deadline and, if not, the shortfall and the constraint that prevented it.
+links:
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C4
+    type: derives-from
+  - target: PER-OWNER-001.C4
+    type: derives-from

@@ -1,0 +1,12 @@
+id: REQ-IMPORT-CUT-001.C1
+type: criterion
+title: Only real import prompts a cut
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Export smaller than the configured margin, and import within the loads' entitlement, cause no reduction.
+links:
+  - target: REQ-IMPORT-CUT-001
+    type: criterion-of

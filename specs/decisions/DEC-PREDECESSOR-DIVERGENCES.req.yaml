@@ -1,0 +1,39 @@
+id: DEC-PREDECESSOR-DIVERGENCES
+type: decision
+category: tactical
+title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
+status: active
+version: 1
+decided_by: claude (for owner review)
+text: |
+  Parity with the predecessor (DEC-REBUILD-WITH-PREDECESSOR-PARITY) is checked except for these intentional divergences:
+  - the grid budget is not carried over (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER);
+  - import above the site's import limit can reduce a load to off, where the predecessor held its floor;
+  - raises in a forced run need confirmation of the last change, where the predecessor stepped up without it on stale charger data;
+  - a load whose fail-safe is not confirmed is held at its floor (DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR);
+  - grid draw a minimum-power allowance entitles is intended import, also while site data is stale, where the predecessor counted floor import as unintended;
+  - energy across restarts and gaps is accounted from the device meter (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER);
+  - losses are reported by constraint, without lag and floor classes (DEC-LOSSES-BY-BINDING-CONSTRAINT);
+  - requests outside their bounds are refused, where the predecessor clamped them;
+  - calibration results are reported, not applied (DEC-DEVICE-FACTS-FROM-DECLARATION).
+rationale: |
+  ## Context
+  The parity shim and benchmark comparison need to know which differences are wanted.
+
+  ## Trade-offs
+  The list must be kept in step with the decisions it names.
+
+  ## Reversibility
+  An entry is removed if the divergence is dropped.
+
+  ## Consequences
+  A parity difference not on this list is a defect.
+options_considered:
+  - option: Keep one list of intentional divergences and exclude them from the parity comparison
+    reason_rejected: ""
+  - option: Record each divergence only in its own decision
+    reason_rejected: The parity work would have to search the graph to find them.
+chosen: Keep one list of intentional divergences and exclude them from the parity comparison
+links:
+  - target: PER-MAINTAINER-001.C1
+    type: addresses

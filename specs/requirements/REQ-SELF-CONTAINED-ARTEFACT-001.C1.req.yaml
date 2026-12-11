@@ -1,0 +1,12 @@
+id: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+type: criterion
+title: The artefact runs on a clean host
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  On a clean host of each deployment platform the artefact starts, validates its configuration and controls simulated loads with nothing else installed.
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001
+    type: criterion-of

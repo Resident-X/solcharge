@@ -1,0 +1,12 @@
+id: REQ-ONE-OFF-LIFETIME-001.C2
+type: criterion
+title: A request survives a restart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A one-off target, deadline or stop in force when the system restarts is still in force afterwards within the same session or stated time.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-BATTERY-PRIORITY-001.C4
+type: criterion
+title: Guaranteed draw comes before the battery
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load's guaranteed draw is fed from the power the battery is charging from, as from any surplus, whatever the battery's state of charge.
+links:
+  - target: REQ-BATTERY-PRIORITY-001
+    type: criterion-of

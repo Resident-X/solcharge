@@ -1,0 +1,12 @@
+id: REQ-UNDERDRAW-HEADROOM-001
+type: requirement
+category: functional
+title: A load that takes less than it is offered is not offered much more than it takes
+status: active
+priority: must
+version: 1
+text: |
+  While a load persistently draws less than its commanded level, the system shall keep that level no more than the configured headroom above the load's measured draw.
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: derives-from

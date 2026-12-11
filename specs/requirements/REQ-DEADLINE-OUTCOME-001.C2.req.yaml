@@ -1,0 +1,12 @@
+id: REQ-DEADLINE-OUTCOME-001.C2
+type: criterion
+title: A miss names its cause
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A missed record names the binding constraint that prevented it.
+links:
+  - target: REQ-DEADLINE-OUTCOME-001
+    type: criterion-of

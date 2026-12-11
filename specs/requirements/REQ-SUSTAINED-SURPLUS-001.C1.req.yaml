@@ -1,0 +1,12 @@
+id: REQ-SUSTAINED-SURPLUS-001.C1
+type: criterion
+title: Staleness restarts the run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Surplus seen before site measurements went stale counts toward no raise or start after fresh measurements return.
+links:
+  - target: REQ-SUSTAINED-SURPLUS-001
+    type: criterion-of

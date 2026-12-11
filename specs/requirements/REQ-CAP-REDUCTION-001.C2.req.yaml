@@ -1,0 +1,12 @@
+id: REQ-CAP-REDUCTION-001.C2
+type: criterion
+title: Reductions cover the excess
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each reduction is at least the excess shown by the measurement that prompted it, and reductions repeat until import is under the cap.
+links:
+  - target: REQ-CAP-REDUCTION-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-IMPORT-CUT-001.C2
+type: criterion
+title: The first measurement showing import is acted on
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The reduction responds to the first site measurement that shows the import, without waiting for later measurements to confirm it.
+links:
+  - target: REQ-IMPORT-CUT-001
+    type: criterion-of

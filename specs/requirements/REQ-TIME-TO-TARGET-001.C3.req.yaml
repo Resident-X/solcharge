@@ -1,0 +1,12 @@
+id: REQ-TIME-TO-TARGET-001.C3
+type: criterion
+title: What is known about a load survives a restart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The prediction for a load is the same immediately after a restart as before it.
+links:
+  - target: REQ-TIME-TO-TARGET-001
+    type: criterion-of

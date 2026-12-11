@@ -1,0 +1,12 @@
+id: REQ-DISCRETE-ON-DRAW-001.C1
+type: criterion
+title: The declared on draw applies until the load has run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A discrete load that has not yet run is judged against its declared on draw.
+links:
+  - target: REQ-DISCRETE-ON-DRAW-001
+    type: criterion-of

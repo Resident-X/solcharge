@@ -1,0 +1,12 @@
+id: REQ-ENTITLEMENT-OWN-LOAD-001.C1
+type: criterion
+title: Allowances are not borrowed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  While one load draws on its grid allowance, a load whose demands are surplus only is offered no part of that allowance.
+links:
+  - target: REQ-ENTITLEMENT-OWN-LOAD-001
+    type: criterion-of

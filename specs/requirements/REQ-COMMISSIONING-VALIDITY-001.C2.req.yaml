@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-VALIDITY-001.C2
+type: criterion
+title: A change withdraws the pass
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A change to the load's configuration other than tightening, a change of its device type, or a different reported device identity withdraws the pass until the check is run again.
+links:
+  - target: REQ-COMMISSIONING-VALIDITY-001
+    type: criterion-of

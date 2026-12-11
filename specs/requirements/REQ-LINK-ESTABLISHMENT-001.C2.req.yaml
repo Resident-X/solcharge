@@ -1,0 +1,12 @@
+id: REQ-LINK-ESTABLISHMENT-001.C2
+type: criterion
+title: An unconfirmed fail-safe holds the floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load whose device fail-safe is not confirmed armed is commanded at no more than its floor until it is.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001
+    type: criterion-of

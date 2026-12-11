@@ -1,0 +1,12 @@
+id: REQ-IMPORT-CONSERVATION-001.C1
+type: criterion
+title: Attributed import matches the site's
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With fresh measurements, the import attributed to the controlled loads together equals the lesser of the site's import and their total draw, for any number of loads.
+links:
+  - target: REQ-IMPORT-CONSERVATION-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-LOST-LOAD-001.C4
+type: criterion
+title: A load drawing above its command is counted at its measured draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each connected load is counted against the site's hard limit at the higher of its commanded and its measured draw.
+links:
+  - target: REQ-LOST-LOAD-001
+    type: criterion-of

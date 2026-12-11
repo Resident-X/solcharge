@@ -1,0 +1,10 @@
+id: DEF-SITE-BATTERY
+type: definition
+title: site battery
+status: active
+version: 1
+text: |
+  A site battery is energy storage at the site, run by its own controller, that charges from power the site would otherwise export and discharges to cover the site's draw. The system measures its charging and discharging power but does not command it.
+links:
+  - target: DEF-SITE
+    type: disambiguates

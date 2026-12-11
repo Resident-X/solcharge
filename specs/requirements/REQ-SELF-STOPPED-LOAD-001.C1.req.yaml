@@ -1,0 +1,12 @@
+id: REQ-SELF-STOPPED-LOAD-001.C1
+type: criterion
+title: Idle is not a fault
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that reports itself satisfied is shown as idle, raises no alert and is not repeatedly commanded to resume.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001
+    type: criterion-of

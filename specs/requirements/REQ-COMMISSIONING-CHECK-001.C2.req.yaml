@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-CHECK-001.C2
+type: criterion
+title: The fail-safe is observed to engage
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The check reports whether the load reached its device fail-safe within the declared time after refreshing stopped.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001
+    type: criterion-of

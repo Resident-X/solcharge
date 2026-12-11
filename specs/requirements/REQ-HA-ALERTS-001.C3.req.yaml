@@ -1,0 +1,12 @@
+id: REQ-HA-ALERTS-001.C3
+type: criterion
+title: Recent alerts stay readable
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Cleared alerts remain readable, with when they were raised and cleared, in a bounded history.
+links:
+  - target: REQ-HA-ALERTS-001
+    type: criterion-of

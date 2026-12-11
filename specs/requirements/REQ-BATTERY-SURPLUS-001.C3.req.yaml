@@ -1,0 +1,12 @@
+id: REQ-BATTERY-SURPLUS-001.C3
+type: criterion
+title: A stale battery measurement makes surplus stale
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  While the battery's measurement is stale, surplus is treated as zero.
+links:
+  - target: REQ-BATTERY-SURPLUS-001
+    type: criterion-of

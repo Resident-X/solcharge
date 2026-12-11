@@ -1,0 +1,16 @@
+id: REQ-BENCH-COMPARE-001
+type: requirement
+category: functional
+title: A candidate control behaviour is compared with a baseline, and differences within noise are reported as none
+status: active
+priority: must
+version: 1
+text: |
+  The system shall compare a candidate control behaviour with a baseline on the same scenarios, where either may be a version of the system or a set of tuning values, and report the difference in each benchmark score.
+links:
+  - target: PER-MAINTAINER-001.C1
+    type: derives-from
+  - target: JRN-TUNE-CONTROL-001.C2
+    type: derives-from
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    type: justified-by

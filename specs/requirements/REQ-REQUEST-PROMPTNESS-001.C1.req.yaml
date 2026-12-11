@@ -1,0 +1,12 @@
+id: REQ-REQUEST-PROMPTNESS-001.C1
+type: criterion
+title: A stop request acts at once
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A stop request takes effect in the next decision unless a declared device protection forbids stopping yet, in which case it takes effect as soon as the protection allows.
+links:
+  - target: REQ-REQUEST-PROMPTNESS-001
+    type: criterion-of

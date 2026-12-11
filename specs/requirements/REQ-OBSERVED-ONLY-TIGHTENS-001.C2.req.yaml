@@ -1,0 +1,12 @@
+id: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+type: criterion
+title: A looser observation is reported and not applied
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  An observed characteristic that would allow a higher draw, a finer resolution, a faster raise or a higher reading of the load's draw than configured is reported and not applied.
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-LINK-ESTABLISHMENT-001.C1
+type: criterion
+title: A load that cannot be read is not commanded
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load whose state or own draw cannot be read, or that lacks a capability its declaration relies on, is reported and not commanded.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001
+    type: criterion-of

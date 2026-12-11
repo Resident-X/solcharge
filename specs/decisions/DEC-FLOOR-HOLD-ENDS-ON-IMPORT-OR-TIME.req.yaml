@@ -1,0 +1,34 @@
+id: DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME
+type: decision
+category: tactical
+title: Floor holds without entitlement end on accumulated import or a time limit, whichever comes first
+status: active
+version: 1
+decided_by: david
+text: |
+  When surplus no longer sustains a load's floor and its demand entitles no grid draw, the load is held while the unintended import of that spell stays below the configured amount and the spell is shorter than the configured time, then stopped once its device protections allow. It applies to both control shapes: a continuous load at its minimum and a discrete load that is on.
+rationale: |
+  ## Context
+  A deep dip causes import quickly and should end the hold quickly; a shallow dip should let the load keep the surplus that is still there.
+
+  ## Trade-offs
+  A smaller import amount means less import and more stops; the amount is configuration, judged against device wear.
+
+  ## Reversibility
+  Benchmarked; the bounds are configuration.
+
+  ## Consequences
+  Under stale site data import cannot be measured, so OBL-SAFETY-001.C12's time grace applies unchanged.
+options_considered:
+  - option: Stop on accumulated unintended import or elapsed time, whichever first
+    reason_rejected: ""
+  - option: Stop after a fixed time only
+    reason_rejected: 'Dominated: energy-bounded stops beat time-only stops on import and on solar at equal numbers of pauses on both recorded fixtures.'
+  - option: Stop at once
+    reason_rejected: Cycles the device on every cloud.
+chosen: Stop on accumulated unintended import or elapsed time, whichever first
+links:
+  - target: OBL-SAFETY-001.C12
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses

@@ -1,0 +1,20 @@
+id: REQ-SITE-MEASUREMENTS-001
+type: requirement
+category: constraint
+title: Control needs only the grid connection's power, each load's own draw and any site battery's power
+status: active
+priority: must
+version: 1
+text: |
+  The system shall perform every control and safety behaviour with no site measurement other than the net power at the site's grid connection, each controlled load's own measured draw, and the charging and discharging power of any site battery.
+links:
+  - target: PER-INSTALLER-001.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C1
+    type: derives-from
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEF-SITE-BATTERY
+    type: uses-term

@@ -1,0 +1,12 @@
+id: REQ-GUARANTEED-DRAW-FIRST-001.C3
+type: criterion
+title: The waiting demand names what holds the surplus
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A demand waiting because surplus is serving guaranteed draw names that draw as its binding constraint.
+links:
+  - target: REQ-GUARANTEED-DRAW-FIRST-001
+    type: criterion-of

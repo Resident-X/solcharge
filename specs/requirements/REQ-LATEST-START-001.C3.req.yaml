@@ -1,0 +1,12 @@
+id: REQ-LATEST-START-001.C3
+type: criterion
+title: The latest start allows for what can actually be drawn
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The latest start allows for the draw the load can receive within its hard limits and any import cap, and for device protections that can delay its start.
+links:
+  - target: REQ-LATEST-START-001
+    type: criterion-of

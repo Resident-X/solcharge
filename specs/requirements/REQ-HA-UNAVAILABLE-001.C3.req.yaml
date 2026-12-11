@@ -1,0 +1,12 @@
+id: REQ-HA-UNAVAILABLE-001.C3
+type: criterion
+title: The view recovers without action
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After the link is restored or the home-automation system restarts, every device, control and current value is presented again within the configured time without human action.
+links:
+  - target: REQ-HA-UNAVAILABLE-001
+    type: criterion-of

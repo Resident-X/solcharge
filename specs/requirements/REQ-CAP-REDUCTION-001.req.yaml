@@ -1,0 +1,18 @@
+id: REQ-CAP-REDUCTION-001
+type: requirement
+category: functional
+title: Import above a cap is reduced within a bounded time, surplus-drawn power and lowest rank first
+status: active
+priority: must
+version: 1
+text: |
+  When measured import has stayed above the site's import limit or the standing policy's peak-import cap for the configured time, the system shall reduce controlled loads' draw by at least the measured excess, taking surplus-drawn power before guaranteed draw and the lowest-ranked demand first within each.
+links:
+  - target: OBL-SAFETY-001.C9
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C4
+    type: derives-from
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term

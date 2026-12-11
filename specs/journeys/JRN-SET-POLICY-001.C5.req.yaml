@@ -1,0 +1,12 @@
+id: JRN-SET-POLICY-001.C5
+type: criterion
+title: The whole standing policy can be read in one place in the site's own terms
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  The owner can see every standing demand with its schedule, grid allowance and priority together, named by the site's own loads and local times, without knowledge of how the system decides.
+links:
+  - target: JRN-SET-POLICY-001
+    type: criterion-of

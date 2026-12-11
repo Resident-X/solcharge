@@ -1,0 +1,16 @@
+id: REQ-SURPLUS-PASSES-ON-001
+type: requirement
+category: functional
+title: Surplus a higher-ranked demand cannot use goes to the next demand that can
+status: active
+priority: must
+version: 1
+text: |
+  The system shall offer surplus that a higher-ranked demand cannot use to the next-ranked demand that can.
+links:
+  - target: OBL-OBJECTIVE-001.C2
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C5
+    type: derives-from
+  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
+    type: justified-by

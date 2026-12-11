@@ -1,0 +1,32 @@
+id: DEC-LOSSES-BY-BINDING-CONSTRAINT
+type: decision
+category: tactical
+title: Unintended import and missed surplus are broken down by binding constraint, not by the predecessor's lag and floor classes
+status: active
+version: 1
+decided_by: claude (for owner review)
+text: |
+  Energy is reported in three classes only (solar, intended import, unintended import). Unintended import and missed surplus are broken down by the binding constraint in force. The predecessor's separate lag and floor classes and its lag-event counts are not carried over; they are a coarser projection of the same breakdown.
+rationale: |
+  ## Context
+  Pass 1 fixed three classes and attribution by constraint.
+
+  ## Trade-offs
+  The home-automation view loses the predecessor's lag sensors.
+
+  ## Reversibility
+  Lag figures can be rebuilt from the per-constraint breakdown.
+
+  ## Consequences
+  A contract change from the predecessor, not a control change.
+options_considered:
+  - option: Three classes, with losses broken down by binding constraint
+    reason_rejected: ""
+  - option: Keep lag and floor as extra classes
+    reason_rejected: They would need redefining per control shape (a discrete load has no level above its floor) and add nothing the constraint breakdown does not show.
+chosen: Three classes, with losses broken down by binding constraint
+links:
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: addresses
+  - target: PER-MAINTAINER-001.C3
+    type: addresses

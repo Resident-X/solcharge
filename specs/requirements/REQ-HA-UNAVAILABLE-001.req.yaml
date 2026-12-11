@@ -1,0 +1,18 @@
+id: REQ-HA-UNAVAILABLE-001
+type: requirement
+category: interface
+title: The home-automation view never shows unknown state as current
+status: active
+priority: must
+version: 1
+text: |
+  The system shall cause the home-automation system to show the system, or a controlled load, as unavailable rather than with its last values whenever the system cannot keep that state current.
+links:
+  - target: JRN-OUTAGE-001.C1
+    type: derives-from
+  - target: JRN-CONFIGURE-SITE-001.C3
+    type: derives-from
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: OBL-USABILITY-001.C5
+    type: derives-from

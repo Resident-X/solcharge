@@ -1,0 +1,12 @@
+id: REQ-LOSS-BY-CONSTRAINT-001.C1
+type: criterion
+title: Every decision names one binding constraint from a documented set
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  Each decision for each load names exactly one binding constraint, drawn from a documented set.
+links:
+  - target: REQ-LOSS-BY-CONSTRAINT-001
+    type: criterion-of

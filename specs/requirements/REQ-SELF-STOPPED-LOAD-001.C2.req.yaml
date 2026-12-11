@@ -1,0 +1,12 @@
+id: REQ-SELF-STOPPED-LOAD-001.C2
+type: criterion
+title: Not responding is retried a bounded number of times and alerted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that leaves its commanded state without reporting itself satisfied while its demand still entitles it is commanded again no more often than the configured interval, no more than the configured number of times per session, and is alerted as not responding when that fails.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001
+    type: criterion-of

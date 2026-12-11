@@ -1,0 +1,12 @@
+id: OBL-USABILITY-001.C1
+type: criterion
+title: Everything is said in the site's own terms
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  Every state, reason, alert and answer shown to a person names the site's own loads, times, energy and money, and needs no knowledge of how the system decides.
+links:
+  - target: OBL-USABILITY-001
+    type: criterion-of

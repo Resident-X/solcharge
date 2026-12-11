@@ -1,0 +1,12 @@
+id: REQ-REFUSED-REDUCTION-001.C2
+type: criterion
+title: The alternative is released afterwards
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Once the load follows commands again, the alternative is released and does not hold later commands below what the system decides.
+links:
+  - target: REQ-REFUSED-REDUCTION-001
+    type: criterion-of

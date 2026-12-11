@@ -1,0 +1,12 @@
+id: REQ-ONE-OFF-LIFETIME-001.C4
+type: criterion
+title: A one-off target with no active standing demand is still served
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A one-off target set while no standing demand of that load is active is served as a demand of its own at the lowest priority, by its deadline if one was given and from surplus only otherwise.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001
+    type: criterion-of

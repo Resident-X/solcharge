@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-CHECK-001.C3
+type: criterion
+title: The check is safe and ends at the floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every command of the check stays within the load's hard limits, device protections and the site's import limit, and however the check ends the load is left at no more than its floor.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001
+    type: criterion-of

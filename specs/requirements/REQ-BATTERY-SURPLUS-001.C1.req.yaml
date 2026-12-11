@@ -1,0 +1,12 @@
+id: REQ-BATTERY-SURPLUS-001.C1
+type: criterion
+title: Battery charging is usable surplus
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With the grid connection balanced and the battery charging, loads are offered the battery's charging power as surplus once its priority allows.
+links:
+  - target: REQ-BATTERY-SURPLUS-001
+    type: criterion-of

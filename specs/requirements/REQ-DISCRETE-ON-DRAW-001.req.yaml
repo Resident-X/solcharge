@@ -1,0 +1,14 @@
+id: REQ-DISCRETE-ON-DRAW-001
+type: requirement
+category: functional
+title: Whether surplus sustains a discrete load is judged from its actual on draw
+status: active
+priority: must
+version: 1
+text: |
+  The system shall judge whether surplus sustains a stopped discrete load from an expected on draw that matches what that load actually draws when on.
+links:
+  - target: REQ-START-SUSTAINED-001.C1
+    type: derives-from
+  - target: DEF-CONTROL-SHAPE
+    type: uses-term

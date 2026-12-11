@@ -1,0 +1,16 @@
+id: REQ-START-SUSTAINED-001
+type: requirement
+category: functional
+title: A load starts on surplus only when surplus has sustained its floor alongside the loads already running
+status: active
+priority: must
+version: 1
+text: |
+  The system shall start a load on surplus only when the surplus left after the loads serving higher-ranked demands, together with its demand's grid allowance, has covered the load's floor for the configured time.
+links:
+  - target: JRN-UNATTENDED-DAY-001.C1
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C5
+    type: derives-from
+  - target: DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME
+    type: justified-by

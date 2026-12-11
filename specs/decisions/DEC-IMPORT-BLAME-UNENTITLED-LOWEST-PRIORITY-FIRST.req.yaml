@@ -2,7 +2,7 @@ id: DEC-IMPORT-BLAME-UNENTITLED-LOWEST-PRIORITY-FIRST
 type: decision
 category: tactical
 title: Import is blamed on controlled loads before house load, unentitled and lowest-priority loads first
-status: active
+status: deprecated
 version: 1
 decided_by: david
 text: |

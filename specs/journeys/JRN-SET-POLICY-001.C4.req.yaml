@@ -2,11 +2,11 @@ id: JRN-SET-POLICY-001.C4
 type: criterion
 title: A policy peak-import cap is honoured
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  When the standing policy sets a peak-import cap, the system keeps import caused by controlled loads under it, forced runs and deadline demands included; a deadline missed because of the cap is reported to the site owner.
+  When the standing policy sets a peak-import cap, the system keeps the site's import under it as far as reducing controlled loads can, forced runs and deadline demands included; a deadline missed because of the cap is reported to the site owner.
 links:
   - target: JRN-SET-POLICY-001
     type: criterion-of

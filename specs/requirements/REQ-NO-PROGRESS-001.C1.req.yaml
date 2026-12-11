@@ -1,0 +1,12 @@
+id: REQ-NO-PROGRESS-001.C1
+type: criterion
+title: No progress is alerted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A simulated load that draws as commanded while its reported state stays still is alerted as not responding within the configured time, and a load whose state advances is not.
+links:
+  - target: REQ-NO-PROGRESS-001
+    type: criterion-of

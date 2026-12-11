@@ -1,0 +1,12 @@
+id: REQ-PROTECTION-STATE-UNKNOWN-001
+type: requirement
+category: functional
+title: Unknown device-protection state is assumed to be the most restrictive
+status: active
+priority: must
+version: 1
+text: |
+  Where the system does not know the state a load's device protection depends on, it shall assume the state that most restricts the load's next change.
+links:
+  - target: OBL-SAFETY-001.C6
+    type: derives-from

@@ -1,0 +1,12 @@
+id: REQ-LINK-ESTABLISHMENT-001.C3
+type: criterion
+title: Any interruption counts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A link re-established after any interruption, however brief and whether or not it was observed as lost, is treated as a new establishment and the load resumes at no more than its floor.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001
+    type: criterion-of

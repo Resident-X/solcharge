@@ -1,0 +1,12 @@
+id: REQ-PROTECTION-STATE-UNKNOWN-001.C2
+type: criterion
+title: A stopped load is taken as just stopped
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After the system starts, a load found stopped is treated as having stopped then, so a minimum off time applies.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001
+    type: criterion-of

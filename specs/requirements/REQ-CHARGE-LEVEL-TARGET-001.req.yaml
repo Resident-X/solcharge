@@ -1,0 +1,14 @@
+id: REQ-CHARGE-LEVEL-TARGET-001
+type: requirement
+category: functional
+title: A target in a quantity the load does not report is tracked from the energy delivered
+status: active
+priority: must
+version: 1
+text: |
+  The system shall track progress toward a target in a quantity its load does not report from the starting value given with the request and the energy delivered since.
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: derives-from
+  - target: JRN-SESSION-TARGET-001.C1
+    type: derives-from

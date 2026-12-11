@@ -2,6 +2,6 @@ id: DEF-SURPLUS
 type: definition
 title: surplus
 status: active
-version: 1
+version: 2
 text: |
-  Surplus is the power that controlled loads could draw at a given moment without causing grid import: the solar generation left after house load.
+  Surplus is the power that controlled loads could draw at a given moment without causing grid import or discharging a site battery: the solar generation left after house load, including power a site battery is charging from.

@@ -1,0 +1,20 @@
+id: REQ-HA-REQUEST-ANSWER-001
+type: requirement
+category: interface
+title: Every request is answered with acceptance or a plain-words refusal
+status: active
+priority: must
+version: 1
+text: |
+  The system shall answer every standing-policy change and one-off request it receives with its acceptance or its refusal.
+links:
+  - target: PER-HOUSEHOLD-001.C2
+    type: derives-from
+  - target: JRN-OVERRIDE-001.C4
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C2
+    type: derives-from
+  - target: DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION
+    type: justified-by
+  - target: OBL-USABILITY-001.C4
+    type: derives-from

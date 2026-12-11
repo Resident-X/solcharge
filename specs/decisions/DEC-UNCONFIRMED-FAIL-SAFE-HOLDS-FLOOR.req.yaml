@@ -1,0 +1,34 @@
+id: DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR
+type: decision
+category: tactical
+title: A load whose device fail-safe is not confirmed armed is held at its floor
+status: active
+version: 1
+decided_by: claude (for owner review)
+text: |
+  Until a load's device fail-safe is confirmed armed, the system commands it at no more than its floor and reports it.
+rationale: |
+  ## Context
+  The predecessor kept controlling above the floor when its fail-safe default was rejected or its clock was skewed.
+
+  ## Trade-offs
+  Less solar until the fail-safe is confirmed.
+
+  ## Reversibility
+  Owner decision only.
+
+  ## Consequences
+  An intentional divergence from the predecessor.
+options_considered:
+  - option: Hold at the floor until the fail-safe is confirmed
+    reason_rejected: ""
+  - option: Report it and control normally (the predecessor)
+    reason_rejected: A crash then leaves the load at its last high command indefinitely, against "every uncertain path falls to the floor".
+  - option: Leave the load uncontrolled
+    reason_rejected: The floor is safe and keeps draw the load is entitled to.
+chosen: Hold at the floor until the fail-safe is confirmed
+links:
+  - target: OBL-SAFETY-001.C10
+    type: addresses
+  - target: OBL-SAFETY-001.C4
+    type: addresses

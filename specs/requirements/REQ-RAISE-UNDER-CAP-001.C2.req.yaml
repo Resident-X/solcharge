@@ -1,0 +1,12 @@
+id: REQ-RAISE-UNDER-CAP-001.C2
+type: criterion
+title: Starts are capped
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load is not started while the remaining headroom is below its floor.
+links:
+  - target: REQ-RAISE-UNDER-CAP-001
+    type: criterion-of

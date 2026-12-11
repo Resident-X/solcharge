@@ -1,0 +1,16 @@
+id: REQ-SELF-STOPPED-LOAD-001
+type: requirement
+category: functional
+title: A load that stops or changes state by itself is handled by what it reports
+status: active
+priority: must
+version: 1
+text: |
+  The system shall treat a load that stops drawing or leaves its commanded state by itself as idle when the load reports itself satisfied, and as not responding otherwise.
+links:
+  - target: OBL-SAFETY-001.C5
+    type: derives-from
+  - target: JRN-OUTAGE-001.C2
+    type: derives-from
+  - target: OBL-SAFETY-001.C13
+    type: derives-from

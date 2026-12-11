@@ -1,0 +1,12 @@
+id: REQ-DEMAND-WINDOWS-001.C1
+type: criterion
+title: Recurring windows are matched exactly
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A demand is active exactly within each window its schedule states by day of week and time of day, including a window that runs past midnight and one spanning a whole day.
+links:
+  - target: REQ-DEMAND-WINDOWS-001
+    type: criterion-of

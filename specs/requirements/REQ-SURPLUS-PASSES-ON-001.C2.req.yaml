@@ -1,0 +1,12 @@
+id: REQ-SURPLUS-PASSES-ON-001.C2
+type: criterion
+title: Surplus held back passes on
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Surplus a higher-ranked demand cannot take, because its target is reached, its load is idle or at its maximum, or a device protection holds it, goes to the next-ranked demand.
+links:
+  - target: REQ-SURPLUS-PASSES-ON-001
+    type: criterion-of

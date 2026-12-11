@@ -1,0 +1,14 @@
+id: REQ-FRESHNESS-001
+type: requirement
+category: functional
+title: Measurement freshness is judged independently of the source's clock and liveness claims
+status: active
+priority: must
+version: 1
+text: |
+  The system shall judge whether a measurement is fresh by its own clock and the readings it actually receives, without relying on the source's clock or on the source's report of its own liveness.
+links:
+  - target: OBL-SAFETY-001.C1
+    type: derives-from
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term

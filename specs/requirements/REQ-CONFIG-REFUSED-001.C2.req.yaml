@@ -1,0 +1,12 @@
+id: REQ-CONFIG-REFUSED-001.C2
+type: criterion
+title: Hard limits have no defaults
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A configuration in which the site or any load has no explicitly set hard limit is refused.
+links:
+  - target: REQ-CONFIG-REFUSED-001
+    type: criterion-of

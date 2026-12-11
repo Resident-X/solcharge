@@ -1,0 +1,16 @@
+id: REQ-FLOOR-HOLD-BOUND-001
+type: requirement
+category: functional
+title: Holding a load at its floor without entitlement is bounded by import and by time
+status: active
+priority: must
+version: 1
+text: |
+  The system shall hold a load at its floor through a spell in which surplus does not sustain it and its demand entitles no grid draw only while the unintended import of that spell stays within the configured amount and the spell within the configured time.
+links:
+  - target: OBL-SAFETY-001.C12
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C1
+    type: derives-from
+  - target: DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME
+    type: justified-by

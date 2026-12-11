@@ -1,0 +1,20 @@
+id: OBL-USABILITY-001
+type: requirement
+category: obligation
+title: Every person can use the system for their role without knowing how it decides
+status: active
+priority: must
+version: 1
+text: |
+  The system shall let each person who uses it, whether installer, site owner or household member, do what their role needs and understand what the system is doing and why, without knowing how it decides.
+
+  How each screen looks is left to the implementation; these are the qualities every surface shares.
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: derives-from
+  - target: PER-HOUSEHOLD-001.C2
+    type: derives-from
+  - target: PER-OWNER-001.C4
+    type: derives-from
+  - target: PER-INSTALLER-001.C1
+    type: derives-from
