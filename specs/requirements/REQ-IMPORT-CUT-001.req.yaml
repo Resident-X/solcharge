@@ -1,0 +1,20 @@
+id: REQ-IMPORT-CUT-001
+type: requirement
+category: functional
+title: Import beyond entitlement is cut on the first measurement that shows it, back to the export margin
+status: active
+priority: must
+version: 1
+text: |
+  When a site measurement shows import above what controlled loads are entitled to, the system shall reduce surplus-drawn power in response to that measurement by the amount it shows is needed to restore the configured export margin.
+links:
+  - target: OBL-OBJECTIVE-001.C6
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C3
+    type: derives-from
+  - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+    type: justified-by
+  - target: DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term

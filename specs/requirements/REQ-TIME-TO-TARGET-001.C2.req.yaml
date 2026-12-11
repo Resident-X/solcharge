@@ -1,0 +1,12 @@
+id: REQ-TIME-TO-TARGET-001.C2
+type: criterion
+title: The prediction converges on the real load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For a simulated load whose true rate differs from the default, the prediction comes within the configured tolerance of the true time after the configured number of runs.
+links:
+  - target: REQ-TIME-TO-TARGET-001
+    type: criterion-of

@@ -1,0 +1,34 @@
+id: DEC-MISSED-SURPLUS-UPPER-BOUND
+type: decision
+category: tactical
+title: Missed surplus is counted as an upper bound and broken down by the constraint that held each load back
+status: active
+version: 1
+decided_by: david
+text: |
+  Missed surplus counts export up to each eligible load's room below its maximum, whatever held it back (its floor, the export margin, waiting for sustained surplus, a device protection), and attributes each part to that binding constraint, so a reader can set aside what they consider unavoidable.
+rationale: |
+  ## Context
+  OBL-OBJECTIVE-001.C2's narrower measure is a subset of this one, read from the breakdown.
+
+  ## Trade-offs
+  The total overstates what was avoidable; the breakdown corrects for it.
+
+  ## Reversibility
+  Accounting only.
+
+  ## Consequences
+  The predecessor's benchmark figures for missed surplus compare directly.
+options_considered:
+  - option: Count the upper bound and attribute it by constraint
+    reason_rejected: ""
+  - option: Estimate what the load would actually have drawn
+    reason_rejected: Not computable live; depends on a model of the controller.
+  - option: Count only export a load could take above its floor and within its protections
+    reason_rejected: Hides the predecessor's largest single loss, surplus below the floor, and the cost of each protection, which is what a maintainer tunes against.
+chosen: Count the upper bound and attribute it by constraint
+links:
+  - target: OBL-OBJECTIVE-001.C2
+    type: addresses
+  - target: JRN-TUNE-CONTROL-001.C3
+    type: addresses

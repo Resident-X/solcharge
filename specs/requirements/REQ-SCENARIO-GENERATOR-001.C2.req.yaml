@@ -1,0 +1,12 @@
+id: REQ-SCENARIO-GENERATOR-001.C2
+type: criterion
+title: The scenario set covers the stated condition classes
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The generated set includes clear, broken-cloud and overcast days across the year; steady, spiking and cycling house load; stale, missing, repeated, implausible and late measurements; sites with and without a battery; and loads of both control shapes that come and go, with demands of every grid allowance.
+links:
+  - target: REQ-SCENARIO-GENERATOR-001
+    type: criterion-of

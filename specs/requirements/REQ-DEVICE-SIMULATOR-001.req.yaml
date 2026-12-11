@@ -1,0 +1,16 @@
+id: REQ-DEVICE-SIMULATOR-001
+type: requirement
+category: functional
+title: Every supported device type can be exercised, faults included, without hardware
+status: active
+priority: must
+version: 1
+text: |
+  The system shall provide, for every supported device type, a simulated device with which every control and safety behaviour involving that type can be exercised without hardware.
+links:
+  - target: PER-MAINTAINER-001.C2
+    type: derives-from
+  - target: PER-MAINTAINER-001.C4
+    type: derives-from
+  - target: DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE
+    type: justified-by

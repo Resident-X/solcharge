@@ -1,0 +1,12 @@
+id: REQ-INTENDED-IMPORT-001.C2
+type: criterion
+title: Surplus-drawn power that causes import is unintended
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Surplus-drawn power taken by one load while another load's guaranteed draw imports is unintended import attributed to the load drawing on surplus.
+links:
+  - target: REQ-INTENDED-IMPORT-001
+    type: criterion-of

@@ -1,0 +1,14 @@
+id: REQ-TIME-TO-TARGET-001
+type: requirement
+category: functional
+title: The time a load needs to reach its target is predicted accurately for that load
+status: active
+priority: must
+version: 1
+text: |
+  The system shall predict, for each demand with a target, the time its load needs to reach the target from its current state, accurately for that particular load and without per-site tuning.
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: derives-from
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by

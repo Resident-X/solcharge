@@ -1,0 +1,12 @@
+id: REQ-FLOOR-HOLD-BOUND-001.C2
+type: criterion
+title: The time bound stops the load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The load is stopped, within its device protections, once the spell reaches the configured time, whatever the import.
+links:
+  - target: REQ-FLOOR-HOLD-BOUND-001
+    type: criterion-of

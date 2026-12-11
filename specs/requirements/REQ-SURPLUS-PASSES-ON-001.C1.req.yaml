@@ -1,0 +1,12 @@
+id: REQ-SURPLUS-PASSES-ON-001.C1
+type: criterion
+title: A smaller load fills in
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When surplus is below a higher-ranked demand's floor but covers a lower-ranked demand's floor, the lower-ranked demand's load runs.
+links:
+  - target: REQ-SURPLUS-PASSES-ON-001
+    type: criterion-of

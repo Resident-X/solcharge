@@ -1,0 +1,16 @@
+id: REQ-COMMISSIONING-CHECK-001
+type: requirement
+category: functional
+title: A commissioning check measures a load's response and fail-safe against its declaration, within every limit
+status: active
+priority: must
+version: 1
+text: |
+  The system shall provide, for each controlled load, a commissioning check that measures the load's response to commands across its configured range and its fall to its device fail-safe when control stops being refreshed, and reports each against its device type's declaration.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C2
+    type: derives-from
+  - target: PER-INSTALLER-001.C3
+    type: derives-from
+  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
+    type: justified-by

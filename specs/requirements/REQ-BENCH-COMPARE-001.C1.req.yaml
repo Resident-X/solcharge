@@ -1,0 +1,12 @@
+id: REQ-BENCH-COMPARE-001.C1
+type: criterion
+title: Differences are reported per scenario and in total
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For any pair of versions or tuning-value sets, the per-scenario and total difference in every benchmark score is reported, with tuning values chosen without changing code.
+links:
+  - target: REQ-BENCH-COMPARE-001
+    type: criterion-of

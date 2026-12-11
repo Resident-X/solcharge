@@ -1,0 +1,12 @@
+id: REQ-DEVICE-DECLARATION-001.C2
+type: criterion
+title: What a device cannot report is declared and treated as unconfirmed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A device type that cannot report a state the system relies on declares so, and the system then treats that state as unconfirmed.
+links:
+  - target: REQ-DEVICE-DECLARATION-001
+    type: criterion-of

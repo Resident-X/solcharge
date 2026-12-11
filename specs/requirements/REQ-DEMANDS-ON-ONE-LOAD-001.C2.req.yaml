@@ -1,0 +1,12 @@
+id: REQ-DEMANDS-ON-ONE-LOAD-001.C2
+type: criterion
+title: The next demand takes over at its own rank
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When one of a load's demands reaches its target, the load continues for its next unmet active demand at that demand's rank and allowance.
+links:
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001
+    type: criterion-of

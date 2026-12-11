@@ -1,0 +1,12 @@
+id: REQ-SITE-RECORDER-001.C2
+type: criterion
+title: Replays keep timing and order
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A replay presents each measurement at its recorded time and in its recorded order relative to the others.
+links:
+  - target: REQ-SITE-RECORDER-001
+    type: criterion-of

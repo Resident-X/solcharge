@@ -1,0 +1,32 @@
+id: DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE
+type: decision
+category: tactical
+title: Simulated devices speak the real device's control interface, so drivers are tested end to end
+status: active
+version: 1
+decided_by: david
+text: |
+  Each simulated device implements its device's own control interface, runs on the injected clock and has switchable deviations. Tests of the decision core alone may also use an in-memory stand-in at the load interface.
+rationale: |
+  ## Context
+  The predecessor's end-to-end suite ran the real daemon against a simulated charger in virtual time.
+
+  ## Trade-offs
+  Each simulator costs more to build.
+
+  ## Reversibility
+  Per device type.
+
+  ## Consequences
+  A new device type ships with its simulator.
+options_considered:
+  - option: Simulate at the device's control interface
+    reason_rejected: ""
+  - option: Simulate only at the load interface
+    reason_rejected: Faster, but leaves drivers, declared timing and protocol faults untested; the predecessor's live defects were protocol-level and reproduced only by its protocol-level simulator.
+chosen: Simulate at the device's control interface
+links:
+  - target: PER-MAINTAINER-001.C2
+    type: addresses
+  - target: PER-MAINTAINER-001.C4
+    type: addresses

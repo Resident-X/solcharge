@@ -1,0 +1,44 @@
+id: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+type: decision
+category: tactical
+title: A demand's grid allowance is surplus only, a minimum power, grid first, or by a deadline
+status: active
+version: 1
+decided_by: david
+text: |
+  Each demand states how much grid it may draw. Forced runs stand outside this: they run regardless of surplus within their duration, energy or time window, whether requested one-off or scheduled in the standing policy. The predecessor's modes map as: solar is surplus only; minimum plus solar is a minimum power at the floor; fixed rate and fixed-rate schedule rules are scheduled forced runs. Its grid budget (a fixed import on top of whatever surplus there is) is not carried over.
+rationale: |
+  ## Context
+  Pass 2 found that "grid up to a set power, with surplus on top" covered two predecessor modes with different behaviour and accounting. The owner chose to keep only the minimum-power reading.
+
+  ## Trade-offs
+  A minimum power is a guaranteed draw (DEF-GUARANTEED-DRAW), so it fits the one rule that guaranteed draw takes surplus first. A grid budget would be the only allowance whose import does not depend on the surplus.
+
+  ## Reversibility
+  Adding a grid budget back is additive.
+
+  ## Consequences
+  The predecessor's grid-budget behaviour is an intentional divergence (DEC-PREDECESSOR-DIVERGENCES).
+options_considered:
+  - option: 'Four grid allowances per demand: surplus only; a minimum power with surplus above it; grid first until the target; grid as needed from the latest start to the deadline'
+    reason_rejected: ""
+  - option: The pass-1 allowance "grid up to a set power, with surplus on top"
+    reason_rejected: 'Ambiguous between two predecessor modes that behave differently: minimum plus solar draws the larger of the floor and the surplus and imports only when the sun is below the floor, while the grid budget draws surplus plus the budget and imports the budget all day.'
+  - option: Keep a grid budget as a fifth allowance
+    reason_rejected: A fixed import on top of surplus is a crude way to go faster; a deadline or grid-first demand gets the load there for less, and the extra allowance doubles the behaviours to test.
+  - option: Keep the predecessor's per-device modes
+    reason_rejected: Modes belong to one device at a time and cannot express two demands on one load or a deadline.
+chosen: 'Four grid allowances per demand: surplus only; a minimum power with surplus above it; grid first until the target; grid as needed from the latest start to the deadline'
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEC-DEMAND-GRID-ALLOWANCE
+    type: supersedes

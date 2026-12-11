@@ -1,0 +1,14 @@
+id: REQ-DEMANDS-ON-ONE-LOAD-001
+type: requirement
+category: functional
+title: Several active demands on one load are served one at a time, each at its own rank
+status: active
+priority: must
+version: 1
+text: |
+  The system shall serve a load that has several active demands for one unmet demand at a time, at that demand's own rank and grid allowance.
+links:
+  - target: OBL-OBJECTIVE-001.C5
+    type: derives-from
+  - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
+    type: justified-by

@@ -1,0 +1,16 @@
+id: REQ-ENTITLEMENT-OWN-LOAD-001
+type: requirement
+category: functional
+title: A grid allowance entitles only its own load
+status: active
+priority: must
+version: 1
+text: |
+  The system shall limit each load's grid draw to what its own active demands' grid allowances permit, independent of other loads' allowances.
+links:
+  - target: PER-OWNER-001.C1
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C1
+    type: derives-from
+  - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+    type: justified-by

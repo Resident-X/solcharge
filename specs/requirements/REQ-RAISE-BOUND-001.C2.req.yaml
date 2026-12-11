@@ -1,0 +1,12 @@
+id: REQ-RAISE-BOUND-001.C2
+type: criterion
+title: No raise on brief surplus
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  No raise rests on surplus that has persisted for less than the configured time.
+links:
+  - target: REQ-RAISE-BOUND-001
+    type: criterion-of

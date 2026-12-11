@@ -1,0 +1,12 @@
+id: REQ-START-SUSTAINED-001.C2
+type: criterion
+title: Surplus before availability counts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Surplus that sustained the floor before the load became available counts, so a load that becomes available after surplus has persisted starts at once.
+links:
+  - target: REQ-START-SUSTAINED-001
+    type: criterion-of

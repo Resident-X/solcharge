@@ -1,0 +1,12 @@
+id: REQ-REQUEST-PROMPTNESS-001.C2
+type: criterion
+title: A forced run is not delayed by control tuning
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A forced run starts without waiting for sustained surplus or any other hold the system applies to its automatic behaviour.
+links:
+  - target: REQ-REQUEST-PROMPTNESS-001
+    type: criterion-of

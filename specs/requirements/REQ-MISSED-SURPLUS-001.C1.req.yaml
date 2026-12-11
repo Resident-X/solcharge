@@ -1,0 +1,12 @@
+id: REQ-MISSED-SURPLUS-001.C1
+type: criterion
+title: Missed surplus is bounded by export and room
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Missed surplus never exceeds the measured export or the summed room of the eligible loads, and is assigned to eligible loads in priority order, each up to its room.
+links:
+  - target: REQ-MISSED-SURPLUS-001
+    type: criterion-of

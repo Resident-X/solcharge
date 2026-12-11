@@ -1,0 +1,16 @@
+id: REQ-RAISE-BOUND-001
+type: requirement
+category: functional
+title: A raise is bounded by the latest measurement and by surplus that has persisted
+status: active
+priority: must
+version: 1
+text: |
+  The system shall raise a load's surplus-drawn power only to a level that both the latest site measurement and surplus persisting for at least the configured time support.
+links:
+  - target: OBL-OBJECTIVE-001.C3
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C1
+    type: derives-from
+  - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+    type: justified-by

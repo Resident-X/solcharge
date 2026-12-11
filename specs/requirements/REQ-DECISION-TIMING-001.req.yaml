@@ -1,0 +1,16 @@
+id: REQ-DECISION-TIMING-001
+type: requirement
+category: functional
+title: The system responds to each site measurement and to elapsed time without waiting
+status: active
+priority: must
+version: 1
+text: |
+  The system shall respond to each new site measurement before the next one arrives, and act on every time-dependent condition within the configured bound even when no input arrives.
+links:
+  - target: OBL-OBJECTIVE-001.C6
+    type: derives-from
+  - target: OBL-SAFETY-001.C4
+    type: derives-from
+  - target: OBL-SAFETY-001.C11
+    type: derives-from

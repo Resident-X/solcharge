@@ -1,0 +1,12 @@
+id: REQ-ONE-OFF-LIFETIME-001.C1
+type: criterion
+title: A request lapses at its end
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After the session ends or the stated time passes, the one-off target, deadline or stop no longer applies.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001
+    type: criterion-of

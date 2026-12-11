@@ -1,0 +1,12 @@
+id: REQ-HA-LOAD-PROGRESS-001.C1
+type: criterion
+title: The source of the demand is shown
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The presentation states whether the demand in force comes from the standing policy, a scheduled forced run or a one-off request.
+links:
+  - target: REQ-HA-LOAD-PROGRESS-001
+    type: criterion-of

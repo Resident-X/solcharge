@@ -1,0 +1,7 @@
+id: DEF-LATEST-START
+type: definition
+title: latest start
+status: active
+version: 1
+text: |
+  A deadline demand's latest start is the latest moment from which its load, at the draw it can achieve within its hard limits, device protections and any import cap, still reaches the demand's target by its deadline, brought forward by the configured margin. From its latest start until its target is reached or the demand ends, the demand is urgent.

@@ -1,0 +1,12 @@
+id: REQ-SCENARIO-GENERATOR-001.C3
+type: criterion
+title: Events are not artificially regular
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Within a scenario, successive cloud and house-load events differ in size, duration and spacing, except for loads that cycle by nature.
+links:
+  - target: REQ-SCENARIO-GENERATOR-001
+    type: criterion-of

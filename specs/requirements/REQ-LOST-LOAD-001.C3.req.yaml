@@ -1,0 +1,12 @@
+id: REQ-LOST-LOAD-001.C3
+type: criterion
+title: Losing the link does not end the session
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load's session continues while the load is lost; losing the link to a load does not by itself make the load unavailable.
+links:
+  - target: REQ-LOST-LOAD-001
+    type: criterion-of

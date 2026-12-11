@@ -1,0 +1,12 @@
+id: REQ-DECISION-TIMING-001.C1
+type: criterion
+title: Each measurement is acted on before the next
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The response to a new site measurement is decided before the next site measurement arrives.
+links:
+  - target: REQ-DECISION-TIMING-001
+    type: criterion-of

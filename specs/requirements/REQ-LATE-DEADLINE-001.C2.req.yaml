@@ -1,0 +1,12 @@
+id: REQ-LATE-DEADLINE-001.C2
+type: criterion
+title: A missed deadline stays urgent
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After its deadline passes unmet, the demand stays urgent until its target is reached or its window or session ends.
+links:
+  - target: REQ-LATE-DEADLINE-001
+    type: criterion-of

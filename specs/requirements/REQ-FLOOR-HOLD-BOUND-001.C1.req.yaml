@@ -1,0 +1,12 @@
+id: REQ-FLOOR-HOLD-BOUND-001.C1
+type: criterion
+title: The import bound stops the load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The load is stopped, within its device protections, once the unintended import of the spell reaches the configured amount.
+links:
+  - target: REQ-FLOOR-HOLD-BOUND-001
+    type: criterion-of

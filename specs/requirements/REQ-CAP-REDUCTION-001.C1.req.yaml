@@ -1,0 +1,12 @@
+id: REQ-CAP-REDUCTION-001.C1
+type: criterion
+title: The response time is bounded
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The first reduction is commanded no later than the configured time after import first exceeds the cap.
+links:
+  - target: REQ-CAP-REDUCTION-001
+    type: criterion-of

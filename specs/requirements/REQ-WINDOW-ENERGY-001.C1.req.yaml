@@ -1,0 +1,12 @@
+id: REQ-WINDOW-ENERGY-001.C1
+type: criterion
+title: Energy adds up across sessions within one occurrence
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Energy drawn in several sessions within one occurrence of a window counts toward that occurrence's target.
+links:
+  - target: REQ-WINDOW-ENERGY-001
+    type: criterion-of

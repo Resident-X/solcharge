@@ -1,0 +1,12 @@
+id: REQ-RECORDED-DATA-PRIVATE-001.C2
+type: criterion
+title: The repository holds no recorded site data
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The repository contains no recorded site data.
+links:
+  - target: REQ-RECORDED-DATA-PRIVATE-001
+    type: criterion-of

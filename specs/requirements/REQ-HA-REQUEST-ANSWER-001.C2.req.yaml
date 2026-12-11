@@ -1,0 +1,12 @@
+id: REQ-HA-REQUEST-ANSWER-001.C2
+type: criterion
+title: A refused request changes nothing
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A refused request leaves every setting and demand as it was; no request is partly applied or adjusted to fit its bounds.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001
+    type: criterion-of

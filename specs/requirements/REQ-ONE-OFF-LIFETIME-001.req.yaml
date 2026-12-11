@@ -1,0 +1,16 @@
+id: REQ-ONE-OFF-LIFETIME-001
+type: requirement
+category: functional
+title: A one-off request lasts for its session or its stated time, then the standing policy resumes
+status: active
+priority: must
+version: 1
+text: |
+  The system shall apply a one-off request only until its session ends or, for a load without sessions, its stated time passes, and then return the load to its standing demands.
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: derives-from
+  - target: JRN-SESSION-TARGET-001.C1
+    type: derives-from
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by

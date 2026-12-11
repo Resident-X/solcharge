@@ -1,0 +1,14 @@
+id: REQ-RECORDS-PERSIST-001
+type: requirement
+category: functional
+title: Energy totals and records survive restarts
+status: active
+priority: must
+version: 1
+text: |
+  The system shall preserve each load's and the site's energy totals, session records, deadline outcomes and what it has learned about each load across restarts of the system.
+links:
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: derives-from
+  - target: JRN-SESSION-TARGET-001.C3
+    type: derives-from

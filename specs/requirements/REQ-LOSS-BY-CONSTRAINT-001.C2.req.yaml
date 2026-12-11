@@ -1,0 +1,12 @@
+id: REQ-LOSS-BY-CONSTRAINT-001.C2
+type: criterion
+title: Per-constraint totals close
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For every load and interval, the per-constraint totals of unintended import and of missed surplus each equal the class total, with no remainder.
+links:
+  - target: REQ-LOSS-BY-CONSTRAINT-001
+    type: criterion-of

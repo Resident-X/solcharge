@@ -1,0 +1,12 @@
+id: REQ-DECISION-TIMING-001.C3
+type: criterion
+title: A stall is reported
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A gap in deciding longer than the configured bound is reported as a fault of the system.
+links:
+  - target: REQ-DECISION-TIMING-001
+    type: criterion-of

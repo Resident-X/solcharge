@@ -1,0 +1,34 @@
+id: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+type: decision
+category: tactical
+title: A one-off target replaces the targets of the load's standing demands for its session
+status: active
+version: 1
+decided_by: david
+text: |
+  A one-off target, with its optional deadline, replaces for the session or stated time the target of each active standing demand of that load; each demand keeps its own priority and grid allowance. A one-off deadline makes the load's highest-priority active demand a deadline demand for that session. Forced runs ignore targets.
+rationale: |
+  ## Context
+  DEC-PRIORITY-ATTACHES-TO-DEMANDS says a one-off request never reorders priorities but not which priority its target takes.
+
+  ## Trade-offs
+  The household member cannot raise a load above the owner's order; that is intended.
+
+  ## Reversibility
+  Changing the rule changes only how requests are applied.
+
+  ## Consequences
+  No new policy setting is needed.
+options_considered:
+  - option: Replace the standing targets of that load for the session, keeping priorities and allowances
+    reason_rejected: ""
+  - option: Add the one-off target as a new demand at a priority the policy assigns per load
+    reason_rejected: Adds a policy setting for every load.
+  - option: Cap the standing targets with the one-off target
+    reason_rejected: Cannot raise a standing target, so "I need it full today" is impossible.
+chosen: Replace the standing targets of that load for the session, keeping priorities and allowances
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: addresses
+  - target: JRN-SESSION-TARGET-001.C1
+    type: addresses

@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Every value that bounds safety (hard limits, the site's import limit, measurement freshness bounds and plausible ranges, device protections, fallback grace, fail-safe confirmation time) comes only from the installation configuration; no run-time control changes one or causes a command beyond one.
+  Every value that bounds safety (hard limits, the site's import limit and how long import may stay above it, measurement freshness bounds and plausible ranges, device protections, fallback grace, fail-safe confirmation time) comes only from the installation configuration; no run-time control changes one or causes a command beyond one.
 links:
   - target: OBL-SAFETY-001
     type: criterion-of

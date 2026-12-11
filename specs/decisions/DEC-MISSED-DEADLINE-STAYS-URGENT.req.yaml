@@ -1,0 +1,34 @@
+id: DEC-MISSED-DEADLINE-STAYS-URGENT
+type: decision
+category: tactical
+title: A deadline demand that misses its deadline stays urgent until its target is reached or the demand ends
+status: active
+version: 1
+decided_by: david
+text: |
+  A deadline marks when the need starts, not when it stops. A deadline demand that has passed its latest start, including one that becomes active already late, stays urgent past its deadline until its target is reached or its window or session ends. The owner bounds how long by the demand's window.
+rationale: |
+  ## Context
+  Pass 1 said what happens before a deadline but not after it is missed.
+
+  ## Trade-offs
+  Can import in the evening; the window bounds it.
+
+  ## Reversibility
+  A later per-demand option is additive.
+
+  ## Consequences
+  Every miss is recorded with its cause (REQ-DEADLINE-OUTCOME-001).
+options_considered:
+  - option: Keep serving it as urgent until the target is reached or the window or session ends
+    reason_rejected: ""
+  - option: Drop the demand at its deadline
+    reason_rejected: The household still wants the hot water or the car after the deadline.
+  - option: Fall back to surplus only after the deadline
+    reason_rejected: Leaves the need unmet into the evening on a cloudy day.
+chosen: Keep serving it as urgent until the target is reached or the window or session ends
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: JRN-UNATTENDED-DAY-001.C1
+    type: addresses

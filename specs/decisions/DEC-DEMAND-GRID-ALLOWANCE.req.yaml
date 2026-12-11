@@ -2,7 +2,7 @@ id: DEC-DEMAND-GRID-ALLOWANCE
 type: decision
 category: tactical
 title: A demand's grid allowance is surplus only, grid up to a set power, grid first, or by a deadline
-status: active
+status: deprecated
 version: 1
 decided_by: david
 text: |

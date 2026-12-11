@@ -1,0 +1,7 @@
+id: DEF-MISSED-SURPLUS
+type: definition
+title: missed surplus
+status: active
+version: 1
+text: |
+  Missed surplus is power exported while a controlled load whose unmet demand permits surplus draw had room below its maximum draw to take it, counted up to that room and attributed to the constraint that held the load back. It is an upper bound on the surplus the system could have used; unused surplus means the same.

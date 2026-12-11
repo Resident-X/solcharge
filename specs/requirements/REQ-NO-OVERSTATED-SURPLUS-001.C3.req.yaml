@@ -1,0 +1,12 @@
+id: REQ-NO-OVERSTATED-SURPLUS-001.C3
+type: criterion
+title: Uncertain draw never blocks a reduction
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A reduction prompted by import goes ahead while any load's draw is uncertain or its measurement is stale.
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001
+    type: criterion-of

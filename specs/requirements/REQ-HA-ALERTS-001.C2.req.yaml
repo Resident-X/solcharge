@@ -1,0 +1,12 @@
+id: REQ-HA-ALERTS-001.C2
+type: criterion
+title: An alert clears with its cause
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  An alert stops being presented as active once its cause no longer holds.
+links:
+  - target: REQ-HA-ALERTS-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-FLOOR-HOLD-BOUND-001.C3
+type: criterion
+title: A short dip does not stop the load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A spell that ends before reaching either bound leaves the load running.
+links:
+  - target: REQ-FLOOR-HOLD-BOUND-001
+    type: criterion-of

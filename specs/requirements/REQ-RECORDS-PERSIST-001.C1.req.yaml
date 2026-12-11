@@ -1,0 +1,12 @@
+id: REQ-RECORDS-PERSIST-001.C1
+type: criterion
+title: A restart loses at most the configured interval
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After a restart every total and record reflects all energy accounted up to no more than the configured interval before the stop, and a session in progress continues with its energy.
+links:
+  - target: REQ-RECORDS-PERSIST-001
+    type: criterion-of

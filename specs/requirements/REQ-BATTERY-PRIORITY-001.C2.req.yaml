@@ -1,0 +1,12 @@
+id: REQ-BATTERY-PRIORITY-001.C2
+type: criterion
+title: Above its threshold its charging is free for loads
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Once the battery is at or above its threshold, the power it is charging from is offered to demands as surplus.
+links:
+  - target: REQ-BATTERY-PRIORITY-001
+    type: criterion-of

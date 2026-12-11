@@ -1,0 +1,12 @@
+id: REQ-SESSION-RECORD-001.C1
+type: criterion
+title: Session classes add up
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A session record's solar, intended import and unintended import sum to the session's energy.
+links:
+  - target: REQ-SESSION-RECORD-001
+    type: criterion-of

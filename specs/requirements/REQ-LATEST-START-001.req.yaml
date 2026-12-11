@@ -1,0 +1,18 @@
+id: REQ-LATEST-START-001
+type: requirement
+category: functional
+title: A deadline demand's latest start follows the load's actual progress
+status: active
+priority: must
+version: 1
+text: |
+  The system shall recompute each deadline demand's latest start whenever its load's state or predicted time to target changes.
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: derives-from
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: derives-from
+  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
+    type: justified-by
+  - target: DEF-LATEST-START
+    type: uses-term

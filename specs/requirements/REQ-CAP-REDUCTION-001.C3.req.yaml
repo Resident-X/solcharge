@@ -1,0 +1,12 @@
+id: REQ-CAP-REDUCTION-001.C3
+type: criterion
+title: Reductions follow rank
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With several loads drawing, surplus-drawn power is reduced before any guaranteed draw, and within each the lowest-ranked demand's load is reduced first.
+links:
+  - target: REQ-CAP-REDUCTION-001
+    type: criterion-of

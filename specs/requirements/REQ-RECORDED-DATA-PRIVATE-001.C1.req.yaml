@@ -1,0 +1,12 @@
+id: REQ-RECORDED-DATA-PRIVATE-001.C1
+type: criterion
+title: Without recorded data the suite still runs
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With no location supplied, every test and benchmark run that needs recorded data is skipped and reported as skipped, and the rest run.
+links:
+  - target: REQ-RECORDED-DATA-PRIVATE-001
+    type: criterion-of

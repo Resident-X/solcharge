@@ -1,0 +1,16 @@
+id: REQ-IMPORT-CONSERVATION-001
+type: requirement
+category: functional
+title: Load-caused import is shared between loads without double counting
+status: active
+priority: must
+version: 1
+text: |
+  The system shall attribute load-caused import to individual controlled loads so that, at every moment with fresh site measurements, the import attributed to all of them together equals the lesser of the site's import and their total measured draw.
+links:
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: derives-from
+  - target: JRN-UNATTENDED-DAY-001.C2
+    type: derives-from
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by

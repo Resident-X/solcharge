@@ -4,4 +4,4 @@ title: standing policy
 status: active
 version: 1
 text: |
-  The standing policy is the site owner's description of how the site runs hands-off: the standing demands, the schedules they follow, any scheduled forced runs, the priority order between demands, an optional peak-import cap, and per load the bounds on one-off requests (whether forced runs and stop requests are allowed, and the most a forced run may draw). It can be changed at run time, but never beyond the installation configuration. One-off requests sit on top of it for a session or a stated time.
+  The standing policy is the site owner's description of how the site runs hands-off: the standing demands, the schedules they follow, any scheduled forced runs, the priority order between demands, where a site battery's charging sits in that order and up to what state of charge, an optional peak-import cap, and per load the bounds on one-off requests (whether forced runs and stop requests are allowed, and the most a forced run may draw). It can be changed at run time, but never beyond the installation configuration. One-off requests sit on top of it for a session or a stated time.

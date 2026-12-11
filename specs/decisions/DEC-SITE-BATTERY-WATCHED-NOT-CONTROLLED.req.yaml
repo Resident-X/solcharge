@@ -1,0 +1,38 @@
+id: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+type: decision
+category: tactical
+title: A site battery is measured and yielded to, not commanded
+status: active
+version: 1
+decided_by: david
+text: |
+  Where a site has a battery, the installer declares it with a measurement of its charging and discharging power, and optionally its state of charge. Power the battery is charging from counts as surplus, because its own controller charges less when loads draw more; its discharge never counts as surplus. Below the state of charge the standing policy sets, the battery holds its place in the priority order and the system yields to it by not raising lower-priority loads into its charging. Draw a battery covers is treated as import for control and accounting, attributed to the battery discharging. Commanding the battery, for example to stop it discharging into a load, is left to a later battery device type.
+rationale: |
+  ## Context
+  Without a battery measurement the grid meter shows neither the surplus going into the battery nor the battery covering a load.
+
+  ## Trade-offs
+  Counting battery cover as import is conservative: a forced run covered by the battery at night shows as intended import.
+
+  ## Reversibility
+  A battery device type that commands the battery can be added later.
+
+  ## Consequences
+  A site with an undeclared battery is not supported; the scenario generator includes a battery that follows the meter.
+options_considered:
+  - option: Measure the battery, treat its charging as usable surplus and its discharge as import, and yield to it by priority
+    reason_rejected: ""
+  - option: Refuse sites with a battery
+    reason_rejected: Batteries are common at solar sites; refusing them breaks the any-site intent.
+  - option: Treat the battery as house load
+    reason_rejected: Its charging hides surplus and its discharge hides load-caused import, so loads would drain it.
+  - option: Command the battery now
+    reason_rejected: Needs a driver per battery type and a policy for the battery against loads; not needed to stop loads draining it.
+chosen: Measure the battery, treat its charging as usable surplus and its discharge as import, and yield to it by priority
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses
+  - target: OBL-SAFETY-001.C1
+    type: addresses
+  - target: DEF-SITE-BATTERY
+    type: uses-term

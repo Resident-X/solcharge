@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-VALIDITY-001
+type: requirement
+category: functional
+title: A load is controlled only while a passed commissioning check covers its current device and configuration
+status: active
+priority: must
+version: 1
+text: |
+  The system shall control a load only while a passed commissioning check covers that load's current device and its current entry in the installation configuration.
+links:
+  - target: PER-INSTALLER-001.C3
+    type: derives-from

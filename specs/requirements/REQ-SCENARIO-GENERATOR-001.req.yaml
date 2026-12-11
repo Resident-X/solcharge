@@ -1,0 +1,16 @@
+id: REQ-SCENARIO-GENERATOR-001
+type: requirement
+category: functional
+title: Generated scenarios are reproducible and cover the conditions the system must handle
+status: active
+priority: must
+version: 1
+text: |
+  The system shall generate test and benchmark scenarios, each reproducible exactly from its identifier, that vary solar, house load, site batteries, measurement quality, and controlled loads with their availability and demands.
+links:
+  - target: JRN-TUNE-CONTROL-001.C1
+    type: derives-from
+  - target: JRN-TUNE-CONTROL-001.C5
+    type: derives-from
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by

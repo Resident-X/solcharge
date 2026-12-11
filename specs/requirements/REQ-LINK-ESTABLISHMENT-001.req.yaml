@@ -1,0 +1,18 @@
+id: REQ-LINK-ESTABLISHMENT-001
+type: requirement
+category: functional
+title: Every time a load's link is established the load is confirmed before it is commanded above its floor
+status: active
+priority: must
+version: 1
+text: |
+  The system shall, each time its link to a load is established, confirm that the load meets its device type's declaration and that its device fail-safe is armed before commanding it above its floor.
+links:
+  - target: OBL-SAFETY-001.C7
+    type: derives-from
+  - target: OBL-SAFETY-001.C10
+    type: derives-from
+  - target: DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR
+    type: justified-by
+  - target: DEC-DEVICES-OWN-THEIR-FAIL-SAFE
+    type: justified-by

@@ -1,0 +1,16 @@
+id: REQ-HA-LOAD-PROGRESS-001
+type: requirement
+category: interface
+title: Each load shows the demand it is serving and its progress toward it
+status: active
+priority: must
+version: 1
+text: |
+  The system shall present, for each controlled load, the demand or one-off request it is serving, that demand's target and deadline, and the progress toward the target.
+links:
+  - target: PER-HOUSEHOLD-001.C2
+    type: derives-from
+  - target: PER-OWNER-001.C4
+    type: derives-from
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by

@@ -1,0 +1,12 @@
+id: REQ-TIME-TO-TARGET-001.C1
+type: criterion
+title: The prediction is cautious until the load is known
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Until a load has run the configured number of times, its prediction is no shorter than the configured cautious default.
+links:
+  - target: REQ-TIME-TO-TARGET-001
+    type: criterion-of

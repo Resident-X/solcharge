@@ -1,0 +1,12 @@
+id: REQ-LINK-ESTABLISHMENT-001.C4
+type: criterion
+title: Nothing is carried across a break
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Confirmation and sustained-surplus evidence about the load from before an interruption are not used after it.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001
+    type: criterion-of

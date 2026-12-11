@@ -1,0 +1,12 @@
+id: REQ-DEMAND-WINDOWS-001.C2
+type: criterion
+title: A window's end withdraws its justification
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When a window ends its demand no longer justifies draw, and the load falls back to what its remaining entitlement allows, within its device protections.
+links:
+  - target: REQ-DEMAND-WINDOWS-001
+    type: criterion-of

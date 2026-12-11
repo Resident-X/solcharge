@@ -1,0 +1,16 @@
+id: REQ-LOST-LOAD-001
+type: requirement
+category: functional
+title: A lost load is counted against the site limit at the most it may still be drawing
+status: active
+priority: must
+version: 1
+text: |
+  While the system has lost a controlled load, it shall count that load against the site's hard limit at the highest draw it may be taking, which is its last command until its declared fail-safe time has passed and its fail-safe draw afterwards.
+links:
+  - target: OBL-SAFETY-001.C8
+    type: derives-from
+  - target: JRN-CONFIGURE-SITE-001.C3
+    type: derives-from
+  - target: DEC-DEVICES-OWN-THEIR-FAIL-SAFE
+    type: justified-by

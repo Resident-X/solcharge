@@ -1,0 +1,20 @@
+id: REQ-DEVICE-DECLARATION-001
+type: requirement
+category: interface
+title: Each supported device type declares what it guarantees
+status: active
+priority: must
+version: 1
+text: |
+  The system shall hold, for every supported device type, a declaration of its control shape, its commandable range and resolution, its response time, its device protections, its device fail-safe and how soon that engages, and the states and measurements it reports.
+links:
+  - target: JRN-ADD-DEVICE-TYPE-001.C2
+    type: derives-from
+  - target: PER-MAINTAINER-001.C4
+    type: derives-from
+  - target: JRN-CONFIGURE-SITE-001.C4
+    type: derives-from
+  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
+    type: justified-by
+  - target: DEF-DEVICE-TYPE
+    type: uses-term

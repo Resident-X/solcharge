@@ -1,0 +1,18 @@
+id: REQ-BATTERY-PRIORITY-001
+type: requirement
+category: functional
+title: A site battery holds its place in the priority order up to its configured state of charge
+status: active
+priority: must
+version: 1
+text: |
+  The system shall leave a site battery the surplus it is charging from, ahead of lower-priority demands, while its state of charge is below the threshold the standing policy sets.
+links:
+  - target: OBL-OBJECTIVE-001.C5
+    type: derives-from
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term

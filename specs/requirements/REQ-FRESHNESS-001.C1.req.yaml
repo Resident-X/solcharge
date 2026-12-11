@@ -1,0 +1,12 @@
+id: REQ-FRESHNESS-001.C1
+type: criterion
+title: A source clock offset does not change the freshness verdict
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A source whose clock is wrong by any amount yields the same fresh or stale verdict at the same moments as one whose clock is correct.
+links:
+  - target: REQ-FRESHNESS-001
+    type: criterion-of

@@ -1,0 +1,18 @@
+id: REQ-MISSED-SURPLUS-001
+type: requirement
+category: functional
+title: Missed surplus is measured against the room of loads that could have taken it
+status: active
+priority: must
+version: 1
+text: |
+  The system shall measure missed surplus as exported power up to the total room below their maximum draw of the loads whose unmet demand permits surplus draw, and attribute it to those loads.
+links:
+  - target: OBL-OBJECTIVE-001.C2
+    type: derives-from
+  - target: JRN-TUNE-CONTROL-001.C2
+    type: derives-from
+  - target: DEC-MISSED-SURPLUS-UPPER-BOUND
+    type: justified-by
+  - target: DEF-MISSED-SURPLUS
+    type: uses-term

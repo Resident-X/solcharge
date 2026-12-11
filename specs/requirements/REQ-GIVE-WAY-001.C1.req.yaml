@@ -1,0 +1,12 @@
+id: REQ-GIVE-WAY-001.C1
+type: criterion
+title: Giving way respects device protections
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A lower-ranked load is not stopped against its device protections; the higher-ranked demand waits until it may be.
+links:
+  - target: REQ-GIVE-WAY-001
+    type: criterion-of

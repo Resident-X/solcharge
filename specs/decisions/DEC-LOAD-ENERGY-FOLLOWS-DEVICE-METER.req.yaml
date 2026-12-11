@@ -1,0 +1,34 @@
+id: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
+type: decision
+category: tactical
+title: A load's total energy follows the device's own cumulative meter; the unexplained residual is import
+status: active
+version: 1
+decided_by: david
+text: |
+  Where a device type reports cumulative energy, a load's total is that meter's increase. The split into solar, intended and unintended import comes from measured power against site measurements, and any residual between meter and split (gaps, restarts, link loss) is import, never solar.
+rationale: |
+  ## Context
+  The predecessor took session energy from the charger's meter but its ledger from integrated power, so the two disagreed after any gap.
+
+  ## Trade-offs
+  Device types without a meter report their unaccounted gaps instead.
+
+  ## Reversibility
+  Accounting only.
+
+  ## Consequences
+  An intentional divergence from the predecessor's ledger.
+options_considered:
+  - option: Total from the device meter, split from measured power, residual as import
+    reason_rejected: ""
+  - option: Integrate measured power only
+    reason_rejected: Loses energy across every gap, so the classes stop adding up to the load's measured energy after a restart.
+  - option: Scale the classes to the meter
+    reason_rejected: Would count unobserved energy partly as solar.
+chosen: Total from the device meter, split from measured power, residual as import
+links:
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: addresses
+  - target: JRN-REVIEW-ENERGY-001.C3
+    type: addresses

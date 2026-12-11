@@ -1,0 +1,12 @@
+id: REQ-HA-SITE-VIEW-001.C1
+type: criterion
+title: Stale is shown as stale
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Within the configured time of a site measurement becoming stale it is presented as stale, never with its last value as current.
+links:
+  - target: REQ-HA-SITE-VIEW-001
+    type: criterion-of

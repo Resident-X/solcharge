@@ -1,0 +1,14 @@
+id: REQ-GIVE-WAY-001
+type: requirement
+category: functional
+title: A lower-ranked load gives way to a waiting higher-ranked demand once the surplus would sustain it
+status: active
+priority: must
+version: 1
+text: |
+  The system shall reduce or stop lower-ranked loads when the surplus they draw, with any surplus left over, has sustained a waiting higher-ranked demand's floor for the configured time.
+links:
+  - target: OBL-OBJECTIVE-001.C5
+    type: derives-from
+  - target: DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME
+    type: justified-by

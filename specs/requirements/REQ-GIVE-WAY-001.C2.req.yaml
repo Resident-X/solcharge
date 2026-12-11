@@ -1,0 +1,12 @@
+id: REQ-GIVE-WAY-001.C2
+type: criterion
+title: Transients cause no give-way
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Surplus that has not persisted for the configured time causes no load to give way.
+links:
+  - target: REQ-GIVE-WAY-001
+    type: criterion-of

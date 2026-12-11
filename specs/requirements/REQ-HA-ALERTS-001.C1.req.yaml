@@ -1,0 +1,12 @@
+id: REQ-HA-ALERTS-001.C1
+type: criterion
+title: An alert is raised promptly
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  An alert is presented within the configured time of its condition being detected.
+links:
+  - target: REQ-HA-ALERTS-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-IMPORT-CONSERVATION-001.C3
+type: criterion
+title: Site totals are the sum of load totals
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each site-level class total equals the sum of that class over the controlled loads, for today and in total.
+links:
+  - target: REQ-IMPORT-CONSERVATION-001
+    type: criterion-of

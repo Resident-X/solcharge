@@ -1,0 +1,18 @@
+id: REQ-BATTERY-SURPLUS-001
+type: requirement
+category: functional
+title: A site battery's charging counts as surplus and its discharge never does
+status: active
+priority: must
+version: 1
+text: |
+  Where the site has a battery, the system shall count the power the battery is charging from as surplus and the power it is discharging as import.
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C1
+    type: derives-from
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEF-SITE-BATTERY
+    type: uses-term

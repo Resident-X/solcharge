@@ -1,0 +1,14 @@
+id: REQ-LOCAL-TIME-001
+type: requirement
+category: constraint
+title: Schedules, deadlines and daily totals follow the site's local time
+status: active
+priority: must
+version: 1
+text: |
+  The system shall reckon schedules, deadlines and daily totals in the site's configured local time.
+links:
+  - target: JRN-SET-POLICY-001.C1
+    type: derives-from
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: derives-from

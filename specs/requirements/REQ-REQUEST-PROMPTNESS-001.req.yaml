@@ -1,0 +1,16 @@
+id: REQ-REQUEST-PROMPTNESS-001
+type: requirement
+category: functional
+title: An accepted one-off request is held back only by hard limits, declared protections, faults and confirmation
+status: active
+priority: must
+version: 1
+text: |
+  The system shall act on an accepted one-off request without waiting on any hold of its own other than hard limits, declared device protections, a fault and confirmation that the load followed its last change.
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C15
+    type: derives-from
+  - target: DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+    type: justified-by

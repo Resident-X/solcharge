@@ -1,0 +1,12 @@
+id: REQ-SCENARIO-GENERATOR-001.C1
+type: criterion
+title: A scenario is identical wherever it is generated
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The same scenario identifier gives an identical scenario on every run and every supported platform.
+links:
+  - target: REQ-SCENARIO-GENERATOR-001
+    type: criterion-of

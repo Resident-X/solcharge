@@ -4,4 +4,4 @@ title: load-caused import
 status: active
 version: 1
 text: |
-  Load-caused import is grid import that would not have occurred had the controlled loads drawn less. It is attributed to individual controlled loads. It is intended when a demand's grid allowance or a forced run entitled the load to it, and unintended otherwise (for example reaction lag, or a load held at its floor without entitlement). Whether import is intended follows only from entitlements; no setting relabels it.
+  Load-caused import is grid import that would not have occurred had the controlled loads drawn less. It is attributed to individual controlled loads. It is intended where it is the part of a load's guaranteed draw that surplus did not cover, and unintended otherwise (for example reaction lag, or surplus-drawn power taken while another load's guaranteed draw was importing). Whether import is intended follows only from entitlements; no setting relabels it.

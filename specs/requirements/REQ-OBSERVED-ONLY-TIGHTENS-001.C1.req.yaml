@@ -1,0 +1,12 @@
+id: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+type: criterion
+title: A coarser device is commanded coarsely
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that rejects or rounds a command's resolution is thereafter commanded only at values it applies at or below the intended draw.
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001
+    type: criterion-of

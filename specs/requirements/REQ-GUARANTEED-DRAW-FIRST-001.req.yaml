@@ -1,0 +1,18 @@
+id: REQ-GUARANTEED-DRAW-FIRST-001
+type: requirement
+category: functional
+title: Guaranteed draw is served from surplus before any demand's surplus-drawn power
+status: active
+priority: must
+version: 1
+text: |
+  The system shall supply each load's guaranteed draw from surplus before offering surplus to any demand's surplus-drawn power, and share the remaining surplus in priority order.
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C5
+    type: derives-from
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term

@@ -1,0 +1,12 @@
+id: REQ-SESSION-RECORD-001.C2
+type: criterion
+title: The target outcome is recorded
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A session record states the target set for it, if any, whether it was reached, and when.
+links:
+  - target: REQ-SESSION-RECORD-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-DEVICE-SIMULATOR-001.C1
+type: criterion
+title: A well-behaved simulator passes commissioning
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each simulated device, set to behave as declared, passes its device type's commissioning check without real time.
+links:
+  - target: REQ-DEVICE-SIMULATOR-001
+    type: criterion-of

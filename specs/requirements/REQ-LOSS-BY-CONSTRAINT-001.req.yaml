@@ -1,0 +1,18 @@
+id: REQ-LOSS-BY-CONSTRAINT-001
+type: requirement
+category: functional
+title: Unintended import and missed surplus are totalled by binding constraint
+status: active
+priority: must
+version: 1
+text: |
+  The system shall attribute each load's unintended import and missed surplus to the binding constraint of the decision in force for that load when the energy was drawn or exported.
+links:
+  - target: PER-MAINTAINER-001.C3
+    type: derives-from
+  - target: JRN-TUNE-CONTROL-001.C3
+    type: derives-from
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term

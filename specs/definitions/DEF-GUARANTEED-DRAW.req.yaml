@@ -1,0 +1,7 @@
+id: DEF-GUARANTEED-DRAW
+type: definition
+title: guaranteed draw
+status: active
+version: 1
+text: |
+  A load's guaranteed draw is the part of its draw it takes whatever the surplus: for a forced run, its set power; for a grid-first demand or an urgent deadline demand, what it needs within its limits; for a demand with a minimum-power allowance, that power; for a surplus-only demand, none. Draw above the guaranteed draw is surplus-drawn power. The guaranteed draw is served from surplus first, and only the part surplus does not cover is intended import.

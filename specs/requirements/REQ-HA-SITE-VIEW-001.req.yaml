@@ -1,0 +1,14 @@
+id: REQ-HA-SITE-VIEW-001
+type: requirement
+category: interface
+title: The site's measurements and surplus are shown with their freshness
+status: active
+priority: must
+version: 1
+text: |
+  The system shall present to the home-automation system the site's current measurements, the surplus it derives from them, and whether each measurement is fresh.
+links:
+  - target: PER-OWNER-001.C4
+    type: derives-from
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by

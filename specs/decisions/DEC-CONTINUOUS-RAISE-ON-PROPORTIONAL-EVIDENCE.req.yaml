@@ -1,0 +1,40 @@
+id: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+type: decision
+category: tactical
+title: A continuous load rises on evidence proportional to the rise and is cut on the first measurement showing real import
+status: active
+version: 1
+decided_by: david
+text: |
+  A rise of a given size needs surplus sustained for a time that grows with the size of the rise, between a configured minimum and a configured full period, and needs both the recent mean and the latest measurement to support it; surplus sustained for the full period is taken up in one change. A cut acts on the latest measurement alone, only when it shows real import beyond entitlement; export inside the configured margin is no reason to cut, and a rise needs the configured hysteresis above the current level. Surplus is smoothed net of controlled loads, never the raw grid signal. All times, margins and hysteresis are configuration.
+rationale: |
+  ## Context
+  Raising is where reaction-lag import and missed surplus trade off; cutting is where import is stopped. The predecessor's tuning compared these variants on synthetic fixtures and a recorded day.
+
+  ## Trade-offs
+  Proportional evidence beat the alternatives on capture, number of changes and reversals; the deadband costs a little capture for far less device wear.
+
+  ## Reversibility
+  Any variant can be re-run on the benchmark; the constants are configuration.
+
+  ## Consequences
+  REQ-RAISE-BOUND-001 and REQ-IMPORT-CUT-001 state the needs; this decision is how they are met for continuous loads.
+options_considered:
+  - option: Evidence-proportional rise with a deadband of export margin plus hysteresis, and an immediate cut on real import
+    reason_rejected: ""
+  - option: A fixed step per interval
+    reason_rejected: 'Slow: on the synthetic plug-in after steady sun it took minutes and many changes where the chosen rule took seconds and one, and it captured less on a cloudy fixture.'
+  - option: 'Two tiers: jump to a proven level, then small trims'
+    reason_rejected: Worse on every fixture, with many more changes and reversals at cloud edges.
+  - option: A faster evidence rate or a shorter minimum
+    reason_rejected: Chases short sun spells and flaps on measurement noise; added reaction-lag import on the recorded day.
+  - option: Cut whenever export falls below the margin
+    reason_rejected: Flapped while the site was exporting well beyond the margin; the deadband removed almost all noise-driven reversals and raised capture.
+  - option: Smooth the combined grid signal
+    reason_rejected: The controller then reacts to its own steps.
+chosen: Evidence-proportional rise with a deadband of export margin plus hysteresis, and an immediate cut on real import
+links:
+  - target: OBL-OBJECTIVE-001.C3
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C6
+    type: addresses

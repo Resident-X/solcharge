@@ -1,0 +1,12 @@
+id: REQ-MISSED-SURPLUS-001.C2
+type: criterion
+title: Loads that could not take surplus count nothing
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  No missed surplus is attributed to a load that is unavailable, faulted, stopped by request, at its target, without a demand permitting surplus, or drawing less than offered by its own choice, and none is counted while site measurements are stale.
+links:
+  - target: REQ-MISSED-SURPLUS-001
+    type: criterion-of

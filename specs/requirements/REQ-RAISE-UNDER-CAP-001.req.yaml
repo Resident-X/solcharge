@@ -1,0 +1,14 @@
+id: REQ-RAISE-UNDER-CAP-001
+type: requirement
+category: functional
+title: No raise or start takes import over an import cap
+status: active
+priority: must
+version: 1
+text: |
+  The system shall raise or start no load by more than the headroom between the latest measured import and the lowest import cap in force, whether the site's import limit or the standing policy's peak-import cap.
+links:
+  - target: OBL-SAFETY-001.C9
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C4
+    type: derives-from

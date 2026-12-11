@@ -1,0 +1,36 @@
+id: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+type: decision
+category: tactical
+title: Time to target is learned per load from its completed runs, starting from a cautious default
+status: active
+version: 1
+decided_by: david
+text: |
+  Each load's rate towards its target is learned from that load's completed runs and kept across restarts; until enough runs exist a configured cautious default applies. Conditions the device reports that change its rate (such as ambient temperature) may enter the prediction. The latest start is re-derived from actual progress, so a wrong prediction costs margin, not the deadline.
+rationale: |
+  ## Context
+  The latest start is only as good as the prediction behind it, and the owner sets deadlines expecting no daily attention.
+
+  ## Trade-offs
+  Learning needs a few runs before it is accurate; the cautious default covers that period at some grid cost.
+
+  ## Reversibility
+  The prediction sits behind one seam; another method can replace it.
+
+  ## Consequences
+  What was learned is site data and is persisted with the other records.
+options_considered:
+  - option: Learn each load's rate from its own runs, from a cautious default
+    reason_rejected: ""
+  - option: A fixed configured rate
+    reason_rejected: Needs hand tuning per site and drifts with season and ageing.
+  - option: The device's own time-to-target estimate
+    reason_rejected: Few devices report one; it may be added later as an input.
+  - option: A physical model of each device
+    reason_rejected: Needs per-model parameters nobody has.
+chosen: Learn each load's rate from its own runs, from a cautious default
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: PER-OWNER-001.C2
+    type: addresses
