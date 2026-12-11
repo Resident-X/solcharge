@@ -1,7 +1,7 @@
 // Package safetycheck is the independent safety check every core test passes
 // the core's commands through. Tests call the decision step only through
-// [Check.Decide]; a fast guard test fails any test in the core, oracle or
-// parity code that calls it any other way.
+// [Check.Decide]; a fast guard test fails any file in the module that reaches
+// it any other way.
 //
 // The check fails the test when a command raises the load's draw while a
 // measurement the command relies on is stale or missing, or while the load's

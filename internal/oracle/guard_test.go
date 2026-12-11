@@ -1,151 +1,165 @@
 package oracle
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-const corePath = "github.com/Resident-X/solcharge/internal/core"
+const oraclePath = "github.com/Resident-X/solcharge/internal/oracle"
 
-// decisionStepBypasses reports every place a file reaches a decision step
-// other than through its sanctioned route: the core's Decide only from the
-// safety check, and the predecessor's Step, in the oracle's test files, only
-// from parityStep.
-func decisionStepBypasses(fset *token.FileSet, path string, f *ast.File) []string {
+// predecessorStepBypasses reports every place a file of the module reaches the
+// predecessor's decision step other than through parityStep. rel is the
+// file's path relative to the module root. The rules, which hold for every
+// file, test or not:
+//   - any import of the oracle is a finding: no other package, and no
+//     external test package of the oracle, may reach Step at all;
+//   - in the oracle's own package, a bare Step is allowed only as the name in
+//     its own declaration and inside the function parityStep, so neither the
+//     oracle's tests nor an added file can wrap it.
+//
+// The guard on the core's decision step is in internal/core/safetycheck; this
+// half is removed with the oracle.
+func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string {
 	var out []string
-	slash := filepath.ToSlash(path)
-	if strings.HasSuffix(slash, "internal/core/safetycheck/safetycheck.go") {
-		return nil // the one sanctioned caller of the core's decision step
-	}
-	coreNames := map[string]bool{}
 	for _, imp := range f.Imports {
-		p, _ := strconv.Unquote(imp.Path.Value)
-		if p != corePath {
-			continue
+		if p, _ := strconv.Unquote(imp.Path.Value); p == oraclePath {
+			out = append(out, fset.Position(imp.Pos()).String()+": imports the oracle, whose decision step is reached only through parityStep")
 		}
-		name := "core"
-		if imp.Name != nil {
-			name = imp.Name.Name
-		}
-		coreNames[name] = true
 	}
-	sels := map[*ast.Ident]bool{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		sel, ok := n.(*ast.SelectorExpr)
-		if !ok {
-			return true
+	if path.Dir(rel) != "internal/oracle" || f.Name.Name != "oracle" {
+		return out
+	}
+	for _, decl := range f.Decls {
+		fd, _ := decl.(*ast.FuncDecl)
+		if fd != nil && fd.Recv == nil && fd.Name.Name == "parityStep" {
+			continue // the one sanctioned caller
 		}
-		sels[sel.Sel] = true
-		if x, ok := sel.X.(*ast.Ident); ok && coreNames[x.Name] && sel.Sel.Name == "Decide" {
-			out = append(out, fset.Position(sel.Pos()).String()+": uses the core's decision step other than through the safety check")
+		own := (*ast.Ident)(nil)
+		if fd != nil && fd.Recv == nil && fd.Name.Name == "Step" && !strings.HasSuffix(rel, "_test.go") {
+			own = fd.Name
 		}
-		return true
-	})
-	inCore := f.Name.Name == "core" && strings.Contains(slash, "internal/core/")
-	inOracle := f.Name.Name == "oracle" && !strings.HasSuffix(slash, "parity_hook_test.go")
-	ast.Inspect(f, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		if !ok || sels[id] || id.Obj != nil && id.Obj.Kind != ast.Fun {
-			return true
-		}
-		switch {
-		case inCore && id.Name == "Decide" && id.Obj == nil:
-			out = append(out, fset.Position(id.Pos()).String()+": uses the core's decision step other than through the safety check")
-		case inOracle && id.Name == "Step" && id.Obj == nil:
+		sels := map[*ast.Ident]bool{}
+		ast.Inspect(decl, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				sels[sel.Sel] = true
+				return true
+			}
+			id, ok := n.(*ast.Ident)
+			if !ok || id.Name != "Step" || id == own || sels[id] || id.Obj != nil && id.Obj.Kind != ast.Fun {
+				return true
+			}
 			out = append(out, fset.Position(id.Pos()).String()+": calls the predecessor's decision step other than through parityStep")
-		}
-		return true
-	})
+			return true
+		})
+	}
 	return out
 }
 
-// guardedFiles are the files whose tests must reach the decision step only
-// through the safety check: the core's tests, the oracle's tests and the
-// parity code.
-func guardedFiles(t *testing.T) []string {
+// moduleFiles lists every Go file of the module, relative to its root, with
+// the root. Test data, hidden directories and nested modules are not part of
+// the module.
+func moduleFiles(t *testing.T) (root string, files []string) {
 	t.Helper()
-	var files []string
-	add := func(root string, testsOnly bool) {
-		root, err := filepath.Abs(root)
-		if err != nil {
-			t.Fatal(err)
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for root = dir; ; root = filepath.Dir(root) {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) || filepath.Dir(root) == root {
+			t.Fatalf("no module root above %s: %v", dir, err)
 		}
-		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	}
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && p != root {
+			if n := d.Name(); n == "testdata" || n == "vendor" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+		}
+		if !d.IsDir() && strings.HasSuffix(p, ".go") {
+			rel, err := filepath.Rel(root, p)
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && d.Name() == "testdata" {
-				return filepath.SkipDir
-			}
-			if !d.IsDir() && strings.HasSuffix(p, ".go") && (!testsOnly || strings.HasSuffix(p, "_test.go")) {
-				files = append(files, p)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
+			files = append(files, filepath.ToSlash(rel))
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	add("../core", false) // the core's non-test code may only call Decide from the safety check
-	add("../parity", false)
-	add(".", true)
-	return files
+	return root, files
 }
 
-// SOL-CORE-FOUNDATION.C7: no test in the core, oracle or parity code reaches
-// the decision step other than through the safety check.
-func TestDecisionStepOnlyThroughSafetyCheck(t *testing.T) {
+// SOL-CORE-FOUNDATION.C3, SOL-CORE-FOUNDATION.C7: no file anywhere in the
+// module reaches the predecessor's decision step other than through
+// parityStep, so every oracle test that calls it runs through the harness.
+func TestDecisionStepOnlyThroughParityStep(t *testing.T) {
+	root, files := moduleFiles(t)
+	seen := map[string]bool{}
 	fset := token.NewFileSet()
-	files := guardedFiles(t)
-	if len(files) < 10 {
-		t.Fatalf("only %d files to guard: the walk is not finding the code", len(files))
-	}
-	for _, p := range files {
-		f, err := parser.ParseFile(fset, p, nil, 0)
+	for _, rel := range files {
+		seen[rel] = true
+		f, err := parser.ParseFile(fset, filepath.Join(root, rel), nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.Name.Name == "core" && !strings.HasSuffix(p, "_test.go") {
-			continue // the decision step's own package defines it
-		}
-		for _, v := range decisionStepBypasses(fset, p, f) {
+		for _, v := range predecessorStepBypasses(fset, rel, f) {
 			t.Error(v)
 		}
 	}
+	for _, must := range []string{"internal/oracle/engine.go", "internal/oracle/engine_test.go", "internal/oracle/parity_hook_test.go", "internal/parity/parity.go"} {
+		if !seen[must] {
+			t.Errorf("the walk did not find %s: it is not scanning the module", must)
+		}
+	}
 }
 
-// SOL-CORE-FOUNDATION.C7: the guard catches each way a test could bypass the
-// safety check, so it cannot pass vacuously.
+// SOL-CORE-FOUNDATION.C3, SOL-CORE-FOUNDATION.C7: the guard catches each way
+// a file could reach the predecessor's decision step other than through
+// parityStep, so it cannot pass vacuously.
 func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
+	const hook = "func parityStep(p, s, in, st, now int) { Step(p, s, in, st, now) }\n"
 	cases := []struct {
-		path, src string
-		want      int
+		name, path, src string
+		want            int
 	}{
-		{"internal/core/core_test.go", "package core_test\nimport \"github.com/Resident-X/solcharge/internal/core\"\nfunc f() { core.Decide(core.Config{}, core.Inputs{}, core.State{}, now) }", 1},
-		{"internal/core/core_test.go", "package core_test\nimport c \"github.com/Resident-X/solcharge/internal/core\"\nvar step = c.Decide", 1},
-		{"internal/core/x_test.go", "package core\nfunc f() { Decide(Config{}, Inputs{}, State{}, now) }", 1},
-		{"internal/parity/parity.go", "package parity\nimport \"github.com/Resident-X/solcharge/internal/core\"\nfunc f() { core.Decide(a, b, c, d) }", 1},
-		{"internal/oracle/x_test.go", "package oracle\nfunc f() { Step(p, s, in, st, now) }", 1},
-		{"internal/oracle/x_test.go", "package oracle\nvar g = Step", 1},
-		{"internal/oracle/parity_hook_test.go", "package oracle\nfunc f() { Step(p, s, in, st, now) }", 0},
-		{"internal/core/safetycheck/safetycheck.go", "package safetycheck\nimport \"github.com/Resident-X/solcharge/internal/core\"\nfunc f() { core.Decide(a, b, c, d) }", 0},
-		{"internal/core/core_test.go", "package core_test\nfunc f(c checker) { c.Decide(a, b, c, d) }", 0},
-		{"internal/oracle/x_test.go", "package oracle\nfunc f(s *site) { s.step() }\nfunc g() { r.Step = 1 }", 0},
+		{"bare call in an oracle test", "internal/oracle/x_test.go", "package oracle\nfunc f() { Step(p, s, in, st, now) }", 1},
+		{"method value in an oracle test", "internal/oracle/x_test.go", "package oracle\nvar g = Step", 1},
+		{"second function in the hook's file", "internal/oracle/parity_hook_test.go", "package oracle\n" + hook + "func other() { Step(p, s, in, st, now) }", 1},
+		{"a method named parityStep", "internal/oracle/x_test.go", "package oracle\nfunc (x T) parityStep() { Step(p, s, in, st, now) }", 1},
+		{"wrapper in an added oracle file", "internal/oracle/run.go", "package oracle\nfunc Run() { Step(p, s, in, st, now) }", 1},
+		{"external test package of the oracle", "internal/oracle/x_test.go", "package oracle_test\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nfunc f() { oracle.Step(p, s, in, st, now) }", 1},
+		{"dot import of the oracle", "internal/parity/x.go", "package parity\nimport . \"github.com/Resident-X/solcharge/internal/oracle\"\nfunc f() { Step(p, s, in, st, now) }", 1},
+		{"another package imports the oracle", "internal/x/x.go", "package x\nimport o \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = o.Step", 1},
+		{"the hook", "internal/oracle/parity_hook_test.go", "package oracle\n" + hook, 0},
+		{"Step's own declaration", "internal/oracle/engine.go", "package oracle\nfunc Step(p, s, in, st, now int) {}", 0},
+		{"other steps and fields", "internal/oracle/x_test.go", "package oracle\nfunc f(s *site) { s.step() }\nfunc g() { r.Step = 1 }", 0},
 	}
 	for _, c := range cases {
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, c.path, c.src, 0)
 		if err != nil {
-			t.Fatalf("%s: %v", c.src, err)
+			t.Fatalf("%s: %v", c.name, err)
 		}
-		if got := decisionStepBypasses(fset, c.path, f); len(got) != c.want {
-			t.Errorf("%s in %s: %d findings %v, want %d", c.src, c.path, len(got), got, c.want)
+		if got := predecessorStepBypasses(fset, c.path, f); len(got) != c.want {
+			t.Errorf("%s (%s): %d findings %v, want %d", c.name, c.path, len(got), got, c.want)
 		}
 	}
 }
