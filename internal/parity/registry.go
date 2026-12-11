@@ -54,6 +54,7 @@ func (e Entry) describe() string {
 const (
 	rise       = "rise-on-proportional-evidence"
 	unmeasured = "unmeasured-load-floor-or-off"
+	current    = "start-waits-for-current-load-reading"
 )
 
 // Owners of pending predecessor tests.
@@ -91,7 +92,13 @@ var notCommand = Entry{Status: NotCommand}
 var Registry = map[string]Entry{
 	// Starting, start delay, raising, confirmation before a raise, and a load
 	// drawing less than it is offered.
-	"TestCarCappedMidSessionNoStepUp": compared,
+	//
+	// The charger's meter reports 5 s after each grid reading. At the start
+	// tick the predecessor starts at 13 A on a meter reading 5 s older than
+	// the grid reading; the core waits for a load reading no older than it
+	// and starts at the next tick, the same. That one tick is the only
+	// difference.
+	"TestCarCappedMidSessionNoStepUp": excluded(current),
 	// The predecessor creeps up by a fixed step where the core rises in one
 	// change on proportional evidence; once the commands differ, the core is
 	// fed the predecessor's draw and caps or confirms on it.
