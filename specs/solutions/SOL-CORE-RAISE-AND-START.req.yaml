@@ -58,8 +58,8 @@ links:
   - target: REQ-UNDERDRAW-HEADROOM-001.C2
     type: targets
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-9cb75d33b3966841)
-  fingerprint: b5badc86af7745eb431e5ceb027ce5db9b4dc3d3ce028a2479c7e17969a85141
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-bf3f1c00be5456e2)
+  fingerprint: 88e9d8c1faf969b34075598b1ebd3f2d5b1ae37ff08c2e6fb2521ed23583baf0
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-RAISE-AND-START.C3
