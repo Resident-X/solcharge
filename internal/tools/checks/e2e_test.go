@@ -22,10 +22,17 @@ func fixture(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
+// gitIsolated keeps the host's git configuration out of every git the test
+// runs, its own and the tool's, so a maintainer's settings (diff.renames=false,
+// core.quotePath=false) cannot mask a regression.
+// SOL-CORE-FOUNDATION.C1: the change detection is proven against git's defaults.
+var gitIsolated = []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitIsolated...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -36,7 +43,7 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS="), env...)
+	cmd.Env = append(append(append(os.Environ(), "GOWORK=off", "GOFLAGS="), gitIsolated...), env...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -51,8 +58,9 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 // only the fast tests of the packages a branch affects, compiles every test
 // (slow and unaffected ones included) without running slow ones, fails a fast
 // test over the per-test budget naming it, fails checks over the build
-// budget, selects both packages of a rename, and selects everything on a
-// module-file change; full runs the slow tests too
+// budget, selects both packages of a rename, selects the package of a
+// test-data file whose name git would quote or a space would cut, committed
+// or untracked, and selects everything on a module-file change; full runs the slow tests too
 // and names each failure with its platform in the log and the run summary.
 // Slow: it builds and runs go and git many times.
 // PER-MAINTAINER-001.C5
@@ -102,6 +110,22 @@ func TestChecksEndToEnd(t *testing.T) {
 		t.Fatalf("rename out of a: exit %d\n%s", code, out)
 	}
 	git(t, dir, "branch", "-f", "main", "HEAD") // the rename is no longer part of the change
+
+	// SOL-CORE-FOUNDATION.C1: a test-data file whose name has non-ASCII bytes
+	// and a space (git quotes the one by default, a space splits the other)
+	// selects its package, untracked and then committed.
+	fixture(t, dir, map[string]string{"a/testdata/café day.json": "{}\n"})
+	out, code = checks(t, bin, dir, nil, round...)
+	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
+		t.Fatalf("untracked café day.json in a: exit %d\n%s", code, out)
+	}
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "a recorded day with a quoted name")
+	out, code = checks(t, bin, dir, nil, round...)
+	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
+		t.Fatalf("committed café day.json in a: exit %d\n%s", code, out)
+	}
+	git(t, dir, "branch", "-f", "main", "HEAD") // the new file is no longer part of the change
 
 	// A change to a: a and b are tested, c is not, a's slow test is skipped.
 	fixture(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 2 }\n"})

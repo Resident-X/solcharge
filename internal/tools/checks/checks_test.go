@@ -253,3 +253,23 @@ func TestDailyVerdict(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-FOUNDATION.C1: git's -z output splits into its paths verbatim:
+// spaces, non-ASCII bytes, quotes and newlines stay inside a path, and no
+// output or a trailing NUL adds no empty path.
+func TestSplitNULKeepsEveryPathWhole(t *testing.T) {
+	cases := []struct {
+		out  string
+		want []string
+	}{
+		{"", nil},
+		{"a/a.go\x00", []string{"a/a.go"}},
+		{"a/testdata/café day.json\x00b/\"q\".txt\x00c/new\nline.txt\x00", []string{"a/testdata/café day.json", "b/\"q\".txt", "c/new\nline.txt"}},
+		{"a/a.go\x00b/b.go", []string{"a/a.go", "b/b.go"}},
+	}
+	for _, c := range cases {
+		if got := splitNUL(c.out); !slices.Equal(got, c.want) {
+			t.Errorf("splitNUL(%q) = %q, want %q", c.out, got, c.want)
+		}
+	}
+}

@@ -173,23 +173,50 @@ func listPackages(module string) ([]Package, error) {
 }
 
 // changedFiles lists the files changed since the merge-base with base,
-// committed or not, including new untracked files. A rename lists both its
-// source and its destination (--no-renames), so the package that lost the
-// file is changed too.
+// committed or not, including new untracked files, every path relative to the
+// repository root. A rename lists both its source and its destination
+// (--no-renames), so the package that lost the file is changed too.
 func changedFiles(base string) ([]string, error) {
 	mb, err := output("git", "merge-base", "HEAD", base)
 	if err != nil {
 		return nil, err
 	}
-	diff, err := output("git", "diff", "--name-only", "--no-renames", strings.TrimSpace(mb))
+	// SOL-CORE-FOUNDATION.C1: every path list read from git goes through
+	// gitPaths, so no path is quoted or cut at a space.
+	diff, err := gitPaths("diff", "--name-only", "--no-renames", strings.TrimSpace(mb))
 	if err != nil {
 		return nil, err
 	}
-	untracked, err := output("git", "ls-files", "--others", "--exclude-standard")
+	untracked, err := gitPaths("ls-files", "--others", "--exclude-standard", "--full-name")
 	if err != nil {
 		return nil, err
 	}
-	return strings.Fields(diff + "\n" + untracked), nil
+	return append(diff, untracked...), nil
+}
+
+// gitPaths runs the git subcommand sub with args and returns the paths it
+// lists. Every path list read from git goes through here: core.quotePath=false
+// stops git quoting paths with non-ASCII bytes, and -z makes it print each
+// path verbatim (quotes, spaces and control characters included), ended by a
+// NUL rather than a newline.
+func gitPaths(sub string, args ...string) ([]string, error) {
+	out, err := output("git", append([]string{"-c", "core.quotePath=false", sub, "-z"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return splitNUL(out), nil
+}
+
+// splitNUL splits git's -z output into its paths: each ends with a NUL, and
+// an empty field (no output, or the end after the last NUL) is no path.
+func splitNUL(out string) []string {
+	var paths []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths
 }
 
 func round(w io.Writer, base string, buildBudget, testBudget time.Duration) int {
