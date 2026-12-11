@@ -58,6 +58,10 @@ links:
     type: targets
   - target: REQ-SUSTAINED-SURPLUS-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, executor for crun-c82dfa7f61f25859)
+  fingerprint: 33fc97050f486c41dcfad6784efee115d743d017061a7ea29b822d16ccfa171c
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-FOUNDATION.C4
     class: new-condition
