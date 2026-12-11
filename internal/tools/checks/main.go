@@ -88,12 +88,12 @@ func output(name string, args ...string) (string, error) {
 // step runs one compile check, streaming its output, and returns a failure
 // name when it fails.
 func step(w io.Writer, env []string, name string, args ...string) []string {
-	fmt.Fprintf(w, "== %s\n", strings.Join(append([]string{name}, args...), " "))
+	label := strings.Join(append(append([]string{}, env...), append([]string{name}, args...)...), " ")
+	fmt.Fprintf(w, "== %s\n", label)
 	cmd := exec.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.Env = append(os.Environ(), env...)
 	if err := cmd.Run(); err != nil {
-		label := strings.Join(append(env, append([]string{name}, args...)...), " ")
 		return []string{"(" + label + " failed)"}
 	}
 	return nil
