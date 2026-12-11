@@ -87,6 +87,12 @@ Part of the point of this repo is to show that staircase fits a small project. G
 - **Report in plain summaries.** Tell users the key points as a clear, simple summary of intent: what the system
   will do and why. Leave out node lists, criteria and inventories unless asked; users ask for more detail when
   they want it.
+- **Long-running subagents.** When a subagent (a headless `claude -p` dispatch or a background agent) will run
+  longer than a few minutes, schedule a check-in every 30 minutes for as long as it runs. Each check-in keeps the
+  session's prompt cache warm and gives the user a short status read from the end of the subagent's transcript
+  (`~/.claude/projects/<working-dir>/<session>.jsonl`): what it is doing, what it has committed, and whether it has
+  written nothing for 20 minutes. The check-in moves on to the next step and removes itself when the subagent
+  finishes.
 
 ## Workflow
 
