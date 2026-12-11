@@ -40,6 +40,10 @@ PR each. A level exists only where the work beneath it warrants one:
 - An epic groups several tasks. Do not create an epic over a single task.
 - Solutions attach to a task. A solution may attach directly to an existing epic when a task would only wrap that
   one solution; never author a task just to hold a single solution.
+- Slice solutions large. A solution is the largest coherent change one build can implement and evidence in one
+  PR: often a whole small task, otherwise a few per task. Split only where a part needs a decision settled first,
+  or where parts can be proven independently and would otherwise make the PR too big to review. Every criterion
+  still needs its evidence, so size never lowers the bar.
 - A roadmap, an epic, or a task that stands as a phase by itself carries, when it delivers something a user would
   notice, an end-to-end criterion closed by evidence (`direct_evidence`), not only by its children finishing. The
   proof is a one-off demonstration unless it guards regressions cheaply (for example in virtual time), in which

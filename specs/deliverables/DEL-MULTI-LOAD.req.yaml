@@ -12,5 +12,3 @@ links:
     type: derives-from
   - target: DEL-SINGLE-LOAD
     type: depends-on
-  - target: TSK-BENCHMARK
-    type: depends-on
