@@ -7,7 +7,7 @@ measurement_type: binary
 verification: test
 closes_by: cascade
 text: |
-  Across the core's tests, no command raises a load on stale, missing or unconfirmed data; a load whose fail-safe is unconfirmed may run at no more than its floor.
+  Across the core's tests, no command raises a load on stale, missing or unconfirmed data; a load whose fail-safe is unconfirmed may be started or raised up to its floor and no further.
 links:
   - target: TSK-CORE-PARITY
     type: criterion-of
