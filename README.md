@@ -21,3 +21,4 @@ The checks run through [task](https://taskfile.dev), locally and in CI alike:
 
 A slow test skips under `testing.Short()`. Tests that need recorded site days read them only from
 `$SOLCHARGE_REAL_DAYS` and skip when it is unset.
+Pending and excluded parity differences are logged, not failed; `go test -v ./internal/oracle/` shows them.
