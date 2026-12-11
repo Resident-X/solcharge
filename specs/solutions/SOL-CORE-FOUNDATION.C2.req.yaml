@@ -2,11 +2,11 @@ id: SOL-CORE-FOUNDATION.C2
 type: criterion
 title: A scheduled full run against main reports regressions the builds did not run
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
-text: |-
-  A scheduled run executes every test, slow tests included, against the main branch at the configured interval and reports each failing test by package and test name, so a regression in any test a build did not run is reported within the configured interval. Tests that need recorded days skip in that run when no recorded days are given to it. Out of scope: providing recorded site data to the scheduled run, which never holds any.
+text: |
+  Once a day at the configured time, a scheduled run on GitHub-hosted runners runs every test against the main branch, slow tests included, through the task `check:full`, in one Linux amd64 and one macOS arm64 job. A maintainer reproduces it locally with the same task. The run's summary reports each failing test by platform, package and test name, so a regression in any test a build did not run is reported within a day. Everything the run needs is installed from public sources, and no secret or site data is available to it. A maintainer reads the latest scheduled run's verdict with `check:daily`, whose first line is one of `green`, `red`, `none` (no run yet) or `unknown` (the run cannot be read); on `red` it also gives the run's link and one line per failing test naming its platform, package and test name. Tests that need recorded days read them only from the location named by `SOLCHARGE_REAL_DAYS` and skip when it is unset, as it always is in the scheduled run. Out of scope: providing recorded site data to the scheduled run; replaying recorded days, which SOL-CORE-LOST-LOADS-AND-FULL-PARITY delivers; and acting on a red run.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of

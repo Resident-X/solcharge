@@ -2,11 +2,11 @@ id: SOL-CORE-FOUNDATION.C1
 type: criterion
 title: Build checks run only the fast tests of affected packages, within budget, on both platforms
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
-text: |-
-  A build's checks run the fast tests of the changed packages and of the packages that depend on them, worked out from the code's own dependency graph, and finish within the configured time budget. Every test that cannot fit the configured per-test budget carries the slow marker, is never run by a build's checks, and can be run on demand for its own area. The code builds as a static linux/amd64 binary with cgo disabled, and builds and tests on darwin/arm64. Out of scope: the scheduled full run, which the next criterion covers.
+text: |
+  A build's checks, run by the task `check:round`, run the fast tests of the changed packages and of every package whose code or tests import one, worked out from the code's own dependency graph against the point where the change branched from main. A changed file belongs to the package whose directory holds it, test data included. A change to the module's dependency files, the task file or the CI workflows selects every package, and a change to a file that a package's code or tests read by path rather than through an import selects that package when the package declares that it reads it; a test that checks a rule across all of the module's code runs on every change to Go code. A read a package does not declare is caught by the scheduled full run, as DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY accepts. The checks finish within the configured build budget, measured as their own wall time excluding checkout, toolchain install and module download. A fast test that runs longer than the configured per-test budget fails the checks, and the failure names its package, its name and its time. A test marked slow is compiled by every build's checks but never run by them, and one task runs the slow tests of a named area on demand. Every pull request runs `check:round` on GitHub-hosted runners in one Linux amd64 and one macOS arm64 job. Everything the checks need is installed from public sources, and no secret or site data is available to them, so a maintainer gets the same result locally with the same task. Every package compiles for linux/amd64 with cgo disabled, and builds and tests on darwin/arm64. Out of scope: the scheduled full run, which C2 covers, and the released binary, which TSK-RUNNING-SYSTEM delivers.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of

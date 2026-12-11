@@ -1,0 +1,12 @@
+id: SOL-CORE-FOUNDATION.C8
+type: criterion
+title: Each decision names the one binding constraint that set its command
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every decision the core makes names exactly one binding constraint. It comes from a set that is documented with the decision step, that later work extends, and that starts with two values: stale measurements and a lack of sustained surplus. While a measurement the command relies on is stale, the decision names stale measurements and only holds or lowers the command, to at most the lower of the previous command and the load's floor. On the first tick, with no previous state, the previous command is off. When every measurement the command relies on is fresh, the decision holds the previous command and names a lack of sustained surplus. Out of scope: the raise and start rules that replace the hold on fresh data, and the constraints they add (SOL-CORE-RAISE-AND-START); the hold-then-stop rule on stale data (SOL-CORE-CUTS-CAPS-HOLDS); and reporting the binding constraint to home automation.
+links:
+  - target: SOL-CORE-FOUNDATION
+    type: criterion-of

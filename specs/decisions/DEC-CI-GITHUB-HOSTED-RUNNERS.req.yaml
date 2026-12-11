@@ -1,0 +1,34 @@
+id: DEC-CI-GITHUB-HOSTED-RUNNERS
+type: decision
+category: tactical
+title: Build checks and the scheduled full run execute on GitHub-hosted Linux and macOS runners
+status: active
+version: 1
+decided_by: david
+text: |
+  The pull-request checks and the scheduled full run execute on GitHub-hosted runners: a Linux amd64 job for the release target and a macOS arm64 job for the second supported platform (DEC-SUPPORTED-PLATFORMS). No self-hosted runner is used, so no repository code runs on the owner's machines and a maintainer with a fresh clone needs no runner registered. CI runs the same task-file tasks a maintainer runs locally, so any CI result can be reproduced with one command; everything a check needs is installed by the workflow from public sources, and no site data or secret is available to it.
+rationale: |
+  ## Context
+  The repository had no CI and no runner. The staircase repository's self-hosted runner is scoped to that repository and cannot serve this one. The owner chose on 2026-12-11.
+
+  ## Trade-offs
+  On a private repository macOS minutes cost about ten times Linux minutes; running only the fast tests of affected packages (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY) keeps that small. Hosted runners are slower to start than a warm local runner.
+
+  ## Reversibility
+  The runner is a workflow-file setting. Moving a job to a self-hosted runner changes its runs-on line and needs a guard that keeps fork pull-request code off the host.
+
+  ## Consequences
+  The check tasks must not depend on anything installed only on the owner's machines.
+options_considered:
+  - option: GitHub-hosted Linux amd64 and macOS arm64 runners
+    reason_rejected: ""
+  - option: A self-hosted runner on the owner's Mac for darwin/arm64 plus a hosted Linux job
+    reason_rejected: The owner chose not to run repository code on their own machine; a self-hosted runner also needs a fork guard and host hardening, and a fresh maintainer would wait on a runner that is not registered.
+  - option: Hosted Linux only, with darwin/arm64 checked locally before push
+    reason_rejected: A darwin/arm64 regression in a test no build ran would never be reported by the scheduled run, which PER-MAINTAINER-001.C5 requires.
+chosen: GitHub-hosted Linux amd64 and macOS arm64 runners
+links:
+  - target: PER-MAINTAINER-001.C5
+    type: addresses
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: addresses
