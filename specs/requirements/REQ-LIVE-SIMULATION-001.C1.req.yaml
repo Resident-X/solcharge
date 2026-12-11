@@ -1,0 +1,12 @@
+id: REQ-LIVE-SIMULATION-001.C1
+type: criterion
+title: Simulated draw is added to the real site measurements
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The site measurements the system controls on include each simulated load's draw on top of the real site's measured grid power.
+links:
+  - target: REQ-LIVE-SIMULATION-001
+    type: criterion-of

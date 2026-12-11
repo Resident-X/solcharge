@@ -1,0 +1,13 @@
+id: TSK-RUNNING-SYSTEM.C1
+type: criterion
+title: The released artefact commissions and controls a simulated charger in virtual time
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  The self-contained artefact, given an installation configuration, connects to a simulated charger speaking the charger's protocol, passes its commissioning check, and controls it from simulated site measurements in virtual time.
+links:
+  - target: TSK-RUNNING-SYSTEM
+    type: criterion-of

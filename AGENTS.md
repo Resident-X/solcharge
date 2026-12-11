@@ -30,6 +30,23 @@ and change it through the engine (`/staircase-author`), never by hand-editing `.
 - A finding that matters later becomes a node. PR text and chat are not read again.
 - GitHub issues are triaged into graph nodes (`/usage-issue-triage`), then closed with a pointer to the node.
 
+## Delivery chain
+
+The levels are roadmap (`RM-`), epic (`DEL-`) and task (`TSK-`); solutions (`SOL-`) are the buildable leaves, one
+PR each. A level exists only where the work beneath it warrants one:
+
+- A roadmap's criteria are its phases. A phase holds epics, or tasks directly when its work is a small set of
+  solutions.
+- An epic groups several tasks. Do not create an epic over a single task.
+- Solutions attach to a task. A solution may attach directly to an existing epic when a task would only wrap that
+  one solution; never author a task just to hold a single solution.
+- A roadmap, an epic, or a task that stands as a phase by itself carries, when it delivers something a user would
+  notice, an end-to-end criterion closed by evidence (`direct_evidence`), not only by its children finishing. The
+  proof is a one-off demonstration unless it guards regressions cheaply (for example in virtual time), in which
+  case it is an ongoing test.
+- There is no milestone level. Upstream skills and docs that say "milestone" mean whichever of epic or task fits
+  here.
+
 ## Keep it small
 
 Part of the point of this repo is to show that staircase fits a small project. Guardrails:
@@ -48,6 +65,10 @@ Part of the point of this repo is to show that staircase fits a small project. G
 - **Minimal dependencies.** Go standard library first. No frameworks; no build step for the HA card.
 - Static binary, `CGO_ENABLED=0`, linux/amd64 target; must also build and test on darwin/arm64.
 - Every claim of "works" needs a command that proves it (a test, a simulator run, a curl).
+- **Fast builds.** A build runs only the fast tests of the packages a change affects, never whole suites. A test
+  that cannot fit the configured budget (recorded days, benchmark, live simulation, or an end-to-end day that
+  outgrows it) is marked slow, runs on demand for its area, and runs in full once a day against `main`
+  (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Public-clean.** No secrets, no site addresses, hostnames or device identifiers, and no recorded site data
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
   otherwise. Synthetic scenarios are the main test data.

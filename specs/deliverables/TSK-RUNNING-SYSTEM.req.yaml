@@ -1,0 +1,76 @@
+id: TSK-RUNNING-SYSTEM
+type: deliverable
+category: task
+title: The released artefact commissions and controls a simulated charger end to end
+status: active
+level: task
+version: 1
+text: |
+  Turn the core into something an installer can deploy and trust with real hardware. This is everything between the core and the world: reading the installation configuration and refusing a bad one, reading the site's measurements, talking to the charger through its protocol, controlling a load only once it has passed commissioning and its fail-safe is confirmed, and shipping as one self-contained artefact. It is proven against a simulated charger in virtual time, so faults can be exercised without hardware.
+links:
+  - target: DEL-SINGLE-LOAD.C1
+    type: derives-from
+  - target: TSK-CORE-PARITY
+    type: depends-on
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: targets
+  - target: REQ-SITE-MEASUREMENTS-001.C2
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C1
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C3
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C4
+    type: targets
+  - target: REQ-CONFIG-REFUSED-001.C1
+    type: targets
+  - target: REQ-CONFIG-REFUSED-001.C2
+    type: targets
+  - target: REQ-CONFIG-REFUSED-001.C3
+    type: targets
+  - target: REQ-DEVICE-DECLARATION-001.C1
+    type: targets
+  - target: REQ-DEVICE-DECLARATION-001.C2
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C1
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C2
+    type: targets
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+    type: targets
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C1
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C2
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C5
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C10
+    type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C1
+    type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C2
+    type: targets
+  - target: OBL-LOCAL-CORE-001.C2
+    type: targets
+  - target: OBL-LOCAL-CORE-001.C3
+    type: targets
+  - target: OBL-SAFETY-001.C14
+    type: targets

@@ -1,0 +1,48 @@
+id: TSK-ENERGY-ACCOUNTING
+type: deliverable
+category: task
+title: Each load's energy is split by source and loss, and survives restarts
+status: active
+level: task
+version: 1
+text: |
+  Let the owner see what each load did and what it cost, and give the benchmark the figures it scores by. Each load's energy is split into solar, intended and unintended import, losses and missed surplus are attributed to the constraint that caused them, and the figures survive restarts. Sessions are recorded with their energy split here; the outcome of a session's target, which depends on requests, comes with multi-load control.
+links:
+  - target: DEL-SINGLE-LOAD.C1
+    type: derives-from
+  - target: TSK-CORE-PARITY
+    type: depends-on
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C3
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C1
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-RECORDS-PERSIST-001.C1
+    type: targets
+  - target: REQ-RECORDS-PERSIST-001.C2
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C1
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C2
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C3
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C2
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C4
+    type: targets

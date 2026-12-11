@@ -1,0 +1,13 @@
+id: TSK-DEVICE-ONBOARDING.C1
+type: criterion
+title: A continuous load described only by a device profile is commissioned and controlled
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  A continuous load whose device is described only by a device profile and bound in the installation configuration passes commissioning against a profile-driven simulated device and is then controlled, with no change to the system's code.
+links:
+  - target: TSK-DEVICE-ONBOARDING
+    type: criterion-of

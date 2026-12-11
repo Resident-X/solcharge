@@ -1,0 +1,13 @@
+id: RM-FIRST-RELEASE.C5
+type: criterion
+title: Every journey is walked end to end on the released artefact
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: direct_evidence
+text: |
+  A one-off release acceptance: each journey active at release is walked end to end on the released artefact against simulated devices, by the role it names, and reaches its success outcome.
+links:
+  - target: RM-FIRST-RELEASE
+    type: criterion-of

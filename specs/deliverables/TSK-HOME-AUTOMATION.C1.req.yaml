@@ -1,0 +1,13 @@
+id: TSK-HOME-AUTOMATION.C1
+type: criterion
+title: The owner and household member complete their journeys from the home-automation system
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: direct_evidence
+text: |
+  A one-off demonstration: against simulated devices, the site owner's and household member's journeys are each completed from the home-automation system alone.
+links:
+  - target: TSK-HOME-AUTOMATION
+    type: criterion-of

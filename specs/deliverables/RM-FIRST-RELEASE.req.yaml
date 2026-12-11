@@ -1,0 +1,16 @@
+id: RM-FIRST-RELEASE
+type: deliverable
+category: roadmap
+title: 'First release: solar shared between an EV charger and a water heater, run from home automation'
+status: active
+level: roadmap
+version: 1
+text: |
+  Get the most from a site's solar for the loads it has, without the owner tending it: the first release replaces the single-load predecessor and shares spare solar between an EV charger and a water heater by priority, meeting their deadlines with as little grid import as possible, and is run day to day from the home-automation system.
+
+  Phases: the rebuild proven against the predecessor and running at the site; a benchmark so every later control change is judged on evidence; several loads of both control shapes, each connected through its own device interface; and the home-automation screens for every role.
+
+  Out of this release: solar forecast, time-of-use tariffs, further protocol drivers, and control of a site battery.
+rationale: |
+  ## Why this order
+  Parity first, so the rebuild starts from behaviour proven on site. The benchmark next, so every later control change is judged against a baseline. Multi-load control needs both. The screens come last because they present behaviour that must already exist.

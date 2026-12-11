@@ -1,0 +1,13 @@
+id: TSK-ENERGY-ACCOUNTING.C1
+type: criterion
+title: A simulated day's energy per load adds up across its classes and survives a restart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  For a simulated day with a restart in it, each load's energy split into solar, intended and unintended import adds up to its measured energy, and the totals before and after the restart agree.
+links:
+  - target: TSK-ENERGY-ACCOUNTING
+    type: criterion-of

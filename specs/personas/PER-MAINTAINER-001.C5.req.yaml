@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C5
+type: criterion
+title: Build checks finish within budget and skipped tests still report regressions in time
+status: active
+version: 1
+measurement_type: threshold
+verification: demonstration
+text: |
+  A build's checks finish within the configured time budget, and a regression in any test the build did not run is reported within the configured interval.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of

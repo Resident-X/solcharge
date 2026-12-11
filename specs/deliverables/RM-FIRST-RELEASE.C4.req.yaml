@@ -1,0 +1,13 @@
+id: RM-FIRST-RELEASE.C4
+type: criterion
+title: 'Phase 4: every role runs the site from the home-automation system'
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  The site owner and household member do everything their role needs from the home-automation system, which shows the site and every load in the site's own terms.
+links:
+  - target: RM-FIRST-RELEASE
+    type: criterion-of

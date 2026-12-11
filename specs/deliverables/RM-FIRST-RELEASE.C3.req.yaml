@@ -1,0 +1,13 @@
+id: RM-FIRST-RELEASE.C3
+type: criterion
+title: 'Phase 3: several loads of both control shapes share surplus and meet deadlines'
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  Continuous and on/off loads, each connected through its own device interface, share surplus by priority and meet every achievable deadline.
+links:
+  - target: RM-FIRST-RELEASE
+    type: criterion-of

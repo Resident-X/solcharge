@@ -1,0 +1,13 @@
+id: TSK-BENCHMARK.C1
+type: criterion
+title: A candidate and a baseline are compared on synthetic and recorded days with noise reported
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  Running the benchmark on a candidate and a baseline reports their difference on the generated scenario set and on any recorded days available, marking differences within noise.
+links:
+  - target: TSK-BENCHMARK
+    type: criterion-of

@@ -1,0 +1,13 @@
+id: DEL-MULTI-LOAD.C2
+type: criterion
+title: A profile-driven simulated water heater and the simulated charger both have their needs met live at a site
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: direct_evidence
+text: |
+  A one-off demonstration: for a full day at a real site, a simulated water heater described by a device profile runs live alongside the simulated charger; each load's achievable needs are met, no command goes outside a load's limits, and nothing is done outside the home-automation system.
+links:
+  - target: DEL-MULTI-LOAD
+    type: criterion-of

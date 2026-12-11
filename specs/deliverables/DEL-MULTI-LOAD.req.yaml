@@ -1,0 +1,16 @@
+id: DEL-MULTI-LOAD
+type: deliverable
+category: epic
+title: Continuous and on/off loads share surplus by priority and meet their deadlines
+status: active
+level: epic
+version: 1
+text: |
+  Deliver the release's purpose: share spare solar between loads of both control shapes by the owner's priorities, and meet their deadlines with as little grid import as possible. Each load is reached through its own device interface, so adding a device at a site is configuration, not code.
+links:
+  - target: RM-FIRST-RELEASE.C3
+    type: derives-from
+  - target: DEL-SINGLE-LOAD
+    type: depends-on
+  - target: TSK-BENCHMARK
+    type: depends-on
