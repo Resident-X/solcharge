@@ -37,10 +37,32 @@ func RepoRoot() (string, error) {
 // its key in backquotes, for example "- `grid-budget-dropped`: ...".
 var divergenceKey = regexp.MustCompile("(?m)^\\s*- `([a-z0-9][a-z0-9-]*)`:")
 
-// ParseDivergences returns the keys a DEC-PREDECESSOR-DIVERGENCES file lists.
-func ParseDivergences(text string) map[string]bool {
+// topLevelKey opens a top-level field of a graph file, such as "rationale:".
+var topLevelKey = regexp.MustCompile(`^[a-z_]+:`)
+
+// decisionText returns the decision's text field: the lines after "text:" up
+// to the next top-level field. Keys elsewhere in the file (its rationale or
+// options) are not listed divergences.
+func decisionText(file string) string {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(file, "\n") {
+		if topLevelKey.MatchString(line) {
+			in = strings.HasPrefix(line, "text:")
+		}
+		if in {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+// ParseDivergences returns the keys a DEC-PREDECESSOR-DIVERGENCES file lists
+// in its text.
+func ParseDivergences(file string) map[string]bool {
 	keys := map[string]bool{}
-	for _, m := range divergenceKey.FindAllStringSubmatch(text, -1) {
+	for _, m := range divergenceKey.FindAllStringSubmatch(decisionText(file), -1) {
 		keys[m[1]] = true
 	}
 	return keys
