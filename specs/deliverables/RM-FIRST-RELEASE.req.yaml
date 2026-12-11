@@ -6,7 +6,9 @@ status: active
 level: roadmap
 version: 1
 text: |
-  The first release replaces the single-load predecessor at a site. It shares spare solar between an EV charger and a water heater by priority, meets their deadlines with as little grid import as possible, and is run day to day from the home-automation system. It is built in four phases: the new core proven against the predecessor; a benchmark that scores any control version against another; several loads of both control shapes, connected through their own device interfaces; and the home-automation screens for every role.
+  Get the most from a site's solar for the loads it has, without the owner tending it: the first release replaces the single-load predecessor and shares spare solar between an EV charger and a water heater by priority, meeting their deadlines with as little grid import as possible, and is run day to day from the home-automation system.
+
+  Phases: the rebuild proven against the predecessor and running at the site; a benchmark so every later control change is judged on evidence; several loads of both control shapes, each connected through its own device interface; and the home-automation screens for every role.
 
   Out of this release: solar forecast, time-of-use tariffs, further protocol drivers, and control of a site battery.
 rationale: |

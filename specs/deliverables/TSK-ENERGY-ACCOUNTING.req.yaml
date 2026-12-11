@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  Energy accounting per load: solar, intended and unintended import, losses and missed surplus by binding constraint, sessions, cost components and persistence across restarts.
+  Let the owner see what each load did and what it cost, and give the benchmark the figures it scores by. Each load's energy is split into solar, intended and unintended import, losses and missed surplus are attributed to the constraint that caused them, and the figures survive restarts. Targets and session outcomes that depend on requests come with multi-load control.
 links:
   - target: DEL-SINGLE-LOAD.C1
     type: derives-from

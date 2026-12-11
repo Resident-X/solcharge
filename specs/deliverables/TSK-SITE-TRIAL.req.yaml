@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  Live simulation at a real site: simulated loads run in real time on the site's own measurements, the site's measurements and surplus are shown in the home-automation system, and the simulated loads' household state is set from it, so the new system can run at a site that has solar but not yet the loads it controls.
+  Run the new system at a real site before its loads exist, so the predecessor can be retired and the home-automation view is built against real solar and house load rather than invented data. Simulated loads run in real time on the site's measurements without ever touching real devices or the real measurements, and the household's side of each simulated device (vehicle connected, its charge) is set from the home-automation system.
 links:
   - target: DEL-SINGLE-LOAD.C2
     type: derives-from

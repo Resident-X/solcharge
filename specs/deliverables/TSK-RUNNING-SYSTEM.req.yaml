@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  The daemon around the core: the installation configuration, site measurements, the charger's protocol driver and its simulated charger in virtual time, the commissioning check that gates control, link establishment, local time, decision timing, and the one self-contained artefact.
+  Turn the core into something an installer can deploy and trust with real hardware. This is everything between the core and the world: reading the installation configuration and refusing a bad one, reading the site's measurements, talking to the charger through its protocol, controlling a load only once it has passed commissioning and its fail-safe is confirmed, and shipping as one self-contained artefact. It is proven against a simulated charger in virtual time, so faults can be exercised without hardware.
 links:
   - target: DEL-SINGLE-LOAD.C1
     type: derives-from

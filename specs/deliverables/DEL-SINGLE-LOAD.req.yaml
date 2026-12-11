@@ -6,7 +6,7 @@ status: active
 level: epic
 version: 1
 text: |
-  The rebuilt single-load system: the new core proven against the predecessor, the running system around it, energy accounting, and running at a real site with the load simulated live.
+  Replace the predecessor without losing what it proved on site. Its control was tuned on real days, so the rebuild keeps that behaviour for one continuous load and differs only where a difference is listed as intended; every later change then starts from known-good control. It ends with the new system running at the site in the predecessor's place, with the charger simulated until one is installed.
 links:
   - target: RM-FIRST-RELEASE.C1
     type: derives-from

@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  The home-automation screens: each load's state, progress, alerts, requests and the standing policy, built to the usability obligation and the journeys' experience criteria.
+  Let the site owner and household run the system for their role without knowing how it decides. The home-automation view shows each load's state, progress and reason, answers every request, raises alerts, and presents the standing policy and what it will do today, all in the site's own terms.
 links:
   - target: RM-FIRST-RELEASE.C4
     type: derives-from

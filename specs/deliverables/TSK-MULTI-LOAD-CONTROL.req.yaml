@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  On/off load control, demands and their windows, the deadline planner (time to target, latest start), one-off requests and targets, and allocation of surplus between loads by priority.
+  Decide, across several loads and their demands, who gets the surplus and when the grid must step in to meet a deadline, so needs are met without daily attention and import stays as low as the policy allows. This covers on/off loads, demands and their windows, predicting time to target and the latest start, one-off requests and targets, and sharing surplus by priority. It is judged on the benchmark's multi-load scenarios.
 links:
   - target: DEL-MULTI-LOAD.C1
     type: derives-from

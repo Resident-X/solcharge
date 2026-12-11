@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  Reproducible synthetic scenarios covering the conditions the system must handle, a simulated site battery, the site recorder, and comparison of a candidate against a baseline with noise reported.
+  Make every later control change answerable to evidence rather than judgement. Reproducible synthetic days cover the conditions the system must handle, including a site battery, and recorded days add realism; a candidate is compared with a baseline, and differences within noise are reported as such. Multi-load control is judged on it.
 links:
   - target: RM-FIRST-RELEASE.C2
     type: derives-from

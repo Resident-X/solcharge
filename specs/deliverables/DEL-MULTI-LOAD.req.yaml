@@ -6,7 +6,7 @@ status: active
 level: epic
 version: 1
 text: |
-  Several loads of both control shapes, each connected through its own device interface: device profiles and onboarding, on/off control, demands and the deadline planner, and allocation of surplus by priority.
+  Deliver the release's purpose: share spare solar between loads of both control shapes by the owner's priorities, and meet their deadlines with as little grid import as possible. Each load is reached through its own device interface, so adding a device at a site is configuration, not code.
 links:
   - target: RM-FIRST-RELEASE.C3
     type: derives-from
