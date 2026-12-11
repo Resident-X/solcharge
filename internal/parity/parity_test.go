@@ -145,7 +145,7 @@ func TestHarnessReportsEveryDifferingRun(t *testing.T) {
 // SOL-CORE-FOUNDATION.C3: a difference in a test excluded on a listed
 // divergence is reported, naming the key, without failing.
 func TestHarnessPassesListedDivergence(t *testing.T) {
-	ft := run(Entry{Status: Excluded, Key: "grid-budget-dropped"}, tick(0, charge10, 0))
+	ft := run(Entry{Status: Excluded, Keys: []string{"grid-budget-dropped"}}, tick(0, charge10, 0))
 	if len(ft.errs) != 0 {
 		t.Fatalf("excluded test failed: %v", ft.errs)
 	}
@@ -159,11 +159,11 @@ func TestHarnessPassesListedDivergence(t *testing.T) {
 // test still reports its differences.
 func TestHarnessRefusesUnlistedKey(t *testing.T) {
 	const refused = `"made-up-divergence", which DEC-PREDECESSOR-DIVERGENCES does not list`
-	ft := run(Entry{Status: Excluded, Key: "made-up-divergence"}, tick(0, pause, 0))
+	ft := run(Entry{Status: Excluded, Keys: []string{"made-up-divergence"}}, tick(0, pause, 0))
 	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], refused) {
 		t.Errorf("unlisted key, no difference: %v", ft.errs)
 	}
-	ft = run(Entry{Status: Excluded, Key: "made-up-divergence"}, tick(0, pause, 0), tick(1, charge10, 0))
+	ft = run(Entry{Status: Excluded, Keys: []string{"made-up-divergence"}}, tick(0, pause, 0), tick(1, charge10, 0))
 	if len(ft.errs) != 2 || !strings.Contains(ft.errs[1], refused) {
 		t.Fatalf("unlisted key with a difference: %v", ft.errs)
 	}
@@ -173,7 +173,7 @@ func TestHarnessRefusesUnlistedKey(t *testing.T) {
 			t.Errorf("refused test's report lacks %q:\n%s", want, ft.errs[0])
 		}
 	}
-	h := &Harness{Registry: map[string]Entry{"TestSeeded": {Status: Excluded, Key: "x"}},
+	h := &Harness{Registry: map[string]Entry{"TestSeeded": {Status: Excluded, Keys: []string{"x"}}},
 		Listed: func() (map[string]bool, error) { return nil, fmt.Errorf("no file") }}
 	ft = &fakeTest{name: "TestSeeded"}
 	h.Observe(ft, 1, tick(0, charge10, 0))
@@ -323,6 +323,39 @@ func TestNodeExists(t *testing.T) {
 		if got, err := NodeExists(root, id); err != nil || got != want {
 			t.Errorf("NodeExists(%q) = %v, %v; want %v", id, got, err, want)
 		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C5: an exclusion names every listed divergence its
+// differences rest on; it passes only when each is listed, and the report
+// names them all.
+func TestHarnessExclusionNamesEachDivergence(t *testing.T) {
+	two := func() (map[string]bool, error) {
+		return map[string]bool{"rise-on-proportional-evidence": true, "unmeasured-load-floor-or-off": true}, nil
+	}
+	h := &Harness{Registry: map[string]Entry{
+		"TestSeeded": excluded("unmeasured-load-floor-or-off", "rise-on-proportional-evidence"),
+	}, Listed: two}
+	ft := &fakeTest{name: "TestSeeded"}
+	h.Observe(ft, 1, tick(0, charge10, 0))
+	ft.end()
+	if len(ft.errs) != 0 || len(ft.logs) != 1 || !strings.Contains(ft.logs[0],
+		`rests on the listed divergences "unmeasured-load-floor-or-off" and "rise-on-proportional-evidence"`) {
+		t.Errorf("two listed keys: errors %v, report %v", ft.errs, ft.logs)
+	}
+	h.Registry["TestSeeded"] = excluded("unmeasured-load-floor-or-off", "made-up-divergence")
+	ft = &fakeTest{name: "TestSeeded"}
+	h.Observe(ft, 1, tick(0, charge10, 0))
+	ft.end()
+	if len(ft.errs) != 2 || !strings.Contains(ft.errs[1], `"made-up-divergence", which DEC-PREDECESSOR-DIVERGENCES does not list`) {
+		t.Errorf("one unlisted key of two: %v", ft.errs)
+	}
+	h.Registry["TestSeeded"] = Entry{Status: Excluded}
+	ft = &fakeTest{name: "TestSeeded"}
+	h.Observe(ft, 1, tick(0, pause, 0))
+	ft.end()
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "citing no divergence key") {
+		t.Errorf("no key: %v", ft.errs)
 	}
 }
 

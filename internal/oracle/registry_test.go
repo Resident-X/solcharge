@@ -128,8 +128,13 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 			if !calls {
 				t.Errorf("%s is excluded but never calls the decision step", name)
 			}
-			if !listed[e.Key] {
-				t.Errorf("%s is excluded citing %q, which DEC-PREDECESSOR-DIVERGENCES does not list", name, e.Key)
+			if len(e.Keys) == 0 {
+				t.Errorf("%s is excluded citing no divergence key", name)
+			}
+			for _, k := range e.Keys {
+				if !listed[k] {
+					t.Errorf("%s is excluded citing %q, which DEC-PREDECESSOR-DIVERGENCES does not list", name, k)
+				}
 			}
 		case parity.Pending:
 			exists, err := parity.NodeExists(root, e.Owner)
@@ -151,6 +156,27 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 			}
 		default:
 			t.Errorf("%s has no valid registry state (%d)", name, e.Status)
+		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C5: no predecessor test is left pending on the
+// raise-and-start solution: each is compared, excluded on listed
+// divergences, or pending on the sibling that owns its behaviour.
+func TestNoTestPendingOnRaiseAndStart(t *testing.T) {
+	for name, e := range parity.Registry {
+		if e.Status == parity.Pending && e.Owner == "SOL-CORE-RAISE-AND-START" {
+			t.Errorf("%s is still pending on SOL-CORE-RAISE-AND-START", name)
+		}
+	}
+	for name, owner := range map[string]string{
+		"TestCarLimitedFastStaysAtMax":        "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
+		"TestNoRampWithoutTransaction":        "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
+		"TestCarMaxHint":                      "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
+		"TestReviewNoRampWithoutChargerMeter": "SOL-CORE-CUTS-CAPS-HOLDS",
+	} {
+		if e := parity.Registry[name]; e.Status != parity.Pending || e.Owner != owner {
+			t.Errorf("%s: %+v, want pending on %s, which owns its behaviour", name, e, owner)
 		}
 	}
 }

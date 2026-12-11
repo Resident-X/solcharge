@@ -256,15 +256,27 @@ func (h *Harness) finish(tb testing.TB) {
 			refusal = fmt.Sprintf("parity: oracle test %s is registered as not a command test, but it calls the decision step", name)
 		case Excluded:
 			listed, err := h.Listed()
+			var unlisted []string
+			for _, k := range entry.Keys {
+				if err == nil && !listed[k] {
+					unlisted = append(unlisted, k)
+				}
+			}
 			switch {
+			case len(entry.Keys) == 0:
+				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing no divergence key", name)
 			case err != nil:
 				refusal = fmt.Sprintf("parity: cannot read the listed divergences: %v", err)
-				divergence = fmt.Sprintf("cites %q, but the listed divergences cannot be read", entry.Key)
-			case !listed[entry.Key]:
-				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing divergence key %q, which DEC-PREDECESSOR-DIVERGENCES does not list", name, entry.Key)
-				divergence = fmt.Sprintf("cites %q, which DEC-PREDECESSOR-DIVERGENCES does not list, so it rests on no listed divergence", entry.Key)
+				divergence = fmt.Sprintf("cites %s, but the listed divergences cannot be read", quoted(entry.Keys))
+			case len(unlisted) > 0:
+				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing divergence key %s, which DEC-PREDECESSOR-DIVERGENCES does not list", name, quoted(unlisted))
+				divergence = fmt.Sprintf("cites %s, which DEC-PREDECESSOR-DIVERGENCES does not list, so it rests on no listed divergence", quoted(unlisted))
 			default:
-				divergence = fmt.Sprintf("rests on the listed divergence %q (DEC-PREDECESSOR-DIVERGENCES)", entry.Key)
+				noun := "divergence"
+				if len(entry.Keys) > 1 {
+					noun = "divergences"
+				}
+				divergence = fmt.Sprintf("rests on the listed %s %s (DEC-PREDECESSOR-DIVERGENCES)", noun, quoted(entry.Keys))
 			}
 		default:
 			refusal = fmt.Sprintf("parity: oracle test %s has a registry entry with unknown parity status %d", name, entry.Status)
