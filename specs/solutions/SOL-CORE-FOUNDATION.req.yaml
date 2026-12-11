@@ -59,8 +59,8 @@ links:
   - target: REQ-SUSTAINED-SURPLUS-001.C2
     type: targets
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, executor for crun-c82dfa7f61f25859)
-  fingerprint: 33fc97050f486c41dcfad6784efee115d743d017061a7ea29b822d16ccfa171c
+  confirmer: claude-opus-5-5 (independent brief reviewer, executor for crun-9fe809681c68ed70)
+  fingerprint: 117ec013d424b2f66882fb3f2b4c651264b723b3c69d2f2c689318f71078c0e9
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-FOUNDATION.C4
