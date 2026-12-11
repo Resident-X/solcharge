@@ -79,8 +79,9 @@ const (
 	// Maximum: the load is at its maximum.
 	Maximum
 	// Unconfirmed: the load's last change is not confirmed by a current
-	// measurement of its own draw, or the newest site measurement was taken
-	// mid-change.
+	// measurement of its own draw (for a load never commanded: no measurement
+	// of its draw is as new as the site measurement), or the newest site
+	// measurement was taken mid-change.
 	Unconfirmed
 	// Headroom: the load has drawn less than offered for long enough that its
 	// offer is capped at the higher of its floor and its measured draw plus
@@ -171,18 +172,21 @@ func (s State) Changed(now time.Time) State {
 }
 
 // following reports whether the load's latest draw measurement confirms its
-// last change: it was taken more than the response time after the change,
-// it is no older than the site measurement in use, and it shows the load
-// drawing within the tolerance of its command. A load never commanded has no
-// change to confirm.
-func (s State) following(cfg Config, cmdW float64, in Inputs) bool {
-	if s.Change.IsZero() && !(cmdW > 0) {
-		return true
-	}
-	if !s.Change.IsZero() && !in.Draw.Received.After(s.Change.Add(cfg.ResponseTime)) {
+// last change, and so whether a start or rise may rest on it: it is no older
+// than the site measurement in use, and the newest sample is net of a load
+// measurement no older than that sample's site measurement; it was taken
+// more than the response time after the change; and it shows the load drawing
+// within the tolerance of its command. A load never commanded, including any load
+// after a restart, has no response time to wait out, but every start still
+// rests on a load measurement no older than the site measurement it uses
+// (REQ-CHANGE-CONFIRMATION-001.C2): a load can stop or start on its own after
+// its last measurement, and the site measurement then shows surplus its old
+// draw does not account for.
+func (s State) following(cfg Config, cmdW float64, in Inputs, latest site.Sample, ok bool) bool {
+	if in.Draw.Received.Before(in.Grid.Received) || ok && latest.DrawAt.Before(latest.At) {
 		return false
 	}
-	if in.Draw.Received.Before(in.Grid.Received) {
+	if !s.Change.IsZero() && !in.Draw.Received.After(s.Change.Add(cfg.ResponseTime)) {
 		return false
 	}
 	return in.Draw.Value >= cmdW-cfg.ToleranceW
@@ -203,7 +207,7 @@ func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, Stat
 		return math.Min(cmdW, math.Max(cfg.FloorW, math.Min(cfg.MaxW, capW))), Headroom, s
 	}
 	switch {
-	case !s.following(cfg, cmdW, in):
+	case !s.following(cfg, cmdW, in, latest, ok):
 		return cmdW, Unconfirmed, s
 	case !ok:
 		return cmdW, NotSustained, s
@@ -224,14 +228,16 @@ func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, Stat
 // one's recent mean (the configured smoothing span), less the margin and the
 // hysteresis, each with the allowance, must cover the floor, as the
 // predecessor compares its smoothed surplus with the floor before a start.
-// A mid-change sample, or a site measurement taken with the load's draw
-// unmeasured, ends the stretch (see site.Window.SustainedFor). A start is
+// A mid-change sample, or a site measurement first seen with the load's draw
+// unmeasured, ends the stretch (see site.Window.SustainedFor). Like a rise, a
+// start, even of a load never commanded, waits for a load measurement no
+// older than the site measurement it uses (see following). A start is
 // judged on every tick, not once per site measurement, so a load that
 // becomes available after surplus has persisted starts at once; persistence
 // is still measured only over the samples, never to the current time.
 func start(cfg Config, in Inputs, s State, latest site.Sample, ok bool) (float64, Limit, State) {
 	switch {
-	case !s.following(cfg, 0, in):
+	case !s.following(cfg, 0, in, latest, ok):
 		return 0, Unconfirmed, s
 	case !ok:
 		return 0, NotSustained, s
