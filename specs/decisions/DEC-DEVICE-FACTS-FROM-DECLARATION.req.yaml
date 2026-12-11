@@ -1,36 +1,42 @@
 id: DEC-DEVICE-FACTS-FROM-DECLARATION
 type: decision
 category: tactical
-title: Device characteristics reach control only through the declaration and configuration; commissioning reports, and run-time observation only tightens
+title: Device characteristics reach control only through the declaration and configuration; the installer adopts commissioning proposals in one step, and run-time observation only tightens
 status: active
-version: 1
-decided_by: claude (for owner review)
+version: 2
+decided_by: david
+decided_on: "2026-12-11"
 text: |
-  Each device type declares its characteristics, with variants where units differ; the installer selects a variant and may tighten values in the installation configuration. Commissioning measures and reports differences, and the installer adopts them by editing the configuration. At run time the system adopts an observed characteristic only where it tightens how the load is commanded.
+  Each device type declares its characteristics, with variants where units differ; the installer selects a variant and may tighten values in the installation configuration. Commissioning measures each load and offers every difference from the declaration as a proposed change, which the installer adopts in one step through the installer's own access to the installation, never through the home-automation interface. A proposal never goes beyond what the device type declares and never loosens a limit the installer set. An adopted change is recorded in the installation configuration, so the configuration keeps describing the site, and like any configuration change it needs a passed commissioning check before the load is controlled again. Commissioning results and proposals are readable by tools as well as people. At run time the system adopts an observed characteristic only where it tightens how the load is commanded.
 rationale: |
   ## Context
-  The predecessor resolved device unknowns with configuration keys and also applied calibration results automatically, some of which could loosen.
-
+  The predecessor resolved device unknowns with configuration keys and also applied calibration results automatically, some of which could loosen. The owner ruled that what matters is who adopts a measurement, not that it is typed in by hand: setup must be quick to iterate and easy to drive with an AI assistant, which runs the check, explains its findings, applies what the installer approves and checks again.
   ## Trade-offs
-  The installer must edit the configuration to adopt a measurement.
-
+  Adoption needs the installer's explicit act, but that act is one step; a household member with home-automation access cannot change device characteristics.
   ## Reversibility
   Automatic adoption can be added later where it only tightens.
-
   ## Consequences
-  Calibration becomes the commissioning report.
+  Calibration becomes a commissioning report with proposals the installer accepts; the configuration remains the single description of the site.
 options_considered:
-  - option: Declaration plus configuration, commissioning as a report, run-time adoption only when tightening
+  - option: Declaration plus configuration; commissioning proposes changes the installer adopts in one step; run-time adoption only when tightening
     reason_rejected: ""
+  - option: Commissioning only reports; the installer edits the configuration by hand
+    reason_rejected: Slow to iterate during setup and gains nothing, since the safeguard is that the installer decides, not that they type it.
   - option: Apply measured values automatically within bounds
-    reason_rejected: A measured value such as a meter scale or a finer step can loosen what bounds raises without the installer, against OBL-SAFETY-001.C3, and the configuration stops describing the site.
+    reason_rejected: A measured value such as a meter scale or a finer step can loosen what bounds raises without the installer, against OBL-SAFETY-001.C3.
+  - option: Adopt proposals through the home-automation interface
+    reason_rejected: Anyone with home-automation access could then change device characteristics, against hard limits coming only from the installation configuration.
   - option: Probe every variant at each connection
     reason_rejected: A fail-safe that is accepted but not honoured is only caught by watching it engage, which is commissioning.
-chosen: Declaration plus configuration, commissioning as a report, run-time adoption only when tightening
+chosen: Declaration plus configuration; commissioning proposes changes the installer adopts in one step; run-time adoption only when tightening
 links:
   - target: OBL-SAFETY-001.C3
     type: addresses
   - target: JRN-CONFIGURE-SITE-001.C2
     type: addresses
   - target: JRN-CONFIGURE-SITE-001.C4
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C5
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C6
     type: addresses

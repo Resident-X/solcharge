@@ -4,7 +4,8 @@ category: tactical
 title: A deadline demand that misses its deadline stays urgent until its target is reached or the demand ends
 status: active
 version: 1
-decided_by: claude (for owner review)
+decided_by: david
+decided_on: "2026-12-11"
 text: |
   A deadline marks when the need starts, not when it stops. A deadline demand that has passed its latest start, including one that becomes active already late, stays urgent past its deadline until its target is reached or its window or session ends. The owner bounds how long by the demand's window.
 rationale: |
@@ -31,4 +32,8 @@ links:
   - target: OBL-OBJECTIVE-001.C4
     type: addresses
   - target: JRN-UNATTENDED-DAY-001.C1
+    type: addresses
+  - target: JRN-SET-POLICY-001.C7
+    type: addresses
+  - target: JRN-UNATTENDED-DAY-001.C4
     type: addresses

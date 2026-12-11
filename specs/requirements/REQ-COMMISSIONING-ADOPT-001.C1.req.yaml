@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-ADOPT-001.C1
+type: criterion
+title: An adopted proposal is recorded in the configuration
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  After adoption, the load's entry in the installation configuration holds the proposed values and the rest of the configuration is unchanged.
+links:
+  - target: REQ-COMMISSIONING-ADOPT-001
+    type: criterion-of

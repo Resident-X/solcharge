@@ -1,0 +1,12 @@
+id: JRN-SET-POLICY-001.C7
+type: criterion
+title: Setting a deadline demand shows what happens when its deadline is missed
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  When the owner sets or reviews a deadline demand, they are shown that a demand still short of its target at its deadline keeps drawing, from the grid if needed, until its target is reached or its window or session ends.
+links:
+  - target: JRN-SET-POLICY-001
+    type: criterion-of

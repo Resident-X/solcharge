@@ -1,0 +1,12 @@
+id: JRN-UNATTENDED-DAY-001.C4
+type: criterion
+title: A load past its deadline and short of its target is shown as overdue
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While a deadline demand is past its deadline, short of its target, and its window or session has not ended, the home-automation view shows its load as overdue.
+links:
+  - target: JRN-UNATTENDED-DAY-001
+    type: criterion-of

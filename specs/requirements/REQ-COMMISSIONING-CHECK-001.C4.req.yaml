@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-CHECK-001.C4
+type: criterion
+title: Each mismatch comes with a proposed configuration change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each mismatch the check reports comes with a proposed change to the load's entry in the installation configuration that stays within the device type's declaration and loosens no limit the installer set.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001
+    type: criterion-of

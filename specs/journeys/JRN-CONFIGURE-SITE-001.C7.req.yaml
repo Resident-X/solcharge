@@ -1,0 +1,12 @@
+id: JRN-CONFIGURE-SITE-001.C7
+type: criterion
+title: A commissioning check can be repeated for one load without disturbing the others
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The installer can repeat a commissioning check for one load while the system keeps controlling the site's other loads.
+links:
+  - target: JRN-CONFIGURE-SITE-001
+    type: criterion-of

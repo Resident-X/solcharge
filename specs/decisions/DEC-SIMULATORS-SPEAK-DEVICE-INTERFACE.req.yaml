@@ -4,7 +4,8 @@ category: tactical
 title: Simulated devices speak the real device's control interface, so drivers are tested end to end
 status: active
 version: 1
-decided_by: claude (for owner review)
+decided_by: david
+decided_on: "2026-12-11"
 text: |
   Each simulated device implements its device's own control interface, runs on the injected clock and has switchable deviations. Tests of the decision core alone may also use an in-memory stand-in at the load interface.
 rationale: |

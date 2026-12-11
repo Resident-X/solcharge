@@ -1,12 +1,12 @@
 id: JRN-CONFIGURE-SITE-001.C5
 type: criterion
-title: A commissioning report tells the installer what to change
+title: The installer adopts each commissioning proposal in one step
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Each mismatch a commissioning check reports names the configuration item to change and how, in terms an installer can act on without reading code.
+  The installer can adopt each change a commissioning check proposes in one step, without hand-editing the installation configuration.
 links:
   - target: JRN-CONFIGURE-SITE-001
     type: criterion-of

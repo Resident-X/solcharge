@@ -1,0 +1,12 @@
+id: JRN-CONFIGURE-SITE-001.C6
+type: criterion
+title: Commissioning results are readable by tools as well as people
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A commissioning check's findings and proposed changes are produced in a documented, structured form as well as in a form an installer can read.
+links:
+  - target: JRN-CONFIGURE-SITE-001
+    type: criterion-of

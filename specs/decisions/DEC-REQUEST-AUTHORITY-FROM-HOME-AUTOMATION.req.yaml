@@ -4,7 +4,8 @@ category: tactical
 title: Who may change policy or make requests is enforced by the home-automation system's access control
 status: active
 version: 1
-decided_by: claude (for owner review)
+decided_by: david
+decided_on: "2026-12-11"
 text: |
   Requests reach the system through the home-automation system without an identity it can trust, so the system cannot tell an owner's policy change from a household member's request. Who may do what is left to the home-automation system's own users and permissions; the system bounds every request, from anyone, by the installation configuration and, for one-off requests, by the standing policy.
 rationale: |

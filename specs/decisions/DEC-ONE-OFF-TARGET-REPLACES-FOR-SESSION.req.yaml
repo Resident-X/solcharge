@@ -4,7 +4,8 @@ category: tactical
 title: A one-off target replaces the targets of the load's standing demands for its session
 status: active
 version: 1
-decided_by: claude (for owner review)
+decided_by: david
+decided_on: "2026-12-11"
 text: |
   A one-off target, with its optional deadline, replaces for the session or stated time the target of each active standing demand of that load; each demand keeps its own priority and grid allowance. A one-off deadline makes the load's highest-priority active demand a deadline demand for that session. When no standing demand of the load is active, the one-off target is served as a demand of its own at the lowest priority, by its deadline if one was given and from surplus only otherwise. Forced runs ignore targets.
 rationale: |

@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-CHECK-001.C6
+type: criterion
+title: The check runs for one load while the others stay controlled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The check can be run for one load while the system keeps controlling the site's other loads.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001
+    type: criterion-of
