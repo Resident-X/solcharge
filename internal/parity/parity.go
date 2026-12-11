@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -45,16 +46,37 @@ type Tick struct {
 	VoltageV float64 // grid meter voltage (0: unknown)
 
 	Connected bool      // the charger is connected
+	Plugged   bool      // a vehicle is (very likely) plugged in: the load is available
 	ChargerW  float64   // the charger's measured power
 	MeterAt   time.Time // its receive time (zero: none received)
 
 	StaleAfter    time.Duration // the predecessor's grid freshness bound
 	MeterInterval time.Duration // the charger's metering interval in force
 	FloorA        float64       // the predecessor's effective floor this tick
+	MaxA          float64       // the predecessor's effective maximum this tick
 	StepA         float64       // the predecessor's current resolution
+
+	// The predecessor's raise and start parameters.
+	ExportMarginW  float64
+	SmoothWindow   time.Duration
+	StartDelay     time.Duration
+	HysteresisA    float64       // the up hysteresis in force
+	EvidenceSPerA  float64       // 0: the predecessor's fixed-step creep
+	EvidenceMin    time.Duration // the shortest evidence any rise needs
+	ProvenWindow   time.Duration // the longest evidence any rise needs
+	AdjustInterval time.Duration
+	ApplyAllowance time.Duration // the settle allowance in force: the declared response time
 
 	Oracle OracleCommand
 }
+
+// The predecessor's fixed values for a charger that draws less than it is
+// offered (its car-limited rule).
+const (
+	carLimitedMarginA = 1.5
+	carLimitedAfter   = 45 * time.Second
+	carHeadroomA      = 2.0
+)
 
 // Plausible ranges the shim configures, matching the predecessor's own
 // plausibility bounds for a single-phase 32 A charger.
@@ -74,27 +96,47 @@ func volts(v float64) float64 {
 }
 
 // CoreConfig is the installation configuration the shim gives the core for a
-// tick: the predecessor's freshness bounds and floor, in watts.
+// tick: the predecessor's freshness bounds, floor, maximum, resolution and
+// raise and start parameters, in watts at the tick's voltage.
 func CoreConfig(k Tick) core.Config {
+	v := volts(k.VoltageV)
 	return core.Config{
 		Site: site.Config{
 			Grid:   site.Bounds{MaxAge: k.StaleAfter, Min: -maxGridW, Max: maxGridW},
 			MaxGap: k.StaleAfter,
+			Smooth: k.SmoothWindow,
 		},
 		Load: core.Load{
-			FloorW: k.FloorA * volts(k.VoltageV),
+			FloorW: k.FloorA * v,
 			Draw:   site.Bounds{MaxAge: 3 * k.MeterInterval, Min: minDrawW, Max: maxDrawW},
+		},
+		Control: continuous.Config{
+			MaxW:           k.MaxA * v,
+			StepW:          k.StepA * v,
+			ResponseTime:   k.ApplyAllowance,
+			ExportMarginW:  k.ExportMarginW,
+			HysteresisW:    k.HysteresisA * v,
+			StartTime:      k.StartDelay,
+			EvidencePerW:   time.Duration(k.EvidenceSPerA / v * float64(time.Second)),
+			EvidenceMin:    k.EvidenceMin,
+			EvidenceFull:   k.ProvenWindow,
+			ChangeInterval: k.AdjustInterval,
+			ToleranceW:     carLimitedMarginA * v,
+			UnderdrawTime:  carLimitedAfter,
+			HeadroomW:      carHeadroomA * v,
 		},
 	}
 }
 
 // CoreInputs are the core's inputs for a tick. A disconnected charger gives
-// no draw measurement.
+// no draw measurement. The load is available while a vehicle is plugged in.
+// The predecessor's solar mode draws surplus only, so the demand's grid
+// allowance is zero.
 func CoreInputs(k Tick) core.Inputs {
 	in := core.Inputs{Site: site.Inputs{
 		Grid: site.Reading{Value: k.GridW, Received: k.GridAt},
 		PV:   site.Reading{Value: k.PVW, Received: k.PVAt},
-	}}
+	}, Available: k.Plugged}
 	if k.Connected {
 		in.LoadDraw = site.Reading{Value: k.ChargerW, Received: k.MeterAt}
 	}

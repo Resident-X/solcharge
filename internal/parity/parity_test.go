@@ -2,6 +2,7 @@ package parity
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -43,9 +44,10 @@ func tick(i int, oracle OracleCommand, drawW float64) Tick {
 	now := t0.Add(time.Duration(i) * 5 * time.Second)
 	return Tick{
 		Now: now, GridW: -3000, GridAt: now, PVW: 4000, PVAt: now, VoltageV: 230,
-		Connected: true, ChargerW: drawW, MeterAt: now,
-		StaleAfter: 60 * time.Second, MeterInterval: 10 * time.Second, FloorA: 6, StepA: 1,
-		Oracle: oracle,
+		Connected: true, Plugged: true, ChargerW: drawW, MeterAt: now,
+		StaleAfter: 60 * time.Second, MeterInterval: 10 * time.Second, FloorA: 6, MaxA: 32, StepA: 1,
+		StartDelay: time.Hour, // never long enough: the core holds off
+		Oracle:     oracle,
 	}
 }
 
@@ -321,5 +323,48 @@ func TestNodeExists(t *testing.T) {
 		if got, err := NodeExists(root, id); err != nil || got != want {
 			t.Errorf("NodeExists(%q) = %v, %v; want %v", id, got, err, want)
 		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C5: the shim gives the core the predecessor's
+// raise and start parameters in watts at the tick's voltage, the declared
+// response time as the predecessor's settle allowance, and availability as
+// its plug-in state.
+func TestShimCarriesRaiseAndStartParameters(t *testing.T) {
+	k := tick(0, pause, 1380)
+	k.VoltageV, k.MaxA, k.StepA, k.HysteresisA = 240, 16, 0.5, 0.3
+	k.ExportMarginW, k.SmoothWindow, k.StartDelay = 100, 30*time.Second, 2*time.Minute
+	k.EvidenceSPerA, k.EvidenceMin, k.ProvenWindow = 5, 10*time.Second, 2*time.Minute
+	k.AdjustInterval, k.ApplyAllowance = 8*time.Second, 10*time.Second
+	got := CoreConfig(k)
+	c := got.Control
+	for _, f := range []struct {
+		name      string
+		got, want float64
+	}{
+		{"floor", got.Load.FloorW, 6 * 240},
+		{"maximum", c.MaxW, 16 * 240},
+		{"step", c.StepW, 0.5 * 240},
+		{"hysteresis", c.HysteresisW, 0.3 * 240},
+		{"export margin", c.ExportMarginW, 100},
+		{"tolerance", c.ToleranceW, 1.5 * 240},
+		{"headroom", c.HeadroomW, 2 * 240},
+		{"evidence per A", float64(c.EvidencePerW) * 240, float64(5 * time.Second)},
+	} {
+		if math.Abs(f.got-f.want) > 1e-6*math.Max(1, math.Abs(f.want)) {
+			t.Errorf("%s: %v, want %v", f.name, f.got, f.want)
+		}
+	}
+	if got.Site.Smooth != 30*time.Second || c.StartTime != 2*time.Minute || c.EvidenceMin != 10*time.Second ||
+		c.EvidenceFull != 2*time.Minute || c.ChangeInterval != 8*time.Second || c.ResponseTime != 10*time.Second ||
+		c.UnderdrawTime != 45*time.Second {
+		t.Errorf("times %+v, smoothing %s", c, got.Site.Smooth)
+	}
+	if !CoreInputs(k).Available || CoreInputs(k).AllowanceW != 0 {
+		t.Errorf("plugged in: %+v", CoreInputs(k))
+	}
+	k.Plugged = false
+	if CoreInputs(k).Available {
+		t.Error("an unplugged charger is available")
 	}
 }

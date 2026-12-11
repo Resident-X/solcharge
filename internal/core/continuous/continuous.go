@@ -1,0 +1,296 @@
+// Package continuous is the controller for one continuous controlled load:
+// the layer above the site layer and below the decision step. It holds the
+// load's upward path: when the load may start, how far and on what evidence
+// it may rise, when its last change counts as confirmed, and how far above
+// its draw a load that takes less than it is offered may be offered.
+//
+// It is pure: configuration, the injected inputs, its previous state and the
+// current time go in; the command and the limit that set it come out. It
+// reads no clock and performs no input or output. Stale measurements are
+// the decision step's to handle before it is called: every measurement it
+// is given is fresh.
+package continuous
+
+import (
+	"math"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/site"
+)
+
+// Config is the controller's part of the installation configuration, in
+// watts. Every time, margin and tolerance is configuration.
+type Config struct {
+	// FloorW and MaxW bound the load's command when it runs; StepW is the
+	// resolution it is commanded in. Every level is a whole number of steps.
+	FloorW, MaxW, StepW float64
+	// ResponseTime is the device type's declared response time: how long
+	// after a change the load's draw may take to follow it.
+	ResponseTime time.Duration
+	// ExportMarginW is the surplus left unused below every level.
+	ExportMarginW float64
+	// HysteresisW is how far above a new level every sample a rise rests on,
+	// and the recent mean a start rests on, must be.
+	HysteresisW float64
+	// StartTime is how long surplus must have sustained the floor before the
+	// load starts.
+	StartTime time.Duration
+	// EvidencePerW is the time of sustained surplus a rise needs per watt of
+	// rise, between EvidenceMin and EvidenceFull; surplus sustained for
+	// EvidenceFull supports a rise of any size.
+	EvidencePerW              time.Duration
+	EvidenceMin, EvidenceFull time.Duration
+	// ChangeInterval is the least time between a change and a rise.
+	ChangeInterval time.Duration
+	// ToleranceW is how far below its command the load may draw and still
+	// count as following it.
+	ToleranceW float64
+	// UnderdrawTime is how long the load must draw less than its command,
+	// beyond the tolerance, before its offer is capped at HeadroomW above its
+	// measured draw.
+	UnderdrawTime time.Duration
+	HeadroomW     float64
+}
+
+// Keep is how far back the site window must reach for these rules.
+func (c Config) Keep(smooth time.Duration) time.Duration {
+	return max(c.StartTime, c.EvidenceFull, c.EvidenceMin, smooth)
+}
+
+// Limit names what set a decision of the controller. The decision step
+// documents each as a binding constraint.
+type Limit int
+
+// The controller's limits.
+const (
+	// NotSustained: surplus has not been sustained long enough for a start,
+	// or for any rise the latest measurement would support.
+	NotSustained Limit = iota + 1
+	// Latest: the newest measurement, less the export margin, supports no
+	// higher level.
+	Latest
+	// Hysteresis: surplus supports a higher level only without the
+	// hysteresis.
+	Hysteresis
+	// Maximum: the load is at its maximum.
+	Maximum
+	// Unconfirmed: the load's last change is not confirmed by a current
+	// measurement of its own draw, or the newest site measurement was taken
+	// mid-change.
+	Unconfirmed
+	// Interval: too little time has passed since the last change.
+	Interval
+	// Headroom: the load has drawn less than offered for long enough that its
+	// offer is capped above its measured draw.
+	Headroom
+)
+
+// Inputs are what the controller decides on for one tick, for a load that is
+// available. Every measurement is fresh.
+type Inputs struct {
+	// AllowanceW is the grid draw the load's demand entitles it to at its
+	// floor; zero for a demand served from surplus only.
+	AllowanceW float64
+	// Draw is the load's own measured draw.
+	Draw site.Reading
+	// Grid is the site measurement in use.
+	Grid site.Reading
+	// Window is the site window, this tick's sample included.
+	Window site.Window
+}
+
+// State is the controller's memory between ticks. The zero value is a load
+// that has never been commanded.
+type State struct {
+	// Change is when the command last changed; zero if it never has.
+	Change time.Time
+	// Responded is the receive time of the first measurement of the load's
+	// draw taken more than the response time after the change; zero until
+	// then. Site measurements taken between the change and it are taken
+	// mid-change.
+	Responded time.Time
+	// Judged is the receive time of the site measurement the last start or
+	// rise was judged on, and Judgement the limit that held it: one is judged
+	// per site measurement, so time passing adds no evidence.
+	Judged    time.Time
+	Judgement Limit
+	// UnderSince is when the load was first seen drawing less than its
+	// command, beyond the tolerance; Capped is set once that has lasted the
+	// configured time.
+	UnderSince time.Time
+	Capped     bool
+}
+
+// Observe updates the state with this tick's measurement of the load's draw,
+// before a decision. cmdW is the command in force. fresh reports whether the
+// measurement is fresh: a stale one tells nothing.
+func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, now time.Time) State {
+	after := fresh && draw.Received.After(s.Change.Add(cfg.ResponseTime))
+	if after && !s.Change.IsZero() && s.Responded.IsZero() {
+		s.Responded = draw.Received
+	}
+	switch {
+	case !(cmdW > 0):
+		s.UnderSince, s.Capped = time.Time{}, false
+	case !after: // no measurement since the change took effect: keep
+	case draw.Value >= cmdW-cfg.ToleranceW:
+		s.UnderSince, s.Capped = time.Time{}, false
+	default:
+		if s.UnderSince.IsZero() {
+			s.UnderSince = now
+		}
+		since := s.UnderSince
+		if t := s.Change.Add(cfg.ResponseTime); t.After(since) {
+			since = t
+		}
+		if now.Sub(since) >= cfg.UnderdrawTime {
+			s.Capped = true
+		}
+	}
+	return s
+}
+
+// MidChange reports whether a site measurement received at the given time is
+// taken mid-change: after the last change and before the first measurement
+// of the load's draw showing its response. A load that has not responded is
+// not following, so every measurement after its change stays mid-change.
+func (s State) MidChange(at time.Time) bool {
+	if s.Change.IsZero() || !at.After(s.Change) {
+		return false
+	}
+	return s.Responded.IsZero() || at.Before(s.Responded)
+}
+
+// Changed records a change of the command at now.
+func (s State) Changed(now time.Time) State {
+	s.Change, s.Responded = now, time.Time{}
+	return s
+}
+
+// following reports whether the load's latest draw measurement confirms its
+// last change: it was taken more than the response time after the change,
+// it is no older than the site measurement in use, and it shows the load
+// drawing within the tolerance of its command. A load never commanded has no
+// change to confirm.
+func (s State) following(cfg Config, cmdW float64, in Inputs) bool {
+	if s.Change.IsZero() && !(cmdW > 0) {
+		return true
+	}
+	if !s.Change.IsZero() && !in.Draw.Received.After(s.Change.Add(cfg.ResponseTime)) {
+		return false
+	}
+	if in.Draw.Received.Before(in.Grid.Received) {
+		return false
+	}
+	return in.Draw.Value >= cmdW-cfg.ToleranceW
+}
+
+// Command decides the command of an available load for one tick, from the
+// command in force, cmdW. It lowers a command only to cap a load that draws
+// less than it is offered: cuts are not this layer's.
+func Command(cfg Config, in Inputs, cmdW float64, s State, now time.Time) (float64, Limit, State) {
+	latest, ok := in.Window.Latest()
+	if !(cmdW > 0) {
+		return start(cfg, in, s, latest, ok, now)
+	}
+	if s.Capped {
+		capW := cfg.step(in.Draw.Value + cfg.HeadroomW)
+		return math.Min(cmdW, math.Max(cfg.FloorW, math.Min(cfg.MaxW, capW))), Headroom, s
+	}
+	switch {
+	case !s.following(cfg, cmdW, in):
+		return cmdW, Unconfirmed, s
+	case !ok:
+		return cmdW, NotSustained, s
+	case latest.MidChange:
+		return cmdW, Unconfirmed, s
+	case now.Sub(s.Change) < cfg.ChangeInterval:
+		return cmdW, Interval, s
+	case !latest.At.After(s.Judged):
+		return cmdW, s.Judgement, s
+	}
+	next, why := cfg.rise(in.Window, latest, cmdW, now)
+	s.Judged, s.Judgement = latest.At, why
+	return next, why, s
+}
+
+// start decides for a load that is off: it starts once surplus, with its
+// demand's grid allowance, has sustained its floor for the start time, at
+// the level the evidence supports above the floor. Every sample over the
+// start time must support the floor with the export margin, and its recent
+// mean the floor with the margin and the hysteresis.
+func start(cfg Config, in Inputs, s State, latest site.Sample, ok bool, now time.Time) (float64, Limit, State) {
+	switch {
+	case !s.following(cfg, 0, in):
+		return 0, Unconfirmed, s
+	case !ok:
+		return 0, NotSustained, s
+	case latest.MidChange:
+		return 0, Unconfirmed, s
+	}
+	floorOK := func(x site.Sample) bool {
+		return cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) >= cfg.FloorW &&
+			cfg.step(x.Mean+in.AllowanceW-cfg.ExportMarginW-cfg.HysteresisW) >= cfg.FloorW
+	}
+	if in.Window.SustainedFor(floorOK, now) < cfg.StartTime {
+		return 0, NotSustained, s
+	}
+	next, why := cfg.rise(in.Window, latest, cfg.FloorW, now)
+	s.Judged, s.Judgement = latest.At, why
+	return next, why, s
+}
+
+// rise is the evidence-proportional rise from base on the latest sample: the
+// highest level L, at or below the maximum and the level the latest
+// measurement supports less the export margin, whose support has lasted long
+// enough: every sample of the stretch reaching back need(L − base) from now
+// shows surplus of at least L plus the margin and the hysteresis, so the
+// mean over that stretch and the latest measurement both support it. The
+// levels tried are those the stretches' samples support. It never returns
+// less than base, and names the limit that kept it from going higher.
+func (cfg Config) rise(w site.Window, latest site.Sample, base float64, now time.Time) (float64, Limit) {
+	latestW := cfg.step(latest.W - cfg.ExportMarginW)
+	hystW := cfg.step(latest.W - cfg.ExportMarginW - cfg.HysteresisW)
+	top := math.Min(latestW, cfg.MaxW)
+	best := base
+	for _, x := range w.Samples {
+		if x.MidChange {
+			continue
+		}
+		l := math.Min(cfg.step(x.W-cfg.ExportMarginW-cfg.HysteresisW), top)
+		if l <= best {
+			continue
+		}
+		held := w.SustainedFor(func(y site.Sample) bool {
+			return cfg.step(y.W-cfg.ExportMarginW-cfg.HysteresisW) >= l
+		}, now)
+		if held >= cfg.need(l-base) {
+			best = l
+		}
+	}
+	switch {
+	case best >= cfg.MaxW:
+		return best, Maximum
+	case latestW <= best:
+		return best, Latest
+	case hystW <= best:
+		return best, Hysteresis
+	}
+	return best, NotSustained
+}
+
+// need is how long surplus must have been sustained for a rise of riseW:
+// proportional to the rise, between the minimum and the full period.
+func (cfg Config) need(riseW float64) time.Duration {
+	d := time.Duration(math.Round(riseW*float64(cfg.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
+	return min(max(d, cfg.EvidenceMin), max(cfg.EvidenceFull, cfg.EvidenceMin))
+}
+
+// step rounds w down to a whole number of steps.
+func (cfg Config) step(w float64) float64 {
+	st := cfg.StepW
+	if !(st > 0) {
+		st = 1
+	}
+	return math.Floor(w/st+1e-9) * st
+}

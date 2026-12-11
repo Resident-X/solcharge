@@ -16,8 +16,9 @@ const module = "github.com/Resident-X/solcharge/"
 // layers ranks the core's packages, bottom first: a package may import only
 // packages of a lower rank. A new core package must be given a rank here.
 var layers = map[string]int{
-	"internal/core/site": 0,
-	"internal/core":      1,
+	"internal/core/site":       0,
+	"internal/core/continuous": 1,
+	"internal/core":            2,
 }
 
 // notCore are packages under internal/core that are test helpers, not layers
