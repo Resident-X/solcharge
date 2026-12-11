@@ -374,3 +374,115 @@ func TestGapOfExactlyFreshnessBoundRestartsRun(t *testing.T) {
 		t.Errorf("a gap of exactly MaxGap ended the run: %+v", run)
 	}
 }
+
+// windowStep feeds one tick to the run and the window: a grid reading
+// received at received with the load's draw measured at now, giving the
+// surplus surplusW.
+func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now time.Duration, mid bool, keep time.Duration) Window {
+	in := Inputs{Grid: reading(-surplusW, at(received))}
+	s := NetSurplus(cfg, in, reading(0, at(now)), Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}, at(now))
+	*run = NextRun(cfg, *run, in, at(now))
+	return NextWindow(cfg, w, *run, in, s, mid, keep, at(now))
+}
+
+// SOL-CORE-RAISE-AND-START.C1, .C2: the window answers how long surplus has
+// been sustained at a level: from the oldest sample of the newest stretch
+// that keeps the level, to now. A dip anywhere in the stretch cuts it there,
+// and mid-change samples neither sustain nor break it.
+// REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C2
+func TestWindowSustainedFor(t *testing.T) {
+	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	var w Window
+	var run Run
+	values := []float64{3000, 3000, 900, 3000, 3000, 3000, 5000, 3000}
+	for i, v := range values {
+		d := time.Duration(i) * 5 * time.Second
+		w = windowStep(cfg, &run, w, v, d, d, i == 6, 5*time.Minute)
+	}
+	now := at(35 * time.Second)
+	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
+	if got := w.SustainedFor(above(2000), now); got != 20*time.Second {
+		t.Errorf("sustained at 2 kW for %s, want 20 s: the dip at 10 s cuts the stretch", got)
+	}
+	if got := w.SustainedFor(above(800), now); got != 35*time.Second {
+		t.Errorf("sustained at 0.8 kW for %s, want the whole 35 s", got)
+	}
+	if got := w.SustainedFor(above(4000), now); got != 0 {
+		t.Errorf("sustained at 4 kW for %s: only the mid-change sample showed it", got)
+	}
+	if got := w.SustainedFor(above(2000), at(40*time.Second)); got != 25*time.Second {
+		t.Errorf("the duration runs to now: %s", got)
+	}
+	// The mean leaves mid-change samples out and spans the smoothing time.
+	latest, _ := w.Latest()
+	if want := (3000.0*5 + 900) / 6; math.Abs(latest.Mean-want) > 1e-9 { // samples at 5..35 s, the 30 s one mid-change
+		t.Errorf("mean %v, want %v", latest.Mean, want)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C1, .C2: the window holds one unbroken run: stale
+// site data empties it, a gap longer than the bound between samples (or
+// since the last) drops everything before it, and a stale draw adds no
+// sample. Samples older than the keep time go, except the newest of them,
+// and the window never shares storage with the one it came from.
+// REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
+func TestWindowFollowsTheRun(t *testing.T) {
+	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	var w Window
+	var run Run
+	for i := range 4 {
+		d := time.Duration(i) * 5 * time.Second
+		w = windowStep(cfg, &run, w, 3000, d, d, false, time.Minute)
+	}
+	if len(w.Samples) != 4 {
+		t.Fatalf("samples %d", len(w.Samples))
+	}
+	at15 := run
+	stale := w
+	for _, d := range []time.Duration{80 * time.Second, 85 * time.Second} { // the last reading has gone stale
+		r := at15
+		stale = windowStep(cfg, &r, stale, 3000, 15*time.Second, d, false, time.Minute)
+		if len(stale.Samples) != 0 {
+			t.Errorf("at %s, %d samples from before stale site data", d, len(stale.Samples))
+		}
+	}
+	r := at15
+	gap := windowStep(cfg, &r, w, 3000, 28*time.Second, 28*time.Second, false, time.Minute) // 13 s after the last
+	if len(gap.Samples) != 1 || gap.Samples[0].At != at(28*time.Second) {
+		t.Errorf("after a 13 s gap: %+v, want only the new sample", gap.Samples)
+	}
+	r = at15
+	quiet := windowStep(cfg, &r, w, 3000, 15*time.Second, 28*time.Second, false, time.Minute) // no new reading, 13 s on
+	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Samples) != 0 {
+		t.Errorf("13 s with no new reading kept %d samples, or the old reading came back", len(quiet.Samples))
+	}
+	// The load's draw unmeasured: the reading adds no sample, and once that
+	// has lasted longer than the gap bound the earlier samples go.
+	r = at15
+	unmeasured := w
+	for _, d := range []time.Duration{20 * time.Second, 25 * time.Second, 30 * time.Second} {
+		in := Inputs{Grid: reading(-3000, at(d))}
+		r = NextRun(cfg, r, in, at(d))
+		unmeasured = NextWindow(cfg, unmeasured, r, in, NetSurplus(cfg, in, Reading{}, grid, at(d)), false, time.Minute, at(d))
+		if want := 4; d < 30*time.Second && len(unmeasured.Samples) != want {
+			t.Errorf("at %s with the draw unmeasured: %d samples, want %d", d, len(unmeasured.Samples), want)
+		}
+	}
+	if len(unmeasured.Samples) != 0 || !r.Active() {
+		t.Errorf("15 s with the draw unmeasured kept %d samples (run %+v)", len(unmeasured.Samples), r)
+	}
+	var long Window
+	run = Run{}
+	for i := range 40 {
+		d := time.Duration(i) * 5 * time.Second
+		long = windowStep(cfg, &run, long, 3000, d, d, false, time.Minute)
+	}
+	if first := long.Samples[0].At; first != at(135*time.Second) || len(long.Samples) != 13 {
+		t.Errorf("keep 1 min at 195 s: %d samples from %s, want 13 from 135 s", len(long.Samples), first.Sub(t0))
+	}
+	next := windowStep(cfg, &run, long, 1000, 200*time.Second, 200*time.Second, false, time.Minute)
+	if long.Samples[len(long.Samples)-1].At == next.Samples[len(next.Samples)-1].At ||
+		&long.Samples[0] == &next.Samples[0] {
+		t.Error("the next window shares storage with the previous one")
+	}
+}

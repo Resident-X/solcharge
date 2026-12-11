@@ -1,7 +1,9 @@
 // Package site is the bottom layer of the decision core. It judges whether
 // each measurement is fresh, derives surplus from the grid reading net of the
-// controlled load's own measured draw, and tracks the unbroken run of fresh
-// site measurements that sustained surplus rests on.
+// controlled load's own measured draw, tracks the unbroken run of fresh site
+// measurements that sustained surplus rests on, and keeps a bounded window of
+// the surplus samples taken over that run, which answers how long surplus has
+// been sustained at a level.
 //
 // It depends on nothing above it, performs no input or output and reads no
 // clock: the current time is always passed in, and it is the same clock that
@@ -64,6 +66,9 @@ type Config struct {
 	// of Grid.MaxAge or longer, whatever MaxGap says: at that age the last
 	// measurement is stale.
 	MaxGap time.Duration
+	// Smooth is the span of the recent mean of surplus: each sample's mean
+	// covers the samples received no more than Smooth before it.
+	Smooth time.Duration
 }
 
 // Inputs are the site measurements injected for one tick.
@@ -165,4 +170,117 @@ func NextRun(cfg Config, prev Run, in Inputs, now time.Time) Run {
 // tick saw it stale, so it ends the run whatever MaxGap says.
 func (c Config) gapBreaks(gap time.Duration) bool {
 	return gap > c.MaxGap || gap >= c.Grid.MaxAge
+}
+
+// Sample is one surplus value, taken from a fresh site measurement and a
+// fresh measurement of the load's own draw.
+type Sample struct {
+	// At is the receive time of the site measurement.
+	At time.Time
+	// W is the surplus in watts, as [Surplus.W].
+	W float64
+	// Mean is the recent mean of surplus as of this sample: the mean of the
+	// window's samples that are not mid-change and were received no more than
+	// Config.Smooth before it, this one included when it is not mid-change.
+	Mean float64
+	// MidChange marks a sample taken while a commanded change of the load was
+	// in progress, before the load showed its response. Such a sample
+	// justifies holding or reducing draw and never raising it: the sustained
+	// query skips it.
+	MidChange bool
+}
+
+// Window is the bounded window of surplus samples over the current unbroken
+// run of fresh measurements, oldest first. The zero value is empty.
+type Window struct {
+	Samples []Sample
+}
+
+// Latest is the newest sample; ok is false when the window is empty.
+func (w Window) Latest() (s Sample, ok bool) {
+	if len(w.Samples) == 0 {
+		return Sample{}, false
+	}
+	return w.Samples[len(w.Samples)-1], true
+}
+
+// NextWindow advances the window by one tick, after the run has been
+// advanced to run. A new sample is added when surplus is valid and the site's
+// grid reading is newer than the window's latest sample; midChange marks it
+// as taken mid-change. The window holds samples over the current run only:
+// with no run it is empty, and samples from before the run's start are
+// dropped, so surplus seen before stale data or a gap never counts after it.
+// A gap between consecutive samples, or since the latest one, that would end
+// a run (the load's draw unmeasured for that long, say) drops every sample
+// before it in the same way. Samples older than keep before now are dropped,
+// except the newest of them, so a duration of keep is always represented.
+// The result never shares storage with prev.
+func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChange bool, keep time.Duration, now time.Time) Window {
+	if !run.Active() {
+		return Window{}
+	}
+	var ss []Sample
+	for _, o := range prev.Samples {
+		if !o.At.Before(run.Start) {
+			ss = append(ss, o)
+		}
+	}
+	add := s.Valid && !in.Grid.Received.Before(run.Start)
+	if n := len(ss); n > 0 {
+		add = add && in.Grid.Received.After(ss[n-1].At)
+		gap := now.Sub(ss[n-1].At)
+		if add {
+			gap = in.Grid.Received.Sub(ss[n-1].At)
+		}
+		if cfg.gapBreaks(gap) {
+			ss = nil
+		}
+	}
+	if add {
+		smp := Sample{At: in.Grid.Received, W: s.W, MidChange: midChange}
+		smp.Mean = smp.W
+		sum, k := 0.0, 0
+		for _, o := range append(ss, smp) {
+			if !o.MidChange && !o.At.Before(smp.At.Add(-cfg.Smooth)) {
+				sum += o.W
+				k++
+			}
+		}
+		if k > 0 {
+			smp.Mean = sum / float64(k)
+		}
+		ss = append(ss, smp)
+	}
+	i := 0
+	for i < len(ss)-1 && !ss[i+1].At.After(now.Add(-keep)) {
+		i++
+	}
+	if len(ss) == 0 {
+		return Window{}
+	}
+	return Window{Samples: ss[i:]}
+}
+
+// SustainedFor is how long surplus has been sustained as ok judges it: the
+// time from the oldest sample of the newest unbroken stretch of samples that
+// ok accepts to now. Mid-change samples are skipped: they neither sustain nor
+// break a stretch. It is zero when the newest sample that is not mid-change
+// fails ok, or when there is none. The window holds one unbroken run of fresh
+// measurements, so the stretch never reaches across stale data or a gap.
+func (w Window) SustainedFor(ok func(Sample) bool, now time.Time) time.Duration {
+	var oldest time.Time
+	for i := len(w.Samples) - 1; i >= 0; i-- {
+		s := w.Samples[i]
+		if s.MidChange {
+			continue
+		}
+		if !ok(s) {
+			break
+		}
+		oldest = s.At
+	}
+	if oldest.IsZero() {
+		return 0
+	}
+	return now.Sub(oldest)
 }
