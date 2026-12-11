@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Builds run only the fast tests of affected packages; slow tests run on demand and on a daily full run
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
   The checks a build runs are the fast tests of the code the change affects: the changed packages and the packages that depend on them, worked out from the code's own dependency graph. A test is slow when it cannot fit the configured per-test budget, as running against recorded days, the benchmark or live simulation cannot; slow tests are marked, never run in a build, run on demand when their own area is being changed, and run in full on a schedule against the main branch, so a gap in the impact analysis is caught within a day rather than per build. An ongoing end-to-end check runs in virtual time on synthetic data and is fast when it fits the budget, running in builds that affect the code it covers; one that does not fit is marked slow. The budgets and the schedule are tuning values, not nodes.
@@ -15,7 +15,7 @@ rationale: |
   ## Reversibility
   The selection is a build-task concern; it can be widened per package without touching tests.
   ## Consequences
-  Every slow test carries the slow marker; a build that needs a slow test to prove its criterion records that proof as evidence from an on-demand run.
+  Every slow test carries the slow marker; a build that needs a slow test to prove its criterion records that proof as evidence from an on-demand run. Files that tests read by path rather than through an import are found through a table in which each such package declares what it reads, not detected: detecting reads by listing the functions that read, by listing the packages that can read, or by tracing what tests open was weighed on 2026-12-11 and rejected as more machinery than a miss the daily full run already bounds. Tests that check a rule across all of the module's code are declared as reading every Go file, so they run on every change to Go code.
 options_considered:
   - option: Fast tests of changed and dependent packages per build; slow tests marked and run on demand and daily against main
     reason_rejected: ""
