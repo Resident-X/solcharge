@@ -1,0 +1,61 @@
+id: SOL-CORE-CUTS-CAPS-HOLDS
+type: deliverable
+category: solution
+title: One continuous load is cut on real import, kept under import caps, and held at its floor only within bounds
+status: active
+version: 1
+text: |-
+  Adds the continuous-load controller's downward and limiting paths: an immediate, non-overshooting cut on real import, raises and starts limited to headroom under the lowest import cap, bounded reductions when import stays above a cap, the cycling house-load hold, and floor holds ended by accumulated import or time, matched against the predecessor's tests.
+links:
+  - target: TSK-CORE-PARITY.C1
+    type: derives-from
+  - target: REQ-IMPORT-CUT-001.C3
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C3
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: targets
+  - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+    type: justified-by
+  - target: DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
+    type: justified-by
+  - target: DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME
+    type: justified-by
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: SOL-CORE-RAISE-AND-START
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-CORE-CUTS-CAPS-HOLDS.C4
+    class: new-condition
+  - answered_by: SOL-CORE-CUTS-CAPS-HOLDS.C5
+    class: whole-set
+  - answered_by: DEC-LAYERED-PURE-DECISION-CORE
+    class: existing-capability
+interfaces:
+  - decision core site layer
+  - predecessor parity harness
+locus:
+  - marking: created
+    ref: 'decision core: continuous-load controller, cuts, caps and floor holds'
+plan_provenance:
+  approved_plan_id: PLAN-TSK-CORE-PARITY-1
+  target: TSK-CORE-PARITY

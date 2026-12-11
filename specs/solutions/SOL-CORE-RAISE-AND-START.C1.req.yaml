@@ -1,0 +1,12 @@
+id: SOL-CORE-RAISE-AND-START.C1
+type: criterion
+title: A raise is bounded by the latest measurement and by surplus that has persisted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  No raise takes the load above the level the newest site measurement supports with the configured export margin, and no raise rests on surplus that has persisted for less than the configured time. A rise of a given size needs surplus sustained for a time that grows with its size, between the configured minimum and the configured full period, needs both the recent mean and the latest measurement to support it, and needs the configured hysteresis above the current level; surplus sustained for the full period is taken up in one change. Out of scope: cuts on import and limits from import caps.
+links:
+  - target: SOL-CORE-RAISE-AND-START
+    type: criterion-of

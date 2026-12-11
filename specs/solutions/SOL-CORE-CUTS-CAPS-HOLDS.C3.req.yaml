@@ -1,0 +1,12 @@
+id: SOL-CORE-CUTS-CAPS-HOLDS.C3
+type: criterion
+title: Import above a cap is reduced within a bounded time and by at least the excess
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When measured import has stayed above the site's import limit or the peak-import cap for the configured time, the first reduction is commanded no later than the configured time after import first exceeds the cap; each reduction is at least the excess the measurement that prompted it shows, surplus-drawn power before guaranteed draw, and reductions repeat until import is under the cap. Import above the site's import limit reduces the load even against its device protections, to off where needed; import above the peak-import cap reduces it only as its device protections allow. Out of scope: ordering reductions across several loads' demands.
+links:
+  - target: SOL-CORE-CUTS-CAPS-HOLDS
+    type: criterion-of

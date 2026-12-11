@@ -1,0 +1,12 @@
+id: SOL-CORE-RAISE-AND-START.C4
+type: criterion
+title: A load that takes less than it is offered is not offered much more
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After the load has drawn less than commanded, beyond the configured tolerance, for the configured time, its commanded level is at most its measured draw plus the configured headroom; when the load again draws within the configured tolerance of its commanded level, raises resume under the normal rules. Out of scope: a load that stops drawing by itself, which is handled as a self-stopped load.
+links:
+  - target: SOL-CORE-RAISE-AND-START
+    type: criterion-of

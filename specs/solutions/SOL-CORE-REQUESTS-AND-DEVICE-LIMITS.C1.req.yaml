@@ -1,0 +1,12 @@
+id: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1
+type: criterion
+title: Stop requests and forced runs wait on no control tuning but respect declared protections
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A stop request takes effect in the next decision unless a declared device protection forbids stopping yet, in which case it takes effect as soon as the protection allows. A forced run starts without waiting for sustained surplus or any other hold the system applies to its automatic behaviour; the system's own holds (raise delays, a chosen dwell, a budget on pauses) give way to a request, a fault or a hard limit, while declared device protections are never bypassed and a raise within a forced run still needs confirmation of the load's last change. Out of scope: refusing requests outside their bounds, which comes with home-automation requests.
+links:
+  - target: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3
+type: criterion
+title: Run-time observations only tighten how the load is commanded, and looser ones are reported
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that rejects or rounds a command's resolution is thereafter commanded only at values it applies at or below the intended draw. An observed characteristic that would allow a higher draw, a finer resolution, a faster raise or a higher reading of the load's draw than configured is reported in the core's output and not applied. Out of scope: commissioning proposals, and how a report is shown to people.
+links:
+  - target: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS
+    type: criterion-of

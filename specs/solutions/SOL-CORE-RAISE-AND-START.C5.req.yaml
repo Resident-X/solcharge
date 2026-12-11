@@ -1,0 +1,12 @@
+id: SOL-CORE-RAISE-AND-START.C5
+type: criterion
+title: The predecessor's raise and start tests give the same commands from the new core
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Fed the same inputs at every tick, the new core's command for one continuous load equals the predecessor engine's on every predecessor engine test that asserts a command about starting, start delay, raising, confirmation before a raise, or a load drawing less than offered, apart from the divergences listed as intentional in DEC-PREDECESSOR-DIVERGENCES; each test excluded or adjusted for a divergence names the entry it rests on. Out of scope: predecessor tests of the behaviours other slices own, and recorded days, which are compared once the whole core exists.
+links:
+  - target: SOL-CORE-RAISE-AND-START
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-CORE-RAISE-AND-START.C2
+type: criterion
+title: A start needs surplus that has sustained the floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The load is not started when surplus, together with its demand's grid allowance, has fallen below its floor at any time within the configured time. Surplus that sustained the floor before the load became available counts, so a load that becomes available after surplus has persisted starts at once. Out of scope: surplus left after other loads serving higher-ranked demands, which comes with multi-load control.
+links:
+  - target: SOL-CORE-RAISE-AND-START
+    type: criterion-of

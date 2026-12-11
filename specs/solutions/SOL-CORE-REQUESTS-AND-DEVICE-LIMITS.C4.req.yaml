@@ -1,0 +1,12 @@
+id: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4
+type: criterion
+title: A refused reduction is pursued by the declared alternative and released afterwards
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When the load refuses, or does not follow within its declared response time, a command that reduces or stops its draw, the device type's declared alternative reduction follows within the configured time and the load's measured draw falls. The alternative ends once the load follows commands again, and then holds no later command below what the core decides; while it is engaged the core's decision names it as the binding constraint, the only surface in this slice that reads it. The core decides one tick at a time from inputs injected for that tick, so a reading or request arriving between ticks is used at the next tick and no two acts interleave within one decision. Out of scope: device types that declare no alternative means of reduction.
+links:
+  - target: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS
+    type: criterion-of

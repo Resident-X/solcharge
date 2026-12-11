@@ -1,0 +1,12 @@
+id: SOL-CORE-RAISE-AND-START.C3
+type: criterion
+title: Only a current measurement of the load's own draw confirms its last change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load measurement taken less than the device type's declared response time after a change never confirms that change, and a raise never relies on a load measurement older than the site measurement it uses, even when that load measurement was taken after the change. A site measurement taken between a commanded change and the first measurement showing the load's response, or the end of its declared response time if that comes first, justifies holding or reducing draw and never raising it; a load that has not responded by then is treated as not following. The unconfirmed state ends at the first confirming measurement; while it holds a raise back the core's decision names it as the binding constraint, the only surface in this slice that reads it. The core decides one tick at a time from inputs injected for that tick, so a reading or request arriving between ticks is used at the next tick and no two acts interleave within one decision. Out of scope: pursuing a reduction the load refuses.
+links:
+  - target: SOL-CORE-RAISE-AND-START
+    type: criterion-of

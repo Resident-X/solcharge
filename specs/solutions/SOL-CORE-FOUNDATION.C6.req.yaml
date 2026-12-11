@@ -1,0 +1,12 @@
+id: SOL-CORE-FOUNDATION.C6
+type: criterion
+title: Every core decision is pure and every core test runs under the safety check
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The core's decision step takes configuration, inputs, previous state and the current time as arguments, performs no input or output and reads no clock, so every control behaviour has a deterministic test. Every core test passes its commands through a check that fails the test when a command raises the load's draw while a site or load measurement the command relies on is stale or missing, or while the load's last change is unconfirmed. Out of scope: the drivers and the daemon, which perform the input and output.
+links:
+  - target: SOL-CORE-FOUNDATION
+    type: criterion-of

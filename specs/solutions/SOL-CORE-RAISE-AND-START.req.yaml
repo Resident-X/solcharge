@@ -1,0 +1,55 @@
+id: SOL-CORE-RAISE-AND-START
+type: deliverable
+category: solution
+title: Raises and starts of one continuous load rest only on confirmed, persisted surplus
+status: active
+version: 1
+text: |-
+  Adds the continuous-load controller's upward path: evidence-proportional raises bounded by the latest measurement and persisted surplus, starts on surplus that sustained the floor, confirmation of the last change before any raise, and a bounded offer to a load that takes less than it is offered, matched against the predecessor's tests.
+links:
+  - target: TSK-CORE-PARITY.C1
+    type: derives-from
+  - target: REQ-RAISE-BOUND-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C1
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+    type: justified-by
+  - target: DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS
+    type: justified-by
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    type: justified-by
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: SOL-CORE-FOUNDATION
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-CORE-RAISE-AND-START.C3
+    class: new-condition
+  - answered_by: SOL-CORE-RAISE-AND-START.C5
+    class: whole-set
+  - answered_by: DEC-LAYERED-PURE-DECISION-CORE
+    class: existing-capability
+interfaces:
+  - decision core site layer
+  - predecessor parity harness
+locus:
+  - marking: created
+    ref: 'decision core: continuous-load controller, raise and start'
+plan_provenance:
+  approved_plan_id: PLAN-TSK-CORE-PARITY-1
+  target: TSK-CORE-PARITY
