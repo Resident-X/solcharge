@@ -1,12 +1,12 @@
 id: JRN-CONFIGURE-SITE-001.C5
 type: criterion
-title: The installer adopts each commissioning finding in one step
+title: The installer adopts each commissioning proposal in one step
 status: active
 version: 2
 measurement_type: binary
 verification: test
 text: |
-  The installer can adopt each difference a commissioning check finds in one step, without hand-editing the configuration; only someone with the installer's access to the site can do so, and never through the home-automation interface.
+  The installer can adopt each change a commissioning check proposes in one step, without hand-editing the installation configuration.
 links:
   - target: JRN-CONFIGURE-SITE-001
     type: criterion-of

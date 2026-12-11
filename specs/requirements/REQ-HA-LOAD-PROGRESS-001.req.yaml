@@ -16,3 +16,5 @@ links:
     type: justified-by
   - target: OBL-USABILITY-001.C1
     type: derives-from
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: derives-from

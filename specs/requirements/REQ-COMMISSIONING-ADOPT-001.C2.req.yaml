@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-ADOPT-001.C2
+type: criterion
+title: A proposal cannot be adopted through the home-automation interface
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A proposal cannot be adopted through the home-automation interface.
+links:
+  - target: REQ-COMMISSIONING-ADOPT-001
+    type: criterion-of

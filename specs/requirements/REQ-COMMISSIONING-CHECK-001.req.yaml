@@ -14,3 +14,7 @@ links:
     type: derives-from
   - target: DEC-DEVICE-FACTS-FROM-DECLARATION
     type: justified-by
+  - target: JRN-CONFIGURE-SITE-001.C6
+    type: derives-from
+  - target: JRN-CONFIGURE-SITE-001.C7
+    type: derives-from
