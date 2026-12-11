@@ -1,0 +1,20 @@
+id: DEL-MAINTENANCE
+type: deliverable
+category: epic
+title: 'Maintenance and business as usual: ongoing fixes and upkeep'
+status: active
+level: epic
+version: 1
+text: |
+  Keep what has been delivered working, and give fixes and upkeep a home that is ranked alongside new work without being a phase of it. This is the standing lane for emergent, corrective and business-as-usual work: defects in delivered behaviour, small corrections, cleanup, dependency and toolchain updates, a failing daily verification, and remediation of work that shipped short of its own criteria. Each item is a child task or solution that traces to the requirement criterion whose behaviour it restores.
+
+  The lane is continuous: it is never itself sealed, its state is only the rolled-up state of the work it currently holds, and it sits outside the roadmap's phases, so it is reached by name rather than by walking the plan from the roadmap.
+rationale: |
+  ## Why
+  A closed deliverable admits no further work, yet defects surface and upkeep never stops; this lane gives that work a home outside the phases (DEC-MAINTENANCE-CONTINUOUS-LANE).
+attributes:
+  role: maintenance
+  closure: continuous
+links:
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

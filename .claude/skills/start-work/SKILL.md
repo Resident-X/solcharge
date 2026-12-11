@@ -16,7 +16,7 @@ file holds only the session steps and the operator's pause policy, never a copy 
    output line is the verdict word: `green`, `red`, `none` or `unknown`. Until that task exists, the result is
    `none (daily run not set up yet)`. Show the result above the list and do not investigate it. A `red` result adds
    an option 0, *fix the daily failure*, with its run link; on that pick, investigate the run and target a
-   corrective solution under the task or epic that owns the failing code. `unknown` or `none` adds no option and
+   corrective solution under the maintenance lane. `unknown` or `none` adds no option and
    does not delay the target question.
 
    Then ask the target question at once. Build its list from one read of the whole delivery chain,
@@ -27,7 +27,10 @@ file holds only the session steps and the operator's pause policy, never a copy 
    1. Each open roadmap the read returns, as *whole roadmap* (`next` picks the highest-leverage item across it).
    2. Under each roadmap, its open epics and phase tasks in the build order the read gives. Show each as
       `id — title` with its category (epic or task), and an epic's open tasks indented under it.
-   3. **Other.** The operator names a node.
+   3. **Maintenance**: each root the read returns that is not a roadmap (the continuous maintenance lane sits
+      outside the phases, so it appears as its own root). Show it with its open children, if any. On this pick,
+      the operator says what needs fixing; find or author the child that owns it per AGENTS.md before building.
+   4. **Other.** The operator names a node.
 
    If the tree read fails (no binary, no index), show only Other and say why the list is missing. Do not go and
    fix it before asking.
@@ -89,8 +92,8 @@ file holds only the session steps and the operator's pause policy, never a copy 
   blind "which do you want?".
 - **A failure that is not the slice's.** When a check fails on something the branch did not touch, first
   `git fetch` and look at what has merged to `main` since the worktree was cut. Another session may already have
-  fixed it, and a rebase clears it. Only if `main` still carries it, find or author the solution that owns it,
-  and have the blocked solution `depends-on` it.
+  fixed it, and a rebase clears it. Only if `main` still carries it, find or author the maintenance-lane solution
+  that owns it, and have the blocked solution `depends-on` it.
 - **Fast checks only.** A build runs the fast tests of the packages it affects, never whole suites; slow tests run
   on demand for the area being changed (AGENTS.md, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Hard stops** (`/stage0-build`): a finding class that recurs in a later review round, and the end of fix
