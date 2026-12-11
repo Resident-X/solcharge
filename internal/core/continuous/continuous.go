@@ -50,7 +50,7 @@ type Config struct {
 	ToleranceW float64
 	// UnderdrawTime is how long the load must draw less than its command,
 	// beyond the tolerance, before its offer is capped at HeadroomW above its
-	// measured draw.
+	// measured draw, or at its floor where that is higher.
 	UnderdrawTime time.Duration
 	HeadroomW     float64
 }
@@ -82,7 +82,8 @@ const (
 	// mid-change.
 	Unconfirmed
 	// Headroom: the load has drawn less than offered for long enough that its
-	// offer is capped above its measured draw.
+	// offer is capped at the higher of its floor and its measured draw plus
+	// the headroom.
 	Headroom
 )
 

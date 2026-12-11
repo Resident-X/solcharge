@@ -34,6 +34,8 @@ type loop struct {
 	meterOff    bool          // the load's meter is silent
 	meterEvery  time.Duration // the load's meter reports every this; 0: every tick
 	meterLag    time.Duration // each load reading is this old when it arrives
+	followLag   time.Duration // the load keeps its old draw this long after a change
+	oldW        float64       // the command before the last change
 	changes     int
 	lastChange  time.Time
 	sawBindings map[core.Binding]bool
@@ -56,6 +58,9 @@ func (l *loop) drawing() float64 {
 	if !l.available {
 		return 0
 	}
+	if l.followLag > 0 && !l.lastChange.IsZero() && l.now.Sub(l.lastChange) <= l.followLag {
+		return math.Min(l.oldW, l.capW)
+	}
 	return math.Min(l.st.Command.W, l.capW)
 }
 
@@ -74,7 +79,7 @@ func (l *loop) tick() core.Decision {
 	l.d, l.st = l.c.Decide(l.cfg, l.in, l.st, l.now)
 	if l.d.Command != prev {
 		l.changes++
-		l.lastChange = l.now
+		l.lastChange, l.oldW = l.now, prev.W
 	}
 	l.sawBindings[l.d.Binding] = true
 	return l.d
@@ -689,5 +694,80 @@ func TestStartNeedsMeasurementsCoveringTheStartTime(t *testing.T) {
 	l.until(5*time.Minute, "")
 	if started := l.now.Sub(t0); started != 100*time.Second || l.d.Command.W != 2800 {
 		t.Fatalf("started at %v W at +%s, want 2800 W at +100 s: the measurements at 25 s to 100 s", l.d.Command.W, started)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: a load that responds late, keeping its old
+// draw past its declared response time, is not following: no further raise
+// rests on it while its own measurements show the old draw, however much
+// surplus there is. Once it follows, raises resume on the evidence.
+// REQ-CHANGE-CONFIRMATION-001.C1, REQ-CHANGE-CONFIRMATION-001.C2
+func TestLateResponseHoldsFurtherRaises(t *testing.T) {
+	l := steady(t, cfg)
+	tol := cfg.Control.ToleranceW
+	l.c.AddRule(func(o safetycheck.Observation) string {
+		if o.Raise() && o.Prev.W > 0 && o.In.LoadDraw.Value < o.Prev.W-tol {
+			return fmt.Sprintf("raised from %v W on a load measured at %v W", o.Prev.W, o.In.LoadDraw.Value)
+		}
+		return ""
+	})
+	l.followLag = 30 * time.Second // the load keeps its old draw for 30 s after each change
+	l.surplusW = 3150
+	l.until(time.Minute, core.BindingNoSustainedSurplus)
+	if l.d.Command.W != 3000 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	rose := l.now
+	l.surplusW = 9000
+	for l.now.Sub(rose) < 30*time.Second {
+		if d := l.tick(); d.Command.W != 3000 || d.Binding != core.BindingUnconfirmed {
+			t.Fatalf("%s after the rise, the load still drawing 2000 W: %+v", l.now.Sub(rose), d)
+		}
+	}
+	l.until(2*time.Minute, "")
+	if l.d.Command.W <= 3000 || l.now.Sub(rose) <= 30*time.Second {
+		t.Fatalf("after the load followed: %+v at %s", l.d, l.now.Sub(rose))
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C4: a load that never takes a rise it was given
+// has its offer capped at its measured draw plus the headroom once it has
+// drawn less than commanded for the configured time, and no raise rests on
+// it while it keeps drawing less, however much surplus there is.
+// REQ-UNDERDRAW-HEADROOM-001.C1
+func TestUnderdrawOfALoadThatNeverFollows(t *testing.T) {
+	l := steady(t, cfg)
+	l.capW = 2000 // it never draws more than it does now
+	l.surplusW = 9000
+	l.until(2*time.Minute, core.BindingNoSustainedSurplus)
+	if l.d.Command.W <= 2000 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.until(2*time.Minute, "")
+	if l.d.Command.W != 2400 || l.d.Binding != core.BindingHeadroom {
+		t.Fatalf("capped at %+v, want 2400 W naming %s", l.d, core.BindingHeadroom)
+	}
+	for range 36 {
+		if d := l.tick(); d.Command.W != 2400 || d.Binding != core.BindingHeadroom {
+			t.Fatalf("a load that never follows, capped: %+v", d)
+		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C4: the headroom cap never goes below the load's
+// floor: a load drawing 500 W of a 1400 W floor keeps its floor offer, not
+// its 900 W of draw plus headroom, and the decision names the headroom cap.
+// REQ-UNDERDRAW-HEADROOM-001.C1
+func TestUnderdrawCapHoldsTheFloor(t *testing.T) {
+	l := newLoop(t, cfg)
+	l.surplusW = 1600 // supports the floor, and no more with the hysteresis
+	l.until(5*time.Minute, "")
+	if l.d.Command.W != cfg.Load.FloorW {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.capW = 500
+	l.run(time.Minute)
+	if l.d.Command.W != cfg.Load.FloorW || l.d.Binding != core.BindingHeadroom {
+		t.Fatalf("a load drawing 500 W of its floor: %+v, want the floor naming %s", l.d, core.BindingHeadroom)
 	}
 }

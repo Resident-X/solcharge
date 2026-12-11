@@ -40,7 +40,11 @@
 //     or the newest site measurement was taken mid-change. The command is held.
 //   - [BindingHeadroom] ("underdraw-headroom"): the load has drawn less than
 //     commanded, beyond the configured tolerance, for the configured time, so
-//     its command is capped at its measured draw plus the configured headroom.
+//     its command is capped at the higher of its floor and its measured draw
+//     plus the configured headroom. The cap never goes below the floor: a
+//     load drawing less than its floor keeps its floor offer, since the only
+//     lower level is off, and going off is for draw that surplus no longer
+//     justifies, not for a load that takes too little.
 package core
 
 import (
