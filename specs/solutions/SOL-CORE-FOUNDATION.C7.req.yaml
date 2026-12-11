@@ -1,0 +1,12 @@
+id: SOL-CORE-FOUNDATION.C7
+type: criterion
+title: Every core test runs its commands through an independent safety check
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every test in the core, oracle and parity code passes the core's commands through a safety check, and a fast test fails when any of them calls the decision step other than through it. The check fails the test when a command raises the load's draw while a required site measurement or the load's own draw measurement is stale or missing, or while the load's last change is unconfirmed. An optional measurement such as PV is never one a command relies on. The check judges from its own record of the commands and inputs it has seen, never from the core's own verdicts. A command raises the draw when it is above the previous command, and a start from off counts as a raise from zero. Staleness is as DEF-STALE-MEASUREMENT defines it, at the injected time. A change is unconfirmed until the check has seen a fresh load measurement received after it. Later solutions' tests can use and extend the check; they may tighten what confirms a change, but never loosen the check. Out of scope: the drivers and the daemon, which perform the input and output.
+links:
+  - target: SOL-CORE-FOUNDATION
+    type: criterion-of

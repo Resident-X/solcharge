@@ -1,12 +1,12 @@
 id: SOL-CORE-FOUNDATION.C5
 type: criterion
-title: Surplus is net of the load's measured draw and counts as sustained only over unbroken fresh site measurements
+title: Sustained surplus rests only on the load's fresh measured draw and an unbroken run of fresh site measurements
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Surplus is the site's grid reading with the controlled load's own fresh measured draw taken out, whether or not the system commanded that draw, so measured draw rather than commanded draw is counted; without a fresh measurement of the load's own draw nothing is raised on its account. Surplus counts as sustained only over an unbroken run of fresh site measurements judged for the site as a whole: surplus seen before site measurements went stale counts toward no raise or start after fresh measurements return, and a gap between consecutive fresh site measurements longer than the configured bound ends the run. Out of scope: the raise and start rules that consume the sustained run, and sharing surplus between several loads.
+text: |
+  Surplus is the site's grid reading (positive for import and negative for export, as in the predecessor) with the controlled load's own fresh measured draw taken out. This applies whether or not the system commanded that draw, so measured draw rather than commanded draw is counted. Surplus carries its validity: it is not valid while the grid reading or the load's own draw measurement is stale, and nothing is raised on account of a load whose draw measurement is not fresh. While only the load's draw is unknown, the fresh grid reading stays available beside the invalid surplus. A measurement that surplus does not depend on, such as PV, never makes surplus invalid or zero by being stale or absent. Surplus counts as sustained only over an unbroken run of fresh site measurements, judged for the site as a whole. Surplus seen before site measurements went stale counts toward no raise or start after fresh measurements return, and a gap between consecutive fresh site measurements longer than the configured bound ends the run. Out of scope: the raise and start rules that consume the sustained run, and sharing surplus between several loads.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of
