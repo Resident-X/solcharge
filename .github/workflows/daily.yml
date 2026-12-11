@@ -1,0 +1,41 @@
+# The scheduled full run: every test, slow ones included, against main, through `task check:full`
+# on a GitHub-hosted Linux amd64 and macOS arm64 runner. Each failing test is named by platform,
+# package and test in the run summary and the log, where `task check:daily` reads it. The
+# schedule is a tuning value: daily at 16:00 UTC (03:00 AEDT).
+name: daily
+
+on:
+  schedule:
+    - cron: "0 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-full:
+    name: check:full (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: darwin/arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install task
+        run: go install github.com/go-task/task/v3/cmd/task@v3.49.1 && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Download modules
+        run: go mod download
+      - name: Run task check:full
+        run: task check:full

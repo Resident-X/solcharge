@@ -12,6 +12,11 @@ vars:
   # Upstream skills not installed here: start-work targets the staircase repo's own epics; this repo tracks its own copy.
   SKIP_SKILLS: start-work
   SPECS_DIR: specs
+  # Build-check tuning values (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). The full run's schedule
+  # is in .github/workflows/daily.yml, since a workflow schedule cannot read these.
+  BUILD_BUDGET: 60s
+  TEST_BUDGET: 1s
+  CHECK_BASE: origin/main
 
 tasks:
   sc:install:
@@ -90,3 +95,26 @@ tasks:
     desc: Arm the tracked git hooks (pre-push refuses a direct push to main)
     cmds:
       - git config core.hooksPath .githooks
+
+  check:round:
+    desc: A build's checks (pull-request CI runs this) — vet and compile every test, build linux/amd64 statically, and run the fast tests of the packages the change affects
+    cmds:
+      - go run ./internal/tools/checks round -base {{.CHECK_BASE}} -build-budget {{.BUILD_BUDGET}} -test-budget {{.TEST_BUDGET}}
+
+  check:full:
+    desc: Every test, slow ones included (the scheduled run on main runs this)
+    cmds:
+      - go run ./internal/tools/checks full
+
+  check:daily:
+    desc: The latest scheduled full run's verdict on main — first line green, red, none or unknown
+    silent: true
+    cmds:
+      - go run ./internal/tools/checks daily -workflow daily.yml
+
+  test:slow:
+    desc: Run an area's tests, slow ones included, on demand (task test:slow PKG=./internal/tools/...)
+    requires:
+      vars: [PKG]
+    cmds:
+      - go test -count=1 -timeout 30m {{.PKG}}
