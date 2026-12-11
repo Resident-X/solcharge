@@ -4,7 +4,8 @@ category: tactical
 title: A load's total energy follows the device's own cumulative meter; the unexplained residual is import
 status: active
 version: 1
-decided_by: claude (for owner review)
+decided_by: david
+decided_on: "2026-12-11"
 text: |
   Where a device type reports cumulative energy, a load's total is that meter's increase. The split into solar, intended and unintended import comes from measured power against site measurements, and any residual between meter and split (gaps, restarts, link loss) is import, never solar.
 rationale: |

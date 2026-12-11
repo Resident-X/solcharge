@@ -4,7 +4,7 @@ category: journey
 title: Installer configures the site and commissions its loads
 status: active
 priority: must
-version: 1
+version: 2
 text: |
   An installer sets the system up at a site, or adds a controlled load to it.
 
@@ -17,7 +17,7 @@ text: |
 
   Extensions:
   3a. A load cannot be reached: the system leaves it uncontrolled, reports it, and controls the other loads.
-  4a. A load does not respond as declared: the commissioning check reports the difference, and the installer adjusts the load's configuration.
+  4a. A load does not respond as declared: the commissioning check reports the difference with a proposed change, and the installer adopts it in one step or adjusts the configuration.
 links:
   - target: PER-INSTALLER-001.C1
     type: derives-from

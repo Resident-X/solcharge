@@ -4,7 +4,7 @@ category: journey
 title: 'Unattended day: loads share surplus and needs are met'
 status: active
 priority: must
-version: 1
+version: 2
 text: |
   An ordinary day at the site with no one paying attention to the system.
 
@@ -20,7 +20,7 @@ text: |
   2a. Surplus is too small for any load's floor: the system leaves the loads off and the site exports.
   3a. Surplus fits one load but not two: the system runs the set of loads that fits, in priority order, rather than starting a load it cannot sustain.
   3b. Site measurements go stale: the system treats surplus as zero; loads keep only the draw their grid allowance or a forced run entitles, and the rest fall back until fresh data returns.
-  5a. The deadline cannot be met even from the grid within the load's limits: the system runs the load at its maximum and the site owner is told the deadline will be missed.
+  5a. The deadline cannot be met even from the grid within the load's limits: the system runs the load at its maximum and the site owner is told the deadline will be missed. After the deadline the load keeps drawing, from the grid if needed, until its target is reached or its window ends, and is shown as overdue.
   5b. A demand becomes urgent while a higher-priority demand that may use surplus only is running: the urgent demand takes the surplus first and the other waits.
 links:
   - target: OBL-OBJECTIVE-001.C2
