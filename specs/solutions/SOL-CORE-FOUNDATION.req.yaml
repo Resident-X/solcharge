@@ -1,0 +1,64 @@
+id: SOL-CORE-FOUNDATION
+type: deliverable
+category: solution
+title: Pure decision core with site freshness and sustained surplus, the predecessor parity harness, and fast affected-only build checks
+status: active
+version: 1
+text: |-
+  Sets up the rebuild's first code: a pure single-load decision core with injected clock and inputs, its site layer (measurement freshness, surplus net of the load's own measured draw, sustained-surplus runs), the predecessor engine run as an oracle through a tick-by-tick parity harness with a safety check on every core test, and build checks limited to the fast tests of affected packages with a scheduled full run.
+links:
+  - target: TSK-CORE-PARITY.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: REQ-FRESHNESS-001.C1
+    type: targets
+  - target: REQ-SUSTAINED-SURPLUS-001.C1
+    type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+design_question_answers:
+  - answered_by: SOL-CORE-FOUNDATION.C4
+    class: new-condition
+  - answered_by: SOL-CORE-FOUNDATION.C1
+    class: whole-set
+  - answered_by: SOL-CORE-FOUNDATION.C2
+    class: served-statement
+  - answered_by: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    class: existing-capability
+  - answered_by: SOL-CORE-FOUNDATION.C3
+    class: consumer-intent
+interfaces:
+  - Taskfile.yml
+locus:
+  - marking: created
+    ref: 'Go module and decision core: site layer (freshness, surplus, sustained runs)'
+  - marking: created
+    ref: predecessor engine oracle and parity harness
+  - marking: created
+    ref: scheduled full verification run against main
+  - marking: existing
+    ref: Taskfile.yml build-check tasks
+plan_provenance:
+  approved_plan_id: PLAN-TSK-CORE-PARITY-1
+  target: TSK-CORE-PARITY

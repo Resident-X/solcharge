@@ -1,0 +1,12 @@
+id: SOL-CORE-FOUNDATION.C5
+type: criterion
+title: Surplus is net of the load's measured draw and counts as sustained only over unbroken fresh site measurements
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Surplus is the site's grid reading with the controlled load's own fresh measured draw taken out, whether or not the system commanded that draw, so measured draw rather than commanded draw is counted; without a fresh measurement of the load's own draw nothing is raised on its account. Surplus counts as sustained only over an unbroken run of fresh site measurements judged for the site as a whole: surplus seen before site measurements went stale counts toward no raise or start after fresh measurements return, and a gap between consecutive fresh site measurements longer than the configured bound ends the run. Out of scope: the raise and start rules that consume the sustained run, and sharing surplus between several loads.
+links:
+  - target: SOL-CORE-FOUNDATION
+    type: criterion-of

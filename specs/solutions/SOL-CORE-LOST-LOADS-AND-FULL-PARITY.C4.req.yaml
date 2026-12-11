@@ -1,0 +1,12 @@
+id: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4
+type: criterion
+title: The whole core gives the predecessor's commands on every command test and recorded day
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Fed the same inputs at every tick, the new core's command for one continuous load equals the predecessor engine's on every predecessor engine test that asserts a command, and on every recorded day available at run time, apart from the divergences listed as intentional in DEC-PREDECESSOR-DIVERGENCES; each test excluded or adjusted for a divergence names the entry it rests on. The recorded-day comparison is a slow test run on demand and in the scheduled full run where recorded days are given. Out of scope: predecessor tests of energy accounting, sessions and schedules, which belong to the tasks that own that behaviour, and the benchmark comparison within a tolerance.
+links:
+  - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
+    type: criterion-of

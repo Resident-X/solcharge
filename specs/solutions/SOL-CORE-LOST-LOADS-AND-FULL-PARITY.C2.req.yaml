@@ -1,0 +1,12 @@
+id: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C2
+type: criterion
+title: A load whose fail-safe is not confirmed armed is held at its floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Until the load's device fail-safe is confirmed armed, the core commands it at no more than its floor and reports it in its output. Out of scope: how a driver arms and confirms the fail-safe.
+links:
+  - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
+    type: criterion-of

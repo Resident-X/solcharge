@@ -1,0 +1,12 @@
+id: SOL-CORE-CUTS-CAPS-HOLDS.C2
+type: criterion
+title: No raise or start takes import over the lowest import cap in force
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Raises of surplus-drawn power, of guaranteed draw and of a forced run are each limited to the headroom between the latest measured import and the lowest import cap in force, whether the site's import limit or the peak-import cap; the load is not started while that headroom is below its floor. While the site's import measurement is stale no start or raise happens, guaranteed draw included, and guaranteed draw already running continues. Out of scope: dividing headroom between several loads.
+links:
+  - target: SOL-CORE-CUTS-CAPS-HOLDS
+    type: criterion-of

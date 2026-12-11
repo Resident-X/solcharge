@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
-version: 2
+version: 3
 decided_by: david
 decided_on: "2026-12-11"
 text: |
@@ -17,6 +17,8 @@ text: |
   - losses are reported by constraint, without lag and floor classes (DEC-LOSSES-BY-BINDING-CONSTRAINT);
   - requests outside their bounds are refused, where the predecessor clamped them;
   - calibration results are proposed for the installer to adopt, not applied automatically (DEC-DEVICE-FACTS-FROM-DECLARATION).
+
+  Behaviour with no predecessor counterpart (for example a peak-import cap) is configured off in the parity comparison and needs no entry, because it changes no command the predecessor gives. An entry is added, with a version bump, in the change that makes a new default alter a command the predecessor would give.
 rationale: |
   ## Context
   The parity shim and benchmark comparison need to know which differences are wanted.
