@@ -53,6 +53,8 @@ task sc:update        # newer staircase binary and skills
 Work reaches `main` only through pull requests (the pre-push hook refuses a direct push). Branch as
 `req/<NODE-ID>/<slug>`; commit messages cite the criteria they advance: `feat(alloc): … [REQ-X.C1, .C2]`.
 `/staircase-build` runs a slice end to end, including the blind review.
+PRs land as merge commits only (squash and rebase are off): evidence cites branch commit SHAs, which must stay
+in `main`'s history. `git log --first-parent --oneline` reads the history one line per PR.
 
 Machine-specific context (where the predecessor repos and the site live) is in `CLAUDE.local.md`, which is
 git-ignored.
