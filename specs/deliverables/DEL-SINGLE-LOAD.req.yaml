@@ -1,0 +1,12 @@
+id: DEL-SINGLE-LOAD
+type: deliverable
+category: epic
+title: The rebuilt system runs one continuous load at a real site as the predecessor did
+status: active
+level: epic
+version: 1
+text: |
+  The rebuilt single-load system: the new core proven against the predecessor, the running system around it, energy accounting, and running at a real site with the load simulated live.
+links:
+  - target: RM-FIRST-RELEASE.C1
+    type: derives-from

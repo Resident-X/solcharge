@@ -1,4 +1,4 @@
-id: DEL-CORE-PARITY.C2
+id: TSK-CORE-PARITY.C2
 type: criterion
 title: Every uncertain input leaves the load at its floor or off in the new core
 status: active
@@ -9,5 +9,5 @@ closes_by: cascade
 text: |
   Across the core's tests, no command raises a load on stale, missing or unconfirmed data.
 links:
-  - target: DEL-CORE-PARITY
+  - target: TSK-CORE-PARITY
     type: criterion-of

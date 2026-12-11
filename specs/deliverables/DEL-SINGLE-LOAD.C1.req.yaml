@@ -1,0 +1,13 @@
+id: DEL-SINGLE-LOAD.C1
+type: criterion
+title: The rebuilt system controls one continuous load as the predecessor did
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  The rebuilt system controls one continuous load and accounts its energy, matching the predecessor apart from its listed intentional divergences.
+links:
+  - target: DEL-SINGLE-LOAD
+    type: criterion-of

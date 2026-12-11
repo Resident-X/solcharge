@@ -44,5 +44,7 @@ links:
     type: targets
   - target: REQ-BATTERY-ACCOUNTING-001.C2
     type: targets
+  - target: REQ-LIVE-SIMULATION-001.C6
+    type: targets
   - target: JRN-TUNE-CONTROL-001.C6
     type: targets

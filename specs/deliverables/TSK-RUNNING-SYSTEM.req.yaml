@@ -1,16 +1,16 @@
 id: TSK-RUNNING-SYSTEM
 type: deliverable
 category: task
-title: The system runs one charger end to end against a simulated charger
+title: The released artefact commissions and controls a simulated charger end to end
 status: active
 level: task
 version: 1
 text: |
-  The daemon around the core: the installation configuration, site measurements, the charger's protocol driver and its simulated charger in virtual time, link establishment, local time, decision timing, and the one self-contained artefact.
+  The daemon around the core: the installation configuration, site measurements, the charger's protocol driver and its simulated charger in virtual time, the commissioning check that gates control, link establishment, local time, decision timing, and the one self-contained artefact.
 links:
-  - target: RM-FIRST-RELEASE.C1
+  - target: DEL-SINGLE-LOAD.C1
     type: derives-from
-  - target: DEL-CORE-PARITY
+  - target: TSK-CORE-PARITY
     type: depends-on
   - target: REQ-SITE-MEASUREMENTS-001.C1
     type: targets
@@ -47,6 +47,22 @@ links:
   - target: REQ-DECISION-TIMING-001.C2
     type: targets
   - target: REQ-DECISION-TIMING-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C5
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C10
     type: targets
   - target: REQ-DEVICE-SIMULATOR-001.C1
     type: targets

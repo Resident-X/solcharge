@@ -1,0 +1,12 @@
+id: REQ-LIVE-SIMULATION-001.C6
+type: criterion
+title: Recordings keep real measurements apart from simulated draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A recording made while loads are simulated keeps the real site measurements separate from the simulated draw, so a replay is never given simulated draw as measured site data.
+links:
+  - target: REQ-LIVE-SIMULATION-001
+    type: criterion-of

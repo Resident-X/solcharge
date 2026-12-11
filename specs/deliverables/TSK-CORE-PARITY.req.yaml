@@ -1,14 +1,14 @@
-id: DEL-CORE-PARITY
+id: TSK-CORE-PARITY
 type: deliverable
-category: epic
+category: task
 title: The new decision core matches the predecessor on one continuous load
 status: active
-level: epic
+level: task
 version: 1
 text: |
-  A pure decision core, clock and inputs injected, controls one continuous load from the site signal: when surplus is sustained, how far to raise, when to cut, caps, holds and every fall to the floor. The predecessor's engine and its tests run beside it as an oracle, so every difference is either listed as intentional or is a defect.
+  A pure decision core, clock and inputs injected, controls one continuous load from the site signal: when surplus is sustained, how far to raise, when to cut, caps, holds, forced runs and every fall to the floor. The predecessor's engine and its tests run beside it as an oracle, so every difference is either listed as intentional or is a defect.
 links:
-  - target: RM-FIRST-RELEASE.C1
+  - target: DEL-SINGLE-LOAD.C1
     type: derives-from
   - target: REQ-FRESHNESS-001.C1
     type: targets
@@ -103,14 +103,6 @@ links:
   - target: REQ-GUARANTEED-DRAW-FIRST-001.C2
     type: targets
   - target: REQ-GUARANTEED-DRAW-FIRST-001.C3
-    type: targets
-  - target: REQ-INTENDED-IMPORT-001.C1
-    type: targets
-  - target: REQ-INTENDED-IMPORT-001.C2
-    type: targets
-  - target: REQ-INTENDED-IMPORT-001.C3
-    type: targets
-  - target: REQ-INTENDED-IMPORT-001.C4
     type: targets
   - target: REQ-REQUEST-PROMPTNESS-001.C1
     type: targets

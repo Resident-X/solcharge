@@ -1,4 +1,4 @@
-id: TSK-DEVICE-ONBOARDING.C2
+id: DEL-MULTI-LOAD.C2
 type: criterion
 title: A profile-driven simulated water heater runs live beside the simulated charger
 status: active
@@ -7,7 +7,7 @@ measurement_type: binary
 verification: demonstration
 closes_by: cascade
 text: |
-  A simulated water heater described by a device profile runs live at the site alongside the simulated charger, and the system controls both.
+  At the site, a simulated water heater described by a device profile runs live alongside the simulated charger, and the system controls both.
 links:
-  - target: TSK-DEVICE-ONBOARDING
+  - target: DEL-MULTI-LOAD
     type: criterion-of

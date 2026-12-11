@@ -1,41 +1,17 @@
 id: TSK-DEVICE-ONBOARDING
 type: deliverable
 category: task
-title: A message-broker device is configured, commissioned and controlled without a code change
+title: A message-broker device is configured and commissioned without a code change
 status: active
 level: task
 version: 1
 text: |
-  Device profiles and their site binding, the profile adapter, a profile-driven simulated device, and commissioning with one-step adoption of its proposals.
+  Device profiles and their site binding, the profile adapter, a profile-driven simulated device, and the commissioning checks and one-step adoption that profile devices need.
 links:
-  - target: RM-FIRST-RELEASE.C3
+  - target: DEL-MULTI-LOAD.C2
     type: derives-from
-  - target: TSK-RUNNING-SYSTEM
+  - target: TSK-SITE-TRIAL
     type: depends-on
-  - target: REQ-COMMISSIONING-CHECK-001.C1
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C10
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C2
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C3
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C4
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C5
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C6
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C7
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C8
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C9
-    type: targets
-  - target: REQ-COMMISSIONING-VALIDITY-001.C1
-    type: targets
-  - target: REQ-COMMISSIONING-VALIDITY-001.C2
-    type: targets
   - target: REQ-COMMISSIONING-ADOPT-001.C1
     type: targets
   - target: REQ-COMMISSIONING-ADOPT-001.C2
@@ -50,7 +26,13 @@ links:
     type: targets
   - target: REQ-DEVICE-PROFILE-001.C5
     type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C4
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C6
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C8
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C9
+    type: targets
   - target: REQ-DEVICE-SIMULATOR-001.C3
     type: targets
-  - target: TSK-SITE-TRIAL
-    type: depends-on

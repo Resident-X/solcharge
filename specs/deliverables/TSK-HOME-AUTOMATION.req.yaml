@@ -6,7 +6,7 @@ status: active
 level: task
 version: 1
 text: |
-  The home-automation integration: a site device and one device per load, their state, progress, alerts, requests and policy controls, built to the usability obligation and the journeys' experience criteria.
+  The home-automation screens: each load's state, progress, alerts, requests and the standing policy, built to the usability obligation and the journeys' experience criteria.
 links:
   - target: RM-FIRST-RELEASE.C4
     type: derives-from

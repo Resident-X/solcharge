@@ -8,9 +8,9 @@ version: 1
 text: |
   Energy accounting per load: solar, intended and unintended import, losses and missed surplus by binding constraint, sessions, cost components and persistence across restarts.
 links:
-  - target: RM-FIRST-RELEASE.C1
+  - target: DEL-SINGLE-LOAD.C1
     type: derives-from
-  - target: DEL-CORE-PARITY
+  - target: TSK-CORE-PARITY
     type: depends-on
   - target: REQ-IMPORT-CONSERVATION-001.C1
     type: targets
@@ -36,15 +36,13 @@ links:
     type: targets
   - target: REQ-UNOBSERVED-ENERGY-001.C3
     type: targets
-  - target: REQ-SESSION-RECORD-001.C1
-    type: targets
-  - target: REQ-SESSION-RECORD-001.C2
-    type: targets
-  - target: REQ-CHARGE-LEVEL-TARGET-001.C1
-    type: targets
-  - target: REQ-CHARGE-LEVEL-TARGET-001.C2
-    type: targets
   - target: REQ-COST-COMPONENTS-001.C1
     type: targets
   - target: REQ-COST-COMPONENTS-001.C2
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C4
     type: targets

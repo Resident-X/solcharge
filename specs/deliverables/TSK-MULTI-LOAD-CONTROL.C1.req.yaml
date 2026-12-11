@@ -1,0 +1,13 @@
+id: TSK-MULTI-LOAD-CONTROL.C1
+type: criterion
+title: On the benchmark, demands on two loads are served in priority order
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  On the benchmark's multi-load scenarios, demands on a continuous and an on/off load are served in priority order, and each deadline demand reaches its target by its deadline whenever the loads' limits allow.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL
+    type: criterion-of

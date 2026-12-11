@@ -1,12 +1,12 @@
 id: REQ-LIVE-SIMULATION-001.C4
 type: criterion
-title: A simulated load is swapped for its real device by configuration alone
+title: A simulated load's configuration differs from its real device's only in where it is reached
 status: active
 version: 1
 measurement_type: binary
-verification: demonstration
+verification: inspection
 text: |
-  A simulated load is replaced by its real device by changing only the installation configuration.
+  The installation configuration entry for a simulated load differs from the entry for its real device only in where the device is reached.
 links:
   - target: REQ-LIVE-SIMULATION-001
     type: criterion-of
