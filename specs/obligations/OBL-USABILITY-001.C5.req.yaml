@@ -1,0 +1,12 @@
+id: OBL-USABILITY-001.C5
+type: criterion
+title: Nothing out of date is shown as current
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every value a person sees is either current or marked as stale or unavailable.
+links:
+  - target: OBL-USABILITY-001
+    type: criterion-of

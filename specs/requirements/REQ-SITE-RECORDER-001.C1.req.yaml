@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A recording keeps each controlled load's draw apart from the site measurements, so a replay derives solar and house load independently of the control that was recorded.
+text: |
+  A recording keeps each controlled load's draw apart from the site measurements, so a replay derives the site's uncontrolled power independently of the control that was recorded.
 links:
   - target: REQ-SITE-RECORDER-001
     type: criterion-of

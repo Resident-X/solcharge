@@ -2,8 +2,8 @@ id: DEF-CONTROLLED-LOAD
 type: definition
 title: controlled load
 status: active
-version: 1
+version: 2
 text: |
   A controlled load is an electrical appliance at the site whose power draw the system may influence through that appliance's own control interface, and whose draw the system can measure. Appliances the system cannot influence are house load, whatever their size.
 
-  Each controlled load has a control shape, hard limits and device protections from the installation configuration, and zero or more demands from the standing policy or one-off requests.
+  Each controlled load has a device type, which gives its control shape and device protections; hard limits and any tightening of those protections from the installation configuration; and zero or more demands from the standing policy or one-off requests.

@@ -16,3 +16,5 @@ links:
     type: derives-from
   - target: DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION
     type: justified-by
+  - target: OBL-USABILITY-001.C4
+    type: derives-from

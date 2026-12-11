@@ -6,7 +6,7 @@ status: active
 priority: must
 version: 1
 text: |
-  Where the site has a battery, the system shall count the power the battery is charging from as surplus and the power it is discharging as import.
+  Where the site has a battery, the system shall count the power the battery is charging from as surplus only while the grid connection shows no import beyond entitlement, and the power it is discharging as import.
 links:
   - target: OBL-OBJECTIVE-001.C1
     type: derives-from

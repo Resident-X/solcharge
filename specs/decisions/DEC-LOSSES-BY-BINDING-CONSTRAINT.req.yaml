@@ -4,7 +4,7 @@ category: tactical
 title: Unintended import and missed surplus are broken down by binding constraint, not by the predecessor's lag and floor classes
 status: active
 version: 1
-decided_by: david
+decided_by: claude (for owner review)
 text: |
   Energy is reported in three classes only (solar, intended import, unintended import). Unintended import and missed surplus are broken down by the binding constraint in force. The predecessor's separate lag and floor classes and its lag-event counts are not carried over; they are a coarser projection of the same breakdown.
 rationale: |

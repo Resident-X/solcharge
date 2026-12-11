@@ -1,0 +1,12 @@
+id: REQ-RAISE-UNDER-CAP-001.C3
+type: criterion
+title: Nothing is started or raised while import is unknown
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While the site's import measurement is stale, no load is started or raised, guaranteed draw included; guaranteed draw already running continues.
+links:
+  - target: REQ-RAISE-UNDER-CAP-001
+    type: criterion-of

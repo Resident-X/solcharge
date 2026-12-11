@@ -1,12 +1,12 @@
 id: REQ-HA-REQUEST-ANSWER-001.C1
 type: criterion
-title: A refusal gives its reason in plain words
+title: A refusal gives each reason in plain words
 status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  The answer to a refused request names the bound it met in words that need no knowledge of the system's internals.
+text: |
+  The answer to a refused request names each problem with it in words that need no knowledge of the system's internals.
 links:
   - target: REQ-HA-REQUEST-ANSWER-001
     type: criterion-of

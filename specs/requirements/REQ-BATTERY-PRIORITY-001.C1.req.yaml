@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  While the battery is below its threshold, no demand ranked below it is raised into the power the battery is charging from.
+text: |
+  While the battery is below its threshold, no surplus-drawn power of a demand ranked below it is raised into the power the battery is charging from.
 links:
   - target: REQ-BATTERY-PRIORITY-001
     type: criterion-of

@@ -1,0 +1,12 @@
+id: OBL-USABILITY-001.C3
+type: criterion
+title: People see the effect before they commit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Before a person confirms a request or a policy change they are shown what the system expects it to do.
+links:
+  - target: OBL-USABILITY-001
+    type: criterion-of

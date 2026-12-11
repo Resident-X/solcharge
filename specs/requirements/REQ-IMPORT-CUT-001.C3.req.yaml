@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A reduction brings the balance that measurement shows to the configured export margin and no further, and a load that has not yet followed an earlier reduction is not reduced again for the same import.
+text: |
+  A reduction brings the balance that measurement shows to the configured export margin and no further, and a load still within its declared response time after an earlier reduction is not reduced again for the same import.
 links:
   - target: REQ-IMPORT-CUT-001
     type: criterion-of

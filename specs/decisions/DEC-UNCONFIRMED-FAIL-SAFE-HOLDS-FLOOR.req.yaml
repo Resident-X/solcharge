@@ -4,7 +4,7 @@ category: tactical
 title: A load whose device fail-safe is not confirmed armed is held at its floor
 status: active
 version: 1
-decided_by: david
+decided_by: claude (for owner review)
 text: |
   Until a load's device fail-safe is confirmed armed, the system commands it at no more than its floor and reports it.
 rationale: |

@@ -1,0 +1,12 @@
+id: REQ-NO-PROGRESS-001
+type: requirement
+category: functional
+title: A load that draws but makes no progress toward its target is alerted
+status: active
+priority: must
+version: 1
+text: |
+  The system shall alert the site owner when a load draws as commanded but its reported progress toward its target does not advance within the configured time.
+links:
+  - target: JRN-OUTAGE-001.C2
+    type: derives-from

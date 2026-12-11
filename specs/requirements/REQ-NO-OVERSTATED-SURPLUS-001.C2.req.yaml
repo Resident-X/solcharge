@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A site measurement taken between a commanded change of any load and the first measurement showing that load's response justifies holding or reducing draw and never raising it.
+text: |
+  A site measurement taken between a commanded change of any load and the first measurement showing that load's response, or the end of its declared response time if that comes first, justifies holding or reducing draw and never raising it; a load that has not responded by then is treated as not following.
 links:
   - target: REQ-NO-OVERSTATED-SURPLUS-001
     type: criterion-of

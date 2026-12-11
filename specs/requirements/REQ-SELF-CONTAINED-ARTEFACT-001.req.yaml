@@ -1,12 +1,12 @@
 id: REQ-SELF-CONTAINED-ARTEFACT-001
 type: requirement
 category: constraint
-title: The system runs from one self-contained artefact on each supported platform
+title: The system runs from one self-contained artefact on each deployment platform
 status: active
 priority: must
 version: 1
 text: |
-  The system shall run on each supported platform from one self-contained artefact and its installation configuration, with nothing else installed on the host but the operating system.
+  The system shall run on each deployment platform from one self-contained artefact and its installation configuration, with nothing else installed on the host but the operating system.
 links:
   - target: PER-INSTALLER-001.C1
     type: derives-from

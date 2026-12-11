@@ -4,7 +4,7 @@ category: tactical
 title: Missed surplus is counted as an upper bound and broken down by the constraint that held each load back
 status: active
 version: 1
-decided_by: david
+decided_by: claude (for owner review)
 text: |
   Missed surplus counts export up to each eligible load's room below its maximum, whatever held it back (its floor, the export margin, waiting for sustained surplus, a device protection), and attributes each part to that binding constraint, so a reader can set aside what they consider unavoidable.
 rationale: |

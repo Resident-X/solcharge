@@ -14,3 +14,5 @@ links:
     type: derives-from
   - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
     type: justified-by
+  - target: OBL-USABILITY-001.C5
+    type: derives-from

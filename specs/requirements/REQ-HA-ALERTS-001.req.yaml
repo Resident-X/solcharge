@@ -6,7 +6,7 @@ status: active
 priority: must
 version: 1
 text: |
-  The system shall present each alert condition to the home-automation system, against the load or the site it concerns, for as long as its cause holds.
+  The system shall present each condition it is required to report to the site owner as an alert in the home-automation system, against the load or the site it concerns, for as long as its cause holds.
 links:
   - target: JRN-OUTAGE-001.C2
     type: derives-from
@@ -18,3 +18,5 @@ links:
     type: derives-from
   - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
     type: justified-by
+  - target: OBL-USABILITY-001.C1
+    type: derives-from

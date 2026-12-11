@@ -4,7 +4,7 @@ category: tactical
 title: Device characteristics reach control only through the declaration and configuration; commissioning reports, and run-time observation only tightens
 status: active
 version: 1
-decided_by: david
+decided_by: claude (for owner review)
 text: |
   Each device type declares its characteristics, with variants where units differ; the installer selects a variant and may tighten values in the installation configuration. Commissioning measures and reports differences, and the installer adopts them by editing the configuration. At run time the system adopts an observed characteristic only where it tightens how the load is commanded.
 rationale: |

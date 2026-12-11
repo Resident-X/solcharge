@@ -1,0 +1,12 @@
+id: OBL-USABILITY-001.C4
+type: criterion
+title: Every action is answered
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every request or change a person makes is answered with its acceptance, or with each reason it was refused.
+links:
+  - target: OBL-USABILITY-001
+    type: criterion-of

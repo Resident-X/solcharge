@@ -1,0 +1,12 @@
+id: OBL-USABILITY-001.C2
+type: criterion
+title: One name for one thing
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  Every surface uses the same name for the same thing as every other surface.
+links:
+  - target: OBL-USABILITY-001
+    type: criterion-of

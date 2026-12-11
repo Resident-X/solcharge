@@ -1,12 +1,12 @@
 id: REQ-BATTERY-ACCOUNTING-001
 type: requirement
 category: functional
-title: Energy a site battery supplies to controlled loads is visible as such
+title: The energy a site battery supplies to each load is reported
 status: active
 priority: must
 version: 1
 text: |
-  The system shall account energy that a site battery's discharge supplies to controlled loads as load-caused import attributed to the battery discharging.
+  The system shall report, for each controlled load, the part of its import that a site battery's discharge supplied.
 links:
   - target: JRN-REVIEW-ENERGY-001.C2
     type: derives-from

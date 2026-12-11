@@ -4,7 +4,7 @@ category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
 version: 1
-decided_by: david
+decided_by: claude (for owner review)
 text: |
   Parity with the predecessor (DEC-REBUILD-WITH-PREDECESSOR-PARITY) is checked except for these intentional divergences:
   - the grid budget is not carried over (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER);

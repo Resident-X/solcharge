@@ -4,7 +4,7 @@ category: tactical
 title: Time to target is learned per load from its completed runs, starting from a cautious default
 status: active
 version: 1
-decided_by: david
+decided_by: claude (for owner review)
 text: |
   Each load's rate towards its target is learned from that load's completed runs and kept across restarts; until enough runs exist a configured cautious default applies. Conditions the device reports that change its rate (such as ambient temperature) may enter the prediction. The latest start is re-derived from actual progress, so a wrong prediction costs margin, not the deadline.
 rationale: |

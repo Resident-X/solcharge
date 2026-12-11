@@ -1,0 +1,12 @@
+id: JRN-SET-POLICY-001.C6
+type: criterion
+title: The owner can see what the standing policy will do today
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  For each standing demand that applies today, the owner can see when it is expected to run and whether it is expected to be met.
+links:
+  - target: JRN-SET-POLICY-001
+    type: criterion-of

@@ -6,7 +6,7 @@ status: active
 version: 1
 decided_by: david
 text: |
-  Where a site has a battery, the installer declares it with a measurement of its charging and discharging power, and optionally its state of charge. Power the battery is charging from counts as surplus, because its own controller charges less when loads draw more; its discharge never counts as surplus. Below the state of charge the standing policy sets, the battery holds its place in the priority order and the system yields to it by not raising lower-priority loads into its charging. Draw a battery covers is treated as import for control and accounting, attributed to the battery discharging. Commanding the battery, for example to stop it discharging into a load, is left to a later battery device type.
+  Where a site has a battery, the installer declares it with a measurement of its charging and discharging power, and optionally its state of charge. Power the battery is charging from counts as surplus while the grid connection shows no import beyond entitlement, because its own controller charges less when loads draw more; its discharge never counts as surplus. Below the state of charge the standing policy sets, the battery holds its place in the priority order and the system yields to it by not raising lower-priority surplus-drawn power into its charging; guaranteed draw comes before it, as before any priority. Draw a battery covers is treated as import for control and accounting, and the battery-supplied part is reported per load. Commanding the battery, for example to stop it discharging into a load, is left to a later battery device type.
 rationale: |
   ## Context
   Without a battery measurement the grid meter shows neither the surplus going into the battery nor the battery covering a load.

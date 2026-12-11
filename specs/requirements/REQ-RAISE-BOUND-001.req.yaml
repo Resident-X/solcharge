@@ -14,3 +14,5 @@ links:
     type: derives-from
   - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
     type: justified-by
+  - target: DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
+    type: justified-by

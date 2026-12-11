@@ -6,7 +6,7 @@ status: active
 priority: must
 version: 1
 text: |
-  The system shall start a load on surplus only when the surplus left after the loads already running, together with its demand's grid allowance, has covered the load's floor for the configured time.
+  The system shall start a load on surplus only when the surplus left after the loads serving higher-ranked demands, together with its demand's grid allowance, has covered the load's floor for the configured time.
 links:
   - target: JRN-UNATTENDED-DAY-001.C1
     type: derives-from
