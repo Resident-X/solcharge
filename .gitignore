@@ -1,0 +1,16 @@
+# staircase derived indexes and SQLite sidecars (rebuilt from specs/ by `task sc:index`)
+.staircase/*.db
+.staircase/*.db-shm
+.staircase/*.db-wal
+# embedder model: a link to the machine-wide cache (`task sc:embed`)
+.staircase/models
+# transient apply lock
+specs/.staircase-apply.lock
+# upstream staircase skills, installed by `task sc:sync-skills`; repo-owned skills are named repo-*
+/.claude/skills/*
+!/.claude/skills/repo-*/
+# staircase binary, installed repo-locally by `task sc:install`
+/engine/
+.DS_Store
+# machine-specific agent context (paths, site); never tracked
+CLAUDE.local.md

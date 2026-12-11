@@ -1,0 +1,44 @@
+# staircase project configuration (see AGENTS.md)
+
+project:
+  name: "solcharge"
+  id: proj-51d61c9dbbf7eb3dfc1e27e6c3f995b3
+
+specs_dir: specs
+
+# Single owner, AI builds: self-seal is admissible.
+gating_profile: solo-autonomous
+
+# `staircase next` ranks actionable work by priority weight x leverage / effort.
+build_order:
+  combination_rule: "lexicographic"
+  priority_weights:
+    must: 8
+    should: 4
+    could: 2
+    default: 1
+
+# Local semantic search (pure-Go, in-process). The model is a link to the machine-wide
+# cache (`task sc:embed`) and is never committed.
+embedder:
+  source: local
+  model: potion-retrieval-32M
+  model_path: .staircase/models/potion-retrieval-32M
+  model_checksum: "sha256:07609e5bd33aad37900b3fd62f4ec96f6daec88ca4d46b9d8b928bfababf6ea0"
+
+default_actor: david
+
+# Model and effort per abstract executor tier (`staircase executor resolve <tier>`).
+executor_assignments:
+  - tier: small-fast
+    provider: anthropic
+    model: claude-haiku-5-5
+    invocation: claude -p --model claude-haiku-5-5 --effort low --output-format json --allowedTools "{tools}" < {prompt_file}
+  - tier: mid-tier
+    provider: anthropic
+    model: claude-sonnet-5-5
+    invocation: claude -p --model claude-sonnet-5-5 --effort medium --output-format json --allowedTools "{tools}" < {prompt_file}
+  - tier: reasoning-tier
+    provider: anthropic
+    model: claude-opus-5-5
+    invocation: claude -p --model claude-opus-5-5 --effort high --output-format json --allowedTools "{tools}" < {prompt_file}
