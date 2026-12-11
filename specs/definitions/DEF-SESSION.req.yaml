@@ -1,0 +1,7 @@
+id: DEF-SESSION
+type: definition
+title: session
+status: active
+version: 1
+text: |
+  A session is the period during which a controlled load is available to take energy for one use, for example from a car being plugged in until it is unplugged. A session may span several of the device's own transactions. One-off requests and per-session energy accounting apply to a session; a load that is always available has no sessions.

@@ -1,0 +1,12 @@
+id: JRN-OVERRIDE-001.C3
+type: criterion
+title: Forced-run import is accounted as intended
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Import caused by a load during a forced run is attributed to that load and classed as intended.
+links:
+  - target: JRN-OVERRIDE-001
+    type: criterion-of

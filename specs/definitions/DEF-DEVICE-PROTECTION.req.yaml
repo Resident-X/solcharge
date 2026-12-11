@@ -1,0 +1,12 @@
+id: DEF-DEVICE-PROTECTION
+type: definition
+title: device protection
+status: active
+version: 1
+text: |
+  A device protection is a constraint a device type declares to protect the device itself, such as a minimum on time, a minimum off time, or a limit on starts or changes within a period. It is distinct from a hard limit, which protects the installation.
+rationale: |-
+  Shares the leading word 'device' with device fail-safe only lexically: a device protection constrains how the system may command a device; a device fail-safe is what the device does by itself when the system stops commanding it.
+links:
+  - target: DEF-DEVICE-FAIL-SAFE
+    type: disambiguates

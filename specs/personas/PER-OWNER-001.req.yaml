@@ -1,0 +1,15 @@
+id: PER-OWNER-001
+type: requirement
+category: persona-goal
+title: Site owner
+status: active
+priority: must
+version: 1
+text: |
+  The site owner sets the standing policy that runs the site hands-off: the standing demands (targets, deadlines,
+  time windows, grid allowances), the schedules they follow, and the priority order between demands. They change it
+  as the household's needs change, rarely. They do not need to know how the installation is wired; that is the
+  installer's description.
+
+  Their goals: energy for their loads at the lowest grid cost their site allows, needs met on time without daily
+  attention, hardware never driven outside its safe limits, and enough visibility to trust what the system does.

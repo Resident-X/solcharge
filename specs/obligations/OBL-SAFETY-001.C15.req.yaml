@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C15
+type: criterion
+title: Conflicting constraints resolve in a fixed precedence
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When constraints conflict, the system obeys them in this order: hard limits, device protections, standing policy, one-off requests, the objective.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

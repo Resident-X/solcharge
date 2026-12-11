@@ -1,0 +1,12 @@
+id: JRN-REVIEW-ENERGY-001.C2
+type: criterion
+title: Load-caused import is reported per load and per class
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The system reports each load's energy as solar, intended import and other load-caused import, for today and in total, and the classes add up to the load's measured energy.
+links:
+  - target: JRN-REVIEW-ENERGY-001
+    type: criterion-of

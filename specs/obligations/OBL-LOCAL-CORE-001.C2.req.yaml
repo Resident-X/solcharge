@@ -1,0 +1,12 @@
+id: OBL-LOCAL-CORE-001.C2
+type: criterion
+title: No site data leaves the site unless the owner has enabled a feature that sends it
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  Every feature that sends site data off site is off by default, is enabled by the owner, and sends only the data that feature needs.
+links:
+  - target: OBL-LOCAL-CORE-001
+    type: criterion-of

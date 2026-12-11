@@ -1,0 +1,40 @@
+id: DEC-OBJECTIVE-FORM-FIXED-VALUES-CONFIGURED
+type: decision
+category: strategic
+title: The objective's form is fixed; its exchange rate is the site's tariff and assurance is standing policy
+status: active
+version: 1
+decided_by: david
+text: |
+  Every site is optimised for the same thing: the least net cost of what nobody asked for. The exchange rate between import and self-consumption is the site's own tariff, from configuration. Whether a load must be ready or is opportunistic is set per demand: a deadline or grid-first allowance buys certainty, a surplus-only demand buys low cost, and the margin sets how early grid draw may begin.
+rationale: |
+  ## Context
+  Two blind reviews and the owner's question (what does the user want to optimise?) showed that assurance is a per-demand choice and that the weight of import against self-consumption is a property of the site's tariff.
+
+  ## Trade-offs
+  A configured exchange rate makes benchmark scores depend on it; the benchmark therefore scores at a stated reference and checks that rankings hold across a range of ratios.
+
+  ## Reversibility
+  A profile could later be added as a preset that writes standing policy, without changing the objective.
+
+  ## Consequences
+  Intended import never counts against the system; unintended import always does, at the site's own price.
+options_considered:
+  - option: One objective at every site, net cost of unintended load-caused import less the value of solar used, valued at the site's configured import and export values; the trade between cost and assurance is set per demand in the standing policy
+    reason_rejected: ""
+  - option: A per-site optimisation profile (for example a cost-versus-assurance setting)
+    reason_rejected: Duplicates what grid allowances, deadlines and margins already express per demand, and a single site-wide setting cannot say that one load must be ready while another is opportunistic.
+  - option: 'A fixed ordering: unintended import first, then self-consumption'
+    reason_rejected: 'A tariff preference stated as a universal rule: no amount of solar could justify any import, which contradicts the predecessor''s own tuning and is wrong for sites with net metering or a low import-to-export ratio.'
+  - option: Absolute objective rules (never import; never export while a load could absorb)
+    reason_rejected: The rules conflict with each other and with device protections, so no behaviour could satisfy all of them.
+chosen: One objective at every site, net cost of unintended load-caused import less the value of solar used, valued at the site's configured import and export values; the trade between cost and assurance is set per demand in the standing policy
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses
+  - target: JRN-TUNE-CONTROL-001.C6
+    type: addresses
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term

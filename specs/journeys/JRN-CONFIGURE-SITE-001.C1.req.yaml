@@ -1,0 +1,12 @@
+id: JRN-CONFIGURE-SITE-001.C1
+type: criterion
+title: An invalid configuration is refused with every problem named
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The system does not start control on an invalid installation configuration, and reports each invalid item so the installer can correct it.
+links:
+  - target: JRN-CONFIGURE-SITE-001
+    type: criterion-of

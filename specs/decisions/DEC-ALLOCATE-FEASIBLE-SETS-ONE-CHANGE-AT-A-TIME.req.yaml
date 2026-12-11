@@ -1,0 +1,36 @@
+id: DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME
+type: decision
+category: tactical
+title: Allocation is a feasible set of loads, raised or started one load at a time
+status: active
+version: 1
+decided_by: david
+text: |
+  A load is started only if surplus sustains its floor alongside the loads already running; the allocator does not start a load it cannot keep. Each step raises or starts at most one load, so the next measurement attributes the effect to that load. Reductions and safety actions are never deferred: they apply to every affected load at once.
+rationale: |
+  ## Context
+  Surplus can fit one load but not two (for example 1.8 kW against a 0.8 kW heater plus a 1.4 kW charger floor).
+
+  ## Trade-offs
+  One change at a time is slower to converge when several loads must move; in exchange every raise is confirmed by its own effect.
+
+  ## Reversibility
+  Reversible inside the allocator, but the attribution and confirmation rules depend on it.
+
+  ## Consequences
+  Convergence speed across several loads is a benchmark concern.
+options_considered:
+  - option: Choose the set of loads that surplus can sustain (each at or above its floor), in priority order, and change at most one load per step so each change's effect can be confirmed
+    reason_rejected: ""
+  - option: Greedy by priority, starting each load as soon as any surplus appears
+    reason_rejected: Starts loads it cannot sustain (for example a discrete load and a continuous load's floor that together exceed surplus), causing import and cycling.
+  - option: Change several loads at once to converge faster
+    reason_rejected: The site measurement cannot tell which change caused what, so confirmation of each raise is lost and safety's closed-loop rule cannot hold.
+chosen: Choose the set of loads that surplus can sustain (each at or above its floor), in priority order, and change at most one load per step so each change's effect can be confirmed
+links:
+  - target: OBL-SAFETY-001.C2
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C2
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C6
+    type: addresses

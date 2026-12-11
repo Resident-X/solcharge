@@ -1,0 +1,12 @@
+id: JRN-OUTAGE-001.C1
+type: criterion
+title: Control continues without the home-automation system
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Loss of the home-automation system or its messaging does not stop the system from controlling loads by their configuration and standing demands.
+links:
+  - target: JRN-OUTAGE-001
+    type: criterion-of

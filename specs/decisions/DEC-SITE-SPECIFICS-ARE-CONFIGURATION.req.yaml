@@ -1,0 +1,34 @@
+id: DEC-SITE-SPECIFICS-ARE-CONFIGURATION
+type: decision
+category: strategic
+title: What a site has is configuration; the graph states only behaviour that holds for every site
+status: active
+version: 1
+decided_by: david
+text: |
+  Which loads a site has, their limits, the priority order between demands, their targets, deadlines and schedules, and the tariff are configuration of that site (or owner requests at run time). No requirement, criterion or decision fixes them. Devices and the development site appear only as examples in rationale.
+rationale: |
+  ## Context
+  The bootstrap brief proposed a default priority order and per-device targets from the development site. The owner ruled that these are what a house has, not what the engine must do.
+
+  ## Trade-offs
+  Requirements become slightly more abstract (they speak of demands and loads, not of a car or a tank), in exchange for holding at every site and keeping the graph small.
+
+  ## Reversibility
+  Reversible per item, but each reversal re-couples the graph to one site.
+
+  ## Consequences
+  Example configurations (including the development site's) live in documentation and synthetic scenarios. Open owner questions about the development site's targets, deadlines, fallback schedule and tariff are configuration, not graph items.
+options_considered:
+  - option: Loads, limits, priorities, targets, deadlines, schedules and tariff are site configuration; requirements hold for any valid configuration
+    reason_rejected: ""
+  - option: Encode the development site's choices as requirements (for example a water heater's deadline before a car's target)
+    reason_rejected: Couples the system to one house, fails the swap test, and turns an owner preference into a requirement that every other site must live with.
+  - option: Ship fixed engine defaults for priority and targets and let configuration override them
+    reason_rejected: A default order is still one site's preference; stating it in the graph invites future sessions to treat it as a requirement.
+chosen: Loads, limits, priorities, targets, deadlines, schedules and tariff are site configuration; requirements hold for any valid configuration
+links:
+  - target: DEF-SITE
+    type: uses-term
+  - target: PER-INSTALLER-001.C1
+    type: addresses

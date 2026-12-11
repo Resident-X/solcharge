@@ -1,0 +1,12 @@
+id: OBL-LOCAL-CORE-001.C1
+type: criterion
+title: Core functions work with no internet connection
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With every off-site connection unavailable, control, safety, planning, energy accounting and the home-automation integration behave exactly as they do with it.
+links:
+  - target: OBL-LOCAL-CORE-001
+    type: criterion-of

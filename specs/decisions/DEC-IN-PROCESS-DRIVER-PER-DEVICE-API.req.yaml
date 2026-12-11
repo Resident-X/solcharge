@@ -1,0 +1,34 @@
+id: DEC-IN-PROCESS-DRIVER-PER-DEVICE-API
+type: decision
+category: tactical
+title: Each device API is served by an in-process driver behind one load interface
+status: active
+version: 1
+decided_by: david
+text: |
+  A driver translates the load interface (state, measured draw, limits, protections, fail-safe, commands) to one device API. The OCPP central system is a driver. The water heater driver speaks the firmware project's documented, versioned MQTT API; there is no shared cross-repository load contract.
+rationale: |
+  ## Context
+  The system must stay one static binary with minimal dependencies, and device APIs differ in ways that matter for safety (fail-safe, units, staleness).
+
+  ## Trade-offs
+  Adding a device type needs a code change and release, in exchange for tested, type-safe drivers.
+
+  ## Reversibility
+  Moving to out-of-process drivers later is possible behind the same interface.
+
+  ## Consequences
+  Supported device types are the drivers that ship; a site's devices are chosen in configuration. A generic on-off driver may later prove the interface.
+options_considered:
+  - option: Drivers are packages compiled into the one static binary, one per device API, all behind a single load interface; the first two speak OCPP to a charger and the water heater firmware's versioned MQTT API
+    reason_rejected: ""
+  - option: Runtime-loaded plug-ins
+    reason_rejected: Incompatible with a single static binary built without cgo.
+  - option: One generic driver configured to map topics and payloads to any device
+    reason_rejected: Moves device behaviour, including safety-relevant parsing and limits, into configuration that is untested and becomes a programming language.
+  - option: Drivers as separate processes over a local protocol
+    reason_rejected: Adds a process boundary and failure mode for no present need; can be revisited if third-party drivers appear.
+chosen: Drivers are packages compiled into the one static binary, one per device API, all behind a single load interface; the first two speak OCPP to a charger and the water heater firmware's versioned MQTT API
+links:
+  - target: PER-MAINTAINER-001.C4
+    type: addresses

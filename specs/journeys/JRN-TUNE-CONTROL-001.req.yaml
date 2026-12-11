@@ -1,0 +1,24 @@
+id: JRN-TUNE-CONTROL-001
+type: requirement
+category: journey
+title: Maintainer judges a control change on the benchmark
+status: active
+priority: must
+version: 1
+text: |
+  A maintainer changes control behaviour and judges whether it is better.
+
+  Main success scenario:
+  1. The maintainer proposes a change to control behaviour.
+  2. The maintainer runs the benchmark: the system runs without real time over a reproducible set of generated scenarios of varied solar, house load and data faults.
+  3. The benchmark scores load-caused import, self-consumption and deadlines met, per scenario and in total, and breaks the losses down by the constraint that caused them.
+  4. The maintainer compares the score with the current behaviour, keeps the change only if it serves the objective better, and records the result and the rejected alternatives.
+
+  Extensions:
+  2a. Recorded real days are available to the maintainer privately: the benchmark also runs on them, and the maintainer checks that real days rank the change the same way as the generated scenarios.
+  4a. Scores differ between platforms or runs: the benchmark is not deterministic, which is a defect.
+links:
+  - target: PER-MAINTAINER-001.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C3
+    type: derives-from

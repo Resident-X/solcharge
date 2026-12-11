@@ -1,0 +1,36 @@
+id: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
+type: decision
+category: tactical
+title: Urgent demands are served from surplus first, with grid only for their shortfall
+status: active
+version: 1
+decided_by: david
+text: |
+  A deadline demand becomes urgent at its latest start (with the configured margin). From then until its target is reached it is served first from surplus, whatever its configured priority, and the grid supplies only the remainder. Non-urgent demands wait; a deadline demand that loses surplus this way may itself become urgent later, and is then served the same way. When several demands are urgent, they take surplus in priority order.
+rationale: |
+  ## Context
+  The brief described a demand as (load, tier, urgency) without saying how urgency meets priority. A blind review found a future session would have to guess, and later that the rule should not be configurable.
+
+  ## Trade-offs
+  A higher-priority non-urgent demand can be delayed while an urgent one completes; if it has a deadline, it becomes urgent in turn rather than missing it.
+
+  ## Reversibility
+  Easy to reverse inside the allocator.
+
+  ## Consequences
+  Priority orders non-urgent demands and breaks ties between urgent ones; urgency is a property of a deadline demand's state, not configuration.
+options_considered:
+  - option: Once a deadline demand reaches the point where waiting any longer would miss its deadline, it takes surplus ahead of every non-urgent demand and draws grid only for what surplus cannot supply; between urgent demands, priority decides
+    reason_rejected: ""
+  - option: 'Urgency does not change priority: the urgent demand draws grid while higher-priority demands keep the surplus'
+    reason_rejected: Its energy must be delivered anyway; letting another demand take the solar while the urgent one imports causes avoidable import.
+  - option: Make the urgency rule configurable
+    reason_rejected: It follows from the objective under any tariff where import costs more than export earns; a setting would only allow avoidable import.
+chosen: Once a deadline demand reaches the point where waiting any longer would miss its deadline, it takes surplus ahead of every non-urgent demand and draws grid only for what surplus cannot supply; between urgent demands, priority decides
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C5
+    type: addresses
+  - target: DEF-DEMAND
+    type: uses-term

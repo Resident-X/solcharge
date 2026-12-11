@@ -1,0 +1,34 @@
+id: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+type: decision
+category: tactical
+title: The home-automation integration is owned by the system and published over MQTT discovery
+status: active
+version: 1
+decided_by: david
+text: |
+  Home Assistant is the user interface, not the controller. The system announces a site device and a device per load, with their state and controls, over MQTT discovery. A device's firmware may publish its own diagnostic entities, attached to the same device.
+rationale: |
+  ## Context
+  The predecessor used MQTT discovery and a card with no build step; the water heater firmware has its own diagnostic entities.
+
+  ## Trade-offs
+  Discovery limits the entity types available, in exchange for no Home Assistant code to maintain.
+
+  ## Reversibility
+  Reversible behind the same contract document.
+
+  ## Consequences
+  The MQTT contract document is the human-facing reference for topics and payloads; the graph states only what must be visible and controllable.
+options_considered:
+  - option: 'The system owns the Home Assistant integration through MQTT discovery: one site device plus one device per controlled load; a load firmware''s own diagnostic entities attach to that load''s device'
+    reason_rejected: ""
+  - option: A custom Home Assistant integration (Python component)
+    reason_rejected: A second codebase in another language with a build and release cycle of its own, against a project rule of minimal dependencies.
+  - option: Let each device's firmware own its home-automation device and the system add only site entities
+    reason_rejected: Splits one load's controls between two owners; the scheduler's view of a load would not be where the owner looks for it.
+chosen: 'The system owns the Home Assistant integration through MQTT discovery: one site device plus one device per controlled load; a load firmware''s own diagnostic entities attach to that load''s device'
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: addresses
+  - target: PER-OWNER-001.C4
+    type: addresses

@@ -1,0 +1,7 @@
+id: DEF-HOUSE-LOAD
+type: definition
+title: house load
+status: active
+version: 1
+text: |
+  House load is all power drawn at the site other than by controlled loads. The system does not control it and it can change at any moment; the system observes it only through the site's grid and solar measurements.

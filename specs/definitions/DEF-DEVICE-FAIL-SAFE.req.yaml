@@ -1,0 +1,7 @@
+id: DEF-DEVICE-FAIL-SAFE
+type: definition
+title: device fail-safe
+status: active
+version: 1
+text: |
+  A device fail-safe is the state a controlled load's own device falls back to, by itself, when the system stops refreshing its control (for example a charger reverting to its floor, or a water heater reverting to its own local schedule). It holds even if the system has crashed.

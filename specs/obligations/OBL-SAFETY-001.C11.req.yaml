@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C11
+type: criterion
+title: Deciding never waits on the home-automation link or on storage
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The system's decisions continue on time when the home-automation link or persistent storage is slow or failing.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

@@ -1,0 +1,23 @@
+id: OBL-LOCAL-CORE-001
+type: requirement
+category: obligation
+title: The core runs entirely on site; off-site features are opt-in and advisory
+status: active
+priority: must
+version: 1
+text: |
+  The system shall perform its core functions entirely on site: control, safety, planning, energy accounting and
+  the home-automation integration need no off-site service and keep working with no internet connection.
+
+  Features that use an off-site service (for example a solar forecast or a cloud-based assistant) may be added. Each
+  is off until the owner enables it, sends off site only what it needs, and is advisory to the core: the core never
+  waits on it, and losing it removes only what it adds.
+rationale: |
+  The predecessor ran entirely on the local network and the owner relies on that, but the owner also expects later
+  features that may use off-site services, such as a cloud-based assistant. The obligation therefore protects the
+  core rather than forbidding off-site features.
+links:
+  - target: PER-OWNER-001.C5
+    type: derives-from
+  - target: DEF-STANDING-POLICY
+    type: uses-term

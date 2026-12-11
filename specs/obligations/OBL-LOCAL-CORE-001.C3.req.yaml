@@ -1,0 +1,12 @@
+id: OBL-LOCAL-CORE-001.C3
+type: criterion
+title: An off-site feature never blocks or overrides the core
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The core's decisions never wait on an off-site feature, an off-site feature acts only through the standing policy and one-off requests within their bounds, and its failure removes only what it adds.
+links:
+  - target: OBL-LOCAL-CORE-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C14
+type: criterion
+title: Commands issued before the system started are not acted on
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The system acts only on commands issued while it is running; stored or replayed commands from before its start are ignored.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

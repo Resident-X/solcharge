@@ -1,0 +1,15 @@
+id: PER-MAINTAINER-001
+type: requirement
+category: persona-goal
+title: Maintainer
+status: active
+priority: must
+version: 1
+text: |
+  A maintainer is a human or an AI agent who changes the system: its control behaviour, its device drivers or its
+  home-automation integration. They work from the repository and this graph, without access to any particular
+  site.
+
+  Their goals: judge any change in control behaviour against the objective, reproducibly and without a real
+  site; trust that every control behaviour is pinned by a deterministic test; understand why the system made each
+  decision; and add support for a new device type without touching the decision logic.

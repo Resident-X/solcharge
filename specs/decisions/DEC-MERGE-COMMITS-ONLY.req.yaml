@@ -1,0 +1,29 @@
+id: DEC-MERGE-COMMITS-ONLY
+type: decision
+category: bootstrap
+title: Pull requests land as merge commits so evidence can cite branch commits
+status: active
+version: 1
+decided_by: david
+text: |
+  Evidence cites the commits on a branch. Squash and rebase rewrite those commits out of the main branch's history, so the citations would dangle.
+rationale: |
+  ## Context
+  Staircase evidence records artifact versions as commit identifiers.
+
+  ## Trade-offs
+  A less linear history, read one line per pull request with first-parent log.
+
+  ## Reversibility
+  Changing it later breaks every existing evidence citation.
+
+  ## Consequences
+  Repository settings enforce merge commits; the history is read with first-parent log.
+options_considered:
+  - option: Merge commits only; squash and rebase merging are off
+    reason_rejected: ""
+  - option: Squash merges for a linear history
+    reason_rejected: Rewrites the branch commits that evidence cites, so evidence would point at commits not in the main branch.
+  - option: Rebase merges
+    reason_rejected: Also rewrites commit identities.
+chosen: Merge commits only; squash and rebase merging are off

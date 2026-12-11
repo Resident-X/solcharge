@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C7
+type: criterion
+title: Entitled grid draw continues without site measurements
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Draw that a demand's grid allowance or a forced run entitles a load to continues while site measurements are stale or absent, within hard limits and device protections.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

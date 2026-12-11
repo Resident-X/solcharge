@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C2
+type: criterion
+title: A load's draw is raised only after it is seen to follow its last change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The system raises or starts a controlled load only after a measurement of that load's own draw, taken since its last change, shows the load followed that change.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

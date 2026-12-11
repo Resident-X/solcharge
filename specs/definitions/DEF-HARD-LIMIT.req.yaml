@@ -1,0 +1,7 @@
+id: DEF-HARD-LIMIT
+type: definition
+title: hard limit
+status: active
+version: 1
+text: |
+  A hard limit is a bound on the draw of one controlled load or of the site as a whole (for example a circuit's maximum current, or the site's supply limit), set in the local installation configuration.

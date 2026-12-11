@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C2
+type: criterion
+title: Unused surplus is measured and attributed
+status: active
+version: 1
+measurement_type: threshold
+verification: analysis
+text: |
+  Surplus exported while a controlled load with an unmet demand could have drawn it within its limits and device protections is measured and attributed to the constraint that held the load back.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: PER-INSTALLER-001.C2
+type: criterion
+title: Hard limits set in the installation configuration hold at run time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Hard limits the installer sets in the local configuration cannot be raised through any run-time control, and every command the system issues stays within them.
+links:
+  - target: PER-INSTALLER-001
+    type: criterion-of

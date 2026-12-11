@@ -1,0 +1,29 @@
+id: OBL-SAFETY-001
+type: requirement
+category: obligation
+title: Controlled loads are never driven outside safe operation
+status: active
+priority: must
+version: 1
+text: |
+  The system shall never drive a controlled load outside safe operation. Safety overrides the objective: whenever
+  the system cannot be sure a higher draw is safe and wanted, it does not raise the draw.
+links:
+  - target: PER-OWNER-001.C3
+    type: derives-from
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-HARD-LIMIT
+    type: uses-term
+  - target: DEF-DEVICE-FAIL-SAFE
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: PER-INSTALLER-001.C2
+    type: derives-from
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+  - target: DEF-INSTALLATION-CONFIGURATION
+    type: uses-term

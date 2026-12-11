@@ -1,0 +1,15 @@
+id: PER-HOUSEHOLD-001
+type: requirement
+category: persona-goal
+title: Household member
+status: active
+priority: must
+version: 1
+text: |
+  A household member lives at the site and makes one-off requests on top of the standing policy, from the
+  home-automation system: "I need the car by three this afternoon", "run the water heater now", "stop charging".
+  Each request applies to the current session or for a stated time, then the standing policy resumes. They do not
+  change the standing policy and need not understand solar or control.
+
+  Their goals: make a one-off request in a few steps, and get what they asked for without the request ever putting
+  the hardware at risk.

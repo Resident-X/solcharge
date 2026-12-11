@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C7
+type: criterion
+title: After a restart or reconnect, a load resumes at no more than its floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  After the system starts, or regains a load after losing it, it resumes that load at no more than its floor, never at a previously chosen higher draw.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

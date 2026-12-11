@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C6
+type: criterion
+title: A reduction prompted by import is never delayed
+status: active
+version: 1
+measurement_type: threshold
+verification: analysis
+text: |
+  When import rises above what controlled loads are entitled to, the system reduces their draw without waiting on any rate, confirmation or one-change-at-a-time limit that applies to raises.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

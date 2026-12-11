@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C9
+type: criterion
+title: Import above the site's import limit reduces controlled loads in any mode
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When measured import exceeds the site's import limit, the system reduces controlled loads, forced runs included and down to off if needed, until import is back under it.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

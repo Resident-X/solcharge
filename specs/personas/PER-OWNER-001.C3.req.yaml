@@ -1,0 +1,12 @@
+id: PER-OWNER-001.C3
+type: criterion
+title: Hardware is never driven outside its configured safe limits
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The owner can rely on every controlled load staying within its hard limits and its device protections, including when the system, its inputs or its links fail.
+links:
+  - target: PER-OWNER-001
+    type: criterion-of

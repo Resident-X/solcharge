@@ -1,0 +1,12 @@
+id: JRN-REVIEW-ENERGY-001.C1
+type: criterion
+title: Each load shows its current reason in plain words
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  For each controlled load the home-automation view shows its state, draw and the binding constraint behind the current choice, in words a household member can read.
+links:
+  - target: JRN-REVIEW-ENERGY-001
+    type: criterion-of

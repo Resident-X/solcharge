@@ -1,0 +1,12 @@
+id: JRN-OVERRIDE-001.C2
+type: criterion
+title: A forced run survives a restart of the system
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A forced run in progress when the system restarts continues after the restart to its original end time or energy.
+links:
+  - target: JRN-OVERRIDE-001
+    type: criterion-of

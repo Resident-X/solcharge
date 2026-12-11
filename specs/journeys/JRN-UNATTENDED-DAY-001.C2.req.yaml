@@ -1,0 +1,12 @@
+id: JRN-UNATTENDED-DAY-001.C2
+type: criterion
+title: Every unit of load-caused import in an unattended day is intended or attributed
+status: active
+version: 1
+measurement_type: threshold
+verification: test
+text: |
+  Over an unattended day, all load-caused import is either intended or attributed to the constraint in force when it occurred.
+links:
+  - target: JRN-UNATTENDED-DAY-001
+    type: criterion-of

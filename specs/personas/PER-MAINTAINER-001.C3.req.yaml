@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C3
+type: criterion
+title: Every control decision carries the reason it was made
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For any decision the system makes, a maintainer can see which constraint bound it, and the energy consequences of each constraint can be totalled over a run.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of

@@ -1,0 +1,34 @@
+id: DEC-DEVICES-OWN-THEIR-FAIL-SAFE
+type: decision
+category: tactical
+title: Fail-safe is enforced by each device; planning and deadlines are kept in the system
+status: active
+version: 1
+decided_by: david
+text: |
+  When the system stops refreshing control, every device falls back by itself. The device's fallback keeps the household served (for example hot water from the heater's own schedule) but is not the optimiser.
+rationale: |
+  ## Context
+  The predecessor relied on the charger's failsafe profile; the water heater firmware offers an external-control lease that expires to its local schedule.
+
+  ## Trade-offs
+  Requires every supported device type to have a usable fail-safe, which excludes some devices.
+
+  ## Reversibility
+  Hard to reverse: safety's last line rests on it.
+
+  ## Consequences
+  A device type without a device-owned fail-safe cannot be supported. How a device's own fallback schedule is set is that device's configuration.
+options_considered:
+  - option: Rely on each device's own fail-safe (a charger's dead-man profile at its floor, a water heater's control lease that expires to its own local schedule), and keep demands, deadlines and heat-up prediction in the system, not on devices
+    reason_rejected: ""
+  - option: The system alone ensures safety by sending a safe command before it stops
+    reason_rejected: A crash, a power cut or a lost link sends nothing; safety would depend on the very component that failed.
+  - option: Put deadlines and planning on each device so it runs fully on its own
+    reason_rejected: Duplicates the planner per device type and per firmware, and the devices cannot see the site's surplus or other loads.
+chosen: Rely on each device's own fail-safe (a charger's dead-man profile at its floor, a water heater's control lease that expires to its own local schedule), and keep demands, deadlines and heat-up prediction in the system, not on devices
+links:
+  - target: OBL-SAFETY-001.C4
+    type: addresses
+  - target: JRN-ADD-DEVICE-TYPE-001.C2
+    type: addresses

@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C1
+type: criterion
+title: Surplus counts as zero while site measurements are stale
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While any site measurement that surplus depends on is stale, the system treats surplus as zero and raises no load's draw on account of surplus.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

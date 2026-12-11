@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C1
+type: criterion
+title: Behaviours are ranked by net cost at the site's configured import and export values
+status: active
+version: 1
+measurement_type: binary
+verification: analysis
+text: |
+  When two behaviours are compared over the same conditions, the one whose unintended load-caused import costs less, net of the value of the solar its controlled loads use, ranks higher, with both valued at the site's configured import and export values.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

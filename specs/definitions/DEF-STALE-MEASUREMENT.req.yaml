@@ -1,0 +1,7 @@
+id: DEF-STALE-MEASUREMENT
+type: definition
+title: stale measurement
+status: active
+version: 1
+text: |
+  A stale measurement is a reading older than its configured freshness bound, missing, non-numeric, or outside the plausible range declared for its source.

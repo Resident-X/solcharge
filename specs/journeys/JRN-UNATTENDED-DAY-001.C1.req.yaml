@@ -1,0 +1,12 @@
+id: JRN-UNATTENDED-DAY-001.C1
+type: criterion
+title: A day of variable solar and house load ends with every achievable need met
+status: active
+version: 1
+measurement_type: rate
+verification: test
+text: |-
+  Over a day with variable cloud and house load and no human action, every configured demand with an achievable deadline reaches its target by its deadline.
+links:
+  - target: JRN-UNATTENDED-DAY-001
+    type: criterion-of

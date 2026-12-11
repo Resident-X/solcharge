@@ -1,0 +1,12 @@
+id: JRN-SET-POLICY-001.C2
+type: criterion
+title: An invalid policy change is refused with every problem named
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The system refuses an invalid standing-policy change, names each problem, and keeps the previous policy in force.
+links:
+  - target: JRN-SET-POLICY-001
+    type: criterion-of

@@ -1,0 +1,7 @@
+id: DEF-FORCED-RUN
+type: definition
+title: forced run
+status: active
+version: 1
+text: |
+  A forced run is an instruction to run a controlled load at a set power regardless of surplus, bounded by a duration, an amount of energy or a time window, after which the load returns to its demands. A household member issues one as a one-off request; the standing policy may also schedule one (for example a free-power window).

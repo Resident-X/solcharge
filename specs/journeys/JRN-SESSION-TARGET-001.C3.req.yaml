@@ -1,0 +1,12 @@
+id: JRN-SESSION-TARGET-001.C3
+type: criterion
+title: Each ended session records its energy, solar share and cost
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When a session ends, the system records its energy, the share from solar, and its grid cost, and keeps a bounded history of sessions.
+links:
+  - target: JRN-SESSION-TARGET-001
+    type: criterion-of

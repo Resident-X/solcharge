@@ -1,0 +1,25 @@
+id: JRN-SET-POLICY-001
+type: requirement
+category: journey
+title: Site owner sets the standing policy
+status: active
+priority: must
+version: 1
+text: |
+  The site owner sets or changes the standing policy that runs the site hands-off.
+
+  Main success scenario:
+  1. The site owner opens the policy controls in the home-automation system.
+  2. They set or change standing demands (targets, deadlines, time windows, grid allowances), scheduled forced runs, and the priority order between demands.
+  3. The system validates the change and applies it without a restart.
+  4. From then on the site runs under the new policy, with no further action from the owner.
+
+  Extensions:
+  3a. The change is invalid (for example a target beyond what the load can take): the system refuses it, names each problem, and keeps the previous policy.
+  3b. The change would exceed a hard limit: the system refuses it; the policy can never reach beyond the installation configuration.
+  3c. The system restarts: the policy in force before the restart still applies.
+links:
+  - target: PER-OWNER-001.C2
+    type: derives-from
+  - target: DEF-STANDING-POLICY
+    type: uses-term

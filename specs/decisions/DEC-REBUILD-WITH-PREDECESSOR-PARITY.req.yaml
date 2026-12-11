@@ -1,0 +1,32 @@
+id: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+type: decision
+category: bootstrap
+title: 'Rebuild with parity: the predecessor''s engine and tests are the oracle until parity holds'
+status: active
+version: 1
+decided_by: david
+text: |
+  The new core must reproduce the predecessor's single-charger behaviour, except where a divergence is intentional and recorded. The oracle is temporary.
+rationale: |
+  ## Context
+  The predecessor runs at a site today and its tuning is evidence-backed.
+
+  ## Trade-offs
+  The shim and oracle are throwaway work, in exchange for measured parity.
+
+  ## Reversibility
+  The oracle is deleted once parity holds; the decision is then historical.
+
+  ## Consequences
+  The first delivery slice is the oracle and parity harness with the new core controlling one continuous load.
+options_considered:
+  - option: Copy the predecessor's decision engine and tests in as an oracle, run them through a shim against the new core with one continuous load, compare the benchmark within a tolerance, record intentional divergences, then delete the oracle
+    reason_rejected: ""
+  - option: Rewrite from the documentation without an oracle
+    reason_rejected: The predecessor's tuning is encoded in its tests and benchmark more completely than in its documents; behaviour would regress unseen.
+  - option: Extend the predecessor in place
+    reason_rejected: Its engine is built around one device; adding a scheduler would rewrite it anyway, without a clean pure core.
+chosen: Copy the predecessor's decision engine and tests in as an oracle, run them through a shim against the new core with one continuous load, compare the benchmark within a tolerance, record intentional divergences, then delete the oracle
+links:
+  - target: PER-MAINTAINER-001.C1
+    type: addresses

@@ -1,0 +1,12 @@
+id: JRN-CONFIGURE-SITE-001.C2
+type: criterion
+title: A commissioning check confirms each load responds as its device type declares
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The installer can run a check per load that commands it and reports whether its measured response matches what its device type declares.
+links:
+  - target: JRN-CONFIGURE-SITE-001
+    type: criterion-of
