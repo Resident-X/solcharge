@@ -1,6 +1,6 @@
 ---
 name: start-work
-description: Operator skill owned by this repository (the upstream start-work targets the Staircase engine's own epics, so `task sc:sync-skills` skips it via SKIP_SKILLS and this copy is tracked) — the entry point for a build or slicing session on the solcharge graph. Reads the latest daily full verification of main when it exists, then asks the operator to pick a target from the first release's open epics and phase tasks before doing anything else, then sets up a fresh worktree off the latest main, asks `next` what is actionable, lets the operator pick, and routes the pick to /stage0-build (solutions) or /staircase-plan (tasks to slice). Holds the operator's session policy: when to continue, when to pause, how to fan out. Use at the start of every delivery session.
+description: Operator skill owned by this repository (the upstream start-work targets the Staircase engine's own epics, so `task sc:sync-skills` skips it via SKIP_SKILLS and this copy is tracked) — the entry point for a build or slicing session on the solcharge graph. Reads the latest daily full verification of main when it exists, then asks the operator to pick a target from the open roadmaps, epics and phase tasks it reads from the graph before doing anything else, then sets up a fresh worktree off the latest main, asks `next` what is actionable, lets the operator pick, and routes the pick to /stage0-build (solutions) or /staircase-plan (tasks to slice). Holds the operator's session policy: when to continue, when to pause, how to fan out. Use at the start of every delivery session.
 ---
 
 # Start work — pick an item from `next` and route it
@@ -19,17 +19,18 @@ file holds only the session steps and the operator's pause policy, never a copy 
    corrective solution under the task or epic that owns the failing code. `unknown` or `none` adds no option and
    does not delay the target question.
 
-   Then ask the target question at once. Build its list from one read,
-   `./engine/staircase tree RM-FIRST-RELEASE --open --depth 2 --format json` from the main checkout, and run
-   nothing else before the operator answers. The read may lag `main`; that is fine for a menu, and step 4's `next`
-   runs against the fresh worktree. List, in this order:
-   1. **Whole release** `RM-FIRST-RELEASE`: let `next` pick the highest-leverage item across the release.
-   2. Every open epic and phase task the tree read returns, in build order. Show each as `id — title` with its
-      category (epic or task); show an epic's open tasks indented under it.
+   Then ask the target question at once. Build its list from one read of the whole delivery chain,
+   `./engine/staircase tree --open --depth 2 --format json` from the main checkout, and run nothing else before
+   the operator answers. Name no node from memory: the list is whatever the read returns, so new roadmaps and
+   epics appear and finished ones drop out on their own. The read may lag `main`; that is fine for a menu, and
+   step 4's `next` runs against the fresh worktree. List, in this order:
+   1. Each open roadmap the read returns, as *whole roadmap* (`next` picks the highest-leverage item across it).
+   2. Under each roadmap, its open epics and phase tasks in the build order the read gives. Show each as
+      `id — title` with its category (epic or task), and an epic's open tasks indented under it.
    3. **Other.** The operator names a node.
 
-   If the tree read fails (no binary, no index), show options 1 and Other and say why the rest is missing. Do not
-   go and fix it before asking.
+   If the tree read fails (no binary, no index), show only Other and say why the list is missing. Do not go and
+   fix it before asking.
 2. **Worktree (only after the pick).** `git fetch origin main` now, so the worktree includes everything merged
    since the session started; then `git worktree add -b <tmp-branch> ../solcharge-wt-<random> origin/main`. The
    Bash tool's working directory falls back to the main checkout between calls, so prefix every command with
