@@ -1,0 +1,157 @@
+// Package site is the bottom layer of the decision core. It judges whether
+// each measurement is fresh, derives surplus from the grid reading net of the
+// controlled load's own measured draw, and tracks the unbroken run of fresh
+// site measurements that sustained surplus rests on.
+//
+// It depends on nothing above it, performs no input or output and reads no
+// clock: the current time is always passed in, and it is the same clock that
+// stamped each reading's receive time.
+package site
+
+import (
+	"math"
+	"time"
+)
+
+// Reading is the latest value received from one measurement source.
+type Reading struct {
+	Value float64
+	// Received is when the reading reached the system, by the clock the
+	// decision step is given. Zero means no reading has been received.
+	Received time.Time
+	// SourceTime is the time the source stamped on the reading. Freshness
+	// never reads it, so a source whose clock is wrong is judged exactly like
+	// one whose clock is right.
+	SourceTime time.Time
+	// Replayed is set when the source or the transport marks the reading as
+	// buffered, retained or replayed. Such a reading is never fresh.
+	Replayed bool
+	// SourceAvailable is what the source reports about itself. It never makes
+	// a reading fresh: a source that says it is available but sends nothing
+	// goes stale like any other.
+	SourceAvailable bool
+}
+
+// Bounds are one source's freshness bound and plausible range, from the
+// installation configuration.
+type Bounds struct {
+	MaxAge   time.Duration // a reading this old or older is stale
+	Min, Max float64       // a value outside [Min, Max] is stale
+}
+
+// Fresh reports whether r is a fresh measurement at now. A reading is stale
+// when it is missing, replayed, non-numeric, outside the plausible range, or
+// received MaxAge or more before now. A reading received after now has not
+// been received as of this tick and is not fresh either. Staleness ends at the
+// first reading that passes every test.
+func (b Bounds) Fresh(r Reading, now time.Time) bool {
+	if r.Received.IsZero() || r.Replayed {
+		return false
+	}
+	if math.IsNaN(r.Value) || math.IsInf(r.Value, 0) || r.Value < b.Min || r.Value > b.Max {
+		return false
+	}
+	age := now.Sub(r.Received)
+	return age >= 0 && age < b.MaxAge
+}
+
+// Config is the site layer's part of the installation configuration.
+type Config struct {
+	// Grid bounds the site's grid measurement, which every site requires.
+	Grid Bounds
+	// MaxGap is the longest gap between consecutive fresh site measurements
+	// that a run of sustained surplus survives.
+	MaxGap time.Duration
+}
+
+// Inputs are the site measurements injected for one tick.
+type Inputs struct {
+	// Grid is grid power in watts, positive for import and negative for export.
+	Grid Reading
+	// PV is solar generation in watts. It is optional: surplus and site
+	// freshness never depend on it, so a stale or absent PV reading changes
+	// nothing.
+	PV Reading
+}
+
+// Fresh reports whether the site's required measurements are fresh at now,
+// judged for the site as a whole.
+func (c Config) Fresh(in Inputs, now time.Time) bool {
+	return c.Grid.Fresh(in.Grid, now)
+}
+
+// Surplus is the power the controlled load could draw without grid import,
+// carried with its validity.
+type Surplus struct {
+	// W is the grid reading with the load's measured draw taken out, as
+	// surplus: positive when the site would export without the load. It is
+	// meaningful only when Valid.
+	W float64
+	// Valid holds only while the grid reading and the load's own draw
+	// measurement are both fresh. Nothing may be raised on an invalid surplus.
+	Valid bool
+	// GridW is the latest grid reading, available whenever GridFresh, even
+	// while the load's draw is unknown.
+	GridW     float64
+	GridFresh bool
+	// DrawFresh reports whether the load's own draw measurement is fresh.
+	DrawFresh bool
+}
+
+// NetSurplus derives surplus from the site's grid reading and the load's own
+// measured draw. The measured draw is taken out whether or not the system
+// commanded it.
+func NetSurplus(cfg Config, in Inputs, draw Reading, drawBounds Bounds, now time.Time) Surplus {
+	s := Surplus{GridFresh: cfg.Fresh(in, now), DrawFresh: drawBounds.Fresh(draw, now)}
+	if s.GridFresh {
+		s.GridW = in.Grid.Value
+	}
+	if s.GridFresh && s.DrawFresh {
+		s.W, s.Valid = draw.Value-in.Grid.Value, true
+	}
+	return s
+}
+
+// Run is the unbroken run of fresh site measurements that sustained surplus
+// rests on. The zero value is no run.
+type Run struct {
+	// Start is the receive time of the run's first fresh site measurement;
+	// zero while there is no run.
+	Start time.Time
+	// Last is the receive time of the latest fresh site measurement seen, kept
+	// after a run ends so the same measurement never starts a new one.
+	Last time.Time
+}
+
+// Active reports whether a run is in progress.
+func (r Run) Active() bool { return !r.Start.IsZero() }
+
+// Duration is how long the run's fresh measurements span; zero with no run.
+func (r Run) Duration() time.Duration {
+	if !r.Active() {
+		return 0
+	}
+	return r.Last.Sub(r.Start)
+}
+
+// NextRun advances the run by one tick. Stale site measurements end the run,
+// so surplus seen before they went stale never counts after fresh ones return.
+// A gap longer than cfg.MaxGap between consecutive fresh site measurements
+// also ends it: as soon as the gap since the last one exceeds the bound, and a
+// new run starts at the next fresh measurement.
+func NextRun(cfg Config, prev Run, in Inputs, now time.Time) Run {
+	if !cfg.Fresh(in, now) {
+		return Run{Last: prev.Last}
+	}
+	latest := in.Grid.Received
+	if !latest.After(prev.Last) { // no new fresh measurement this tick
+		if prev.Active() && now.Sub(prev.Last) > cfg.MaxGap {
+			return Run{Last: prev.Last}
+		}
+		return prev
+	}
+	if prev.Active() && latest.Sub(prev.Last) <= cfg.MaxGap {
+		return Run{Start: prev.Start, Last: latest}
+	}
+	return Run{Start: latest, Last: latest}
+}
