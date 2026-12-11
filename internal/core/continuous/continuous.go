@@ -21,6 +21,11 @@ import (
 // Config is the controller's part of the installation configuration, in
 // watts. Every time, margin and tolerance is configuration.
 type Config struct {
+	// Site is the site layer's configuration, whose gap rule bounds how long
+	// a stretch of sustained surplus survives missing or mid-change
+	// measurements. The decision step sets it, and FloorW, from the one place
+	// each is configured.
+	Site site.Config
 	// FloorW and MaxW bound the load's command when it runs; StepW is the
 	// resolution it is commanded in. Every level is a whole number of steps.
 	FloorW, MaxW, StepW float64
@@ -40,8 +45,6 @@ type Config struct {
 	// EvidenceFull supports a rise of any size.
 	EvidencePerW              time.Duration
 	EvidenceMin, EvidenceFull time.Duration
-	// ChangeInterval is the least time between a change and a rise.
-	ChangeInterval time.Duration
 	// ToleranceW is how far below its command the load may draw and still
 	// count as following it.
 	ToleranceW float64
@@ -53,8 +56,8 @@ type Config struct {
 }
 
 // Keep is how far back the site window must reach for these rules.
-func (c Config) Keep(smooth time.Duration) time.Duration {
-	return max(c.StartTime, c.EvidenceFull, c.EvidenceMin, smooth)
+func (c Config) Keep() time.Duration {
+	return max(c.StartTime, c.EvidenceFull, c.EvidenceMin, c.Site.Smooth)
 }
 
 // Limit names what set a decision of the controller. The decision step
@@ -78,8 +81,6 @@ const (
 	// measurement of its own draw, or the newest site measurement was taken
 	// mid-change.
 	Unconfirmed
-	// Interval: too little time has passed since the last change.
-	Interval
 	// Headroom: the load has drawn less than offered for long enough that its
 	// offer is capped above its measured draw.
 	Headroom
@@ -187,11 +188,13 @@ func (s State) following(cfg Config, cmdW float64, in Inputs) bool {
 
 // Command decides the command of an available load for one tick, from the
 // command in force, cmdW. It lowers a command only to cap a load that draws
-// less than it is offered: cuts are not this layer's.
-func Command(cfg Config, in Inputs, cmdW float64, s State, now time.Time) (float64, Limit, State) {
+// less than it is offered: cuts are not this layer's. It takes no current
+// time: a start or rise rests only on measurements, so time passing with no
+// new one adds no evidence.
+func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, State) {
 	latest, ok := in.Window.Latest()
 	if !(cmdW > 0) {
-		return start(cfg, in, s, latest, ok, now)
+		return start(cfg, in, s, latest, ok)
 	}
 	if s.Capped {
 		capW := cfg.step(in.Draw.Value + cfg.HeadroomW)
@@ -204,22 +207,25 @@ func Command(cfg Config, in Inputs, cmdW float64, s State, now time.Time) (float
 		return cmdW, NotSustained, s
 	case latest.MidChange:
 		return cmdW, Unconfirmed, s
-	case now.Sub(s.Change) < cfg.ChangeInterval:
-		return cmdW, Interval, s
 	case !latest.At.After(s.Judged):
 		return cmdW, s.Judgement, s
 	}
-	next, why := cfg.rise(in.Window, latest, cmdW, now)
+	next, why := cfg.rise(in.Window, latest, cmdW)
 	s.Judged, s.Judgement = latest.At, why
 	return next, why, s
 }
 
 // start decides for a load that is off: it starts once surplus, with its
 // demand's grid allowance, has sustained its floor for the start time, at
-// the level the evidence supports above the floor. Every sample over the
-// start time must support the floor with the export margin, and its recent
-// mean the floor with the margin and the hysteresis.
-func start(cfg Config, in Inputs, s State, latest site.Sample, ok bool, now time.Time) (float64, Limit, State) {
+// the level the evidence supports above the floor. Every trusted sample over
+// the start time must support the floor with the export margin, and each
+// one's recent mean (the configured smoothing span) the floor with the
+// margin and the hysteresis, as the predecessor compares its smoothed
+// surplus with the floor before a start. A start is judged on every tick,
+// not once per site measurement, so a load that becomes available after
+// surplus has persisted starts at once; persistence is still measured only
+// over the samples, never to the current time.
+func start(cfg Config, in Inputs, s State, latest site.Sample, ok bool) (float64, Limit, State) {
 	switch {
 	case !s.following(cfg, 0, in):
 		return 0, Unconfirmed, s
@@ -232,10 +238,10 @@ func start(cfg Config, in Inputs, s State, latest site.Sample, ok bool, now time
 		return cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) >= cfg.FloorW &&
 			cfg.step(x.Mean+in.AllowanceW-cfg.ExportMarginW-cfg.HysteresisW) >= cfg.FloorW
 	}
-	if in.Window.SustainedFor(floorOK, now) < cfg.StartTime {
+	if in.Window.SustainedFor(cfg.Site, floorOK) < cfg.StartTime {
 		return 0, NotSustained, s
 	}
-	next, why := cfg.rise(in.Window, latest, cfg.FloorW, now)
+	next, why := cfg.rise(in.Window, latest, cfg.FloorW)
 	s.Judged, s.Judgement = latest.At, why
 	return next, why, s
 }
@@ -243,12 +249,13 @@ func start(cfg Config, in Inputs, s State, latest site.Sample, ok bool, now time
 // rise is the evidence-proportional rise from base on the latest sample: the
 // highest level L, at or below the maximum and the level the latest
 // measurement supports less the export margin, whose support has lasted long
-// enough: every sample of the stretch reaching back need(L − base) from now
-// shows surplus of at least L plus the margin and the hysteresis, so the
-// mean over that stretch and the latest measurement both support it. The
-// levels tried are those the stretches' samples support. It never returns
-// less than base, and names the limit that kept it from going higher.
-func (cfg Config) rise(w site.Window, latest site.Sample, base float64, now time.Time) (float64, Limit) {
+// enough: every fresh measurement of a stretch spanning at least
+// need(L − base), the latest included, shows surplus of at least L plus the
+// margin and the hysteresis. It reads no recent mean: the stretch's minimum
+// already bounds it. The levels tried are those the samples support. It
+// never returns less than base, and names the limit that kept it from going
+// higher.
+func (cfg Config) rise(w site.Window, latest site.Sample, base float64) (float64, Limit) {
 	latestW := cfg.step(latest.W - cfg.ExportMarginW)
 	hystW := cfg.step(latest.W - cfg.ExportMarginW - cfg.HysteresisW)
 	top := math.Min(latestW, cfg.MaxW)
@@ -261,9 +268,9 @@ func (cfg Config) rise(w site.Window, latest site.Sample, base float64, now time
 		if l <= best {
 			continue
 		}
-		held := w.SustainedFor(func(y site.Sample) bool {
+		held := w.SustainedFor(cfg.Site, func(y site.Sample) bool {
 			return cfg.step(y.W-cfg.ExportMarginW-cfg.HysteresisW) >= l
-		}, now)
+		})
 		if held >= cfg.need(l-base) {
 			best = l
 		}

@@ -386,9 +386,10 @@ func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now 
 }
 
 // SOL-CORE-RAISE-AND-START.C1, .C2: the window answers how long surplus has
-// been sustained at a level: from the oldest sample of the newest stretch
-// that keeps the level, to now. A dip anywhere in the stretch cuts it there,
-// and mid-change samples neither sustain nor break it.
+// been sustained at a level: from the oldest to the newest sample of the
+// newest stretch that keeps the level. A dip anywhere in the stretch cuts it
+// there; a mid-change sample is missing evidence, bridged only as a missing
+// measurement would be; and time passing with no new sample adds nothing.
 // REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C2
 func TestWindowSustainedFor(t *testing.T) {
 	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
@@ -399,24 +400,66 @@ func TestWindowSustainedFor(t *testing.T) {
 		d := time.Duration(i) * 5 * time.Second
 		w = windowStep(cfg, &run, w, v, d, d, i == 6, 5*time.Minute)
 	}
-	now := at(35 * time.Second)
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
-	if got := w.SustainedFor(above(2000), now); got != 20*time.Second {
+	if got := w.SustainedFor(cfg, above(2000)); got != 20*time.Second {
 		t.Errorf("sustained at 2 kW for %s, want 20 s: the dip at 10 s cuts the stretch", got)
 	}
-	if got := w.SustainedFor(above(800), now); got != 35*time.Second {
+	if got := w.SustainedFor(cfg, above(800)); got != 35*time.Second {
 		t.Errorf("sustained at 0.8 kW for %s, want the whole 35 s", got)
 	}
-	if got := w.SustainedFor(above(4000), now); got != 0 {
+	if got := w.SustainedFor(cfg, above(4000)); got != 0 {
 		t.Errorf("sustained at 4 kW for %s: only the mid-change sample showed it", got)
 	}
-	if got := w.SustainedFor(above(2000), at(40*time.Second)); got != 25*time.Second {
-		t.Errorf("the duration runs to now: %s", got)
+	// Five seconds on with no new sample, the evidence still spans 20 s.
+	w = windowStep(cfg, &run, w, 0, 35*time.Second, 40*time.Second, false, 5*time.Minute)
+	if got := w.SustainedFor(cfg, above(2000)); got != 20*time.Second {
+		t.Errorf("sustained at 2 kW for %s with no new sample, want 20 s: elapsed time is no evidence", got)
 	}
 	// The mean leaves mid-change samples out and spans the smoothing time.
 	latest, _ := w.Latest()
 	if want := (3000.0*5 + 900) / 6; math.Abs(latest.Mean-want) > 1e-9 { // samples at 5..35 s, the 30 s one mid-change
 		t.Errorf("mean %v, want %v", latest.Mean, want)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: a span of mid-change samples
+// longer than the gap bound ends the stretch whatever those samples show,
+// so a dip seen only mid-change is never bridged by the samples from before
+// it; a span the gap bound would survive as missing measurements is
+// survived. The rule is the same for a dip and a burst: a mid-change sample
+// is net of the load's old draw, so its value is no evidence either way.
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-RAISE-BOUND-001.C2
+func TestMidChangeSpanIsMissingEvidence(t *testing.T) {
+	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
+	for _, c := range []struct {
+		name    string
+		midW    float64 // what the mid-change samples show
+		midFrom int     // the first mid-change sample, of samples every 5 s
+		midN    int
+		want    time.Duration
+	}{
+		{"a 15 s dip seen only mid-change", -2000, 4, 3, 5 * time.Second},
+		{"a 15 s burst seen only mid-change", 9000, 4, 3, 5 * time.Second},
+		{"one dip sample seen mid-change: a 10 s gap", -2000, 4, 1, 40 * time.Second},
+		{"trailing mid-change samples past the bound", -2000, 6, 3, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var w Window
+			var run Run
+			for i := range 9 {
+				d := time.Duration(i) * 5 * time.Second
+				mid := i >= c.midFrom && i < c.midFrom+c.midN
+				v := 3000.0
+				if mid {
+					v = c.midW
+				}
+				w = windowStep(cfg, &run, w, v, d, d, mid, 5*time.Minute)
+			}
+			if got := w.SustainedFor(cfg, above(2000)); got != c.want {
+				t.Errorf("sustained at 2 kW for %s, want %s", got, c.want)
+			}
+		})
 	}
 }
 

@@ -26,8 +26,7 @@ var cfg = core.Config{
 		ExportMarginW: 100, HysteresisW: 50,
 		StartTime:    60 * time.Second,
 		EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: 60 * time.Second,
-		ChangeInterval: 10 * time.Second,
-		ToleranceW:     300, UnderdrawTime: 45 * time.Second, HeadroomW: 400,
+		ToleranceW: 300, UnderdrawTime: 45 * time.Second, HeadroomW: 400,
 	},
 }
 

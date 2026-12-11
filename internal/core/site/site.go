@@ -186,7 +186,7 @@ type Sample struct {
 	// MidChange marks a sample taken while a commanded change of the load was
 	// in progress, before the load showed its response. Such a sample
 	// justifies holding or reducing draw and never raising it: the sustained
-	// query skips it.
+	// query treats it as missing evidence, and the mean leaves it out.
 	MidChange bool
 }
 
@@ -262,25 +262,48 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChang
 }
 
 // SustainedFor is how long surplus has been sustained as ok judges it: the
-// time from the oldest sample of the newest unbroken stretch of samples that
-// ok accepts to now. Mid-change samples are skipped: they neither sustain nor
-// break a stretch. It is zero when the newest sample that is not mid-change
-// fails ok, or when there is none. The window holds one unbroken run of fresh
-// measurements, so the stretch never reaches across stale data or a gap.
-func (w Window) SustainedFor(ok func(Sample) bool, now time.Time) time.Duration {
-	var oldest time.Time
+// span from the oldest to the newest sample of the newest unbroken stretch
+// of trusted samples that ok accepts. It measures to the newest trusted
+// sample, not to the current time: evidence covers only the span it was
+// measured over, so time passing with no new measurement adds none.
+//
+// A mid-change sample is missing evidence, whatever its value: its surplus
+// is the grid reading net of the load's old measured draw, wrong in either
+// direction while the load moves to its new command. The stretch survives a
+// span of them only as a run survives a missing measurement (see gapBreaks):
+// a gap between consecutive trusted samples, or from the newest trusted
+// sample to the newest sample, that would end a run ends the stretch. So a
+// dip seen only mid-change is never bridged by samples from before it.
+//
+// It is zero when the newest trusted sample fails ok, when there is none, or
+// when the stretch holds one sample. The window holds one unbroken run of
+// fresh measurements, so the stretch never reaches across stale data or a
+// gap either.
+//
+// The mid-change flag is the controlled load's; once several loads are
+// controlled, a sample is mid-change while a commanded change of any of
+// them is in progress (REQ-NO-OVERSTATED-SURPLUS-001.C2).
+func (w Window) SustainedFor(cfg Config, ok func(Sample) bool) time.Duration {
+	var newest, oldest time.Time
+	next := time.Time{} // the trusted sample after the one in hand, or the newest sample
+	if n := len(w.Samples); n > 0 {
+		next = w.Samples[n-1].At
+	}
 	for i := len(w.Samples) - 1; i >= 0; i-- {
 		s := w.Samples[i]
 		if s.MidChange {
 			continue
 		}
-		if !ok(s) {
+		if cfg.gapBreaks(next.Sub(s.At)) || !ok(s) {
 			break
 		}
-		oldest = s.At
+		if newest.IsZero() {
+			newest = s.At
+		}
+		oldest, next = s.At, s.At
 	}
 	if oldest.IsZero() {
 		return 0
 	}
-	return now.Sub(oldest)
+	return newest.Sub(oldest)
 }

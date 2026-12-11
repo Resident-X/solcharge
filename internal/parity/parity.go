@@ -64,7 +64,6 @@ type Tick struct {
 	EvidenceSPerA  float64       // 0: the predecessor's fixed-step creep
 	EvidenceMin    time.Duration // the shortest evidence any rise needs
 	ProvenWindow   time.Duration // the longest evidence any rise needs
-	AdjustInterval time.Duration
 	ApplyAllowance time.Duration // the settle allowance in force: the declared response time
 
 	Oracle OracleCommand
@@ -111,19 +110,18 @@ func CoreConfig(k Tick) core.Config {
 			Draw:   site.Bounds{MaxAge: 3 * k.MeterInterval, Min: minDrawW, Max: maxDrawW},
 		},
 		Control: continuous.Config{
-			MaxW:           k.MaxA * v,
-			StepW:          k.StepA * v,
-			ResponseTime:   k.ApplyAllowance,
-			ExportMarginW:  k.ExportMarginW,
-			HysteresisW:    k.HysteresisA * v,
-			StartTime:      k.StartDelay,
-			EvidencePerW:   time.Duration(k.EvidenceSPerA / v * float64(time.Second)),
-			EvidenceMin:    k.EvidenceMin,
-			EvidenceFull:   k.ProvenWindow,
-			ChangeInterval: k.AdjustInterval,
-			ToleranceW:     carLimitedMarginA * v,
-			UnderdrawTime:  carLimitedAfter,
-			HeadroomW:      carHeadroomA * v,
+			MaxW:          k.MaxA * v,
+			StepW:         k.StepA * v,
+			ResponseTime:  k.ApplyAllowance,
+			ExportMarginW: k.ExportMarginW,
+			HysteresisW:   k.HysteresisA * v,
+			StartTime:     k.StartDelay,
+			EvidencePerW:  time.Duration(k.EvidenceSPerA / v * float64(time.Second)),
+			EvidenceMin:   k.EvidenceMin,
+			EvidenceFull:  k.ProvenWindow,
+			ToleranceW:    carLimitedMarginA * v,
+			UnderdrawTime: carLimitedAfter,
+			HeadroomW:     carHeadroomA * v,
 		},
 	}
 }

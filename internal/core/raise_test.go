@@ -213,28 +213,6 @@ func TestRiseNeedsEverySampleOfItsEvidence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C5: a rise waits the configured interval after
-// the last change, as the predecessor's adjust interval does, even once the
-// change is confirmed; the decision names the interval meanwhile.
-func TestRiseWaitsTheChangeInterval(t *testing.T) {
-	c := cfg
-	c.Control.ChangeInterval = 40 * time.Second
-	l := newLoop(t, c)
-	l.allowanceW, l.surplusW = 800, 3000
-	l.run(40 * time.Second)
-	l.surplusW = 1000 // a dip the allowance covers: the start goes ahead at the floor
-	l.tick()
-	l.surplusW = 3000
-	l.until(5*time.Minute, core.BindingNoSustainedSurplus)
-	start := l.now
-	for range 3 { // confirmed from 15 s
-		l.tick()
-	}
-	if took := l.until(time.Minute, core.BindingChangeInterval); took != 25*time.Second || l.now.Sub(start) != 40*time.Second {
-		t.Fatalf("rose to %v W %s after the start, want 40 s", l.d.Command.W, l.now.Sub(start))
-	}
-}
-
 // SOL-CORE-RAISE-AND-START.C1: at its maximum the load is held and the
 // decision names the maximum.
 func TestRiseStopsAtTheMaximum(t *testing.T) {
@@ -350,12 +328,15 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 // declared response time after a change never confirms it, however much
 // sustained surplus a rise has; the decision names the unconfirmed change
 // until the first measurement that confirms it, and the rise follows there.
+// The gap bound here bridges the mid-change span, so the surplus sustained
+// since before the start still counts once the change is confirmed.
 // REQ-CHANGE-CONFIRMATION-001.C1
 func TestMeasurementInsideResponseTimeNeverConfirms(t *testing.T) {
 	for _, resp := range []time.Duration{10 * time.Second, 20 * time.Second, 30 * time.Second} {
 		t.Run(resp.String(), func(t *testing.T) {
 			c := cfg
 			c.Control.ResponseTime = resp
+			c.Site.MaxGap = resp + 5*time.Second
 			l := newLoop(t, c)
 			l.allowanceW, l.surplusW = 800, 3000
 			l.run(40 * time.Second)
@@ -566,7 +547,11 @@ func TestUnderdrawCapsTheOffer(t *testing.T) {
 }
 
 // SOL-CORE-RAISE-AND-START.C4: once the capped load again draws within the
-// tolerance of its command, raises resume under the normal rules.
+// tolerance of its command, raises resume under the normal rules: the cap
+// clears at the first reading of it more than the response time after the
+// cap, and the surplus the next rise rests on is measured afresh from there,
+// since the samples taken while the cap took effect (15 s, beyond the 12 s
+// gap bound) are missing evidence.
 // REQ-UNDERDRAW-HEADROOM-001.C2
 func TestRaisesResumeAfterUnderdraw(t *testing.T) {
 	l := newLoop(t, cfg)
@@ -579,14 +564,130 @@ func TestRaisesResumeAfterUnderdraw(t *testing.T) {
 	}
 	capped := l.now
 	l.capW = math.Inf(1) // it takes its 3400 W from the next tick
-	took := l.until(time.Minute, core.BindingHeadroom)
-	// The first reading of 3400 W more than the response time after the cap
-	// clears it; surplus sustained all along is taken up in one change.
-	if l.now.Sub(capped) != 15*time.Second || took != 15*time.Second || l.d.Command.W != 6000 {
-		t.Fatalf("rose to %v W %s after the cap, want 6000 W after 15 s", l.d.Command.W, l.now.Sub(capped))
+	for l.d.Binding == core.BindingHeadroom && l.now.Sub(capped) < time.Minute {
+		l.tick()
+	}
+	if cleared := l.now.Sub(capped); cleared != 15*time.Second || l.d.Command.W != 3400 {
+		t.Fatalf("the cap cleared %s after it took effect: %+v, want the command held at 15 s", cleared, l.d)
+	}
+	// +2600 W needs 52 s, from the first trusted sample after the cap: the
+	// tick at 55 s after it.
+	took := l.until(2*time.Minute, core.BindingNoSustainedSurplus)
+	if took != 55*time.Second || l.d.Command.W != 6000 {
+		t.Fatalf("rose to %v W %s after the cap cleared, want 6000 W after 55 s", l.d.Command.W, took)
 	}
 	l.run(2 * time.Minute)
 	if l.d.Command.W != 6000 || l.d.Binding == core.BindingHeadroom {
 		t.Fatalf("after the cap: %+v", l.d)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C1, .C3: a dip seen only in the site measurements
+// taken mid-change is never bridged by the samples from before the change:
+// those samples are missing evidence, and a span of them longer than the gap
+// bound ends the stretch, whatever they show. The next rise then rests only
+// on surplus measured after the load responded.
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-RAISE-BOUND-001.C2
+func TestDipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T) {
+	l := steady(t, cfg)
+	l.c.AddRule(func(o safetycheck.Observation) string {
+		if o.Raise() && o.Prev.W == 3000 && o.Now.Before(l.lastChange.Add(35*time.Second)) {
+			return "raised across a dip seen only mid-change"
+		}
+		return ""
+	})
+	l.surplusW = 3150 // supports 3000 W: +1000 W needs 20 s
+	l.run(10 * time.Second)
+	l.surplusW = 4150 // supports 4000 W: +1000 W from 3000 W needs 20 s more
+	took := l.until(time.Minute, core.BindingNoSustainedSurplus)
+	if l.d.Command.W != 3000 || took != 15*time.Second {
+		t.Fatalf("setup: %+v %s after the 4150 W began", l.d, took)
+	}
+	// The two site measurements before the load's first reading more than
+	// the response time after the rise show 5 kW of import.
+	l.surplusW = -2000
+	for range 2 {
+		if d := l.tick(); d.Command.W != 3000 || d.Binding != core.BindingUnconfirmed {
+			t.Fatalf("mid-change: %+v", d)
+		}
+	}
+	l.surplusW = 4150
+	// Bridged, the 4150 W from before the change would raise at the first
+	// sample after the response; the rise instead waits 20 s from it.
+	took = l.until(time.Minute, core.BindingNoSustainedSurplus)
+	if took != 25*time.Second || l.d.Command.W != 4000 {
+		t.Fatalf("rose to %v W %s after the dip, want 4000 W 20 s after the first sample after the response", l.d.Command.W, took)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C1, .C3: a rise waits for nothing but the
+// confirmation of the last change and its own evidence: with a 1 s response
+// time, the first reading after a rise confirms it, and a further rise whose
+// evidence has lasted long enough comes on that same tick, with no other
+// wait after the change.
+// REQ-RAISE-BOUND-001.C2, REQ-CHANGE-CONFIRMATION-001.C1
+func TestRiseFollowsConfirmationWithoutFurtherWait(t *testing.T) {
+	c := cfg
+	c.Control.ResponseTime = time.Second
+	l := steady(t, c)
+	l.surplusW = 3150 // supports 3000 W: +1000 W needs 20 s
+	l.tick()
+	l.surplusW = 4150 // supports 4000 W: +1000 W from 3000 W needs 20 s, from 5 s on
+	l.until(time.Minute, core.BindingNoSustainedSurplus)
+	if l.d.Command.W != 3000 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	if d := l.tick(); d.Command.W != 4000 {
+		t.Fatalf("at the first reading confirming the rise, with 20 s of evidence for 4000 W: %+v", d)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C2, .C3: a dip seen only in the site measurements
+// taken while a switch-off took effect is never bridged by the surplus from
+// before it: the start waits the full start time from the first sample
+// after the load's response.
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1
+func TestDipSeenOnlyMidChangeBreaksStartEvidence(t *testing.T) {
+	l := newLoop(t, cfg)
+	l.surplusW = 3000
+	l.run(3 * time.Minute)
+	if l.d.Command.W != 2800 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.available = false // switched off: the command goes to 0
+	l.tick()
+	if l.d.Command.W != 0 || l.d.Binding != core.BindingUnavailable {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.surplusW = -2000 // seen only by the two site measurements mid-change
+	l.run(10 * time.Second)
+	l.surplusW, l.available = 3000, true
+	took := l.until(5*time.Minute, "")
+	if took != 65*time.Second || l.d.Command.W != 2800 {
+		t.Fatalf("started at %v W %s after the switch-off took effect, want 2800 W after 65 s: the start time from the first sample after it",
+			l.d.Command.W, took)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C2: a start rests on an unbroken run of site
+// measurements covering the start time: time passing after the newest one
+// adds no evidence, so with a site meter that reports every 25 s the start
+// comes at the first measurement 60 s after the first, not 60 s after it on
+// the clock.
+// REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2
+func TestStartNeedsMeasurementsCoveringTheStartTime(t *testing.T) {
+	c := cfg
+	c.Site.MaxGap = 30 * time.Second
+	l := newLoop(t, c)
+	l.gridEvery, l.surplusW = 25*time.Second, 3000
+	l.c.AddRule(func(o safetycheck.Observation) string {
+		if o.Raise() && o.Prev.W == 0 && o.In.Site.Grid.Received.Sub(at(25*time.Second)) < c.Control.StartTime {
+			return "started on site measurements spanning less than the start time"
+		}
+		return ""
+	})
+	l.until(5*time.Minute, "")
+	if started := l.now.Sub(t0); started != 100*time.Second || l.d.Command.W != 2800 {
+		t.Fatalf("started at %v W at +%s, want 2800 W at +100 s: the measurements at 25 s to 100 s", l.d.Command.W, started)
 	}
 }

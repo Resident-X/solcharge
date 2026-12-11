@@ -368,7 +368,7 @@ func TestShimCarriesRaiseAndStartParameters(t *testing.T) {
 	k.VoltageV, k.MaxA, k.StepA, k.HysteresisA = 240, 16, 0.5, 0.3
 	k.ExportMarginW, k.SmoothWindow, k.StartDelay = 100, 30*time.Second, 2*time.Minute
 	k.EvidenceSPerA, k.EvidenceMin, k.ProvenWindow = 5, 10*time.Second, 2*time.Minute
-	k.AdjustInterval, k.ApplyAllowance = 8*time.Second, 10*time.Second
+	k.ApplyAllowance = 10 * time.Second
 	got := CoreConfig(k)
 	c := got.Control
 	for _, f := range []struct {
@@ -389,7 +389,7 @@ func TestShimCarriesRaiseAndStartParameters(t *testing.T) {
 		}
 	}
 	if got.Site.Smooth != 30*time.Second || c.StartTime != 2*time.Minute || c.EvidenceMin != 10*time.Second ||
-		c.EvidenceFull != 2*time.Minute || c.ChangeInterval != 8*time.Second || c.ResponseTime != 10*time.Second ||
+		c.EvidenceFull != 2*time.Minute || c.ResponseTime != 10*time.Second ||
 		c.UnderdrawTime != 45*time.Second {
 		t.Errorf("times %+v, smoothing %s", c, got.Site.Smooth)
 	}

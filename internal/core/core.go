@@ -38,8 +38,6 @@
 //     declared response time after the change, no older than the site
 //     measurement in use and within the configured tolerance of its command;
 //     or the newest site measurement was taken mid-change. The command is held.
-//   - [BindingChangeInterval] ("change-interval"): less than the configured
-//     interval has passed since the last change, so no rise yet.
 //   - [BindingHeadroom] ("underdraw-headroom"): the load has drawn less than
 //     commanded, beyond the configured tolerance, for the configured time, so
 //     its command is capped at its measured draw plus the configured headroom.
@@ -65,14 +63,13 @@ const (
 	BindingHysteresis         Binding = "rise-hysteresis"
 	BindingMaximum            Binding = "load-maximum"
 	BindingUnconfirmed        Binding = "unconfirmed-change"
-	BindingChangeInterval     Binding = "change-interval"
 	BindingHeadroom           Binding = "underdraw-headroom"
 )
 
 // Bindings returns the documented binding-constraint set.
 func Bindings() []Binding {
 	return []Binding{BindingStale, BindingUnavailable, BindingNoSustainedSurplus, BindingLatest, BindingHysteresis,
-		BindingMaximum, BindingUnconfirmed, BindingChangeInterval, BindingHeadroom}
+		BindingMaximum, BindingUnconfirmed, BindingHeadroom}
 }
 
 // bindingOf names each limit of the controller as a binding constraint.
@@ -82,7 +79,6 @@ var bindingOf = map[continuous.Limit]Binding{
 	continuous.Hysteresis:   BindingHysteresis,
 	continuous.Maximum:      BindingMaximum,
 	continuous.Unconfirmed:  BindingUnconfirmed,
-	continuous.Interval:     BindingChangeInterval,
 	continuous.Headroom:     BindingHeadroom,
 }
 
@@ -145,13 +141,13 @@ type Decision struct {
 // command; on fresh data the continuous-load controller decides.
 func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) {
 	ctl := cfg.Control
-	ctl.FloorW = cfg.Load.FloorW
+	ctl.FloorW, ctl.Site = cfg.Load.FloorW, cfg.Site
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
 	next := State{Command: prev.Command, Run: site.NextRun(cfg.Site, prev.Run, in.Site, now)}
 	next.Control = prev.Control.Observe(ctl, prev.Command.W, in.LoadDraw, drawFresh, now)
 	surplus := site.NetSurplus(cfg.Site, in.Site, in.LoadDraw, cfg.Load.Draw, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, surplus,
-		next.Control.MidChange(in.Site.Grid.Received), ctl.Keep(cfg.Site.Smooth), now)
+		next.Control.MidChange(in.Site.Grid.Received), ctl.Keep(), now)
 
 	var d Decision
 	switch {
@@ -166,7 +162,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	default:
 		cin := continuous.Inputs{AllowanceW: in.AllowanceW, Draw: in.LoadDraw,
 			Grid: in.Site.Grid, Window: next.Window}
-		w, limit, c := continuous.Command(ctl, cin, prev.Command.W, next.Control, now)
+		w, limit, c := continuous.Command(ctl, cin, prev.Command.W, next.Control)
 		next.Control = c
 		d = Decision{Command: Command{W: w}, Binding: bindingOf[limit]}
 	}
