@@ -1,0 +1,26 @@
+id: DEC-MAINTENANCE-CONTINUOUS-LANE
+type: decision
+category: tactical
+title: Maintenance is a continuous lane whose items attach as child work tracing to the requirement they restore
+status: active
+version: 1
+decided_by: david
+text: |
+  Emergent, corrective and business-as-usual work has one standing home outside the roadmap's phases: a maintenance epic that is a continuous lane. It carries the maintenance role marker and continuous closure, so it is never itself sealed and its state is only the rolled-up state of the work it holds. It has a single criterion that closes by cascade over its children. Each defect, cleanup, patch, dependency update or remediation of already-closed work attaches as an ordinary child task or solution that traces to the requirement criterion whose behaviour it restores; a child that cannot name that criterion is unscoped, not maintenance. The lane sits outside the roadmap's phases and is reached by name.
+rationale: |
+  ## Context
+  Defects surface in delivered behaviour and ordinary upkeep never stops, but a closed deliverable admits no further work and the roadmap's phases are stages of value delivery, not a place for fixes. The engine already supports a standing lane: continuous closure keeps it out of the seal surfaces, the maintenance role marks it for query, and a cascade criterion rolls child state up. The owner asked for the same lane the coffee project runs.
+  ## Trade-offs
+  One criterion forever keeps the criterion count from tracking the fix count, and the lane takes all emergent work, not only shortfalls in sealed work. The admission gate is looser, so the discipline moves to each child's trace to the requirement it restores.
+  ## Reversibility
+  Additive: a later rule can require each child to name a specific closed criterion without rebuilding the lane.
+  ## Consequences
+  A defect in the criterion being built is fixed in place, not filed here. When a criterion said the wrong thing, the requirement is superseded instead; this lane is for when the behaviour, not the specification, needs correcting.
+options_considered:
+  - option: A single continuous lane with one cascade criterion, each item attached as a child that traces to the requirement it restores
+    reason_rejected: ""
+  - option: A criterion per shortfall, each naming the closed criterion whose intent went unmet
+    reason_rejected: Grows the criterion list with every fix, uses a specification of done as a work slot, and excludes ordinary upkeep that corrects live behaviour.
+  - option: Fixes attached to whichever roadmap phase or epic they touch
+    reason_rejected: Reopens finished deliverables and mixes upkeep into value delivery, so neither can be ranked or read on its own.
+chosen: A single continuous lane with one cascade criterion, each item attached as a child that traces to the requirement it restores

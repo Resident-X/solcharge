@@ -1,0 +1,13 @@
+id: DEL-MAINTENANCE.C1
+type: criterion
+title: Each maintenance item is evidenced against the requirement criterion it restores
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+closes_by: cascade
+text: |
+  Each item grouped under this lane reaches a state in which the behaviour it restores is evidenced against the requirement criterion it targets; the lane's own state is only the roll-up of its children, so it reports progress without being a unit of work itself.
+links:
+  - target: DEL-MAINTENANCE
+    type: criterion-of

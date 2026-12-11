@@ -48,6 +48,13 @@ PR each. A level exists only where the work beneath it warrants one:
   notice, an end-to-end criterion closed by evidence (`direct_evidence`), not only by its children finishing. The
   proof is a one-off demonstration unless it guards regressions cheaply (for example in virtual time), in which
   case it is an ongoing test.
+- **Fixes and upkeep go in `DEL-MAINTENANCE`**, a continuous lane outside the roadmap's phases
+  (`attributes.closure: continuous`, `attributes.role: maintenance`): never sealed, its state only the roll-up of
+  what it holds, one cascade criterion (`DEL-MAINTENANCE.C1`; never add one per item). Defects in delivered
+  behaviour, cleanup, dependency and toolchain updates, a red daily run, and remediation of work that shipped short
+  attach as a child task or solution that traces to the requirement criterion it restores; a child that cannot name
+  that criterion is unscoped, not maintenance. A defect in the criterion being built is fixed in place, not filed;
+  a criterion that said the wrong thing is superseded instead (DEC-MAINTENANCE-CONTINUOUS-LANE).
 - There is no milestone level. Upstream skills and docs that say "milestone" mean whichever of epic or task fits
   here.
 
