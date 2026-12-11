@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-CHECK-001.C7
+type: criterion
+title: The load's reported draw agrees with the site measurement
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When the check commands a change in the load's draw, the change in the load's reported draw agrees with the change seen at the site's grid measurement within the configured tolerance, or the mismatch is reported.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001
+    type: criterion-of

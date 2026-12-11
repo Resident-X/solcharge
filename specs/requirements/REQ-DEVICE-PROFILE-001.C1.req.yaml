@@ -1,0 +1,12 @@
+id: REQ-DEVICE-PROFILE-001.C1
+type: criterion
+title: A new message-broker device type needs only a device profile
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A device type whose control shape the system has, which has a device-owned fail-safe, and whose values need no computation to interpret, is supported by adding a device profile, with no change to the system's code or release.
+links:
+  - target: REQ-DEVICE-PROFILE-001
+    type: criterion-of

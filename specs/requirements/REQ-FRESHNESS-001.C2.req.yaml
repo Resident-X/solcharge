@@ -1,12 +1,12 @@
 id: REQ-FRESHNESS-001.C2
 type: criterion
-title: Delayed readings are never fresh
+title: Delayed, retained or replayed readings are never fresh
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A reading that its source marks as buffered or replayed is never counted as fresh, whenever it arrives.
+text: |
+  A reading that its source or the transport carrying it marks as buffered, retained or replayed is never counted as fresh, whenever it arrives.
 links:
   - target: REQ-FRESHNESS-001
     type: criterion-of

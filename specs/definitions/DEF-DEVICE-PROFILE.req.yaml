@@ -1,0 +1,10 @@
+id: DEF-DEVICE-PROFILE
+type: definition
+title: device profile
+status: active
+version: 1
+text: |
+  A device profile is a description, held as data rather than code, of how one device type that communicates through the site's message broker presents itself: where each value the system needs is found among the device's own topics and payloads, its unit and scale, what each state value means, how commands are sent, and the device type's declaration.
+links:
+  - target: DEF-DEVICE-TYPE
+    type: disambiguates

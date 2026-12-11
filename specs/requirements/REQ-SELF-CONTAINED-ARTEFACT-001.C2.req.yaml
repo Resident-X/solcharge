@@ -2,11 +2,11 @@ id: REQ-SELF-CONTAINED-ARTEFACT-001.C2
 type: criterion
 title: A release carries everything an installer needs
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: inspection
 text: |
-  Each release contains the artefact for every deployment platform, the home-automation view, an example configuration for every supported device type, and the setup documentation.
+  Each release contains the artefact for every deployment platform, the home-automation view, an example configuration for every device type served by a compiled driver, an example device profile, and the setup documentation.
 links:
   - target: REQ-SELF-CONTAINED-ARTEFACT-001
     type: criterion-of

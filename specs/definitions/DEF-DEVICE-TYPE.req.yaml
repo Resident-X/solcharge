@@ -2,9 +2,9 @@ id: DEF-DEVICE-TYPE
 type: definition
 title: device type
 status: active
-version: 1
+version: 2
 text: |
-  A device type is a kind of controllable appliance the system supports, together with its declaration: its control shape, the range and resolution in which it can be commanded, how quickly it responds, its device protections, its device fail-safe and how soon that engages, the states and measurements it reports, and the variants an installer may select between. Every controlled load is of one device type.
+  A device type is a kind of controllable appliance the system supports, through a compiled driver for its protocol or through a valid device profile, together with its declaration: its control shape, the range and resolution in which it can be commanded, how quickly it responds, its device protections, its device fail-safe and how soon that engages, the states and measurements it reports, and the variants an installer may select between. Every controlled load is of one device type.
 links:
   - target: DEF-DEVICE-PROTECTION
     type: disambiguates
