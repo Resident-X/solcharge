@@ -2,7 +2,7 @@ id: DEC-IN-PROCESS-DRIVER-PER-DEVICE-API
 type: decision
 category: tactical
 title: Each device API is served by an in-process driver behind one load interface
-status: active
+status: deprecated
 version: 1
 decided_by: david
 text: |

@@ -1,0 +1,21 @@
+id: REQ-DEVICE-PROFILE-001
+type: requirement
+category: interface
+title: A message-broker device is controlled from a device profile and its site binding, without a change to the system
+status: active
+priority: must
+version: 1
+text: |
+  The system shall control a load whose device communicates through the site's message broker under topics and payloads of the device's own choosing, given a device profile for its device type and the load's topics in the installation configuration, without a change to the system.
+rationale: |
+  ## Why
+  The system integrates many devices that arrive with their own topics; it adapts to them and never dictates what a device publishes (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+links:
+  - target: PER-MAINTAINER-001.C4
+    type: derives-from
+  - target: JRN-ADD-DEVICE-TYPE-001.C2
+    type: derives-from
+  - target: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+    type: justified-by
+  - target: DEF-DEVICE-PROFILE
+    type: uses-term

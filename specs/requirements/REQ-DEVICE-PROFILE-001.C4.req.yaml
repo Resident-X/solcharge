@@ -1,0 +1,12 @@
+id: REQ-DEVICE-PROFILE-001.C4
+type: criterion
+title: A device profile cannot change how the system decides
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  A device profile cannot alter how the system decides: any two profiles that present the same values to the system's roles produce the same control decisions.
+links:
+  - target: REQ-DEVICE-PROFILE-001
+    type: criterion-of

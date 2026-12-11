@@ -4,7 +4,7 @@ category: journey
 title: Maintainer adds support for a new device type
 status: active
 priority: should
-version: 1
+version: 2
 text: |
   A maintainer adds support for a new device type.
 
@@ -16,6 +16,7 @@ text: |
 
   Extensions:
   1a. The device needs a control shape the system does not have: adding it is a change to the decision logic, recorded as a decision, not part of this journey.
+  1b. The device communicates through the site's message broker under its own topics: the maintainer or installer writes a device profile for it instead of changing the system, and each site binds the profile to its device's topics.
   2a. The device has no fail-safe of its own: the device type cannot be supported, because safety relies on device-owned fail-safes.
 links:
   - target: PER-MAINTAINER-001.C4

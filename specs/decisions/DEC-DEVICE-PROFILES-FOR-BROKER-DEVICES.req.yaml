@@ -1,0 +1,37 @@
+id: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+type: decision
+category: tactical
+title: Protocol devices get compiled drivers; message-broker devices are described by a device profile bound per site, so the system never dictates a device's topics
+status: active
+version: 1
+decided_by: david
+text: |
+  The system adapts to devices; it never defines what a device must publish. A device whose control interface is a protocol (such as OCPP for a charger) is served by a driver compiled into the one static binary. A device that publishes its state and takes commands as messages on the site's message broker, under topics and payloads of its own, is served by one built-in adapter driven by a device profile: data that maps the device's own topics and payloads onto the system's fixed roles (measured draw, running state, command, fail-safe refresh, progress towards a target, cumulative energy) and carries the device type's declaration. A profile can only say where each value is, its unit and scale, and what each state value means; it cannot compute, so it cannot change how the system decides. The installation configuration selects a profile for each load and binds it to that load's topics at the site. Commissioning proves each binding before the load is controlled. Every driver and the adapter sit behind the one load interface.
+rationale: |
+  ## Context
+  The system integrates many devices, each arriving with its own topics and payloads, and the repository must not be coupled to the devices at any one site. Pass 1 chose one compiled driver per device API, which put each device's message format in code and needed a release to add a device. A configurable mapping was rejected then because it moved safety-relevant parsing into untested configuration; since then commissioning gates every load, measuring its response and watching its fail-safe engage, so a wrong mapping is caught before control.
+  ## Trade-offs
+  A profile cannot express a device whose meaning needs computation; such a device needs a driver, or a small bridge on the device side. Profiles add a format to document and validate.
+  ## Reversibility
+  A device can move between a profile and a compiled driver without touching decision logic, since both sit behind the load interface.
+  ## Consequences
+  No code in this repository names a site's device; profiles for particular devices may ship as examples or come from the device's own project. Simulated devices for message-broker devices publish per a profile. Safety still rests on the device's own fail-safe; a profile only says how to keep it armed and cannot create one.
+options_considered:
+  - option: Compiled drivers for protocols; message-broker devices described by data profiles mapping their own topics onto fixed roles, bound per site in the installation configuration and proved by commissioning
+    reason_rejected: ""
+  - option: One compiled driver per device API, including each message-broker device
+    reason_rejected: Couples the repository to particular devices, needs a release per device, and fixes each device's topics in code although they differ per setup.
+  - option: The system publishes its own load contract that devices implement
+    reason_rejected: Devices come with their own topics; the system cannot require a device to publish anything.
+  - option: Free-form mapping with templates or expressions
+    reason_rejected: Turns configuration into an untested programming language that can change how values are interpreted in ways commissioning cannot see.
+  - option: Drivers as separate processes over a local protocol
+    reason_rejected: Adds a process boundary and failure mode for no present need.
+chosen: Compiled drivers for protocols; message-broker devices described by data profiles mapping their own topics onto fixed roles, bound per site in the installation configuration and proved by commissioning
+links:
+  - target: PER-MAINTAINER-001.C4
+    type: addresses
+  - target: JRN-ADD-DEVICE-TYPE-001.C2
+    type: addresses
+  - target: DEC-IN-PROCESS-DRIVER-PER-DEVICE-API
+    type: supersedes
