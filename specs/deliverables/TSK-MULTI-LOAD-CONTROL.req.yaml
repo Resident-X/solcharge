@@ -94,3 +94,5 @@ links:
     type: targets
   - target: JRN-SET-POLICY-001.C3
     type: targets
+  - target: DEL-MULTI-LOAD.C2
+    type: derives-from
