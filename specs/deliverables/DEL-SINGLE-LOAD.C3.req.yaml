@@ -1,0 +1,13 @@
+id: DEL-SINGLE-LOAD.C3
+type: criterion
+title: A day through the released artefact matches the predecessor's run of the same day
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: direct_evidence
+text: |
+  An ongoing end-to-end test, kept because it guards the whole single-load path cheaply in virtual time: a recorded or synthetic day driven through the released artefact, from installation configuration and commissioning to control of a simulated charger over its protocol, energy accounting and the home-automation view, gives commands and energy totals that match the predecessor's run of the same day, apart from its listed intentional divergences.
+links:
+  - target: DEL-SINGLE-LOAD
+    type: criterion-of

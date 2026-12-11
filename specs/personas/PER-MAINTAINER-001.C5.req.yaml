@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C5
+type: criterion
+title: Build checks are fast and limited to what the change touches
+status: active
+version: 1
+measurement_type: threshold
+verification: inspection
+text: |
+  The checks a build must pass finish within the configured time budget and run only the tests that exercise what the change touched, not whole suites.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of

@@ -64,6 +64,9 @@ Part of the point of this repo is to show that staircase fits a small project. G
 - **Minimal dependencies.** Go standard library first. No frameworks; no build step for the HA card.
 - Static binary, `CGO_ENABLED=0`, linux/amd64 target; must also build and test on darwin/arm64.
 - Every claim of "works" needs a command that proves it (a test, a simulator run, a curl).
+- **Fast builds.** A build runs only the fast tests of the packages a change affects, never whole suites. Slow
+  tests (end-to-end days, recorded days, benchmark, live simulation) are marked slow, run on demand for their
+  area, and run in full once a day against `main` (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Public-clean.** No secrets, no site addresses, hostnames or device identifiers, and no recorded site data
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
   otherwise. Synthetic scenarios are the main test data.

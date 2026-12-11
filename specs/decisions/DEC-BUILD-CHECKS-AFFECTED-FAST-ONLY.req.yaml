@@ -1,0 +1,31 @@
+id: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+type: decision
+category: tactical
+title: Builds run only the fast tests of affected packages; slow tests run on demand and on a daily full run
+status: active
+version: 1
+decided_by: david
+text: |
+  The checks a build runs are the fast tests of the code the change affects: the changed packages and the packages that depend on them, worked out from the code's own dependency graph. Tests that are slow by nature (end-to-end days, recorded days, the benchmark, live simulation) are marked as slow and never run in a build; each runs on demand when its own area is being changed, and the whole suite, slow tests included, runs on a schedule against the main branch, so a gap in the impact analysis is caught within a day rather than per build. A test kept as an ongoing check must run in virtual time and stay within the configured budget; one that cannot is a one-off demonstration instead. The time budget for a build's checks is a tuning value, not a node.
+rationale: |
+  ## Context
+  The owner ruled that build-time testing must be fast and limited to what a change touches, not entire suites. The staircase build workflow runs a quality gate on every round, so a slow or whole-suite gate is paid on every slice.
+  ## Trade-offs
+  Impact analysis at package level can miss a behavioural dependency that crosses packages through data rather than imports; the scheduled full run bounds how long such a miss goes unnoticed.
+  ## Reversibility
+  The selection is a build-task concern; it can be widened per package without touching tests.
+  ## Consequences
+  Every slow test carries the slow marker; a build that needs a slow test to prove its criterion records that proof as evidence from an on-demand run.
+options_considered:
+  - option: Fast tests of changed and dependent packages per build; slow tests marked and run on demand and daily against main
+    reason_rejected: ""
+  - option: Run the whole suite on every build
+    reason_rejected: Cost grows with the suite and is paid on every slice; the owner ruled it out.
+  - option: Run only the changed packages' tests
+    reason_rejected: Misses breakage in packages that depend on the change.
+  - option: Never run slow tests automatically
+    reason_rejected: An impact-analysis miss or a slow-test regression would go unnoticed indefinitely.
+chosen: Fast tests of changed and dependent packages per build; slow tests marked and run on demand and daily against main
+links:
+  - target: PER-MAINTAINER-001.C5
+    type: addresses
