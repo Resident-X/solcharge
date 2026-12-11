@@ -1,0 +1,32 @@
+id: JRN-SESSION-TARGET-001
+type: requirement
+category: journey
+title: Household member sets a target for a load's session
+status: active
+priority: must
+version: 1
+text: |
+  A household member asks for a load to receive a set amount for its current session, for example a car just plugged in.
+
+  Main success scenario:
+  1. A controlled load becomes available to take energy (for example a car is plugged in), and the system starts a session for it.
+  2. The household member sets a target for the session and, optionally, a deadline.
+  3. The system serves the session's demand from surplus in its priority order.
+  4. The session reaches its target; the system stops drawing for it and shows the target as reached.
+  5. The load becomes unavailable (for example the car is unplugged); the system ends the session and records its energy, solar share and cost.
+
+  Extensions:
+  2a. The household member sets no target: the standing policy applies.
+  2b. The household member asks the load to stop: the system stops drawing for it until the session ends or the request is withdrawn.
+  3a. The session has a deadline that surplus alone cannot meet: the system draws from the grid once waiting any longer would miss it.
+  3b. The load stops taking energy by itself (for example the car is full): the system recognises the load as idle rather than as a fault, and does not keep retrying.
+  4a. The device ends and restarts its own transaction while still available: the system treats it as the same session, and the session's target and energy carry over.
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C4
+    type: derives-from
+  - target: DEF-SESSION
+    type: uses-term
+  - target: DEF-DEMAND
+    type: uses-term

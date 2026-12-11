@@ -1,0 +1,38 @@
+id: DEC-PRIORITY-ATTACHES-TO-DEMANDS
+type: decision
+category: tactical
+title: Priority belongs to demands, not to devices, and is set only in the standing policy
+status: active
+version: 1
+decided_by: david
+text: |
+  The scheduler ranks demands, not loads. One load can hold several demands at different priorities (for example a need by a deadline and a lower-priority storage demand beyond it), so another load's demand can sit between them. A one-off request sets a target, a forced run or a stop for a session; it does not reorder priorities.
+rationale: |
+  ## Context
+  With a water heater and a car, a sensible order interleaves them: the heater's deadline need, the car's target, the heater's storage, the car beyond target. Other sites differ.
+
+  ## Trade-offs
+  Ranking demands is a little more to configure than ranking devices, but it is the only shape that expresses interleaving.
+
+  ## Reversibility
+  Easy to reverse in configuration; the demand-ranked model itself is load-bearing for the allocator.
+
+  ## Consequences
+  Storage beyond a need is a lower-priority demand without a deadline; no separate tier type exists.
+options_considered:
+  - option: Each demand carries its own priority; the order between demands is set in the standing policy, and one-off requests do not change it
+    reason_rejected: ""
+  - option: Priority per device
+    reason_rejected: A load's urgent need and its opportunistic storage would share one rank, so a large flexible load would either starve a small urgent one or be starved by a small one's storage.
+  - option: A fixed priority order in the engine
+    reason_rejected: The order is a site preference; a fixed order cannot serve sites with different loads.
+  - option: Let one-off requests change priority
+    reason_rejected: Gives household members control of the standing policy, which the owner role holds; urgency already lets a deadline request take surplus first.
+chosen: Each demand carries its own priority; the order between demands is set in the standing policy, and one-off requests do not change it
+links:
+  - target: OBL-OBJECTIVE-001.C5
+    type: addresses
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term

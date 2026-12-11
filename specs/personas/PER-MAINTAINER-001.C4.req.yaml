@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C4
+type: criterion
+title: A new device type of an existing control shape is supported without changing the decision logic
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Support for a new device type of an existing control shape needs no change to how demands are scheduled, how loads are allocated, or how safety is enforced.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of

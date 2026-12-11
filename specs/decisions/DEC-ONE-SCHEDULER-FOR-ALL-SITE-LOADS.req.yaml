@@ -1,0 +1,34 @@
+id: DEC-ONE-SCHEDULER-FOR-ALL-SITE-LOADS
+type: decision
+category: strategic
+title: Surplus is shared between all of a site's controlled loads by one scheduler
+status: active
+version: 1
+decided_by: david
+text: |
+  The system is a site scheduler: one process decides, for every controlled load at the site, what it may draw, from one view of surplus. It is not a controller for one device.
+rationale: |
+  ## Context
+  The predecessor controlled one charger. A second controllable load (a heat pump water heater) wants the same surplus, and sites may have more.
+
+  ## Trade-offs
+  One scheduler costs a general allocation model up front, against a quick second controller; it is the only option that can honour a priority order and attribute import per load.
+
+  ## Reversibility
+  Hard to reverse once drivers and the home-automation contract assume a site with several loads.
+
+  ## Consequences
+  Device types plug in as drivers without changes to the core; the predecessor's single-load behaviour becomes the one-load case and is checked for parity.
+options_considered:
+  - option: One site scheduler for several controlled loads, with device types added as drivers
+    reason_rejected: ""
+  - option: A separate controller per device, each following surplus on its own
+    reason_rejected: Each controller sees the others' draw as house load, so they chase each other's changes and cannot honour a priority between loads.
+  - option: One device controller that treats other controlled loads as house load
+    reason_rejected: Works for one large and one small load only while they do not compete; there is no way to order demands, and the small load's switching looks like noise the large one must absorb.
+chosen: One site scheduler for several controlled loads, with device types added as drivers
+links:
+  - target: OBL-OBJECTIVE-001.C5
+    type: addresses
+  - target: PER-MAINTAINER-001.C4
+    type: addresses

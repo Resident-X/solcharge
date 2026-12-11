@@ -1,0 +1,12 @@
+id: JRN-TUNE-CONTROL-001.C6
+type: criterion
+title: Benchmark rankings hold across a range of import and export values
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The benchmark checks that its ranking of candidate behaviours is the same across a configured range of import-to-export value ratios, and reports where it is not.
+links:
+  - target: JRN-TUNE-CONTROL-001
+    type: criterion-of

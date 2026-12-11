@@ -1,0 +1,12 @@
+id: PER-OWNER-001.C1
+type: criterion
+title: Controlled loads cause as little unintended grid import as the standing policy allows
+status: active
+version: 1
+measurement_type: threshold
+verification: analysis
+text: |
+  Energy for controlled loads comes from surplus wherever the owner's standing policy and one-off requests allow, and grid import beyond what they entitle is kept as low as the site's conditions permit.
+links:
+  - target: PER-OWNER-001
+    type: criterion-of

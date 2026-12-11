@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C4
+type: criterion
+title: A deadline demand reaches its target by its deadline when achievable
+status: active
+version: 1
+measurement_type: rate
+verification: analysis
+text: |
+  Whenever a demand's target is reachable by its deadline within the load's limits, the target is reached by the deadline, with grid draw beginning no earlier than the configured margin before the latest moment that still allows it.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

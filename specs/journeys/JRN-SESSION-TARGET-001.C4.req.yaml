@@ -1,0 +1,12 @@
+id: JRN-SESSION-TARGET-001.C4
+type: criterion
+title: A stop request holds the load off for the rest of the session
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Where the standing policy allows stop requests for a load, after a household member asks it to stop the system draws nothing for it until the session ends or the request is withdrawn.
+links:
+  - target: JRN-SESSION-TARGET-001
+    type: criterion-of

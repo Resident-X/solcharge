@@ -1,0 +1,7 @@
+id: DEF-CONTROL-SHAPE
+type: definition
+title: control shape
+status: active
+version: 1
+text: |
+  A control shape is the way a controlled load's power can be varied. A continuous load can be set to any power between its floor and its maximum, and can be paused. A discrete load is either off or on at a roughly known draw, and has minimum on and off times that protect the device. A load's control shape is a property of its device type.

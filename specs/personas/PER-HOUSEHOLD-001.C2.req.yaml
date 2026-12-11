@@ -1,0 +1,12 @@
+id: PER-HOUSEHOLD-001.C2
+type: criterion
+title: A request is honoured or the reason it is not is shown
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  After a household member makes a request, the system either acts on it or shows why it cannot (for example a fault, or a hard limit), in terms that need no knowledge of the system's internals.
+links:
+  - target: PER-HOUSEHOLD-001
+    type: criterion-of

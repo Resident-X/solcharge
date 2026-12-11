@@ -1,0 +1,12 @@
+id: PER-INSTALLER-001.C3
+type: criterion
+title: A load is controlled only once it is confirmed to behave as declared
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  The installer can confirm each load behaves as its device type declares before the system controls it; a load not yet confirmed is not controlled.
+links:
+  - target: PER-INSTALLER-001
+    type: criterion-of

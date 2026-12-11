@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C12
+type: criterion
+title: A load without justified draw falls back within its grid allowance
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When a load's draw is no longer justified, it falls to the draw its demand's grid allowance still entitles; if that is below its floor, the load goes off once the configured grace has passed, always within device protections.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

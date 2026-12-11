@@ -1,0 +1,12 @@
+id: JRN-OUTAGE-001.C2
+type: criterion
+title: A load that fails to respond is alerted to the site owner
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When a load should be drawing or changing state and its measurements show it is not, the site owner is alerted within the configured time.
+links:
+  - target: JRN-OUTAGE-001
+    type: criterion-of

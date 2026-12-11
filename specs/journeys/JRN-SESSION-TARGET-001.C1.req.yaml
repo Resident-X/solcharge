@@ -1,0 +1,12 @@
+id: JRN-SESSION-TARGET-001.C1
+type: criterion
+title: A session ends at its target
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When a session's delivered energy or target state reaches the target the household member set, the system stops drawing for that session until the session ends or a new target is set.
+links:
+  - target: JRN-SESSION-TARGET-001
+    type: criterion-of

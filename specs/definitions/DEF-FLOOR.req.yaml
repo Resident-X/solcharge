@@ -1,0 +1,7 @@
+id: DEF-FLOOR
+type: definition
+title: floor
+status: active
+version: 1
+text: |
+  A load's floor is the lowest non-zero power at which it may run: for a continuous load, its minimum settable power; for a discrete load, its on draw.

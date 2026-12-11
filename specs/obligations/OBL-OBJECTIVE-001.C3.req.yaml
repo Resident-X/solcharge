@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C3
+type: criterion
+title: No surplus is withheld beyond the configured export margin
+status: active
+version: 1
+measurement_type: binary
+verification: analysis
+text: |
+  The system holds no headroom for house load that has not occurred beyond the configured export margin: it uses the surplus measured now and reacts when house load changes.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

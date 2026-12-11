@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C10
+type: criterion
+title: Each load's device fail-safe is confirmed armed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The system confirms that each controlled load's device fail-safe is armed, and reports any load whose fail-safe cannot be confirmed within the configured time.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

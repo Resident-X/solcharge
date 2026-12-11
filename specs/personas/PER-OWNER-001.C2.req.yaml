@@ -1,0 +1,12 @@
+id: PER-OWNER-001.C2
+type: criterion
+title: Configured needs are met by their deadlines without daily attention
+status: active
+version: 1
+measurement_type: rate
+verification: analysis
+text: |-
+  Once the owner has configured a demand with a deadline, it is met on every day the load's limits make it achievable, with no further action from the owner.
+links:
+  - target: PER-OWNER-001
+    type: criterion-of

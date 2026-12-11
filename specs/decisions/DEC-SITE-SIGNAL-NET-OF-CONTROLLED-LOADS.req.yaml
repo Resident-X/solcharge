@@ -1,0 +1,34 @@
+id: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+type: decision
+category: tactical
+title: Surplus is the grid reading net of the controlled loads' own measured draw
+status: active
+version: 1
+decided_by: david
+text: |
+  The site signal is grid power with each controlled load's measured draw taken out, so each load's own changes do not appear as changes in surplus. Every controlled load needs its own fresh measurement; without it the load's draw is unknown and nothing may be raised on its account.
+rationale: |
+  ## Context
+  The predecessor's charger loop already required post-change confirmation from the charger's own meter. With several loads, the site measurement alone cannot say which load changed.
+
+  ## Trade-offs
+  Requires a fresh measurement per load (a hard requirement on drivers) in exchange for attributable, confirmable control.
+
+  ## Reversibility
+  Hard to reverse: safety and the ledger both depend on it.
+
+  ## Consequences
+  Drivers must report measured draw, not only state; a device without a meter cannot be a controlled load.
+options_considered:
+  - option: Derive surplus from the grid measurement minus each controlled load's own fresh measured draw; a load without a fresh measurement of its own cannot have anything raised on its account
+    reason_rejected: ""
+  - option: Use the grid reading alone and model each load's draw from its commands
+    reason_rejected: Commands are not outcomes; a load that ignores or lags a command would be counted as drawing what it was told, so the system could raise on a false belief.
+  - option: Use a separate solar measurement minus a modelled house load
+    reason_rejected: House load is not modelled and changes at any moment; solar measurement alone says nothing about where the power goes.
+chosen: Derive surplus from the grid measurement minus each controlled load's own fresh measured draw; a load without a fresh measurement of its own cannot have anything raised on its account
+links:
+  - target: OBL-SAFETY-001.C2
+    type: addresses
+  - target: OBL-SAFETY-001.C5
+    type: addresses

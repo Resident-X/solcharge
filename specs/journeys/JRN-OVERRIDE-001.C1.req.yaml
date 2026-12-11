@@ -1,0 +1,12 @@
+id: JRN-OVERRIDE-001.C1
+type: criterion
+title: A forced run draws regardless of surplus and then returns to demands
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  During a forced run the load runs at the requested power within its hard limits and the site limit whatever the surplus, and returns to its demands when the forced run's duration or energy is reached, it is cancelled, or the load becomes unavailable.
+links:
+  - target: JRN-OVERRIDE-001
+    type: criterion-of

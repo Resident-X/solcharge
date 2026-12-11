@@ -1,0 +1,12 @@
+id: JRN-TUNE-CONTROL-001.C2
+type: criterion
+title: The benchmark scores every element of the objective
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The benchmark reports unintended and intended load-caused import, self-consumption, missed surplus, deadlines met, and net cost at a stated reference import and export value, per scenario and in total.
+links:
+  - target: JRN-TUNE-CONTROL-001
+    type: criterion-of

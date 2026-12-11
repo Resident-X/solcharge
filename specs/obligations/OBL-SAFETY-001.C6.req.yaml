@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C6
+type: criterion
+title: Device protections hold under every input sequence and across restarts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The system's commands respect each load's device protections under every input sequence, including repeated restarts of the system.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

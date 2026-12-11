@@ -1,0 +1,7 @@
+id: DEF-SITE
+type: definition
+title: site
+status: active
+version: 1
+text: |
+  The site is the electrical installation behind one grid connection point: its solar generation, its house load and its controlled loads. What a site has is described by its installation configuration and standing policy; the system's behaviour is the same for every valid configuration.

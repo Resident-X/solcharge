@@ -1,0 +1,12 @@
+id: JRN-ADD-DEVICE-TYPE-001.C2
+type: criterion
+title: A device type is supported only with a device-owned fail-safe
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  Every supported device type declares a device fail-safe that its device enforces without the system.
+links:
+  - target: JRN-ADD-DEVICE-TYPE-001
+    type: criterion-of

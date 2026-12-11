@@ -1,0 +1,34 @@
+id: DEC-ASSUME-FLAT-TARIFF
+type: decision
+category: assumption
+title: 'A flat tariff is assumed: import and export values do not vary with time of day'
+status: active
+version: 1
+decided_by: david
+text: |
+  The objective values import and self-consumption at the site's configured import and export values, taken as constant. With a time-of-use tariff, the cheapest grid window could beat both waiting for surplus and drawing grid at the latest start; the system does not plan for that.
+rationale: |
+  ## Context
+  The development site has a flat tariff. Free-power windows are expressible today as scheduled forced runs.
+
+  ## Trade-offs
+  Simpler planner now; a time-of-use site gets correct but not cost-optimal timing of grid draw.
+
+  ## Reversibility
+  Revisiting it adds time-varying values to the objective; the demand model stays.
+
+  ## Consequences
+  Grid draw for a deadline begins as late as still meets it, with the configured margin, not in the cheapest window.
+options_considered:
+  - option: Assume the site's import and export values are constant over time; time-of-use tariffs are out of scope until revisited
+    reason_rejected: ""
+  - option: Model time-of-use tariffs from the start
+    reason_rejected: No current site needs it, and it turns the planner's timing of grid draw into a cost optimisation; deferred.
+  - option: Hard-code a ratio of import to export value
+    reason_rejected: The ratio is a property of each site's tariff, not of the system.
+chosen: Assume the site's import and export values are constant over time; time-of-use tariffs are out of scope until revisited
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses

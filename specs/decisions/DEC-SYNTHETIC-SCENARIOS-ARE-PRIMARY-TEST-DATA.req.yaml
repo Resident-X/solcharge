@@ -1,0 +1,34 @@
+id: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+type: decision
+category: tactical
+title: A seeded synthetic scenario generator is the main test set; real days stay private
+status: active
+version: 1
+decided_by: david
+text: |
+  Tests and the benchmark run on generated scenarios that anyone can reproduce. Recorded site data never enters the repository; when a maintainer has it, it calibrates the generator and confirms that generated and real days rank changes alike.
+rationale: |
+  ## Context
+  The predecessor's benchmark ran on recorded days from one site, which cannot be published and covers one site only.
+
+  ## Trade-offs
+  A generator can drift from reality; the ranking-agreement check against real days bounds that.
+
+  ## Reversibility
+  Reversible; the benchmark interface does not care where scenarios come from.
+
+  ## Consequences
+  Tests needing real days skip when none are available.
+options_considered:
+  - option: Generate scenarios from a seed (sky, season, house load, data faults) as the main test and benchmark set; read recorded real days only from a private location when available, to calibrate the generator and check ranking agreement
+    reason_rejected: ""
+  - option: Use recorded real days as the benchmark
+    reason_rejected: Site data is private and cannot ship; a public repository could not reproduce its own benchmark.
+  - option: Hand-written scenarios only
+    reason_rejected: Too few and too regular to represent variable cloud and house load, which the objective names as the normal condition.
+chosen: Generate scenarios from a seed (sky, season, house load, data faults) as the main test and benchmark set; read recorded real days only from a private location when available, to calibrate the generator and check ranking agreement
+links:
+  - target: PER-MAINTAINER-001.C1
+    type: addresses
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: addresses

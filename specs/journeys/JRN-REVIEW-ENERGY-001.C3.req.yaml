@@ -1,0 +1,12 @@
+id: JRN-REVIEW-ENERGY-001.C3
+type: criterion
+title: Energy without fresh measurements is never counted as solar
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Energy a load drew while site measurements were stale is reported as grid import.
+links:
+  - target: JRN-REVIEW-ENERGY-001
+    type: criterion-of

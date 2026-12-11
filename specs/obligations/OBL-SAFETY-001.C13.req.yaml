@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C13
+type: criterion
+title: A faulted load is stopped and restarts from no more than its floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When a load reports a fault, the system stops it and reports the fault, and once the fault clears restarts it at no more than its floor.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C1
+type: criterion
+title: A control change can be judged against the objective without a real site
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  A maintainer can score the system before and after a change against the objective on a reproducible scenario set that needs no site data, and the comparison ranks changes the same way real recorded days do.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of

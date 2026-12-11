@@ -1,0 +1,12 @@
+id: JRN-OVERRIDE-001.C4
+type: criterion
+title: A forced run is accepted only within the bounds the standing policy sets
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A household member's forced run is accepted only if the standing policy allows forced runs for that load, at no more than the forced power it allows; otherwise it is refused and the reason shown.
+links:
+  - target: JRN-OVERRIDE-001
+    type: criterion-of

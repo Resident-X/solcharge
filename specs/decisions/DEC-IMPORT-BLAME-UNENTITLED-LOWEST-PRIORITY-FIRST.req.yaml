@@ -1,0 +1,36 @@
+id: DEC-IMPORT-BLAME-UNENTITLED-LOWEST-PRIORITY-FIRST
+type: decision
+category: tactical
+title: Import is blamed on controlled loads before house load, unentitled and lowest-priority loads first
+status: active
+version: 1
+decided_by: david
+text: |
+  When the site imports, the import is attributed to controlled loads first, each up to its own draw, before any is left to house load. Among controlled loads, loads whose draw was not entitled take the blame first, lowest priority first; entitled draw (intended import) is blamed last. Energy drawn while site measurements are stale is import, never solar.
+rationale: |
+  ## Context
+  The predecessor blamed its one car first, up to the car's draw. With several loads a fixed split rule is needed, and a blind review found that without one the ledger could be gamed.
+
+  ## Trade-offs
+  Blaming controlled loads first over-states their import when house load imports at the same moment; it errs against the system, which is the safe direction for a benchmark.
+
+  ## Reversibility
+  Changing the rule changes every ledger and benchmark number, so it would be recorded as a divergence.
+
+  ## Consequences
+  The ledger, the benchmark and per-load reporting all use this rule; no setting relabels import.
+options_considered:
+  - option: Attribute each moment's import to controlled loads before house load, up to each load's draw; among controlled loads, to loads without entitlement before entitled ones, and lowest priority first
+    reason_rejected: ""
+  - option: Blame house load first
+    reason_rejected: Hides the controlled loads' contribution, so the objective would understate exactly what it exists to minimise.
+  - option: Split import between controlled loads in proportion to their draw
+    reason_rejected: Blames an urgent or entitled load for import that cutting a lower-priority load would have avoided, so unintended import is misreported.
+chosen: Attribute each moment's import to controlled loads before house load, up to each load's draw; among controlled loads, to loads without entitlement before entitled ones, and lowest priority first
+links:
+  - target: OBL-OBJECTIVE-001.C2
+    type: addresses
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: addresses
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term

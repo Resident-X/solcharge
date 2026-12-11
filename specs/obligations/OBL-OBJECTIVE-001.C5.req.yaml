@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C5
+type: criterion
+title: Over sustained periods, surplus is shared in the configured priority order
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When surplus cannot serve every demand for a sustained period, demands are served in the priority order the standing policy and one-off requests give them; short-term absorption of transients by continuous loads is excepted.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

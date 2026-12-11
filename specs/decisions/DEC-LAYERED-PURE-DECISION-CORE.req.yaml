@@ -1,0 +1,34 @@
+id: DEC-LAYERED-PURE-DECISION-CORE
+type: decision
+category: tactical
+title: 'The decision core is layered and pure: site, plan, allocator, controllers, drivers'
+status: active
+version: 1
+decided_by: david
+text: |
+  Decision logic is a pure function of configuration, inputs, previous state and the current time, all injected. Only drivers and the daemon perform input and output.
+rationale: |
+  ## Context
+  The predecessor's pure engine made every behaviour testable and the benchmark possible; several loads add planning and allocation above the controllers.
+
+  ## Trade-offs
+  More interfaces than a single loop, in exchange for deterministic tests and a virtual-clock benchmark.
+
+  ## Reversibility
+  Layer boundaries can move; purity of the core is load-bearing for every test.
+
+  ## Consequences
+  A layer may only depend on the layers below it; drivers are the only place that touches devices.
+options_considered:
+  - option: 'Layers: site (signal, smoothing, staleness, ledger and attribution) then plan (demands, deadlines, schedules) then allocator then per-shape controllers (continuous, discrete) then drivers; everything above drivers has no input or output and takes its clock as an input'
+    reason_rejected: ""
+  - option: One control loop that reads devices and decides in place
+    reason_rejected: Behaviour then depends on real time and real devices, so it cannot be tested deterministically or benchmarked on a virtual clock.
+  - option: Pure core without the plan and allocator layers (each controller owns its own scheduling)
+    reason_rejected: Puts priority and feasibility inside per-device code, which is the coupling the site scheduler exists to remove.
+chosen: 'Layers: site (signal, smoothing, staleness, ledger and attribution) then plan (demands, deadlines, schedules) then allocator then per-shape controllers (continuous, discrete) then drivers; everything above drivers has no input or output and takes its clock as an input'
+links:
+  - target: PER-MAINTAINER-001.C2
+    type: addresses
+  - target: PER-MAINTAINER-001.C3
+    type: addresses

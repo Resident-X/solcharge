@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C4
+type: criterion
+title: Control is refreshed only while decisions are current
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  The system keeps a load away from its device fail-safe only while its decisions for that load are current; if deciding stalls, the system stops refreshing control so the device fail-safe engages.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

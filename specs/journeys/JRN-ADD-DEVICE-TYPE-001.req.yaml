@@ -1,0 +1,22 @@
+id: JRN-ADD-DEVICE-TYPE-001
+type: requirement
+category: journey
+title: Maintainer adds support for a new device type
+status: active
+priority: should
+version: 1
+text: |
+  A maintainer adds support for a new device type.
+
+  Main success scenario:
+  1. The maintainer chooses the device type's control shape and adds support for its control interface.
+  2. The support reports the load's state and measured draw, applies the system's commands, and declares the device's limits, protections and fail-safe.
+  3. The maintainer tests it against a simulated device.
+  4. An installer configures a load of the new type; the system schedules and allocates it like any other load of that control shape.
+
+  Extensions:
+  1a. The device needs a control shape the system does not have: adding it is a change to the decision logic, recorded as a decision, not part of this journey.
+  2a. The device has no fail-safe of its own: the device type cannot be supported, because safety relies on device-owned fail-safes.
+links:
+  - target: PER-MAINTAINER-001.C4
+    type: derives-from

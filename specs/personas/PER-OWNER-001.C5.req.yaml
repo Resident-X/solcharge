@@ -1,0 +1,12 @@
+id: PER-OWNER-001.C5
+type: criterion
+title: The owner decides what, if anything, leaves the site
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  No site data leaves the site, and nothing the site depends on runs off it, unless the owner has chosen a feature that needs it.
+links:
+  - target: PER-OWNER-001
+    type: criterion-of

@@ -1,0 +1,28 @@
+id: OBL-OBJECTIVE-001
+type: requirement
+category: obligation
+title: Controlled loads serve the site's demands at the least net cost
+status: active
+priority: must
+version: 1
+text: |
+  The system shall serve the demands of the site's standing policy and one-off requests so that, of two behaviours, the better is the one with the lower net cost: the cost of its unintended load-caused import less the value of the solar its controlled loads use, both at the import and export values configured for the site.
+
+  How much grid cost the owner accepts in exchange for assurance that a need is met is not part of this objective: the owner states it per demand through the standing policy (grid allowances, deadlines, margins). Variable cloud and variable house load are the normal operating condition, not a stress case.
+links:
+  - target: PER-OWNER-001.C1
+    type: derives-from
+  - target: PER-OWNER-001.C2
+    type: derives-from
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: DEF-HOUSE-LOAD
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term

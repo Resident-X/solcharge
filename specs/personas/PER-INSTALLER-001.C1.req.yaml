@@ -1,0 +1,12 @@
+id: PER-INSTALLER-001.C1
+type: criterion
+title: A site is set up from the shipped documentation and configuration alone
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  An installer whose controlled loads are all of supported device types can install and configure the system for their site without changing code and without knowledge or data from any other site.
+links:
+  - target: PER-INSTALLER-001
+    type: criterion-of

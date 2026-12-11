@@ -14,7 +14,18 @@ What the system must do, why, and what is left to build live in `specs/`, manage
 Read it through the engine (`./engine/staircase show|trace|query|gaps|tree|next`, add `--format json`),
 and change it through the engine (`/staircase-author`), never by hand-editing `.req.yaml`.
 
-- Requirements state behaviour and contracts. Tuning constants live in config and the tuning record, not in nodes.
+- Requirements are written to ISO/IEC/IEEE 29148: each is a "shall" statement that is necessary, singular,
+  unambiguous, verifiable and feasible, and the set is complete and consistent.
+- Requirements state the need, never the mechanism. Test: does it still hold if the implementing technology is
+  swapped? Mechanism goes in a decision node (where the choice would otherwise be reopened) or in the delivery
+  chain. Thresholds and tuning constants are "the configured …"; values live in config and the tuning record.
+- Requirements hold for any site. What a particular house has (which loads, their limits, priorities, targets,
+  deadlines, tariff) is that site's configuration, not a requirement; the graph states engine behaviour that
+  holds for every valid configuration. Devices are examples in rationale, never subjects of a requirement.
+- Decompose only to the level that matters. Stop before a requirement is so specific that only one design could
+  satisfy it; below that is design, not requirements.
+- Nothing is locked in until it is merged to `main`. On an unmerged branch, fix or remove nodes outright (edit,
+  delete, reset git state); deprecation and supersession are only for nodes `main` already holds.
 - A decision node exists where a future session would otherwise reopen the question.
 - A finding that matters later becomes a node. PR text and chat are not read again.
 - GitHub issues are triaged into graph nodes (`/usage-issue-triage`), then closed with a pointer to the node.

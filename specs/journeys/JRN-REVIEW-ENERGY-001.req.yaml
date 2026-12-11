@@ -1,0 +1,22 @@
+id: JRN-REVIEW-ENERGY-001
+type: requirement
+category: journey
+title: Site owner reviews what each load did and what it cost
+status: active
+priority: must
+version: 1
+text: |
+  The site owner checks how the system is doing.
+
+  Main success scenario:
+  1. The site owner opens the system's view in the home-automation system.
+  2. They see each controlled load's current state, its current draw and, in plain words, the reason for the system's current choice.
+  3. They see, for today and in total, each load's energy split into solar, intended import and other load-caused import, and the energy exported while a demand could have absorbed it.
+  4. They see the session history and the outcome of each deadline.
+
+  Extensions:
+  2a. A load is held back: the reason names the constraint holding it (for example waiting for evidence, a device protection, or stale data).
+  3a. Measurements were stale for part of the day: energy drawn while stale is counted as grid import, never as solar.
+links:
+  - target: PER-OWNER-001.C4
+    type: derives-from

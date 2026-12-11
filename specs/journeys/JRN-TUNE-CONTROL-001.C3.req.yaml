@@ -1,0 +1,12 @@
+id: JRN-TUNE-CONTROL-001.C3
+type: criterion
+title: Benchmark losses are broken down by the constraint that caused them
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The benchmark attributes lost energy to the binding constraint in force when it was lost, so a maintainer can see where a change gains or loses.
+links:
+  - target: JRN-TUNE-CONTROL-001
+    type: criterion-of

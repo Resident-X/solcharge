@@ -1,0 +1,12 @@
+id: JRN-CONFIGURE-SITE-001.C3
+type: criterion
+title: One unreachable load does not stop control of the others
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that cannot be reached or fails is reported and left uncontrolled, while the remaining loads continue under control.
+links:
+  - target: JRN-CONFIGURE-SITE-001
+    type: criterion-of

@@ -1,0 +1,38 @@
+id: DEC-DEMAND-GRID-ALLOWANCE
+type: decision
+category: tactical
+title: A demand's grid allowance is surplus only, grid up to a set power, grid first, or by a deadline
+status: active
+version: 1
+decided_by: david
+text: |
+  Each demand states how much grid it may draw. Forced runs stand outside this: they run regardless of surplus within their duration, energy or time window, whether requested one-off or scheduled in the standing policy. The predecessor's modes map as: solar is surplus only; minimum plus solar is grid up to the floor; its grid budget is grid up to a set power; fixed rate and fixed-rate schedule rules (for example a free-power window at a set power with an energy cap) are scheduled forced runs.
+rationale: |
+  ## Context
+  A blind review found that 'ready as soon as possible on every plug-in' and the predecessor's grid budget fitted no allowance.
+
+  ## Trade-offs
+  Four allowances are the smallest set that covers the predecessor's modes, deadlines and assurance without a deadline.
+
+  ## Reversibility
+  Adding an allowance later is additive; removing one breaks configurations.
+
+  ## Consequences
+  Parity with the predecessor is checked by configuring the one-load case with the matching allowance.
+options_considered:
+  - option: 'Four grid allowances per demand: surplus only; grid up to a set power with surplus on top; grid first until the target; grid as needed once waiting would miss the deadline'
+    reason_rejected: ""
+  - option: Keep the predecessor's per-device modes (off, solar, minimum plus solar, fixed rate)
+    reason_rejected: Modes belong to one device at a time and cannot express two demands on one load or a deadline.
+  - option: Only surplus-only and deadline demands
+    reason_rejected: Cannot express the predecessor's minimum-plus-solar behaviour or a load that must be ready as soon as possible with no deadline.
+chosen: 'Four grid allowances per demand: surplus only; grid up to a set power with surplus on top; grid first until the target; grid as needed once waiting would miss the deadline'
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-FORCED-RUN
+    type: uses-term

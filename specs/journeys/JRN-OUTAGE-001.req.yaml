@@ -1,0 +1,32 @@
+id: JRN-OUTAGE-001
+type: requirement
+category: journey
+title: A dependency fails and the loads stay safe
+status: active
+priority: must
+version: 1
+text: |
+  Something the system depends on fails, and the loads stay safe.
+
+  Main success scenario:
+  1. The system is controlling one or more loads.
+  2. A failure occurs: the system crashes or is stopped, a load's link drops, or the site measurements stop.
+  3. Each affected load reaches a safe state: the device fail-safe when the system is gone, stalled or the link is lost; the lowest draw its grid allowance permits when site measurements are stale.
+  4. The site owner is told about the failure in the home-automation system, where it is still running.
+  5. The failure clears; the system resumes each load at no more than its floor, not at its previous draw.
+
+  Extensions:
+  2a. The home-automation system or its messaging fails: the system keeps controlling loads by configuration and standing demands, and catches up the home-automation state on recovery.
+  2b. A load reports a fault: the system stops it, reports the fault, and restarts it from the floor once the fault clears.
+  2c. A load should be drawing but its measured response shows it is not working (for example a tank that does not warm): the site owner is alerted.
+links:
+  - target: OBL-SAFETY-001.C4
+    type: derives-from
+  - target: OBL-SAFETY-001.C7
+    type: derives-from
+  - target: PER-OWNER-001.C3
+    type: derives-from
+  - target: DEF-DEVICE-FAIL-SAFE
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term

@@ -1,0 +1,12 @@
+id: JRN-TUNE-CONTROL-001.C5
+type: criterion
+title: Benchmark scenarios cover fast-changing solar and house load
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  The benchmark scenario set includes fast-changing cloud and house load as normal conditions, not only steady ones.
+links:
+  - target: JRN-TUNE-CONTROL-001
+    type: criterion-of

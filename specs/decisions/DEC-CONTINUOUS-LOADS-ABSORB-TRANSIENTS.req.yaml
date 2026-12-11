@@ -1,0 +1,36 @@
+id: DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS
+type: decision
+category: tactical
+title: Transients are absorbed by continuous loads; discrete loads change only on sustained evidence
+status: active
+version: 1
+decided_by: david
+text: |
+  Fast changes in surplus (cloud edges, a kettle) are taken up by continuous loads whose unmet demand permits surplus, which can move in small steps. A load that is stopped, has reached its target, or has no demand does not absorb. Discrete loads start or stop only when the change has persisted, and never against their device protections.
+rationale: |
+  ## Context
+  A car charger can be set in small steps at any time; a heat pump is on at roughly a fixed draw and must not short-cycle.
+
+  ## Trade-offs
+  A lower-priority continuous load may briefly take surplus a higher-priority discrete load is waiting for; the sustained-evidence rule bounds how long.
+
+  ## Reversibility
+  Changing it rewrites the allocator's core rule.
+
+  ## Consequences
+  Priority decides which discrete loads run over the longer term; continuous loads fill and trim around them.
+options_considered:
+  - option: A continuous load tracks short-term changes in surplus regardless of its demand's priority; a discrete load changes state only on sustained evidence and within its device protections
+    reason_rejected: ""
+  - option: 'Strict priority for every change: the highest-priority load moves first'
+    reason_rejected: A discrete high-priority load would toggle on every transient, breaking its device protections and causing import while it settles.
+  - option: Discrete loads follow surplus as fast as continuous ones
+    reason_rejected: Short-cycles compressors and contactors; each toggle is a step of a whole on-draw, so it causes more import than it saves.
+chosen: A continuous load tracks short-term changes in surplus regardless of its demand's priority; a discrete load changes state only on sustained evidence and within its device protections
+links:
+  - target: OBL-OBJECTIVE-001.C6
+    type: addresses
+  - target: OBL-SAFETY-001.C6
+    type: addresses
+  - target: DEF-CONTROL-SHAPE
+    type: uses-term

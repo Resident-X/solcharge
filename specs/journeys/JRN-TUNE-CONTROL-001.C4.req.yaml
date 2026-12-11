@@ -1,0 +1,12 @@
+id: JRN-TUNE-CONTROL-001.C4
+type: criterion
+title: Generated scenarios and real days rank changes the same way
+status: active
+version: 1
+measurement_type: binary
+verification: analysis
+text: |-
+  When recorded real days are available, the generated scenario set ranks candidate changes in the same order as the real days.
+links:
+  - target: JRN-TUNE-CONTROL-001
+    type: criterion-of

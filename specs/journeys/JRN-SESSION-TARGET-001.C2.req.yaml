@@ -1,0 +1,12 @@
+id: JRN-SESSION-TARGET-001.C2
+type: criterion
+title: A session spans the load's availability, not the device's transactions
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A session starts when the load becomes available and ends only when it has been unavailable for the configured time; targets and energy carry across device transactions within it.
+links:
+  - target: JRN-SESSION-TARGET-001
+    type: criterion-of

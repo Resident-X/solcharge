@@ -1,0 +1,12 @@
+id: PER-OWNER-001.C4
+type: criterion
+title: The owner can see what each load did, why, and what it cost
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  For each controlled load the owner can see its current state, the reason for the system's current choice, and its energy split into solar, intended import and other load-caused import.
+links:
+  - target: PER-OWNER-001
+    type: criterion-of

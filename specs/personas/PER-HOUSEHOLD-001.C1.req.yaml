@@ -1,0 +1,12 @@
+id: PER-HOUSEHOLD-001.C1
+type: criterion
+title: A one-off request takes a few steps in the home-automation system
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  A household member can ask for a load to reach a target by a time, run now for a while, or stop, from the home-automation system, without changing the standing policy or knowing how the system decides.
+links:
+  - target: PER-HOUSEHOLD-001
+    type: criterion-of

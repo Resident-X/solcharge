@@ -1,0 +1,31 @@
+id: JRN-OVERRIDE-001
+type: requirement
+category: journey
+title: Household member starts a forced run
+status: active
+priority: must
+version: 1
+text: |
+  A household member needs a load to run now, regardless of surplus.
+
+  Main success scenario:
+  1. The household member starts a forced run of a load, for a duration or an amount of energy.
+  2. The system runs the load at the forced run's power, within its hard limits and the site limit, drawing from the grid as needed.
+  3. The duration passes or the energy is delivered; the system returns the load to its demands.
+  4. The import the forced run caused is recorded as intended.
+
+  Extensions:
+  1a. The household member cancels the forced run: the system returns the load to its demands at once.
+  1b. The standing policy does not allow forced runs for this load, or the requested power exceeds what it allows: the request is refused and the reason shown.
+  2a. The system restarts during the forced run: it continues to its original end, not restarting its duration.
+  2b. The load becomes unavailable (for example the car is unplugged): the forced run ends.
+  2c. Import exceeds the site's import limit or the policy's peak-import cap: the system reduces the forced run's draw until import is back under it.
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: derives-from
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-SESSION
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term

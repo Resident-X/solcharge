@@ -1,0 +1,12 @@
+id: OBL-SAFETY-001.C8
+type: criterion
+title: Total commanded draw stays within the site limit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The sum of the draws the system commands for all controlled loads never exceeds the site's hard limit, whether or not measurements are available.
+links:
+  - target: OBL-SAFETY-001
+    type: criterion-of

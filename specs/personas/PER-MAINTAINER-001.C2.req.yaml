@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C2
+type: criterion
+title: Every control behaviour is verifiable by a deterministic test
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Each control behaviour can be exercised reproducibly without real time or real devices, giving the same result on every run on every supported platform.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of
