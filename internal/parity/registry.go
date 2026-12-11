@@ -101,12 +101,17 @@ var Registry = map[string]Entry{
 	"TestStartDelayNeedsContinuousSurplus": excluded(rise),
 	"TestReviewSlowApplyNotCarLimited":     excluded(rise),
 	// No meter reading before plug-in: the core takes no surplus sample while
-	// the load's draw is unmeasured, so its start delay runs from plug-in, and
-	// it then starts above the floor where the predecessor creeps from it.
+	// the load's draw is unmeasured. With surplus before plug-in, its start
+	// delay runs from plug-in, so it starts later. With none, the zero-surplus
+	// samples from before the load's first reading are missing from its recent
+	// mean, which reaches the floor at once, so it starts 15 s before the
+	// predecessor. It starts above the floor where the predecessor creeps
+	// from it.
 	"TestStartDelayAcrossPlugIn": excluded(unmeasured, rise),
-	// The meter stops: the core falls to the floor where the predecessor holds
-	// its limit; before that its start delay runs from the first tick with a
-	// meter reading.
+	// The zero-surplus samples from before the load's first meter reading are
+	// missing from the core's recent mean, which reaches the floor sooner, so
+	// it starts 10 s before the predecessor. Later the meter stops: the core
+	// falls to the floor where the predecessor holds its limit.
 	"TestTrimNeedsConfirmation": excluded(unmeasured),
 	// No meter reading ever: the core never starts the load.
 	"TestNoJumpWithoutMeterValues": excluded(unmeasured),
