@@ -4,7 +4,7 @@ category: task
 title: Demands across loads are served in priority order and meet their deadlines
 status: active
 level: task
-version: 1
+version: 2
 text: |
   Decide, across several loads and their demands, who gets the surplus and when the grid must step in to meet a deadline, so needs are met without daily attention and import stays as low as the policy allows. This covers on/off loads, demands and their windows, predicting time to target and the latest start, one-off requests and targets, and sharing surplus by priority. It is judged on the benchmark's multi-load scenarios. It also runs live at the site with the simulated charger and water heater, so the release's purpose is shown on real solar.
 links:
@@ -96,3 +96,15 @@ links:
     type: targets
   - target: DEL-MULTI-LOAD.C2
     type: derives-from
+  - target: REQ-CAP-REDUCTION-001.C3
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C1
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C2
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
+    type: targets

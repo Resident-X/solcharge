@@ -1,13 +1,13 @@
 id: TSK-CORE-PARITY.C1
 type: criterion
-title: Predecessor engine tests and recorded days give the same commands from the new core, apart from listed divergences
+title: Predecessor command tests and recorded days give the same commands from the new core, apart from listed divergences
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 closes_by: cascade
 text: |
-  On every predecessor engine test, and on every recorded day available at run time, the new core's commands for one continuous load match the predecessor engine's, apart from the divergences listed as intentional.
+  Fed the same inputs at every tick, the new core's command for one continuous load equals the predecessor engine's on every predecessor engine test that asserts a command, and on every recorded day available at run time, apart from the divergences listed as intentional. Predecessor tests of energy accounting, sessions and schedules are not in scope here; they belong to the tasks that own that behaviour.
 links:
   - target: TSK-CORE-PARITY
     type: criterion-of
