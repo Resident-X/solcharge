@@ -51,9 +51,10 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 // only the fast tests of the packages a branch affects, compiles every test
 // (slow and unaffected ones included) without running slow ones, fails a fast
 // test over the per-test budget naming it, fails checks over the build
-// budget, and selects everything on a module-file change; full runs the slow
-// tests too and names each failure with its platform in the log and the run
-// summary. Slow: it builds and runs go and git many times.
+// budget, fails on a package that reads files by path undeclared, and
+// selects everything on a module-file change; full runs the slow tests too
+// and names each failure with its platform in the log and the run summary.
+// Slow: it builds and runs go and git many times.
 // PER-MAINTAINER-001.C5
 func TestChecksEndToEnd(t *testing.T) {
 	if testing.Short() {
@@ -91,6 +92,17 @@ func TestChecksEndToEnd(t *testing.T) {
 	out, code := checks(t, bin, dir, nil, round...)
 	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
 		t.Fatalf("change to a: exit %d\n%s", code, out)
+	}
+
+	// A package that reads files by path without declaring what it reads
+	// fails the checks, named, whether or not the change affects it.
+	fixture(t, dir, map[string]string{"d/d.go": "package d\n\nimport \"os\"\n\nfunc D() ([]byte, error) { return os.ReadFile(\"data.txt\") }\n"})
+	out, code = checks(t, bin, dir, nil, round...)
+	if code == 0 || !strings.Contains(out, "undeclared path reader: package example.com/fx/d reads files by path (os.ReadFile at d/d.go:5") {
+		t.Fatalf("undeclared reader: exit %d\n%s", code, out)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "d")); err != nil {
+		t.Fatal(err)
 	}
 
 	// A compile error in a slow test of an unaffected package fails the

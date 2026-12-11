@@ -2,6 +2,9 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -31,11 +34,15 @@ func short(paths []string) []string {
 	return out
 }
 
+// fixtureReaders declares, for the small module, that parity reads the
+// graph's files.
+var fixtureReaders = map[string][]string{"internal/parity": {"specs/"}, "internal/e": nil}
+
 // SOL-CORE-FOUNDATION.C1: the affected packages are the changed packages and
 // every package whose code or tests import one, directly or through others;
 // a changed file belongs to the package whose directory holds it, test data
-// included; module, task and workflow files select everything; the
-// divergence decision selects the parity and oracle packages.
+// included; module, task and workflow files select everything; a file a
+// package reads by path selects that package and its importers.
 // PER-MAINTAINER-001.C5
 func TestAffectedPackages(t *testing.T) {
 	cases := []struct {
@@ -49,15 +56,16 @@ func TestAffectedPackages(t *testing.T) {
 		{"test of c", []string{"internal/c/c_test.go"}, []string{"internal/c", "internal/d"}, false},
 		{"unrelated package", []string{"internal/e/e.go"}, []string{"internal/e"}, false},
 		{"docs only", []string{"README.md", "docs/x.md"}, nil, false},
-		{"another graph file", []string{"specs/decisions/DEC-OTHER.req.yaml"}, nil, false},
+		{"another graph file", []string{"specs/decisions/DEC-OTHER.req.yaml"}, []string{"internal/oracle", "internal/parity"}, false},
 		{"divergence decision", []string{"specs/decisions/DEC-PREDECESSOR-DIVERGENCES.req.yaml"}, []string{"internal/oracle", "internal/parity"}, false},
+		{"a package declared reading nothing", []string{"internal/e/testdata/x"}, []string{"internal/e"}, false},
 		{"go.mod", []string{"go.mod"}, nil, true},
 		{"go.sum", []string{"internal/e/e.go", "go.sum"}, nil, true},
 		{"task file", []string{"Taskfile.yml"}, nil, true},
 		{"workflow", []string{".github/workflows/ci.yml"}, nil, true},
 	}
 	for _, c := range cases {
-		got, all := Affected(pkgs, c.changed)
+		got, all := Affected(pkgs, fixtureReaders, c.changed)
 		if c.all {
 			if !all || len(got) != len(pkgs) {
 				t.Errorf("%s: all %v, %d packages; want every package", c.name, all, len(got))
@@ -67,6 +75,106 @@ func TestAffectedPackages(t *testing.T) {
 		if all || !slices.Equal(short(got), c.want) {
 			t.Errorf("%s: %v (all %v), want %v", c.name, short(got), all, c.want)
 		}
+	}
+}
+
+// repoPkgs mirrors the repository's packages that read files by path, and
+// how they import each other.
+var repoPkgs = []Package{
+	{ImportPath: mod + "/internal/core/site", Dir: "internal/core/site"},
+	{ImportPath: mod + "/internal/core", Dir: "internal/core", Imports: []string{mod + "/internal/core/site"},
+		XTestImports: []string{mod + "/internal/core", mod + "/internal/core/safetycheck"}},
+	{ImportPath: mod + "/internal/core/plan", Dir: "internal/core/plan"}, // new, imported by nothing
+	{ImportPath: mod + "/internal/core/safetycheck", Dir: "internal/core/safetycheck", Imports: []string{mod + "/internal/core"}},
+	{ImportPath: mod + "/internal/parity", Dir: "internal/parity", Imports: []string{mod + "/internal/core", mod + "/internal/core/safetycheck"}},
+	{ImportPath: mod + "/internal/oracle", Dir: "internal/oracle", TestImports: []string{mod + "/internal/parity"}},
+	{ImportPath: mod + "/internal/realdays", Dir: "internal/realdays"},
+	{ImportPath: mod + "/internal/tools/checks", Dir: "internal/tools/checks"},
+}
+
+// SOL-CORE-FOUNDATION.C1: with the repository's declared readers, a change to
+// a file a package reads by path selects it: a new core package that nothing
+// imports selects the core's guards and the oracle's, and any graph file
+// selects parity and the oracle, which read the graph's files.
+// PER-MAINTAINER-001.C5
+func TestAffectedByDeclaredReaders(t *testing.T) {
+	cases := []struct {
+		name    string
+		changed []string
+		want    []string
+	}{
+		{"new un-imported core package", []string{"internal/core/plan/plan.go"},
+			[]string{"internal/core", "internal/core/plan", "internal/core/safetycheck", "internal/oracle", "internal/parity"}},
+		{"a requirement file", []string{"specs/requirements/REQ-X.req.yaml"}, []string{"internal/oracle", "internal/parity"}},
+		{"an oracle file other than Go", []string{"internal/oracle/testdata/hashes.txt"}, []string{"internal/oracle"}},
+		{"a recorded-days reader's test data", []string{"internal/realdays/testdata/x.json"}, []string{"internal/realdays"}},
+		{"docs only", []string{"README.md"}, nil},
+	}
+	for _, c := range cases {
+		got, all := Affected(repoPkgs, Readers, c.changed)
+		if all || !slices.Equal(short(got), c.want) {
+			t.Errorf("%s: %v (all %v), want %v", c.name, short(got), all, c.want)
+		}
+	}
+}
+
+// SOL-CORE-FOUNDATION.C1: a package that reads files by path without
+// declaring what it reads is named; declared packages, a parser given its
+// source, and a local that shadows a package name are not.
+// PER-MAINTAINER-001.C5
+func TestUndeclaredReadersAreNamed(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"internal/x/x.go":      "package x\n\nimport \"os\"\n\nfunc F() ([]byte, error) { return os.ReadFile(\"specs/a.yaml\") }\n",
+		"internal/w/w_test.go": "package w\n\nimport fp \"path/filepath\"\n\nvar walk = fp.WalkDir\n",
+		"internal/v/v.go": "package v\n\nimport (\n\t\"go/parser\"\n\t\"go/token\"\n)\n\n" +
+			"func F() { parser.ParseFile(token.NewFileSet(), \"x.go\", nil, 0) }\n",
+		"internal/u/u.go": "package u\n\nimport . \"os/exec\"\n\nvar _ = Command\n",
+		"internal/ok/ok.go": "package ok\n\nimport (\n\t\"go/parser\"\n\t\"go/token\"\n\t\"os\"\n)\n\n" +
+			"func F(src string) { parser.ParseFile(token.NewFileSet(), \"x.go\", src, 0); os.Getenv(\"X\") }\n" +
+			"func G(os fake) { os.ReadFile() }\n",
+		"internal/declared/d.go": "package declared\n\nimport \"os\"\n\nvar _, _ = os.ReadFile(\"x\")\n",
+	}
+	var ps []Package
+	for rel, src := range files {
+		writeFile(t, root, rel, src)
+		dir, name := path.Split(rel)
+		p := Package{ImportPath: mod + "/" + strings.TrimSuffix(dir, "/"), Dir: strings.TrimSuffix(dir, "/")}
+		if strings.HasSuffix(name, "_test.go") {
+			p.TestGoFiles = []string{name}
+		} else {
+			p.GoFiles = []string{name}
+		}
+		ps = append(ps, p)
+	}
+	got, err := UndeclaredReaders(root, ps, map[string][]string{"internal/declared": {"internal/declared/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, g := range got {
+		named = append(named, strings.Fields(strings.SplitN(g, "package ", 2)[1])[0])
+	}
+	slices.Sort(named)
+	want := []string{mod + "/internal/u", mod + "/internal/v", mod + "/internal/w", mod + "/internal/x"}
+	if !slices.Equal(named, want) {
+		t.Errorf("undeclared readers %v, want %v\n%s", named, want, strings.Join(got, "\n"))
+	}
+	for _, g := range got {
+		if strings.Contains(g, "internal/x") && !strings.Contains(g, "os.ReadFile at internal/x/x.go:5") {
+			t.Errorf("finding does not name the read: %s", g)
+		}
+	}
+}
+
+func writeFile(t *testing.T, root, rel, src string) {
+	t.Helper()
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

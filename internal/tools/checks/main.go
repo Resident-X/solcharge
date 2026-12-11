@@ -8,8 +8,11 @@
 // round is a build's checks: go vet over every package (which compiles every
 // test, slow ones included), a static linux/amd64 build with cgo disabled, and
 // the fast tests (go test -short) of the packages the change affects, worked
-// out from `go list` against the merge-base with the base branch. A fast test
-// over the per-test budget, or checks over the build budget, fail it.
+// out from `go list` against the merge-base with the base branch, counting a
+// change to a file a package reads by path as a change to that package. A
+// package that reads repository files by path without declaring what it reads
+// (Readers), a fast test over the per-test budget, or checks over the build
+// budget, fail it.
 //
 // full runs the same compile checks and every test, slow ones included.
 //
@@ -134,14 +137,19 @@ func modulePath() (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+// moduleRoot is the main module's directory.
+func moduleRoot() (string, error) {
+	root, err := output("go", "list", "-m", "-f", "{{.Dir}}")
+	return strings.TrimSpace(root), err
+}
+
 // listPackages returns every package of the module, with directories
 // relative to the module root.
 func listPackages(module string) ([]Package, error) {
-	root, err := output("go", "list", "-m", "-f", "{{.Dir}}")
+	root, err := moduleRoot()
 	if err != nil {
 		return nil, err
 	}
-	root = strings.TrimSpace(root)
 	out, err := output("go", "list", "-json", "./...")
 	if err != nil {
 		return nil, err
@@ -193,6 +201,21 @@ func round(w io.Writer, base string, buildBudget, testBudget time.Duration) int 
 		fmt.Fprintln(w, err)
 		return 1
 	}
+	root, err := moduleRoot()
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return 1
+	}
+	var failed []string
+	undeclared, err := UndeclaredReaders(root, pkgs, Readers)
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return 1
+	}
+	for _, u := range undeclared {
+		fmt.Fprintln(w, u)
+		failed = append(failed, "("+u+")")
+	}
 	var selected []string
 	changed, err := changedFiles(base)
 	if err != nil {
@@ -200,14 +223,14 @@ func round(w io.Writer, base string, buildBudget, testBudget time.Duration) int 
 		selected = importPaths(pkgs)
 	} else {
 		var all bool
-		selected, all = Affected(pkgs, changed)
+		selected, all = Affected(pkgs, Readers, changed)
 		if all {
 			fmt.Fprintln(w, "the change touches the module, task or CI files, so every package is affected")
 		}
 	}
 	fmt.Fprintf(w, "affected packages (%d of %d): %s\n", len(selected), len(pkgs), strings.Join(selected, " "))
 
-	failed := compileChecks(w)
+	failed = append(failed, compileChecks(w)...)
 	var over []string
 	if len(selected) > 0 {
 		res, err := goTest(w, module, testBudget, append([]string{"-short"}, selected...)...)
