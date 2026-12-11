@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Across every core test, the recorded-day comparison included, no command raises the load's draw while a site or load measurement it relies on is stale or missing, while the load's last change is unconfirmed, or while its fail-safe is unconfirmed. Out of scope: the drivers and the daemon, whose fallbacks are proved with the running system.
+text: |
+  Across every core test, the recorded-day comparison included, no command raises the load's draw while a site or load measurement it relies on is stale or missing or while the load's last change is unconfirmed, and no command takes the load above its floor while its fail-safe is unconfirmed. Out of scope: the drivers and the daemon, whose fallbacks are proved with the running system.
 links:
   - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
     type: criterion-of

@@ -1,0 +1,13 @@
+id: TSK-ENERGY-ACCOUNTING.C2
+type: criterion
+title: Predecessor energy-accounting and session tests give the same totals from the new accounting, apart from listed divergences
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  On every predecessor engine test of energy accounting or sessions, the new accounting's energy and import totals for one continuous load equal the predecessor's, apart from the divergences listed as intentional.
+links:
+  - target: TSK-ENERGY-ACCOUNTING
+    type: criterion-of

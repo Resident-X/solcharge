@@ -42,10 +42,6 @@ links:
     type: targets
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
     type: targets
-  - target: REQ-UNCOMMANDED-DRAW-001.C1
-    type: targets
-  - target: REQ-UNCOMMANDED-DRAW-001.C2
-    type: targets
   - target: REQ-UNDERDRAW-HEADROOM-001.C1
     type: targets
   - target: REQ-UNDERDRAW-HEADROOM-001.C2

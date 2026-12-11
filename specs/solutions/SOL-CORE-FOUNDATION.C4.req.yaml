@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A measurement's fresh or stale verdict depends only on the injected clock and on when its readings were received: a source whose clock is wrong by any amount yields the same verdict at the same moments as one whose clock is correct; a reading that its source or the transport marks as buffered, retained or replayed is never fresh, whenever it arrives; a source that reports itself available but sends no readings is stale once the configured freshness bound has passed since its last reading; and a missing, non-numeric or out-of-plausible-range reading is stale. Staleness ends at the first fresh reading; while staleness limits the load's command the core's decision names stale measurements as its binding constraint, which is the only surface in this slice that reads it. The core decides one tick at a time from inputs injected for that tick, so a reading or request arriving between ticks is used at the next tick and no two acts interleave within one decision. Out of scope: how a driver or transport detects that a reading was retained or replayed, and showing staleness in home automation.
+text: |
+  A measurement's fresh or stale verdict depends only on the injected clock and on when its readings were received: a source whose clock is wrong by any amount yields the same verdict at the same moments as one whose clock is correct; a reading that its source or the transport marks as buffered, retained or replayed is never fresh, whenever it arrives; a source that reports itself available but sends no readings is stale once the configured freshness bound has passed since its last reading; and a missing, non-numeric or out-of-plausible-range reading is stale. Staleness ends at the first fresh reading; while staleness limits the load's command the core's decision names stale measurements as its binding constraint, which is the only surface in this slice that reads it. Out of scope: how a driver or transport detects that a reading was retained or replayed, and showing staleness in home automation.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of

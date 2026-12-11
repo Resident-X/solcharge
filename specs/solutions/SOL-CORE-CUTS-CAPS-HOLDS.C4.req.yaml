@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  When surplus no longer sustains the load's floor and its demand entitles no grid draw, the load is held at its floor while the unintended import of that spell stays below the configured amount and the spell is shorter than the configured time; once either bound is reached the load is stopped as soon as its device protections allow. A spell that ends before reaching either bound leaves the load running. The spell ends when surplus again sustains the floor, when the demand entitles grid draw, or when the load stops; while it holds the load the core's decision names the lack of sustained surplus as the binding constraint, the only surface in this slice that reads it. The core decides one tick at a time from inputs injected for that tick, so a reading or request arriving between ticks is used at the next tick and no two acts interleave within one decision. Out of scope: discrete loads, which come with multi-load control.
+text: |
+  When surplus no longer sustains the load's floor and its demand entitles no grid draw, the load is held at its floor while the unintended import of that spell stays below the configured amount and the spell is shorter than the configured time; once either bound is reached the load is stopped as soon as its device protections allow. A spell that ends before reaching either bound leaves the load running. The spell ends when surplus again sustains the floor, when the demand entitles grid draw, or when the load stops; while it holds the load the core's decision names the lack of sustained surplus as the binding constraint, the only surface in this slice that reads it. Out of scope: discrete loads, which come with multi-load control.
 links:
   - target: SOL-CORE-CUTS-CAPS-HOLDS
     type: criterion-of
