@@ -1,0 +1,58 @@
+# solcharge — agent guide
+
+A solar-aware scheduler for household loads. It shares spare solar between controllable loads (an EV charger
+over OCPP, a heat pump hot water system, later others) by priority, while keeping grid import to a minimum. One
+static Go daemon reads grid and PV power, decides what each load may draw, drives each load through a driver,
+and exposes everything to Home Assistant over MQTT.
+
+**State:** rebuild from a working single-load predecessor (v1). The requirement graph is being authored; no
+code yet. What to do next comes from the graph (`staircase next`, `/staircase-queue`), not from this file.
+
+## The graph is the authority
+
+What the system must do, why, and what is left to build live in `specs/`, managed with staircase.
+Read it through the engine (`./engine/staircase show|trace|query|gaps|tree|next`, add `--format json`),
+and change it through the engine (`/staircase-author`), never by hand-editing `.req.yaml`.
+
+- Requirements state behaviour and contracts. Tuning constants live in config and the tuning record, not in nodes.
+- A decision node exists where a future session would otherwise reopen the question.
+- A finding that matters later becomes a node. PR text and chat are not read again.
+- GitHub issues are triaged into graph nodes (`/usage-issue-triage`), then closed with a pointer to the node.
+
+## Keep it small
+
+Part of the point of this repo is to show that staircase fits a small project. Guardrails:
+
+- Graph size for the first release: about 300–500 nodes. Growing past that is a finding to report against
+  staircase, not a licence to keep going.
+- Every slice is one PR that ships code or proof. Graph-only PRs are the exception.
+- No restating the graph in prose docs. Docs here are for humans: README, setup, the MQTT contract.
+
+## Rules
+
+- **Safety.** A load's current or power is never raised on stale or missing data; every uncertain path falls to
+  the load's floor or off. Hard limits come from the config file and cannot be raised over MQTT.
+- **Pure core.** Decision logic has no I/O and no `time.Now()`; clock and inputs are injected, so every control
+  behaviour has a deterministic test.
+- **Minimal dependencies.** Go standard library first. No frameworks; no build step for the HA card.
+- Static binary, `CGO_ENABLED=0`, linux/amd64 target; must also build and test on darwin/arm64.
+- Every claim of "works" needs a command that proves it (a test, a simulator run, a curl).
+- **Public-clean.** No secrets, no site addresses, hostnames or device identifiers, and no recorded site data
+  in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
+  otherwise. Synthetic scenarios are the main test data.
+- Changes to a deployed host need the owner's confirmation first.
+
+## Workflow
+
+```sh
+task sc:init          # fresh clone: staircase binary, skills, embedder, index, git hooks
+task sc:index         # after a pull
+task sc:update        # newer staircase binary and skills
+```
+
+Work reaches `main` only through pull requests (the pre-push hook refuses a direct push). Branch as
+`req/<NODE-ID>/<slug>`; commit messages cite the criteria they advance: `feat(alloc): … [REQ-X.C1, .C2]`.
+`/staircase-build` runs a slice end to end, including the blind review.
+
+Machine-specific context (where the predecessor repos and the site live) is in `CLAUDE.local.md`, which is
+git-ignored.

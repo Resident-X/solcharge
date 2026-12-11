@@ -1,0 +1,92 @@
+version: "3"
+
+# The requirement graph in specs/ is managed with staircase. The engine binary and the
+# /staircase-* skills come from the private Resident-X/staircase repo; these tasks fetch
+# and refresh them. STAIRCASE_REF floats on upstream main; hold a revision with
+# `task sc:update STAIRCASE_REF=<sha>`.
+
+vars:
+  STAIRCASE_MODULE: github.com/Resident-X/staircase/engine/cmd/staircase
+  STAIRCASE_REPO: git@github.com:Resident-X/staircase.git
+  STAIRCASE_REF: main
+  # Upstream skills not installed here (start-work targets the staircase repo's own epics).
+  SKIP_SKILLS: start-work
+  SPECS_DIR: specs
+
+tasks:
+  sc:install:
+    desc: Install or update the staircase binary at ./engine/staircase (repo-local, never on PATH)
+    env:
+      GOBIN: "{{.ROOT_DIR}}/engine"
+      GOPRIVATE: github.com/Resident-X/*
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: url.git@github.com:.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/
+    cmds:
+      - go install {{.STAIRCASE_MODULE}}@{{.STAIRCASE_REF}}
+
+  sc:sync-skills:
+    desc: Install the upstream /staircase-* skills into .claude/skills at STAIRCASE_REF (repo-* skills are left alone)
+    cmds:
+      - |
+        set -euo pipefail
+        tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+        git init -q "$tmp"
+        git -C "$tmp" remote add origin {{.STAIRCASE_REPO}}
+        git -C "$tmp" fetch -q --depth 1 --filter=blob:none origin {{.STAIRCASE_REF}}
+        git -C "$tmp" sparse-checkout set .claude/skills
+        git -C "$tmp" checkout -q FETCH_HEAD
+        mkdir -p .claude/skills
+        manifest=.claude/skills/.upstream-skills
+        if [ -f "$manifest" ]; then
+          while IFS= read -r name; do
+            case "$name" in ''|.|..|*/*|repo-*) continue ;; esac
+            rm -rf ".claude/skills/$name"
+          done < "$manifest"
+        fi
+        names=()
+        for path in "$tmp"/.claude/skills/*; do
+          name=$(basename "$path")
+          case "$name" in repo-*) echo "upstream ships $name, which collides with the repo-* prefix" >&2; exit 1 ;; esac
+          case " {{.SKIP_SKILLS}} " in *" $name "*) continue ;; esac
+          cp -R "$path" ".claude/skills/$name"
+          names+=("$name")
+        done
+        printf '%s\n' "${names[@]}" > "$manifest.new" && mv "$manifest.new" "$manifest"
+        echo "skills synced from {{.STAIRCASE_REF}}"
+
+  sc:embed:
+    desc: Link the machine-wide embedder cache so `query --mode semantic|hybrid` works
+    cmds:
+      - |
+        set -euo pipefail
+        cache="${STAIRCASE_MODEL_CACHE:-$HOME/.cache/staircase/models}"
+        if [ ! -d "$cache/potion-retrieval-32M" ]; then
+          echo "no embedder at $cache/potion-retrieval-32M (task sc:download-embed-model in the staircase repo)"; exit 1
+        fi
+        ln -sfn "$cache" .staircase/models
+
+  sc:index:
+    desc: Rebuild the graph index from specs/ (after a pull or a hand edit)
+    cmds:
+      - ./engine/staircase build ./{{.SPECS_DIR}}
+
+  sc:init:
+    desc: Bootstrap a fresh clone (binary, skills, embedder, index, git hooks)
+    cmds:
+      - task: sc:install
+      - task: sc:sync-skills
+      - task: sc:embed
+      - task: sc:index
+      - task: repo:hooks
+
+  sc:update:
+    desc: Update the binary and skills to STAIRCASE_REF (the graph and schema are untouched)
+    cmds:
+      - task: sc:install
+      - task: sc:sync-skills
+
+  repo:hooks:
+    desc: Arm the tracked git hooks (pre-push refuses a direct push to main)
+    cmds:
+      - git config core.hooksPath .githooks
