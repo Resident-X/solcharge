@@ -30,3 +30,5 @@ links:
     type: targets
   - target: REQ-HA-UNAVAILABLE-001.C3
     type: targets
+  - target: TSK-ENERGY-ACCOUNTING
+    type: depends-on
