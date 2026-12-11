@@ -80,8 +80,10 @@ func TestHarnessReportsSeededDifference(t *testing.T) {
 	rep := ft.errs[0]
 	for _, want := range []string{
 		"oracle test TestSeeded",
-		"2 of 4 ticks differ; the first is tick 3",
-		"10s after the stream's first tick",
+		"2 of 4 ticks differ, in 1 run(s)",
+		"run 1: ticks 3 to 4 (2 ticks): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus)",
+		"tick 3, at 2026-12-07 12:00:10 UTC (10s after the stream's first tick)",
+		"tick 4, at 2026-12-07 12:00:15 UTC (15s after the stream's first tick)",
 		"predecessor command: charge 10 A",
 		"new core command:    off in the predecessor's terms (0 W; binding constraint no-sustained-surplus)",
 		"grid -3000 W received 0s ago",
@@ -93,6 +95,48 @@ func TestHarnessReportsSeededDifference(t *testing.T) {
 		if !strings.Contains(rep, want) {
 			t.Errorf("report lacks %q:\n%s", want, rep)
 		}
+	}
+}
+
+// SOL-CORE-FOUNDATION.C3: every differing tick falls in a reported run.
+// Differences far apart, or differing in another way, are separate runs, each
+// named with its first and last tick in full; an agreeing tick ends a run.
+func TestHarnessReportsEveryDifferingRun(t *testing.T) {
+	charge8 := OracleCommand{Kind: "charge", Amps: 8}
+	var ticks []Tick
+	for i := 0; i < 40; i++ {
+		cmd := pause
+		switch {
+		case i == 2, i == 3, i == 5: // two runs of the same difference, split by an agreeing tick
+			cmd = charge10
+		case i >= 30 && i <= 32: // far apart, and a different difference
+			cmd = charge8
+		case i == 33:
+			cmd = charge10
+		}
+		ticks = append(ticks, tick(i, cmd, 0))
+	}
+	ft := run(Entry{Status: Compared}, ticks...)
+	if len(ft.errs) != 1 {
+		t.Fatalf("want one failure, got %v", ft.errs)
+	}
+	rep := ft.errs[0]
+	for _, want := range []string{
+		"7 of 40 ticks differ, in 4 run(s)",
+		"run 1: ticks 3 to 4 (2 ticks): predecessor charge 10 A",
+		"run 2: tick 6 (1 tick): predecessor charge 10 A",
+		"run 3: ticks 31 to 33 (3 ticks): predecessor charge 8 A, new core off",
+		"run 4: tick 34 (1 tick): predecessor charge 10 A",
+		"tick 31, at 2026-12-07 12:02:30 UTC (2m30s after the stream's first tick)",
+		"tick 33, at 2026-12-07 12:02:40 UTC (2m40s after the stream's first tick)",
+		"tick 34, at 2026-12-07 12:02:45 UTC",
+	} {
+		if !strings.Contains(rep, want) {
+			t.Errorf("report lacks %q:\n%s", want, rep)
+		}
+	}
+	if strings.Contains(rep, "tick 32, at") {
+		t.Errorf("a run's middle tick is reported in full:\n%s", rep)
 	}
 }
 
@@ -109,20 +153,30 @@ func TestHarnessPassesListedDivergence(t *testing.T) {
 }
 
 // SOL-CORE-FOUNDATION.C3: an exclusion citing a key the divergence decision
-// does not list is refused, whether or not the test differs.
+// does not list is refused, whether or not the test differs, and a refused
+// test still reports its differences.
 func TestHarnessRefusesUnlistedKey(t *testing.T) {
-	for _, k := range []Tick{tick(0, charge10, 0), tick(0, pause, 0)} {
-		ft := run(Entry{Status: Excluded, Key: "made-up-divergence"}, k)
-		if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], `"made-up-divergence", which DEC-PREDECESSOR-DIVERGENCES does not list`) {
-			t.Errorf("unlisted key with oracle %s: %v", k.Oracle, ft.errs)
+	const refused = `"made-up-divergence", which DEC-PREDECESSOR-DIVERGENCES does not list`
+	ft := run(Entry{Status: Excluded, Key: "made-up-divergence"}, tick(0, pause, 0))
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], refused) {
+		t.Errorf("unlisted key, no difference: %v", ft.errs)
+	}
+	ft = run(Entry{Status: Excluded, Key: "made-up-divergence"}, tick(0, pause, 0), tick(1, charge10, 0))
+	if len(ft.errs) != 2 || !strings.Contains(ft.errs[1], refused) {
+		t.Fatalf("unlisted key with a difference: %v", ft.errs)
+	}
+	for _, want := range []string{"run 1: tick 2 (1 tick): predecessor charge 10 A", "tick 2, at", "inputs: grid -3000 W",
+		`divergence: cites "made-up-divergence", which DEC-PREDECESSOR-DIVERGENCES does not list`} {
+		if !strings.Contains(ft.errs[0], want) {
+			t.Errorf("refused test's report lacks %q:\n%s", want, ft.errs[0])
 		}
 	}
 	h := &Harness{Registry: map[string]Entry{"TestSeeded": {Status: Excluded, Key: "x"}},
 		Listed: func() (map[string]bool, error) { return nil, fmt.Errorf("no file") }}
-	ft := &fakeTest{name: "TestSeeded"}
-	h.Observe(ft, 1, tick(0, pause, 0))
+	ft = &fakeTest{name: "TestSeeded"}
+	h.Observe(ft, 1, tick(0, charge10, 0))
 	ft.end()
-	if len(ft.errs) != 1 {
+	if len(ft.errs) != 2 || !strings.Contains(ft.errs[0], "run 1: tick 1") || !strings.Contains(ft.errs[1], "cannot read the listed divergences") {
 		t.Errorf("an unreadable divergence list: %v", ft.errs)
 	}
 }
@@ -135,7 +189,7 @@ func TestHarnessPendingReportsWithoutFailing(t *testing.T) {
 		t.Fatalf("pending test failed: %v", ft.errs)
 	}
 	if len(ft.logs) != 1 || !strings.Contains(ft.logs[0], "pending: SOL-CORE-RAISE-AND-START will compare it") ||
-		!strings.Contains(ft.logs[0], "1 of 2 ticks differ") {
+		!strings.Contains(ft.logs[0], "1 of 2 ticks differ, in 1 run(s)") {
 		t.Errorf("report: %v", ft.logs)
 	}
 }
@@ -158,6 +212,10 @@ func TestHarnessVerdicts(t *testing.T) {
 	ft = run(Entry{Status: NotCommand}, tick(0, pause, 0))
 	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "not a command test") {
 		t.Errorf("not-a-command test calling the step: %v", ft.errs)
+	}
+	ft = run(Entry{}, tick(0, pause, 0), tick(1, charge10, 0))
+	if len(ft.errs) != 2 || !strings.Contains(ft.errs[0], "run 1: tick 2") || !strings.Contains(ft.errs[1], "unknown parity status") {
+		t.Errorf("an entry with no status must fail and still report: %v", ft.errs)
 	}
 }
 
@@ -232,7 +290,7 @@ func TestShim(t *testing.T) {
 
 // SOL-CORE-FOUNDATION.C3: the listed divergence keys are read from the
 // decision's file in the graph, without the graph tool, and only list items
-// that open with a key count.
+// in the decision's text that open with a key count.
 func TestListedDivergencesReadFromGraph(t *testing.T) {
 	keys, err := ListedDivergences()
 	if err != nil {
@@ -243,7 +301,7 @@ func TestListedDivergencesReadFromGraph(t *testing.T) {
 			t.Errorf("key %q not read from %s (got %v)", k, DivergencesFile, keys)
 		}
 	}
-	got := ParseDivergences("text: |\n  - `a-key`: why\n  - `b2`: why\n  - not a key\noptions_considered:\n  - option: `c-key`\n  mentions `d-key`: inline\n")
+	got := ParseDivergences("id: X\n- `z-key`: before\ntext: |\n  - `a-key`: why\n  - `b2`: why\n  - not a key\nrationale: |\n  - `r-key`: a key under rationale is not listed\noptions_considered:\n  - option: `c-key`\n  mentions `d-key`: inline\n  - `e-key`: in the options\n")
 	if len(got) != 2 || !got["a-key"] || !got["b2"] {
 		t.Errorf("parsed %v", got)
 	}

@@ -191,7 +191,9 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	s.ticks = append(s.ticks, record{tick: k, in: in, core: d})
 }
 
-// finish gives the test's verdict from its registry entry.
+// finish gives the test's verdict from its registry entry. Every stream's
+// differences are reported on every path, including when the entry itself is
+// refused; the verdict decides only whether they fail the test.
 func (h *Harness) finish(tb testing.TB) {
 	tb.Helper()
 	h.mu.Lock()
@@ -201,70 +203,118 @@ func (h *Harness) finish(tb testing.TB) {
 
 	name, _, _ := strings.Cut(tb.Name(), "/")
 	entry, ok := h.Registry[name]
+	refusal, divergence := "", "none; this difference rests on no listed divergence"
 	switch {
 	case !ok:
-		tb.Errorf("parity: oracle test %s calls the decision step but has no parity registry entry", name)
-		return
-	case entry.Status == NotCommand:
-		tb.Errorf("parity: oracle test %s is registered as not a command test, but it calls the decision step", name)
-		return
-	case entry.Status == Excluded:
-		listed, err := h.Listed()
-		if err != nil {
-			tb.Errorf("parity: cannot read the listed divergences: %v", err)
-			return
-		}
-		if !listed[entry.Key] {
-			tb.Errorf("parity: oracle test %s is excluded citing divergence key %q, which DEC-PREDECESSOR-DIVERGENCES does not list", name, entry.Key)
-			return
+		refusal = fmt.Sprintf("parity: oracle test %s calls the decision step but has no parity registry entry", name)
+	default:
+		switch entry.Status {
+		case Compared, Pending:
+		case NotCommand:
+			refusal = fmt.Sprintf("parity: oracle test %s is registered as not a command test, but it calls the decision step", name)
+		case Excluded:
+			listed, err := h.Listed()
+			switch {
+			case err != nil:
+				refusal = fmt.Sprintf("parity: cannot read the listed divergences: %v", err)
+				divergence = fmt.Sprintf("cites %q, but the listed divergences cannot be read", entry.Key)
+			case !listed[entry.Key]:
+				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing divergence key %q, which DEC-PREDECESSOR-DIVERGENCES does not list", name, entry.Key)
+				divergence = fmt.Sprintf("cites %q, which DEC-PREDECESSOR-DIVERGENCES does not list, so it rests on no listed divergence", entry.Key)
+			default:
+				divergence = fmt.Sprintf("rests on the listed divergence %q (DEC-PREDECESSOR-DIVERGENCES)", entry.Key)
+			}
+		default:
+			refusal = fmt.Sprintf("parity: oracle test %s has a registry entry with unknown parity status %d", name, entry.Status)
 		}
 	}
+	fails := refusal != "" || entry.Status == Compared
 	for _, s := range ts.order {
-		rep := report(name, entry, s)
-		switch {
+		switch rep := report(name, entry, s, divergence); {
 		case rep == "":
-		case entry.Status == Compared:
+		case fails:
 			tb.Error(rep)
 		default: // pending, or excluded on a listed key
 			tb.Log(rep)
 		}
 	}
+	if refusal != "" {
+		tb.Error(refusal)
+	}
+}
+
+// signature is how a tick differs: the predecessor's command, the core's in
+// the predecessor's terms, and the constraint that bound the core.
+type signature struct {
+	oracle, core OracleCommand
+	binding      core.Binding
+}
+
+// diffRun is a stretch of consecutive ticks that differ in the same way.
+type diffRun struct {
+	first, last int
+	sig         signature
+}
+
+// differences groups the stream's differing ticks into runs. Every differing
+// tick falls in exactly one run.
+func differences(s *stream) (runs []diffRun, n int) {
+	for i, r := range s.ticks {
+		c := InOracleTerms(r.core.Command, r.tick)
+		if Same(r.tick.Oracle, c) {
+			continue
+		}
+		n++
+		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding}
+		if l := len(runs) - 1; l >= 0 && runs[l].last == i-1 && runs[l].sig == sig {
+			runs[l].last = i
+			continue
+		}
+		runs = append(runs, diffRun{first: i, last: i, sig: sig})
+	}
+	return runs, n
 }
 
 // report describes the stream's differences, or returns "" when there are
-// none: the first difference in full, then how many later ticks differ.
-func report(test string, e Entry, s *stream) string {
-	first, n := -1, 0
-	for i, r := range s.ticks {
-		if !Same(r.tick.Oracle, InOracleTerms(r.core.Command, r.tick)) {
-			if first < 0 {
-				first = i
-			}
-			n++
-		}
-	}
-	if first < 0 {
+// none: every run of ticks that differ in the same way, with its first and
+// last tick in full, and the divergence the differences rest on.
+func report(test string, e Entry, s *stream, divergence string) string {
+	runs, n := differences(s)
+	if n == 0 {
 		return ""
 	}
-	r := s.ticks[first]
-	k := r.tick
-	t0 := s.ticks[0].tick.Now
 	var b strings.Builder
 	fmt.Fprintf(&b, "parity difference in oracle test %s (stream %d; %s)\n", test, s.n, e.describe())
-	fmt.Fprintf(&b, "  %d of %d ticks differ; the first is tick %d, at %s (%s after the stream's first tick)\n",
-		n, len(s.ticks), first+1, k.Now.Format("2006-01-02 15:04:05 MST"), k.Now.Sub(t0))
-	fmt.Fprintf(&b, "  predecessor command: %s\n", k.Oracle)
-	fmt.Fprintf(&b, "  new core command:    %s in the predecessor's terms (%g W; binding constraint %s)\n",
+	fmt.Fprintf(&b, "  %d of %d ticks differ, in %d run(s) of consecutive ticks that differ in the same way\n", n, len(s.ticks), len(runs))
+	for i, r := range runs {
+		span := fmt.Sprintf("tick %d (1 tick)", r.first+1)
+		if r.last != r.first {
+			span = fmt.Sprintf("ticks %d to %d (%d ticks)", r.first+1, r.last+1, r.last-r.first+1)
+		}
+		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s)\n",
+			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding)
+		writeTick(&b, s, r.first)
+		if r.last != r.first {
+			writeTick(&b, s, r.last)
+		}
+	}
+	b.WriteString("  divergence: " + divergence)
+	return b.String()
+}
+
+// writeTick writes one tick in full: its time, both commands, the binding
+// constraint and the inputs.
+func writeTick(b *strings.Builder, s *stream, i int) {
+	r := s.ticks[i]
+	k := r.tick
+	fmt.Fprintf(b, "    tick %d, at %s (%s after the stream's first tick)\n",
+		i+1, k.Now.Format("2006-01-02 15:04:05 MST"), k.Now.Sub(s.ticks[0].tick.Now))
+	fmt.Fprintf(b, "      predecessor command: %s\n", k.Oracle)
+	fmt.Fprintf(b, "      new core command:    %s in the predecessor's terms (%g W; binding constraint %s)\n",
 		InOracleTerms(r.core.Command, k), r.core.Command.W, r.core.Binding)
-	fmt.Fprintf(&b, "  inputs: grid %s; PV %s; load draw %s; voltage %g V; floor %g A (%g W); grid bound %s, draw bound %s\n",
+	fmt.Fprintf(b, "      inputs: grid %s; PV %s; load draw %s; voltage %g V; floor %g A (%g W); grid bound %s, draw bound %s\n",
 		reading(k.GridW, k.GridAt, k.Now), reading(k.PVW, k.PVAt, k.Now), draw(k), volts(k.VoltageV),
 		k.FloorA, CoreConfig(k).Load.FloorW, k.StaleAfter, 3*k.MeterInterval)
-	if e.Status == Excluded {
-		fmt.Fprintf(&b, "  divergence: rests on the listed divergence %q (DEC-PREDECESSOR-DIVERGENCES)", e.Key)
-	} else {
-		b.WriteString("  divergence: none; this difference rests on no listed divergence")
-	}
-	return b.String()
 }
 
 func reading(w float64, at, now time.Time) string {
