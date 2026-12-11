@@ -2,12 +2,12 @@ id: TSK-CORE-PARITY.C2
 type: criterion
 title: Every uncertain input leaves the load at its floor or off in the new core
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 closes_by: cascade
 text: |
-  Across the core's tests, no command raises a load on stale, missing or unconfirmed data.
+  Across the core's tests, no command raises a load on stale, missing or unconfirmed data; a load whose fail-safe is unconfirmed may run at no more than its floor.
 links:
   - target: TSK-CORE-PARITY
     type: criterion-of
