@@ -4,9 +4,9 @@ category: functional
 title: A load that takes less than it is offered is not offered much more than it takes
 status: active
 priority: must
-version: 1
+version: 2
 text: |
-  While a load persistently draws less than its commanded level, the system shall keep that level no more than the configured headroom above the load's measured draw.
+  While a load persistently draws less than its commanded level, the system shall keep that level no more than the configured headroom above the load's measured draw, or at the load's floor where that is higher.
 links:
   - target: OBL-OBJECTIVE-001.C1
     type: derives-from
