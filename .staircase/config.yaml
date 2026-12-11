@@ -9,10 +9,6 @@ specs_dir: specs
 # Single owner, AI builds: self-seal is admissible.
 gating_profile: solo-autonomous
 
-hierarchy:
-  enforce_decomposition: false
-  require_rationale: true
-
 # `staircase next` ranks actionable work by priority weight x leverage / effort.
 build_order:
   combination_rule: "lexicographic"
@@ -37,7 +33,7 @@ executor_assignments:
   - tier: small-fast
     provider: anthropic
     model: claude-haiku-5-5
-    invocation: claude -p --model claude-haiku-5-5 --effort medium --output-format json --allowedTools "{tools}" < {prompt_file}
+    invocation: claude -p --model claude-haiku-5-5 --effort low --output-format json --allowedTools "{tools}" < {prompt_file}
   - tier: mid-tier
     provider: anthropic
     model: claude-sonnet-5-5
@@ -45,4 +41,4 @@ executor_assignments:
   - tier: reasoning-tier
     provider: anthropic
     model: claude-opus-5-5
-    invocation: claude -p --model claude-opus-5-5 --effort medium --output-format json --allowedTools "{tools}" < {prompt_file}
+    invocation: claude -p --model claude-opus-5-5 --effort high --output-format json --allowedTools "{tools}" < {prompt_file}
