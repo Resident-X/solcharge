@@ -1,0 +1,88 @@
+id: DEL-MULTI-LOAD
+type: deliverable
+category: epic
+title: Continuous and on/off loads share surplus by priority and meet their deadlines
+status: active
+level: epic
+version: 1
+text: |
+  On/off load control, demands and their windows, the deadline planner (time to target, latest start), one-off requests, and allocation of surplus between loads by priority.
+links:
+  - target: RM-FIRST-RELEASE.C3
+    type: derives-from
+  - target: TSK-DEVICE-ONBOARDING
+    type: depends-on
+  - target: TSK-BENCHMARK
+    type: depends-on
+  - target: REQ-DISCRETE-ON-DRAW-001.C1
+    type: targets
+  - target: REQ-DISCRETE-ON-DRAW-001.C2
+    type: targets
+  - target: REQ-GIVE-WAY-001.C1
+    type: targets
+  - target: REQ-GIVE-WAY-001.C2
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C1
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: targets
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001.C1
+    type: targets
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001.C2
+    type: targets
+  - target: REQ-DEMAND-WINDOWS-001.C1
+    type: targets
+  - target: REQ-DEMAND-WINDOWS-001.C2
+    type: targets
+  - target: REQ-WINDOW-ENERGY-001.C1
+    type: targets
+  - target: REQ-WINDOW-ENERGY-001.C2
+    type: targets
+  - target: REQ-LATEST-START-001.C1
+    type: targets
+  - target: REQ-LATEST-START-001.C2
+    type: targets
+  - target: REQ-LATEST-START-001.C3
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C1
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C2
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C1
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C3
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C2
+    type: targets
+  - target: REQ-NO-PROGRESS-001.C1
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C1
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C2
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C3
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C1
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C2
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C3
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C4
+    type: targets
+  - target: REQ-ENTITLEMENT-OWN-LOAD-001.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C2
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C2
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C4
+    type: targets
+  - target: JRN-SET-POLICY-001.C3
+    type: targets

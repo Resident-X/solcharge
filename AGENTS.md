@@ -30,6 +30,19 @@ and change it through the engine (`/staircase-author`), never by hand-editing `.
 - A finding that matters later becomes a node. PR text and chat are not read again.
 - GitHub issues are triaged into graph nodes (`/usage-issue-triage`), then closed with a pointer to the node.
 
+## Delivery chain
+
+The levels are roadmap (`RM-`), epic (`DEL-`) and task (`TSK-`); solutions (`SOL-`) are the buildable leaves, one
+PR each. A level exists only where the work beneath it warrants one:
+
+- A roadmap's criteria are its phases. A phase holds epics, or tasks directly when its work is a small set of
+  solutions.
+- An epic groups several tasks. Do not create an epic over a single task.
+- Solutions attach to a task. A solution may attach directly to an existing epic when a task would only wrap that
+  one solution; never author a task just to hold a single solution.
+- There is no milestone level. Upstream skills and docs that say "milestone" mean whichever of epic or task fits
+  here.
+
 ## Keep it small
 
 Part of the point of this repo is to show that staircase fits a small project. Guardrails:

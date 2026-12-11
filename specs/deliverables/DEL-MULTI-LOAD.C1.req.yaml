@@ -1,0 +1,13 @@
+id: DEL-MULTI-LOAD.C1
+type: criterion
+title: On the benchmark, two loads of different control shapes meet every achievable deadline
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  On the benchmark's multi-load scenarios, a continuous and an on/off load share surplus in priority order and every deadline that the loads' limits allow is met.
+links:
+  - target: DEL-MULTI-LOAD
+    type: criterion-of

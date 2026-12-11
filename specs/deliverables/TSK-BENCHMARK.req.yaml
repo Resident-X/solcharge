@@ -1,0 +1,48 @@
+id: TSK-BENCHMARK
+type: deliverable
+category: task
+title: A control change can be judged on the benchmark
+status: active
+level: task
+version: 1
+text: |
+  Reproducible synthetic scenarios covering the conditions the system must handle, a simulated site battery, the site recorder, and comparison of a candidate against a baseline with noise reported.
+links:
+  - target: RM-FIRST-RELEASE.C2
+    type: derives-from
+  - target: TSK-ENERGY-ACCOUNTING
+    type: depends-on
+  - target: TSK-RUNNING-SYSTEM
+    type: depends-on
+  - target: REQ-SCENARIO-GENERATOR-001.C1
+    type: targets
+  - target: REQ-SCENARIO-GENERATOR-001.C2
+    type: targets
+  - target: REQ-SCENARIO-GENERATOR-001.C3
+    type: targets
+  - target: REQ-BENCH-COMPARE-001.C1
+    type: targets
+  - target: REQ-BENCH-COMPARE-001.C2
+    type: targets
+  - target: REQ-SITE-RECORDER-001.C1
+    type: targets
+  - target: REQ-SITE-RECORDER-001.C2
+    type: targets
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C1
+    type: targets
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C2
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C1
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C2
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C3
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C4
+    type: targets
+  - target: REQ-BATTERY-ACCOUNTING-001.C1
+    type: targets
+  - target: REQ-BATTERY-ACCOUNTING-001.C2
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C6
+    type: targets

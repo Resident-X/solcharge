@@ -1,0 +1,50 @@
+id: TSK-HOME-AUTOMATION
+type: deliverable
+category: task
+title: The site and every load are run from the home-automation system
+status: active
+level: task
+version: 1
+text: |
+  The home-automation integration: a site device and one device per load, their state, progress, alerts, requests and policy controls, built to the usability obligation and the journeys' experience criteria.
+links:
+  - target: RM-FIRST-RELEASE.C4
+    type: derives-from
+  - target: DEL-MULTI-LOAD
+    type: depends-on
+  - target: REQ-HA-ALERTS-001.C1
+    type: targets
+  - target: REQ-HA-ALERTS-001.C2
+    type: targets
+  - target: REQ-HA-ALERTS-001.C3
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C1
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C3
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C4
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C2
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets
+  - target: JRN-SET-POLICY-001.C5
+    type: targets
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: JRN-SET-POLICY-001.C7
+    type: targets
+  - target: OBL-USABILITY-001.C2
+    type: targets
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: OBL-USABILITY-001.C6
+    type: targets

@@ -1,0 +1,30 @@
+id: TSK-SITE-TRIAL
+type: deliverable
+category: task
+title: The new system runs at a real site with simulated loads, operated from home automation
+status: active
+level: task
+version: 1
+text: |
+  Live simulation at a real site: simulated loads run in real time on the site's own measurements, and the site and the simulated loads are shown and operated from the home-automation system, so the new system can run at a site that has solar but not yet the loads it controls.
+links:
+  - target: RM-FIRST-RELEASE.C1
+    type: derives-from
+  - target: TSK-RUNNING-SYSTEM
+    type: depends-on
+  - target: REQ-LIVE-SIMULATION-001.C1
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C2
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C3
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C4
+    type: targets
+  - target: REQ-HA-SITE-VIEW-001.C1
+    type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C1
+    type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C2
+    type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C3
+    type: targets

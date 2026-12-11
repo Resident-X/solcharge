@@ -71,7 +71,6 @@ types:
     description: "What must be produced — temporal commitment with lifecycle and sequencing"
     categories:
       roadmap:   { directory: deliverables, prefix: RM }
-      milestone: { directory: deliverables, prefix: MS }
       epic:      { directory: deliverables, prefix: DEL }
       task:      { directory: deliverables, prefix: TSK }
       solution:  { directory: solutions,    prefix: SOL }
@@ -85,7 +84,7 @@ types:
 
       # Optional temporal metadata per DEC-TEMPORAL-METADATA-OPTIONAL /
       # REQ-TEMPORAL-METADATA-001. Permitted on categories
-      # {roadmap, milestone, epic, task}; forbidden on {solution} and
+      # {roadmap, epic, task}; forbidden on {solution} and
       # on all criterion / requirement nodes. target_date is an RFC 3339
       # instant parsed by the engine and indexed for deadline queries;
       # target_label is a free-form vocabulary string preserved verbatim
@@ -170,11 +169,11 @@ types:
     # belt-and-braces for the soft-typing field-bag path.
     category_field_admission:
       target_date:
-        permitted_categories: [roadmap, milestone, epic, task]
+        permitted_categories: [roadmap, epic, task]
       target_label:
-        permitted_categories: [roadmap, milestone, epic, task]
+        permitted_categories: [roadmap, epic, task]
       level:
-        permitted_categories: [roadmap, milestone, epic, task]
+        permitted_categories: [roadmap, epic, task]
       design_question_answers:
         permitted_categories: [solution]
       locus:
@@ -951,13 +950,13 @@ actor_types:
 # leaf (today carried as `category: solution` on `type: deliverable`;
 # Phase 7 promotes solution to its own type).
 
+# solcharge: levels are added only as the work beneath warrants (AGENTS.md,
+# "Delivery chain").
 deliverable_hierarchy:
   - id: roadmap
     label: Roadmap
   - id: epic
     label: Epic
-  - id: milestone
-    label: Milestone
   - id: task
     label: Task
 

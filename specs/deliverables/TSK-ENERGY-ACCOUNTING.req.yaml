@@ -1,0 +1,50 @@
+id: TSK-ENERGY-ACCOUNTING
+type: deliverable
+category: task
+title: Each load's energy is split by source and loss, and survives restarts
+status: active
+level: task
+version: 1
+text: |
+  Energy accounting per load: solar, intended and unintended import, losses and missed surplus by binding constraint, sessions, cost components and persistence across restarts.
+links:
+  - target: RM-FIRST-RELEASE.C1
+    type: derives-from
+  - target: DEL-CORE-PARITY
+    type: depends-on
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C3
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C1
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-RECORDS-PERSIST-001.C1
+    type: targets
+  - target: REQ-RECORDS-PERSIST-001.C2
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C1
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C2
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C3
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C1
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C2
+    type: targets
+  - target: REQ-CHARGE-LEVEL-TARGET-001.C1
+    type: targets
+  - target: REQ-CHARGE-LEVEL-TARGET-001.C2
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C2
+    type: targets

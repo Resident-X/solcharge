@@ -1,0 +1,12 @@
+id: REQ-LIVE-SIMULATION-001.C3
+type: criterion
+title: A simulated device's household-driven state is set from home automation
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  The state of each simulated device that a household would change in use, such as a vehicle being connected, its state of charge, or hot water being drawn, can be set from the home-automation system.
+links:
+  - target: REQ-LIVE-SIMULATION-001
+    type: criterion-of

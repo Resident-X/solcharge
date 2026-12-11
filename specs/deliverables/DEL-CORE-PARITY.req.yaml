@@ -1,0 +1,118 @@
+id: DEL-CORE-PARITY
+type: deliverable
+category: epic
+title: The new decision core matches the predecessor on one continuous load
+status: active
+level: epic
+version: 1
+text: |
+  A pure decision core, clock and inputs injected, controls one continuous load from the site signal: when surplus is sustained, how far to raise, when to cut, caps, holds and every fall to the floor. The predecessor's engine and its tests run beside it as an oracle, so every difference is either listed as intentional or is a defect.
+links:
+  - target: RM-FIRST-RELEASE.C1
+    type: derives-from
+  - target: REQ-FRESHNESS-001.C1
+    type: targets
+  - target: REQ-FRESHNESS-001.C2
+    type: targets
+  - target: REQ-FRESHNESS-001.C3
+    type: targets
+  - target: REQ-SUSTAINED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-SUSTAINED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C1
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C2
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C2
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C3
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C1
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C2
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C2
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C2
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C1
+    type: targets
+  - target: REQ-LOST-LOAD-001.C2
+    type: targets
+  - target: REQ-LOST-LOAD-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C2
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
+    type: targets
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: targets
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+    type: targets
+  - target: REQ-REFUSED-REDUCTION-001.C1
+    type: targets
+  - target: REQ-REFUSED-REDUCTION-001.C2
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C1
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C1
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C2
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C3
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C4
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C1
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C2
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C3
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C1
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C2
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C3
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C3
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C4
+    type: targets
+  - target: REQ-REQUEST-PROMPTNESS-001.C1
+    type: targets
+  - target: REQ-REQUEST-PROMPTNESS-001.C2
+    type: targets

@@ -1,0 +1,13 @@
+id: TSK-SITE-TRIAL.C1
+type: criterion
+title: The system controls a live simulated charger on a real site, operated from home automation
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  At a site with live measurements, the system controls a simulated charger running in real time, and the site's measurements, its surplus and the simulated charger are shown and operated from the home-automation system.
+links:
+  - target: TSK-SITE-TRIAL
+    type: criterion-of

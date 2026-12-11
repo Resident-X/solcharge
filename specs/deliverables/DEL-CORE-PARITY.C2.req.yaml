@@ -1,0 +1,13 @@
+id: DEL-CORE-PARITY.C2
+type: criterion
+title: Every uncertain input leaves the load at its floor or off in the new core
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  Across the core's tests, no command raises a load on stale, missing or unconfirmed data.
+links:
+  - target: DEL-CORE-PARITY
+    type: criterion-of

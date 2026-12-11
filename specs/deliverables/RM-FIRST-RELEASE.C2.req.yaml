@@ -1,0 +1,13 @@
+id: RM-FIRST-RELEASE.C2
+type: criterion
+title: 'Phase 2: any control version can be scored against another'
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  Any two control versions can be compared on reproducible synthetic days and on recorded days, with the difference reported against noise.
+links:
+  - target: RM-FIRST-RELEASE
+    type: criterion-of
