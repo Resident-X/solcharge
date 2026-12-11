@@ -9,7 +9,7 @@ vars:
   STAIRCASE_MODULE: github.com/Resident-X/staircase/engine/cmd/staircase
   STAIRCASE_REPO: git@github.com:Resident-X/staircase.git
   STAIRCASE_REF: main
-  # Upstream skills not installed here (start-work targets the staircase repo's own epics).
+  # Upstream skills not installed here: start-work targets the staircase repo's own epics; this repo tracks its own copy.
   SKIP_SKILLS: start-work
   SPECS_DIR: specs
 

@@ -9,6 +9,8 @@ specs/.staircase-apply.lock
 # upstream staircase skills, installed by `task sc:sync-skills`; repo-owned skills are named repo-*
 /.claude/skills/*
 !/.claude/skills/repo-*/
+# start-work is owned here: upstream's targets the engine repo, so sc:sync-skills skips it (SKIP_SKILLS)
+!/.claude/skills/start-work/
 # staircase binary, installed repo-locally by `task sc:install`
 /engine/
 .DS_Store

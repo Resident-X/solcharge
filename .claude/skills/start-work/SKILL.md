@@ -1,0 +1,98 @@
+---
+name: start-work
+description: Operator skill owned by this repository (the upstream start-work targets the Staircase engine's own epics, so `task sc:sync-skills` skips it via SKIP_SKILLS and this copy is tracked) — the entry point for a build or slicing session on the solcharge graph. Reads the latest daily full verification of main when it exists, then asks the operator to pick a target from the first release's open epics and phase tasks before doing anything else, then sets up a fresh worktree off the latest main, asks `next` what is actionable, lets the operator pick, and routes the pick to /stage0-build (solutions) or /staircase-plan (tasks to slice). Holds the operator's session policy: when to continue, when to pause, how to fan out. Use at the start of every delivery session.
+---
+
+# Start work — pick an item from `next` and route it
+
+A **thin launcher** for this repository. Process rules live in the skills it routes to (`/stage0-build`,
+`/staircase-build`, `/staircase-plan`) and in AGENTS.md (delivery levels, slice size, fast builds, safety). This
+file holds only the session steps and the operator's pause policy, never a copy of their rules.
+
+## Steps (in order)
+
+1. **Daily result, then target.** The session's first action is one read of the latest daily full verification of
+   `main`: run `task check:daily` if the Taskfile has it (`task --list-all | grep -q '^\* check:daily'`). Its first
+   output line is the verdict word: `green`, `red`, `none` or `unknown`. Until that task exists, the result is
+   `none (daily run not set up yet)`. Show the result above the list and do not investigate it. A `red` result adds
+   an option 0, *fix the daily failure*, with its run link; on that pick, investigate the run and target a
+   corrective solution under the task or epic that owns the failing code. `unknown` or `none` adds no option and
+   does not delay the target question.
+
+   Then ask the target question at once. Build its list from one read,
+   `./engine/staircase tree RM-FIRST-RELEASE --open --depth 2 --format json` from the main checkout, and run
+   nothing else before the operator answers. The read may lag `main`; that is fine for a menu, and step 4's `next`
+   runs against the fresh worktree. List, in this order:
+   1. **Whole release** `RM-FIRST-RELEASE`: let `next` pick the highest-leverage item across the release.
+   2. Every open epic and phase task the tree read returns, in build order. Show each as `id — title` with its
+      category (epic or task); show an epic's open tasks indented under it.
+   3. **Other.** The operator names a node.
+
+   If the tree read fails (no binary, no index), show options 1 and Other and say why the rest is missing. Do not
+   go and fix it before asking.
+2. **Worktree (only after the pick).** `git fetch origin main` now, so the worktree includes everything merged
+   since the session started; then `git worktree add -b <tmp-branch> ../solcharge-wt-<random> origin/main`. The
+   Bash tool's working directory falls back to the main checkout between calls, so prefix every command with
+   `cd <worktree> &&`. Copy `CLAUDE.local.md` from the main checkout into the worktree (it is untracked and holds
+   where the predecessor repos and recorded days live).
+3. **Rebuild.** `task sc:init` in the worktree: engine, upstream skills, embedder link, index, git hooks. The
+   homework's hybrid search needs the embedder.
+4. **Find work.** `./engine/staircase next <TARGET-ID> --format json`. Read the whole payload: it is
+   self-describing, so take each value with the meaning shipped beside it.
+5. **Choose.** Show the top 5 actionable items with their kind and ask the operator to pick:
+   - `ready-build`: build a solution.
+   - `awaiting-confirmation`: a solution whose brief must be confirmed before it can be built.
+   - `slice-needed`: slice a task (or an epic's own end-to-end criterion).
+
+   The operator may name an item outside the five. Items in different `next --lanes` lanes can run in parallel
+   sessions; blocked items wait for their `depends-on`.
+6. **Branch.** `git -C <worktree> branch -m req/<CHOSEN-ID>/<short-slug>`.
+7. **Run. Do not skip; start it immediately:**
+   - `ready-build` or `awaiting-confirmation` → `/stage0-build <SOL-ID>`. For `awaiting-confirmation`, its Step 1b
+     confirms the brief before the build.
+   - `slice-needed` → `/stage0-build` Step 0, then `/staircase-plan` on the item, slicing large per AGENTS.md
+     ("Slice solutions large"). **The session ends at the graph PR** (author → validate → blind review → PR).
+     Building the new solutions is a new session started from `/start-work`. Never cross from slicing into code in
+     one session.
+8. **Close.** When the PR is raised, give the end-of-session summary in plain terms (what now works and how it was
+   proven). Name every engine or skill usage problem met during the session (a command that misbehaved, a skill
+   step that did not fit this repository) so the operator can decide whether to report it upstream.
+
+## Session policy
+
+- **Continue automatically** when the path is clear, either obvious from the start or made clear by homework, and
+  you are not recommending a model change. A model change is the operator's call (`/staircase-build`'s
+  tier-inadequacy rule).
+- **Facts and design choices are the operator's.** A fact only the operator holds (their site, their devices,
+  what a device actually does on the bench) and a design choice between workable options (a margin, a protocol
+  behaviour, a trade-off against the predecessor) are brought to them with a recommendation, never settled on
+  their behalf. Homework supplies the facts the choice rests on.
+- **The deployed site is the owner's.** Changing a deployed host, or anything that touches the real site's devices
+  or measurement feed, needs the operator's confirmation first, every time (AGENTS.md).
+- **Homework before any pause.** When something is unclear, blocked or contradictory with no obvious
+  best-practice answer, fan out in parallel (foreground) to:
+  - recent commits and PRs;
+  - the personas and journeys the work serves;
+  - related requirements and decisions, including cross-cutting ones found by `query`, not only the item's
+    lineage;
+  - the predecessor's design, tuning and research docs and its engine tests (paths in `CLAUDE.local.md`), which
+    are the parity oracle and the record of rejected variants.
+
+  Pick each agent's model tier by its task and resolve it through `/staircase-wf`'s tier→model table. Tell every
+  agent to discover with the engine CLI (`capabilities <cmd>` on an unknown flag), never guess commands, and report
+  node IDs and conclusions, not file dumps. Tell each agent that time matters: do not spend time that can be
+  avoided. Fan out again on specifics if the first pass raises new unknowns.
+- **Then decide.** If the homework makes the correct choice clear (strategic, maintainable, reusing a shared seam
+  where reasonable; correct, not easy), proceed, even if it differs from these steps. Pause only if it is still
+  genuinely unclear, and bring a plain-language recommendation grounded in the graph and the work done, never a
+  blind "which do you want?".
+- **A failure that is not the slice's.** When a check fails on something the branch did not touch, first
+  `git fetch` and look at what has merged to `main` since the worktree was cut. Another session may already have
+  fixed it, and a rebase clears it. Only if `main` still carries it, find or author the solution that owns it,
+  and have the blocked solution `depends-on` it.
+- **Fast checks only.** A build runs the fast tests of the packages it affects, never whole suites; slow tests run
+  on demand for the area being changed (AGENTS.md, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
+- **Hard stops** (`/stage0-build`): a finding class that recurs in a later review round, and the end of fix
+  round 3 without a clean review. These signal a design problem; stop and bring a recommendation.
+- **Token discipline.** Keep the main context light: delegate reading to fresh, narrowly-briefed agents and keep
+  only their conclusions.
