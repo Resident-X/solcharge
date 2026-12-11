@@ -349,3 +349,28 @@ func TestGapBoundNeverExceedsFreshness(t *testing.T) {
 		t.Errorf("a 50 s gap within both bounds ended the run: %+v", run)
 	}
 }
+
+// SOL-CORE-FOUNDATION.C5: a gap of exactly the grid's freshness bound is a
+// stale instant, so it restarts the run even when MaxGap is wider; a gap of
+// exactly MaxGap, below the freshness bound, is survived.
+// REQ-SUSTAINED-SURPLUS-001.C2
+func TestGapOfExactlyFreshnessBoundRestartsRun(t *testing.T) {
+	cfg := Config{Grid: grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
+	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
+	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, at(time.Minute))}, at(time.Minute))
+	if run.Start != at(time.Minute) || run.Duration() != 0 {
+		t.Errorf("run across a gap of exactly MaxAge: %+v, want a new run from the second reading", run)
+	}
+	// With no new reading, the tick exactly MaxAge after the last one ends
+	// the run (the reading is also stale there, so either test ends it).
+	run = NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
+	if run = NextRun(cfg, run, Inputs{Grid: reading(-3000, t0)}, at(time.Minute)); run.Active() {
+		t.Errorf("tick exactly MaxAge after the last reading: %+v, want no run", run)
+	}
+	inclusive := Config{Grid: grid, MaxGap: 12 * time.Second}
+	run = NextRun(inclusive, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
+	run = NextRun(inclusive, run, Inputs{Grid: reading(-3000, at(12*time.Second))}, at(12*time.Second))
+	if run.Start != t0 || run.Duration() != 12*time.Second {
+		t.Errorf("a gap of exactly MaxGap ended the run: %+v", run)
+	}
+}

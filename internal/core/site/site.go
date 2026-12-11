@@ -61,7 +61,8 @@ type Config struct {
 	Grid Bounds
 	// MaxGap is the longest gap between consecutive fresh site measurements
 	// that a run of sustained surplus survives. A run never survives a gap
-	// longer than Grid.MaxAge, whatever MaxGap says.
+	// of Grid.MaxAge or longer, whatever MaxGap says: at that age the last
+	// measurement is stale.
 	MaxGap time.Duration
 }
 
@@ -139,23 +140,29 @@ func (r Run) Duration() time.Duration {
 // so surplus seen before they went stale never counts after fresh ones return.
 // A gap between consecutive fresh site measurements longer than the gap bound
 // also ends it: as soon as the gap since the last one exceeds the bound, and a
-// new run starts at the next fresh measurement. The gap bound is cfg.MaxGap,
-// but never longer than the grid's freshness bound: a longer gap is a window
-// in which the last measurement went stale, even when no tick saw it stale.
+// new run starts at the next fresh measurement. See gapBreaks for the bound.
 func NextRun(cfg Config, prev Run, in Inputs, now time.Time) Run {
 	if !cfg.Fresh(in, now) {
 		return Run{Last: prev.Last}
 	}
-	maxGap := min(cfg.MaxGap, cfg.Grid.MaxAge)
 	latest := in.Grid.Received
 	if !latest.After(prev.Last) { // no new fresh measurement this tick
-		if prev.Active() && now.Sub(prev.Last) > maxGap {
+		if prev.Active() && cfg.gapBreaks(now.Sub(prev.Last)) {
 			return Run{Last: prev.Last}
 		}
 		return prev
 	}
-	if prev.Active() && latest.Sub(prev.Last) <= maxGap {
+	if prev.Active() && !cfg.gapBreaks(latest.Sub(prev.Last)) {
 		return Run{Start: prev.Start, Last: latest}
 	}
 	return Run{Start: latest, Last: latest}
+}
+
+// gapBreaks reports whether a gap since the run's last fresh measurement ends
+// the run. MaxGap is inclusive: a gap of exactly MaxGap is survived. The
+// grid's freshness bound keeps Fresh's own boundary: a gap of Grid.MaxAge or
+// more is a window in which the last measurement went stale, even when no
+// tick saw it stale, so it ends the run whatever MaxGap says.
+func (c Config) gapBreaks(gap time.Duration) bool {
+	return gap > c.MaxGap || gap >= c.Grid.MaxAge
 }
