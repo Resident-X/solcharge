@@ -540,6 +540,96 @@ func TestUnmeasuredDrawEndsTheStretch(t *testing.T) {
 	}
 }
 
+// SOL-CORE-RAISE-AND-START.C3: a site measurement first seen while the
+// load's own draw is not freshly measured never becomes a sample, even when
+// the draw is measured again on a later tick while it is still the newest
+// site measurement: it is the window's barrier, and evidence restarts at the
+// first site measurement after it. This holds with samples before it and with
+// an empty window, as when the load's first meter reading arrives after a
+// site measurement.
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1
+func TestUntrustedMeasurementNeverBecomesASample(t *testing.T) {
+	for _, maxGap := range gaps {
+		for _, c := range []struct {
+			name       string
+			before     bool          // samples were taken before the untrusted one
+			untrusted  time.Duration // its receive time
+			drawBefore time.Duration // the load's last draw reading before it
+		}{
+			{"after samples", true, 50 * time.Second, 20 * time.Second},
+			{"empty window", false, 0, -time.Minute},
+		} {
+			t.Run(fmt.Sprintf("%s/gap bound %s", c.name, maxGap), func(t *testing.T) {
+				cfg := Config{Grid: grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+				var w Window
+				var run Run
+				for i := range 5 {
+					if !c.before {
+						break
+					}
+					d := time.Duration(i) * 5 * time.Second
+					w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
+				}
+				u := c.untrusted
+				w = unmeasuredStep(cfg, &run, w, 3000, u, c.drawBefore, u)
+				if len(w.Samples) != 0 || w.Barrier != at(u) {
+					t.Fatalf("setup: %d samples, barrier %s", len(w.Samples), w.Barrier.Sub(t0))
+				}
+				// The draw is measured again 5 s on; the untrusted site
+				// measurement is still the newest.
+				if w = unmeasuredStep(cfg, &run, w, 3000, u, u+5*time.Second, u+5*time.Second); len(w.Samples) != 0 {
+					t.Fatalf("the site measurement at %s became a sample once the draw was measured again: %+v", u, w.Samples)
+				}
+				for i := range 3 {
+					d := u + time.Duration(10+5*i)*time.Second
+					w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
+				}
+				if first := w.Samples[0].At; first != at(u+10*time.Second) || len(w.Samples) != 3 {
+					t.Errorf("%d samples from %s, want 3 from %s: evidence restarts after the barrier",
+						len(w.Samples), first.Sub(t0), u+10*time.Second)
+				}
+			})
+		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: while the latest sample's site measurement is
+// still the newest, a load measurement received after it re-takes the sample
+// net of that measurement when the sample was taken net of an older one, so
+// the newest sample a start or rise rests on is net of a load measurement no
+// older than its site measurement. A sample taken mid-change stays
+// mid-change when re-taken, whatever the load's state says by then, and a
+// sample already net of a load measurement no older than its site
+// measurement is kept as it is.
+// REQ-CHANGE-CONFIRMATION-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C2
+func TestLatestSampleRetakenNetOfNewerDraw(t *testing.T) {
+	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	draw := Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	var run Run
+	step := func(w Window, drawW float64, drawAt, now time.Duration, mid bool) Window {
+		in := Inputs{Grid: reading(-3000, at(10*time.Second))} // one site measurement, at 10 s
+		s := NetSurplus(cfg, in, reading(drawW, at(drawAt)), draw, at(now))
+		run = NextRun(cfg, run, in, at(now))
+		return NextWindow(cfg, w, run, in, s, mid, 5*time.Minute, at(now))
+	}
+	// At 10 s the load was last measured at 5 s drawing 3000 W: 6000 W.
+	w := step(Window{}, 3000, 5*time.Second, 10*time.Second, true)
+	if l, _ := w.Latest(); len(w.Samples) != 1 || l.W != 6000 || l.DrawAt != at(5*time.Second) {
+		t.Fatalf("setup: %+v", w.Samples)
+	}
+	// At 15 s a reading shows it stopped: the sample is re-taken at 3000 W.
+	w = step(w, 0, 15*time.Second, 15*time.Second, false)
+	if l, _ := w.Latest(); len(w.Samples) != 1 || l.W != 3000 || l.Mean != 3000 || l.DrawAt != at(15*time.Second) || !l.MidChange {
+		t.Errorf("after a newer load reading: %+v, want one mid-change sample of 3000 W net of the reading at 15 s", w.Samples)
+	}
+	// At 20 s another reading: the sample is already net of one no older
+	// than its site measurement, and stays as it is.
+	w = step(w, 500, 20*time.Second, 20*time.Second, false)
+	if l, _ := w.Latest(); len(w.Samples) != 1 || l.W != 3000 || l.DrawAt != at(15*time.Second) {
+		t.Errorf("after a further reading: %+v, want the sample kept", w.Samples)
+	}
+}
+
 // SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window holds one unbroken run:
 // stale site data empties it, a gap longer than the bound between samples
 // (or since the last) drops everything before it, and a site measurement

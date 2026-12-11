@@ -103,6 +103,9 @@ type Surplus struct {
 	GridFresh bool
 	// DrawFresh reports whether the load's own draw measurement is fresh.
 	DrawFresh bool
+	// DrawAt is the receive time of the load's draw measurement W is net of;
+	// set only when Valid.
+	DrawAt time.Time
 }
 
 // NetSurplus derives surplus from the site's grid reading and the load's own
@@ -114,7 +117,7 @@ func NetSurplus(cfg Config, in Inputs, draw Reading, drawBounds Bounds, now time
 		s.GridW = in.Grid.Value
 	}
 	if s.GridFresh && s.DrawFresh {
-		s.W, s.Valid = draw.Value-in.Grid.Value, true
+		s.W, s.Valid, s.DrawAt = draw.Value-in.Grid.Value, true, draw.Received
 	}
 	return s
 }
@@ -179,6 +182,11 @@ type Sample struct {
 	At time.Time
 	// W is the surplus in watts, as [Surplus.W].
 	W float64
+	// DrawAt is the receive time of the load's draw measurement W is net of.
+	// It can be older than At: the load's meter and the grid's report on
+	// their own schedules. A start or rise never rests on a newest sample
+	// whose DrawAt is older than its At (REQ-CHANGE-CONFIRMATION-001.C2).
+	DrawAt time.Time
 	// Mean is the recent mean of surplus as of this sample: the mean of this
 	// sample and the window's samples before it received no more than
 	// Config.Smooth before it, back to the newest mid-change sample, which
@@ -196,6 +204,12 @@ type Sample struct {
 // run of fresh measurements, oldest first. The zero value is empty.
 type Window struct {
 	Samples []Sample
+	// Barrier is the receive time of the newest site measurement of the run
+	// first seen without a trusted surplus, because the load's own draw was
+	// not freshly measured. It ends the stretch for good: no sample is ever
+	// taken from a site measurement received at or before it, even once the
+	// draw is measured again while that site measurement is still the newest.
+	Barrier time.Time
 }
 
 // Latest is the newest sample; ok is false when the window is empty.
@@ -208,45 +222,68 @@ func (w Window) Latest() (s Sample, ok bool) {
 
 // NextWindow advances the window by one tick, after the run has been
 // advanced to run. A new sample is added when surplus is valid and the site's
-// grid reading is newer than the window's latest sample; midChange marks it
-// as taken mid-change. The window holds samples over the current run only:
-// with no run it is empty, and samples from before the run's start are
-// dropped, so surplus seen before stale data or a gap never counts after it.
-// A new site measurement taken while the load's own draw is not freshly
-// measured yields no trusted surplus, so it drops every sample before it in
-// the same way: the surplus over that span is unknown and is never bridged.
-// A gap between consecutive samples, or since the latest one, that would end
-// a run drops every sample before it too; only a span with no site
-// measurement at all is bridged, within that bound. Samples older than keep
-// before now are dropped, except the newest of them, so a duration of keep
-// is always represented.
+// grid reading is newer than the window's latest sample and its barrier;
+// midChange marks it as taken mid-change. The window holds samples over the
+// current run only: with no run it is empty, and samples from before the
+// run's start are dropped, so surplus seen before stale data or a gap never
+// counts after it.
+//
+// A site measurement first seen while the load's own draw is not freshly
+// measured yields no trusted surplus: it becomes the barrier, which drops
+// every sample before it and keeps it from ever becoming a sample itself, so
+// the surplus over that span is unknown and is never bridged. A gap between
+// consecutive samples, or since the latest one, that would end a run drops
+// every sample before it too; only a span with no site measurement at all is
+// bridged, within that bound.
+//
+// While the latest sample's site measurement is still the newest, a draw
+// measurement received after it re-takes that sample net of the newer draw
+// when the sample was taken net of one older than its site measurement: the
+// newest sample then rests on a load measurement no older than the site
+// measurement, as a start or rise requires.
+//
+// Samples older than keep before now are dropped, except the newest of them,
+// so a duration of keep is always represented.
 // The result never shares storage with prev.
 func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChange bool, keep time.Duration, now time.Time) Window {
 	if !run.Active() {
 		return Window{}
 	}
+	barrier := prev.Barrier
 	var ss []Sample
 	for _, o := range prev.Samples {
 		if !o.At.Before(run.Start) {
 			ss = append(ss, o)
 		}
 	}
-	inRun := !in.Grid.Received.Before(run.Start)
-	add := s.Valid && inRun
+	at := in.Grid.Received
+	// first: a site measurement of the run seen for the first time.
+	first := s.GridFresh && !at.Before(run.Start) && at.After(barrier)
+	repair := false
 	if n := len(ss); n > 0 {
-		newer := in.Grid.Received.After(ss[n-1].At)
-		add = add && newer
-		gap := now.Sub(ss[n-1].At)
-		if add {
-			gap = in.Grid.Received.Sub(ss[n-1].At)
+		last := ss[n-1]
+		first = first && at.After(last.At)
+		repair = s.Valid && at.Equal(last.At) && last.DrawAt.Before(last.At) && s.DrawAt.After(last.DrawAt)
+		gap := now.Sub(last.At)
+		if first && s.Valid {
+			gap = at.Sub(last.At)
 		}
-		untrusted := s.GridFresh && !s.Valid && inRun && newer
-		if untrusted || cfg.gapBreaks(gap) {
-			ss = nil
+		if cfg.gapBreaks(gap) {
+			ss, repair = nil, false
 		}
 	}
-	if add {
-		smp := Sample{At: in.Grid.Received, W: s.W, MidChange: midChange}
+	if first && !s.Valid {
+		barrier, ss = at, nil
+	}
+	if repair {
+		// A sample taken mid-change stays mid-change, whatever the load's
+		// state says now: a later change can leave its site measurement
+		// before that change.
+		midChange = midChange || ss[len(ss)-1].MidChange
+		ss = ss[:len(ss)-1]
+	}
+	if first && s.Valid || repair {
+		smp := Sample{At: at, W: s.W, DrawAt: s.DrawAt, MidChange: midChange}
 		smp.Mean = smp.W
 		sum, k := 0.0, 0
 		all := append(ss, smp)
@@ -264,9 +301,9 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChang
 		i++
 	}
 	if len(ss) == 0 {
-		return Window{}
+		return Window{Barrier: barrier}
 	}
-	return Window{Samples: ss[i:]}
+	return Window{Samples: ss[i:], Barrier: barrier}
 }
 
 // SustainedFor is how long surplus has been sustained as ok judges it: the
@@ -280,8 +317,8 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChang
 // direction while the load moves to its new command, so the surplus over it
 // is unknown and evidence restarts at the first trusted sample after it. So
 // a dip seen only mid-change is never bridged by samples from before it. (A
-// site measurement taken while the load's draw is unmeasured ends it too: the
-// window drops every sample before it.) Only a span with no site measurement
+// site measurement first seen while the load's draw is unmeasured ends it
+// too: it becomes the window's barrier.) Only a span with no site measurement
 // is bridged, as a run survives it (see gapBreaks): a gap between consecutive
 // trusted samples that would end a run ends the stretch.
 //
