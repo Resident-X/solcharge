@@ -22,9 +22,10 @@ import (
 // watts. Every time, margin and tolerance is configuration.
 type Config struct {
 	// Site is the site layer's configuration, whose gap rule bounds how long
-	// a stretch of sustained surplus survives missing or mid-change
-	// measurements. The decision step sets it, and FloorW, from the one place
-	// each is configured.
+	// a stretch of sustained surplus survives missing site measurements only:
+	// a site measurement taken mid-change, or while the load's own draw is
+	// not freshly measured, ends the stretch. The decision step sets it, and
+	// FloorW, from the one place each is configured.
 	Site site.Config
 	// FloorW and MaxW bound the load's command when it runs; StepW is the
 	// resolution it is commanded in. Every level is a whole number of steps.
@@ -218,14 +219,16 @@ func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, Stat
 
 // start decides for a load that is off: it starts once surplus, with its
 // demand's grid allowance, has sustained its floor for the start time, at
-// the level the evidence supports above the floor. Every trusted sample over
-// the start time must support the floor with the export margin, and each
-// one's recent mean (the configured smoothing span) the floor with the
-// margin and the hysteresis, as the predecessor compares its smoothed
-// surplus with the floor before a start. A start is judged on every tick,
-// not once per site measurement, so a load that becomes available after
-// surplus has persisted starts at once; persistence is still measured only
-// over the samples, never to the current time.
+// the level the evidence supports above the floor. Over the start time,
+// every sample of an unbroken stretch, less the export margin, and each
+// one's recent mean (the configured smoothing span), less the margin and the
+// hysteresis, each with the allowance, must cover the floor, as the
+// predecessor compares its smoothed surplus with the floor before a start.
+// A mid-change sample, or a site measurement taken with the load's draw
+// unmeasured, ends the stretch (see site.Window.SustainedFor). A start is
+// judged on every tick, not once per site measurement, so a load that
+// becomes available after surplus has persisted starts at once; persistence
+// is still measured only over the samples, never to the current time.
 func start(cfg Config, in Inputs, s State, latest site.Sample, ok bool) (float64, Limit, State) {
 	switch {
 	case !s.following(cfg, 0, in):

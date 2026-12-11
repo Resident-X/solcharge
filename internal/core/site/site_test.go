@@ -1,6 +1,7 @@
 package site
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -385,20 +386,20 @@ func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now 
 	return NextWindow(cfg, w, *run, in, s, mid, keep, at(now))
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C2: the window answers how long surplus has
-// been sustained at a level: from the oldest to the newest sample of the
+// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window answers how long surplus
+// has been sustained at a level: from the oldest to the newest sample of the
 // newest stretch that keeps the level. A dip anywhere in the stretch cuts it
-// there; a mid-change sample is missing evidence, bridged only as a missing
-// measurement would be; and time passing with no new sample adds nothing.
+// there; a mid-change sample ends it, and the recent mean, whatever it
+// shows; and time passing with no new sample adds nothing.
 // REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C2
 func TestWindowSustainedFor(t *testing.T) {
 	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
 	var w Window
 	var run Run
-	values := []float64{3000, 3000, 900, 3000, 3000, 3000, 5000, 3000}
+	values := []float64{3000, 3000, 900, 3000, 3000, 3000, 3000, 3000}
 	for i, v := range values {
 		d := time.Duration(i) * 5 * time.Second
-		w = windowStep(cfg, &run, w, v, d, d, i == 6, 5*time.Minute)
+		w = windowStep(cfg, &run, w, v, d, d, false, 5*time.Minute)
 	}
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
 	if got := w.SustainedFor(cfg, above(2000)); got != 20*time.Second {
@@ -408,65 +409,141 @@ func TestWindowSustainedFor(t *testing.T) {
 		t.Errorf("sustained at 0.8 kW for %s, want the whole 35 s", got)
 	}
 	if got := w.SustainedFor(cfg, above(4000)); got != 0 {
-		t.Errorf("sustained at 4 kW for %s: only the mid-change sample showed it", got)
+		t.Errorf("sustained at 4 kW for %s, want 0", got)
 	}
 	// Five seconds on with no new sample, the evidence still spans 20 s.
 	w = windowStep(cfg, &run, w, 0, 35*time.Second, 40*time.Second, false, 5*time.Minute)
 	if got := w.SustainedFor(cfg, above(2000)); got != 20*time.Second {
 		t.Errorf("sustained at 2 kW for %s with no new sample, want 20 s: elapsed time is no evidence", got)
 	}
-	// The mean leaves mid-change samples out and spans the smoothing time.
+	// The mean spans the smoothing time.
 	latest, _ := w.Latest()
-	if want := (3000.0*5 + 900) / 6; math.Abs(latest.Mean-want) > 1e-9 { // samples at 5..35 s, the 30 s one mid-change
+	if want := (3000.0*6 + 900) / 7; math.Abs(latest.Mean-want) > 1e-9 { // samples at 5..35 s
 		t.Errorf("mean %v, want %v", latest.Mean, want)
+	}
+	// A mid-change sample at 40 s ends the stretch, and the mean, there.
+	for i, v := range []float64{5000, 2000, 2000} {
+		d := time.Duration(40+5*i) * time.Second
+		w = windowStep(cfg, &run, w, v, d, d, i == 0, 5*time.Minute)
+	}
+	if got := w.SustainedFor(cfg, above(2000)); got != 5*time.Second {
+		t.Errorf("sustained at 2 kW for %s past a mid-change sample, want 5 s: from 45 s", got)
+	}
+	if got := w.SustainedFor(cfg, above(4000)); got != 0 {
+		t.Errorf("sustained at 4 kW for %s: only the mid-change sample showed it", got)
+	}
+	if latest, _ := w.Latest(); latest.Mean != 2000 {
+		t.Errorf("mean %v past a mid-change sample, want 2000: the samples at 45 and 50 s only", latest.Mean)
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: a span of mid-change samples
-// longer than the gap bound ends the stretch whatever those samples show,
-// so a dip seen only mid-change is never bridged by the samples from before
-// it; a span the gap bound would survive as missing measurements is
-// survived. The rule is the same for a dip and a burst: a mid-change sample
-// is net of the load's old draw, so its value is no evidence either way.
-// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-RAISE-BOUND-001.C2
-func TestMidChangeSpanIsMissingEvidence(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+// gaps are gap bounds shorter and longer than a 10 s response time, up to
+// the grid's 60 s freshness bound: the rules below hold whatever the gap
+// bound, since only a span with no site measurement is bridged.
+var gaps = []time.Duration{12 * time.Second, 30 * time.Second, 60 * time.Second}
+
+// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: a mid-change sample ends the
+// stretch whatever it shows, however long the gap bound: evidence restarts
+// at the first trusted sample after it, so a dip seen only mid-change is
+// never bridged by the samples from before it. The rule is the same for a
+// dip and a burst: a mid-change sample is net of the load's old draw, so its
+// value is no evidence either way.
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-RAISE-BOUND-001.C2, REQ-START-SUSTAINED-001.C1
+func TestMidChangeSampleEndsTheStretch(t *testing.T) {
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
-	for _, c := range []struct {
-		name    string
-		midW    float64 // what the mid-change samples show
-		midFrom int     // the first mid-change sample, of samples every 5 s
-		midN    int
-		want    time.Duration
-	}{
-		{"a 15 s dip seen only mid-change", -2000, 4, 3, 5 * time.Second},
-		{"a 15 s burst seen only mid-change", 9000, 4, 3, 5 * time.Second},
-		{"one dip sample seen mid-change: a 10 s gap", -2000, 4, 1, 40 * time.Second},
-		{"trailing mid-change samples past the bound", -2000, 6, 3, 0},
-	} {
-		t.Run(c.name, func(t *testing.T) {
+	for _, maxGap := range gaps {
+		cfg := Config{Grid: grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+		for _, c := range []struct {
+			name    string
+			midW    float64 // what the mid-change samples show
+			midFrom int     // the first mid-change sample, of samples every 5 s
+			midN    int
+			want    time.Duration
+		}{
+			{"no mid-change sample", 0, 0, 0, 40 * time.Second},
+			{"a 15 s dip seen only mid-change", -2000, 4, 3, 5 * time.Second},
+			{"a 15 s burst seen only mid-change", 9000, 4, 3, 5 * time.Second},
+			{"one dip sample seen mid-change", -2000, 4, 1, 15 * time.Second},
+			{"one burst sample seen mid-change", 9000, 4, 1, 15 * time.Second},
+			{"trailing mid-change samples", 3000, 6, 3, 0},
+		} {
+			t.Run(fmt.Sprintf("%s/gap bound %s", c.name, maxGap), func(t *testing.T) {
+				var w Window
+				var run Run
+				for i := range 9 {
+					d := time.Duration(i) * 5 * time.Second
+					mid := c.midN > 0 && i >= c.midFrom && i < c.midFrom+c.midN
+					v := 3000.0
+					if mid {
+						v = c.midW
+					}
+					w = windowStep(cfg, &run, w, v, d, d, mid, 5*time.Minute)
+				}
+				if got := w.SustainedFor(cfg, above(2000)); got != c.want {
+					t.Errorf("sustained at 2 kW for %s, want %s", got, c.want)
+				}
+			})
+		}
+	}
+}
+
+// unmeasuredStep advances run and window by one tick at now on a fresh grid
+// reading of surplus surplusW, received at received, with the load's draw
+// last measured at drawAt.
+func unmeasuredStep(cfg Config, run *Run, w Window, surplusW float64, received, drawAt, now time.Duration) Window {
+	in := Inputs{Grid: reading(-surplusW, at(received))}
+	s := NetSurplus(cfg, in, reading(0, at(drawAt)), Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}, at(now))
+	*run = NextRun(cfg, *run, in, at(now))
+	return NextWindow(cfg, w, *run, in, s, false, 5*time.Minute, at(now))
+}
+
+// SOL-CORE-RAISE-AND-START.C3: a site measurement taken while the load's own
+// draw is not freshly measured ends the stretch, however long the gap bound:
+// the surplus it saw is unknown, so evidence restarts at the first sample
+// after the draw is measured again. A tick that brings no new site
+// measurement ends nothing.
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2
+func TestUnmeasuredDrawEndsTheStretch(t *testing.T) {
+	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
+	for _, maxGap := range gaps {
+		t.Run(fmt.Sprintf("gap bound %s", maxGap), func(t *testing.T) {
+			cfg := Config{Grid: grid, MaxGap: maxGap, Smooth: 30 * time.Second}
 			var w Window
 			var run Run
-			for i := range 9 {
+			for i := range 5 { // 0..20 s, the draw measured at every one
 				d := time.Duration(i) * 5 * time.Second
-				mid := i >= c.midFrom && i < c.midFrom+c.midN
-				v := 3000.0
-				if mid {
-					v = c.midW
-				}
-				w = windowStep(cfg, &run, w, v, d, d, mid, 5*time.Minute)
+				w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
 			}
-			if got := w.SustainedFor(cfg, above(2000)); got != c.want {
-				t.Errorf("sustained at 2 kW for %s, want %s", got, c.want)
+			// The draw goes stale at 50 s; a tick then with no new site
+			// measurement ends nothing.
+			w = unmeasuredStep(cfg, &run, w, 3000, 20*time.Second, 20*time.Second, 50*time.Second)
+			if len(w.Samples) != 0 && maxGap < 30*time.Second {
+				t.Fatalf("setup: %d samples", len(w.Samples))
+			}
+			if maxGap >= 30*time.Second && len(w.Samples) != 5 {
+				t.Fatalf("no new site measurement, draw stale: %d samples, want the 5 kept", len(w.Samples))
+			}
+			// Site measurements at 50 and 55 s, the draw unmeasured, show a dip.
+			for _, d := range []time.Duration{50 * time.Second, 55 * time.Second} {
+				if w = unmeasuredStep(cfg, &run, w, -2000, d, 20*time.Second, d); len(w.Samples) != 0 || !run.Active() {
+					t.Fatalf("at %s with the draw unmeasured: %d samples (run %+v), want none", d, len(w.Samples), run)
+				}
+			}
+			for i := range 4 { // the draw measured again from 60 s
+				d := time.Duration(60+5*i) * time.Second
+				w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
+			}
+			if got := w.SustainedFor(cfg, above(2000)); got != 15*time.Second {
+				t.Errorf("sustained at 2 kW for %s, want 15 s: from 60 s, never across the unmeasured span", got)
 			}
 		})
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C2: the window holds one unbroken run: stale
-// site data empties it, a gap longer than the bound between samples (or
-// since the last) drops everything before it, and a stale draw adds no
-// sample. Samples older than the keep time go, except the newest of them,
+// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window holds one unbroken run:
+// stale site data empties it, a gap longer than the bound between samples
+// (or since the last) drops everything before it, and a site measurement
+// with the draw unmeasured adds no sample and drops everything before it. Samples older than the keep time go, except the newest of them,
 // and the window never shares storage with the one it came from.
 // REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
 func TestWindowFollowsTheRun(t *testing.T) {
@@ -499,20 +576,15 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Samples) != 0 {
 		t.Errorf("13 s with no new reading kept %d samples, or the old reading came back", len(quiet.Samples))
 	}
-	// The load's draw unmeasured: the reading adds no sample, and once that
-	// has lasted longer than the gap bound the earlier samples go.
+	// The load's draw unmeasured: a new site measurement adds no sample and
+	// drops the earlier ones at once, though the run goes on
+	// (SOL-CORE-RAISE-AND-START.C3).
 	r = at15
-	unmeasured := w
-	for _, d := range []time.Duration{20 * time.Second, 25 * time.Second, 30 * time.Second} {
-		in := Inputs{Grid: reading(-3000, at(d))}
-		r = NextRun(cfg, r, in, at(d))
-		unmeasured = NextWindow(cfg, unmeasured, r, in, NetSurplus(cfg, in, Reading{}, grid, at(d)), false, time.Minute, at(d))
-		if want := 4; d < 30*time.Second && len(unmeasured.Samples) != want {
-			t.Errorf("at %s with the draw unmeasured: %d samples, want %d", d, len(unmeasured.Samples), want)
-		}
-	}
+	in := Inputs{Grid: reading(-3000, at(20*time.Second))}
+	r = NextRun(cfg, r, in, at(20*time.Second))
+	unmeasured := NextWindow(cfg, w, r, in, NetSurplus(cfg, in, Reading{}, grid, at(20*time.Second)), false, time.Minute, at(20*time.Second))
 	if len(unmeasured.Samples) != 0 || !r.Active() {
-		t.Errorf("15 s with the draw unmeasured kept %d samples (run %+v)", len(unmeasured.Samples), r)
+		t.Errorf("a site measurement with the draw unmeasured kept %d samples (run %+v)", len(unmeasured.Samples), r)
 	}
 	var long Window
 	run = Run{}

@@ -332,10 +332,11 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 // SOL-CORE-RAISE-AND-START.C3: a load measurement taken less than the
 // declared response time after a change never confirms it, however much
 // sustained surplus a rise has; the decision names the unconfirmed change
-// until the first measurement that confirms it, and the rise follows there.
-// The gap bound here bridges the mid-change span, so the surplus sustained
-// since before the start still counts once the change is confirmed.
-// REQ-CHANGE-CONFIRMATION-001.C1
+// until the first measurement that confirms it. The site measurements taken
+// before that are mid-change and end the stretch, even with a gap bound
+// longer than the span (C3, as amended), so the rise rests only on surplus
+// measured from the confirming reading on: need(+1400 W) = 28 s after it.
+// REQ-CHANGE-CONFIRMATION-001.C1, REQ-NO-OVERSTATED-SURPLUS-001.C2
 func TestMeasurementInsideResponseTimeNeverConfirms(t *testing.T) {
 	for _, resp := range []time.Duration{10 * time.Second, 20 * time.Second, 30 * time.Second} {
 		t.Run(resp.String(), func(t *testing.T) {
@@ -353,11 +354,21 @@ func TestMeasurementInsideResponseTimeNeverConfirms(t *testing.T) {
 				t.Fatalf("setup: started at %v W", l.d.Command.W)
 			}
 			// The load draws the floor from the next tick, measured at every
-			// tick. Surplus for 2800 W has lasted 30 s by 10 s after the start.
-			took := l.until(time.Minute, core.BindingUnconfirmed)
-			if took != resp+5*time.Second || l.d.Command.W != 2800 {
-				t.Fatalf("rose to %v W %s after the start, want 2800 W at the first reading more than %s after it",
-					l.d.Command.W, took, resp)
+			// tick; the first reading more than resp after the start confirms it.
+			start, confirm := l.now, resp+5*time.Second
+			for l.d.Command.W == c.Load.FloorW && l.now.Sub(start) < 2*time.Minute {
+				l.tick()
+				want := core.BindingNoSustainedSurplus
+				if l.now.Sub(start) < confirm {
+					want = core.BindingUnconfirmed
+				}
+				if l.d.Command.W == c.Load.FloorW && l.d.Binding != want {
+					t.Fatalf("at +%s: %+v, want the floor held naming %s", l.now.Sub(start), l.d, want)
+				}
+			}
+			if took := l.now.Sub(start); took != confirm+30*time.Second || l.d.Command.W != 2800 {
+				t.Fatalf("rose to %v W %s after the start, want 2800 W %s after it: 28 s of evidence from the confirming reading",
+					l.d.Command.W, took, confirm+30*time.Second)
 			}
 		})
 	}
@@ -551,12 +562,12 @@ func TestUnderdrawCapsTheOffer(t *testing.T) {
 	})
 }
 
-// SOL-CORE-RAISE-AND-START.C4: once the capped load again draws within the
-// tolerance of its command, raises resume under the normal rules: the cap
-// clears at the first reading of it more than the response time after the
-// cap, and the surplus the next rise rests on is measured afresh from there,
-// since the samples taken while the cap took effect (15 s, beyond the 12 s
-// gap bound) are missing evidence.
+// SOL-CORE-RAISE-AND-START.C4, .C3: once the capped load again draws within
+// the tolerance of its command, raises resume under the normal rules: the
+// cap clears at the first reading of it more than the response time after
+// the cap, and the surplus the next rise rests on is measured afresh from
+// there, since the samples taken while the cap took effect are mid-change
+// and end the stretch (C3), whatever the gap bound.
 // REQ-UNDERDRAW-HEADROOM-001.C2
 func TestRaisesResumeAfterUnderdraw(t *testing.T) {
 	l := newLoop(t, cfg)
@@ -588,12 +599,21 @@ func TestRaisesResumeAfterUnderdraw(t *testing.T) {
 }
 
 // SOL-CORE-RAISE-AND-START.C1, .C3: a dip seen only in the site measurements
-// taken mid-change is never bridged by the samples from before the change:
-// those samples are missing evidence, and a span of them longer than the gap
-// bound ends the stretch, whatever they show. The next rise then rests only
-// on surplus measured after the load responded.
+// taken mid-change is never bridged by the samples from before the change,
+// whatever the gap bound: a mid-change measurement ends the stretch, so the
+// next rise rests only on surplus measured after the load responded.
 // REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-RAISE-BOUND-001.C2
 func TestDipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T) {
+	for _, maxGap := range gapBounds {
+		t.Run(maxGap.String(), func(t *testing.T) {
+			c := cfg
+			c.Site.MaxGap = maxGap
+			dipSeenOnlyMidChangeBreaksRiseEvidence(t, c)
+		})
+	}
+}
+
+func dipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T, cfg core.Config) {
 	l := steady(t, cfg)
 	l.c.AddRule(func(o safetycheck.Observation) string {
 		if o.Raise() && o.Prev.W == 3000 && o.Now.Before(l.lastChange.Add(35*time.Second)) {
@@ -647,12 +667,26 @@ func TestRiseFollowsConfirmationWithoutFurtherWait(t *testing.T) {
 	}
 }
 
+// gapBounds are gap bounds shorter and longer than the 10 s response time,
+// up to the grid's 60 s freshness bound.
+var gapBounds = []time.Duration{12 * time.Second, 30 * time.Second, 60 * time.Second}
+
 // SOL-CORE-RAISE-AND-START.C2, .C3: a dip seen only in the site measurements
 // taken while a switch-off took effect is never bridged by the surplus from
-// before it: the start waits the full start time from the first sample
-// after the load's response.
+// before it, whatever the gap bound: the start waits the full start time
+// from the first sample after the load's response.
 // REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1
 func TestDipSeenOnlyMidChangeBreaksStartEvidence(t *testing.T) {
+	for _, maxGap := range gapBounds {
+		t.Run(maxGap.String(), func(t *testing.T) {
+			c := cfg
+			c.Site.MaxGap = maxGap
+			dipSeenOnlyMidChangeBreaksStartEvidence(t, c)
+		})
+	}
+}
+
+func dipSeenOnlyMidChangeBreaksStartEvidence(t *testing.T, cfg core.Config) {
 	l := newLoop(t, cfg)
 	l.surplusW = 3000
 	l.run(3 * time.Minute)
@@ -671,6 +705,41 @@ func TestDipSeenOnlyMidChangeBreaksStartEvidence(t *testing.T) {
 	if took != 65*time.Second || l.d.Command.W != 2800 {
 		t.Fatalf("started at %v W %s after the switch-off took effect, want 2800 W after 65 s: the start time from the first sample after it",
 			l.d.Command.W, took)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C2, .C3: a dip seen only by site measurements
+// taken while the load's own draw is not freshly measured is never bridged
+// by the surplus from before it, whatever the gap bound: those measurements
+// end the stretch, and the start waits the full start time from the first
+// sample after the draw is measured again. Bridged, it would start at +65 s.
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1
+func TestDipSeenOnlyWithDrawUnmeasuredBreaksStartEvidence(t *testing.T) {
+	for _, maxGap := range []time.Duration{30 * time.Second, 59 * time.Second} {
+		t.Run(maxGap.String(), func(t *testing.T) {
+			c := cfg
+			c.Site.MaxGap = maxGap
+			l := newLoop(t, c)
+			l.surplusW = 3000
+			l.run(20 * time.Second)
+			l.meterOff = true // the load's last reading, at 20 s, goes stale at 50 s
+			l.run(25 * time.Second)
+			if l.d.Command.W != 0 {
+				t.Fatalf("setup: %+v", l.d)
+			}
+			l.surplusW = -2000 // seen only by the site measurements at 50 and 55 s
+			for range 2 {
+				if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingStale {
+					t.Fatalf("at +%s with the draw unmeasured: %+v", l.now.Sub(t0), d)
+				}
+			}
+			l.surplusW, l.meterOff = 3000, false // measured again from 60 s
+			l.until(5*time.Minute, "")
+			if started := l.now.Sub(t0); started != 120*time.Second || l.d.Command.W != 2800 {
+				t.Fatalf("started at %v W at +%s, want 2800 W at +120 s: the start time from the first sample at 60 s",
+					l.d.Command.W, started)
+			}
+		})
 	}
 }
 

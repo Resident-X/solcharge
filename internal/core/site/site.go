@@ -179,14 +179,16 @@ type Sample struct {
 	At time.Time
 	// W is the surplus in watts, as [Surplus.W].
 	W float64
-	// Mean is the recent mean of surplus as of this sample: the mean of the
-	// window's samples that are not mid-change and were received no more than
-	// Config.Smooth before it, this one included when it is not mid-change.
+	// Mean is the recent mean of surplus as of this sample: the mean of this
+	// sample and the window's samples before it received no more than
+	// Config.Smooth before it, back to the newest mid-change sample, which
+	// ends a stretch of evidence and so ends the mean too. A mid-change
+	// sample's own mean is its value; nothing reads it.
 	Mean float64
 	// MidChange marks a sample taken while a commanded change of the load was
 	// in progress, before the load showed its response. Such a sample
-	// justifies holding or reducing draw and never raising it: the sustained
-	// query treats it as missing evidence, and the mean leaves it out.
+	// justifies holding or reducing draw and never raising it: it ends any
+	// stretch the sustained query measures, and the mean leaves it out.
 	MidChange bool
 }
 
@@ -210,10 +212,14 @@ func (w Window) Latest() (s Sample, ok bool) {
 // as taken mid-change. The window holds samples over the current run only:
 // with no run it is empty, and samples from before the run's start are
 // dropped, so surplus seen before stale data or a gap never counts after it.
+// A new site measurement taken while the load's own draw is not freshly
+// measured yields no trusted surplus, so it drops every sample before it in
+// the same way: the surplus over that span is unknown and is never bridged.
 // A gap between consecutive samples, or since the latest one, that would end
-// a run (the load's draw unmeasured for that long, say) drops every sample
-// before it in the same way. Samples older than keep before now are dropped,
-// except the newest of them, so a duration of keep is always represented.
+// a run drops every sample before it too; only a span with no site
+// measurement at all is bridged, within that bound. Samples older than keep
+// before now are dropped, except the newest of them, so a duration of keep
+// is always represented.
 // The result never shares storage with prev.
 func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChange bool, keep time.Duration, now time.Time) Window {
 	if !run.Active() {
@@ -225,14 +231,17 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChang
 			ss = append(ss, o)
 		}
 	}
-	add := s.Valid && !in.Grid.Received.Before(run.Start)
+	inRun := !in.Grid.Received.Before(run.Start)
+	add := s.Valid && inRun
 	if n := len(ss); n > 0 {
-		add = add && in.Grid.Received.After(ss[n-1].At)
+		newer := in.Grid.Received.After(ss[n-1].At)
+		add = add && newer
 		gap := now.Sub(ss[n-1].At)
 		if add {
 			gap = in.Grid.Received.Sub(ss[n-1].At)
 		}
-		if cfg.gapBreaks(gap) {
+		untrusted := s.GridFresh && !s.Valid && inRun && newer
+		if untrusted || cfg.gapBreaks(gap) {
 			ss = nil
 		}
 	}
@@ -240,11 +249,10 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChang
 		smp := Sample{At: in.Grid.Received, W: s.W, MidChange: midChange}
 		smp.Mean = smp.W
 		sum, k := 0.0, 0
-		for _, o := range append(ss, smp) {
-			if !o.MidChange && !o.At.Before(smp.At.Add(-cfg.Smooth)) {
-				sum += o.W
-				k++
-			}
+		all := append(ss, smp)
+		for j := len(all) - 1; j >= 0 && !all[j].MidChange && !all[j].At.Before(smp.At.Add(-cfg.Smooth)); j-- {
+			sum += all[j].W
+			k++
 		}
 		if k > 0 {
 			smp.Mean = sum / float64(k)
@@ -267,16 +275,18 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChang
 // sample, not to the current time: evidence covers only the span it was
 // measured over, so time passing with no new measurement adds none.
 //
-// A mid-change sample is missing evidence, whatever its value: its surplus
-// is the grid reading net of the load's old measured draw, wrong in either
-// direction while the load moves to its new command. The stretch survives a
-// span of them only as a run survives a missing measurement (see gapBreaks):
-// a gap between consecutive trusted samples, or from the newest trusted
-// sample to the newest sample, that would end a run ends the stretch. So a
-// dip seen only mid-change is never bridged by samples from before it.
+// A mid-change sample ends the stretch, whatever its value: its surplus is
+// the grid reading net of the load's old measured draw, wrong in either
+// direction while the load moves to its new command, so the surplus over it
+// is unknown and evidence restarts at the first trusted sample after it. So
+// a dip seen only mid-change is never bridged by samples from before it. (A
+// site measurement taken while the load's draw is unmeasured ends it too: the
+// window drops every sample before it.) Only a span with no site measurement
+// is bridged, as a run survives it (see gapBreaks): a gap between consecutive
+// trusted samples that would end a run ends the stretch.
 //
-// It is zero when the newest trusted sample fails ok, when there is none, or
-// when the stretch holds one sample. The window holds one unbroken run of
+// It is zero when the newest sample is mid-change or fails ok, when there is
+// none, or when the stretch holds one sample. The window holds one unbroken run of
 // fresh measurements, so the stretch never reaches across stale data or a
 // gap either.
 //
@@ -285,22 +295,15 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, s Surplus, midChang
 // them is in progress (REQ-NO-OVERSTATED-SURPLUS-001.C2).
 func (w Window) SustainedFor(cfg Config, ok func(Sample) bool) time.Duration {
 	var newest, oldest time.Time
-	next := time.Time{} // the trusted sample after the one in hand, or the newest sample
-	if n := len(w.Samples); n > 0 {
-		next = w.Samples[n-1].At
-	}
 	for i := len(w.Samples) - 1; i >= 0; i-- {
 		s := w.Samples[i]
-		if s.MidChange {
-			continue
-		}
-		if cfg.gapBreaks(next.Sub(s.At)) || !ok(s) {
+		if s.MidChange || !ok(s) || !oldest.IsZero() && cfg.gapBreaks(oldest.Sub(s.At)) {
 			break
 		}
 		if newest.IsZero() {
 			newest = s.At
 		}
-		oldest, next = s.At, s.At
+		oldest = s.At
 	}
 	if oldest.IsZero() {
 		return 0
