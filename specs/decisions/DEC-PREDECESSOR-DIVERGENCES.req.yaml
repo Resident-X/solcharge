@@ -3,20 +3,22 @@ type: decision
 category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
-version: 3
+version: 4
 decided_by: david
 decided_on: "2026-12-11"
 text: |
-  Parity with the predecessor (DEC-REBUILD-WITH-PREDECESSOR-PARITY) is checked except for these intentional divergences:
-  - the grid budget is not carried over (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER);
-  - import above the site's import limit can reduce a load to off, where the predecessor held its floor;
-  - raises in a forced run need confirmation of the last change, where the predecessor stepped up without it on stale charger data;
-  - a load whose fail-safe is not confirmed is held at its floor (DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR);
-  - grid draw a minimum-power allowance entitles is intended import, also while site data is stale, where the predecessor counted floor import as unintended;
-  - energy across restarts and gaps is accounted from the device meter (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER);
-  - losses are reported by constraint, without lag and floor classes (DEC-LOSSES-BY-BINDING-CONSTRAINT);
-  - requests outside their bounds are refused, where the predecessor clamped them;
-  - calibration results are proposed for the installer to adopt, not applied automatically (DEC-DEVICE-FACTS-FROM-DECLARATION).
+  Parity with the predecessor (DEC-REBUILD-WITH-PREDECESSOR-PARITY) is checked except for these intentional divergences, each named by its key:
+  - `grid-budget-dropped`: the grid budget is not carried over (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER);
+  - `import-limit-cuts-to-off`: import above the site's import limit can reduce a load to off, where the predecessor held its floor;
+  - `forced-raise-needs-confirmation`: raises in a forced run need confirmation of the last change, where the predecessor stepped up without it on stale charger data;
+  - `unconfirmed-fail-safe-holds-floor`: a load whose fail-safe is not confirmed is held at its floor (DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR);
+  - `allowance-import-intended`: grid draw a minimum-power allowance entitles is intended import, also while site data is stale, where the predecessor counted floor import as unintended;
+  - `energy-from-device-meter`: energy across restarts and gaps is accounted from the device meter (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER);
+  - `losses-by-constraint`: losses are reported by constraint, without lag and floor classes (DEC-LOSSES-BY-BINDING-CONSTRAINT);
+  - `out-of-bounds-requests-refused`: requests outside their bounds are refused, where the predecessor clamped them;
+  - `calibration-proposed-not-applied`: calibration results are proposed for the installer to adopt, not applied automatically (DEC-DEVICE-FACTS-FROM-DECLARATION).
+
+  A parity exclusion cites the key of the entry it rests on. A key is never reused for a different divergence; a dropped divergence's entry is removed with its key.
 
   Behaviour with no predecessor counterpart (for example a peak-import cap) is configured off in the parity comparison and needs no entry, because it changes no command the predecessor gives. An entry is added, with a version bump, in the change that makes a new default alter a command the predecessor would give.
 rationale: |

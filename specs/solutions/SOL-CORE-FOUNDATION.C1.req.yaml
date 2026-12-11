@@ -2,11 +2,11 @@ id: SOL-CORE-FOUNDATION.C1
 type: criterion
 title: Build checks run only the fast tests of affected packages, within budget, on both platforms
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
-text: |-
-  A build's checks run the fast tests of the changed packages and of the packages that depend on them, worked out from the code's own dependency graph, and finish within the configured time budget. Every test that cannot fit the configured per-test budget carries the slow marker, is never run by a build's checks, and can be run on demand for its own area. The code builds as a static linux/amd64 binary with cgo disabled, and builds and tests on darwin/arm64. Out of scope: the scheduled full run, which the next criterion covers.
+text: |
+  A build's checks run the fast tests of the changed packages and of the packages that depend on them, worked out from the code's own dependency graph, and finish within the configured time budget. A fast test that runs longer than the configured per-test budget fails the checks; a test marked slow is never run by a build's checks and can be run on demand for its own area. Every package compiles for linux/amd64 with cgo disabled, and builds and tests on darwin/arm64. Out of scope: the scheduled full run, which the next criterion covers, and the released binary, which TSK-RUNNING-SYSTEM delivers.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of

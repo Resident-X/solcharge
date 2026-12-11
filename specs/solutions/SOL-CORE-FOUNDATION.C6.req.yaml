@@ -2,11 +2,11 @@ id: SOL-CORE-FOUNDATION.C6
 type: criterion
 title: Every core decision is pure and every core test runs under the safety check
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The core's decision step takes configuration, inputs, previous state and the current time as arguments, performs no input or output and reads no clock, so every control behaviour has a deterministic test. It decides one tick at a time from inputs injected for that tick, so a reading or request arriving between ticks is used at the next tick and no two acts interleave within one decision. Every core test passes its commands through a check that fails the test when a command raises the load's draw while a site or load measurement the command relies on is stale or missing, or while the load's last change is unconfirmed. Out of scope: the drivers and the daemon, which perform the input and output.
+  The core's decision step takes configuration, inputs, previous state and the current time as arguments, performs no input or output and reads no clock, so every control behaviour has a deterministic test. It decides one tick at a time from inputs injected for that tick, so a reading or request arriving between ticks is used at the next tick and no two acts interleave within one decision. Every core test passes its commands through a check that fails the test when a command raises the load's draw while a site or load measurement the command relies on is stale or missing, or while the load's last change is unconfirmed, and a core test that calls the decision step other than through the check fails. The check judges from its own record of the commands and inputs it has seen, never from the core's own verdicts: a command raises the draw when it is above the previous command; staleness is as DEF-STALE-MEASUREMENT defines it, at the injected time; and a change is unconfirmed until a fresh load measurement received after it has been seen. Later work may tighten what confirms a change but never loosens the check. Out of scope: the drivers and the daemon, which perform the input and output.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of

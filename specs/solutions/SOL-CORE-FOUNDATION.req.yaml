@@ -3,9 +3,22 @@ type: deliverable
 category: solution
 title: Pure decision core with site freshness and sustained surplus, the predecessor parity harness, and fast affected-only build checks
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Sets up the rebuild's first code: a pure single-load decision core with injected clock and inputs, its site layer (measurement freshness, surplus net of the load's own measured draw, sustained-surplus runs), the predecessor engine run as an oracle through a tick-by-tick parity harness with a safety check on every core test, and build checks limited to the fast tests of affected packages with a scheduled full run.
+
+  Settled before build (readiness pass, 2026-12-11):
+  - Module `github.com/Resident-X/solcharge`, Go standard library only. The core and its site layer are new packages under `internal/` (DEC-LAYERED-PURE-DECISION-CORE: the site layer depends on nothing above it). The decision step's shape is config, inputs, previous state and current time in; command, binding constraint and next state out, with state and the binding-constraint set left open for the raise, cut, request and lost-load solutions to extend.
+  - Surplus is carried with its validity, not as a bare number, so later cut rules can act on the grid reading when the load's draw is unknown. Grid power is positive for import and negative for export, as in the predecessor. An optional measurement (such as PV) never makes surplus stale (REQ-SITE-MEASUREMENTS-001.C2).
+  - The binding-constraint set starts with stale measurements (DEF-BINDING-CONSTRAINT) and is a documented, extendable set.
+  - Oracle: the predecessor's `internal/engine` and its tests, copied into `internal/oracle` from solcharge-v1 commit d565138ff3fdd7940db8121a09735daa57d3e0c4. Engine files stay byte-identical apart from the package clause; only its test helpers gain the hook the harness uses to feed and read each tick. The provenance commit is recorded in the package documentation so the copy can be checked against the predecessor. The predecessor repository is never imported or required at build or test time.
+  - Parity exclusions cite a divergence by its key in DEC-PREDECESSOR-DIVERGENCES; a fast test checks every cited key exists in that decision's text in `specs/`.
+  - The safety check is an importable test-helper package that the raise, cut and lost-load solutions extend. It keeps its own record of the commands and inputs it sees and never reuses the core's own verdicts. A test fails if a core test calls the decision step other than through it.
+  - Slow marker: a slow test skips when `testing.Short()` is true; build checks run `go test -short`; a slow area runs on demand with a task naming the package pattern. A build-tag marker was rejected because it hides compile errors from builds.
+  - Affected packages are worked out from `go list` dependency data, as the changed packages plus every package that imports one (tests included), relative to the merge-base with `origin/main`. A change to `go.mod`, `go.sum`, `Taskfile.yml` or the CI workflows selects every package.
+  - Tuning values live as task-file variables: build-check budget 60 s, per-test budget 1 s (a fast test over it fails the check), full-run schedule daily at 03:00 Australian Eastern time.
+  - Task names: `check:round` (a build's checks, also run by pull-request CI on both platforms), `check:daily` (prints the latest scheduled run's verdict on its first line as `green`, `red`, `none` or `unknown`, with the run link on `red`), and a slow-area task. CI is GitHub-hosted on Linux amd64 and macOS arm64 (DEC-CI-GITHUB-HOSTED-RUNNERS); the scheduled run reports each failing test by package and test name in its summary.
+  - Recorded days are read only from `SOLCHARGE_REAL_DAYS`; their replay belongs to SOL-CORE-LOST-LOADS-AND-FULL-PARITY, which needs a load model.
 links:
   - target: TSK-CORE-PARITY.C1
     type: derives-from
@@ -37,6 +50,14 @@ links:
     type: uses-term
   - target: DEF-BINDING-CONSTRAINT
     type: uses-term
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: REQ-FRESHNESS-001.C2
+    type: targets
+  - target: REQ-FRESHNESS-001.C3
+    type: targets
+  - target: REQ-SUSTAINED-SURPLUS-001.C2
+    type: targets
 design_question_answers:
   - answered_by: SOL-CORE-FOUNDATION.C4
     class: new-condition

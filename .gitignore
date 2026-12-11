@@ -16,3 +16,6 @@ specs/.staircase-apply.lock
 .DS_Store
 # machine-specific agent context (paths, site); never tracked
 CLAUDE.local.md
+# stage0-build scratch (readiness reports, prompts, dispatch outputs) and its shared metrics log
+.stage0/
+.staircase/stage0-metrics.jsonl

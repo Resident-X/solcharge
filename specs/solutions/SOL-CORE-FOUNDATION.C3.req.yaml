@@ -2,11 +2,11 @@ id: SOL-CORE-FOUNDATION.C3
 type: criterion
 title: A parity harness compares the new core with the predecessor engine tick by tick and explains every difference
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The predecessor's decision engine and its tests run beside the new core as an oracle. Fed the same inputs at every tick for one continuous load, the harness compares the two commands and reports each difference naming the scenario, the tick, both commands and the inputs, legibly to a maintainer (human or AI agent) who has not read the oracle's code. A difference passes only when it rests on an intentional divergence listed in DEC-PREDECESSOR-DIVERGENCES, named by the exclusion; any other difference fails. The harness is proven by its own tests: a seeded difference it must report, and a difference resting on a listed divergence it must pass. Recorded days are read only from the location given at run time (SOLCHARGE_REAL_DAYS); the tests that replay them are marked slow and skip when none is given. Out of scope: parity of the raise, cut, cap, request and lost-load behaviours, which later work adds; predecessor tests of energy accounting, sessions and schedules.
+  The predecessor's decision engine and its tests, copied into this repository, run beside the new core as an oracle. Fed the same inputs at every tick for one continuous load, the harness compares the two commands and reports each difference naming the scenario, the tick, both commands, the inputs and the divergence entry it rests on or that none does, legibly to a maintainer (human or AI agent) who has not read the oracle's code. A difference passes only when its exclusion names the key of an intentional divergence listed in DEC-PREDECESSOR-DIVERGENCES; any other difference fails, and so does an exclusion naming a key the list does not hold. The harness is proven by its own tests: a seeded difference it must report, a difference resting on a listed divergence it must pass, and an exclusion naming an unlisted key it must refuse. Out of scope: replaying recorded days, which needs a load model and belongs to SOL-CORE-LOST-LOADS-AND-FULL-PARITY; parity of the raise, cut, cap, request and lost-load behaviours, which later work adds; predecessor tests of energy accounting, sessions and schedules.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of

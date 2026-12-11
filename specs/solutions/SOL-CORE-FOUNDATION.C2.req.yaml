@@ -2,11 +2,11 @@ id: SOL-CORE-FOUNDATION.C2
 type: criterion
 title: A scheduled full run against main reports regressions the builds did not run
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
-text: |-
-  A scheduled run executes every test, slow tests included, against the main branch at the configured interval and reports each failing test by package and test name, so a regression in any test a build did not run is reported within the configured interval. Tests that need recorded days skip in that run when no recorded days are given to it. Out of scope: providing recorded site data to the scheduled run, which never holds any.
+text: |
+  A scheduled run executes every test, slow tests included, against the main branch at the configured interval and reports each failing test by package and test name, so a regression in any test a build did not run is reported within the configured interval. A maintainer reads the latest scheduled run's verdict with one command. Tests that need recorded days skip in that run when no recorded days are given to it. Out of scope: providing recorded site data to the scheduled run, which never holds any.
 links:
   - target: SOL-CORE-FOUNDATION
     type: criterion-of
