@@ -23,8 +23,9 @@ const oraclePath = "github.com/Resident-X/solcharge/internal/oracle"
 //   - any import of the oracle is a finding: no other package, and no
 //     external test package of the oracle, may reach Step at all;
 //   - in the oracle's own package, a bare Step is allowed only as the name in
-//     its own declaration and inside the function parityStep, so neither the
-//     oracle's tests nor an added file can wrap it.
+//     its own declaration and, inside the function parityStep, as the
+//     function of a call, so neither the oracle's tests nor an added file can
+//     wrap it and parityStep cannot hand it on as a value.
 //
 // The guard on the core's decision step is in internal/core/safetycheck; this
 // half is removed with the oracle.
@@ -40,8 +41,9 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 	}
 	for _, decl := range f.Decls {
 		fd, _ := decl.(*ast.FuncDecl)
+		called := map[ast.Expr]bool{}
 		if fd != nil && fd.Recv == nil && fd.Name.Name == "parityStep" {
-			continue // the one sanctioned caller
+			called = callFuns(decl) // the one sanctioned caller, calls only
 		}
 		own := (*ast.Ident)(nil)
 		if fd != nil && fd.Recv == nil && fd.Name.Name == "Step" && !strings.HasSuffix(rel, "_test.go") {
@@ -54,13 +56,26 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 				return true
 			}
 			id, ok := n.(*ast.Ident)
-			if !ok || id.Name != "Step" || id == own || sels[id] || id.Obj != nil && id.Obj.Kind != ast.Fun {
+			if !ok || id.Name != "Step" || id == own || sels[id] || called[id] || id.Obj != nil && id.Obj.Kind != ast.Fun {
 				return true
 			}
 			out = append(out, fset.Position(id.Pos()).String()+": calls the predecessor's decision step other than through parityStep")
 			return true
 		})
 	}
+	return out
+}
+
+// callFuns collects every expression that is the function of a call within
+// the node: the only position in which parityStep may name Step.
+func callFuns(n ast.Node) map[ast.Expr]bool {
+	out := map[ast.Expr]bool{}
+	ast.Inspect(n, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			out[call.Fun] = true
+		}
+		return true
+	})
 	return out
 }
 
@@ -133,7 +148,8 @@ func TestDecisionStepOnlyThroughParityStep(t *testing.T) {
 
 // SOL-CORE-FOUNDATION.C3, SOL-CORE-FOUNDATION.C7: the guard catches each way
 // a file could reach the predecessor's decision step other than through
-// parityStep, so it cannot pass vacuously.
+// parityStep, so it cannot pass vacuously; inside parityStep, Step may only
+// be called, never held as a value.
 func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 	const hook = "func parityStep(p, s, in, st, now int) { Step(p, s, in, st, now) }\n"
 	cases := []struct {
@@ -148,6 +164,8 @@ func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 		{"external test package of the oracle", "internal/oracle/x_test.go", "package oracle_test\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nfunc f() { oracle.Step(p, s, in, st, now) }", 1},
 		{"dot import of the oracle", "internal/parity/x.go", "package parity\nimport . \"github.com/Resident-X/solcharge/internal/oracle\"\nfunc f() { Step(p, s, in, st, now) }", 1},
 		{"another package imports the oracle", "internal/x/x.go", "package x\nimport o \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = o.Step", 1},
+		{"raw step stored in a variable inside parityStep", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityStep(p, s, in, st, now int) { stepFn := Step; stepFn(p, s, in, st, now) }\n", 1},
+		{"raw step passed on from inside parityStep", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityStep(p, s, in, st, now int) { keep(Step) }\n", 1},
 		{"the hook", "internal/oracle/parity_hook_test.go", "package oracle\n" + hook, 0},
 		{"Step's own declaration", "internal/oracle/engine.go", "package oracle\nfunc Step(p, s, in, st, now int) {}", 0},
 		{"other steps and fields", "internal/oracle/x_test.go", "package oracle\nfunc f(s *site) { s.step() }\nfunc g() { r.Step = 1 }", 0},

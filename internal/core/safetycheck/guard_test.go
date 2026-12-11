@@ -22,7 +22,9 @@ const corePath = "github.com/Resident-X/solcharge/internal/core"
 // test or not:
 //   - a dot import of the core is a finding, since its Decide would be bare;
 //   - <import name>.Decide on the core's path is allowed only inside the body
-//     of the method Check.Decide in this package;
+//     of the method Check.Decide in this package, and there only as the
+//     function of a call, so the sanctioned body cannot hand the raw step on
+//     as a value;
 //   - in the core's own package, any Decide identifier other than the name in
 //     the decision step's own declaration is a finding, so the core cannot
 //     export a wrapper around it.
@@ -55,11 +57,15 @@ func decisionStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string
 		if fd != nil && inCore && fd.Recv == nil && fd.Name.Name == "Decide" {
 			own = fd.Name
 		}
+		called := map[ast.Expr]bool{}
+		if sanctioned {
+			called = callFuns(decl)
+		}
 		sels := map[*ast.Ident]bool{}
 		ast.Inspect(decl, func(n ast.Node) bool {
 			if sel, ok := n.(*ast.SelectorExpr); ok {
 				x, ok := sel.X.(*ast.Ident)
-				if ok && x.Obj == nil && coreNames[x.Name] && sel.Sel.Name == "Decide" && !sanctioned {
+				if ok && x.Obj == nil && coreNames[x.Name] && sel.Sel.Name == "Decide" && !called[sel] {
 					finding(sel)
 					sels[sel.Sel] = true
 				}
@@ -71,6 +77,20 @@ func decisionStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string
 			return true
 		})
 	}
+	return out
+}
+
+// callFuns collects every expression that is the function of a call within
+// the node: the only position in which a sanctioned body may name the raw
+// decision step.
+func callFuns(n ast.Node) map[ast.Expr]bool {
+	out := map[ast.Expr]bool{}
+	ast.Inspect(n, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			out[call.Fun] = true
+		}
+		return true
+	})
 	return out
 }
 
@@ -156,7 +176,8 @@ func TestDecisionStepOnlyThroughSafetyCheck(t *testing.T) {
 
 // SOL-CORE-FOUNDATION.C7: the guard catches each way a file could reach the
 // core's decision step other than through the safety check, so it cannot pass
-// vacuously.
+// vacuously; inside Check.Decide the raw step may only be called, never held
+// as a value.
 func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 	const imp = "import \"github.com/Resident-X/solcharge/internal/core\"\n"
 	const dot = "import . \"github.com/Resident-X/solcharge/internal/core\"\n"
@@ -174,6 +195,8 @@ func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 		{"exported wrapper in the core", "internal/core/core.go", "package core\nfunc Decide(a, b, c, d int) {}\nfunc Wrap(a, b, c, d int) { Decide(a, b, c, d) }", 1},
 		{"method named Decide in the core", "internal/core/core.go", "package core\nfunc Decide() {}\nfunc (s State) Decide() {}", 1},
 		{"second call in the safety check", "internal/core/safetycheck/safetycheck.go", "package safetycheck\n" + imp + sanctioned + "func g(a, b, c, d int) { core.Decide(a, b, c, d) }", 1},
+		{"raw step stored in a variable inside Check.Decide", "internal/core/safetycheck/safetycheck.go", "package safetycheck\n" + imp + "func (c *Check) Decide(a, b, c, d int) { raw := core.Decide; raw(a, b, c, d) }\n", 1},
+		{"raw step passed on from inside Check.Decide", "internal/core/safetycheck/safetycheck.go", "package safetycheck\n" + imp + "func (c *Check) Decide(a, b, c, d int) { keep(core.Decide) }\n", 1},
 		{"Decide on another type in the safety check", "internal/core/safetycheck/safetycheck.go", "package safetycheck\n" + imp + "type Other struct{}\nfunc (o Other) Decide(a, b, c, d int) { core.Decide(a, b, c, d) }", 1},
 		{"wrapper in an outside package", "internal/x/x.go", "package x\n" + imp + "func Step(a, b, c, d int) { core.Decide(a, b, c, d) }", 1},
 		{"the decision step's own declaration", "internal/core/core.go", "package core\nfunc Decide(a, b, c, d int) {}", 0},
