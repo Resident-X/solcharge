@@ -9,14 +9,14 @@ text: |
   A maintainer adds support for a new device type.
 
   Main success scenario:
-  1. The maintainer chooses the device type's control shape and adds support for its control interface.
-  2. The support reports the load's state and measured draw, applies the system's commands, and declares the device's limits, protections and fail-safe.
+  1. The maintainer chooses the device type's control shape and provides support for its control interface: a compiled driver for a protocol, or a device profile for a device on the site's message broker.
+  2. The driver or profile reports the load's state and measured draw, applies the system's commands, and declares the device's limits, protections and fail-safe.
   3. The maintainer tests it against a simulated device.
   4. An installer configures a load of the new type; the system schedules and allocates it like any other load of that control shape.
 
   Extensions:
   1a. The device needs a control shape the system does not have: adding it is a change to the decision logic, recorded as a decision, not part of this journey.
-  1b. The device communicates through the site's message broker under its own topics: the maintainer or installer writes a device profile for it instead of changing the system, and each site binds the profile to its device's topics.
+  1b. A device profile needs no change to the system; each site binds the profile to its device's own topics.
   2a. The device has no fail-safe of its own: the device type cannot be supported, because safety relies on device-owned fail-safes.
 links:
   - target: PER-MAINTAINER-001.C4

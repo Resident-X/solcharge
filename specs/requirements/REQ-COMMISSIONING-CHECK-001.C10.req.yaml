@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-CHECK-001.C10
+type: criterion
+title: Reported energy agrees with measured draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Over the check, the increase in the load's reported cumulative energy agrees with its measured draw integrated over time within the configured tolerance, or the mismatch is reported.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001
+    type: criterion-of

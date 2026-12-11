@@ -1,0 +1,12 @@
+id: REQ-DEVICE-SIMULATOR-001.C3
+type: criterion
+title: Any device profile can drive a simulated device
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A simulated device driven by any valid device profile publishes its values and takes commands as that profile describes, so a device type described by a profile can be exercised without hardware and without code of its own.
+links:
+  - target: REQ-DEVICE-SIMULATOR-001
+    type: criterion-of
