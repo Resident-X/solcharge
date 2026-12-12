@@ -1,0 +1,16 @@
+id: EVD-SOL-CORE-REQUESTS-AND-DEVICE-LIMITS-C1-TEST-4
+type: evidence
+title: test evidence for SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-12T11:37:24.260661Z"
+artifact:
+  kind: external
+  reference: internal/core/requests_test.go::TestMinimumOffHoldGivesWayToARequest
+  artifact_version: f4b2228ab00750aa007611479a06dbecd352b558
+attested_by: crun-6528ee42cabdc6b1
+links:
+  - target: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1
+    type: satisfies
