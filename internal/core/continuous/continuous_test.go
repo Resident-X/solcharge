@@ -1,6 +1,7 @@
 package continuous
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -57,6 +58,26 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 		if got, why, _ := Command(cfg, in, c.cmdW, c.s); got != c.wantW || why != c.wantLm {
 			t.Errorf("%s: %v W naming %d, want %v W naming %d", c.name, got, why, c.wantW, c.wantLm)
 		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C4: a load capped for drawing less than offered is
+// offered at most its measured draw plus the headroom, rounded down to its
+// resolution. With a fractional draw (16.3 A at 230 V, headroom 2 A) that is
+// 18 A, where the predecessor rounded the draw up first and offered 19 A:
+// divergence underdraw-cap-within-headroom (DEC-PREDECESSOR-DIVERGENCES).
+// REQ-UNDERDRAW-HEADROOM-001.C1
+func TestUnderdrawCapStaysWithinTheHeadroom(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{FloorW: 6 * 230, MaxW: 32 * 230, StepW: 230, HeadroomW: 2 * 230, ToleranceW: 345, ResponseTime: 10 * time.Second}
+	s := State{Change: t0.Add(-time.Minute), Capped: true}
+	in := Inputs{Draw: site.Reading{Value: 16.3 * 230, Received: t0}}
+	got, why, _ := Command(cfg, in, 24*230, s)
+	if want := 18.0 * 230; math.Abs(got-want) > 1e-6 || why != Headroom {
+		t.Fatalf("capped at %v W naming %d, want %v W (18 A) naming %d", got, why, want, Headroom)
+	}
+	if got > in.Draw.Value+cfg.HeadroomW {
+		t.Fatalf("offer %v W exceeds draw plus headroom %v W", got, in.Draw.Value+cfg.HeadroomW)
 	}
 }
 
