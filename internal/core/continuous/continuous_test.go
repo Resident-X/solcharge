@@ -35,7 +35,7 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 		return w
 	}
 	draw := site.Reading{Value: 0, Received: t0.Add(time.Minute)}
-	running := State{Change: t0.Add(-time.Minute), Responded: t0.Add(-40 * time.Second)}
+	running := State{Change: t0.Add(-time.Minute)}
 	for _, c := range []struct {
 		name   string
 		cmdW   float64
@@ -56,6 +56,34 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 		in.Draw.Value = c.cmdW
 		if got, why, _ := Command(cfg, in, c.cmdW, c.s); got != c.wantW || why != c.wantLm {
 			t.Errorf("%s: %v W naming %d, want %v W naming %d", c.name, got, why, c.wantW, c.wantLm)
+		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: a site measurement is mid-change only between
+// a commanded change and the end of the declared response time, the earliest
+// a measurement of the load's draw can show its response: whether or not the
+// load has responded since, a later site measurement is not mid-change. A
+// load never commanded has no change to be in the middle of.
+func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{ResponseTime: 10 * time.Second}
+	changed := State{}.Changed(t0)
+	for _, c := range []struct {
+		name string
+		s    State
+		at   time.Duration
+		want bool
+	}{
+		{"never commanded", State{}, 5 * time.Second, false},
+		{"at the change", changed, 0, false},
+		{"inside the response time", changed, 5 * time.Second, true},
+		{"at the end of the response time", changed, 10 * time.Second, true},
+		{"just after it, no response measured", changed, 10*time.Second + time.Millisecond, false},
+		{"10 min after it, the meter silent throughout", changed, 10 * time.Minute, false},
+	} {
+		if got := c.s.MidChange(cfg, t0.Add(c.at)); got != c.want {
+			t.Errorf("%s: mid-change %v, want %v", c.name, got, c.want)
 		}
 	}
 }

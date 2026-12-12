@@ -303,7 +303,8 @@ func TestStartNeedsSustainedFloor(t *testing.T) {
 // as sustained from the fourth sample, when the 30 s mean first reaches it.
 // A load whose meter is silent while it is unavailable (a charger that
 // reports its draw only during a session) starts at once too: the site
-// measurements from then count with its draw at zero, which it was.
+// measurements from then count with its draw at its lowest plausible value,
+// no more than it was.
 // REQ-START-SUSTAINED-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C5
 func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 	for _, c := range []struct {
@@ -339,13 +340,53 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 	}
 }
 
+// SOL-CORE-RAISE-AND-START.C3, JRN-SESSION-TARGET-001.C6: a load running on
+// surplus that is unplugged is commanded off, and its site measurements are
+// mid-change only until the end of its response time: it does not respond,
+// its meter silent, so it is treated as not following, but the site
+// measurements after that count as evidence with its draw at the lowest it
+// can be. Plugged in again after 10 min of continued surplus it starts at
+// the first tick, without waiting out the start time again, whether its
+// meter was silent or reported 0 W while it was unplugged.
+// REQ-START-SUSTAINED-001.C2
+func TestPlugInAgainAfterRunningStartsAtOnce(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		silent bool // the load's meter is silent while it is unplugged
+	}{
+		{"meter silent while unplugged", true},
+		{"meter reporting 0 W while unplugged", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLoop(t, cfg)
+			l.surplusW = 3000
+			l.run(3 * time.Minute)
+			if l.d.Command.W != 2800 || l.changes != 1 {
+				t.Fatalf("setup: %+v after %d changes", l.d, l.changes)
+			}
+			l.available, l.meterOff = false, c.silent
+			for range int(10 * time.Minute / (5 * time.Second)) {
+				if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingUnavailable {
+					t.Fatalf("while unplugged: %+v", d)
+				}
+			}
+			l.available, l.meterOff = true, false
+			took := l.until(5*time.Minute, core.BindingNoSustainedSurplus)
+			if took != 5*time.Second || l.d.Command.W != 2800 {
+				t.Fatalf("started at %v W %s after plug-in, want 2800 W at the first tick", l.d.Command.W, took)
+			}
+		})
+	}
+}
+
 // SOL-CORE-RAISE-AND-START.C3: a load measurement taken less than the
 // declared response time after a change never confirms it, however much
 // sustained surplus a rise has; the decision names the unconfirmed change
 // until the first measurement that confirms it. The site measurements taken
-// before that are mid-change and end the stretch, even with a gap bound
-// longer than the span (C3, as amended), so the rise rests only on surplus
-// measured from the confirming reading on: need(+1400 W) = 28 s after it.
+// within the response time are mid-change and end the stretch, even with a
+// gap bound longer than the span (C3, as amended), so the rise rests only on
+// surplus measured from the confirming reading on: need(+1400 W) = 28 s
+// after it.
 // REQ-CHANGE-CONFIRMATION-001.C1, REQ-NO-OVERSTATED-SURPLUS-001.C2
 func TestMeasurementInsideResponseTimeNeverConfirms(t *testing.T) {
 	for _, resp := range []time.Duration{10 * time.Second, 20 * time.Second, 30 * time.Second} {
@@ -440,7 +481,8 @@ func TestRiseJudgedOncePerSiteMeasurement(t *testing.T) {
 }
 
 // SOL-CORE-RAISE-AND-START.C3: site measurements taken between a change and
-// the first load measurement showing its response justify no raise: a burst
+// the first load measurement showing its response, or the end of the
+// response time if that comes first, justify no raise: a burst
 // of surplus seen only then is no evidence, where the same burst seen once
 // the load has responded is. A load that does not follow its change is
 // treated as not following: no raise while it draws less than commanded.
@@ -696,9 +738,11 @@ func dipSeenOnlyMidChangeBreaksStartEvidence(t *testing.T, cfg core.Config) {
 // SOL-CORE-RAISE-AND-START.C2, .C3: a dip seen only by site measurements
 // taken while the load's own draw is not freshly measured is never bridged
 // by the surplus from before it, whatever the gap bound: those measurements
-// are samples counting the draw at zero, the dip among them fails the floor
-// and ends the stretch, and the start waits the full start time from the
-// first sample after it. Bridged, it would start at +65 s.
+// are samples counting the draw at its lowest, the dip among them fails the
+// floor and ends the stretch, and the start waits the full start time from
+// the first sample after it. Bridged, it would start at +65 s. The dip is
+// shallow enough that the recent mean from +60 s, which still holds it,
+// clears the floor: only the stretch it ends holds the start.
 // REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1
 func TestDipSeenOnlyWithDrawUnmeasuredBreaksStartEvidence(t *testing.T) {
 	for _, maxGap := range []time.Duration{30 * time.Second, 59 * time.Second} {
@@ -713,7 +757,7 @@ func TestDipSeenOnlyWithDrawUnmeasuredBreaksStartEvidence(t *testing.T) {
 			if l.d.Command.W != 0 {
 				t.Fatalf("setup: %+v", l.d)
 			}
-			l.surplusW = -2000 // seen only by the site measurements at 50 and 55 s
+			l.surplusW = -1000 // seen only by the site measurements at 50 and 55 s
 			for range 2 {
 				if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingStale {
 					t.Fatalf("at +%s with the draw unmeasured: %+v", l.now.Sub(t0), d)
@@ -828,14 +872,15 @@ func TestUnderdrawCapHoldsTheFloor(t *testing.T) {
 }
 
 // SOL-CORE-RAISE-AND-START.C2, .C3: site measurements first seen while the
-// load's own draw is not freshly measured count, with its draw at zero, and
-// the load's meter resuming on a tick between two site measurements neither
-// pairs the newest of them again nor restarts the evidence. The load is off,
-// so zero is its draw, and the start comes the start time after the first
-// site measurement, at +70 s, whether the load's meter went silent or its
-// first reading ever arrives then. (Before DEC-SURPLUS-PAIRS-SITE-AND-LOAD-
-// MEASUREMENTS-CONSERVATIVELY counted an unmeasured draw at zero, those site
-// measurements ended the stretch and the start came at +120 s.)
+// load's own draw is not freshly measured count, with its draw at its lowest
+// plausible value, and the load's meter resuming on a tick between two site
+// measurements neither pairs the newest of them again nor restarts the
+// evidence. The load is off, so that is no more than its draw, and the start
+// comes the start time after the first site measurement, at +70 s, whether
+// the load's meter went silent or its first reading ever arrives then.
+// (Before DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY counted
+// an unmeasured draw at its lowest, those site measurements ended the stretch
+// and the start came at +120 s.)
 // REQ-START-SUSTAINED-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C5
 func TestMeterResumingBetweenSiteMeasurementsKeepsEvidence(t *testing.T) {
 	for _, maxGap := range []time.Duration{12 * time.Second, 30 * time.Second} {
@@ -875,8 +920,9 @@ func TestMeterResumingBetweenSiteMeasurementsKeepsEvidence(t *testing.T) {
 
 // SOL-CORE-RAISE-AND-START.C1, .C3: a running load whose meter falls silent
 // while the grid shows a dip is not raised on surplus from before the dip.
-// The site measurements taken while its draw is unmeasured count it at zero,
-// understating surplus by the 1400 W it still draws, never overstating it;
+// The site measurements taken while its draw is unmeasured count it at its
+// lowest plausible draw, understating surplus by the 1450 W it still draws
+// above that, never overstating it;
 // the dip among them ends the stretch, and the raise rests only on the 60 s
 // of evidence after it, from the first site measurement after the meter
 // resumes, +40 s after it fell silent. Bridged over those site measurements,
@@ -912,9 +958,10 @@ func TestSilentMeterDipHoldsARaise(t *testing.T) {
 	}
 	dip := 0
 	for _, s := range l.st.Window.Samples {
-		if s.At.After(silent.Add(25*time.Second)) {
-			if dip++; s.W != -(c.Load.FloorW + 2000) {
-				t.Errorf("sample at +%s: %v W, want -3400 W, the dip with the draw counted at zero", s.At.Sub(silent), s.W)
+		if s.At.After(silent.Add(25 * time.Second)) {
+			if dip++; s.W != c.Load.Draw.Min-(c.Load.FloorW+2000) {
+				t.Errorf("sample at +%s: %v W, want %v W, the dip with the draw counted at its lowest", s.At.Sub(silent), s.W,
+					c.Load.Draw.Min-(c.Load.FloorW+2000))
 			}
 		}
 	}

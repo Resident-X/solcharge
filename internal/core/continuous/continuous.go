@@ -107,13 +107,10 @@ type Inputs struct {
 // State is the controller's memory between ticks. The zero value is a load
 // that has never been commanded.
 type State struct {
-	// Change is when the command last changed; zero if it never has.
+	// Change is when the command last changed; zero if it never has. Site
+	// measurements taken from it to the end of the response time are taken
+	// mid-change (MidChange).
 	Change time.Time
-	// Responded is the receive time of the first measurement of the load's
-	// draw taken more than the response time after the change; zero until
-	// then. Site measurements taken between the change and it are taken
-	// mid-change.
-	Responded time.Time
 	// Judged is the receive time of the site measurement the last start or
 	// rise was judged on, and Judgement the limit that held it: one is judged
 	// per site measurement, so time passing adds no evidence.
@@ -131,9 +128,6 @@ type State struct {
 // measurement is fresh: a stale one tells nothing.
 func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, now time.Time) State {
 	after := fresh && draw.Received.After(s.Change.Add(cfg.ResponseTime))
-	if after && !s.Change.IsZero() && s.Responded.IsZero() {
-		s.Responded = draw.Received
-	}
 	switch {
 	case !(cmdW > 0):
 		s.UnderSince, s.Capped = time.Time{}, false
@@ -156,19 +150,26 @@ func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, 
 }
 
 // MidChange reports whether a site measurement received at the given time is
-// taken mid-change: after the last change and before the first measurement
-// of the load's draw showing its response. A load that has not responded is
-// not following, so every measurement after its change stays mid-change.
-func (s State) MidChange(at time.Time) bool {
+// taken mid-change: after the last change and no later than the first
+// measurement of the load's draw showing its response, or the end of the
+// response time if that comes first. Only a measurement taken more than the
+// response time after the change can show the response (following), so the
+// span always ends at the end of the response time. It is the one rule for
+// the span. A load that has not responded by then is not following: what
+// holds its starts and rises is following, not this span, so site
+// measurements after it count as evidence, with the load's draw at the
+// lowest its measurements allow, and a load that comes back, such as a car
+// plugged in again, can start on them.
+func (s State) MidChange(cfg Config, at time.Time) bool {
 	if s.Change.IsZero() || !at.After(s.Change) {
 		return false
 	}
-	return s.Responded.IsZero() || at.Before(s.Responded)
+	return !at.After(s.Change.Add(cfg.ResponseTime))
 }
 
 // Changed records a change of the command at now.
 func (s State) Changed(now time.Time) State {
-	s.Change, s.Responded = now, time.Time{}
+	s.Change = now
 	return s
 }
 
@@ -243,10 +244,10 @@ func (cfg Config) judge(in Inputs, w site.Window, cmdW float64, s State) (float6
 // hysteresis, each with the allowance, must cover the floor, as the
 // predecessor compares its smoothed surplus with the floor before a start.
 // A mid-change sample ends the stretch (see site.Window.SustainedFor); a
-// sample taken while the load's draw was unmeasured counts it at zero, so
-// surplus seen before the load became available counts. A start is judged on
-// every tick, not once per site measurement, so a load that becomes
-// available after surplus has persisted starts at once; persistence is still
+// sample taken while the load's draw was unmeasured counts it at its lowest
+// plausible value, so surplus seen before the load became available counts.
+// A start is judged on every tick, not once per site measurement, so a load
+// that becomes available after surplus has persisted starts at once; persistence is still
 // measured only over the samples, never to the current time. No start goes
 // ahead while a site measurement awaiting the load's next measurement, at
 // the most it could show once paired, would fail the test every sample of

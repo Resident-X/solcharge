@@ -190,7 +190,8 @@ type Sample struct {
 	// sample's own mean is its value; nothing reads it.
 	Mean float64
 	// MidChange marks a sample taken while a commanded change of the load was
-	// in progress, before the load showed its response. Such a sample
+	// in progress: before the load showed its response, or the end of its
+	// declared response time if that came first. Such a sample
 	// justifies holding or reducing draw and never raising it: it ends any
 	// stretch the sustained query measures, and the mean leaves it out.
 	MidChange bool
@@ -276,10 +277,13 @@ func (w Window) Provisional() Window {
 //   - With no fresh measurement of the draw before it (none, none newer than
 //     the draw's freshness bound, or the draw not freshly measured when the
 //     site measurement is first seen), it is a sample at once, counting the
-//     load's draw at zero, the lowest it can be.
+//     load's draw at the lowest it can plausibly be: the lower bound of its
+//     plausible range, or zero if that bound is not below zero. A meter that
+//     reads slightly negative (a standby load, a calibration offset) can be
+//     paired as low as that bound, so an unmeasured draw never counts higher.
 //   - A site measurement still awaiting when the draw goes stale has no
 //     measurement after it to pair with, so it becomes a sample counting the
-//     draw at zero too.
+//     draw at that lowest too.
 //
 // So an unmeasured draw never ends a stretch: it only understates surplus
 // over it. A gap between consecutive site measurements, or since the latest
@@ -335,6 +339,11 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 			ss, aw = nil, nil
 		}
 	}
+	// unmeasuredW is the load's draw counted where no measurement bounds it.
+	unmeasuredW := 0.0
+	if drawB.Min < 0 {
+		unmeasuredW = drawB.Min
+	}
 	// pair makes a site measurement a sample with the load's draw counted at
 	// drawW.
 	pair := func(a Sample, gridW, drawW float64) {
@@ -342,12 +351,12 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 	}
 	// The load's draw measured at or after an awaiting site measurement
 	// pairs it at the lower of before and after; with the draw stale, none
-	// will, so each counts the draw at zero.
+	// will, so each counts the draw at its lowest.
 	k := 0
 	for ; k < len(aw); k++ {
 		a := aw[k]
 		if !drawFresh {
-			pair(a.Sample, a.GridW, 0)
+			pair(a.Sample, a.GridW, unmeasuredW)
 		} else if !draw.Received.Before(a.At) {
 			pair(a.Sample, a.GridW, math.Min(a.BeforeW, draw.Value))
 		} else {
@@ -365,7 +374,7 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		}
 		switch {
 		case !drawFresh || before.Received.IsZero() || before.Received.After(at) || at.Sub(before.Received) >= drawB.MaxAge:
-			pair(s, in.Grid.Value, 0)
+			pair(s, in.Grid.Value, unmeasuredW)
 		case !draw.Received.Before(at):
 			pair(s, in.Grid.Value, math.Min(before.Value, draw.Value))
 		default:
@@ -429,10 +438,10 @@ func trim(ss []Sample, aw []Awaiting, draw Reading, keep time.Duration) Window {
 // direction while the load moves to its new command, so the surplus over it
 // is unknown and evidence restarts at the first trusted sample after it. So
 // a dip seen only mid-change is never bridged by samples from before it. A
-// sample taken while the load's draw was unmeasured counts the draw at zero,
-// so it neither ends the stretch nor overstates surplus over it; a site
-// measurement still awaiting the load's next measurement is not a sample, so
-// it neither ends nor extends the stretch. Only a span with no site
+// sample taken while the load's draw was unmeasured counts the draw at its
+// lowest plausible value, so it neither ends the stretch nor overstates
+// surplus over it; a site measurement still awaiting the load's next
+// measurement is not a sample, so it neither ends nor extends the stretch. Only a span with no site
 // measurement is bridged, as a run survives it (see gapBreaks): a gap between
 // consecutive samples that would end a run ends the stretch.
 //

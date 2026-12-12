@@ -110,7 +110,8 @@ var Registry = map[string]Entry{
 	"TestStartDelayNeedsContinuousSurplus": excluded(rise),
 	"TestReviewSlowApplyNotCarLimited":     excluded(rise),
 	// The charger's meter is silent while it is unplugged; the core counts
-	// those site measurements with its draw at zero, so it starts on the same
+	// those site measurements with its draw at its lowest plausible value
+	// (below zero by the predecessor's meter range), so it starts on the same
 	// tick as the predecessor in every case. It starts above the floor, at
 	// the level the evidence supports, where the predecessor creeps from it.
 	"TestStartDelayAcrossPlugIn": excluded(rise),

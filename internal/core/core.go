@@ -160,7 +160,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	next := State{Command: prev.Command, Run: site.NextRun(cfg.Site, prev.Run, in.Site, now)}
 	next.Control = prev.Control.Observe(ctl, prev.Command.W, in.LoadDraw, drawFresh, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
-		next.Control.MidChange, ctl.Keep(), now)
+		func(at time.Time) bool { return next.Control.MidChange(ctl, at) }, ctl.Keep(), now)
 
 	var d Decision
 	switch {
