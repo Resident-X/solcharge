@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Fed the same inputs at every tick, the new core's command for one continuous load equals the predecessor engine's on every predecessor engine test that asserts a command about ramping down, import ceilings, stop delay and floor holds, minimum-power holds, stale-data holds, or a cycling house load, apart from the divergences listed as intentional in DEC-PREDECESSOR-DIVERGENCES; each test excluded or adjusted for a divergence names the entry it rests on. Out of scope: predecessor tests of the behaviours other slices own, and recorded days, which are compared once the whole core exists.
+  Fed the same inputs at every tick, the new core's command for one continuous load equals the predecessor engine's on every predecessor engine test that asserts a command about ramping down, import ceilings on automatic draw, stop delay and floor holds, minimum-power holds, stale-data holds, or a cycling house load, apart from the divergences listed as intentional in DEC-PREDECESSOR-DIVERGENCES; each test excluded or adjusted for a divergence names the entry it rests on, and a test of the predecessor's optional check of solar generation in recognising a cycling load rests on `cycling-from-cuts-alone`. Out of scope: predecessor tests of the behaviours other slices own, among them import ceilings under a forced run, which come with requests and device limits, and recorded days, which are compared once the whole core exists.
 links:
   - target: SOL-CORE-CUTS-CAPS-HOLDS
     type: criterion-of

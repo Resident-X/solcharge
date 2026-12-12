@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
-version: 6
+version: 7
 decided_by: david
 decided_on: "2026-12-11"
 text: |
@@ -20,6 +20,7 @@ text: |
   - `rise-on-proportional-evidence`: a continuous load rises on evidence proportional to the rise, where the predecessor could step up by a fixed amount each interval (DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE);
   - `unmeasured-load-floor-or-off`: a load without a fresh measurement of its own draw is held at most at its floor and is never started or raised, where the predecessor held or started it on site data alone (DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS);
   - `site-reading-waits-for-load-reading`: a site measurement is used for a start or raise only once the load's own draw has been measured after it, with the load's draw counted at the lower of its measurements either side (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY), where the predecessor paired the latest measurement of each;
+  - `cycling-from-cuts-alone`: a cycling house load is recognised from the size and spacing of import-prompted cuts alone (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD), where the predecessor could optionally, off by default, also check that solar generation held steady, to tell a passing cloud from a cycling load;
   - `underdraw-cap-within-headroom`: a load drawing less than it is offered is offered at most its measured draw plus the configured headroom, rounded down to the load's resolution (REQ-UNDERDRAW-HEADROOM-001.C1), where the predecessor rounded the measured draw up before adding the headroom.
 
   A parity exclusion cites the key of the entry it rests on. An exclusion covers a whole test, so a regression inside an excluded test is not caught by the parity comparison: the behaviour an exclusion covers is guarded by the core's own tests, and recorded days give the whole-core comparison. A key is never reused for a different divergence; a dropped divergence's entry is removed with its key.
