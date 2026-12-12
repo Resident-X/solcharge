@@ -728,14 +728,24 @@ func TestUnpairedSiteMeasurementEndsTheStretch(t *testing.T) {
 		t.Fatalf("the site measurement at 25 s became a sample once the draw was measured again: %+v", p.w.Samples)
 	}
 
-	// The load's first reading ever arrives after the site measurement.
+	// The load's first reading ever arrives after the site measurement, and
+	// the first tick sees both.
 	p = newPairer(t)
-	p.grid = reading(-3000, at(0))
-	p.tick(0)
-	p.draw = reading(0, at(3*time.Second))
+	p.grid, p.draw = reading(-3000, at(0)), reading(0, at(3*time.Second))
 	p.tick(5 * time.Second)
 	if len(p.w.Samples) != 0 || len(p.w.Awaiting) != 0 || p.w.Barrier != at(0) {
 		t.Fatalf("no load reading before the site measurement: %+v; want it the barrier", p.w)
+	}
+	// The load's reading before the site measurement had gone stale by then,
+	// though a tick saw it fresh and the reading after it is fresh. The
+	// site measurement before, at 25 s, is paired and then dropped with it.
+	p = newPairer(t)
+	p.draw, p.grid = reading(0, at(0)), reading(-3000, at(25*time.Second))
+	p.tick(25 * time.Second)
+	p.grid, p.draw = reading(-3000, at(32*time.Second)), reading(0, at(33*time.Second))
+	p.tick(35 * time.Second)
+	if len(p.w.Samples) != 0 || len(p.w.Awaiting) != 0 || p.w.Barrier != at(32*time.Second) {
+		t.Fatalf("the load's reading before the site measurement stale at it: %+v; want it the barrier", p.w)
 	}
 
 	// First seen mid-change, paired once the load has responded.

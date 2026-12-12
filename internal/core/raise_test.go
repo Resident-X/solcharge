@@ -1080,7 +1080,7 @@ func TestUnmeasuredLoadNeverStartedOrRaised(t *testing.T) {
 		}
 	}
 	l := steady(t, cfg)
-	l.meterOff, l.surplusW = true, 9000
+	l.meterOff, l.surplusW = true, 2700 // +500 W needs 10 s, well inside the 30 s its last reading stays fresh
 	last := l.in.LoadDraw.Received
 	for range 60 {
 		prev := l.d.Command.W
