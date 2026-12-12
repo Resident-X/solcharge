@@ -114,3 +114,7 @@ links:
     type: targets
   - target: REQ-START-SUSTAINED-001.C1
     type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
