@@ -1,12 +1,12 @@
 id: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C6
 type: criterion
-title: A faulted load is stopped whatever its protections and restarts at no more than its floor
+title: A faulted load is stopped despite its protections and restarts at no more than its floor
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A load that reports a fault is stopped in the next decision whatever its declared device protections allow, the fault is reported in the core's output, and once the fault clears the load restarts at no more than its floor; while it is faulted the core's decision names the fault as the binding constraint. The stop counts toward the load's declared limits on stops. Out of scope: how a driver reads a fault, and delivering the alert to people.
+  A load that reports a fault is stopped in the next decision: a faulted load has left its running state by itself, so its declared device protections do not hold the system's command to it, and the stop counts toward its declared limits on stops. The fault is reported in the core's output, and while the load is faulted the core's decision names the fault as the binding constraint. Once the fault clears the load restarts at no more than its floor. Out of scope: how a driver reads a fault, and delivering the alert to people.
 links:
   - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
     type: criterion-of

@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
-version: 9
+version: 10
 decided_by: david
 decided_on: "2026-12-11"
 text: |
@@ -29,6 +29,7 @@ text: |
   - `underdraw-headroom-in-forced-run`: a load drawing less than it is offered is offered at most its measured draw plus the configured headroom in a forced run too (REQ-UNDERDRAW-HEADROOM-001.C1), where the predecessor kept its fast and boost modes at their set current whatever the vehicle drew;
   - `calibration-at-declared-resolution`: a calibration run is a forced run at the calibration current, commanded in whole steps of the load's declared resolution (DEC-DEVICE-FACTS-FROM-DECLARATION, DEF-GUARANTEED-DRAW), where the predecessor's calibration offered currents finer than its resolution to probe the charger;
   - `start-after-stop-waits-for-confirmation`: after a stop, a load starts again only once a measurement of its own draw, taken more than its declared response time after the stop, shows it followed it, and on surplus sustained over site measurements taken since (OBL-SAFETY-001.C2, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY), where the predecessor started it again at once when a stop request ended.
+  - `unavailable-load-off`: a load that is not available (for example a charger with no car plugged in) is not commanded above off, so it starts on the first decision after it becomes available, with fresh site data (OBL-SAFETY-001, JRN-SESSION-TARGET-001.C6), where the predecessor preset its charger to the floor while unplugged in a minimum-power or forced mode, so the car drew at once on being plugged in without a fresh decision.
 
   A parity exclusion cites the key of the entry it rests on. An exclusion covers a whole test, so a regression inside an excluded test is not caught by the parity comparison: the behaviour an exclusion covers is guarded by the core's own tests, and recorded days give the whole-core comparison. A key is never reused for a different divergence; a dropped divergence's entry is removed with its key.
 

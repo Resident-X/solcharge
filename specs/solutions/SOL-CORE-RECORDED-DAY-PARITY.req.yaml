@@ -1,0 +1,33 @@
+id: SOL-CORE-RECORDED-DAY-PARITY
+type: deliverable
+category: solution
+title: The new core matches the predecessor tick by tick on every recorded day, apart from attributed divergences
+status: active
+version: 1
+text: |
+  Completes the predecessor comparison over recorded days: each recorded day available at run time is replayed through the predecessor engine and the new core, and the new core's commands are shown to match the predecessor's apart from listed divergences and never to raise on stale, missing or unconfirmed data.
+
+  Placement. A reader for recorded days in the recorded-days package, and a minimal plant in the parity harness whose load follows the predecessor's command, so both engines are fed the same ticks the way the harness already feeds them. The replay is a slow test that runs on demand and in the scheduled full run where recorded days are given, and skips otherwise. Rejected: porting the predecessor's simulator and end-to-end packages, which are daemon-level; a simulated charger driven over its protocol, which the end-to-end day of the single-load epic builds.
+
+  Settled decisions. A recorded day is judged tick by tick, not as a whole: excluding every day that shows a listed divergence would prove nothing, since nearly every day shows one. Every tick where the two commands differ is attributed to a listed divergence by the core's binding constraint and whether the core's command is above or below the predecessor's, through one map kept beside the parity registry; a differing tick that no entry of the map attributes fails the comparison.
+links:
+  - target: TSK-CORE-PARITY.C1
+    type: derives-from
+  - target: TSK-CORE-PARITY.C2
+    type: derives-from
+  - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
+    type: depends-on
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term

@@ -2,11 +2,11 @@ id: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3
 type: criterion
 title: A self-stopped load is idle when satisfied and retried a bounded number of times otherwise
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A load that reports itself satisfied is shown as idle in the core's output, raises no alert and is not repeatedly commanded to resume. A load that leaves its commanded state without reporting itself satisfied while its demand still entitles it is commanded again no more often than the configured interval and no more than the configured number of times per session, and is reported as not responding when that fails. Out of scope: delivering the alert to people.
+text: |
+  A load that reports itself satisfied is shown as idle in the core's output, raises no alert and is not repeatedly commanded to resume. A load that leaves its commanded state without reporting itself satisfied while its demand still entitles it is sent a resume command, distinct from the routine refresh of its command, no more often than the configured interval and no more than the configured number of times, and is reported as not responding when that fails. The count starts again with each session, and for a load that has no sessions once the load has been seen following a command again. Out of scope: delivering the alert to people.
 links:
   - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
     type: criterion-of

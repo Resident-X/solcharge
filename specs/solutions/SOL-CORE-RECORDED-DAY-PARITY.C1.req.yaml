@@ -1,0 +1,12 @@
+id: SOL-CORE-RECORDED-DAY-PARITY.C1
+type: criterion
+title: Each recorded day gives the predecessor's commands apart from attributed divergences
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For every recorded day available at run time, the new core's command for one continuous load equals the predecessor engine's at every tick fed the same inputs, except at ticks the attribution map assigns to a divergence listed in DEC-PREDECESSOR-DIVERGENCES by the core's binding constraint and the direction of the difference; a differing tick the map does not attribute fails. The comparison is a slow test, run on demand and in the scheduled full run where recorded days are given, that skips when none are. Out of scope: the benchmark comparison within a tolerance.
+links:
+  - target: SOL-CORE-RECORDED-DAY-PARITY
+    type: criterion-of
