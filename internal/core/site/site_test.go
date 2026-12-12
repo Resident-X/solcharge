@@ -949,32 +949,38 @@ func netSurplus(cfg Config, in Inputs, draw Reading, drawB Bounds, now time.Time
 }
 
 // SOL-CORE-CUTS-CAPS-HOLDS.C1, .C4: the range a sample holds spans the load's
-// measurements either side of the site measurement and the commands in force
-// over the response time before it, at its high end: a load measured at
-// 1700 W either side, no change in progress, on a 2000 W command, may still
-// draw its command (a load drawing off its command at one level does so at
-// the next), so its range is 1700 W to 2000 W, and its low end, the surplus
-// a start or rise reads, stays at its measurements. A site measurement
+// measurements either side of the site measurement. Outside any change they
+// are taken as they are: a load measured at 1700 W either side on a 2000 W
+// command is counted at 1700 W at both ends, so a load that steadily draws
+// less than its command is counted at what it draws. The commands in force
+// over the response time before the site measurement raise the high end only
+// where no fresh measurement follows it, or it was taken mid-change, since
+// the load may still be drawing a command it has not finished following:
+// mid-change, the same load spans 1700 W to 2000 W, and a site measurement
 // awaiting the load's next measurement spans its measurement before and the
-// commands the same way. Commands that bound nothing, such as one forgotten
-// once the response time has passed, leave the measurements alone.
+// commands; with the draw gone stale before that measurement came, the low
+// end is the lowest plausible draw and the high end still the commands. The
+// low end, the surplus a start or rise reads, never comes from a command.
+// Commands that bound nothing leave the measurements alone.
 // DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
 func TestRangeSpansTheMeasurementsAndTheCommands(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		cmd  Commands
-		want Range
+		name   string
+		cmd    Commands
+		awaitW float64
+		want   Range
 	}{
-		{"its 2000 W command in force", Commands{HighW: 2000}, Range{LowW: 1700, HighW: 2000}},
-		{"a command below its draw", Commands{HighW: 1500}, Range{LowW: 1700, HighW: 1700}},
-		{"no command in force", Commands{}, Range{LowW: 1700, HighW: 1700}},
+		{"no change, its 2000 W command in force", Commands{HighW: 2000}, 2000, Range{LowW: 1700, HighW: 1700}},
+		{"mid-change, its 2000 W command in force", Commands{MidChange: true, HighW: 2000}, 2000, Range{LowW: 1700, HighW: 2000}},
+		{"mid-change, a command below its draw", Commands{MidChange: true, HighW: 1500}, 1700, Range{LowW: 1700, HighW: 1700}},
+		{"no command in force", Commands{}, 1700, Range{LowW: 1700, HighW: 1700}},
 	} {
 		p := newPairer(t)
 		p.mid = func(time.Time) Commands { return c.cmd }
 		p.grid, p.draw = reading(-1000, at(10*time.Second)), reading(1700, at(5*time.Second))
 		p.tick(10 * time.Second)
-		if a, ok := p.w.At(at(10 * time.Second)); !ok || a.Draw != (Range{LowW: 1700, HighW: c.want.HighW}) || a.W != 2700 {
-			t.Errorf("%s, awaiting: %+v, ok %v; want %v W to %v W, 2700 W", c.name, a, ok, 1700, c.want.HighW)
+		if a, ok := p.w.At(at(10 * time.Second)); !ok || a.Draw != (Range{LowW: 1700, HighW: c.awaitW}) || a.W != 2700 {
+			t.Errorf("%s, awaiting: %+v, ok %v; want %v W to %v W, 2700 W", c.name, a, ok, 1700, c.awaitW)
 		}
 		p.draw = reading(1700, at(15*time.Second))
 		p.tick(15 * time.Second)
@@ -982,4 +988,16 @@ func TestRangeSpansTheMeasurementsAndTheCommands(t *testing.T) {
 			t.Errorf("%s, paired: %+v, ok %v; want %+v, 2700 W", c.name, s, ok, c.want)
 		}
 	}
+	t.Run("no measurement after it", func(t *testing.T) {
+		p := newPairer(t)
+		p.mid = func(time.Time) Commands { return Commands{HighW: 2000} }
+		p.draw = reading(1700, at(5*time.Second))
+		for _, d := range []time.Duration{10 * time.Second, 20 * time.Second, 30 * time.Second, 35 * time.Second} {
+			p.grid = reading(-1000, at(d))
+			p.tick(d)
+		}
+		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != (Range{LowW: lowW, HighW: 2000}) {
+			t.Errorf("the draw stale before its next measurement: %+v, ok %v; want %v W to 2000 W", s, ok, lowW)
+		}
+	})
 }

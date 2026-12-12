@@ -715,3 +715,40 @@ func TestHouseStepDuringARiseIsCutWithoutOvershoot(t *testing.T) {
 		})
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load that steadily draws less than its
+// command, beyond the tolerance, measured either side of each site
+// measurement with no change in progress, is counted at what it draws. When
+// a house load brings import, the first site measurement that shows it cuts
+// the load once, to the margin level of its measured draw, and the import is
+// gone; no further cut follows, so no cycling house load is recognised.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestSteadyUnderdrawIsCutOnceToTheMarginLevel(t *testing.T) {
+	c := cycleCfg()
+	margin, step := c.Control.ExportMarginW, c.Control.StepW
+	l := newLoop(t, c)
+	l.surplusW, l.capW = 4500, 3000 // the load never draws more than 3000 W
+	l.run(5 * time.Minute)
+	cmdW, drawW := l.d.Command.W, l.drawing()
+	if !(cmdW-drawW > c.Control.ToleranceW) || l.now.Sub(l.lastChange) <= c.Control.ResponseTime {
+		t.Fatalf("setup: %+v drawing %v W, want a steady draw below the command beyond the %v W tolerance",
+			l.d, drawW, c.Control.ToleranceW)
+	}
+	const houseSurplusW = 2500 // a house load brings 500 W of import at 3000 W
+	l.surplusW = houseSurplusW
+	wantW := math.Floor((houseSurplusW-margin)/step) * step
+	if d := l.tick(); d.Command.W != wantW || d.Binding != core.BindingImportCut {
+		t.Fatalf("at the first measurement showing import: %+v, want a cut to the %v W margin level naming %s",
+			d, wantW, core.BindingImportCut)
+	}
+	cut, n := l.now, l.changes
+	for l.now.Sub(cut) < 3*time.Minute {
+		d := l.tick()
+		if d.Binding == core.BindingImportCut || d.Binding == core.BindingCycling || l.changes != n {
+			t.Fatalf("at +%s after the cut: %+v, want %v W held, no further cut and no cycling", l.now.Sub(cut), d, wantW)
+		}
+		if gridW := l.in.Site.Grid.Value; gridW > -margin {
+			t.Fatalf("at +%s after the cut: the site imports %v W, want the %v W margin exported", l.now.Sub(cut), gridW, margin)
+		}
+	}
+}

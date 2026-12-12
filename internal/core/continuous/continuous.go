@@ -493,10 +493,13 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // range the site window holds for that site measurement (site.Sample.Draw),
 // the other way from a start or rise
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY): no less
-// than its measurements just before and after it, and no less than any
+// than its measurements just before and after it, and, only where no fresh
+// measurement follows it or it was taken mid-change, no less than any
 // command in force over the response time before it, which stands in for a
 // measurement missing after it, so the cut goes ahead while the draw is
-// uncertain or stale. So timing errs towards import until the next measurement, which
+// uncertain or stale. A load measured either side outside any change is
+// counted at what it draws, so one steadily under its command is cut once,
+// to the margin level of its measured draw. So timing errs towards import until the next measurement, which
 // cuts it, never towards a cut below the export margin; a load reduced
 // earlier is not reduced again for the import that reduction met, only for
 // import beyond it, and a command that stopped being in force more than the
@@ -639,7 +642,9 @@ func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (fl
 // restart it, and its time runs on through them, but import accrues only
 // between ticks whose site and load measurements are both fresh. The import
 // counts the load at the high end of the range the site window holds for the
-// latest site measurement (site.Sample.Draw), so a load whose draw moved
+// latest site measurement (site.Sample.Draw): its measurements either side,
+// raised to the commands in force only where no fresh measurement follows the
+// site measurement or it was taken mid-change, so a load whose draw moved
 // between its own measurement and the site's never makes the spell's import
 // look smaller than it was, and the hold ends no later than its bound
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY); a site
