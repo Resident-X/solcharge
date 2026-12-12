@@ -64,8 +64,8 @@ links:
   - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
     type: justified-by
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-b470790b4d54bfda)
-  fingerprint: 16528b4001dcb8d6118ed64bf196b6c3742cbd23f41611684f1d89dca1589b38
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-854bd727c3541d85)
+  fingerprint: 6475cbc62d321ebc0bbb064429466d06460505216461af0e1ceb255d980ac471
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-CUTS-CAPS-HOLDS.C4
