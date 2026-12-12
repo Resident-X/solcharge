@@ -1,0 +1,899 @@
+package core_test
+
+import (
+	"fmt"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+)
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a site measurement showing import beyond the
+// load's entitlement is cut on, at the tick it first arrives, without waiting
+// for another, to the level that brings the balance it shows to the export
+// margin and no further: the highest whole step whose draw leaves at least
+// the margin exported. A cut never takes the running load below its floor:
+// the import that remains there is the floor hold's. The load is not cut
+// again for the same import, and the decision names the import cut.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestImportCutOnTheFirstMeasurementShowingIt(t *testing.T) {
+	margin, step := cfg.Control.ExportMarginW, cfg.Control.StepW
+	for _, c := range []struct{ surplusW, wantW float64 }{
+		{1850, 1700}, // 150 W of import at 2000 W: 1700 W leaves 150 W exported, 1800 W only 50 W
+		{1500, 1400},
+		{1000, cfg.Load.FloorW}, // 900 W is below the floor: the floor, importing 400 W
+		{-3000, cfg.Load.FloorW},
+	} {
+		t.Run(fmt.Sprintf("%v W", c.surplusW), func(t *testing.T) {
+			l := steady(t, cfg)
+			l.surplusW = c.surplusW
+			d := l.tick()
+			if d.Command.W != c.wantW || d.Binding != core.BindingImportCut {
+				t.Fatalf("at the first measurement showing import: %+v, want %v W naming %s", d, c.wantW, core.BindingImportCut)
+			}
+			if left := c.surplusW - d.Command.W; d.Command.W > cfg.Load.FloorW && (left < margin || left >= margin+step) {
+				t.Errorf("the cut leaves %v W exported, want the %v W margin to within one %v W step", left, margin, step)
+			}
+			cut := l.now
+			for l.now.Sub(cut) < 2*time.Minute {
+				if d := l.tick(); d.Command.W != c.wantW || d.Binding == core.BindingImportCut {
+					t.Fatalf("at +%s after the cut: %+v, want %v W held, not cut again", l.now.Sub(cut), d, c.wantW)
+				}
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: export smaller than the margin, a balance of
+// zero included, cuts nothing; nor does import within the load's
+// entitlement: a load running at its guaranteed draw imports what surplus
+// does not cover of it. Above its guaranteed draw, import is cut, but only
+// down to it: the balance goes to the margin, or to the import the
+// guaranteed draw entitles.
+// REQ-IMPORT-CUT-001.C1, REQ-IMPORT-CUT-001.C3
+func TestNoCutOnExportInsideTheMarginOrEntitledImport(t *testing.T) {
+	for _, surplusW := range []float64{2000, 2050, 2099} {
+		l := steady(t, cfg)
+		l.surplusW = surplusW
+		for range 24 {
+			if d := l.tick(); d.Command.W != 2000 || d.Binding == core.BindingImportCut {
+				t.Fatalf("surplus %v W at 2000 W: %+v, want no cut", surplusW, d)
+			}
+		}
+	}
+	t.Run("at its guaranteed draw", func(t *testing.T) {
+		l := newLoop(t, cfg)
+		l.allowanceW, l.surplusW = 3000, 1000 // 2000 W of import, all entitled
+		l.run(2 * time.Minute)
+		if l.d.Command.W != 3000 || l.sawBindings[core.BindingImportCut] {
+			t.Fatalf("%+v after 2 min; cut: %v", l.d, l.sawBindings[core.BindingImportCut])
+		}
+	})
+	t.Run("above its guaranteed draw", func(t *testing.T) {
+		l := newLoop(t, cfg)
+		l.allowanceW, l.surplusW = 2000, 3200
+		l.run(3 * time.Minute)
+		if l.d.Command.W != 3000 {
+			t.Fatalf("setup: %+v", l.d)
+		}
+		l.surplusW = 2500 // 500 W of import beyond the entitlement at 3000 W
+		if d := l.tick(); d.Command.W != 2400 || d.Binding != core.BindingImportCut {
+			t.Fatalf("500 W of import above the guaranteed draw: %+v, want 2400 W naming %s", d, core.BindingImportCut)
+		}
+		l.run(time.Minute)
+		l.surplusW = 1000 // the guaranteed draw entitles 1000 W of import
+		if d := l.tick(); d.Command.W != 2000 || d.Binding != core.BindingImportCut {
+			t.Fatalf("surplus 1000 W: %+v, want the 2000 W guaranteed draw naming %s", d, core.BindingImportCut)
+		}
+		for range 24 {
+			if d := l.tick(); d.Command.W != 2000 {
+				t.Fatalf("at the guaranteed draw, importing 1000 W: %+v", d)
+			}
+		}
+	})
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: the cut goes ahead while the load's own draw
+// measurement is stale, counting the load at its command, and is named ahead
+// of the stale data when both give the command; with no import, the stale
+// data is named.
+func TestCutGoesAheadOnAStaleLoadMeasurement(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		surplusW float64
+		want     core.Binding
+	}{
+		{"import", 500, core.BindingImportCut},
+		{"no import", 4500, core.BindingStale},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLoop(t, cfg)
+			l.surplusW = 4500
+			l.run(4 * time.Minute)
+			if l.d.Command.W != 4300 {
+				t.Fatalf("setup: %+v", l.d)
+			}
+			l.meterOff = true // its last reading goes stale 30 s on
+			l.run(25 * time.Second)
+			l.surplusW = c.surplusW
+			if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != c.want {
+				t.Fatalf("the draw stale: %+v, want the floor naming %s", d, c.want)
+			}
+		})
+	}
+}
+
+// cycleCfg recognises a cycling house load at the third similar cut.
+func cycleCfg() core.Config {
+	c := cfg
+	c.Control.CycleCuts, c.Control.CycleInterval, c.Control.CycleTolerance = 3, 10*time.Minute, 0.35
+	c.Control.CycleWindow, c.Control.CycleSwingShare = 3*time.Minute, 0.5
+	return c
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a 2000 W house load cycling 40 s on and 60 s
+// off cuts the load from 4000 W at each on phase. The first two cuts hold no
+// headroom: the load rises back to 4000 W in the off phase. The third, within
+// the cycle interval of the one before and of similar size, marks the house
+// load as cycling, whether solar generation stayed put (a thermostat) or fell
+// with surplus (clouds); from then the load is held below its level before
+// the step, by the step, through the off phases, naming the cycling house
+// load. Once the cycle stops the hold lasts until surplus has swung by less
+// than half the step over the 3 min window, then the load rises again.
+// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
+func TestCyclingHouseLoadHeldThroughItsOffPhases(t *testing.T) {
+	for _, cloud := range []bool{false, true} {
+		t.Run(fmt.Sprintf("solar dips with it: %v", cloud), func(t *testing.T) {
+			c := cycleCfg()
+			l := newLoop(t, c)
+			l.surplusW = 4200
+			l.run(4 * time.Minute)
+			if l.d.Command.W != 4000 {
+				t.Fatalf("setup: %+v", l.d)
+			}
+			start := l.now
+			var cuts []time.Time
+			highOff := map[int]float64{} // the highest command in each off phase
+			for l.now.Sub(start) < 10*time.Minute {
+				on := l.now.Sub(start)%(100*time.Second) < 40*time.Second
+				l.surplusW = 4200
+				l.in.Site.PV = r(6000, l.now)
+				if on {
+					l.surplusW = 2200
+					if cloud {
+						l.in.Site.PV = r(4000, l.now)
+					}
+				}
+				d := l.tick()
+				if d.Binding == core.BindingImportCut {
+					cuts = append(cuts, l.now)
+				}
+				if !on {
+					n := int(l.now.Sub(start) / (100 * time.Second))
+					highOff[n] = math.Max(highOff[n], d.Command.W)
+				}
+			}
+			if len(cuts) != 3 {
+				t.Fatalf("%d import cuts, want 3: the cycling hold should stop them after the third", len(cuts))
+			}
+			for n := range 2 {
+				if highOff[n] != 4000 {
+					t.Errorf("off phase %d, before the cycle was recognised: at most %v W, want a rise back to 4000 W", n, highOff[n])
+				}
+			}
+			for n := 3; n < 6; n++ {
+				if highOff[n] > 2100 {
+					t.Errorf("off phase %d, the cycle recognised: %v W, want at most the 2100 W hold", n, highOff[n])
+				}
+			}
+			if !l.sawBindings[core.BindingCycling] {
+				t.Error("the cycling hold was never named")
+			}
+			l.surplusW, l.in.Site.PV = 4200, r(6000, l.now) // the cycle stops
+			stopped := l.now
+			for l.d.Command.W <= 2100 && l.now.Sub(stopped) < 10*time.Minute {
+				l.tick()
+				if l.d.Command.W > 2100 && l.now.Sub(cuts[2]) < c.Control.CycleWindow {
+					t.Fatalf("rose %s after the last cut, before the cycle window", l.now.Sub(cuts[2]))
+				}
+			}
+			if l.d.Command.W <= 2100 {
+				t.Fatalf("still held 10 min after the cycle stopped: %+v", l.d)
+			}
+			if since := l.now.Sub(stopped); since < c.Control.CycleWindow-time.Minute {
+				t.Errorf("released %s after the cycle stopped, while the window still held its swing", since)
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: cuts of dissimilar size, or too far apart,
+// never mark a cycle: the load rises back after each.
+func TestDissimilarOrDistantCutsHoldNoHeadroom(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		dips   []float64
+		period time.Duration
+	}{
+		{"dissimilar", []float64{2200, 3300, 2200, 3300}, 100 * time.Second},
+		{"too far apart", []float64{2200, 2200, 2200, 2200}, 11 * time.Minute},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLoop(t, cycleCfg())
+			l.surplusW = 4200
+			l.run(4 * time.Minute)
+			for _, dip := range c.dips {
+				l.surplusW = dip
+				l.run(40 * time.Second)
+				l.surplusW = 4200
+				l.run(c.period - 40*time.Second)
+				if l.d.Command.W != 4000 || l.sawBindings[core.BindingCycling] {
+					t.Fatalf("after a dip to %v W: %+v, want back at 4000 W with no cycling hold", dip, l.d)
+				}
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: where the floor hold and the cycling hold
+// give the same command, the floor hold is named.
+func TestFloorHoldNamedAheadOfTheCyclingHold(t *testing.T) {
+	c := cycleCfg()
+	l := newLoop(t, c)
+	l.surplusW = 3600
+	l.run(4 * time.Minute)
+	if l.d.Command.W != 3400 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	start := l.now
+	for l.now.Sub(start) < 5*time.Minute { // 2000 W on, 40 s in every 100 s
+		l.surplusW = 3600
+		if l.now.Sub(start)%(100*time.Second) < 40*time.Second {
+			l.surplusW = 1600
+		}
+		l.tick()
+	}
+	if !l.sawBindings[core.BindingCycling] {
+		t.Fatal("setup: the cycle was not recognised")
+	}
+	l.surplusW = 600 // the floor is no longer sustained, and the cycle still holds
+	l.run(time.Minute)
+	if l.d.Command.W != c.Load.FloorW || l.d.Binding != core.BindingNoSustainedSurplus {
+		t.Fatalf("%+v, want the floor naming %s", l.d, core.BindingNoSustainedSurplus)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C2: a guaranteed draw at or above the floor is
+// started at once whatever the surplus, but never by more than the headroom
+// under the lowest import cap in force: a 5000 W guaranteed draw with 1000 W
+// of surplus under a 3000 W import limit starts at 4000 W and is held there,
+// the import at the cap, naming the import cap. A peak-import cap below the
+// import limit is the one in force. Below the floor the headroom holds the
+// start off.
+// REQ-RAISE-UNDER-CAP-001.C1, REQ-RAISE-UNDER-CAP-001.C2
+func TestGuaranteedDrawStartedWithinTheCapHeadroom(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		limitW, capW float64
+		surplusW     float64
+		wantW        float64
+	}{
+		{"under the import limit", 3000, 0, 1000, 4000},
+		{"under a lower peak-import cap", 5000, 3000, 1000, 4000},
+		{"the import limit lower than the peak-import cap", 3000, 5000, 1000, 4000},
+		{"headroom below the floor", 1000, 0, -500, 0},
+		{"no cap", 0, 0, 1000, 5000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cc := cfg
+			cc.ImportLimitW = c.limitW
+			l := newLoop(t, cc)
+			l.in.PeakCapW = c.capW
+			lowest := c.limitW
+			if c.capW > 0 && (lowest == 0 || c.capW < lowest) {
+				lowest = c.capW
+			}
+			l.c.AddRule(func(o safetycheck.Observation) string {
+				if o.Raise() && lowest > 0 && o.Command.W-o.Prev.W > lowest-o.In.Site.Grid.Value {
+					return fmt.Sprintf("raised by %v W with %v W of import under a %v W cap", o.Command.W-o.Prev.W,
+						o.In.Site.Grid.Value, lowest)
+				}
+				return ""
+			})
+			l.allowanceW, l.surplusW = 5000, c.surplusW
+			for range 36 {
+				d := l.tick()
+				if d.Command.W != c.wantW {
+					t.Fatalf("at +%s: %+v, want %v W", l.now.Sub(t0), d, c.wantW)
+				}
+				if lowest > 0 && d.Binding != core.BindingImportCap && (c.wantW == 0 || d.Binding != core.BindingUnconfirmed) {
+					t.Fatalf("at +%s: %+v, want the import cap named once the start is confirmed", l.now.Sub(t0), d)
+				}
+				if lowest > 0 && l.in.Site.Grid.Value > lowest {
+					t.Fatalf("at +%s: import %v W above the %v W cap", l.now.Sub(t0), l.in.Site.Grid.Value, lowest)
+				}
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C2, .C6: while the site's import measurement is
+// stale nothing is started, guaranteed draw included; guaranteed draw
+// already running at or above the floor continues at its level while the
+// load's own draw measurement is fresh, and is held at the floor once that is
+// stale too, never stopped.
+// REQ-RAISE-UNDER-CAP-001.C3, OBL-SAFETY-001.C12
+func TestGuaranteedDrawOnStaleSiteData(t *testing.T) {
+	never := newLoop(t, cfg)
+	never.allowanceW, never.gridOff = 5000, true
+	for range 60 {
+		if d := never.tick(); d.Command.W != 0 || d.Binding != core.BindingStale {
+			t.Fatalf("at +%s with no site measurement: %+v, want off naming %s", never.now.Sub(t0), d, core.BindingStale)
+		}
+	}
+	l := newLoop(t, cfg)
+	l.allowanceW, l.surplusW = 3000, 500
+	l.run(time.Minute)
+	if l.d.Command.W != 3000 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.gridOff = true // stale 60 s on
+	l.run(time.Minute)
+	for range 120 { // 10 min, well past the grace
+		if d := l.tick(); d.Command.W != 3000 || d.Binding != core.BindingStale {
+			t.Fatalf("at +%s, the site stale: %+v, want 3000 W continuing, naming %s", l.now.Sub(t0), d, core.BindingStale)
+		}
+	}
+	l.meterOff = true
+	l.run(30 * time.Second)
+	for range 120 {
+		if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingStale {
+			t.Fatalf("at +%s, both stale: %+v, want the floor naming %s", l.now.Sub(t0), d, core.BindingStale)
+		}
+	}
+}
+
+// overCap runs a load whose 2000 W guaranteed draw entitles its import under
+// a 4000 W import limit, at 3000 W on 3200 W of surplus, then raises house
+// load so that import at 2000 W exceeds the limit by excessW, and returns the
+// loop and the tick at which the first measurement above the limit arrived:
+// the one that cuts the load to its guaranteed draw.
+func overCap(t *testing.T, c core.Config, excessW float64) (*loop, time.Time) {
+	t.Helper()
+	c.ImportLimitW = 4000
+	l := newLoop(t, c)
+	l.allowanceW, l.surplusW = 2000, 3200
+	l.run(3 * time.Minute)
+	if l.d.Command.W != 3000 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.surplusW = 2000 - (4000 + excessW) // at 2000 W the import is 4000 W plus the excess
+	l.tick()                             // cut to the guaranteed draw: 2000 W
+	if l.d.Command.W != 2000 || l.in.Site.Grid.Value <= c.ImportLimitW {
+		t.Fatalf("setup: %+v importing %v W", l.d, l.in.Site.Grid.Value)
+	}
+	return l, l.now
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C3: import above the import limit is reduced no
+// later than the configured time after the first measurement showing it,
+// and not before, by at least the excess that measurement shows, rounded up
+// to whole steps, to off where that leaves less than the floor; the decision
+// names the import cap.
+// REQ-CAP-REDUCTION-001.C1, REQ-CAP-REDUCTION-001.C2
+func TestImportAboveACapReducedWithinTheTime(t *testing.T) {
+	c := cfg
+	c.Control.CapTime, c.Control.CapInterval = 30*time.Second, 30*time.Second
+	for _, x := range []struct{ excessW, wantW float64 }{
+		{250, 1700},
+		{500, 1500},
+		{700, 0}, // 1300 W is below the floor
+	} {
+		t.Run(fmt.Sprintf("%v W over", x.excessW), func(t *testing.T) {
+			l, over := overCap(t, c, x.excessW)
+			for l.now.Add(5*time.Second).Sub(over) < c.Control.CapTime {
+				if d := l.tick(); d.Command.W != 2000 {
+					t.Fatalf("at +%s over the cap: %+v, want no reduction before the configured time", l.now.Sub(over), d)
+				}
+			}
+			if d := l.tick(); d.Command.W != x.wantW || d.Binding != core.BindingImportCap {
+				t.Fatalf("at the configured time: %+v, want %v W naming %s", d, x.wantW, core.BindingImportCap)
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C3: reductions repeat until import is under the
+// cap: a further one waits the configured interval after the last, and the
+// configured time starts again when import falls back under the cap. Here a
+// house load rises by 300 W more right after the first reduction, so the
+// second comes at the later of the time from that measurement and the
+// interval from the first reduction.
+// REQ-CAP-REDUCTION-001.C2
+func TestCapReductionsRepeatUntilUnderTheCap(t *testing.T) {
+	c := cfg
+	c.Control.CapTime, c.Control.CapInterval = 30*time.Second, 60*time.Second
+	l, over := overCap(t, c, 250)
+	l.run(c.Control.CapTime)
+	first := l.now
+	if l.changes == 0 {
+		t.Fatal("setup: no change")
+	}
+	if l.d.Command.W != 1700 || first.Sub(over) != c.Control.CapTime {
+		t.Fatalf("setup: %+v at +%s", l.d, first.Sub(over))
+	}
+	l.surplusW -= 300 // at 1700 W, 300 W over again
+	took := l.until(5*time.Minute, "")
+	if took != c.Control.CapInterval || l.d.Command.W != 1400 || l.d.Binding != core.BindingImportCap {
+		t.Fatalf("second reduction %s after the first: %+v, want 1400 W at the %s interval", took, l.d, c.Control.CapInterval)
+	}
+	l.run(5 * time.Minute)
+	if l.d.Command.W != 1400 || l.in.Site.Grid.Value > 4000 {
+		t.Fatalf("after the reductions: %+v importing %v W", l.d, l.in.Site.Grid.Value)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1, .C3: a cap reduction is named ahead of an
+// import cut that gives the same command, and a cap reduction lower than the
+// cut is named as what set it.
+func TestCapReductionNamedAheadOfTheCut(t *testing.T) {
+	c := cfg
+	c.ImportLimitW, c.Control.CapTime = 3000, 0 // reduced at the first measurement above the cap
+	for _, x := range []struct {
+		surplusW, wantW float64
+	}{
+		{-1000, 2000}, // 5000 W of import at 4000 W: the cut and the 2000 W reduction both give the guaranteed draw
+		{-2500, 0},    // 6500 W: the reduction goes to off, below the cut's 2000 W
+	} {
+		l := newLoop(t, c)
+		l.allowanceW, l.surplusW = 2000, 4200
+		l.run(4 * time.Minute)
+		if l.d.Command.W != 4000 {
+			t.Fatalf("setup: %+v", l.d)
+		}
+		l.surplusW = x.surplusW
+		if d := l.tick(); d.Command.W != x.wantW || d.Binding != core.BindingImportCap {
+			t.Errorf("surplus %v W: %+v, want %v W naming %s", x.surplusW, d, x.wantW, core.BindingImportCap)
+		}
+	}
+}
+
+// floorCfg bounds a floor hold by 3 min and 9.5 Wh of unintended import.
+func floorCfg() core.Config {
+	c := cfg
+	c.Control.FloorHoldTime, c.Control.FloorHoldImportWh = 3*time.Minute, 9.5
+	return c
+}
+
+// spell drops surplus from 2200 W to surplusW under a load steady at
+// 2000 W with guaranteed draw allowanceW, and ticks until the floor hold
+// begins: the first tick at the floor naming a lack of sustained surplus.
+// It returns the loop and that tick's time.
+func spell(t *testing.T, c core.Config, allowanceW, surplusW float64) (*loop, time.Time) {
+	t.Helper()
+	l := newLoop(t, c)
+	l.allowanceW, l.surplusW = allowanceW, 2200
+	l.run(3 * time.Minute)
+	if l.d.Command.W != 2000 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.surplusW = surplusW
+	for range 24 {
+		if d := l.tick(); d.Binding == core.BindingNoSustainedSurplus {
+			if d.Command.W != c.Load.FloorW {
+				t.Fatalf("the floor hold began at %+v", d)
+			}
+			return l, l.now
+		}
+	}
+	t.Fatalf("no floor hold within 2 min: %+v", l.d)
+	return nil, time.Time{}
+}
+
+// stopsAt ticks until the load is stopped and returns how long after from
+// that was; the load must be held at its floor naming want until then.
+func (l *loop) stopsAt(from time.Time, limit time.Duration, want core.Binding) time.Duration {
+	l.t.Helper()
+	for l.now.Sub(from) < limit {
+		d := l.tick()
+		if d.Command.W == 0 {
+			if d.Binding != core.BindingNoSustainedSurplus {
+				l.t.Fatalf("stopped naming %s, want %s", d.Binding, core.BindingNoSustainedSurplus)
+			}
+			return l.now.Sub(from)
+		}
+		if d.Command.W != l.cfg.Load.FloorW || want != "" && d.Binding != want {
+			l.t.Fatalf("at +%s: %+v, want the floor held naming %s", l.now.Sub(from), d, want)
+		}
+	}
+	l.t.Fatalf("not stopped within %s: %+v", limit, l.d)
+	return 0
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: with 1000 W of surplus a surplus-only load at
+// its 1400 W floor imports 400 W, all of it unintended: 9.5 Wh in 18 ticks
+// of 5 s, accrued from the tick after the hold began, so it is stopped 90 s
+// in, inside the 3 min. With 1300 W of surplus it imports 100 W, 9.5 Wh only
+// after 6 min, so the 3 min stops it. A load whose guaranteed draw of 800 W
+// is below its floor is held and stopped the same way, its unintended import
+// being what surplus and the guaranteed draw do not cover: at 500 W of
+// surplus, 600 W of its 900 W of import, 12 ticks.
+// REQ-FLOOR-HOLD-BOUND-001.C1, REQ-FLOOR-HOLD-BOUND-001.C2, OBL-SAFETY-001.C12
+func TestFloorHoldEndsOnImportOrTime(t *testing.T) {
+	for _, c := range []struct {
+		name                 string
+		allowanceW, surplusW float64
+		want                 time.Duration
+	}{
+		{"the import bound", 0, 1000, 90 * time.Second},
+		{"the time bound", 0, 1300, 3 * time.Minute},
+		{"a guaranteed draw below the floor", 800, 500, 60 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, began := spell(t, floorCfg(), c.allowanceW, c.surplusW)
+			if took := l.stopsAt(began, 5*time.Minute, core.BindingNoSustainedSurplus); took != c.want {
+				t.Fatalf("stopped %s into the hold, want %s", took, c.want)
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: a spell that ends before either bound leaves
+// the load running: after 80 s of 400 W of import, 8.9 Wh, surplus returns,
+// and the load is never stopped.
+// REQ-FLOOR-HOLD-BOUND-001.C3
+func TestShortDipLeavesTheLoadRunning(t *testing.T) {
+	l, began := spell(t, floorCfg(), 0, 1000)
+	l.surplusW = 2200
+	for l.now.Sub(began) < 80*time.Second {
+		l.surplusW = 1000
+		l.tick()
+	}
+	l.surplusW = 2200
+	for range 120 {
+		if d := l.tick(); d.Command.W == 0 {
+			t.Fatalf("stopped at +%s after the dip ended: %+v", l.now.Sub(began), d)
+		}
+	}
+	if l.d.Command.W != 2000 {
+		t.Fatalf("10 min after the dip: %+v, want the load back at 2000 W", l.d)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: a stretch of stale site data neither ends nor
+// restarts the spell. Its time runs on through the stretch: with the import
+// bound out of reach the load is stopped 3 min after the hold began, during
+// the stretch, naming the floor hold, before the stale grace would; until
+// then the stale data, ahead of the floor hold, is named. Its
+// import does not accrue over the stretch: with 400 W of import, the 18
+// ticks of it the bound needs come 13 ticks later, the 12 stale ones and the
+// first fresh one after them.
+// DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME
+func TestStaleStretchNeitherEndsNorRestartsTheSpell(t *testing.T) {
+	stale := func(l *loop, d time.Duration) {
+		l.gridOff = true
+		l.in.Site.Grid.Replayed = true // stale at once
+		l.run(d)
+		l.gridOff = false
+	}
+	t.Run("time", func(t *testing.T) {
+		c := floorCfg()
+		c.Control.FloorHoldImportWh = 0
+		l, began := spell(t, c, 0, 1000)
+		l.run(2 * time.Minute)
+		l.gridOff, l.in.Site.Grid.Replayed = true, true // the stale data and the floor hold both hold the floor: stale is named
+		if took := l.stopsAt(began, 5*time.Minute, core.BindingStale); took != 3*time.Minute {
+			t.Fatalf("stopped %s into the hold, want 3 min", took)
+		}
+	})
+	t.Run("import", func(t *testing.T) {
+		c := floorCfg()
+		c.Control.FloorHoldTime = time.Hour
+		l, began := spell(t, c, 0, 1000)
+		l.run(30 * time.Second)
+		stale(l, time.Minute)
+		if took := l.stopsAt(began, 5*time.Minute, ""); took != 90*time.Second+65*time.Second {
+			t.Fatalf("stopped %s into the hold, want 155 s", took)
+		}
+	})
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C6: on stale site data, or a stale measurement of
+// the load's own draw, a load whose demand entitles less than its floor,
+// none included, is held at most at its floor, naming stale data, and stopped
+// once the data has been stale for the configured grace; a fresh measurement
+// before then leaves it running.
+// OBL-SAFETY-001.C12, REQ-RAISE-UNDER-CAP-001.C3
+func TestStaleDataStopsALoadWithoutEntitlementAfterTheGrace(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		allowanceW float64
+		siteStale  bool
+	}{
+		{"site stale, surplus only", 0, true},
+		{"draw stale, surplus only", 0, false},
+		{"site stale, guaranteed draw below the floor", 800, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stop := func(l *loop, on bool) {
+				if c.siteStale {
+					l.gridOff, l.in.Site.Grid.Replayed = on, on
+				} else {
+					l.meterOff, l.in.LoadDraw.Replayed = on, on
+				}
+			}
+			l := newLoop(t, cfg)
+			l.allowanceW, l.surplusW = c.allowanceW, 2200
+			l.run(3 * time.Minute)
+			stop(l, true)
+			from := l.now.Add(5 * time.Second)
+			for {
+				if l.now.Sub(from) > 10*time.Minute {
+					t.Fatalf("not stopped 10 min after the data went stale: %+v", l.d)
+				}
+				d := l.tick()
+				if d.Binding != core.BindingStale {
+					t.Fatalf("at +%s stale: %+v, want %s named", l.now.Sub(from), d, core.BindingStale)
+				}
+				if d.Command.W == 0 {
+					break
+				}
+				if d.Command.W != cfg.Load.FloorW {
+					t.Fatalf("at +%s stale: %+v, want the floor", l.now.Sub(from), d)
+				}
+			}
+			if took := l.now.Sub(from); took != cfg.StaleGrace {
+				t.Fatalf("stopped %s after the data went stale, want the %s grace", took, cfg.StaleGrace)
+			}
+
+			l = newLoop(t, cfg)
+			l.allowanceW, l.surplusW = c.allowanceW, 2200
+			l.run(3 * time.Minute)
+			stop(l, true)
+			l.run(cfg.StaleGrace - 5*time.Second)
+			stop(l, false)
+			l.in.Site.Grid.Replayed, l.in.LoadDraw.Replayed = false, false
+			l.run(10 * time.Minute)
+			if l.d.Command.W < cfg.Load.FloorW {
+				t.Fatalf("fresh again before the grace, then 10 min: %+v", l.d)
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a house load that steps up while a rise takes
+// effect is cut on the first site measurement that shows it, mid-change, to
+// no lower than the margin level the measurement implies with the load at
+// either its old draw or its new command, whichever the grid saw; never
+// below the margin level of what the site really exports; and to that level
+// on the first site measurement taken after the response time of the last
+// change. That holds whether the load follows the rise at once or keeps its
+// old draw through the response time.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestHouseStepDuringARiseIsCutWithoutOvershoot(t *testing.T) {
+	margin, step, resp := cfg.Control.ExportMarginW, cfg.Control.StepW, cfg.Control.ResponseTime
+	level := func(w float64) float64 { return math.Max(cfg.Load.FloorW, math.Floor(w/step)*step) }
+	const houseSurplusW = 1800 // what the site exports with the load off, after the step
+	trueLevel := level(houseSurplusW - margin)
+	for _, lag := range []time.Duration{0, 7 * time.Second} {
+		t.Run(fmt.Sprintf("load follows after %s", lag), func(t *testing.T) {
+			l := steady(t, cfg)
+			l.followLag = lag
+			l.surplusW = 3700
+			l.until(2*time.Minute, "")
+			oldW, newW, raised := l.oldW, l.d.Command.W, l.now
+			if newW <= oldW {
+				t.Fatalf("setup: %+v, want a rise from %v W", l.d, oldW)
+			}
+			l.surplusW = houseSurplusW
+			d := l.tick()
+			if l.now.Sub(raised) > resp {
+				t.Fatalf("setup: the site measurement at +%s is not mid-change", l.now.Sub(raised))
+			}
+			gridW := l.in.Site.Grid.Value
+			floorW := math.Max(level(oldW-gridW-margin), level(newW-gridW-margin))
+			if d.Binding != core.BindingImportCut || d.Command.W < floorW {
+				t.Fatalf("mid-change: %+v, want an import cut to no lower than %v W, the higher margin level", d, floorW)
+			}
+			reached := false
+			for l.now.Sub(raised) < 2*time.Minute {
+				afterResp := l.now.Add(5 * time.Second).After(l.lastChange.Add(resp))
+				d := l.tick()
+				if d.Command.W < trueLevel {
+					t.Fatalf("at +%s: %+v, below the %v W margin level", l.now.Sub(raised), d, trueLevel)
+				}
+				if afterResp && d.Command.W != trueLevel {
+					t.Fatalf("at +%s, the first site measurement after the response time: %+v, want %v W", l.now.Sub(raised), d, trueLevel)
+				}
+				reached = reached || afterResp
+			}
+			if !reached {
+				t.Fatalf("no site measurement after the response time of the last change")
+			}
+		})
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load that steadily draws less than its
+// command, beyond the tolerance, measured either side of each site
+// measurement with no change in progress, is counted at what it draws. When
+// a house load brings import, the first site measurement that shows it cuts
+// the load once, to the margin level of its measured draw, and the import is
+// gone; no further cut follows, so no cycling house load is recognised.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestSteadyUnderdrawIsCutOnceToTheMarginLevel(t *testing.T) {
+	c := cycleCfg()
+	margin, step := c.Control.ExportMarginW, c.Control.StepW
+	l := newLoop(t, c)
+	l.surplusW, l.capW = 4500, 3000 // the load never draws more than 3000 W
+	l.run(5 * time.Minute)
+	cmdW, drawW := l.d.Command.W, l.drawing()
+	if !(cmdW-drawW > c.Control.ToleranceW) || l.now.Sub(l.lastChange) <= c.Control.ResponseTime {
+		t.Fatalf("setup: %+v drawing %v W, want a steady draw below the command beyond the %v W tolerance",
+			l.d, drawW, c.Control.ToleranceW)
+	}
+	const houseSurplusW = 2500 // a house load brings 500 W of import at 3000 W
+	l.surplusW = houseSurplusW
+	wantW := math.Floor((houseSurplusW-margin)/step) * step
+	if d := l.tick(); d.Command.W != wantW || d.Binding != core.BindingImportCut {
+		t.Fatalf("at the first measurement showing import: %+v, want a cut to the %v W margin level naming %s",
+			d, wantW, core.BindingImportCut)
+	}
+	cut, n := l.now, l.changes
+	for l.now.Sub(cut) < 3*time.Minute {
+		d := l.tick()
+		if d.Binding == core.BindingImportCut || d.Binding == core.BindingCycling || l.changes != n {
+			t.Fatalf("at +%s after the cut: %+v, want %v W held, no further cut and no cycling", l.now.Sub(cut), d, wantW)
+		}
+		if gridW := l.in.Site.Grid.Value; gridW > -margin {
+			t.Fatalf("at +%s after the cut: the site imports %v W, want the %v W margin exported", l.now.Sub(cut), gridW, margin)
+		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: the same steady underdraw with the load's
+// meter reading 2 s before each grid reading, every 5 s: each site
+// measurement is first seen awaiting the load's next reading, counted at its
+// command, so the cut it prompts at first sight stops short of the margin
+// level. The load's next reading is taken after that cut and at its command,
+// so it may show only the cut: a load draws at most its command. It never
+// narrows the count the cut was made on, so a cut never goes below the export
+// margin, and the cut may take two steps: the import left after the first is
+// counted afresh by the first site measurement after its response time, which
+// cuts once more, to the margin level of the measured draw. No command is ever
+// below that level, no import is left once the second cut takes effect, no
+// further cut follows, and this single house step marks no cycling house load.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestSteadyUnderdrawReadBeforeTheGridIsCutWithoutOvershoot(t *testing.T) {
+	c := cycleCfg()
+	margin, step, resp := c.Control.ExportMarginW, c.Control.StepW, c.Control.ResponseTime
+	l := newLoop(t, c)
+	l.meterLag = 2 * time.Second
+	l.surplusW, l.capW = 4500, 3000 // the load never draws more than 3000 W
+	l.run(5 * time.Minute)
+	cmdW, drawW := l.d.Command.W, l.drawing()
+	if !(cmdW-drawW > c.Control.ToleranceW) || l.now.Sub(l.lastChange) <= c.Control.ResponseTime {
+		t.Fatalf("setup: %+v drawing %v W, want a steady draw below the command beyond the %v W tolerance",
+			l.d, drawW, c.Control.ToleranceW)
+	}
+	const houseSurplusW = 2500 // a house load brings 500 W of import at 3000 W
+	l.surplusW = houseSurplusW
+	wantW := math.Floor((houseSurplusW-margin)/step) * step
+	d := l.tick()
+	if d.Binding != core.BindingImportCut || d.Command.W >= cmdW || d.Command.W < wantW {
+		t.Fatalf("at the first measurement showing import: %+v, want a cut from %v W to no lower than the %v W margin level naming %s",
+			d, cmdW, wantW, core.BindingImportCut)
+	}
+	first := l.now
+	for d.Command.W != wantW {
+		if !l.now.After(first.Add(resp)) {
+			if d = l.tick(); d.Command.W < wantW || d.Binding == core.BindingCycling {
+				t.Fatalf("at +%s after the first cut: %+v, want no lower than the %v W margin level and no cycling",
+					l.now.Sub(first), d, wantW)
+			}
+			continue
+		}
+		t.Fatalf("at +%s, the first site measurement after the first cut's response time: %+v, want the cut completed to the %v W margin level naming %s",
+			l.now.Sub(first), d, wantW, core.BindingImportCut)
+	}
+	if !l.now.After(first.Add(resp)) || d.Binding != core.BindingImportCut {
+		t.Fatalf("at +%s after the first cut: %+v, want the cut to the %v W margin level made by the first site measurement after its %s response time, naming %s",
+			l.now.Sub(first), d, wantW, resp, core.BindingImportCut)
+	}
+	cut, n := l.now, l.changes
+	for l.now.Sub(cut) < 3*time.Minute {
+		d := l.tick()
+		if d.Binding == core.BindingImportCut || d.Binding == core.BindingCycling || l.changes != n {
+			t.Fatalf("at +%s after the cut: %+v, want %v W held, no further cut and no cycling", l.now.Sub(cut), d, wantW)
+		}
+		if gridW := l.in.Site.Grid.Value; gridW > -margin {
+			t.Fatalf("at +%s after the cut: the site imports %v W, want the %v W margin exported", l.now.Sub(cut), gridW, margin)
+		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: the floor hold counts the import of every
+// fresh site measurement, whether or not it is still evidence for a start or
+// rise. With the grid meter reporting every 20 s, longer than the 12 s gap a
+// run of evidence survives but well inside the 60 s freshness bound, the
+// 400 W of import the hold leaves accrues on every tick, so the load is
+// stopped at the 9.5 Wh bound, 90 s into the hold, as with a meter that
+// reports every tick. SOL-CORE-CUTS-CAPS-HOLDS.C1: the site window holds the
+// load's draw for such a site measurement too.
+// REQ-FLOOR-HOLD-BOUND-001.C1
+func TestFloorHoldAccruesOnSiteMeasurementsPastTheGapBound(t *testing.T) {
+	l, began := spell(t, floorCfg(), 0, 1000)
+	l.gridEvery = 20 * time.Second
+	if took := l.stopsAt(began, 5*time.Minute, ""); took != 90*time.Second {
+		t.Fatalf("stopped %s into the hold, want 90 s: the import of every fresh site measurement accrues", took)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C3: the configured interval spaces reductions
+// within one stretch above a cap only. With an interval of 2 min and a time
+// of 30 s, the first reduction brings import back under the cap; 20 s later
+// house load rises and import exceeds the cap again. That new stretch's
+// first reduction comes the configured 30 s after its first measurement, not
+// the interval after the last reduction.
+// REQ-CAP-REDUCTION-001.C1
+func TestCapTimeStartsAgainForANewStretch(t *testing.T) {
+	c := cfg
+	c.Control.CapTime, c.Control.CapInterval = 30*time.Second, 2*time.Minute
+	l, over := overCap(t, c, 250)
+	l.run(c.Control.CapTime)
+	l.run(20 * time.Second) // under the cap
+	if l.d.Command.W != 1700 || l.in.Site.Grid.Value >= 4000 {
+		t.Fatalf("setup: %+v importing %v W at +%s", l.d, l.in.Site.Grid.Value, l.now.Sub(over))
+	}
+	l.surplusW -= 300                                  // at 1700 W, 250 W over again
+	took := l.until(5*time.Minute, "") - 5*time.Second // from the next tick's measurement, the first over the cap
+	if took > c.Control.CapTime || l.d.Command.W != 1400 || l.d.Binding != core.BindingImportCap {
+		t.Fatalf("the new stretch's first reduction %s after it began: %+v, want 1400 W within %s naming %s",
+			took, l.d, c.Control.CapTime, core.BindingImportCap)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a cut is recorded, and counted towards
+// recognising a cycling house load, only where it sets the command. Where a
+// cap reduction to off, or the stale-data hold at the floor, sets a lower
+// command than the cut gives, no cut is left behind to count.
+func TestCutThatDidNotSetTheCommandIsNotCounted(t *testing.T) {
+	t.Run("a cap reduction sets a lower command", func(t *testing.T) {
+		c := cycleCfg()
+		c.ImportLimitW, c.Control.CapTime = 3000, 0
+		l := newLoop(t, c)
+		l.allowanceW, l.surplusW = 2000, 4200
+		l.run(4 * time.Minute)
+		if l.d.Command.W != 4000 {
+			t.Fatalf("setup: %+v", l.d)
+		}
+		l.surplusW = -2500 // the cut gives 2000 W, the cap reduction off
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingImportCap {
+			t.Fatalf("setup: %+v", d)
+		}
+		if s := l.st.Control; s.Similar != 0 || !s.CutAt.IsZero() || !s.CutFor.IsZero() {
+			t.Fatalf("a cut overridden by the cap reduction was counted: %d similar, the last at %s for %s",
+				s.Similar, s.CutAt, s.CutFor)
+		}
+	})
+	t.Run("the stale-data hold sets a lower command", func(t *testing.T) {
+		l := newLoop(t, cycleCfg())
+		l.surplusW = 4200
+		l.run(4 * time.Minute)
+		if l.d.Command.W != 4000 {
+			t.Fatalf("setup: %+v", l.d)
+		}
+		l.meterOff = true // its last reading goes stale 30 s on
+		l.run(25 * time.Second)
+		l.surplusW = 3000 // 1000 W of import at 4000 W: the cut gives 2900 W, the stale hold the floor
+		if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingStale {
+			t.Fatalf("setup: %+v", d)
+		}
+		if s := l.st.Control; s.Similar != 0 || !s.CutAt.IsZero() || !s.CutFor.IsZero() {
+			t.Fatalf("a cut overridden by the stale hold was counted: %d similar, the last at %s for %s",
+				s.Similar, s.CutAt, s.CutFor)
+		}
+	})
+}

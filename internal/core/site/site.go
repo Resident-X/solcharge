@@ -1,10 +1,14 @@
 // Package site is the bottom layer of the decision core. It judges whether
 // each measurement is fresh, tracks the unbroken run of fresh site
 // measurements that sustained surplus rests on, and keeps a bounded window of
-// surplus samples over that run, each a site measurement net of the
-// controlled load's own measured draw, paired so that measurements taken at
-// different moments never overstate surplus. The window answers how long
-// surplus has been sustained at a level.
+// surplus samples, each a site measurement net of the controlled load's own
+// measured draw, paired so that measurements taken at different moments never
+// overstate surplus. Each sample holds the load's draw when the site
+// measurement was taken once, as the range every rule reads it from. The
+// window holds that range for every fresh site measurement, whatever the run;
+// the run decides only which samples count as evidence for a start or rise
+// (see [Window.Evidence]). The window answers how long surplus has been
+// sustained at a level.
 //
 // It depends on nothing above it, performs no input or output and reads no
 // clock: the current time is always passed in, and it is the same clock that
@@ -88,40 +92,6 @@ func (c Config) Fresh(in Inputs, now time.Time) bool {
 	return c.Grid.Fresh(in.Grid, now)
 }
 
-// Surplus is the power the controlled load could draw without grid import,
-// carried with its validity.
-type Surplus struct {
-	// W is the grid reading with the load's measured draw taken out, as
-	// surplus: positive when the site would export without the load. It is
-	// meaningful only when Valid.
-	W float64
-	// Valid holds only while the grid reading and the load's own draw
-	// measurement are both fresh. Nothing may be raised on an invalid surplus.
-	Valid bool
-	// GridW is the latest grid reading, available whenever GridFresh, even
-	// while the load's draw is unknown.
-	GridW     float64
-	GridFresh bool
-	// DrawFresh reports whether the load's own draw measurement is fresh.
-	DrawFresh bool
-}
-
-// NetSurplus derives surplus from the site's grid reading and the load's own
-// measured draw. The measured draw is taken out whether or not the system
-// commanded it. It pairs the latest reading of each, whatever their timing,
-// so no start or rise rests on its W: those rest only on the window's
-// samples, paired by NextWindow.
-func NetSurplus(cfg Config, in Inputs, draw Reading, drawBounds Bounds, now time.Time) Surplus {
-	s := Surplus{GridFresh: cfg.Fresh(in, now), DrawFresh: drawBounds.Fresh(draw, now)}
-	if s.GridFresh {
-		s.GridW = in.Grid.Value
-	}
-	if s.GridFresh && s.DrawFresh {
-		s.W, s.Valid = draw.Value-in.Grid.Value, true
-	}
-	return s
-}
-
 // Run is the unbroken run of fresh site measurements that sustained surplus
 // rests on. The zero value is no run.
 type Run struct {
@@ -178,10 +148,13 @@ func (c Config) gapBreaks(gap time.Duration) bool {
 // Sample is one surplus value: a fresh site measurement net of the load's own
 // draw, paired as [NextWindow] pairs them.
 type Sample struct {
-	// At is the receive time of the site measurement.
-	At time.Time
-	// W is the surplus in watts: the load's draw less the grid reading,
-	// positive when the site would export with the load off.
+	// At is the receive time of the site measurement, and GridW its grid
+	// reading.
+	At    time.Time
+	GridW float64
+	// W is the surplus in watts: the load's draw at the low end of Draw less
+	// the grid reading, positive when the site would export with the load
+	// off.
 	W float64
 	// Mean is the recent mean of surplus as of this sample: the mean of this
 	// sample and the window's samples before it received no more than
@@ -195,6 +168,84 @@ type Sample struct {
 	// justifies holding or reducing draw and never raising it: it ends any
 	// stretch the sustained query measures, and the mean leaves it out.
 	MidChange bool
+	// Draw is the load's draw when the site measurement was taken, held once
+	// as a range: every rule reads the load's draw at a site measurement from
+	// it alone (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+	Draw Range
+}
+
+// Range is the load's draw at a site measurement: the lowest and the highest
+// it can have drawn at that moment. The lowest comes from its measurements
+// alone. The highest is the higher of its measurements just before and after
+// the site measurement; where no fresh measurement follows it, or it was
+// taken mid-change, it is also no less than every command in force over the
+// declared response time before it. A measurement after it that follows a
+// reduction made after it counts as following it only where it is below the
+// reduced command by more than the tolerance: a load draws at most its
+// command, so a reduction can only have pulled down a load that was above
+// the reduced command. Measurements either side outside any
+// change are taken as they are, so a load that steadily draws less than its
+// command is counted at what it draws. A start, a rise, the headroom under an
+// import cap and a reduction for a cap take the lowest (as surplus, a
+// sample's W); a cut and the import the load causes during a floor hold take
+// the highest. So a start or rise never rests on surplus larger than it was,
+// a cut never goes below the export margin, and a floor hold ends no later
+// than its bound.
+type Range struct {
+	LowW, HighW float64
+}
+
+// Commands is what the load's own commands say about its draw at a site
+// measurement, as its controller's record of them gives it: whether the site
+// measurement was taken mid-change, and HighW, the highest command in force
+// over the declared response time before it. Where no fresh measurement of
+// the load's draw follows the site measurement, or it was taken mid-change,
+// the load may still be drawing any command it has not yet finished
+// following, so the range's high end is no less than HighW there. Elsewhere,
+// with the load measured either side outside any change, HighW bounds
+// nothing: the measurements are taken as they are. A command never bounds
+// the low end. A command that stopped being in force more than the response
+// time before the site measurement does not count towards HighW.
+//
+// Later is the record's commands given at or after the site measurement,
+// oldest first, and ToleranceW how far below its command a load may draw and
+// still count as following it. A load draws at most its command, so a
+// reduction made after the site measurement (a later command below HighW)
+// can only have pulled down a load that was above the reduced command: a
+// measurement of the load's draw taken after such a reduction counts as
+// following the site measurement only where it is below the reduced command
+// by more than ToleranceW (see FollowedBy). A raise after the site
+// measurement needs no such guard: a measurement after it can only count
+// the load higher, the safe side for a cut.
+type Commands struct {
+	MidChange  bool
+	HighW      float64
+	Later      []Command
+	ToleranceW float64
+}
+
+// Command is one command in the load's command record: W, given at At.
+type Command struct {
+	At time.Time
+	W  float64
+}
+
+// FollowedBy reports whether a measurement drawW of the load's draw, taken at
+// the given time at or after the site measurement, narrows the high end of
+// its range as a measurement after it: true unless a reduction made after
+// the site measurement, at or before that time, leaves the measurement no
+// more than ToleranceW below the reduced command. Where it is false, the
+// high end keeps the commands, as if no measurement followed.
+func (c Commands) FollowedBy(taken time.Time, drawW float64) bool {
+	for _, e := range c.Later {
+		if e.At.After(taken) {
+			break
+		}
+		if e.W < c.HighW && !(drawW < e.W-c.ToleranceW) {
+			return false
+		}
+	}
+	return true
 }
 
 // Awaiting is a fresh site measurement, with a fresh measurement of the
@@ -202,22 +253,35 @@ type Sample struct {
 // it, so it is no evidence yet. Once paired it shows the grid reading net of
 // the load's draw counted at the lower of its measurements either side. Its
 // Sample is the most it can show: the load's draw counted at its measurement
-// just before. That is the bound it puts on a start or rise while it waits:
-// counting the load lower would refuse every start or rise near the
-// threshold whenever the load's meter reports just before the site's
-// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Its Mean is
-// taken over the samples and the awaiting measurements before it.
+// just before, the low end of its range while it waits. That is the bound it
+// puts on a start or rise while it waits: counting the load lower would
+// refuse every start or rise near the threshold whenever the load's meter
+// reports just before the site's
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Its range's
+// high end is the greater of that measurement and the commands, which stand
+// in for the measurement missing after it. Its
+// Mean is taken over the samples and the awaiting measurements before it.
+// Commands is what the load's commands said about it when it was first seen,
+// which a later change cannot alter: a command given after a site
+// measurement was not in force when it was taken. Only whether it is
+// mid-change and the commands given after it are read again when it is
+// paired.
 type Awaiting struct {
 	Sample
-	GridW, BeforeW float64
+	BeforeW  float64
+	Commands Commands
 }
 
-// Window is the bounded window of surplus samples over the current unbroken
-// run of fresh measurements, oldest first, with the site measurements that
-// await the load's next measurement after them. The zero value is empty.
+// Window is the bounded window of surplus samples since the site's
+// measurement was last stale, oldest first, with the site measurements that
+// await the load's next measurement after them. It holds the load's draw for
+// every fresh site measurement, whatever the run: estimating what the load
+// drew at a site measurement never depends on the run. Which of its samples
+// count as evidence for a start or rise is the run's, and EvidenceSince marks
+// it ([Window.Evidence]). The zero value is empty.
 type Window struct {
-	// Samples are the site measurements paired with the load's draw: the
-	// evidence a start or rise rests on.
+	// Samples are the site measurements paired with the load's draw; those
+	// of the current run are the evidence a start or rise rests on.
 	Samples []Sample
 	// Awaiting are the site measurements newer than every sample, oldest
 	// first, that wait for a measurement of the load's own draw taken after
@@ -227,6 +291,61 @@ type Window struct {
 	// earlier tick, the draw just before a site measurement that arrives
 	// after it; zero once a tick sees the draw stale.
 	Draw Reading
+	// EvidenceSince is the receive time of the oldest site measurement that
+	// counts as evidence for a start or rise: the current run's start, or,
+	// with no run in progress, a time later than every site measurement the
+	// window holds, so none does. Entries received before it are kept for
+	// estimation only. Zero: every entry counts.
+	EvidenceSince time.Time
+}
+
+// Evidence is the window as evidence for a start or rise, and for the swing
+// of a cycling house load: its samples and awaiting site measurements of the
+// current unbroken run of fresh site measurements only, so surplus seen
+// before stale data or a gap the run does not survive never counts after it.
+// Every rule that estimates the load's draw at a site measurement reads the
+// whole window instead ([Window.At]).
+func (w Window) Evidence() Window {
+	if w.EvidenceSince.IsZero() {
+		return w
+	}
+	e := Window{Draw: w.Draw, EvidenceSince: w.EvidenceSince}
+	for _, x := range w.Samples {
+		if !x.At.Before(w.EvidenceSince) {
+			e.Samples = append(e.Samples, x)
+		}
+	}
+	for _, a := range w.Awaiting {
+		if !a.At.Before(w.EvidenceSince) {
+			e.Awaiting = append(e.Awaiting, a)
+		}
+	}
+	return e
+}
+
+// Covers reports whether the window's evidence covers the span from the
+// given time to its newest sample with trusted samples, and the swing of
+// surplus over them: the newest unbroken stretch of samples, none
+// mid-change and none further from the one after it than a run survives
+// (see gapBreaks), reaches back to a sample received at or before from. The
+// swing is the difference between the highest and the lowest surplus of the
+// stretch, back to that sample. ok is false where the stretch does not reach
+// back that far: there is then no evidence of the swing over the span.
+func (w Window) Covers(cfg Config, from time.Time) (swingW float64, ok bool) {
+	e := w.Evidence()
+	lo, hi := math.Inf(1), math.Inf(-1)
+	var later time.Time
+	for i := len(e.Samples) - 1; i >= 0; i-- {
+		x := e.Samples[i]
+		if x.MidChange || !later.IsZero() && cfg.gapBreaks(later.Sub(x.At)) {
+			return 0, false
+		}
+		lo, hi, later = math.Min(lo, x.W), math.Max(hi, x.W), x.At
+		if !x.At.After(from) {
+			return hi - lo, true
+		}
+	}
+	return 0, false
 }
 
 // Latest is the newest sample; ok is false when the window is empty.
@@ -251,12 +370,31 @@ func (w Window) Ceiling() (ceilW float64, ok bool) {
 	return ceilW, len(w.Awaiting) > 0
 }
 
+// At is the entry for the site measurement received at the given time: its
+// sample, or, while it awaits the load's next measurement, its awaiting
+// entry's sample, which carries no measurement after it. It finds the entry
+// for every fresh site measurement, whether or not it counts as evidence. ok
+// is false when the window holds no such site measurement.
+func (w Window) At(at time.Time) (s Sample, ok bool) {
+	for i := len(w.Awaiting) - 1; i >= 0; i-- {
+		if w.Awaiting[i].At.Equal(at) {
+			return w.Awaiting[i].Sample, true
+		}
+	}
+	for i := len(w.Samples) - 1; i >= 0; i-- {
+		if w.Samples[i].At.Equal(at) {
+			return w.Samples[i], true
+		}
+	}
+	return Sample{}, false
+}
+
 // Provisional is the window with every awaiting site measurement counted as
 // a sample at the most it can show once paired. It is never
 // evidence: it tells what the load's next measurement could at most make of
 // the window.
 func (w Window) Provisional() Window {
-	p := Window{Samples: append([]Sample(nil), w.Samples...), Draw: w.Draw}
+	p := Window{Samples: append([]Sample(nil), w.Samples...), Draw: w.Draw, EvidenceSince: w.EvidenceSince}
 	for _, a := range w.Awaiting {
 		p.Samples = append(p.Samples, a.Sample)
 	}
@@ -265,24 +403,29 @@ func (w Window) Provisional() Window {
 
 // NextWindow advances the window by one tick, after the run has been
 // advanced to run, given the load's latest draw measurement and its bounds.
-// midChange reports whether a site measurement received at a given time was
-// taken mid-change. The window holds samples over the current run only: with
-// no run it is empty, and samples from before the run's start are dropped,
-// so surplus seen before stale data or a gap never counts after it.
+// commands tells what the load's own commands say about its draw at a site
+// measurement received at a given time (see Commands). The window is empty
+// while the site's measurement is stale, so nothing seen before stale data
+// is held after it. Otherwise it holds an entry for every fresh site
+// measurement, whatever the run: a gap that ends the run ends only what
+// counts as evidence (EvidenceSince, see [Window.Evidence]), never the
+// load's draw estimated at a site measurement, which the cut and the floor
+// hold read.
 //
 // It is the one place a site measurement is combined with a measurement of
-// the load's draw (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-// Each sample counts the load's draw at the lowest its measurements allow, so
-// a load that starts or stops drawing on its own, or whose meter is silent,
-// never makes surplus look larger than it was:
+// the load's draw (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY),
+// and the one place the load's draw at a site measurement is worked out: each
+// sample holds it once, as a range (Sample.Draw). The low end is the lowest
+// the load's measurements allow, so a load that starts or stops drawing on its
+// own, or whose meter is silent, never makes surplus look larger than it was:
 //
 //   - With a fresh measurement of the load's draw just before the site
 //     measurement, the site measurement becomes a sample once the load's draw
 //     has been measured after it (or at the same instant), counting the draw
-//     at the lower of the two. Until then it awaits that measurement, carrying
-//     the most and the least it can show once paired (see Awaiting); the wait
-//     ends at the load's next measurement, which pairs every awaiting site
-//     measurement received at or before it.
+//     at the lower of the two. Until then it awaits that measurement, counted
+//     at its measurement just before (see Awaiting); the wait ends at the
+//     load's next measurement, which pairs every awaiting site measurement
+//     received at or before it.
 //   - With no fresh measurement of the draw before it (none, none newer than
 //     the draw's freshness bound, or the draw not freshly measured when the
 //     site measurement is first seen), it is a sample at once, counting the
@@ -294,11 +437,30 @@ func (w Window) Provisional() Window {
 //     measurement after it to pair with, so it becomes a sample counting the
 //     draw at that lowest too.
 //
+// The high end is the highest the load can have drawn: the greater of its
+// measurements just before and after the site measurement, as far as each
+// exists; where no fresh measurement follows the site measurement, or it was
+// taken mid-change, also every command in force over the declared response
+// time before it (see Commands), the commands standing in for a measurement
+// missing after it or for a command the load may not have finished
+// following. A load measured either side outside any change is taken as
+// measured, so one that steadily draws less than its command is counted at
+// what it draws. A measurement after the site measurement that follows a
+// reduction made after it, and is not below the reduced command by more
+// than the tolerance, may show only that reduction, so the commands still
+// raise the high end, as if no measurement followed (see
+// Commands.FollowedBy): a cut's own reduction never narrows the count it
+// was made on. So a cut on a site measurement taken while the load's draw
+// moved never goes below the export margin, a cut on a load steadily under
+// its command is not held short by the command, and a floor hold never
+// counts less import than the load can have caused.
+//
 // So an unmeasured draw never ends a stretch: it only understates surplus
 // over it. A gap between consecutive site measurements, or since the latest
-// one, that would end a run drops every sample and awaiting measurement
-// before it; only a span with no site measurement at all is bridged, within
-// that bound.
+// one, that ends the run leaves every sample and awaiting measurement before
+// it out of the evidence; only a span with no site measurement at all is
+// bridged, within that bound. A sample's recent mean covers the samples of
+// the run it was paired in only.
 //
 // A sample is mid-change when its site measurement was mid-change when first
 // seen or is when paired: a later change can leave its site measurement
@@ -308,55 +470,48 @@ func (w Window) Provisional() Window {
 // newest of them, so a duration of keep is always represented however long
 // the newest sample waited to be paired.
 // The result never shares storage with prev.
-func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB Bounds, midChange func(time.Time) bool, keep time.Duration, now time.Time) Window {
-	if !run.Active() {
+func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB Bounds, commands func(time.Time) Commands, keep time.Duration, now time.Time) Window {
+	if !cfg.Fresh(in, now) {
 		return Window{}
 	}
 	drawFresh := drawB.Fresh(draw, now)
-	var ss []Sample
-	for _, o := range prev.Samples {
-		if !o.At.Before(run.Start) {
-			ss = append(ss, o)
-		}
-	}
-	var aw []Awaiting
-	for _, a := range prev.Awaiting {
-		if !a.At.Before(run.Start) {
-			aw = append(aw, a)
-		}
-	}
-	newest := func() (time.Time, bool) {
-		if n := len(aw); n > 0 {
-			return aw[n-1].At, true
-		}
-		if n := len(ss); n > 0 {
-			return ss[n-1].At, true
-		}
-		return time.Time{}, false
+	ss := append([]Sample(nil), prev.Samples...)
+	aw := append([]Awaiting(nil), prev.Awaiting...)
+	// since: the oldest site measurement that counts as evidence, the run's
+	// start; with no run, none does.
+	since := run.Last.Add(time.Nanosecond)
+	if run.Active() {
+		since = run.Start
 	}
 	at := in.Grid.Received
-	gridFresh := cfg.Fresh(in, now)
 	// first: a site measurement of the run seen for the first time.
-	first := gridFresh && !at.Before(run.Start)
-	if last, any := newest(); any {
-		first = first && at.After(last)
-		gap := now.Sub(last)
-		if first {
-			gap = at.Sub(last)
-		}
-		if cfg.gapBreaks(gap) {
-			ss, aw = nil, nil
-		}
+	first := run.Active() && !at.Before(run.Start)
+	if n := len(aw); n > 0 {
+		first = first && at.After(aw[n-1].At)
+	} else if n := len(ss); n > 0 {
+		first = first && at.After(ss[n-1].At)
 	}
 	// unmeasuredW is the load's draw counted where no measurement bounds it.
 	unmeasuredW := 0.0
 	if drawB.Min < 0 {
 		unmeasuredW = drawB.Min
 	}
-	// pair makes a site measurement a sample with the load's draw counted at
-	// drawW.
-	pair := func(a Sample, gridW, drawW float64) {
-		ss = append(ss, cfg.withMean(ss, Sample{At: a.At, W: drawW - gridW, MidChange: a.MidChange || midChange(a.At)}))
+	// pair makes a site measurement whose grid reading is gridW a sample, the
+	// load's draw counted at lowW at the low end of its range and at the
+	// greatest of measured, the measurements of its draw either side, at the
+	// high end. followed tells whether measured holds one taken at or after
+	// the site measurement that follows it (see Commands.FollowedBy); where
+	// none does, or the site measurement was taken mid-change, the commands
+	// raise the high end too.
+	pair := func(at time.Time, c Commands, gridW, lowW float64, followed bool, measured ...float64) {
+		r := Range{LowW: lowW}
+		if !followed || c.MidChange {
+			r.HighW = c.HighW
+		}
+		for _, m := range measured {
+			r.HighW = math.Max(r.HighW, m)
+		}
+		ss = append(ss, cfg.withMean(ss, Sample{At: at, GridW: gridW, W: lowW - gridW, MidChange: c.MidChange, Draw: r}, since))
 	}
 	// The load's draw measured at or after an awaiting site measurement
 	// pairs it at the lower of before and after; with the draw stale, none
@@ -364,54 +519,68 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 	k := 0
 	for ; k < len(aw); k++ {
 		a := aw[k]
+		c, cur := a.Commands, commands(a.At)
+		c.MidChange, c.Later = a.MidChange || cur.MidChange, cur.Later
 		if !drawFresh {
-			pair(a.Sample, a.GridW, unmeasuredW)
+			pair(a.At, c, a.GridW, unmeasuredW, false, a.BeforeW)
 		} else if !draw.Received.Before(a.At) {
-			pair(a.Sample, a.GridW, math.Min(a.BeforeW, draw.Value))
+			pair(a.At, c, a.GridW, math.Min(a.BeforeW, draw.Value), c.FollowedBy(draw.Received, draw.Value), a.BeforeW, draw.Value)
 		} else {
 			break
 		}
 	}
 	aw = append([]Awaiting(nil), aw[k:]...)
 	if first {
-		s := Sample{At: at, MidChange: midChange(at)}
+		c := commands(at)
 		// The load's draw just before the site measurement: this tick's
 		// reading when it is no newer, else the one an earlier tick saw.
 		before := draw
 		if draw.Received.After(at) {
 			before = prev.Draw
 		}
+		// after: the load's draw measured at or after the site measurement,
+		// where this tick has one.
+		after := drawFresh && !draw.Received.Before(at)
 		switch {
 		case !drawFresh || before.Received.IsZero() || before.Received.After(at) || at.Sub(before.Received) >= drawB.MaxAge:
-			pair(s, in.Grid.Value, unmeasuredW)
-		case !draw.Received.Before(at):
-			pair(s, in.Grid.Value, math.Min(before.Value, draw.Value))
+			if after {
+				pair(at, c, in.Grid.Value, unmeasuredW, c.FollowedBy(draw.Received, draw.Value), draw.Value)
+			} else {
+				pair(at, c, in.Grid.Value, unmeasuredW, false)
+			}
+		case after:
+			pair(at, c, in.Grid.Value, math.Min(before.Value, draw.Value), c.FollowedBy(draw.Received, draw.Value), before.Value, draw.Value)
 		default:
-			s.W = before.Value - in.Grid.Value
-			aw = append(aw, Awaiting{Sample: s, GridW: in.Grid.Value, BeforeW: before.Value})
+			r := Range{LowW: before.Value, HighW: math.Max(before.Value, c.HighW)}
+			s := Sample{At: at, GridW: in.Grid.Value, W: before.Value - in.Grid.Value, MidChange: c.MidChange, Draw: r}
+			aw = append(aw, Awaiting{Sample: s, BeforeW: before.Value, Commands: c})
 		}
 	}
 	// An awaiting measurement's mean is taken over the samples and the
 	// awaiting measurements before it.
 	prior := append([]Sample(nil), ss...)
 	for i := range aw {
-		aw[i].Sample = cfg.withMean(prior, aw[i].Sample)
+		aw[i].Sample = cfg.withMean(prior, aw[i].Sample, since)
 		prior = append(prior, aw[i].Sample)
 	}
 	if !drawFresh {
 		draw = Reading{}
 	}
-	return trim(ss, aw, draw, keep)
+	w := trim(ss, aw, draw, keep)
+	w.EvidenceSince = since
+	return w
 }
 
-// withMean returns s with its recent mean over the samples before it.
-func (c Config) withMean(before []Sample, s Sample) Sample {
+// withMean returns s with its recent mean over the samples before it,
+// received no earlier than since: those of its own run.
+func (c Config) withMean(before []Sample, s Sample, since time.Time) Sample {
 	s.Mean = s.W
 	if s.MidChange {
 		return s
 	}
 	sum, k := s.W, 1
-	for j := len(before) - 1; j >= 0 && !before[j].MidChange && !before[j].At.Before(s.At.Add(-c.Smooth)); j-- {
+	for j := len(before) - 1; j >= 0 && !before[j].MidChange && !before[j].At.Before(s.At.Add(-c.Smooth)) &&
+		!before[j].At.Before(since); j-- {
 		sum += before[j].W
 		k++
 	}
@@ -455,15 +624,16 @@ func trim(ss []Sample, aw []Awaiting, draw Reading, keep time.Duration) Window {
 // consecutive samples that would end a run ends the stretch.
 //
 // It is zero when the newest sample is mid-change or fails ok, when there is
-// none, or when the stretch holds one sample. The window holds one unbroken run of
-// fresh measurements, so the stretch never reaches across stale data or a
-// gap either.
+// none, or when the stretch holds one sample. It reads the window's evidence
+// alone ([Window.Evidence]), one unbroken run of fresh measurements, so the
+// stretch never reaches across stale data or a gap either.
 //
 // The mid-change flag is the controlled load's; once several loads are
 // controlled, a sample is mid-change while a commanded change of any of
 // them is in progress (REQ-NO-OVERSTATED-SURPLUS-001.C2).
 func (w Window) SustainedFor(cfg Config, ok func(Sample) bool) time.Duration {
 	var newest, oldest time.Time
+	w = w.Evidence()
 	for i := len(w.Samples) - 1; i >= 0; i-- {
 		s := w.Samples[i]
 		if s.MidChange || !ok(s) || !oldest.IsZero() && cfg.gapBreaks(oldest.Sub(s.At)) {
@@ -479,3 +649,26 @@ func (w Window) SustainedFor(cfg Config, ok func(Sample) bool) time.Duration {
 	}
 	return newest.Sub(oldest)
 }
+
+// LoadCausedImport is the grid import the controlled load caused over a span
+// in which the grid reading was gridW and the load drew drawW, split into its
+// intended and unintended parts, in watt-hours (DEF-LOAD-CAUSED-IMPORT). The
+// load caused the import it would not have occurred had it drawn nothing: the
+// import, up to its draw. The part its guaranteed draw needed beyond the
+// surplus is intended: guaranteed draw takes surplus first
+// (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST), so only what surplus did not
+// cover of the guaranteed draw it drew is intended. The rest is unintended.
+// Non-numeric values and a non-positive span cause no import.
+func LoadCausedImport(gridW, drawW, guaranteedW float64, span time.Duration) (intendedWh, unintendedWh float64) {
+	if !(span > 0) || !finite(gridW) || !finite(drawW) || !finite(guaranteedW) {
+		return 0, 0
+	}
+	caused := math.Min(math.Max(drawW, 0), math.Max(gridW, 0))
+	surplus := math.Max(drawW-gridW, 0)
+	uncovered := math.Max(math.Min(math.Max(guaranteedW, 0), math.Max(drawW, 0))-surplus, 0)
+	intended := math.Min(caused, uncovered)
+	h := span.Hours()
+	return intended * h, (caused - intended) * h
+}
+
+func finite(x float64) bool { return !math.IsNaN(x) && !math.IsInf(x, 0) }

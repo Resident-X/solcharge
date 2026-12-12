@@ -2,13 +2,17 @@
 // the layer above the site layer and below the decision step. It holds the
 // load's upward path: when the load may start, how far and on what evidence
 // it may rise, when its last change counts as confirmed, and how far above
-// its draw a load that takes less than it is offered may be offered.
+// its draw a load that takes less than it is offered may be offered. It holds
+// its downward and limiting paths too: the cut on real import, the hold
+// through a cycling house load, the headroom under the import caps and the
+// reductions when import stays above one, and the bounded hold at the floor.
 //
 // It is pure: configuration, the injected inputs, its previous state and the
 // current time go in; the command and the limit that set it come out. It
-// reads no clock and performs no input or output. Stale measurements are
-// the decision step's to handle before it is called: every measurement it
-// is given is fresh.
+// reads no clock and performs no input or output. [Command], the start and
+// rise, is called only on fresh measurements; what to do while they are
+// stale is the decision step's. The cut, the cap reductions and the floor
+// hold are told which measurements are fresh and act on those alone.
 package continuous
 
 import (
@@ -54,11 +58,50 @@ type Config struct {
 	// measured draw, or at its floor where that is higher.
 	UnderdrawTime time.Duration
 	HeadroomW     float64
+
+	// CycleCuts is how many import-prompted cuts, each within CycleInterval
+	// of the one before and within CycleTolerance of its size (a share of
+	// the larger of the two), mark the house load as cycling; zero never
+	// does. While it cycles, the load is held below its level before the
+	// step, by the step's size, until the swing of surplus over CycleWindow
+	// falls below CycleSwingShare of the step's size.
+	CycleCuts       int
+	CycleInterval   time.Duration
+	CycleTolerance  float64
+	CycleWindow     time.Duration
+	CycleSwingShare float64
+
+	// CapTime is how long measured import may stay above an import cap
+	// before the first reduction, and CapInterval how long each further
+	// reduction for it waits after the last.
+	CapTime, CapInterval time.Duration
+
+	// FloorHoldImportWh and FloorHoldTime bound a spell at the floor that
+	// surplus with the entitled grid draw does not sustain: the load is
+	// stopped once the spell's unintended import reaches FloorHoldImportWh
+	// (zero: no bound on import) or the spell lasts FloorHoldTime.
+	FloorHoldImportWh float64
+	FloorHoldTime     time.Duration
 }
 
 // Keep is how far back the site window must reach for these rules.
 func (c Config) Keep() time.Duration {
-	return max(c.StartTime, c.EvidenceFull, c.EvidenceMin, c.Site.Smooth)
+	k := max(c.StartTime, c.EvidenceFull, c.EvidenceMin, c.Site.Smooth)
+	if c.CycleCuts > 0 {
+		k = max(k, c.CycleWindow)
+	}
+	return k
+}
+
+// GuaranteedLevel is the level a guaranteed draw of g holds the load at: the
+// larger of the floor and g, rounded up to a whole step, at most the
+// maximum. It is the floor when g is below it, none included.
+func (c Config) GuaranteedLevel(g float64) float64 {
+	l := c.FloorW
+	if g > l {
+		l = c.stepUp(g)
+	}
+	return math.Min(l, math.Max(c.MaxW, c.FloorW))
 }
 
 // Limit names what set a decision of the controller. The decision step
@@ -91,27 +134,56 @@ const (
 	// below what it could at most give once paired: counted at the most it
 	// could show, it would start or raise the load further.
 	Awaiting
+	// Cycling: the house load is cycling, and the hold below the level before
+	// its step holds the start or rise.
+	Cycling
+	// ImportCap: the headroom between the latest measured import and the
+	// lowest import cap in force holds the start or rise.
+	ImportCap
 )
 
 // Inputs are what the controller decides on for one tick, for a load that is
-// available. Every measurement is fresh.
+// available.
 type Inputs struct {
-	// AllowanceW is the grid draw the load's demand entitles it to at its
-	// floor; zero for a demand served from surplus only.
+	// AllowanceW is the load's guaranteed draw (DEF-GUARANTEED-DRAW): the
+	// draw its demand entitles it to whatever the surplus, which a start
+	// counts beside surplus; zero for a demand served from surplus only. At
+	// or above the floor, the load runs at least at it.
 	AllowanceW float64
-	// Draw is the load's own measured draw.
-	Draw site.Reading
-	// Window is the site window, this tick's measurements included.
+	// Draw is the load's own measured draw, and DrawFresh whether it is
+	// fresh.
+	Draw      site.Reading
+	DrawFresh bool
+	// Grid is the site's latest grid measurement, positive for import, and
+	// GridFresh whether it is fresh.
+	Grid      site.Reading
+	GridFresh bool
+	// CapW is the lowest import cap in force; zero for none.
+	CapW float64
+	// Window is the site window, this tick's measurements included. A start
+	// or rise reads its evidence (site.Window.Evidence); the cut, the cap
+	// headroom and reductions and the floor hold read the whole of it.
 	Window site.Window
+}
+
+// Commanded is one command in a load's command record: W, in force from At
+// until the next command's At. At is zero for a command in force since
+// before the record began.
+type Commanded struct {
+	At time.Time
+	W  float64
 }
 
 // State is the controller's memory between ticks. The zero value is a load
 // that has never been commanded.
 type State struct {
-	// Change is when the command last changed; zero if it never has. Site
-	// measurements taken from it to the end of the response time are taken
-	// mid-change (MidChange).
-	Change time.Time
+	// Commands is the record of the load's commands, oldest first: the
+	// command in force, whose At is when the command last changed, and each
+	// earlier one the load can still have been drawing at a site measurement
+	// since, back one declared response time. Empty for a load never
+	// commanded. Changed keeps it; MidChange and Commanded read it, and it is
+	// the one memory of the load's changes.
+	Commands []Commanded
 	// Judged is the receive time of the site measurement the last start or
 	// rise was judged on, and Judgement the limit that held it: one is judged
 	// per site measurement, so time passing adds no evidence.
@@ -122,13 +194,61 @@ type State struct {
 	// configured time.
 	UnderSince time.Time
 	Capped     bool
+
+	// CutFor is the receive time of the site measurement the last
+	// import-prompted cut was made for; a cut is known by that site
+	// measurement, whose grid reading the site window holds with it. CutFromW is the level the cut
+	// started from, CutToW the level it set, last at CutMadeAt. While the
+	// command stays where the cut set it, the cut follows that site
+	// measurement's count of the load as it stands: a narrower count, once
+	// the load's next measurement arrives, deepens it, as the same cut.
+	CutFor           time.Time
+	CutFromW, CutToW float64
+	CutMadeAt        time.Time
+	// beforeCut is the run of similar cuts as it stood before the last cut,
+	// so a cut deepened for the same site measurement is counted once.
+	beforeCut cutRun
+	// CutAt and CutW are when the last import-prompted cut was made and its
+	// size; Similar counts the cuts in its run of similar ones, PreStepW is
+	// the level before the step, and Cycling is set while the house load is
+	// treated as cycling.
+	CutAt    time.Time
+	CutW     float64
+	Similar  int
+	PreStepW float64
+	Cycling  bool
+	// SpellSince is when the spell at the floor that surplus does not
+	// sustain began, zero with none, and SpellImportWh its unintended import.
+	SpellSince    time.Time
+	SpellImportWh float64
+	// LastTick is the previous tick, and LastFresh whether its site and load
+	// measurements were both fresh: import accrues only between fresh ticks.
+	LastTick  time.Time
+	LastFresh bool
+	// OverCapSince is the receive time of the first measurement of the
+	// current stretch above the lowest import cap, zero while under it, and
+	// CapCutAt when the last reduction for it was made.
+	OverCapSince time.Time
+	CapCutAt     time.Time
+}
+
+// cutRun is the run of similar import-prompted cuts: the last cut's time and
+// size, the cuts in the run, the level before the step and whether the
+// house load is treated as cycling.
+type cutRun struct {
+	At       time.Time
+	W        float64
+	Similar  int
+	PreStepW float64
+	Cycling  bool
 }
 
 // Observe updates the state with this tick's measurement of the load's draw,
 // before a decision. cmdW is the command in force. fresh reports whether the
 // measurement is fresh: a stale one tells nothing.
 func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, now time.Time) State {
-	after := fresh && draw.Received.After(s.Change.Add(cfg.ResponseTime))
+	change := s.changedAt()
+	after := fresh && draw.Received.After(change.Add(cfg.ResponseTime))
 	switch {
 	case !(cmdW > 0):
 		s.UnderSince, s.Capped = time.Time{}, false
@@ -140,7 +260,7 @@ func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, 
 			s.UnderSince = now
 		}
 		since := s.UnderSince
-		if t := s.Change.Add(cfg.ResponseTime); t.After(since) {
+		if t := change.Add(cfg.ResponseTime); t.After(since) {
 			since = t
 		}
 		if now.Sub(since) >= cfg.UnderdrawTime {
@@ -151,7 +271,8 @@ func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, 
 }
 
 // MidChange reports whether a site measurement received at the given time is
-// taken mid-change: after the last change and no later than the first
+// taken mid-change: after the last change in the command record and no later
+// than the first
 // measurement of the load's draw showing its response, or the end of the
 // response time if that comes first. Only a measurement taken more than the
 // response time after the change can show the response (following), so the
@@ -162,15 +283,73 @@ func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, 
 // lowest its measurements allow, and a load that comes back, such as a car
 // plugged in again, can start on them.
 func (s State) MidChange(cfg Config, at time.Time) bool {
-	if s.Change.IsZero() || !at.After(s.Change) {
+	change := s.changedAt()
+	if change.IsZero() || !at.After(change) {
 		return false
 	}
-	return !at.After(s.Change.Add(cfg.ResponseTime))
+	return !at.After(change.Add(cfg.ResponseTime))
 }
 
-// Changed records a change of the command at now.
-func (s State) Changed(now time.Time) State {
-	s.Change = now
+// changedAt is when the command last changed, from the command record; zero
+// if it never has.
+func (s State) changedAt() time.Time {
+	if n := len(s.Commands); n > 0 {
+		return s.Commands[n-1].At
+	}
+	return time.Time{}
+}
+
+// Commanded is what the command record says about the load's draw at a site
+// measurement received at the given time, for the site window's pairing:
+// whether it was taken mid-change, and the highest command in force over the
+// declared response time before it. A command given at or after the site
+// measurement was not yet in force when it was taken; one that stopped being
+// in force more than the response time before it is forgotten, as the load
+// can no longer have been drawing it. A load never commanded was off. The
+// commands given at or after the site measurement, with the tolerance, let
+// the pairing tell a measurement that shows a later reduction from one that
+// shows the load's draw (site.Commands.FollowedBy).
+func (s State) Commanded(cfg Config, at time.Time) site.Commands {
+	c := site.Commands{MidChange: s.MidChange(cfg, at), ToleranceW: cfg.ToleranceW}
+	from := at.Add(-cfg.ResponseTime)
+	for i, e := range s.Commands {
+		if !e.At.IsZero() && !e.At.Before(at) {
+			c.Later = append(c.Later, site.Command{At: e.At, W: e.W})
+			continue
+		}
+		if i+1 < len(s.Commands) && s.Commands[i+1].At.Before(from) {
+			continue
+		}
+		c.HighW = math.Max(c.HighW, e.W)
+	}
+	return c
+}
+
+// Changed records a change of the command at now from fromW to toW in the
+// command record. A command that stopped being in force more than the
+// response time before now is dropped: no site measurement first seen from
+// now on can have been taken while the load could still be drawing it, so
+// the record holds only the command in force and those that stopped within
+// the response time of the last change. fromW starts the record of a load
+// never commanded; otherwise the command in force is the record's.
+func (s State) Changed(cfg Config, now time.Time, fromW, toW float64) State {
+	rec := make([]Commanded, 0, len(s.Commands)+2)
+	if len(s.Commands) == 0 {
+		rec = append(rec, Commanded{W: fromW})
+	}
+	for i, e := range s.Commands {
+		if i+1 < len(s.Commands) && s.Commands[i+1].At.Before(now.Add(-cfg.ResponseTime)) {
+			continue
+		}
+		rec = append(rec, e)
+	}
+	s.Commands = append(rec, Commanded{At: now, W: toW})
+	return s
+}
+
+// Stopped ends any spell at the floor: the load has stopped.
+func (s State) Stopped() State {
+	s.SpellSince, s.SpellImportWh = time.Time{}, 0
 	return s
 }
 
@@ -186,7 +365,7 @@ func (s State) Changed(now time.Time) State {
 // wait out. Which site measurements a start or rise may rest on is the site
 // window's pairing.
 func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
-	if !s.Change.IsZero() && !draw.Received.After(s.Change.Add(cfg.ResponseTime)) {
+	if change := s.changedAt(); !change.IsZero() && !draw.Received.After(change.Add(cfg.ResponseTime)) {
 		return false
 	}
 	if cmdW > 0 && draw.Value > cmdW+cfg.ToleranceW {
@@ -195,20 +374,34 @@ func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
 	return draw.Value >= cmdW-cfg.ToleranceW
 }
 
-// Command decides the command of an available load for one tick, from the
-// command in force, cmdW. It lowers a command only to cap a load that draws
-// less than it is offered: cuts are not this layer's. It takes no current
-// time: a start or rise rests only on measurements, so time passing with no
-// new one adds no evidence.
+// Command decides the start or rise of an available load for one tick, from
+// the command in force, cmdW, on fresh measurements. It lowers a command
+// only to cap a load that draws less than it is offered: the cut on import,
+// the cap reductions and the floor hold are [Config.Cut], [Config.CapReduce]
+// and [Config.FloorHold]. It takes no current time: a start or rise rests
+// only on measurements, so time passing with no new one adds no evidence.
 //
-// A start or rise rests only on the window's samples: site measurements
-// paired with the load's own draw measured after them. A site measurement
+// A start or rise rests only on the window's evidence (site.Window.Evidence):
+// samples of the current run of fresh site measurements, each paired with
+// the load's own draw measured after it. The headroom under an import cap is
+// an estimate of the newest site measurement and reads the whole window. A
+// site measurement
 // still awaiting that measurement is no evidence and can only lower a start
 // or rise: either goes no higher than it shows with the load counted at its
 // measurement just before (site.Window.Ceiling). Whenever that bound holds
 // the start or rise below what the window would give once the awaiting
 // measurements are paired, counted at the most they could show, the decision
 // names the wait (Awaiting); it ends at the load's next measurement.
+//
+// A guaranteed draw at or above the floor is taken whatever the surplus: a
+// load below its level is started or raised to it at once, once it follows
+// its command, and rises above it on the evidence as any rise does.
+//
+// No start or rise goes above the hold through a cycling house load, nor
+// raises the load by more than the headroom between the latest measured
+// import and the lowest import cap in force; no start goes ahead while that
+// headroom is below the floor. Whichever holds a start or rise back is
+// named: the cycling hold where both hold it equally.
 func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, State) {
 	if s.Capped && cmdW > 0 {
 		capW := cfg.step(in.Draw.Value + cfg.HeadroomW)
@@ -217,13 +410,356 @@ func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, Stat
 	if !s.following(cfg, math.Max(cmdW, 0), in.Draw) {
 		return cmdW, Unconfirmed, s
 	}
+	ceil, ceilWhy := cfg.ceiling(in, cmdW, s)
+	in.Window = in.Window.Evidence()
+	if g := cfg.guaranteed(in.AllowanceW); g > cmdW {
+		next, why := g, NotSustained
+		if latest, ok := in.Window.Latest(); ok && !latest.MidChange {
+			next, why = cfg.rise(in.Window, latest, g)
+			s.Judged, s.Judgement = latest.At, why
+		}
+		if b := cfg.bound(next, cmdW, ceil); b < next {
+			next, why = b, ceilWhy
+			s.Judgement = why
+		}
+		return next, why, s
+	}
 	next, why, judged := cfg.judge(in, in.Window, cmdW, s)
-	if why != Maximum && len(in.Window.Awaiting) > 0 {
-		if alt, _, _ := cfg.judge(in, in.Window.Provisional(), cmdW, State{}); alt > next {
+	if b := cfg.bound(next, cmdW, ceil); b < next {
+		next, why = b, ceilWhy
+		if judged.Judged != s.Judged {
+			judged.Judgement = why
+		}
+	}
+	if why != Maximum && why != ceilWhy && len(in.Window.Awaiting) > 0 {
+		if alt, _, _ := cfg.judge(in, in.Window.Provisional(), cmdW, State{}); cfg.bound(alt, cmdW, ceil) > next {
 			why = Awaiting
 		}
 	}
 	return next, why, judged
+}
+
+// guaranteed is the level a guaranteed draw of g starts or raises the load
+// to on its own: its level when g is at or above the floor, else none.
+func (cfg Config) guaranteed(g float64) float64 {
+	if !(g >= cfg.FloorW) || !(g > 0) {
+		return 0
+	}
+	return cfg.GuaranteedLevel(g)
+}
+
+// ceiling is the highest level a start or rise from cmdW may reach under the
+// hold through a cycling house load and the headroom under the lowest import
+// cap in force, and the limit that sets it: the cycling hold where both set
+// the same level. It is +Inf when neither is in force. Under a cap with no
+// measurement of the load's draw to pair the site's with, it is the command
+// in force: no capped start or rise.
+func (cfg Config) ceiling(in Inputs, cmdW float64, s State) (float64, Limit) {
+	cyc, capW := math.Inf(1), math.Inf(1)
+	if s.Cycling {
+		cyc = math.Max(cfg.GuaranteedLevel(in.AllowanceW), cfg.step(s.PreStepW-s.CutW))
+	}
+	if in.CapW > 0 && in.GridFresh {
+		capW = math.Max(cmdW, 0)
+		if w, ok := cfg.capLevel(in, cmdW); ok {
+			capW = w
+		}
+	}
+	if capW < cyc {
+		return capW, ImportCap
+	}
+	return cyc, Cycling
+}
+
+// capLevel is the most the load may draw under the lowest import cap in
+// force, on the latest fresh site measurement: the cap plus the surplus that
+// measurement shows with the load counted at the low end of the range the
+// window holds for it (site.Sample.Draw, as surplus the sample's W: the
+// newest sample, or a site measurement awaiting the load's next measurement,
+// counted at its measurement just before). It also projects what the load
+// will draw at a new command: a load drawing above its command, cmdW, is
+// taken to draw above the new command by as much, so the surplus is never
+// counted as more than the command against the grid reading leaves. A site
+// measurement taken while the load was changing, or a load drawing below or
+// above its command within the tolerance, so never makes the level higher
+// than the cap allows: it errs low, under-estimating the
+// headroom a start or rise may take and over-estimating the excess a
+// reduction must remove
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). ok is false
+// with no cap in force, the site measurement stale, or no measurement of the
+// load's draw paired or awaiting: then there is no level to take.
+func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
+	if !(in.CapW > 0) || !in.GridFresh {
+		return 0, false
+	}
+	newestW, ok := in.Window.Ceiling()
+	if latest, has := in.Window.Latest(); has {
+		if !ok || latest.W < newestW {
+			newestW = latest.W
+		}
+		ok = true
+	}
+	if !ok {
+		return 0, false
+	}
+	// SOL-CORE-CUTS-CAPS-HOLDS.C2: the range's low end, and the projection of
+	// an overdraw onto the new command (the command against the grid reading).
+	return cfg.step(in.CapW + math.Min(math.Max(cmdW, 0)-in.Grid.Value, newestW)), true
+}
+
+// bound is next held to the ceiling: a start or rise never above it, never
+// below the command in force, and no start below the floor.
+func (cfg Config) bound(next, cmdW, ceil float64) float64 {
+	if next <= cmdW || next <= ceil {
+		return next
+	}
+	if !(cmdW > 0) && ceil < cfg.FloorW {
+		return 0
+	}
+	return math.Max(cmdW, ceil)
+}
+
+// Cut is the cut on real import. It is worked out on every tick, only on a
+// fresh site measurement, from the newest site measurement and the count of
+// the load the site window holds for it as it stands, against the command:
+// worked out again with nothing new, it changes nothing. It counts the load
+// at the high end of the range the window holds for that site measurement
+// (site.Sample.Draw), the other way from a start or rise
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY): no less
+// than its measurements just before and after it, and, only where no fresh
+// measurement follows it or it was taken mid-change, no less than any
+// command in force over the response time before it, which stands in for a
+// measurement missing after it, so the cut goes ahead while the draw is
+// uncertain or stale. A load measured either side outside any change is
+// counted at what it draws, so one steadily under its command is cut once,
+// to the margin level of its measured draw. So timing errs towards import
+// until the next measurement, which cuts it, never towards a cut below the
+// export margin; a load reduced earlier is not reduced again for the import
+// that reduction met, only for import beyond it, and a command that stopped
+// being in force more than the response time before the site measurement no
+// longer holds a cut back. It works out the load's draw no other way: a site
+// measurement the window holds no range for, which a fresh one never is, is
+// judged without a cut.
+//
+// A site measurement first seen before the load's next measurement counts
+// the load at its command, so the cut it prompts can stop short. While the
+// command stays where that cut set it, the cut follows the count the window
+// holds for that site measurement too, even once newer ones arrive: when the
+// load's next measurement narrows it, the deeper cut it implies is made on
+// that tick, and it is the same cut, for recognising a cycling house load.
+//
+// A measurement shows import beyond entitlement when it shows import and the
+// load draws more than its guaranteed draw: export, and import within the
+// guaranteed draw, cut nothing. The cut brings the balance the measurement
+// shows to the export margin, or to the import the guaranteed draw
+// entitles, at the lower whole step, and never takes the load below the
+// larger of its floor and its guaranteed draw: below that, the floor hold
+// bounds the import. It returns the level it cuts to and whether it cuts,
+// and the state with the cut recorded and counted towards recognising a
+// cycling house load; the caller keeps that state only where the cut sets
+// the command, so a cut that a lower command overrides is never counted.
+func (cfg Config) Cut(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
+	g := in.Grid
+	if !(cmdW > 0) || !in.GridFresh {
+		return cmdW, false, s
+	}
+	at := g.Received
+	target, ok := cfg.cutTo(in, at)
+	if s.cutStands(cmdW) && s.CutFor.Before(at) {
+		if w, k := cfg.cutTo(in, s.CutFor); k && (!ok || w < target) {
+			at, target, ok = s.CutFor, w, true
+		}
+	}
+	if !ok || target >= cmdW {
+		return cmdW, false, s
+	}
+	return target, true, s.noteCut(cfg, at, cmdW, target, now)
+}
+
+// cutTo is the level the site measurement received at the given time cuts
+// the load to, from its grid reading and with the load counted at the high
+// end of the range the window now holds for it; ok is false where it shows
+// no import beyond entitlement or the window holds no range for it.
+func (cfg Config) cutTo(in Inputs, at time.Time) (float64, bool) {
+	x, ok := in.Window.At(at)
+	if !ok {
+		return 0, false
+	}
+	// SOL-CORE-CUTS-CAPS-HOLDS.C1: the load at the most it can have drawn.
+	drawW, gridW := x.Draw.HighW, x.GridW
+	guaranteedW := math.Max(in.AllowanceW, 0)
+	if !(gridW > 0) || !(drawW > guaranteedW) {
+		return 0, false
+	}
+	return math.Max(cfg.GuaranteedLevel(guaranteedW), cfg.step(drawW-gridW-cfg.ExportMarginW)), true
+}
+
+// cutStands reports whether the command cmdW is still where the last cut set
+// it, with no change since.
+func (s State) cutStands(cmdW float64) bool {
+	return !s.CutFor.IsZero() && cmdW == s.CutToW && !s.changedAt().After(s.CutMadeAt)
+}
+
+// noteCut records an import-prompted cut from fromW to toW for the site
+// measurement received at forAt, and counts it
+// towards recognising a cycling house load. A cut for the site measurement
+// the last cut was made for deepens that cut: it is counted as the one cut,
+// from the level it started from, at the time it was first made. A cut
+// within the cycle interval of the one before and within the size tolerance
+// of it extends the run of similar cuts, any other starts a new one, and a
+// run of the configured number marks the house load as cycling. The level
+// before the step is kept through a cycle: the cut that completes the run
+// keeps the level before the one it follows.
+func (s State) noteCut(cfg Config, forAt time.Time, fromW, toW float64, now time.Time) State {
+	at := now
+	if !s.CutFor.IsZero() && s.CutFor.Equal(forAt) {
+		fromW, at = s.CutFromW, s.CutAt
+		b := s.beforeCut
+		s.CutAt, s.CutW, s.Similar, s.PreStepW, s.Cycling = b.At, b.W, b.Similar, b.PreStepW, b.Cycling
+	} else {
+		s.beforeCut = cutRun{At: s.CutAt, W: s.CutW, Similar: s.Similar, PreStepW: s.PreStepW, Cycling: s.Cycling}
+	}
+	s.CutFor, s.CutFromW, s.CutToW, s.CutMadeAt = forAt, fromW, toW, now
+	if cfg.CycleCuts <= 0 {
+		return s
+	}
+	sizeW := fromW - toW
+	similar := !s.CutAt.IsZero() && at.Sub(s.CutAt) < cfg.CycleInterval &&
+		math.Abs(sizeW-s.CutW) <= cfg.CycleTolerance*math.Max(sizeW, s.CutW)
+	if similar {
+		s.Similar++
+	} else {
+		s.Similar = 1
+	}
+	cycling := s.Similar >= cfg.CycleCuts
+	if !cycling {
+		s.PreStepW = fromW
+	}
+	s.Cycling, s.CutAt, s.CutW = cycling, at, sizeW
+	return s
+}
+
+// Settle ends the hold through a cycling house load only on positive
+// evidence that the swing has subsided, at least a cycle window after the
+// last cut: trusted samples of the window's evidence cover the whole cycle
+// window, unbroken by a mid-change sample or a gap a run does not survive,
+// the oldest of them received at or before the window's start
+// (site.Window.Covers), and the swing of surplus over them is below the
+// configured share of the step's size. Without that evidence (no samples, or
+// samples covering only part of the window) the hold is kept.
+func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
+	if !s.Cycling || now.Sub(s.CutAt) < cfg.CycleWindow {
+		return s
+	}
+	// SOL-CORE-CUTS-CAPS-HOLDS.C1: the hold ends only on evidence covering
+	// the whole window.
+	if swingW, ok := w.Covers(cfg.Site, now.Add(-cfg.CycleWindow)); ok && swingW < cfg.CycleSwingShare*s.CutW {
+		s.Cycling, s.Similar = false, 0
+	}
+	return s
+}
+
+// CapReduce is the reduction when measured import stays above the lowest
+// import cap in force. The configured time runs from the first fresh
+// measurement above the cap and starts again whenever one shows import back
+// under it; stale measurements neither start nor stop it. Once it has run,
+// a fresh measurement above the cap reduces the command by at least the
+// excess it shows, rounded up to whole steps, and while the load's draw is
+// fresh to no more than the level that brings that measurement's import
+// under the cap with the load counted as a start or rise counts it, at the
+// low end of its range ([Config.capLevel]), so a load drawing below its
+// command is reduced by what it really draws; to off where that leaves less
+// than the floor. With the draw stale the window counts the load at nothing,
+// so only the excess bounds the reduction. A further reduction within one
+// stretch above the cap waits the configured interval after the last, for a
+// measurement taken after it; the interval spaces reductions within a
+// stretch only, so once import falls back under the cap the next stretch's
+// first reduction is due the configured time after it begins. It returns the
+// level it reduces to and whether it reduces.
+func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
+	g := in.Grid
+	switch {
+	case !in.GridFresh && in.CapW > 0:
+		return cmdW, false, s
+	case !(in.CapW > 0) || !(g.Value > in.CapW):
+		// SOL-CORE-CUTS-CAPS-HOLDS.C3: the stretch ends; the next one's first
+		// reduction waits the configured time, not the interval.
+		s.OverCapSince, s.CapCutAt = time.Time{}, time.Time{}
+		return cmdW, false, s
+	}
+	if s.OverCapSince.IsZero() {
+		s.OverCapSince = g.Received
+	}
+	if !(cmdW > 0) || now.Sub(s.OverCapSince) < cfg.CapTime ||
+		!s.CapCutAt.IsZero() && (now.Sub(s.CapCutAt) < cfg.CapInterval || !g.Received.After(s.CapCutAt)) {
+		return cmdW, false, s
+	}
+	w := cmdW - cfg.stepUp(g.Value-in.CapW)
+	if capW, ok := cfg.capLevel(in, cmdW); ok && in.DrawFresh {
+		w = math.Min(w, capW)
+	}
+	if w < cfg.FloorW {
+		w = 0
+	}
+	s.CapCutAt = now
+	return w, true, s
+}
+
+// FloorHold bounds a spell at the floor that surplus, with the grid draw the
+// load's guaranteed draw entitles, does not sustain: the mean of the window's
+// samples over the smoothing span up to the newest, with the guaranteed draw
+// and less the export margin, falls short of the floor. Samples taken
+// mid-change count: they may justify holding or reducing draw, and the
+// floor hold does nothing else. It applies to a running load whose guaranteed
+// draw is below its floor, none included. Through the spell the load is held
+// at most at its floor, and it is stopped once the spell's unintended import
+// reaches the configured amount or the spell the configured time. The spell
+// begins and ends only on fresh measurements: stale ones neither end nor
+// restart it, and its time runs on through them, but import accrues only
+// between ticks whose site and load measurements are both fresh. The import
+// counts the load at the high end of the range the site window holds for the
+// latest site measurement (site.Sample.Draw): its measurements either side,
+// raised to the commands in force only where no fresh measurement follows the
+// site measurement or it was taken mid-change, so a load whose draw moved
+// between its own measurement and the site's never makes the spell's import
+// look smaller than it was, and the hold ends no later than its bound
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY); a site
+// measurement the window holds no range for accrues nothing. It ends when
+// surplus with the entitled draw sustains the floor again, or the load stops.
+// It returns the most it lets the load draw and whether it is in force.
+func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
+	fresh := in.GridFresh && in.DrawFresh
+	prevTick, prevFresh := s.LastTick, s.LastFresh
+	s.LastTick, s.LastFresh = now, fresh
+	g := math.Max(in.AllowanceW, 0)
+	if !(cmdW > 0) || g >= cfg.FloorW {
+		return cmdW, false, s.Stopped()
+	}
+	if fresh {
+		if meanW, ok := cfg.recentMean(in.Window); ok {
+			switch sustained := cfg.step(meanW+g-cfg.ExportMarginW) >= cfg.FloorW; {
+			case sustained:
+				s = s.Stopped()
+			case s.SpellSince.IsZero():
+				s.SpellSince, s.SpellImportWh = now, 0
+			}
+		}
+		if !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
+			// SOL-CORE-CUTS-CAPS-HOLDS.C4: the load at the most it can have
+			// drawn when the grid was read.
+			if x, ok := in.Window.At(in.Grid.Received); ok {
+				_, u := site.LoadCausedImport(in.Grid.Value, x.Draw.HighW, g, now.Sub(prevTick))
+				s.SpellImportWh += u
+			}
+		}
+	}
+	if s.SpellSince.IsZero() {
+		return cmdW, false, s
+	}
+	if cfg.FloorHoldImportWh > 0 && s.SpellImportWh >= cfg.FloorHoldImportWh || now.Sub(s.SpellSince) >= cfg.FloorHoldTime {
+		return 0, true, s
+	}
+	return math.Min(cmdW, cfg.FloorW), true, s
 }
 
 // judge decides a start or rise on the samples of w, for a load that follows
@@ -351,6 +887,23 @@ func (cfg Config) need(riseW float64) time.Duration {
 	return min(max(d, cfg.EvidenceMin), max(cfg.EvidenceFull, cfg.EvidenceMin))
 }
 
+// recentMean is the mean surplus of the window's samples received no more
+// than the smoothing span before the newest; ok is false with none.
+func (cfg Config) recentMean(w site.Window) (float64, bool) {
+	latest, ok := w.Latest()
+	if !ok {
+		return 0, false
+	}
+	sum, n := 0.0, 0
+	for _, x := range w.Samples {
+		if !x.At.Before(latest.At.Add(-cfg.Site.Smooth)) {
+			sum += x.W
+			n++
+		}
+	}
+	return sum / float64(n), true
+}
+
 // step rounds w down to a whole number of steps.
 func (cfg Config) step(w float64) float64 {
 	st := cfg.StepW
@@ -358,4 +911,13 @@ func (cfg Config) step(w float64) float64 {
 		st = 1
 	}
 	return math.Floor(w/st+1e-9) * st
+}
+
+// stepUp rounds w up to a whole number of steps.
+func (cfg Config) stepUp(w float64) float64 {
+	st := cfg.StepW
+	if !(st > 0) {
+		st = 1
+	}
+	return math.Ceil(w/st-1e-9) * st
 }

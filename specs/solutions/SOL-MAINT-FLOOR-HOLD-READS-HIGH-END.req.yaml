@@ -1,0 +1,21 @@
+id: SOL-MAINT-FLOOR-HOLD-READS-HIGH-END
+type: deliverable
+category: solution
+title: The floor hold judges sustained surplus with the load at the highest of its range, within the current run
+status: active
+version: 1
+text: |
+  Brings the floor hold's judgement of whether surplus still sustains a load's floor onto the shared range rule of DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY. That judgement decides when a running load is held at its floor and a floor-hold spell begins; holding when surplus in fact sustains the load costs capture, while import is already guarded by the import cut and the spell's own import bound. So the judgement counts each load at the highest of its range, and reads only the current evidence run. Found as non-blocking notes in the final reviews of SOL-CORE-CUTS-CAPS-HOLDS: the judgement reads the low end, so a running load with no measurement of its own draw before a site measurement (as on the core's first decisions) is counted at the lowest plausible draw and can be cut to its floor once although surplus sustains it; and its recent mean can reach across a gap that broke the run.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-FLOOR-HOLD-BOUND-001.C3
+    type: targets
+  - target: OBL-OBJECTIVE-001.C3
+    type: targets
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME
+    type: justified-by
+  - target: SOL-CORE-CUTS-CAPS-HOLDS
+    type: depends-on

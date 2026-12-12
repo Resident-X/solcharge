@@ -453,3 +453,58 @@ func TestShimMapsCreepToProportionalEvidence(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C5: the shim gives the core the predecessor's cut,
+// cap and hold parameters: its import ceiling as the site's import limit,
+// reduced after its fixed 30 s and again 30 s after each reduction; its stop
+// delay and import at the floor as the floor hold's bounds; its stale grace;
+// its cycling-load rule, when on, as the cycling hold. Its minimum-plus-solar
+// mode is a guaranteed draw of the floor, its solar mode none, and no
+// peak-import cap is in force.
+func TestShimCarriesCutCapAndHoldParameters(t *testing.T) {
+	k := tick(0, pause, 1380)
+	k.VoltageV, k.Mode = 240, "solar"
+	k.StopDelay, k.StopImportWh, k.StaleGrace, k.ImportCeilingW = 5*time.Minute, 150, 2*time.Minute, 7000
+	got, err := CoreConfig(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := got.Control
+	if got.ImportLimitW != 7000 || got.StaleGrace != 2*time.Minute || c.FloorHoldTime != 5*time.Minute ||
+		c.FloorHoldImportWh != 150 || c.CapTime != 30*time.Second || c.CapInterval != 30*time.Second || c.CycleCuts != 0 {
+		t.Errorf("config %+v", got)
+	}
+	if in := CoreInputs(k); in.AllowanceW != 0 || in.PeakCapW != 0 {
+		t.Errorf("solar: %+v", in)
+	}
+	k.Mode = "min_solar"
+	if in := CoreInputs(k); in.AllowanceW != 6*240 || in.PeakCapW != 0 {
+		t.Errorf("min_solar: guaranteed draw %v W, want the %v W floor", in.AllowanceW, 6*240)
+	}
+	k.LoadAware, k.ProvenWindow = true, 2*time.Minute
+	got, err = CoreConfig(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = got.Control
+	if c.CycleCuts != 3 || c.CycleInterval != 10*time.Minute || c.CycleTolerance != 0.35 || c.CycleSwingShare != 0.5 ||
+		c.CycleWindow != 3*time.Minute {
+		t.Errorf("cycling rule %+v", c)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C5: a test that hands the predecessor a running
+// state starts the core's stream at the same command, changed when the
+// predecessor's last was, so the first ticks compare like with like; a
+// stream whose first tick finds the predecessor stopped starts off.
+func TestHarnessStartsAStreamWhereThePredecessorRuns(t *testing.T) {
+	k := tick(0, charge10, 2300)
+	k.PrevA, k.PrevChange = 10, k.Now.Add(-time.Minute)
+	if ft := run(compared, k); len(ft.errs) != 0 {
+		t.Errorf("a stream started running at 10 A: %v", ft.errs)
+	}
+	k.PrevA = 0
+	if ft := run(compared, k); len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "new core off") {
+		t.Errorf("a stream started stopped: %v", ft.errs)
+	}
+}

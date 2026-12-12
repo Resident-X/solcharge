@@ -14,6 +14,10 @@ import (
 // belongs to: the simulated site, or the state a test threads by hand.
 func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st State, now time.Time) (Result, State) {
 	t.Helper()
+	prevA := 0.0
+	if st.Charging {
+		prevA = st.LimitA
+	}
 	r, next := Step(p, s, in, st, now)
 	meterInterval := p.MeterInterval
 	if in.Charger.MeterInterval > 0 { // the interval the charger accepted, as Step uses it
@@ -45,6 +49,14 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		AdjustInterval: p.AdjustInterval,
 		RampUpA:        p.RampUpA,
 		ApplyAllowance: p.allowance(),
+		Mode:           string(r.EffectiveMode),
+		StopDelay:      p.StopDelay,
+		StopImportWh:   p.StopImportWh,
+		StaleGrace:     p.StaleGrace,
+		ImportCeilingW: p.ImportCeilingW,
+		LoadAware:      p.LoadAware,
+		PrevA:          prevA,
+		PrevChange:     st.LastChange,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
 	})
 	return r, next

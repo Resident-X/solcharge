@@ -57,7 +57,7 @@ func TestFreshnessIgnoresSourceClock(t *testing.T) {
 			t.Fatalf("tick %d: run %+v with a wrong source clock, %+v with a right one", i, wrongRun, rightRun)
 		}
 		draw := reading(800, now)
-		if a, b := NetSurplus(cfg, wrong, draw, grid, now), NetSurplus(cfg, right, draw, grid, now); a != b {
+		if a, b := netSurplus(cfg, wrong, draw, grid, now), netSurplus(cfg, right, draw, grid, now); a != b {
 			t.Fatalf("tick %d: surplus %+v with a wrong source clock, %+v with a right one", i, a, b)
 		}
 	}
@@ -82,7 +82,7 @@ func TestReplayedReadingNeverFresh(t *testing.T) {
 	cfg := Config{Grid: grid, MaxGap: 12 * time.Second}
 	in := Inputs{Grid: reading(-2000, t0)}
 	in.Grid.Replayed = true
-	if s := NetSurplus(cfg, in, reading(500, t0), grid, t0); s.Valid || s.GridFresh {
+	if s := netSurplus(cfg, in, reading(500, t0), grid, t0); s.Valid || s.GridFresh {
 		t.Errorf("replayed grid reading gives surplus %+v", s)
 	}
 	if r := NextRun(cfg, Run{}, in, t0); r.Active() {
@@ -95,7 +95,7 @@ func TestReplayedReadingNeverFresh(t *testing.T) {
 	}
 	draw := reading(500, t0)
 	draw.Replayed = true
-	if s := NetSurplus(cfg, Inputs{Grid: reading(-2000, t0)}, draw, grid, t0); s.Valid || s.DrawFresh {
+	if s := netSurplus(cfg, Inputs{Grid: reading(-2000, t0)}, draw, grid, t0); s.Valid || s.DrawFresh {
 		t.Errorf("replayed draw reading gives surplus %+v", s)
 	}
 }
@@ -170,7 +170,7 @@ func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
 		{3000, 1000, -2000}, // importing beyond the load's draw
 	}
 	for _, c := range cases {
-		s := NetSurplus(cfg, Inputs{Grid: reading(c.gridW, t0)}, reading(c.drawW, t0), draw, t0)
+		s := netSurplus(cfg, Inputs{Grid: reading(c.gridW, t0)}, reading(c.drawW, t0), draw, t0)
 		if !s.Valid || s.W != c.want || s.GridW != c.gridW {
 			t.Errorf("grid %v W, draw %v W: surplus %+v, want %v W valid", c.gridW, c.drawW, s, c.want)
 		}
@@ -188,19 +188,19 @@ func TestSurplusValidity(t *testing.T) {
 	staleGrid := Inputs{Grid: reading(-2000, t0.Add(-30*time.Second))}
 	freshDraw, staleDraw := reading(1000, now), reading(1000, t0) // 40 s old against a 30 s bound
 
-	s := NetSurplus(cfg, freshGrid, staleDraw, drawB, now)
+	s := netSurplus(cfg, freshGrid, staleDraw, drawB, now)
 	if s.Valid || !s.GridFresh || s.DrawFresh || s.GridW != -2000 {
 		t.Errorf("stale draw: %+v; want invalid surplus beside the fresh grid reading", s)
 	}
-	s = NetSurplus(cfg, freshGrid, Reading{}, drawB, now)
+	s = netSurplus(cfg, freshGrid, Reading{}, drawB, now)
 	if s.Valid || !s.GridFresh || s.GridW != -2000 {
 		t.Errorf("missing draw: %+v; want invalid surplus beside the fresh grid reading", s)
 	}
-	s = NetSurplus(cfg, staleGrid, freshDraw, drawB, now)
+	s = netSurplus(cfg, staleGrid, freshDraw, drawB, now)
 	if s.Valid || s.GridFresh || s.GridW != 0 {
 		t.Errorf("stale grid: %+v; want no surplus and no grid reading", s)
 	}
-	s = NetSurplus(cfg, Inputs{Grid: reading(math.NaN(), now)}, freshDraw, drawB, now)
+	s = netSurplus(cfg, Inputs{Grid: reading(math.NaN(), now)}, freshDraw, drawB, now)
 	if s.Valid || s.GridFresh {
 		t.Errorf("non-numeric grid: %+v", s)
 	}
@@ -219,7 +219,7 @@ func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
 		reading(math.NaN(), t0),           // non-numeric
 		{Value: 4000, Received: t0, Replayed: true},
 	}
-	var base Surplus
+	var base surplus
 	var baseRun Run
 	for i, pv := range pvs {
 		var run Run
@@ -229,7 +229,7 @@ func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
 			run = NextRun(cfg, run, in, now)
 		}
 		now := at(45 * time.Second)
-		s := NetSurplus(cfg, Inputs{Grid: reading(-2500, now), PV: pv}, reading(500, now), drawB, now)
+		s := netSurplus(cfg, Inputs{Grid: reading(-2500, now), PV: pv}, reading(500, now), drawB, now)
 		if i == 0 {
 			base, baseRun = s, run
 			if !s.Valid || s.W != 3000 || run.Duration() != 45*time.Second {
@@ -389,7 +389,7 @@ const lowW = -50.0
 func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now time.Duration, mid bool, keep time.Duration) Window {
 	in := Inputs{Grid: reading(-surplusW, at(received))}
 	*run = NextRun(cfg, *run, in, at(now))
-	return NextWindow(cfg, w, *run, in, reading(0, at(now)), drawB, func(time.Time) bool { return mid }, keep, at(now))
+	return NextWindow(cfg, w, *run, in, reading(0, at(now)), drawB, midChange(mid), keep, at(now))
 }
 
 // SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window answers how long surplus
@@ -499,7 +499,7 @@ func TestMidChangeSampleEndsTheStretch(t *testing.T) {
 func unmeasuredStep(cfg Config, run *Run, w Window, gridW, drawW float64, received, drawAt, now time.Duration) Window {
 	in := Inputs{Grid: reading(gridW, at(received))}
 	*run = NextRun(cfg, *run, in, at(now))
-	return NextWindow(cfg, w, *run, in, reading(drawW, at(drawAt)), drawB, func(time.Time) bool { return false },
+	return NextWindow(cfg, w, *run, in, reading(drawW, at(drawAt)), drawB, midChange(false),
 		5*time.Minute, at(now))
 }
 
@@ -526,8 +526,8 @@ func TestUnmeasuredDrawCountsAtItsLowest(t *testing.T) {
 			// The draw goes stale at 50 s; a tick then with no new site
 			// measurement adds nothing.
 			w = unmeasuredStep(cfg, &run, w, -2000, 1000, 20*time.Second, 20*time.Second, 50*time.Second)
-			if want := map[bool]int{true: 0, false: 5}[maxGap < 30*time.Second]; len(w.Samples) != want {
-				t.Fatalf("no new site measurement, draw stale: %d samples, want %d", len(w.Samples), want)
+			if want := map[bool]int{true: 0, false: 5}[maxGap < 30*time.Second]; len(w.Evidence().Samples) != want {
+				t.Fatalf("no new site measurement, draw stale: %d samples of evidence, want %d", len(w.Evidence().Samples), want)
 			}
 			// Site measurements at 50 and 55 s, the draw unmeasured: the first
 			// shows the same export, the second a dip into import.
@@ -621,12 +621,12 @@ type pairer struct {
 	w    Window
 	grid Reading
 	draw Reading
-	mid  func(time.Time) bool
+	mid  func(time.Time) Commands
 }
 
 func newPairer(t *testing.T) *pairer {
 	return &pairer{t: t, cfg: Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
-		mid: func(time.Time) bool { return false }}
+		mid: midChange(false)}
 }
 
 // tick advances to now with the latest grid and draw readings.
@@ -794,9 +794,9 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	// First seen mid-change, paired once the load has responded.
 	p = newPairer(t)
 	p.draw, p.grid = reading(0, at(5*time.Second)), reading(-3000, at(10*time.Second))
-	p.mid = func(time.Time) bool { return true }
+	p.mid = midChange(true)
 	p.tick(10 * time.Second)
-	p.mid = func(time.Time) bool { return false }
+	p.mid = midChange(false)
 	p.draw = reading(0, at(15*time.Second))
 	p.tick(15 * time.Second)
 	if s, ok := p.sample(10 * time.Second); !ok || !s.MidChange || s.Mean != s.W {
@@ -804,13 +804,15 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window holds one unbroken run:
-// stale site data empties it, a gap longer than the bound between samples
-// (or since the last) drops everything before it, and a site measurement
-// with the draw unmeasured adds a sample, counting the draw at its lowest, and
-// keeps everything before it. Samples older than the keep time go, except the
-// newest of them, and the window never shares storage with the one it came
-// from.
+// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window's evidence holds one
+// unbroken run: stale site data empties the window, a gap longer than the
+// bound between samples (or since the last) leaves everything before it out
+// of the evidence, and a site measurement with the draw unmeasured adds a
+// sample, counting the draw at its lowest, and keeps everything before it.
+// Samples older than the keep time go, except the newest of them, and the
+// window never shares storage with the one it came from.
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: past such a gap, while the site measurement
+// is still fresh, the window still holds its entry, the load's draw at it.
 // REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
 func TestWindowFollowsTheRun(t *testing.T) {
 	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
@@ -834,13 +836,17 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	}
 	r := at15
 	gap := windowStep(cfg, &r, w, 3000, 28*time.Second, 28*time.Second, false, time.Minute) // 13 s after the last
-	if len(gap.Samples) != 1 || gap.Samples[0].At != at(28*time.Second) {
-		t.Errorf("after a 13 s gap: %+v, want only the new sample", gap.Samples)
+	if ev := gap.Evidence(); len(ev.Samples) != 1 || ev.Samples[0].At != at(28*time.Second) {
+		t.Errorf("after a 13 s gap: evidence %+v, want only the new sample", ev.Samples)
 	}
 	r = at15
 	quiet := windowStep(cfg, &r, w, 3000, 15*time.Second, 28*time.Second, false, time.Minute) // no new reading, 13 s on
-	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Samples) != 0 {
-		t.Errorf("13 s with no new reading kept %d samples, or the old reading came back", len(quiet.Samples))
+	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Evidence().Samples) != 0 {
+		t.Errorf("13 s with no new reading kept %d samples as evidence, or the old reading came back", len(quiet.Evidence().Samples))
+	}
+	if x, ok := quiet.At(at(15 * time.Second)); !ok || x.W != 3000 || len(quiet.Samples) != 4 {
+		t.Errorf("13 s with no new reading, the 15 s site measurement still fresh: entry %+v (found %v), %d samples; want it held",
+			x, ok, len(quiet.Samples))
 	}
 	// The load's draw unmeasured: a new site measurement is a sample at once,
 	// the draw counted at its lowest, and the earlier ones stay
@@ -848,7 +854,7 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	r = at15
 	in := Inputs{Grid: reading(-3000, at(20*time.Second))}
 	r = NextRun(cfg, r, in, at(20*time.Second))
-	unmeasured := NextWindow(cfg, w, r, in, Reading{}, drawB, func(time.Time) bool { return false }, time.Minute, at(20*time.Second))
+	unmeasured := NextWindow(cfg, w, r, in, Reading{}, drawB, midChange(false), time.Minute, at(20*time.Second))
 	if n := len(unmeasured.Samples); n != 5 || unmeasured.Samples[n-1].W != 3000+lowW || !r.Active() {
 		t.Errorf("a site measurement with the draw unmeasured: %+v (run %+v), want 5 samples, the last of %v W", unmeasured.Samples, r, 3000+lowW)
 	}
@@ -882,9 +888,157 @@ func TestUnmeasuredDrawNeverCountsAboveZero(t *testing.T) {
 		b.Min = c.min
 		in := Inputs{Grid: reading(-3000, at(0))}
 		run := NextRun(cfg, Run{}, in, at(0))
-		w := NextWindow(cfg, Window{}, run, in, Reading{}, b, func(time.Time) bool { return false }, time.Minute, at(0))
+		w := NextWindow(cfg, Window{}, run, in, Reading{}, b, midChange(false), time.Minute, at(0))
 		if len(w.Samples) != 1 || w.Samples[0].W != c.wantW {
 			t.Errorf("draw range from %v W: %+v, want one sample of %v W", c.min, w.Samples, c.wantW)
+		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: the import a load caused is the import up to
+// its draw; the part its guaranteed draw needed beyond the surplus is
+// intended, and the rest unintended, over the span given.
+// DEF-LOAD-CAUSED-IMPORT
+func TestLoadCausedImportSplitsIntendedFromUnintended(t *testing.T) {
+	for _, c := range []struct {
+		name                         string
+		gridW, drawW, guaranteedW    float64
+		span                         time.Duration
+		wantIntended, wantUnintended float64
+	}{
+		{"surplus only, importing 400 W", 400, 1400, 0, time.Hour, 0, 400},
+		{"house load importing more than the load draws", 3000, 1400, 0, time.Hour, 0, 1400},
+		{"exporting", -200, 1400, 0, time.Hour, 0, 0},
+		{"guaranteed draw below the draw", 900, 1400, 800, time.Hour, 300, 600},
+		{"guaranteed draw covering the draw", 900, 1400, 2000, time.Hour, 900, 0},
+		{"guaranteed draw covered by surplus", 200, 1400, 800, time.Hour, 0, 200},
+		{"over 5 s", 400, 1400, 0, 5 * time.Second, 0, 400 * 5.0 / 3600},
+		{"no span", 400, 1400, 0, 0, 0, 0},
+		{"non-numeric", math.NaN(), 1400, 0, time.Hour, 0, 0},
+	} {
+		in, un := LoadCausedImport(c.gridW, c.drawW, c.guaranteedW, c.span)
+		if math.Abs(in-c.wantIntended) > 1e-9 || math.Abs(un-c.wantUnintended) > 1e-9 {
+			t.Errorf("%s: intended %v Wh, unintended %v Wh; want %v, %v", c.name, in, un, c.wantIntended, c.wantUnintended)
+		}
+	}
+}
+
+// midChange is the load's commands as a window built with no command record
+// sees them: every site measurement mid-change, or none.
+func midChange(mid bool) func(time.Time) Commands {
+	return func(time.Time) Commands { return Commands{MidChange: mid} }
+}
+
+// surplus is what the window makes of one site measurement and a measurement
+// of the load's draw taken with it: the sample's W, valid while both are
+// fresh, beside the fresh grid reading.
+type surplus struct {
+	W                           float64
+	Valid, GridFresh, DrawFresh bool
+	GridW                       float64
+}
+
+// netSurplus pairs a grid reading with a reading of the load's draw through
+// the run and the window alone, the one place they are combined, with no
+// command record: the sample for that site measurement on a fresh window.
+func netSurplus(cfg Config, in Inputs, draw Reading, drawB Bounds, now time.Time) surplus {
+	s := surplus{GridFresh: cfg.Fresh(in, now), DrawFresh: drawB.Fresh(draw, now)}
+	if !s.GridFresh {
+		return s
+	}
+	s.GridW = in.Grid.Value
+	w := NextWindow(cfg, Window{}, NextRun(cfg, Run{}, in, now), in, draw, drawB, midChange(false), time.Minute, now)
+	if x, ok := w.At(in.Grid.Received); ok && s.DrawFresh {
+		s.W, s.Valid = x.W, true
+	}
+	return s
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1, .C4: the range a sample holds spans the load's
+// measurements either side of the site measurement. Outside any change they
+// are taken as they are: a load measured at 1700 W either side on a 2000 W
+// command is counted at 1700 W at both ends, so a load that steadily draws
+// less than its command is counted at what it draws. The commands in force
+// over the response time before the site measurement raise the high end only
+// where no fresh measurement follows it, or it was taken mid-change, since
+// the load may still be drawing a command it has not finished following:
+// mid-change, the same load spans 1700 W to 2000 W, and a site measurement
+// awaiting the load's next measurement spans its measurement before and the
+// commands; with the draw gone stale before that measurement came, the low
+// end is the lowest plausible draw and the high end still the commands. The
+// low end, the surplus a start or rise reads, never comes from a command.
+// Commands that bound nothing leave the measurements alone.
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+func TestRangeSpansTheMeasurementsAndTheCommands(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		cmd    Commands
+		awaitW float64
+		want   Range
+	}{
+		{"no change, its 2000 W command in force", Commands{HighW: 2000}, 2000, Range{LowW: 1700, HighW: 1700}},
+		{"mid-change, its 2000 W command in force", Commands{MidChange: true, HighW: 2000}, 2000, Range{LowW: 1700, HighW: 2000}},
+		{"mid-change, a command below its draw", Commands{MidChange: true, HighW: 1500}, 1700, Range{LowW: 1700, HighW: 1700}},
+		{"no command in force", Commands{}, 1700, Range{LowW: 1700, HighW: 1700}},
+	} {
+		p := newPairer(t)
+		p.mid = func(time.Time) Commands { return c.cmd }
+		p.grid, p.draw = reading(-1000, at(10*time.Second)), reading(1700, at(5*time.Second))
+		p.tick(10 * time.Second)
+		if a, ok := p.w.At(at(10 * time.Second)); !ok || a.Draw != (Range{LowW: 1700, HighW: c.awaitW}) || a.W != 2700 {
+			t.Errorf("%s, awaiting: %+v, ok %v; want %v W to %v W, 2700 W", c.name, a, ok, 1700, c.awaitW)
+		}
+		p.draw = reading(1700, at(15*time.Second))
+		p.tick(15 * time.Second)
+		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != c.want || s.W != 2700 {
+			t.Errorf("%s, paired: %+v, ok %v; want %+v, 2700 W", c.name, s, ok, c.want)
+		}
+	}
+	t.Run("no measurement after it", func(t *testing.T) {
+		p := newPairer(t)
+		p.mid = func(time.Time) Commands { return Commands{HighW: 2000} }
+		p.draw = reading(1700, at(5*time.Second))
+		for _, d := range []time.Duration{10 * time.Second, 20 * time.Second, 30 * time.Second, 35 * time.Second} {
+			p.grid = reading(-1000, at(d))
+			p.tick(d)
+		}
+		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != (Range{LowW: lowW, HighW: 2000}) {
+			t.Errorf("the draw stale before its next measurement: %+v, ok %v; want %v W to 2000 W", s, ok, lowW)
+		}
+	})
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load draws at most its command, so a
+// measurement of its draw taken after a reduction made after the site
+// measurement narrows the range's high end only where it is below the
+// reduced command by more than the tolerance; otherwise the high end keeps
+// the commands, as if no measurement followed. A measurement taken before
+// the reduction, or after a raise, narrows it as any other. The low end is
+// the lower of the measurements either way.
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+func TestMeasurementAfterAReductionNarrowsOnlyBelowIt(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		later []Command
+		drawW float64
+		want  Range
+	}{
+		{"at the 2900 W reduced command", []Command{{at(12 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 3500}},
+		{"within the tolerance below it", []Command{{at(12 * time.Second), 2900}}, 2700, Range{LowW: 2700, HighW: 3500}},
+		{"below it by more than the tolerance", []Command{{at(12 * time.Second), 2900}}, 2500, Range{LowW: 2500, HighW: 2800}},
+		{"taken before the reduction", []Command{{at(16 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 2900}},
+		{"after a raise", []Command{{at(12 * time.Second), 4000}}, 3000, Range{LowW: 2800, HighW: 3000}},
+		{"after a raise, then a reduction", []Command{{at(11 * time.Second), 4000}, {at(12 * time.Second), 3000}}, 3000,
+			Range{LowW: 2800, HighW: 3500}},
+	} {
+		p := newPairer(t)
+		p.mid = func(time.Time) Commands { return Commands{HighW: 3500, Later: c.later, ToleranceW: 300} }
+		p.grid, p.draw = reading(500, at(10*time.Second)), reading(2800, at(5*time.Second))
+		p.tick(10 * time.Second)
+		p.draw = reading(c.drawW, at(15*time.Second))
+		p.tick(15 * time.Second)
+		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != c.want || s.GridW != 500 {
+			t.Errorf("%s: %+v, ok %v; want %+v from the 500 W grid reading", c.name, s, ok, c.want)
 		}
 	}
 }

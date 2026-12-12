@@ -68,6 +68,21 @@ type Tick struct {
 	RampUpA        float64
 	ApplyAllowance time.Duration // the settle allowance in force: the declared response time
 
+	// The predecessor's effective mode ("off", "solar", "min_solar" or
+	// "fast") and its cut, cap and hold parameters.
+	Mode           string
+	StopDelay      time.Duration // how long it held the floor without surplus before a pause
+	StopImportWh   float64       // the import at the floor that paused it sooner (0: none)
+	StaleGrace     time.Duration // how long it held the floor on stale grid data before a pause
+	ImportCeilingW float64       // its import ceiling (0: none)
+	LoadAware      bool          // its cycling-load rule was on
+
+	// The predecessor's state as the tick found it: the current it was
+	// offering (0: not charging) and when that last changed. A stream whose
+	// first tick finds the predecessor running starts the core there too.
+	PrevA      float64
+	PrevChange time.Time
+
 	Oracle OracleCommand
 }
 
@@ -77,6 +92,22 @@ const (
 	carLimitedMarginA = 1.5
 	carLimitedAfter   = 45 * time.Second
 	carHeadroomA      = 2.0
+)
+
+// The predecessor's fixed values for its import ceiling and its cycling-load
+// rule. It reduced once import had stayed above the ceiling for ceilingHold
+// and again ceilingHold after each reduction. A third import-prompted drop
+// within cycleWindow of the one before and within cycleTolerance of its size
+// marked a cycling load, held until the swing fell below cycleSwingShare of
+// the step. It measured the swing over twice the cycle's period, but only
+// over the samples it kept, its proven window and its grid freshness bound:
+// the shim's swing window is that span.
+const (
+	ceilingHold     = 30 * time.Second
+	cycleCuts       = 3
+	cycleWindow     = 10 * time.Minute
+	cycleTolerance  = 0.35
+	cycleSwingShare = 0.5
 )
 
 // Plausible ranges the shim configures, matching the predecessor's own
@@ -126,14 +157,17 @@ func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
 // CoreConfig is the installation configuration the shim gives the core for a
 // tick: the predecessor's freshness bounds, floor, maximum, resolution and
 // raise and start parameters, in watts at the tick's voltage, with its up
-// rule mapped by [Evidence]. It is an error when Evidence is.
+// rule mapped by [Evidence]. Its import ceiling is the site's import limit,
+// its stop delay and import at the floor bound the floor hold, its stale
+// grace is the stale grace, and its cycling-load rule, when on, is the
+// cycling hold. It is an error when Evidence is.
 func CoreConfig(k Tick) (core.Config, error) {
 	v := volts(k.VoltageV)
 	perW, minT, full, err := Evidence(k)
 	if err != nil {
 		return core.Config{}, err
 	}
-	return core.Config{
+	cfg := core.Config{
 		Site: site.Config{
 			Grid:   site.Bounds{MaxAge: k.StaleAfter, Min: -maxGridW, Max: maxGridW},
 			MaxGap: k.StaleAfter,
@@ -156,19 +190,36 @@ func CoreConfig(k Tick) (core.Config, error) {
 			ToleranceW:    carLimitedMarginA * v,
 			UnderdrawTime: carLimitedAfter,
 			HeadroomW:     carHeadroomA * v,
+
+			CapTime:           ceilingHold,
+			CapInterval:       ceilingHold,
+			FloorHoldImportWh: k.StopImportWh,
+			FloorHoldTime:     k.StopDelay,
 		},
-	}, nil
+		ImportLimitW: k.ImportCeilingW,
+		StaleGrace:   k.StaleGrace,
+	}
+	if k.LoadAware {
+		cfg.Control.CycleCuts, cfg.Control.CycleInterval, cfg.Control.CycleTolerance = cycleCuts, cycleWindow, cycleTolerance
+		cfg.Control.CycleWindow, cfg.Control.CycleSwingShare = k.ProvenWindow+k.StaleAfter, cycleSwingShare
+	}
+	return cfg, nil
 }
 
 // CoreInputs are the core's inputs for a tick. A disconnected charger gives
 // no draw measurement. The load is available while a vehicle is plugged in.
-// The predecessor's solar mode draws surplus only, so the demand's grid
-// allowance is zero.
+// The predecessor's solar mode draws surplus only, so the demand's guaranteed
+// draw is zero; its minimum-plus-solar mode is a minimum power at the floor
+// (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER), so the guaranteed draw is the floor.
+// No peak-import cap is in force: the predecessor had none.
 func CoreInputs(k Tick) core.Inputs {
 	in := core.Inputs{Site: site.Inputs{
 		Grid: site.Reading{Value: k.GridW, Received: k.GridAt},
 		PV:   site.Reading{Value: k.PVW, Received: k.PVAt},
 	}, Available: k.Plugged}
+	if k.Mode == "min_solar" {
+		in.AllowanceW = k.FloorA * volts(k.VoltageV)
+	}
 	if k.Connected {
 		in.LoadDraw = site.Reading{Value: k.ChargerW, Received: k.MeterAt}
 	}
@@ -256,6 +307,11 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 		s = &stream{n: len(ts.order) + 1, check: safetycheck.New(tb)}
 		ts.byKey[key] = s
 		ts.order = append(ts.order, s)
+		if k.PrevA > 0 { // a test that hands the predecessor a running state starts the core there too
+			s.state.Command = core.Command{W: k.PrevA * volts(k.VoltageV)}
+			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0, s.state.Command.W)
+			s.check.StartFrom(s.state.Command, k.PrevChange)
+		}
 	}
 	h.mu.Unlock()
 

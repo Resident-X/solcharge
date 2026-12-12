@@ -2,11 +2,11 @@ id: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C5
 type: criterion
 title: The predecessor's request, dwell and device-limit tests give the same commands from the new core
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Fed the same inputs at every tick, the new core's command for one continuous load equals the predecessor engine's on every predecessor engine test that asserts a command about boosts and forced runs, stops, minimum on and off dwell, pause budgets, pause methods, restarts, or a device limiting or rounding its draw, apart from the divergences listed as intentional in DEC-PREDECESSOR-DIVERGENCES; each test excluded or adjusted for a divergence names the entry it rests on. Out of scope: predecessor tests of the behaviours other slices own, and recorded days, which are compared once the whole core exists.
+text: |
+  Fed the same inputs at every tick, the new core's command for one continuous load equals the predecessor engine's on every predecessor engine test that asserts a command about boosts and forced runs, import ceilings under a forced run, stops, minimum on and off dwell, pause budgets, pause methods, restarts, or a device limiting or rounding its draw, apart from the divergences listed as intentional in DEC-PREDECESSOR-DIVERGENCES; each test excluded or adjusted for a divergence names the entry it rests on. Out of scope: predecessor tests of the behaviours other slices own, and recorded days, which are compared once the whole core exists.
 links:
   - target: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS
     type: criterion-of

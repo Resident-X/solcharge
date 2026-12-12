@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -170,13 +171,44 @@ func TestNoTestPendingOnRaiseAndStart(t *testing.T) {
 		}
 	}
 	for name, owner := range map[string]string{
-		"TestCarLimitedFastStaysAtMax":        "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
-		"TestNoRampWithoutTransaction":        "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
-		"TestCarMaxHint":                      "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
-		"TestReviewNoRampWithoutChargerMeter": "SOL-CORE-CUTS-CAPS-HOLDS",
+		"TestCarLimitedFastStaysAtMax": "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
+		"TestNoRampWithoutTransaction": "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
+		"TestCarMaxHint":               "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
 	} {
 		if e := parity.Registry[name]; e.Status != parity.Pending || e.Owner != owner {
 			t.Errorf("%s: %+v, want pending on %s, which owns its behaviour", name, e, owner)
 		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C5: no predecessor test is left pending on the
+// cuts, caps and holds solution: each of its tests of ramping down, import
+// ceilings on automatic draw, stop delay and floor holds, minimum-power
+// holds, stale-data holds and a cycling house load is compared or excluded
+// on the listed divergences its differences rest on, the test of the
+// predecessor's optional solar check in recognising a cycling load on
+// "cycling-from-cuts-alone"; an import ceiling under a forced run is pending
+// on the sibling that owns forced runs.
+func TestNoTestPendingOnCutsCapsHolds(t *testing.T) {
+	for name, e := range parity.Registry {
+		if e.Status == parity.Pending && e.Owner == "SOL-CORE-CUTS-CAPS-HOLDS" {
+			t.Errorf("%s is still pending on SOL-CORE-CUTS-CAPS-HOLDS", name)
+		}
+	}
+	for _, name := range []string{
+		"TestKettleSpikeNoPause", "TestReviewNoRampWithoutChargerMeter", "TestRampDownIsImmediate",
+		"TestStopDelayHoldsMinThenPauses", "TestStaleDataSolar", "TestStaleDataMinSolarNeverRampsUp", "TestGridBudget",
+		"TestMinSolarBelowMinimumHolds", "TestLoadAwarePVTellsLoadFromCloud", "TestNightSolarAndMinSolar",
+		"TestReviewBadChargerPower", "TestReviewBadSolarInput", "TestDownStepDeadband", "TestCyclingLoadRecognised",
+	} {
+		if e := parity.Registry[name]; e.Status != parity.Compared && e.Status != parity.Excluded {
+			t.Errorf("%s: %+v, want it compared or excluded on listed divergences", name, e)
+		}
+	}
+	if e := parity.Registry["TestLoadAwarePVTellsLoadFromCloud"]; !slices.Contains(e.Keys, "cycling-from-cuts-alone") {
+		t.Errorf("TestLoadAwarePVTellsLoadFromCloud: %+v, want it to rest on cycling-from-cuts-alone", e)
+	}
+	if e := parity.Registry["TestImportCeiling"]; e.Status != parity.Pending || e.Owner != "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS" {
+		t.Errorf("TestImportCeiling: %+v, want pending on SOL-CORE-REQUESTS-AND-DEVICE-LIMITS, which owns forced runs", e)
 	}
 }

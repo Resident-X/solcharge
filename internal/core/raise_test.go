@@ -159,7 +159,7 @@ func TestRiseNeedsPersistedSurplus(t *testing.T) {
 		{2700, 2500, 10 * time.Second},   // 2550 W with the hysteresis supports 2500 W
 		{2240, -1, 2 * time.Minute},      // 2090 W with the margin and the hysteresis: no rise at all
 		{2150, -1, 2 * time.Minute},      // 2050 W with the export margin: no rise at all
-		{1900, -1, 2 * time.Minute},      // less surplus: held, never cut here
+		{2050, -1, 2 * time.Minute},      // 50 W of export, inside the margin: held, not cut
 		{6150, 6000, 60 * time.Second},   // repeated: the same evidence gives the same rise
 		{3600, 3400, 30*time.Second - 0}, // +1400 W: 28 s, so the tick at 30 s
 	} {
@@ -665,8 +665,9 @@ func dipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T, cfg core.Config) {
 		t.Fatalf("setup: %+v %s after the 4150 W began", l.d, took)
 	}
 	// The two site measurements before the load's first reading more than
-	// the response time after the rise show 5 kW of import.
-	l.surplusW = -2000
+	// the response time after the rise show 200 W of export, which supports
+	// no 4000 W and prompts no cut.
+	l.surplusW = 3200
 	for range 2 {
 		if d := l.tick(); d.Command.W != 3000 || d.Binding != core.BindingUnconfirmed {
 			t.Fatalf("mid-change: %+v", d)
@@ -847,6 +848,10 @@ func TestLateResponseHoldsFurtherRaises(t *testing.T) {
 // raises resume. (Judged on the low side only, it counted as following and
 // was raised to 4300 W within five minutes.) Pursuing the refused reduction
 // is out of scope.
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: for the smoothing span after the meter is
+// back, the recent mean still holds the site measurements taken while it was
+// silent, which count the load's draw at its lowest and so show surplus
+// short of the floor: the floor hold holds the floor then, and is named.
 // REQ-CHANGE-CONFIRMATION-001.C1
 func TestLoadIgnoringAReductionIsUnconfirmed(t *testing.T) {
 	l := newLoop(t, cfg)
@@ -865,9 +870,14 @@ func TestLoadIgnoringAReductionIsUnconfirmed(t *testing.T) {
 	l.ignoreW = 4300 // it ignores the drop
 	l.meterOff = false
 	for l.now.Sub(dropped) < 10*time.Minute {
-		if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingUnconfirmed {
+		want := core.BindingUnconfirmed
+		d := l.tick()
+		if l.now.Sub(dropped) <= cfg.Site.Smooth && d.Binding == core.BindingNoSustainedSurplus {
+			want = d.Binding
+		}
+		if d.Command.W != cfg.Load.FloorW || d.Binding != want {
 			t.Fatalf("at +%s, the load drawing 4300 W of a %v W command: %+v, want the floor held naming %s",
-				l.now.Sub(dropped), cfg.Load.FloorW, d, core.BindingUnconfirmed)
+				l.now.Sub(dropped), cfg.Load.FloorW, d, want)
 		}
 	}
 	l.ignoreW = 0 // it follows its floor at last
