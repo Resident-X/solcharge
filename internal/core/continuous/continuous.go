@@ -623,9 +623,10 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // (site.Sample.Draw), the other way from a start or rise
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY): no less
 // than its measurements just before and after it, except that one taken
-// before the response time of its last change had passed counts, for a site
-// measurement taken once it has passed, at no more than the commands then in
-// force plus its usual excess over its command, so a reading of its draw
+// before the response time of a change given before the site measurement
+// had passed counts, for a site measurement taken once it has passed, at no
+// more than the commands then in force plus its usual excess over its
+// command, so a reading of its draw
 // from before the change never holds the cut back to a later site
 // measurement; and, only where no fresh measurement follows it or it was
 // taken mid-change, no less than any command in force over the response
