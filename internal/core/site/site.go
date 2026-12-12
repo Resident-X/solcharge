@@ -194,7 +194,10 @@ type Sample struct {
 // sample's W); a cut and the import the load causes during a floor hold take
 // the highest. So a start or rise never rests on surplus larger than it was,
 // a cut never goes below the export margin, and a floor hold ends no later
-// than its bound.
+// than its bound. While a site measurement still waits for the load's next
+// reading (see Awaiting) the ends can cross, the lowest being the uncapped
+// reading and the highest the capped one, so no reader may take their width
+// or midpoint; each end is read alone.
 type Range struct {
 	LowW, HighW float64
 }
@@ -282,7 +285,9 @@ func (c Commands) FollowedBy(taken time.Time, drawW float64) bool {
 
 // Awaiting is a fresh site measurement, with a fresh measurement of the
 // load's draw just before it, whose load draw has not yet been measured after
-// it, so it is no evidence yet. Once paired it shows the grid reading net of
+// it, so it is no evidence yet. While it waits the ends of its range can
+// cross (the low end the uncapped reading, the high end the capped one), so
+// no reader takes their width or midpoint. Once paired it shows the grid reading net of
 // the load's draw counted at the lower of its measurements either side. Its
 // Sample is the most it can show: the load's draw counted at its measurement
 // just before, the low end of its range while it waits. That is the bound it

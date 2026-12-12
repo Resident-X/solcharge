@@ -602,6 +602,12 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		next.ReducedAt, next.Alternative = time.Time{}, false
 	}
 	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, now)
+	if lapsed {
+		// A reading received during the loss followed the device's own
+		// fail-safe, not the core's command, so on the tick the link returns
+		// it must not set the usual excess; every way back passes here.
+		next.Control = next.Control.LinkLost()
+	}
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
 		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)

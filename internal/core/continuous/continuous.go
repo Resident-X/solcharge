@@ -595,8 +595,8 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // measurement; and, only where no fresh measurement follows it or it was
 // taken mid-change, no less than any command in force over the response
 // time before it, which stands in for a measurement missing after it, so
-// the cut goes ahead while the draw is uncertain or stale. A load measured either side outside any change is
-// counted at what it draws, so one steadily under its command is cut once,
+// the cut goes ahead while the draw is uncertain or stale. A load measured
+// either side outside any change is counted at what it draws, so one steadily under its command is cut once,
 // to the margin level of its measured draw. So timing errs towards import
 // until the next measurement, which cuts it, never towards a cut below the
 // export margin; a load reduced earlier is not reduced again for the import

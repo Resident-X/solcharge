@@ -863,6 +863,32 @@ func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
 	}
 }
 
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a reading received during the loss
+// does not set the usual excess on the tick the link returns, so the cap
+// does not apply until the load is measured outside any change again.
+func TestLostLinkReturnTickDoesNotRelearnTheUsualExcess(t *testing.T) {
+	chk, st := running(t, 3000)
+	now := t0
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		_, st = chk.Decide(cfg, drawing(now, 3000), st, now)
+	}
+	lostAt := now.Add(5 * time.Second)
+	in := drawing(lostAt, 3000)
+	in.LastReport = lostAt.Add(-cfg.LossBound)
+	if _, st = chk.Decide(cfg, in, st, lostAt); st.LostSince.IsZero() {
+		t.Fatalf("setup: link not lost")
+	}
+	back := lostAt.Add(10 * time.Second)
+	in = drawing(back, 3100)
+	in.LoadDraw = r(3100, back.Add(-3*time.Second)) // received during the loss
+	in.LastReport = back
+	_, st = chk.Decide(cfg, in, st, back)
+	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Errorf("return tick: excess %v W known %v; want it not known", st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+}
+
 // SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a running load measured outside any
 // change has a known usual excess over its command; once its link is lost
 // that excess is forgotten, so no cap on a measurement taken before a
