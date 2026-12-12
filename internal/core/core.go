@@ -235,7 +235,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		next.Control = next.Control.Stopped()
 	}
 	if d.Command != prev.Command {
-		next.Control = next.Control.Changed(now, prev.Command.W)
+		next.Control = next.Control.Changed(ctl, now, prev.Command.W)
 	}
 	next.Command = d.Command
 	return d, next

@@ -195,6 +195,17 @@ type Sample struct {
 	// justifies holding or reducing draw and never raising it: it ends any
 	// stretch the sustained query measures, and the mean leaves it out.
 	MidChange bool
+	// DrawHighW is the most the load's own measurements around the site
+	// measurement show it drawing, the other way from W: the higher of its
+	// measurement just before the site measurement and the one at or after
+	// it, as far as either exists, zero with neither. DrawBounded reports
+	// whether both exist; without one, nothing bounds what the load drew. It
+	// is the count a cut takes, so a site measurement taken while the load's
+	// draw moved never makes a cut go below the export margin
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). A start
+	// or rise never reads it.
+	DrawHighW   float64
+	DrawBounded bool
 }
 
 // Awaiting is a fresh site measurement, with a fresh measurement of the
@@ -251,6 +262,24 @@ func (w Window) Ceiling() (ceilW float64, ok bool) {
 	return ceilW, len(w.Awaiting) > 0
 }
 
+// At is the entry for the site measurement received at the given time: its
+// sample, or, while it awaits the load's next measurement, its awaiting
+// entry's sample, which carries no measurement after it. ok is false when
+// the window holds no such site measurement.
+func (w Window) At(at time.Time) (s Sample, ok bool) {
+	for i := len(w.Awaiting) - 1; i >= 0; i-- {
+		if w.Awaiting[i].At.Equal(at) {
+			return w.Awaiting[i].Sample, true
+		}
+	}
+	for i := len(w.Samples) - 1; i >= 0; i-- {
+		if w.Samples[i].At.Equal(at) {
+			return w.Samples[i], true
+		}
+	}
+	return Sample{}, false
+}
+
 // Provisional is the window with every awaiting site measurement counted as
 // a sample at the most it can show once paired. It is never
 // evidence: it tells what the load's next measurement could at most make of
@@ -274,7 +303,9 @@ func (w Window) Provisional() Window {
 // the load's draw (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 // Each sample counts the load's draw at the lowest its measurements allow, so
 // a load that starts or stops drawing on its own, or whose meter is silent,
-// never makes surplus look larger than it was:
+// never makes surplus look larger than it was. Each also carries, for a cut,
+// the highest those measurements allow (Sample.DrawHighW), and whether a
+// measurement on each side bounds it:
 //
 //   - With a fresh measurement of the load's draw just before the site
 //     measurement, the site measurement becomes a sample once the load's draw
@@ -354,9 +385,11 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		unmeasuredW = drawB.Min
 	}
 	// pair makes a site measurement a sample with the load's draw counted at
-	// drawW.
-	pair := func(a Sample, gridW, drawW float64) {
-		ss = append(ss, cfg.withMean(ss, Sample{At: a.At, W: drawW - gridW, MidChange: a.MidChange || midChange(a.At)}))
+	// lowW, and at highW for a cut; bounded when a measurement of the draw on
+	// each side gives highW.
+	pair := func(a Sample, gridW, lowW, highW float64, bounded bool) {
+		ss = append(ss, cfg.withMean(ss, Sample{At: a.At, W: lowW - gridW, MidChange: a.MidChange || midChange(a.At),
+			DrawHighW: highW, DrawBounded: bounded}))
 	}
 	// The load's draw measured at or after an awaiting site measurement
 	// pairs it at the lower of before and after; with the draw stale, none
@@ -365,9 +398,9 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 	for ; k < len(aw); k++ {
 		a := aw[k]
 		if !drawFresh {
-			pair(a.Sample, a.GridW, unmeasuredW)
+			pair(a.Sample, a.GridW, unmeasuredW, a.BeforeW, false)
 		} else if !draw.Received.Before(a.At) {
-			pair(a.Sample, a.GridW, math.Min(a.BeforeW, draw.Value))
+			pair(a.Sample, a.GridW, math.Min(a.BeforeW, draw.Value), math.Max(a.BeforeW, draw.Value), true)
 		} else {
 			break
 		}
@@ -381,13 +414,19 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		if draw.Received.After(at) {
 			before = prev.Draw
 		}
+		// afterW is the load's draw measured at or after the site
+		// measurement, where this tick has one.
+		afterW, after := 0.0, drawFresh && !draw.Received.Before(at)
+		if after {
+			afterW = draw.Value
+		}
 		switch {
 		case !drawFresh || before.Received.IsZero() || before.Received.After(at) || at.Sub(before.Received) >= drawB.MaxAge:
-			pair(s, in.Grid.Value, unmeasuredW)
-		case !draw.Received.Before(at):
-			pair(s, in.Grid.Value, math.Min(before.Value, draw.Value))
+			pair(s, in.Grid.Value, unmeasuredW, afterW, false)
+		case after:
+			pair(s, in.Grid.Value, math.Min(before.Value, afterW), math.Max(before.Value, afterW), true)
 		default:
-			s.W = before.Value - in.Grid.Value
+			s.W, s.DrawHighW = before.Value-in.Grid.Value, before.Value
 			aw = append(aw, Awaiting{Sample: s, GridW: in.Grid.Value, BeforeW: before.Value})
 		}
 	}

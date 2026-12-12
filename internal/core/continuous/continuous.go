@@ -182,7 +182,11 @@ type State struct {
 	UnderSince time.Time
 	Capped     bool
 
-	// FromW is the command before the last change.
+	// FromW is the highest command in force over the response time before
+	// the last change: the command before it, or, where an earlier change
+	// was still within its response time, the higher of that and the
+	// earlier change's FromW. A site measurement taken mid-change can show
+	// the load at any of them.
 	FromW float64
 	// CutJudged is the receive time of the last site measurement judged for
 	// an import cut: each is judged once, when first seen.
@@ -255,8 +259,14 @@ func (s State) MidChange(cfg Config, at time.Time) bool {
 	return !at.After(s.Change.Add(cfg.ResponseTime))
 }
 
-// Changed records a change of the command at now from fromW.
-func (s State) Changed(now time.Time, fromW float64) State {
+// Changed records a change of the command at now from fromW. A change
+// within the response time of the one before keeps the higher of fromW and
+// the earlier change's FromW: the load may still draw at a command in force
+// before that earlier change.
+func (s State) Changed(cfg Config, now time.Time, fromW float64) State {
+	if !s.Change.IsZero() && !now.After(s.Change.Add(cfg.ResponseTime)) {
+		fromW = math.Max(fromW, s.FromW)
+	}
 	s.Change, s.FromW = now, fromW
 	return s
 }
@@ -424,33 +434,40 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 }
 
 // Cut is the cut on real import. It judges each site measurement once, when
-// first seen, and only a fresh one. The load's draw is its latest fresh
-// measurement, or its command where that is stale, so the cut goes ahead
-// while the draw is uncertain. A site measurement taken while a reduction
-// takes effect may still show the load at its draw before it, so there the
-// load counts at no less than its command before the reduction: it is not
-// reduced again for the import that reduction met, only for import beyond
-// it. A measurement
-// shows import beyond entitlement when it shows import and the load draws
-// more than its guaranteed draw: export, and import within the guaranteed
-// draw, cut nothing. The cut brings the balance the measurement shows to the
-// export margin, or to the import the guaranteed draw entitles, at the
-// lower whole step, and never takes the load below the larger of its floor
-// and its guaranteed draw: below that, the floor hold bounds the import. It
-// returns the level it cuts to and whether it cuts, and counts the cut
-// towards recognising a cycling house load.
+// first seen, and only a fresh one. It counts the load at the most it can
+// have drawn when the site measurement was taken, the other way from a start
+// or rise (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY), so
+// timing errs towards import until the next measurement, which cuts it,
+// never towards a cut below the export margin:
+//
+//   - at no less than its measurements just before and after the site
+//     measurement, as the window pairs them (site.Sample.DrawHighW);
+//   - at no less than its command, cmdW, where no measurement after it (or
+//     none before it) bounds the draw, so the cut goes ahead while the draw
+//     is uncertain or stale;
+//   - for a site measurement taken mid-change, at no less than any command
+//     in force over the response time before it (State.FromW and cmdW): a
+//     load reduced earlier is not reduced again for the import that
+//     reduction met, only for import beyond it, and a measurement taken
+//     while a rise takes effect counts the load at its new command.
+//
+// A measurement shows import beyond entitlement when it shows import and the
+// load draws more than its guaranteed draw: export, and import within the
+// guaranteed draw, cut nothing. The cut brings the balance the measurement
+// shows to the export margin, or to the import the guaranteed draw
+// entitles, at the lower whole step, and never takes the load below the
+// larger of its floor and its guaranteed draw: below that, the floor hold
+// bounds the import. It returns the level it cuts to and whether it cuts,
+// and counts the cut towards recognising a cycling house load.
 func (cfg Config) Cut(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
 	g := in.Grid
 	if !(cmdW > 0) || !in.GridFresh || !g.Received.After(s.CutJudged) {
 		return cmdW, false, s
 	}
 	s.CutJudged = g.Received
-	drawW := cmdW
-	if in.DrawFresh {
-		drawW = in.Draw.Value
-	}
-	if s.FromW > cmdW && s.MidChange(cfg, g.Received) {
-		drawW = math.Max(drawW, s.FromW)
+	drawW := cfg.cutDraw(in, cmdW)
+	if s.MidChange(cfg, g.Received) {
+		drawW = math.Max(drawW, math.Max(s.FromW, cmdW))
 	}
 	guaranteedW := math.Max(in.AllowanceW, 0)
 	if !(g.Value > 0) || !(drawW > guaranteedW) {
@@ -461,6 +478,25 @@ func (cfg Config) Cut(in Inputs, cmdW float64, s State, now time.Time) (float64,
 		return cmdW, false, s
 	}
 	return target, true, s.noteCut(cfg, cmdW, cmdW-target, now)
+}
+
+// cutDraw is the most the load's measurements around the site measurement
+// a cut judges allow it to have drawn: the window's high bound for it, and
+// no less than the command in force, cmdW, where a measurement on either
+// side is missing. With the site measurement not in the window, it is the
+// higher of the command and the load's fresh measurement. It is the cut's
+// alone: a start, a rise and the cap levels count the load low.
+func (cfg Config) cutDraw(in Inputs, cmdW float64) float64 {
+	x, ok := in.Window.At(in.Grid.Received)
+	switch {
+	case ok && x.DrawBounded:
+		return x.DrawHighW
+	case ok:
+		return math.Max(x.DrawHighW, cmdW)
+	case in.DrawFresh:
+		return math.Max(in.Draw.Value, cmdW)
+	}
+	return cmdW
 }
 
 // noteCut counts an import-prompted cut from fromW of sizeW towards

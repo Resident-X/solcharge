@@ -662,3 +662,56 @@ func TestStaleDataStopsALoadWithoutEntitlementAfterTheGrace(t *testing.T) {
 		})
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a house load that steps up while a rise takes
+// effect is cut on the first site measurement that shows it, mid-change, to
+// no lower than the margin level the measurement implies with the load at
+// either its old draw or its new command, whichever the grid saw; never
+// below the margin level of what the site really exports; and to that level
+// on the first site measurement taken after the response time of the last
+// change. That holds whether the load follows the rise at once or keeps its
+// old draw through the response time.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestHouseStepDuringARiseIsCutWithoutOvershoot(t *testing.T) {
+	margin, step, resp := cfg.Control.ExportMarginW, cfg.Control.StepW, cfg.Control.ResponseTime
+	level := func(w float64) float64 { return math.Max(cfg.Load.FloorW, math.Floor(w/step)*step) }
+	const houseSurplusW = 1800 // what the site exports with the load off, after the step
+	trueLevel := level(houseSurplusW - margin)
+	for _, lag := range []time.Duration{0, 7 * time.Second} {
+		t.Run(fmt.Sprintf("load follows after %s", lag), func(t *testing.T) {
+			l := steady(t, cfg)
+			l.followLag = lag
+			l.surplusW = 3700
+			l.until(2*time.Minute, "")
+			oldW, newW, raised := l.oldW, l.d.Command.W, l.now
+			if newW <= oldW {
+				t.Fatalf("setup: %+v, want a rise from %v W", l.d, oldW)
+			}
+			l.surplusW = houseSurplusW
+			d := l.tick()
+			if l.now.Sub(raised) > resp {
+				t.Fatalf("setup: the site measurement at +%s is not mid-change", l.now.Sub(raised))
+			}
+			gridW := l.in.Site.Grid.Value
+			floorW := math.Max(level(oldW-gridW-margin), level(newW-gridW-margin))
+			if d.Binding != core.BindingImportCut || d.Command.W < floorW {
+				t.Fatalf("mid-change: %+v, want an import cut to no lower than %v W, the higher margin level", d, floorW)
+			}
+			reached := false
+			for l.now.Sub(raised) < 2*time.Minute {
+				afterResp := l.now.Add(5 * time.Second).After(l.lastChange.Add(resp))
+				d := l.tick()
+				if d.Command.W < trueLevel {
+					t.Fatalf("at +%s: %+v, below the %v W margin level", l.now.Sub(raised), d, trueLevel)
+				}
+				if afterResp && d.Command.W != trueLevel {
+					t.Fatalf("at +%s, the first site measurement after the response time: %+v, want %v W", l.now.Sub(raised), d, trueLevel)
+				}
+				reached = reached || afterResp
+			}
+			if !reached {
+				t.Fatalf("no site measurement after the response time of the last change")
+			}
+		})
+	}
+}
