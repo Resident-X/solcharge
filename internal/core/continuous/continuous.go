@@ -284,14 +284,20 @@ type cutRun struct {
 // never from a run state or a floor, so a load that has stopped, is held back
 // or draws under its command never sets it, whatever run state it reports and
 // wherever its command sits against its floor; the excess learned before
-// stays as it was. No other measurement sets it. Leaving it not known only
+// stays as it was. A fresh measurement showing the load drawing no more than
+// the tolerance is a stop, whether the core commanded it or the load stopped
+// by itself, and forgets the excess whatever run state is reported, so a load
+// that restarts by itself learns it afresh. No other measurement sets it. Leaving it not known only
 // leaves the cap off ([State.Commanded]), which never takes a cut deeper. The
-// excess is forgotten in one place, [State.Changed], on every start and every
+// excess is also forgotten in [State.Changed], on every start and every
 // stop, and on a lost link ([State.LinkLost]).
 func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh, holds bool, now time.Time) State {
 	change := s.changedAt()
 	after := fresh && draw.Received.After(change.Add(cfg.ResponseTime))
-	if holds && cmdW > 0 && after && draw.Value >= cmdW-cfg.ToleranceW {
+	switch {
+	case fresh && draw.Value <= cfg.ToleranceW:
+		s.ExcessW, s.ExcessKnown = 0, false
+	case holds && cmdW > 0 && after && draw.Value >= cmdW-cfg.ToleranceW:
 		s.ExcessW, s.ExcessKnown = math.Max(draw.Value-cmdW, 0), true
 	}
 	switch {
