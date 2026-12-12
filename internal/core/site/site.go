@@ -205,8 +205,11 @@ type Sample struct {
 //
 //   - Sample, the most it can show: the load's draw counted at its
 //     measurement just before (Most);
-//   - Low, the least it can show: the load's draw counted at the lowest it
-//     can plausibly be, as where no measurement bounds it (Least).
+//   - Low, the least it can show for a start: the load's draw counted at the
+//     lower of its measurement just before and zero (Least). A load's draw
+//     cannot really fall below zero: a negative reading is meter offset, so
+//     counting an off load below its own reading would refuse a start on
+//     meter noise alone, every tick, while the meters stay aligned.
 //
 // Each bound's Mean is taken with its own W over the samples and the
 // awaiting measurements before it at the same bound.
@@ -226,8 +229,8 @@ const (
 	// measurement. It bounds a rise: a running load counted at its lowest
 	// would hold every rise while its meter reports just before the site's.
 	Most Bound = iota
-	// Least counts the load at the lowest it can plausibly be. It bounds a
-	// start: a load that stops drawing on its own between its measurement
+	// Least counts the load at the lower of its measurement just before and
+	// zero. It bounds a start: a load that stops drawing on its own between its measurement
 	// and the site's, while house load rises as much, never makes the site
 	// measurement start it above the surplus there was.
 	Least
@@ -415,7 +418,7 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 			pair(s, in.Grid.Value, math.Min(before.Value, draw.Value))
 		default:
 			low := s
-			s.W, low.W = before.Value-in.Grid.Value, unmeasuredW-in.Grid.Value
+			s.W, low.W = before.Value-in.Grid.Value, math.Min(before.Value, 0)-in.Grid.Value
 			aw = append(aw, Awaiting{Sample: s, Low: low, GridW: in.Grid.Value, BeforeW: before.Value})
 		}
 	}

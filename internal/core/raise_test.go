@@ -1184,6 +1184,27 @@ func TestMeterTimingNeverStallsAStartOrRise(t *testing.T) {
 	}
 }
 
+// SOL-CORE-RAISE-AND-START.C3: whatever the relative timing of the meters, an
+// off load measured at 0 W is started on surplus that covers its floor. With
+// the load's meter 1 s before the grid's on the same period a site
+// measurement is always waiting, and it bounds the start with the load at the
+// lower of its reading and zero: counting it at the negative lower bound of
+// its plausible readings (meter offset, not draw) held a start on surplus
+// just above the floor's threshold forever. Surplus 1550–1556 W was such a
+// band for this configuration.
+// REQ-NO-OVERSTATED-SURPLUS-001.C5
+func TestAlignedMetersStartAnOffLoadJustAboveTheFloor(t *testing.T) {
+	for _, surplusW := range []float64{1550, 1553, 1556} {
+		l := newLoop(t, cfg)
+		l.gridEvery, l.meterEvery, l.meterLag = 10*time.Second, 10*time.Second, time.Second
+		l.surplusW = surplusW
+		l.run(10 * time.Minute)
+		if l.d.Command.W < cfg.Load.FloorW {
+			t.Errorf("surplus %v W: not started after 10 min: %+v", surplusW, l.d)
+		}
+	}
+}
+
 // waitsForTheMeter ticks until the command changes, for at most limit. Once a
 // tick names the wait for the load's meter, every tick names it until the
 // change, which comes at most interval after the first.

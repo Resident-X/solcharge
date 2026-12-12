@@ -651,7 +651,7 @@ func (p *pairer) sample(d time.Duration) (Sample, bool) {
 // the sample counts the load's draw at the lower of its measurements just
 // before and just after it. Until then it awaits that measurement: no sample,
 // bounded by the most it can show once paired (the load at its measurement
-// before) and the least (the load at the lowest it can plausibly be). A load that starts or
+// before) and the least (the load at the lower of that and zero). A load that starts or
 // stops drawing on its own between the two measurements never makes surplus
 // look larger than it was, and one load measurement after several site
 // measurements pairs them all.
@@ -666,8 +666,8 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 		t.Fatalf("at 10 s, the load last measured before the site: samples %+v, ceiling %v %v; want none, awaiting at 6000 W",
 			p.w.Samples, c, ok)
 	}
-	if c, _ := p.w.Ceiling(Least); c != 3000+lowW {
-		t.Fatalf("at 10 s: least bound %v W, want %v W: the load counted at the lowest it can plausibly be", c, 3000+lowW)
+	if c, _ := p.w.Ceiling(Least); c != 3000 {
+		t.Fatalf("at 10 s: least bound %v W, want 3000 W: the load counted at the lower of its reading before and zero", c)
 	}
 	// It stopped on its own just after its reading: its reading at 15 s
 	// shows 0 W, so the site's 3000 W of export was all the surplus.
