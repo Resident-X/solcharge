@@ -90,40 +90,6 @@ func (c Config) Fresh(in Inputs, now time.Time) bool {
 	return c.Grid.Fresh(in.Grid, now)
 }
 
-// Surplus is the power the controlled load could draw without grid import,
-// carried with its validity.
-type Surplus struct {
-	// W is the grid reading with the load's measured draw taken out, as
-	// surplus: positive when the site would export without the load. It is
-	// meaningful only when Valid.
-	W float64
-	// Valid holds only while the grid reading and the load's own draw
-	// measurement are both fresh. Nothing may be raised on an invalid surplus.
-	Valid bool
-	// GridW is the latest grid reading, available whenever GridFresh, even
-	// while the load's draw is unknown.
-	GridW     float64
-	GridFresh bool
-	// DrawFresh reports whether the load's own draw measurement is fresh.
-	DrawFresh bool
-}
-
-// NetSurplus derives surplus from the site's grid reading and the load's own
-// measured draw. The measured draw is taken out whether or not the system
-// commanded it. It pairs the latest reading of each, whatever their timing,
-// so no start or rise rests on its W: those rest only on the window's
-// samples, paired by NextWindow.
-func NetSurplus(cfg Config, in Inputs, draw Reading, drawBounds Bounds, now time.Time) Surplus {
-	s := Surplus{GridFresh: cfg.Fresh(in, now), DrawFresh: drawBounds.Fresh(draw, now)}
-	if s.GridFresh {
-		s.GridW = in.Grid.Value
-	}
-	if s.GridFresh && s.DrawFresh {
-		s.W, s.Valid = draw.Value-in.Grid.Value, true
-	}
-	return s
-}
-
 // Run is the unbroken run of fresh site measurements that sustained surplus
 // rests on. The zero value is no run.
 type Run struct {
@@ -207,8 +173,10 @@ type Sample struct {
 // Range is the load's draw at a site measurement: the lowest and the highest
 // it can have drawn at that moment. A start, a rise, the headroom under an
 // import cap and a reduction for a cap take the lowest (as surplus, a
-// sample's W); a cut takes the highest. So a start or rise never rests on
-// surplus larger than it was, and a cut never goes below the export margin.
+// sample's W); a cut and the import the load causes during a floor hold take
+// the highest. So a start or rise never rests on surplus larger than it was,
+// a cut never goes below the export margin, and a floor hold ends no later
+// than its bound.
 type Range struct {
 	LowW, HighW float64
 }
@@ -216,11 +184,13 @@ type Range struct {
 // Commands is what the load's own commands say about its draw at a site
 // measurement, as its controller's record of them gives it: whether the site
 // measurement was taken mid-change, and HighW, the highest command in force
-// over the declared response time before it. While a change is in progress
-// the load can have been drawing any command in force over that time, and
-// with no measurement of its draw after the site measurement nothing but its
-// command bounds what it drew, so in either case the range's high end is no
-// less than HighW.
+// over the declared response time before it. At that moment the load may
+// still be drawing any command it has not yet finished following, and a load
+// that draws off its command at one level does so at the next, so the
+// range's high end is no less than HighW, whether or not a change is in
+// progress and whether or not the load's draw was measured after it. A
+// command that stopped being in force more than the response time before the
+// site measurement does not count towards HighW.
 type Commands struct {
 	MidChange bool
 	HighW     float64
@@ -235,8 +205,9 @@ type Commands struct {
 // puts on a start or rise while it waits: counting the load lower would
 // refuse every start or rise near the threshold whenever the load's meter
 // reports just before the site's
-// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). With no
-// measurement after it, its range's high end is no less than the command. Its
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Its range's
+// high end is the greater of that measurement and the commands, which stand
+// in for the measurement missing after it. Its
 // Mean is taken over the samples and the awaiting measurements before it.
 // Commands is what the load's commands said about it when it was first seen,
 // which a later change cannot alter: a command given after a site
@@ -349,13 +320,13 @@ func (w Window) Provisional() Window {
 //     measurement after it to pair with, so it becomes a sample counting the
 //     draw at that lowest too.
 //
-// The high end is the highest the load can have drawn, so a cut on a site
-// measurement taken while the load's draw moved never goes below the export
-// margin: no less than its measurements just before and after the site
-// measurement, as far as each exists; no less than its command where a
-// measurement on either side is missing, as nothing else bounds what it drew
-// then; and, for a site measurement taken mid-change, no less than any
-// command in force over the declared response time before it.
+// The high end is the highest the load can have drawn: the greatest of its
+// measurements just before and after the site measurement, as far as each
+// exists, and every command in force over the declared response time before
+// it (see Commands), the commands standing in for a measurement missing
+// after it. So a cut on a site measurement taken while the load's draw moved
+// never goes below the export margin, and a floor hold never counts less
+// import than the load can have caused.
 //
 // So an unmeasured draw never ends a stretch: it only understates surplus
 // over it. A gap between consecutive site measurements, or since the latest
@@ -418,16 +389,12 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 	}
 	// pair makes a site measurement whose grid reading is gridW a sample, the
 	// load's draw counted at lowW at the low end of its range and at the
-	// highest of measured, the measurements of its draw either side, at the
-	// high end; bounded reports whether a measurement on each side is among
-	// them. Its commands raise the high end as Commands says.
-	pair := func(at time.Time, c Commands, gridW, lowW float64, bounded bool, measured ...float64) {
-		r := Range{LowW: lowW, HighW: math.Inf(-1)}
+	// greatest of measured, the measurements of its draw either side, and the
+	// commands at the high end.
+	pair := func(at time.Time, c Commands, gridW, lowW float64, measured ...float64) {
+		r := Range{LowW: lowW, HighW: c.HighW}
 		for _, m := range measured {
 			r.HighW = math.Max(r.HighW, m)
-		}
-		if c.MidChange || !bounded {
-			r.HighW = math.Max(r.HighW, c.HighW)
 		}
 		ss = append(ss, cfg.withMean(ss, Sample{At: at, W: lowW - gridW, MidChange: c.MidChange, Draw: r}))
 	}
@@ -440,9 +407,9 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		c := a.Commands
 		c.MidChange = a.MidChange || commands(a.At).MidChange
 		if !drawFresh {
-			pair(a.At, c, a.GridW, unmeasuredW, false, a.BeforeW)
+			pair(a.At, c, a.GridW, unmeasuredW, a.BeforeW)
 		} else if !draw.Received.Before(a.At) {
-			pair(a.At, c, a.GridW, math.Min(a.BeforeW, draw.Value), true, a.BeforeW, draw.Value)
+			pair(a.At, c, a.GridW, math.Min(a.BeforeW, draw.Value), a.BeforeW, draw.Value)
 		} else {
 			break
 		}
@@ -462,12 +429,12 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		switch {
 		case !drawFresh || before.Received.IsZero() || before.Received.After(at) || at.Sub(before.Received) >= drawB.MaxAge:
 			if after {
-				pair(at, c, in.Grid.Value, unmeasuredW, false, draw.Value)
+				pair(at, c, in.Grid.Value, unmeasuredW, draw.Value)
 			} else {
-				pair(at, c, in.Grid.Value, unmeasuredW, false)
+				pair(at, c, in.Grid.Value, unmeasuredW)
 			}
 		case after:
-			pair(at, c, in.Grid.Value, math.Min(before.Value, draw.Value), true, before.Value, draw.Value)
+			pair(at, c, in.Grid.Value, math.Min(before.Value, draw.Value), before.Value, draw.Value)
 		default:
 			r := Range{LowW: before.Value, HighW: math.Max(before.Value, c.HighW)}
 			s := Sample{At: at, W: before.Value - in.Grid.Value, MidChange: c.MidChange, Draw: r}

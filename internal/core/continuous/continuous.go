@@ -490,11 +490,10 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // range the site window holds for that site measurement (site.Sample.Draw),
 // the other way from a start or rise
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY): no less
-// than its measurements just before and after it, no less than its command
-// where a measurement on either side is missing, so the cut goes ahead while
-// the draw is uncertain or stale, and, for a site measurement taken
-// mid-change, no less than any command in force over the response time
-// before it. So timing errs towards import until the next measurement, which
+// than its measurements just before and after it, and no less than any
+// command in force over the response time before it, which stands in for a
+// measurement missing after it, so the cut goes ahead while the draw is
+// uncertain or stale. So timing errs towards import until the next measurement, which
 // cuts it, never towards a cut below the export margin; a load reduced
 // earlier is not reduced again for the import that reduction met, only for
 // import beyond it, and a command that stopped being in force more than the
@@ -635,7 +634,13 @@ func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (fl
 // reaches the configured amount or the spell the configured time. The spell
 // begins and ends only on fresh measurements: stale ones neither end nor
 // restart it, and its time runs on through them, but import accrues only
-// between ticks whose site and load measurements are both fresh. It ends when
+// between ticks whose site and load measurements are both fresh. The import
+// counts the load at the high end of the range the site window holds for the
+// latest site measurement (site.Sample.Draw), so a load whose draw moved
+// between its own measurement and the site's never makes the spell's import
+// look smaller than it was, and the hold ends no later than its bound
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY); a site
+// measurement the window holds no range for accrues nothing. It ends when
 // surplus with the entitled draw sustains the floor again, or the load stops.
 // It returns the most it lets the load draw and whether it is in force.
 func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
@@ -656,8 +661,12 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 			}
 		}
 		if !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
-			_, u := site.LoadCausedImport(in.Grid.Value, in.Draw.Value, g, now.Sub(prevTick))
-			s.SpellImportWh += u
+			// SOL-CORE-CUTS-CAPS-HOLDS.C4: the load at the most it can have
+			// drawn when the grid was read.
+			if x, ok := in.Window.At(in.Grid.Received); ok {
+				_, u := site.LoadCausedImport(in.Grid.Value, x.Draw.HighW, g, now.Sub(prevTick))
+				s.SpellImportWh += u
+			}
 		}
 	}
 	if s.SpellSince.IsZero() {

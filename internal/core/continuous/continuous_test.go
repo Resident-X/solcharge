@@ -545,3 +545,77 @@ func TestCapReductionCountsTheLoadAtItsMeasuredDraw(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: the import a floor hold accrues counts the
+// load at the high end of the range the window holds for the grid reading,
+// never at a draw reading paired with it any other way. A load commanded at
+// its 1400 W floor has paused, drawing 0 W, while the site balances at 0 W,
+// so surplus does not sustain the floor and a spell runs from +5 s with no
+// import. It resumes just after its reading at +19 s; the site measurement
+// at +20 s shows 1000 W of import. Its latest reading, 0 W, is still fresh,
+// but the range for that site measurement reaches its 1400 W command, so the
+// spell counts the 1000 W the load can have caused: 1.39 Wh over the 5 s,
+// past the 1 Wh bound, and the load is stopped in that decision.
+// REQ-FLOOR-HOLD-BOUND-001.C1
+func TestFloorHoldCountsTheImportAtTheHighEndOfTheRange(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
+		FloorHoldImportWh: 1, FloorHoldTime: 10 * time.Minute}
+	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	s := State{}.Changed(cfg, at(-300), 0, cfg.FloorW)
+	var run site.Run
+	var w site.Window
+	hold := func(sec int, grid, draw site.Reading) (float64, bool) {
+		now := at(sec)
+		sin := site.Inputs{Grid: grid}
+		run = site.NextRun(cfg.Site, run, sin, now)
+		w = site.NextWindow(cfg.Site, w, run, sin, draw, drawB, func(x time.Time) site.Commands { return s.Commanded(cfg, x) },
+			cfg.Keep(), now)
+		in := Inputs{Grid: grid, GridFresh: true, Draw: draw, DrawFresh: true, Window: w}
+		var got float64
+		var on bool
+		got, on, s = cfg.FloorHold(in, cfg.FloorW, s, now)
+		return got, on
+	}
+	for sec := 0; sec <= 15; sec += 5 {
+		if got, on := hold(sec, rd(0, sec), rd(0, sec-1)); got != cfg.FloorW || (sec > 0) != on {
+			t.Fatalf("at +%d s, paused at 0 W with the site at 0 W: %v W, hold %v; want the floor, held from +5 s", sec, got, on)
+		}
+	}
+	if s.SpellSince != at(5) || s.SpellImportWh != 0 {
+		t.Fatalf("setup: spell from %s with %v Wh, want from +5 s with none", s.SpellSince.Sub(t0), s.SpellImportWh)
+	}
+	got, on := hold(20, rd(1000, 20), rd(0, 19))
+	if want := 1000 * 5.0 / 3600; math.Abs(s.SpellImportWh-want) > 1e-9 {
+		t.Errorf("spell import %v Wh, want %v Wh: the 1000 W of import with the load counted at its 1400 W command", s.SpellImportWh, want)
+	}
+	if got != 0 || !on {
+		t.Fatalf("at +20 s, 1000 W of import with the load resumed: %v W, hold %v; want stopped at the 1 Wh bound", got, on)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C2: with the window built by the site layer's
+// pairing from the command record, a load drawing 2100 W on its 2000 W
+// command, with 2500 W of import under a 3000 W cap, is counted at no more
+// than its command: a raise of guaranteed draw goes to 2500 W, which leaves
+// import at the cap if the load keeps its 100 W offset, never 2600 W.
+// REQ-RAISE-UNDER-CAP-001.C1, OBL-SAFETY-001.C9
+func TestCapHeadroomCountsADrawAboveItsCommandAsPaired(t *testing.T) {
+	cfg := capCfg()
+	cfg.Site.Grid = site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	running := State{}.Changed(cfg, at(-60), 0, 2000)
+	g := rd(2500, 60)
+	w := pairedWindow(t, cfg, running, g, tick{at(55), rd(2500, 55), rd(2100, 55)}, tick{at(60), g, rd(2100, 60)})
+	in := Inputs{Draw: rd(2100, 60), DrawFresh: true, CapW: 3000, AllowanceW: 5000, Grid: g, GridFresh: true, Window: w}
+	got, why, _ := Command(cfg, in, 2000, running)
+	if after := g.Value + got - 2000; got != 2500 || why != ImportCap || after > in.CapW {
+		t.Fatalf("raised to %v W naming %d, import after %v W; want 2500 W naming %d, import at most %v W",
+			got, why, after, ImportCap, in.CapW)
+	}
+}
