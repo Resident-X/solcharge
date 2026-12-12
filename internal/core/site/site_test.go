@@ -1001,3 +1001,38 @@ func TestRangeSpansTheMeasurementsAndTheCommands(t *testing.T) {
 		}
 	})
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load draws at most its command, so a
+// measurement of its draw taken after a reduction made after the site
+// measurement narrows the range's high end only where it is below the
+// reduced command by more than the tolerance; otherwise the high end keeps
+// the commands, as if no measurement followed. A measurement taken before
+// the reduction, or after a raise, narrows it as any other. The low end is
+// the lower of the measurements either way.
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+func TestMeasurementAfterAReductionNarrowsOnlyBelowIt(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		later []Command
+		drawW float64
+		want  Range
+	}{
+		{"at the 2900 W reduced command", []Command{{at(12 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 3500}},
+		{"within the tolerance below it", []Command{{at(12 * time.Second), 2900}}, 2700, Range{LowW: 2700, HighW: 3500}},
+		{"below it by more than the tolerance", []Command{{at(12 * time.Second), 2900}}, 2500, Range{LowW: 2500, HighW: 2800}},
+		{"taken before the reduction", []Command{{at(16 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 2900}},
+		{"after a raise", []Command{{at(12 * time.Second), 4000}}, 3000, Range{LowW: 2800, HighW: 3000}},
+		{"after a raise, then a reduction", []Command{{at(11 * time.Second), 4000}, {at(12 * time.Second), 3000}}, 3000,
+			Range{LowW: 2800, HighW: 3500}},
+	} {
+		p := newPairer(t)
+		p.mid = func(time.Time) Commands { return Commands{HighW: 3500, Later: c.later, ToleranceW: 300} }
+		p.grid, p.draw = reading(500, at(10*time.Second)), reading(2800, at(5*time.Second))
+		p.tick(10 * time.Second)
+		p.draw = reading(c.drawW, at(15*time.Second))
+		p.tick(15 * time.Second)
+		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != c.want || s.GridW != 500 {
+			t.Errorf("%s: %+v, ok %v; want %+v from the 500 W grid reading", c.name, s, ok, c.want)
+		}
+	}
+}

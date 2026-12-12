@@ -756,16 +756,19 @@ func TestSteadyUnderdrawIsCutOnceToTheMarginLevel(t *testing.T) {
 // SOL-CORE-CUTS-CAPS-HOLDS.C1: the same steady underdraw with the load's
 // meter reading 2 s before each grid reading, every 5 s: each site
 // measurement is first seen awaiting the load's next reading, counted at its
-// command, so the cut it prompts at first sight may stop short of the margin
-// level. The cut follows that site measurement's count as it stands: on the
-// tick the load's next reading arrives and narrows it to what the load drew,
-// the cut deepens to the margin level of the measured draw, as one cut. No
-// import is left once that cut takes effect, no further cut follows, and no
-// cycling house load is recognised.
+// command, so the cut it prompts at first sight stops short of the margin
+// level. The load's next reading is taken after that cut and at its command,
+// so it may show only the cut: a load draws at most its command. It never
+// narrows the count the cut was made on, so a cut never goes below the export
+// margin, and the cut may take two steps: the import left after the first is
+// counted afresh by the first site measurement after its response time, which
+// cuts once more, to the margin level of the measured draw. No command is ever
+// below that level, no import is left once the second cut takes effect, no
+// further cut follows, and this single house step marks no cycling house load.
 // REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
-func TestSteadyUnderdrawReadBeforeTheGridIsCutOnceToTheMarginLevel(t *testing.T) {
+func TestSteadyUnderdrawReadBeforeTheGridIsCutWithoutOvershoot(t *testing.T) {
 	c := cycleCfg()
-	margin, step := c.Control.ExportMarginW, c.Control.StepW
+	margin, step, resp := c.Control.ExportMarginW, c.Control.StepW, c.Control.ResponseTime
 	l := newLoop(t, c)
 	l.meterLag = 2 * time.Second
 	l.surplusW, l.capW = 4500, 3000 // the load never draws more than 3000 W
@@ -778,13 +781,26 @@ func TestSteadyUnderdrawReadBeforeTheGridIsCutOnceToTheMarginLevel(t *testing.T)
 	const houseSurplusW = 2500 // a house load brings 500 W of import at 3000 W
 	l.surplusW = houseSurplusW
 	wantW := math.Floor((houseSurplusW-margin)/step) * step
-	if d := l.tick(); d.Binding != core.BindingImportCut || d.Command.W >= cmdW || d.Command.W < wantW {
+	d := l.tick()
+	if d.Binding != core.BindingImportCut || d.Command.W >= cmdW || d.Command.W < wantW {
 		t.Fatalf("at the first measurement showing import: %+v, want a cut from %v W to no lower than the %v W margin level naming %s",
 			d, cmdW, wantW, core.BindingImportCut)
 	}
-	if d := l.tick(); d.Command.W != wantW || d.Binding != core.BindingImportCut {
-		t.Fatalf("on the tick the load's next reading arrives: %+v, want the cut to the %v W margin level naming %s",
-			d, wantW, core.BindingImportCut)
+	first := l.now
+	for d.Command.W != wantW {
+		if !l.now.After(first.Add(resp)) {
+			if d = l.tick(); d.Command.W < wantW || d.Binding == core.BindingCycling {
+				t.Fatalf("at +%s after the first cut: %+v, want no lower than the %v W margin level and no cycling",
+					l.now.Sub(first), d, wantW)
+			}
+			continue
+		}
+		t.Fatalf("at +%s, the first site measurement after the first cut's response time: %+v, want the cut completed to the %v W margin level naming %s",
+			l.now.Sub(first), d, wantW, core.BindingImportCut)
+	}
+	if !l.now.After(first.Add(resp)) || d.Binding != core.BindingImportCut {
+		t.Fatalf("at +%s after the first cut: %+v, want the cut to the %v W margin level made by the first site measurement after its %s response time, naming %s",
+			l.now.Sub(first), d, wantW, resp, core.BindingImportCut)
 	}
 	cut, n := l.now, l.changes
 	for l.now.Sub(cut) < 3*time.Minute {

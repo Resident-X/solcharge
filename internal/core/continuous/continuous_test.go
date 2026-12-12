@@ -414,6 +414,44 @@ func TestCutFollowsThePairedCountOfItsSiteMeasurement(t *testing.T) {
 	}
 }
 
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a measurement of the load taken after the cut
+// a site measurement prompted, at the cut's command, shows only that cut, so
+// it never narrows the count the cut was made on. Raised from 2000 W to
+// 3500 W at t0, the load reads 2800 W at +8 s while it ramps; a site
+// measurement at +11 s shows 500 W of import, the load counted at its
+// 3500 W command at first sight, so it is cut to the 2900 W margin level.
+// The load follows and reads 2900 W at +13 s: that reading pairs the site
+// measurement, but a load draws at most its command, so it says nothing of
+// what the load drew at +11 s, and the cut stays at 2900 W rather than
+// deepening to 2300 W, 600 W below the margin level.
+// REQ-IMPORT-CUT-001.C3, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+func TestCutIsNotDeepenedByTheLoadFollowingIt(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
+		ToleranceW: 300}
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	s := State{}.Changed(cfg, at(0), 2000, 3500)
+	g := rd(500, 11)
+	w := cutWindow(t, cfg, s, at(8), at(11), rd(2800, 8), g, rd(2800, 8))
+	in := Inputs{Grid: g, GridFresh: true, Draw: rd(2800, 8), DrawFresh: true, Window: w}
+	got, did, s := cfg.Cut(in, 3500, s, at(11))
+	if !did || got != 2900 {
+		t.Fatalf("at first sight: %v W, cut %v; want 2900 W, the load counted at its 3500 W command", got, did)
+	}
+	s = s.Changed(cfg, at(11), 3500, 2900)
+	w = pairedWindow(t, cfg, s, g, tick{at(8), rd(-500, 8), rd(2800, 8)}, tick{at(11), g, rd(2800, 8)},
+		tick{at(13), g, rd(2900, 13)})
+	if x, _ := w.At(g.Received); x.Draw.HighW != 3500 {
+		t.Fatalf("paired by the reading after the cut: %+v, want the high end kept at the 3500 W command", x.Draw)
+	}
+	in = Inputs{Grid: g, GridFresh: true, Draw: rd(2900, 13), DrawFresh: true, Window: w}
+	if got, did, _ := cfg.Cut(in, 2900, s, at(13)); did || got != 2900 {
+		t.Fatalf("on the load's reading after the cut: %v W, cut %v; want 2900 W held, the margin level", got, did)
+	}
+}
+
 // chainedChange is a load cut from 6000 W to 3800 W at t0 and to 3000 W 10 s
 // later, within one response time, whose meter reads 2600 W before a site
 // measurement at +15 s showing 1500 W of import and 2900 W after it; with
@@ -539,7 +577,7 @@ func TestCapHeadroomCountsALaggingGridReadingAtTheDrawItSaw(t *testing.T) {
 		w    site.Window
 	}{
 		{"paired", site.Window{Samples: []site.Sample{{At: gridAt, W: 1500 - 2500, Mean: 1500 - 2500, MidChange: true}}}},
-		{"awaiting", site.Window{Awaiting: []site.Awaiting{{Sample: site.Sample{At: gridAt, W: 1500 - 2500, Mean: 1500 - 2500}, GridW: 2500, BeforeW: 1500}}}},
+		{"awaiting", site.Window{Awaiting: []site.Awaiting{{Sample: site.Sample{At: gridAt, GridW: 2500, W: 1500 - 2500, Mean: 1500 - 2500}, BeforeW: 1500}}}},
 	} {
 		in := Inputs{Draw: draw, DrawFresh: true, Grid: grid, GridFresh: true, CapW: 3000, AllowanceW: 5000, Window: c.w}
 		got, why, _ := Command(cfg, in, 2000, raised)
