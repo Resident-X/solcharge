@@ -10,7 +10,7 @@ vars:
   STAIRCASE_REPO: git@github.com:Resident-X/staircase.git
   STAIRCASE_REF: main
   # Upstream skills not installed here: start-work targets the staircase repo's own epics; this repo tracks its own copy.
-  SKIP_SKILLS: start-work
+  SKIP_SKILLS: start-work stage0-build
   SPECS_DIR: specs
   # Build-check tuning values (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). The full run's schedule
   # is in .github/workflows/daily.yml, since a workflow schedule cannot read these.
@@ -31,7 +31,7 @@ tasks:
       - go install {{.STAIRCASE_MODULE}}@{{.STAIRCASE_REF}}
 
   sc:sync-skills:
-    desc: Install the upstream /staircase-* skills into .claude/skills at STAIRCASE_REF (repo-* skills are left alone)
+    desc: Install the upstream /staircase-* skills into .claude/skills at STAIRCASE_REF (repo-* skills and the repo-owned SKIP_SKILLS are left alone)
     cmds:
       - |
         set -euo pipefail
@@ -46,6 +46,7 @@ tasks:
         if [ -f "$manifest" ]; then
           while IFS= read -r name; do
             case "$name" in ''|.|..|*/*|repo-*) continue ;; esac
+            case " {{.SKIP_SKILLS}} " in *" $name "*) continue ;; esac
             rm -rf ".claude/skills/$name"
           done < "$manifest"
         fi
