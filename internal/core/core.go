@@ -471,6 +471,9 @@ type State struct {
 	// the load is not lost. CommandedAt is the core's last decision that
 	// commanded the load, which its fail-safe time runs from.
 	LostSince, CommandedAt time.Time
+	// LostCountedW is the draw the load was counted at on its last lost
+	// decision, the bound its return decision is counted at as well.
+	LostCountedW float64
 	// Restart is set, to the binding that names it, from a lost stretch or a
 	// fault until the load is next commanded to run: that command is at no
 	// more than its floor. Empty for none.
@@ -590,6 +593,9 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	cmdW := prev.Command.W
 	if lapsed && seen != protect.Running {
 		cmdW = 0
+		// The declared alternative reduction was engaged on a command that
+		// no longer holds, so it does not hold either.
+		next.ReducedAt, next.Alternative = time.Time{}, false
 	}
 	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
@@ -746,10 +752,15 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// The command this decision sends counts too, so a start or a raise is
 	// counted at its new level at once, and the previous command while the
 	// load may still be at it. Counting is the one reading that stays on the
-	// previous command after a lost stretch: it is an upper bound on what the
+	// previous bound after a lost stretch: it is an upper bound on what the
 	// load may draw, never a command to it, and a load whose run state is
-	// unknown on its return may still draw what it did before.
-	d.CountedW = math.Max(prev.Command.W, d.Command.W)
+	// unknown on its return may still draw what it was counted at while lost.
+	bound := prev.Command.W
+	if lapsed {
+		bound = prev.LostCountedW
+	}
+	next.LostCountedW = 0
+	d.CountedW = math.Max(bound, d.Command.W)
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
@@ -781,6 +792,7 @@ func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
 	if !(now.Sub(prev.CommandedAt) < cfg.Load.FailSafeTime) {
 		counted = cfg.Load.FailSafeW
 	}
+	next.LostCountedW = counted
 	return Decision{Command: Command{None: true}, Binding: BindingLost, CountedW: counted,
 		Conditions: Conditions{Lost: true, NotResponding: prev.NotResponding}}, next
 }

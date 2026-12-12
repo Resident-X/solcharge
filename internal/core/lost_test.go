@@ -783,3 +783,32 @@ func TestStandingCommandKeptUnderASelfStop(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load lost with a fail-safe draw
+// above its pre-loss command is counted on its return, run state unknown, at
+// that draw, not at the command that no longer holds.
+func TestReturnCountedAtTheLostBound(t *testing.T) {
+	cfg := cfg
+	cfg.Load.FailSafeTime, cfg.Load.FailSafeW = time.Second, 7000
+	_, d, _ := lostAndBack(t, cfg, nil, func(now time.Time) core.Inputs {
+		in := fresh(now)
+		in.LoadDraw = site.Reading{}
+		return in
+	})
+	if d.CountedW != 7000 {
+		t.Errorf("return, run state unknown: counted %v W, want the 7000 W it was counted at while lost", d.CountedW)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: the declared alternative reduction
+// engaged before a loss does not hold on a return seen stopped: the minimum
+// off time that holds the restart is named, and the alternative is released.
+func TestReturnDropsThePreLossAlternative(t *testing.T) {
+	cfg := cfg
+	cfg.Load.Alternative = true
+	cfg.Load.Protections = protect.Declared{MinOff: 5 * time.Minute}
+	_, d, st := lostAndBack(t, cfg, func(st *core.State) { st.Alternative = true }, stoppedOnReturn)
+	if d.Command.W != 0 || d.Binding != core.BindingProtection || st.Alternative {
+		t.Errorf("return seen stopped: %+v, alternative %v; want held off naming %s, not engaged", d, st.Alternative, core.BindingProtection)
+	}
+}
