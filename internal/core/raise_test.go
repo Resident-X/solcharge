@@ -1087,36 +1087,53 @@ func TestStartNotOverstatedByALoadThatStopsOnItsOwn(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C3: the same with the paired readings
-// already covering the start time when the waiting site measurement arrives.
-// Both meters report every tick, the load's 1 s before the grid's. The load,
-// off, draws 3000 W on its own on 6000 W of surplus. Between its reading at
-// 69 s and the site measurement at 70 s it stops, as a 3000 W house load
-// comes on, so that site measurement is unchanged. The samples from 5 s to
-// 65 s already cover the start time, but the waiting site measurement bounds
-// the start with the load counted at the lowest it can plausibly be: 3000 W
-// less the meter's 50 W below zero, which supports 2800 W with the margin and
-// the hysteresis, not the 5800 W the load's earlier reading would give. The
-// decision names the wait, which held the start lower.
-// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-RAISE-BOUND-001.C1
+// SOL-CORE-RAISE-AND-START.C1, .C3: a site measurement waiting for the
+// load's next reading bounds a start once the paired readings already cover
+// the start time, with the load counted at its reading just before it. Both
+// meters report every tick, the load's 1 s before the grid's. The load, off,
+// draws 3000 W on its own on 6000 W of surplus, and the samples from 5 s to
+// 65 s cover the start time when the site measurement at 70 s arrives.
+//
+// If surplus falls to 3000 W there while the load keeps drawing, that
+// measurement, net of the load's 3000 W at 69 s, shows 3000 W: the start
+// goes no higher than the 2800 W it supports with the margin and the
+// hysteresis, not the 5800 W the samples alone would give.
+//
+// If instead the load stops between its reading at 69 s and the site
+// measurement at 70 s as a 3000 W house load comes on, that measurement is
+// unchanged and, net of the load's reading before it, still shows 6000 W:
+// the load starts at 5800 W on 3000 W of surplus. That over-offer is the
+// residual DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+// accepts, lasting at most one load-measurement interval, the import it
+// causes cut and attributed: counting the load lower there instead held an
+// off load that draws on its own from ever starting near the threshold
+// (TestOffLoadDrawingOnItsOwnStartsWhateverTheMeterTiming).
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-NO-OVERSTATED-SURPLUS-001.C5, REQ-RAISE-BOUND-001.C1
 func TestStartBoundedByAWaitingMeasurementOnceTheStartTimeIsCovered(t *testing.T) {
-	l := newLoop(t, cfg)
-	margin := cfg.Control.ExportMarginW
-	l.c.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Command.W > l.surplusW-margin {
-			return fmt.Sprintf("started at %v W on %v W of surplus", o.Command.W, l.surplusW)
-		}
-		return ""
-	})
-	l.meterLag = time.Second
-	l.selfW, l.surplusW = 3000, 6000
-	l.run(65 * time.Second)
-	if l.d.Command.W != 0 {
-		t.Fatalf("setup: %+v", l.d)
-	}
-	l.selfW, l.surplusW, l.meterHeld = 0, 3000, true
-	if d := l.tick(); d.Command.W != 2800 || d.Binding != core.BindingAwaitingLoadReading {
-		t.Fatalf("at +70 s, the load stopped after its reading at 69 s: %+v, want 2800 W naming %s", d, core.BindingAwaitingLoadReading)
+	for _, c := range []struct {
+		name  string
+		stops bool
+		wantW float64
+	}{
+		{"surplus falls, the load still drawing", false, 2800},
+		{"the load stops as house load rises as much: the accepted residual", true, 5800},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLoop(t, cfg)
+			l.meterLag = time.Second
+			l.selfW, l.surplusW = 3000, 6000
+			l.run(65 * time.Second)
+			if l.d.Command.W != 0 {
+				t.Fatalf("setup: %+v", l.d)
+			}
+			l.surplusW = 3000
+			if c.stops {
+				l.selfW, l.meterHeld = 0, true
+			}
+			if d := l.tick(); d.Command.W != c.wantW || d.Binding != core.BindingHysteresis {
+				t.Fatalf("at +70 s, the load last measured at 69 s: %+v, want %v W naming %s", d, c.wantW, core.BindingHysteresis)
+			}
+		})
 	}
 }
 
@@ -1230,11 +1247,11 @@ func TestMeterTimingNeverStallsAStartOrRise(t *testing.T) {
 // SOL-CORE-RAISE-AND-START.C3: whatever the relative timing of the meters, an
 // off load measured at 0 W is started on surplus that covers its floor. With
 // the load's meter 1 s before the grid's on the same period a site
-// measurement is always waiting, and it bounds the start with the load at the
-// lower of its reading and zero: counting it at the negative lower bound of
-// its plausible readings (meter offset, not draw) held a start on surplus
-// just above the floor's threshold forever. Surplus 1550–1556 W was such a
-// band for this configuration.
+// measurement is always waiting, and it bounds the start with the load at its
+// reading just before it: counting it at the negative lower bound of its
+// plausible readings (meter offset, not draw) held a start on surplus just
+// above the floor's threshold forever. Surplus 1550–1556 W was such a band
+// for this configuration.
 // REQ-NO-OVERSTATED-SURPLUS-001.C5
 func TestAlignedMetersStartAnOffLoadJustAboveTheFloor(t *testing.T) {
 	for _, surplusW := range []float64{1550, 1553, 1556} {
@@ -1245,6 +1262,36 @@ func TestAlignedMetersStartAnOffLoadJustAboveTheFloor(t *testing.T) {
 		if l.d.Command.W < cfg.Load.FloorW {
 			t.Errorf("surplus %v W: not started after 10 min: %+v", surplusW, l.d)
 		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: an off load that draws on its own (a water
+// heater on its thermostat) is started on surplus just above its floor's
+// threshold whatever the relative timing of the meters. Here it draws
+// 1000 W on its own and the site would export 1800 W with it off. With its
+// meter reporting every tick 1 s before the grid's, a site measurement waits
+// for its next reading at every tick; that measurement bounds the start with
+// the load counted at its reading just before it, 1000 W, so it shows the
+// same 1800 W as the samples and the load starts within one load-meter
+// interval of the start time being covered (the first sample is at 5 s, so
+// by 70 s). Counting the load at the lower of its reading and zero there
+// showed 800 W at every tick, short of the floor, and the load never
+// started. With the meters aligned, the control, it starts at 65 s.
+// REQ-NO-OVERSTATED-SURPLUS-001.C5, REQ-START-SUSTAINED-001.C1, JRN-SESSION-TARGET-001.C6
+func TestOffLoadDrawingOnItsOwnStartsWhateverTheMeterTiming(t *testing.T) {
+	const interval = 5 * time.Second // the load's meter reports every tick
+	for _, lag := range []time.Duration{time.Second, 0} {
+		t.Run(fmt.Sprintf("load readings %s old", lag), func(t *testing.T) {
+			l := newLoop(t, cfg)
+			l.meterLag, l.selfW, l.surplusW = lag, 1000, 1800
+			by := 5*time.Second + cfg.Control.StartTime + interval
+			for l.d.Command.W == 0 && l.now.Sub(t0) < 10*time.Minute {
+				l.tick()
+			}
+			if at := l.now.Sub(t0); l.d.Command.W < cfg.Load.FloorW || at > by {
+				t.Fatalf("started at +%s: %+v, want started at the floor or above by +%s", at, l.d, by)
+			}
+		})
 	}
 }
 

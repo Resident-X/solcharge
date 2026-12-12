@@ -46,8 +46,8 @@ type Config struct {
 	// EvidenceFull supports a rise of any size.
 	EvidencePerW              time.Duration
 	EvidenceMin, EvidenceFull time.Duration
-	// ToleranceW is how far below its command the load may draw and still
-	// count as following it.
+	// ToleranceW is how far below or above its command a running load may
+	// draw and still count as following it.
 	ToleranceW float64
 	// UnderdrawTime is how long the load must draw less than its command,
 	// beyond the tolerance, before its offer is capped at HeadroomW above its
@@ -181,10 +181,10 @@ func (s State) Changed(now time.Time) State {
 // sides: a load drawing above its command beyond the tolerance, such as one
 // that ignored a reduction, has not followed it either. A load commanded off
 // need only not read below zero beyond the tolerance: what it draws on its
-// own is counted by the site window's pairing and the start bound, not
-// here. A load never commanded, including any load after a restart, has no
-// response time to wait out. Which site measurements a start or rise may
-// rest on is the site window's pairing.
+// own is counted by the site window's pairing, not here. A load never
+// commanded, including any load after a restart, has no response time to
+// wait out. Which site measurements a start or rise may rest on is the site
+// window's pairing.
 func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
 	if !s.Change.IsZero() && !draw.Received.After(s.Change.Add(cfg.ResponseTime)) {
 		return false
@@ -204,13 +204,11 @@ func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
 // A start or rise rests only on the window's samples: site measurements
 // paired with the load's own draw measured after them. A site measurement
 // still awaiting that measurement is no evidence and can only lower a start
-// or rise, at the bound the site window gives it: a start goes no higher
-// than it shows with the load counted at the lowest it can plausibly be
-// (site.Least), a rise no higher than it shows with the load counted at its
-// measurement just before (site.Most). Whenever that bound holds the start
-// or rise below what the window would give once the awaiting measurements
-// are paired, counted at the most they could show, the decision names the
-// wait (Awaiting); it ends at the load's next measurement.
+// or rise: either goes no higher than it shows with the load counted at its
+// measurement just before (site.Window.Ceiling). Whenever that bound holds
+// the start or rise below what the window would give once the awaiting
+// measurements are paired, counted at the most they could show, the decision
+// names the wait (Awaiting); it ends at the load's next measurement.
 func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, State) {
 	if s.Capped && cmdW > 0 {
 		capW := cfg.step(in.Draw.Value + cfg.HeadroomW)
@@ -243,7 +241,7 @@ func (cfg Config) judge(in Inputs, w site.Window, cmdW float64, s State) (float6
 	case !latest.At.After(s.Judged):
 		return cmdW, s.Judgement, s
 	}
-	next, why := cfg.rise(w, site.Most, latest, cmdW)
+	next, why := cfg.rise(w, latest, cmdW)
 	s.Judged, s.Judgement = latest.At, why
 	return next, why, s
 }
@@ -262,12 +260,14 @@ func (cfg Config) judge(in Inputs, w site.Window, cmdW float64, s State) (float6
 // that becomes available after surplus has persisted starts at once;
 // persistence is still measured only over the samples, never to the current
 // time. A site measurement awaiting the load's next measurement bounds the
-// start with the load counted at the lowest it can plausibly be (site.Least):
-// no start goes ahead while, so counted, it would fail the test every sample
-// of the stretch passes, and none goes above the level it supports. A load
-// that stopped drawing on its own between its measurement and the site's, as
-// house load rose as much, so never starts above the surplus there was; an
-// off load draws about nothing, so the bound costs a start nothing.
+// start as it bounds a rise, with the load counted at its measurement just
+// before it: no start goes ahead while, so counted, it would fail the test
+// every sample of the stretch passes, and none goes above the level it
+// supports. Counting the load lower there would hold an off load that draws
+// on its own from ever starting near the threshold whenever its meter
+// reports just before the site's; the cost, a start on a load's own drop
+// that house load filled, is bounded and attributed
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (float64, Limit, State) {
 	floorOK := func(x site.Sample) bool {
 		return cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) >= cfg.FloorW &&
@@ -277,14 +277,14 @@ func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (
 		return 0, NotSustained, s
 	}
 	for _, a := range w.Awaiting {
-		if x := a.Counted(site.Least); !floorOK(x) {
-			if cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) < cfg.FloorW {
+		if !floorOK(a.Sample) {
+			if cfg.step(a.W+in.AllowanceW-cfg.ExportMarginW) < cfg.FloorW {
 				return 0, Latest, s
 			}
 			return 0, Hysteresis, s
 		}
 	}
-	next, why := cfg.rise(w, site.Least, latest, cfg.FloorW)
+	next, why := cfg.rise(w, latest, cfg.FloorW)
 	s.Judged, s.Judgement = latest.At, why
 	return next, why, s
 }
@@ -295,19 +295,19 @@ func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (
 // enough: every fresh measurement of a stretch spanning at least
 // need(L − base), the latest included, shows surplus of at least L plus the
 // margin and the hysteresis. While site measurements await the load's next
-// measurement, the lowest of them counted at the bound b (site.Most for a
-// rise, site.Least for a start) must support L with the margin and the
-// hysteresis too, as it would once paired and part of the stretch. It reads
-// no recent mean: the stretch's minimum already bounds it. The levels tried
-// are those the samples support. It never returns less than base, and names
-// the limit that kept it from going higher: the newest site measurement (the
-// latest sample or that awaiting bound, whichever is lower) when it supports
-// no higher level less the margin, else the hysteresis when it does only
+// measurement, the lowest of them, counted at the load's measurement just
+// before it, must support L with the margin and the hysteresis too, as it
+// would once paired and part of the stretch. It reads no recent mean: the
+// stretch's minimum already bounds it. The levels tried are those the
+// samples support. It never returns less than base, and names the limit that
+// kept it from going higher: the newest site measurement (the latest sample
+// or that awaiting measurement, whichever is lower) when it supports no
+// higher level less the margin, else the hysteresis when it does only
 // without it.
-func (cfg Config) rise(w site.Window, b site.Bound, latest site.Sample, base float64) (float64, Limit) {
+func (cfg Config) rise(w site.Window, latest site.Sample, base float64) (float64, Limit) {
 	newestW := latest.W
 	top := cfg.MaxW
-	if ceilW, ok := w.Ceiling(b); ok {
+	if ceilW, ok := w.Ceiling(); ok {
 		newestW = math.Min(newestW, ceilW)
 		top = math.Min(top, cfg.step(ceilW-cfg.ExportMarginW-cfg.HysteresisW))
 	}

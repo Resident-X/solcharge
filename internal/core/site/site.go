@@ -200,48 +200,16 @@ type Sample struct {
 // Awaiting is a fresh site measurement, with a fresh measurement of the
 // load's draw just before it, whose load draw has not yet been measured after
 // it, so it is no evidence yet. Once paired it shows the grid reading net of
-// the load's draw counted at the lower of its measurements either side, which
-// lies between two bounds it carries:
-//
-//   - Sample, the most it can show: the load's draw counted at its
-//     measurement just before (Most);
-//   - Low, the least it can show for a start: the load's draw counted at the
-//     lower of its measurement just before and zero (Least). A load's draw
-//     cannot really fall below zero: a negative reading is meter offset, so
-//     counting an off load below its own reading would refuse a start on
-//     meter noise alone, every tick, while the meters stay aligned.
-//
-// Each bound's Mean is taken with its own W over the samples and the
-// awaiting measurements before it at the same bound.
+// the load's draw counted at the lower of its measurements either side. Its
+// Sample is the most it can show: the load's draw counted at its measurement
+// just before. That is the bound it puts on a start or rise while it waits:
+// counting the load lower would refuse every start or rise near the
+// threshold whenever the load's meter reports just before the site's
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Its Mean is
+// taken over the samples and the awaiting measurements before it.
 type Awaiting struct {
 	Sample
-	Low            Sample
 	GridW, BeforeW float64
-}
-
-// Bound selects how a site measurement awaiting the load's next measurement
-// bounds a start or rise: it can only lower one, never justify it
-// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-type Bound int
-
-const (
-	// Most counts the load at its measurement just before the site
-	// measurement. It bounds a rise: a running load counted at its lowest
-	// would hold every rise while its meter reports just before the site's.
-	Most Bound = iota
-	// Least counts the load at the lower of its measurement just before and
-	// zero. It bounds a start: a load that stops drawing on its own between its measurement
-	// and the site's, while house load rises as much, never makes the site
-	// measurement start it above the surplus there was.
-	Least
-)
-
-// Counted is the awaiting site measurement as a sample at the bound b.
-func (a Awaiting) Counted(b Bound) Sample {
-	if b == Least {
-		return a.Low
-	}
-	return a.Sample
 }
 
 // Window is the bounded window of surplus samples over the current unbroken
@@ -270,11 +238,13 @@ func (w Window) Latest() (s Sample, ok bool) {
 }
 
 // Ceiling is the surplus that the site measurements newer than every sample
-// allow a decision at the bound b: the lowest W of the awaiting
-// measurements counted at b. ok is false when none awaits.
-func (w Window) Ceiling(b Bound) (ceilW float64, ok bool) {
+// allow a start or rise: the lowest W of the awaiting measurements, each
+// counted at the most it can show once paired. A waiting measurement can
+// only lower a start or rise, never justify one. ok is false when none
+// awaits.
+func (w Window) Ceiling() (ceilW float64, ok bool) {
 	for i, a := range w.Awaiting {
-		if x := a.Counted(b).W; i == 0 || x < ceilW {
+		if x := a.W; i == 0 || x < ceilW {
 			ceilW = x
 		}
 	}
@@ -282,7 +252,7 @@ func (w Window) Ceiling(b Bound) (ceilW float64, ok bool) {
 }
 
 // Provisional is the window with every awaiting site measurement counted as
-// a sample at the most it can show once paired (Most). It is never
+// a sample at the most it can show once paired. It is never
 // evidence: it tells what the load's next measurement could at most make of
 // the window.
 func (w Window) Provisional() Window {
@@ -417,20 +387,16 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		case !draw.Received.Before(at):
 			pair(s, in.Grid.Value, math.Min(before.Value, draw.Value))
 		default:
-			low := s
-			s.W, low.W = before.Value-in.Grid.Value, math.Min(before.Value, 0)-in.Grid.Value
-			aw = append(aw, Awaiting{Sample: s, Low: low, GridW: in.Grid.Value, BeforeW: before.Value})
+			s.W = before.Value - in.Grid.Value
+			aw = append(aw, Awaiting{Sample: s, GridW: in.Grid.Value, BeforeW: before.Value})
 		}
 	}
-	// An awaiting measurement's mean at each bound is taken over the samples
-	// and the awaiting measurements before it, each at the same bound.
-	most := append([]Sample(nil), ss...)
-	least := append([]Sample(nil), ss...)
+	// An awaiting measurement's mean is taken over the samples and the
+	// awaiting measurements before it.
+	prior := append([]Sample(nil), ss...)
 	for i := range aw {
-		aw[i].Sample = cfg.withMean(most, aw[i].Sample)
-		most = append(most, aw[i].Sample)
-		aw[i].Low = cfg.withMean(least, aw[i].Low)
-		least = append(least, aw[i].Low)
+		aw[i].Sample = cfg.withMean(prior, aw[i].Sample)
+		prior = append(prior, aw[i].Sample)
 	}
 	if !drawFresh {
 		draw = Reading{}
