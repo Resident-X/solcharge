@@ -178,7 +178,7 @@ type Sample struct {
 // it can have drawn at that moment. The lowest comes from its measurements
 // alone. The highest is the higher of its measurements just before and after
 // the site measurement, except that a measurement taken before the response
-// time of the load's last change had passed counts, for a site measurement
+// time of a change of the load's had passed counts, for a site measurement
 // taken once it has passed, at no more than the commands then in force plus
 // the load's usual excess over its command (see Commands.Settled); where no
 // fresh measurement follows it, or it was taken mid-change, it is also no
@@ -225,9 +225,10 @@ type Range struct {
 // measurement needs no such guard: a measurement after it can only count
 // the load higher, the safe side for a cut.
 //
-// Settled, where it is set, is when the response time of the last change in
-// force at the site measurement ended, the site measurement having been
-// taken after it; CapW is then the highest command in force raised by the
+// Settled, where it is set, is the latest end of a change's response time
+// that had passed when the site measurement was taken: the change given
+// before it need not be the last, as a second cut can still be taking
+// effect. CapW is then the highest command in force raised by the
 // load's usual excess over its command, as much as it drew above its command
 // at its latest measurement outside any change. By Settled the load has had
 // its response time to follow the change, so a measurement of its draw taken
@@ -237,8 +238,8 @@ type Range struct {
 // steadily draws above its command is still counted at that excess. Settled
 // is zero where the excess is not known (the load has not been measured
 // outside any change since it was last started or its link was lost) or the
-// site measurement was taken within the response time: measurements then
-// count as they are. The cap bounds only the high end.
+// site measurement was taken within the response time of every change
+// before it: measurements then count as they are. The cap bounds only the high end.
 type Commands struct {
 	MidChange  bool
 	HighW      float64
@@ -296,7 +297,7 @@ func (c Commands) FollowedBy(taken time.Time, drawW float64) bool {
 // reports just before the site's
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Its range's
 // high end is the greater of that measurement, capped where it was taken
-// before the last change's response time passed (Commands.Settled), and the
+// before a change's response time passed (Commands.Settled), and the
 // commands, which stand in for the measurement missing after it. Its
 // Mean is taken over the samples and the awaiting measurements before it.
 // Commands is what the load's commands said about it when it was first seen,
@@ -480,7 +481,7 @@ func (w Window) Provisional() Window {
 // The high end is the highest the load can have drawn: the greater of its
 // measurements just before and after the site measurement, as far as each
 // exists, except that one just before it taken no later than the end of the
-// response time of the load's last change counts, for a site measurement
+// response time of a change of the load's counts, for a site measurement
 // taken after that end, at no more than the commands then in force plus the
 // load's usual excess over its command (see Commands.Settled): by then the
 // load has had its response time to follow the change, so a reading of its

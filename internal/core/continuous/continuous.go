@@ -361,31 +361,39 @@ func (s State) changedAt() time.Time {
 // the pairing tell a measurement that shows a later reduction from one that
 // shows the load's draw (site.Commands.FollowedBy).
 //
-// Where the site measurement was taken once the response time of the last
-// change in force at it had passed, and the load's usual excess over its
-// command is known, Settled is when that response time ended and CapW the
-// highest command in force raised by that excess: a measurement of the
-// load taken no later than Settled counts at no more than CapW at the high
+// Where the response time of some change given before the site measurement
+// had passed when it was taken, and the load's usual excess over its command
+// is known, Settled is when the response time of the latest such change
+// ended and CapW the highest command in force over the response time before
+// the site measurement raised by that excess: a measurement of the load
+// taken no later than Settled, before the response time of a change that had
+// passed by the site measurement, counts at no more than CapW at the high
 // end (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). That
-// change is the last one given before the site measurement, not the newest
-// in the record, so a cut made on the site measurement leaves its cap as it
-// was when the measurement is read again.
+// change need not be the last one given before the site measurement: with
+// two cuts in quick succession, a site measurement taken once the first
+// cut's response time has passed but inside the second's caps a reading
+// taken during the first, which can still show the draw from before it. The
+// changes are those given before the site measurement, not the newest in the
+// record, so a cut made on the site measurement leaves its cap as it was
+// when the measurement is read again.
 func (s State) Commanded(cfg Config, at time.Time) site.Commands {
 	c := site.Commands{MidChange: s.MidChange(cfg, at), ToleranceW: cfg.ToleranceW}
 	from := at.Add(-cfg.ResponseTime)
-	var change time.Time // the last change in force at the site measurement
+	var settled time.Time // the latest end of a change's response time before the site measurement
 	for i, e := range s.Commands {
 		if !e.At.IsZero() && !e.At.Before(at) {
 			c.Later = append(c.Later, site.Command{At: e.At, W: e.W})
 			continue
 		}
-		change = e.At
+		if end := e.At.Add(cfg.ResponseTime); !e.At.IsZero() && at.After(end) {
+			settled = end
+		}
 		if i+1 < len(s.Commands) && s.Commands[i+1].At.Before(from) {
 			continue
 		}
 		c.HighW = math.Max(c.HighW, e.W)
 	}
-	if settled := change.Add(cfg.ResponseTime); !change.IsZero() && s.ExcessKnown && at.After(settled) {
+	if !settled.IsZero() && s.ExcessKnown {
 		c.Settled, c.CapW = settled, c.HighW+s.ExcessW
 	}
 	return c

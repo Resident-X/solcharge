@@ -849,8 +849,9 @@ func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
 // raised by the load's usual excess over its command: a load cut from 4485 W
 // to 3335 W, measured at 4600 W outside any change before the cut (an
 // excess of 115 W), is capped at 3450 W for a site measurement 10.8 s after
-// the cut, and not for one inside the response time. That change is the last
-// one given before the site measurement, so a further cut made on it leaves
+// the cut; for one inside the cut's response time only the start's response
+// time has passed, so only a measurement taken before -50 s would be capped.
+// The changes are those given before the site measurement, so a further cut made on it leaves
 // the cap as it was when the measurement is read again; a site measurement
 // taken at the cut is capped by the start before it, in force there.
 // SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the excess is never less than nothing,
@@ -879,13 +880,24 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 		}
 	}
 	check("10.8 s after the cut", cut, sec(10.8), sec(10), 3450)
-	check("inside the cut's response time", cut, sec(10), time.Time{}, 0)
+	// Inside the cut's response time only the start's has passed: a reading
+	// taken during the cut, after -50 s, counts as it is.
+	check("inside the cut's response time", cut, sec(10), sec(-50), 4600)
 	check("at the cut, not yet in force there", cut, sec(0), sec(-50), 4600)
 	// A second cut made on the site measurement at 10.8 s, as it was read.
 	for _, made := range []float64{10.8, 11} {
 		again := cut.Changed(cfg, sec(made), 3335, 2185)
 		check("read again after a cut made on it", again, sec(10.8), sec(10), 3450)
 	}
+	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: a second cut at 5 s, inside the
+	// first's response time, leaves the first's as the anchor for a site
+	// measurement taken once it has passed: the cap is the highest command in
+	// force over the response time before it, 3335 W, raised by the excess.
+	// Once both have passed, only the second, 2185 W, was in force over it.
+	twice := cut.Changed(cfg, sec(5), 3335, 2185)
+	check("inside a second cut's response time, past the first's", twice, sec(10.8), sec(10), 3450)
+	check("past both cuts' response times, only the second in force over it", twice, sec(15.8), sec(15), 2300)
+	check("read again after a third cut made on it", twice.Changed(cfg, sec(11), 2185, 1380), sec(10.8), sec(10), 3450)
 	under := running.Observe(cfg, 4485, reading(4300, sec(-4)), true, true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
 	check("a load drawing under its command within the tolerance", under, sec(10.8), sec(10), 3335)
 	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: drawing 4000 W, 485 W under its
