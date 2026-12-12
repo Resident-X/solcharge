@@ -179,7 +179,10 @@ func (pl *plant) command(now time.Time, a Action) {
 // the predecessor, and the core is re-anchored at every tick to the command
 // it follows (parity.RecordedDays). Every tick passes the core's safety
 // check, and every tick whose commands differ must be attributed to a listed
-// divergence by parity.Attribution. A location that is set but holds no feed
+// divergence by parity.Attribution, by the core's binding constraint, the
+// direction of the difference and the predecessor's hold reason; each tick it
+// does not attribute is reported with the day, its time, both commands, the
+// binding, the direction and the hold reason. A location that is set but holds no feed
 // file, or a feed file the reader does not read, fails.
 // Slow: it replays whole days.
 func TestRecordedDayParity(t *testing.T) {

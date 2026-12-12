@@ -26,8 +26,9 @@ const (
 	NotCommand
 	// Attributed: the test is judged tick by tick: every tick whose commands
 	// differ must be attributed by the harness's [Attribution] map to a listed
-	// divergence, by the core's binding constraint and the direction of the
-	// difference; a differing tick the map does not attribute fails the test.
+	// divergence, by the core's binding constraint, the direction of the
+	// difference and the predecessor's hold reason; a differing tick the map
+	// does not attribute fails the test.
 	Attributed
 )
 
@@ -78,6 +79,15 @@ const (
 	unplugged  = "unavailable-load-off"
 )
 
+// Divergence keys of DEC-PREDECESSOR-DIVERGENCES that the attribution map
+// cites.
+const (
+	highest       = "cut-counts-load-at-its-highest"
+	persisted     = "persistence-over-measurements"
+	afterResponse = "evidence-after-response-time"
+	withinSpell   = "floor-hold-import-within-spell"
+)
+
 // Owners of pending predecessor tests.
 const (
 	energy   = "TSK-ENERGY-ACCOUNTING.C2"
@@ -124,16 +134,73 @@ func (d Direction) String() string {
 }
 
 // Difference is how a tick's commands differ, as the attribution map keys
-// it: the core's binding constraint and the direction of the difference.
+// it: the core's binding constraint, the direction of the difference and the
+// reason the predecessor gives for its own command (its hold reason), so each
+// key names one mechanism.
 type Difference struct {
 	Binding   core.Binding
 	Direction Direction
+	Hold      string
 }
 
 // Attribution assigns each way a tick of a recorded day can differ to the
 // divergence of DEC-PREDECESSOR-DIVERGENCES it rests on. Every divergence it
-// cites must be listed, as for exclusions.
-var Attribution = map[Difference]string{}
+// cites must be listed, as for exclusions. Each entry names one mechanism,
+// checked on the recorded ticks it attributes; the hold reasons are the
+// predecessor's own (its Hold values).
+var Attribution = map[Difference]string{
+	// The core counts the load at the most it can have drawn when the site
+	// measurement was taken, so a measurement taken while the predecessor's
+	// last cut took effect is not cut again for import that cut already
+	// meets, and the load counts at the higher of its readings around the
+	// measurement. The predecessor paired it with the load's latest, already
+	// reduced, reading and cut below the export margin, to its floor where
+	// that is below it.
+	{Binding: core.BindingImportCut, Direction: Above, Hold: "cut"}:         highest,
+	{Binding: core.BindingUnconfirmed, Direction: Above, Hold: "floor_dip"}: highest,
+
+	// The predecessor's own cycling-load rule held it below the level before
+	// a drop the core recognised no cycle in; and where the core recognised a
+	// cycle from its cuts, it held through it while the predecessor rose.
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "cycle_load"}: cycling,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "cycle_load"}:         cycling,
+	{Binding: core.BindingLatest, Direction: Above, Hold: "cycle_load"}:             cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "evidence"}:              cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "hysteresis"}:            cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "gap"}:                   cycling,
+
+	// After a change, the core counts the site measurements taken once the
+	// load's response time has passed; the predecessor set them aside until a
+	// load reading after its settle allowance had arrived, holding for
+	// confirmation or for evidence it had not yet counted, so the core rose
+	// sooner (where it also held below a cycle it recognised, by that hold).
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "evidence"}: afterResponse,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "confirm"}:  afterResponse,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "evidence"}:         afterResponse,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "confirm"}:          afterResponse,
+	{Binding: core.BindingLatest, Direction: Above, Hold: "evidence"}:             afterResponse,
+	{Binding: core.BindingCycling, Direction: Above, Hold: "evidence"}:            afterResponse,
+
+	// A start rests on surplus persisted from the first to the latest site
+	// measurement showing it; the predecessor counted from the decision that
+	// first saw it to the current one, so it started a measurement interval
+	// earlier, or, held by its start delay, later.
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start"}: persisted,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "start_delay"}:   persisted,
+
+	// The floor hold counts the import of its spell only; the predecessor
+	// also counted the decision interval before it and stopped a decision
+	// earlier.
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "below_floor"}: withinSpell,
+
+	// A site measurement is used for a start or rise only once the load has
+	// been measured after it, the load counted at the lower of its
+	// measurements either side, where the predecessor paired the latest of
+	// each: the core waits for the load's reading, or rises a step less at the
+	// edge of the hysteresis.
+	{Binding: core.BindingAwaitingLoadReading, Direction: Below, Hold: "start"}: paired,
+	{Binding: core.BindingHysteresis, Direction: Below, Hold: "gap"}:            paired,
+}
 
 // RecordedDayTest is the recorded-day replay, the one test judged tick by
 // tick; its harness is [RecordedDays].

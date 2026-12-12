@@ -105,6 +105,9 @@ type Tick struct {
 	PrevChange time.Time
 
 	Oracle OracleCommand
+	// Hold is the reason the predecessor gives for its own command (its hold
+	// reason, "" for none).
+	Hold string
 }
 
 // The predecessor's fixed values for a charger that draws less than it is
@@ -343,13 +346,14 @@ type stream struct {
 	ticks []record
 
 	// For a harness whose load follows the predecessor (Harness.Follow): the
-	// predecessor's command the load follows, its power and when it was sent,
-	// and the record of the commands the load was sent, as the core keeps its
-	// own (continuous.State.Commands).
+	// predecessor's command the load follows, its current and when it was
+	// sent, and the record of the currents the load was sent, as the core
+	// keeps its own record of commands (continuous.State.Commands) but in
+	// amps, so it is re-anchored at each tick's voltage.
 	followed   OracleCommand
-	followedW  float64
+	followedA  float64
 	followedAt time.Time
-	sent       continuous.State
+	sentA      continuous.State
 }
 
 type testStreams struct {
@@ -413,7 +417,8 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 			s.state.SentAt = k.PrevChange
 			s.check.StartFrom(s.state.Command, k.PrevChange)
 			s.followed = OracleCommand{Kind: "charge", Amps: k.PrevA}
-			s.followedW, s.followedAt, s.sent = s.state.Command.W, k.PrevChange, s.state.Control
+			s.followedA, s.followedAt = k.PrevA, k.PrevChange
+			s.sentA = continuous.State{}.Changed(continuous.Config{}, k.PrevChange, 0, k.PrevA)
 		}
 	}
 	if n := len(s.ticks); n > 0 {
@@ -439,42 +444,51 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	s.state = next
 	s.ticks = append(s.ticks, record{tick: k, in: in, core: d})
 	if h.Follow {
-		s.follow(cfg, k)
+		s.follow(cfg, in, k)
 	}
 }
 
 // reanchor sets the core's state to the command the load follows, at every
 // tick: the command, as the current the load follows at the tick's voltage
 // (the load follows a current, so that is the power it draws at the tick),
-// when it was sent, the record of the load's commands, and the safety check's
-// previous command. Every other part of the core's state is its own.
+// when it was sent, the record of the load's commands, each at the tick's
+// voltage, and the safety check's previous command. Every other part of the
+// core's state is its own, apart from when it last stopped on its own, which
+// follow sets.
 func (s *stream) reanchor(k Tick) {
+	v := volts(k.VoltageV)
 	w := 0.0
 	if s.followed.Kind == "charge" {
-		w = s.followed.Amps * volts(k.VoltageV)
+		w = s.followed.Amps * v
 	}
 	s.state.Command = core.Command{W: w}
 	s.state.SentAt = s.followedAt
-	s.state.Control.Commands = append([]continuous.Commanded(nil), s.sent.Commands...)
-	if n := len(s.state.Control.Commands); n > 0 {
-		s.state.Control.Commands[n-1].W = w
+	s.state.Control.Commands = make([]continuous.Commanded, len(s.sentA.Commands))
+	for i, c := range s.sentA.Commands {
+		s.state.Control.Commands[i] = continuous.Commanded{At: c.At, W: c.W * v}
 	}
 	s.check.Follow(s.state.Command, s.followedAt)
 }
 
 // follow records the predecessor's command at the tick as the one the load
 // follows from then, when it changes it; "none" sends nothing, so the load
-// keeps the command before it.
-func (s *stream) follow(cfg core.Config, k Tick) {
+// keeps the command before it. A stop the load follows is a stop of the
+// load's, so where it is no requested stop, of a load available and not
+// faulted (as the core counts its own), the core's minimum off hold runs from
+// it, whether or not the core made it.
+func (s *stream) follow(cfg core.Config, in core.Inputs, k Tick) {
 	if k.Oracle.Kind == "none" || Same(s.followed, k.Oracle) {
 		return
 	}
-	w := 0.0
+	a := 0.0
 	if k.Oracle.Kind == "charge" {
-		w = k.Oracle.Amps * volts(k.VoltageV)
+		a = k.Oracle.Amps
 	}
-	s.sent = s.sent.Changed(cfg.Control, k.Now, s.followedW, w)
-	s.followed, s.followedW, s.followedAt = k.Oracle, w, k.Now
+	if s.followedA > 0 && !(a > 0) && in.Request.Kind != core.RequestStop && in.Available && !in.Fault {
+		s.state.AutoStoppedAt = k.Now
+	}
+	s.sentA = s.sentA.Changed(cfg.Control, k.Now, s.followedA, a)
+	s.followed, s.followedA, s.followedAt = k.Oracle, a, k.Now
 }
 
 // finish gives the test's verdict from its registry entry. Every stream's
@@ -575,10 +589,12 @@ func (h *Harness) finish(tb testing.TB) {
 }
 
 // signature is how a tick differs: the predecessor's command, the core's in
-// the predecessor's terms, and the constraint that bound the core.
+// the predecessor's terms, the constraint that bound the core and the
+// predecessor's hold reason.
 type signature struct {
 	oracle, core OracleCommand
 	binding      core.Binding
+	hold         string
 }
 
 // difference is how the tick differs, as the attribution map keys it.
@@ -596,7 +612,7 @@ func (sig signature) difference() Difference {
 	case delta < 0:
 		d = Below
 	}
-	return Difference{Binding: sig.binding, Direction: d}
+	return Difference{Binding: sig.binding, Direction: d, Hold: sig.hold}
 }
 
 // diffRun is a stretch of consecutive ticks that differ in the same way.
@@ -614,7 +630,7 @@ func differences(s *stream) (runs []diffRun, n int) {
 			continue
 		}
 		n++
-		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding}
+		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding, hold: r.tick.Hold}
 		if l := len(runs) - 1; l >= 0 && runs[l].last == i-1 && runs[l].sig == sig {
 			runs[l].last = i
 			continue
@@ -666,8 +682,8 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 		if r.last != r.first {
 			span = fmt.Sprintf("ticks %d to %d (%d ticks)", r.first+1, r.last+1, r.last-r.first+1)
 		}
-		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s)\n",
-			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding)
+		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s; predecessor's hold reason %s)\n",
+			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding, holdReason(r.sig.hold))
 		if attribute != nil {
 			a := attribute(r.sig)
 			if a == "" {
@@ -680,8 +696,29 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 			writeTick(&b, s, r.last)
 		}
 	}
+	if unattributed > 0 {
+		b.WriteString("  ticks attributed to no divergence:\n")
+		for _, r := range runs {
+			if attribute(r.sig) != "" {
+				continue
+			}
+			for i := r.first; i <= r.last; i++ {
+				fmt.Fprintf(&b, "    %s tick %d at %s: predecessor %s, new core %s; binding constraint %s; core %s the predecessor; predecessor's hold reason %s\n",
+					test, i+1, s.ticks[i].tick.Now.Format("2006-01-02 15:04:05 MST"), r.sig.oracle, r.sig.core,
+					r.sig.binding, r.sig.difference().Direction, holdReason(r.sig.hold))
+			}
+		}
+	}
 	b.WriteString("  divergence: " + divergence)
 	return b.String(), unattributed
+}
+
+// holdReason names the predecessor's hold reason, "none" when it gives none.
+func holdReason(h string) string {
+	if h == "" {
+		return "none"
+	}
+	return h
 }
 
 // writeTick writes one tick in full: its time, both commands, the binding
@@ -691,7 +728,7 @@ func writeTick(b *strings.Builder, s *stream, i int) {
 	k := r.tick
 	fmt.Fprintf(b, "    tick %d, at %s (%s after the stream's first tick)\n",
 		i+1, k.Now.Format("2006-01-02 15:04:05 MST"), k.Now.Sub(s.ticks[0].tick.Now))
-	fmt.Fprintf(b, "      predecessor command: %s\n", k.Oracle)
+	fmt.Fprintf(b, "      predecessor command: %s (hold reason %s)\n", k.Oracle, holdReason(k.Hold))
 	fmt.Fprintf(b, "      new core command:    %s in the predecessor's terms (%g W; binding constraint %s)\n",
 		InOracleTerms(r.core.Command, k), r.core.Command.W, r.core.Binding)
 	fmt.Fprintf(b, "      inputs: grid %s; PV %s; load draw %s; voltage %g V; floor %g A (%g W); grid bound %s, draw bound %s\n",

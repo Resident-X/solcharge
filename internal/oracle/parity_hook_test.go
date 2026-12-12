@@ -76,6 +76,7 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		PrevA:          prevA,
 		PrevChange:     st.LastChange,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
+		Hold:           string(r.Hold),
 	})
 	return r, next
 }
