@@ -57,6 +57,10 @@ links:
     type: justified-by
   - target: DEF-SESSION
     type: uses-term
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer
+  fingerprint: 4a69a4a28f00ea7f2ad1aa4f6e1d7d04f5189bdb4f06a0c6c2352554e2653d5c
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1
     class: new-condition
