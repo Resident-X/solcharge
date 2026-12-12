@@ -274,13 +274,14 @@ type cutRun struct {
 
 // Observe updates the state with this tick's measurement of the load's draw,
 // before a decision. cmdW is the command in force. fresh reports whether the
-// measurement is fresh: a stale one tells nothing. follows reports whether
-// the load is following a command to run: it runs, by a command to run that
-// holds at it. A fresh measurement taken more than the response time after
-// the last change, while the load follows a command to run, is outside any
-// change and sets the load's usual excess over its command; no other
-// measurement does, so a reading taken while the load was stopped, lost or
-// following another command never sets it. The excess is forgotten in one
+// measurement is fresh: a stale one tells nothing. follows reports whether the
+// load is following a command to run that holds at it: the caller's one
+// judgement that the load has not left its command, made by measured draw
+// whatever run state it reports. A fresh measurement taken more than the
+// response time after the last change, while the load follows a command to run,
+// is outside any change and sets the load's usual excess over its command; no
+// other measurement does, so a reading taken while the load was stopped, lost
+// or following another command never sets it. The excess is forgotten in one
 // place, [State.Changed], on every start and every stop, and on a lost link
 // ([State.LinkLost]).
 func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh, follows bool, now time.Time) State {
@@ -612,15 +613,15 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // taken mid-change, no less than any command in force over the response
 // time before it, which stands in for a measurement missing after it, so
 // the cut goes ahead while the draw is uncertain or stale. A load measured
-// either side outside any change is counted at what it draws, so one steadily under its command is cut once,
-// to the margin level of its measured draw. So timing errs towards import
-// until the next measurement, which cuts it, never towards a cut below the
-// export margin; a load reduced earlier is not reduced again for the import
-// that reduction met, only for import beyond it, and a command that stopped
-// being in force more than the response time before the site measurement no
-// longer holds a cut back. It works out the load's draw no other way: a site
-// measurement the window holds no range for, which a fresh one never is, is
-// judged without a cut.
+// either side outside any change is counted at what it draws, so one steadily
+// under its command is cut once, to the margin level of its measured draw. So
+// timing errs towards import until the next measurement, which cuts it, never
+// towards a cut below the export margin; a load reduced earlier is not reduced
+// again for the import that reduction met, only for import beyond it, and a
+// command that stopped being in force more than the response time before the
+// site measurement no longer holds a cut back. It works out the load's draw no
+// other way: a site measurement the window holds no range for, which a fresh
+// one never is, is judged without a cut.
 //
 // A site measurement first seen before the load's next measurement counts
 // the load at its command, so the cut it prompts can stop short. While the
