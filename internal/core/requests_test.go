@@ -865,6 +865,80 @@ func TestRefusedReductionIsPursuedByTheAlternativeAndReleased(t *testing.T) {
 	}
 }
 
+// guaranteedUnderPeakCap brings a load with the declared alternative to a
+// steady 5000 W of guaranteed draw on no surplus, with the peak-import cap
+// reducing every 10 s, the declared response time.
+func guaranteedUnderPeakCap(t *testing.T) (*loop, core.Config) {
+	t.Helper()
+	c := cfg
+	c.Load.Alternative = true
+	c.Control.CapTime, c.Control.CapInterval = c.Control.ResponseTime, c.Control.ResponseTime
+	l := newLoop(t, c)
+	l.allowanceW = 5000
+	l.run(3 * time.Minute)
+	if l.d.Command.W != 5000 {
+		t.Fatalf("setup: %+v, want steady at the 5000 W guaranteed draw", l.d)
+	}
+	return l, c
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: the response-time clock runs from
+// the first reduction the load has not followed; further reductions while it
+// still has not do not restart it. A load that ignores every reduction, with
+// no refusal reported, under a peak cap 150 W below its import that steps
+// the command down 200 W every response time, has the alternative named
+// within the response time and one decision of the first reduction it does
+// not follow (its draw above the command by more than the tolerance), while
+// reductions keep coming.
+// REQ-REFUSED-REDUCTION-001.C1
+func TestUnfollowedReductionsInQuickSuccessionArePursued(t *testing.T) {
+	l, c := guaranteedUnderPeakCap(t)
+	l.ignoreW = 5000
+	l.in.PeakCapW = 5000 - 150
+	for l.d.Command.W+c.Control.ToleranceW >= 5000 {
+		if l.now.Sub(t0) > 10*time.Minute {
+			t.Fatalf("no reduction under the peak cap: %+v", l.d)
+		}
+		l.tick()
+	}
+	first := l.now
+	for l.d.Binding != core.BindingAlternative {
+		if l.now.Sub(first) > c.Control.ResponseTime+5*time.Second {
+			t.Fatalf("no alternative %s after the first unfollowed reduction: %+v", l.now.Sub(first), l.d)
+		}
+		l.tick()
+	}
+	if l.changes < 3 {
+		t.Fatalf("setup: %d changes, want reductions in quick succession before the alternative", l.changes)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: the clock resets when the load
+// follows: a load that follows each 500 W step of a stepped reduction one
+// decision late, inside its response time, never has the alternative named.
+// REQ-REFUSED-REDUCTION-001.C1
+func TestFollowedSteppedReductionNeverEngagesTheAlternative(t *testing.T) {
+	l, _ := guaranteedUnderPeakCap(t)
+	l.followLag = 5 * time.Second
+	steps := 0
+	for l.d.Command.W > l.cfg.Load.FloorW+500 {
+		if l.now.Sub(t0) > 15*time.Minute {
+			t.Fatalf("the stepped reduction stalled: %+v", l.d)
+		}
+		l.in.PeakCapW = l.in.Site.Grid.Value - 500
+		prev := l.d.Command.W
+		if d := l.tick(); d.Binding == core.BindingAlternative {
+			t.Fatalf("at %v W after %d steps: %+v, want no alternative for a load that follows", prev, steps, d)
+		}
+		if l.d.Command.W < prev {
+			steps++
+		}
+	}
+	if steps < 3 {
+		t.Fatalf("setup: %d steps, want a stepped reduction", steps)
+	}
+}
+
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: the decision names the binding
 // constraint in the documented order: a device protection over a request,
 // stale data over both, and the request where it alone sets the command.

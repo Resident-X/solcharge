@@ -374,8 +374,9 @@ type State struct {
 	// StepW is the coarsest resolution the load has been seen to apply its
 	// commands at; zero for none coarser than configured.
 	StepW float64
-	// ReducedAt is when the command in force was set by reducing or stopping
-	// the load's draw, zero when it was not; Alternative is whether the
+	// ReducedAt is when the first reduction or stop of the load's draw that
+	// it has not yet followed was commanded, zero when there is none;
+	// Alternative is whether the
 	// declared alternative reduction is engaged.
 	ReducedAt   time.Time
 	Alternative bool
@@ -721,20 +722,31 @@ func (cfg Config) limitReduction(ctl continuous.Config, in Inputs, cmdW float64,
 }
 
 // pursue is the bookkeeping of the declared alternative reduction, from the
-// final command w (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4): a reduction the
-// load refuses, or does not follow within its declared response time, is
-// pursued by the declared alternative, which holds the load to the command
-// until the core decides a higher draw.
+// command in force cmdW and the final command w
+// (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4): a reduction the load refuses, or
+// does not follow within its declared response time, is pursued by the
+// declared alternative, which holds the load to the command until the core
+// decides a higher draw. The response-time clock, ReducedAt, runs from the
+// first reduction the load has not followed: a further reduction while it
+// still has not does not restart it. It resets only when the load follows
+// (its fresh draw is at or below the command in force plus the tolerance) or
+// the core raises it. The test runs on every tick, a reducing one included,
+// against the command in force before this tick's change.
 func (cfg Config) pursue(ctl continuous.Config, in Inputs, cmdW, w float64, drawFresh bool, next *State, now time.Time) {
-	switch {
-	case w > cmdW:
+	if w > cmdW {
 		next.ReducedAt, next.Alternative = time.Time{}, false
-	case w < cmdW:
-		next.ReducedAt = now
-	case cfg.Load.Alternative && !next.ReducedAt.IsZero() && !next.Alternative:
+		return
+	}
+	if cfg.Load.Alternative && !next.ReducedAt.IsZero() && !next.Alternative {
 		notFollowing := drawFresh && in.LoadDraw.Received.After(next.ReducedAt.Add(ctl.ResponseTime)) &&
-			in.LoadDraw.Value > w+ctl.ToleranceW
+			in.LoadDraw.Value > cmdW+ctl.ToleranceW
 		next.Alternative = in.Refused || notFollowing
+	}
+	if drawFresh && in.LoadDraw.Value <= cmdW+ctl.ToleranceW {
+		next.ReducedAt = time.Time{}
+	}
+	if w < cmdW && next.ReducedAt.IsZero() {
+		next.ReducedAt = now
 	}
 }
 
