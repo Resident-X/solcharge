@@ -64,6 +64,8 @@ type Tick struct {
 	EvidenceSPerA  float64       // 0: the predecessor's fixed-step creep
 	EvidenceMin    time.Duration // the shortest evidence any rise needs
 	ProvenWindow   time.Duration // the longest evidence any rise needs
+	AdjustInterval time.Duration // the creep: RampUpA at most once per AdjustInterval
+	RampUpA        float64
 	ApplyAllowance time.Duration // the settle allowance in force: the declared response time
 
 	Oracle OracleCommand
@@ -94,11 +96,43 @@ func volts(v float64) float64 {
 	return defaultV
 }
 
+// Evidence is the core's proportional evidence for a tick's up rule: the
+// time per watt of rise, and the shortest and longest time any rise needs.
+// The predecessor's own proportional rule maps across at the tick's voltage.
+// Its fixed-step creep (EvidenceSPerA zero), RampUpA at most once per
+// AdjustInterval, maps to the same rate: a rise of RampUpA needs
+// AdjustInterval, no rise needs less, and the full period is the time the
+// creep takes from the floor to the maximum. The core is never given a zero
+// evidence time: settings that would give one are an error.
+func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
+	v := volts(k.VoltageV)
+	if k.EvidenceSPerA > 0 {
+		perW, minT, full = time.Duration(k.EvidenceSPerA/v*float64(time.Second)), k.EvidenceMin, k.ProvenWindow
+	} else {
+		if !(k.AdjustInterval > 0 && k.RampUpA > 0) {
+			return 0, 0, 0, fmt.Errorf("the predecessor creeps by %g A every %s, which maps to no evidence time", k.RampUpA, k.AdjustInterval)
+		}
+		perW, minT = time.Duration(float64(k.AdjustInterval)/(k.RampUpA*v)), k.AdjustInterval
+		steps := math.Max(1, math.Ceil((k.MaxA-k.FloorA)/k.RampUpA-1e-9))
+		full = time.Duration(steps) * k.AdjustInterval
+	}
+	if !(perW > 0) || max(minT, full) <= 0 {
+		return 0, 0, 0, fmt.Errorf("the predecessor's evidence settings (%g s/A, minimum %s, full %s) map to a zero evidence time",
+			k.EvidenceSPerA, k.EvidenceMin, k.ProvenWindow)
+	}
+	return perW, minT, full, nil
+}
+
 // CoreConfig is the installation configuration the shim gives the core for a
 // tick: the predecessor's freshness bounds, floor, maximum, resolution and
-// raise and start parameters, in watts at the tick's voltage.
-func CoreConfig(k Tick) core.Config {
+// raise and start parameters, in watts at the tick's voltage, with its up
+// rule mapped by [Evidence]. It is an error when Evidence is.
+func CoreConfig(k Tick) (core.Config, error) {
 	v := volts(k.VoltageV)
+	perW, minT, full, err := Evidence(k)
+	if err != nil {
+		return core.Config{}, err
+	}
 	return core.Config{
 		Site: site.Config{
 			Grid:   site.Bounds{MaxAge: k.StaleAfter, Min: -maxGridW, Max: maxGridW},
@@ -116,14 +150,14 @@ func CoreConfig(k Tick) core.Config {
 			ExportMarginW: k.ExportMarginW,
 			HysteresisW:   k.HysteresisA * v,
 			StartTime:     k.StartDelay,
-			EvidencePerW:  time.Duration(k.EvidenceSPerA / v * float64(time.Second)),
-			EvidenceMin:   k.EvidenceMin,
-			EvidenceFull:  k.ProvenWindow,
+			EvidencePerW:  perW,
+			EvidenceMin:   minT,
+			EvidenceFull:  full,
 			ToleranceW:    carLimitedMarginA * v,
 			UnderdrawTime: carLimitedAfter,
 			HeadroomW:     carHeadroomA * v,
 		},
-	}
+	}, nil
 }
 
 // CoreInputs are the core's inputs for a tick. A disconnected charger gives
@@ -225,8 +259,13 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	}
 	h.mu.Unlock()
 
+	cfg, err := CoreConfig(k)
+	if err != nil {
+		tb.Fatalf("parity: stream %d at %s: %v", s.n, k.Now.Format(time.RFC3339), err)
+		return
+	}
 	in := CoreInputs(k)
-	d, next := s.check.Decide(CoreConfig(k), in, s.state, k.Now)
+	d, next := s.check.Decide(cfg, in, s.state, k.Now)
 	s.state = next
 	s.ticks = append(s.ticks, record{tick: k, in: in, core: d})
 }
@@ -366,7 +405,7 @@ func writeTick(b *strings.Builder, s *stream, i int) {
 		InOracleTerms(r.core.Command, k), r.core.Command.W, r.core.Binding)
 	fmt.Fprintf(b, "      inputs: grid %s; PV %s; load draw %s; voltage %g V; floor %g A (%g W); grid bound %s, draw bound %s\n",
 		reading(k.GridW, k.GridAt, k.Now), reading(k.PVW, k.PVAt, k.Now), draw(k), volts(k.VoltageV),
-		k.FloorA, CoreConfig(k).Load.FloorW, k.StaleAfter, 3*k.MeterInterval)
+		k.FloorA, k.FloorA*volts(k.VoltageV), k.StaleAfter, 3*k.MeterInterval)
 }
 
 func reading(w float64, at, now time.Time) string {

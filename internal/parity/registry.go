@@ -100,32 +100,29 @@ var Registry = map[string]Entry{
 	// the same. That one tick is the only difference.
 	"TestCarCappedMidSessionNoStepUp": excluded(paired),
 	// The predecessor creeps up by a fixed step where the core rises in one
-	// change on proportional evidence; once the commands differ, the core is
-	// fed the predecessor's draw and caps or confirms on it.
+	// change on proportional evidence, its creep mapped to the same rate (see
+	// Evidence): the core starts on the same tick at the level the evidence
+	// supports, or waits for the evidence of a whole rise and takes it at
+	// once; once the commands differ, the core is fed the predecessor's draw
+	// and caps or confirms on it.
 	"TestCarLimitedTracksCar":              excluded(rise),
 	"TestSolarStartDelayRampAndReason":     excluded(rise),
 	"TestStartDelayNeedsContinuousSurplus": excluded(rise),
 	"TestReviewSlowApplyNotCarLimited":     excluded(rise),
-	// No meter reading before plug-in: the core takes no surplus sample while
-	// the load's draw is unmeasured. With surplus before plug-in, its start
-	// delay runs from plug-in, so it starts later. With none, the zero-surplus
-	// samples from before the load's first reading are missing from its recent
-	// mean, which reaches the floor at once, so it starts 15 s before the
-	// predecessor. It starts above the floor where the predecessor creeps
-	// from it.
-	"TestStartDelayAcrossPlugIn": excluded(unmeasured, rise),
-	// The load's meter reports 5 s after the grid meter. The core starts later:
-	// the grid readings before the load's first meter reading end the stretch
-	// instead of counting, and a grid reading counts only once the load's
-	// meter has reported after it. Where the predecessor's draw, fed to the
-	// core, rose between two meter readings, the core counts the lower, so in
-	// two streams it starts or rises lower than it would on the newer one.
-	// Once started, it rises on proportional evidence.
-	"TestNoOscillationWithSkewedSensors": excluded(unmeasured, paired, rise),
-	// The zero-surplus samples from before the load's first meter reading are
-	// missing from the core's recent mean, which reaches the floor sooner, so
-	// it starts 10 s before the predecessor. Later the meter stops: the core
-	// falls to the floor where the predecessor holds its limit.
+	// The charger's meter is silent while it is unplugged; the core counts
+	// those site measurements with its draw at zero, so it starts on the same
+	// tick as the predecessor in every case. It starts above the floor, at
+	// the level the evidence supports, where the predecessor creeps from it.
+	"TestStartDelayAcrossPlugIn": excluded(rise),
+	// The load's meter reports 5 s after the grid meter, or every 30 s. A
+	// grid reading counts only once the load's meter has reported after it,
+	// so the core starts a tick or more later. Where the predecessor's draw,
+	// fed to the core, rose between two meter readings, the core counts the
+	// lower, so in two streams it starts or rises lower than it would on the
+	// newer one. Once started, it rises on proportional evidence.
+	"TestNoOscillationWithSkewedSensors": excluded(paired, rise),
+	// The meter stops: the core falls to the floor where the predecessor
+	// holds its limit.
 	"TestTrimNeedsConfirmation": excluded(unmeasured),
 	// No meter reading ever: the core never starts the load.
 	"TestNoJumpWithoutMeterValues": excluded(unmeasured),

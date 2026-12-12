@@ -46,8 +46,9 @@ func tick(i int, oracle OracleCommand, drawW float64) Tick {
 		Now: now, GridW: -3000, GridAt: now, PVW: 4000, PVAt: now, VoltageV: 230,
 		Connected: true, Plugged: true, ChargerW: drawW, MeterAt: now,
 		StaleAfter: 60 * time.Second, MeterInterval: 10 * time.Second, FloorA: 6, MaxA: 32, StepA: 1,
-		StartDelay: time.Hour, // never long enough: the core holds off
-		Oracle:     oracle,
+		StartDelay:     time.Hour,                    // never long enough: the core holds off
+		AdjustInterval: 15 * time.Second, RampUpA: 2, // the predecessor's default creep
+		Oracle: oracle,
 	}
 }
 
@@ -246,7 +247,11 @@ func TestHarnessKeepsStreamsApart(t *testing.T) {
 func TestShim(t *testing.T) {
 	k := tick(0, pause, 1380)
 	k.VoltageV = 0 // unknown: the predecessor assumes 230 V
-	cfg, in := CoreConfig(k), CoreInputs(k)
+	cfg, err := CoreConfig(k)
+	in := CoreInputs(k)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if cfg.Load.FloorW != 6*230 || cfg.Site.Grid.MaxAge != time.Minute || cfg.Load.Draw.MaxAge != 30*time.Second {
 		t.Errorf("config %+v", cfg)
 	}
@@ -369,7 +374,10 @@ func TestShimCarriesRaiseAndStartParameters(t *testing.T) {
 	k.ExportMarginW, k.SmoothWindow, k.StartDelay = 100, 30*time.Second, 2*time.Minute
 	k.EvidenceSPerA, k.EvidenceMin, k.ProvenWindow = 5, 10*time.Second, 2*time.Minute
 	k.ApplyAllowance = 10 * time.Second
-	got := CoreConfig(k)
+	got, err := CoreConfig(k)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := got.Control
 	for _, f := range []struct {
 		name      string
@@ -399,5 +407,49 @@ func TestShimCarriesRaiseAndStartParameters(t *testing.T) {
 	k.Plugged = false
 	if CoreInputs(k).Available {
 		t.Error("an unplugged charger is available")
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C5: the predecessor's fixed-step creep, RampUpA at
+// most once per AdjustInterval, reaches the core as the same rate of
+// proportional evidence: a rise of RampUpA needs AdjustInterval, no rise
+// needs less, and the full period is the creep's time from floor to maximum.
+// Settings that map to no evidence time fail the harness, never handing the
+// core a zero evidence time that would let it rise on a single reading.
+// REQ-RAISE-BOUND-001.C2
+func TestShimMapsCreepToProportionalEvidence(t *testing.T) {
+	k := tick(0, pause, 1380)
+	k.VoltageV, k.FloorA, k.MaxA = 240, 6, 32
+	got, err := CoreConfig(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := got.Control
+	if perA := time.Duration(float64(c.EvidencePerW) * 2 * 240); perA < 15*time.Second-time.Millisecond || perA > 15*time.Second+time.Millisecond {
+		t.Errorf("a 2 A rise needs %s, want the creep's 15 s", perA)
+	}
+	if c.EvidenceMin != 15*time.Second || c.EvidenceFull != 13*15*time.Second {
+		t.Errorf("minimum %s, full %s; want 15 s and 13 creep steps of 15 s", c.EvidenceMin, c.EvidenceFull)
+	}
+	for _, z := range []struct {
+		name string
+		set  func(*Tick)
+	}{
+		{"no creep interval", func(k *Tick) { k.AdjustInterval = 0 }},
+		{"no creep step", func(k *Tick) { k.RampUpA = 0 }},
+		{"proportional with no evidence time", func(k *Tick) { k.EvidenceSPerA, k.EvidenceMin, k.ProvenWindow = 5, 0, 0 }},
+	} {
+		k := tick(0, pause, 1380)
+		z.set(&k)
+		if _, err := CoreConfig(k); err == nil {
+			t.Errorf("%s: no error", z.name)
+		}
+		h := &Harness{Registry: map[string]Entry{"TestSeeded": compared}, Listed: listed}
+		ft := &fakeTest{name: "TestSeeded"}
+		h.Observe(ft, "site", k)
+		ft.end()
+		if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "evidence time") {
+			t.Errorf("%s: the harness reported %v, want it to fail on the evidence time", z.name, ft.errs)
+		}
 	}
 }

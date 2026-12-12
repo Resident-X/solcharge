@@ -42,6 +42,8 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		EvidenceSPerA:  p.EvidenceSPerA,
 		EvidenceMin:    p.EvidenceMin,
 		ProvenWindow:   p.ProvenWindow,
+		AdjustInterval: p.AdjustInterval,
+		RampUpA:        p.RampUpA,
 		ApplyAllowance: p.allowance(),
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
 	})
