@@ -1,0 +1,12 @@
+id: SOL-CORE-RECORDED-DAY-PARITY.C2
+type: criterion
+title: No command on a recorded day raises the load on stale, missing or unconfirmed data
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every tick of every recorded-day replay passes the core's independent safety check, so no command raises the load's draw while a measurement it relies on is stale or missing, while its last change is unconfirmed or while it is lost, and none takes it above its floor while its fail-safe is unconfirmed. Out of scope: the drivers and the daemon.
+links:
+  - target: SOL-CORE-RECORDED-DAY-PARITY
+    type: criterion-of

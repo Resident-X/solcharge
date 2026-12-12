@@ -14,6 +14,24 @@
 // that set its command (DEF-BINDING-CONSTRAINT). The set is documented here
 // and grows as later work adds rules:
 //
+//   - [BindingLost] ("lost-link"): the load has not reported for the
+//     configured loss bound, so it is lost: it is not commanded
+//     ([Command.None]) and its own device fail-safe governs it. It is not cut
+//     either, since it cannot be commanded. It is named on the first decision
+//     after the loss too, where the resume at no more than the floor sets the
+//     command, and on any later decision until the load is next commanded to
+//     run, where that cap sets it.
+//
+//   - [BindingFault] ("fault"): the load reports a fault, so it is stopped. A
+//     faulted load has left its running state by itself, so its declared
+//     protections do not hold the stop, and the stop counts toward its
+//     declared limit on stops. It is named too after the fault clears, where
+//     the restart at no more than the floor sets the command.
+//
+//   - [BindingFailSafe] ("fail-safe-unconfirmed"): the load's device
+//     fail-safe is not confirmed armed, so it is commanded at no more than its
+//     floor, a forced run included (DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR).
+//
 //   - [BindingImportCap] ("import-cap"): an import cap, the site's import
 //     limit or the standing policy's peak-import cap, set the command.
 //     Measured import has stayed above the lowest cap in force for the
@@ -121,16 +139,21 @@
 //     means its device type declares. It stays engaged, holding the load to
 //     the command, until the core decides a higher draw.
 //
-// Where several of the rules for import cuts, caps and holds give a
-// decision's command, it names one, in this order: a cap reduction, an import
-// cut on a fresh site measurement, stale data, the floor hold, the cycling
-// hold, then the import cap limiting a start or rise. A device protection
-// that holds the command is named over a request, and over every rule but a
-// hard limit: stale data, or a reduction for the site's import limit. A
-// request that sets the command is named over every rule but a hard limit:
-// stale data, a reduction for the site's import limit, or an unconfirmed
-// change that holds a forced run below its power. While the alternative
-// reduction is engaged it is named whatever else binds.
+// A lost link is named over every other binding constraint, and a fault over
+// all but the lost link, the alternative reduction included. Where several of
+// the rules for import cuts, caps and holds give a decision's command, it
+// names one, in this order: the resume after a lost link or the restart after
+// a fault, a cap reduction, an import cut on a fresh site measurement, stale
+// data, the unconfirmed fail-safe, the floor hold, the cycling hold, then the
+// import cap limiting a start or rise. A device protection that holds the
+// command is named over a request, and over every rule but a hard limit:
+// stale data, or a reduction for the site's import limit. A request that sets
+// the command is named over every rule but a hard limit or a safety hold:
+// stale data, a reduction for the site's import limit, the unconfirmed
+// fail-safe, the resume or restart at the floor, or an unconfirmed change that
+// holds a forced run below its power. While the alternative reduction is
+// engaged it is named whatever else binds, but a fault or the resume after a
+// lost link.
 //
 // # Requests, protections and observations
 //
@@ -165,6 +188,44 @@
 // stopped, or the alternative reduction engages; a stop the core commands
 // and its observation are one stop. The stops in the part of its period
 // before the core began are taken as reaching the limit.
+//
+// # Lost, unconfirmed, self-stopped and faulted loads
+//
+// A load is lost from the configured loss bound after its last report; one
+// that has never reported is lost. While lost it is not commanded, it keeps
+// its last known availability, so its session continues, and its other
+// inputs are ignored. Its lost state ends at its next report, after which it
+// resumes at no more than its floor. While it was lost its device fail-safe,
+// not the core's command, commanded it, so where it is not seen running on
+// its return the resume is a start its protections hold, judged from when it
+// was seen stopped, or, where its run state is unknown, as having both just
+// started and stopped then; and the resume is judged from when it is sent
+// whether it has left its commanded state. Each decision carries the draw the load
+// is counted at against the site's hard limit ([Decision.CountedW]): while
+// lost, its last command until its declared fail-safe time has passed since
+// the core last commanded it, and its declared fail-safe draw after that;
+// while connected, the higher of the command in force and its latest
+// plausible measured draw, fresh or not, so a load found running that the
+// core has not commanded is counted at its measured draw.
+//
+// A load that reports itself satisfied is idle: it raises no alert and is not
+// commanded to resume. A load has left its commanded state when a fresh
+// measurement of its draw, taken at least its declared response time after a
+// command at or above its floor, is below the configured tolerance, whatever
+// run state it reports. Where it has, is not satisfied, and the core commands
+// it at or above its floor, it is sent a resume ([Decision.Resume]), distinct
+// from the routine refresh of its command, no more often than the configured
+// retry interval and no more than the configured number of times. A load
+// that has stopped by itself is not held running, so a resume is a start,
+// proposed from off on the one path as any start is: the stale-data hold, the
+// start rules and the protection gate judge it alike (one held back waits,
+// uncounted until it is sent), and it counts as one. Until a resume is made
+// the load keeps the command it stands under, never raised. Once the resumes are spent and a further interval
+// shows it still not drawing, it is reported not responding. The count starts
+// again with each session (the period since the load last became available),
+// and, for a load declared always available, which has no sessions, once it
+// is seen following a command again. The report clears once it is seen
+// following a command again, reports itself satisfied, or its session ends.
 //
 // A run-time observation only tightens how the load is commanded: once the
 // load is seen to apply its commands at a coarser resolution than
@@ -203,13 +264,17 @@ const (
 	BindingRequest             Binding = "request"
 	BindingProtection          Binding = "device-protection"
 	BindingAlternative         Binding = "alternative-reduction"
+	BindingLost                Binding = "lost-link"
+	BindingFault               Binding = "fault"
+	BindingFailSafe            Binding = "fail-safe-unconfirmed"
 )
 
 // Bindings returns the documented binding-constraint set.
 func Bindings() []Binding {
 	return []Binding{BindingStale, BindingUnavailable, BindingNoSustainedSurplus, BindingLatest, BindingHysteresis,
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
-		BindingImportCut, BindingCycling, BindingRequest, BindingProtection, BindingAlternative}
+		BindingImportCut, BindingCycling, BindingRequest, BindingProtection, BindingAlternative, BindingLost,
+		BindingFault, BindingFailSafe}
 }
 
 // bindingOf names each limit of the controller as a binding constraint.
@@ -232,6 +297,9 @@ type Command struct {
 	// left unchanged, so a stopped load is not started and a running one not
 	// stopped, and a running one draws no more than W.
 	Keep bool
+	// None is set while the load is lost: no command is sent, and its own
+	// device fail-safe governs it, as the predecessor sent no action.
+	None bool
 }
 
 // Load is one continuous controlled load's part of the installation
@@ -247,6 +315,14 @@ type Load struct {
 	// Alternative is whether its device type declares an alternative means of
 	// reducing its draw, pursued when the load refuses a reduction.
 	Alternative bool
+	// FailSafeTime is how long after the last command its device fail-safe
+	// takes over once the system stops refreshing its control, and FailSafeW
+	// the most it draws under that fail-safe.
+	FailSafeTime time.Duration
+	FailSafeW    float64
+	// AlwaysAvailable declares a load that is always available, so it has no
+	// sessions (DEF-SESSION).
+	AlwaysAvailable bool
 }
 
 // Config is the installation configuration the decision step reads.
@@ -265,6 +341,12 @@ type Config struct {
 	// on its own an automatic start from surplus alone waits. It holds no
 	// guaranteed draw and no request.
 	MinOffHold time.Duration
+	// LossBound is how long after its last report a load is treated as lost.
+	LossBound time.Duration
+	// RetryInterval is the least time between two resumes of a load that has
+	// left its commanded state, and RetryCount the most resumes it is sent.
+	RetryInterval time.Duration
+	RetryCount    int
 }
 
 // RequestKind is what a one-off request asks.
@@ -330,9 +412,16 @@ type Inputs struct {
 	// Refused is whether the load reports that it refused the command in
 	// force.
 	Refused bool
-	// Fault is whether the load reports a fault. The core's stop for a fault
-	// comes with lost and self-stopped loads; the safety check reads it.
+	// Fault is whether the load reports a fault: it is stopped.
 	Fault bool
+	// LastReport is when the load last reported; zero for never, so a load
+	// that has never reported is lost.
+	LastReport time.Time
+	// Satisfied is whether the load reports itself satisfied: it is idle.
+	Satisfied bool
+	// FailSafeConfirmed is whether the load's device fail-safe is confirmed
+	// armed; until it is, the load is held at no more than its floor.
+	FailSafeConfirmed bool
 }
 
 // Report is a run-time observation that would loosen how the load is
@@ -380,6 +469,52 @@ type State struct {
 	// declared alternative reduction is engaged.
 	ReducedAt   time.Time
 	Alternative bool
+
+	// LostSince is the first decision of the current lost stretch; zero while
+	// the load is not lost. CommandedAt is the core's last decision that
+	// commanded the load, which its fail-safe time runs from.
+	LostSince, CommandedAt time.Time
+	// LostCountedW is the draw the load was counted at on its last lost
+	// decision, the bound its return decision is counted at as well.
+	LostCountedW float64
+	// Restart is set, to the binding that names it, from a lost stretch or a
+	// fault until the load is next commanded to run: that command is at no
+	// more than its floor. Empty for none.
+	Restart Binding
+	// Available is the load's last known availability, kept while it is lost;
+	// SessionStart is when it last became available, the start of its
+	// current session.
+	Available    bool
+	SessionStart time.Time
+	// SentAt is when the command in force was last sent as a change or a
+	// resume, which the test for a load that has left its commanded state
+	// runs from.
+	SentAt time.Time
+	// Retries are the resumes sent in the current count, the last at
+	// RetriedAt; NotResponding is set once they have failed.
+	Retries       int
+	RetriedAt     time.Time
+	NotResponding bool
+	// DrawW is the load's latest plausible measured draw, fresh or not, and
+	// DrawSeen whether there has been one.
+	DrawW    float64
+	DrawSeen bool
+}
+
+// Conditions are the typed conditions of a load a decision reports, for
+// drivers and home automation to read.
+type Conditions struct {
+	// Lost: the load has not reported for the loss bound.
+	Lost bool
+	// Fault: the load reports a fault.
+	Fault bool
+	// Idle: the load reports itself satisfied.
+	Idle bool
+	// NotResponding: the load left its commanded state and the resumes sent
+	// to it have failed.
+	NotResponding bool
+	// FailSafeUnconfirmed: the load's device fail-safe is not confirmed armed.
+	FailSafeUnconfirmed bool
 }
 
 // Decision is what one tick decided.
@@ -389,6 +524,15 @@ type Decision struct {
 	// Reports are the run-time observations that would loosen how the load is
 	// commanded, reported and not applied.
 	Reports []Report
+	// Conditions are the load's typed conditions at this decision.
+	Conditions Conditions
+	// CountedW is the draw the load is counted at against the site's hard
+	// limit.
+	CountedW float64
+	// Resume is set when the command is sent as a resume of a load that has
+	// left its commanded state, distinct from the routine refresh of the same
+	// command.
+	Resume bool
 }
 
 // Decide is the decision step. It first brings its memory up to date with
@@ -406,7 +550,13 @@ type Decision struct {
 // proposal makes, the reduction for import above the site's import limit
 // applies last, over the gate, and the decision names one binding
 // constraint, in the documented order (DEC-LAYERED-PURE-DECISION-CORE).
+// A lost load is not commanded and its inputs are ignored; a faulted one is
+// stopped; and a self-stopped one is resumed a bounded number of times, each
+// resume a start proposed from off on the same path.
 func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) {
+	if cfg.lost(in, now) {
+		return cfg.decideLost(prev, now) // SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1
+	}
 	ctl := cfg.Control
 	ctl.FloorW, ctl.Site = cfg.Load.FloorW, cfg.Site
 	reports := cfg.reports(in.Observed)
@@ -419,8 +569,39 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
 	next := State{Command: prev.Command, Run: site.NextRun(cfg.Site, prev.Run, in.Site, now), StaleSince: prev.StaleSince,
 		LimitCap: prev.LimitCap, AutoStoppedAt: prev.AutoStoppedAt, StepW: stepW, ReducedAt: prev.ReducedAt,
-		Alternative: prev.Alternative}
-	next.Control = prev.Control.Observe(ctl, prev.Command.W, in.LoadDraw, drawFresh, now)
+		Alternative: prev.Alternative, CommandedAt: now, Restart: prev.Restart, Available: in.Available,
+		SessionStart: prev.SessionStart, SentAt: prev.SentAt, Retries: prev.Retries, RetriedAt: prev.RetriedAt,
+		NotResponding: prev.NotResponding, DrawW: prev.DrawW, DrawSeen: prev.DrawSeen}
+	// REQ-LOST-LOAD-001.C3, DEF-SESSION: a session is the period since the
+	// load last became available; a load declared always available has none.
+	if in.Available && !cfg.Load.AlwaysAvailable && (!prev.Available || prev.SessionStart.IsZero()) {
+		next.SessionStart, next.Retries, next.RetriedAt = now, 0, time.Time{}
+	}
+	if v := in.LoadDraw; !v.Received.IsZero() && !v.Received.After(now) && v.Value >= cfg.Load.Draw.Min &&
+		v.Value <= cfg.Load.Draw.Max {
+		next.DrawW, next.DrawSeen = v.Value, true // the latest plausible draw, fresh or not
+	}
+	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the protection state follows
+	// the load's observed run state on every tick, assumed the most
+	// restrictive where it is not known.
+	seen := cfg.observed(in, drawFresh)
+	// cmdW is the command in force, read by every rule below: the stale-data
+	// hold, the start rules, the declared protections, the floor lift, the
+	// reductions and the bookkeeping. DEC-DEVICES-OWN-THEIR-FAIL-SAFE: while
+	// the load was lost (lapsed) its device fail-safe, not the core's command,
+	// commanded it, so on its return a load not seen running is off as far as
+	// the core is concerned, and the restart is a start judged like any other,
+	// at no more than its floor ([State.Restart]). A load seen running on its
+	// return is taken over at no more than its floor.
+	lapsed := !prev.LostSince.IsZero()
+	cmdW := prev.Command.W
+	if lapsed && seen != protect.Running {
+		cmdW = 0
+		// The declared alternative reduction was engaged on a command that
+		// no longer holds, so it does not hold either.
+		next.ReducedAt, next.Alternative = time.Time{}, false
+	}
+	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
 		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)
@@ -431,11 +612,6 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		next.StaleSince = now
 	}
 
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the protection state follows
-	// the load's observed run state on every tick, assumed the most
-	// restrictive where it is not known.
-	seen := cfg.observed(in, drawFresh)
-	cmdW := prev.Command.W
 	// foundRunning: found running at the first decision, not yet commanded,
 	// by its report or by its draw alike, so at no more than its floor on
 	// that decision (OBL-SAFETY-001.C7); raises follow from the next.
@@ -455,53 +631,82 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	} else {
 		next.Protect = prev.Protect.Observe(cfg.Load.Protections, seen, now)
 	}
-	if !in.Available && seen == protect.Stopped {
+	// REQ-PROTECTION-STATE-UNKNOWN-001: where its run state is unknown on its
+	// return from a lost stretch, it is taken as having both just started and
+	// just stopped.
+	if lapsed && seen == protect.Unknown {
+		next.Protect = next.Protect.Unknown(now)
+	}
+	if !in.Available && seen == protect.Stopped || in.Fault {
 		// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the load has left its
 		// running state by itself; its protections do not hold the command.
+		// A faulted load has, whether or not it still draws
+		// (SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C6).
 		next.Protect = next.Protect.Left(cfg.Load.Protections, now)
 	}
 	if prev.Command.Keep && !next.Protect.Running {
 		cmdW = 0 // left off: a load that runs is at no more than the kept level
 	}
-	on := cmdW > 0 || foundRunning // the load runs by the core's command or as found
-
-	// DEC-LAYERED-PURE-DECISION-CORE: every path only proposes a command and
-	// its binding; none applies the protection gate or the reduction for the
-	// site's import limit itself.
+	// The load runs by a command to run of the core's that still holds at it,
+	// or as found at the first decision. One sent before a lost stretch does
+	// not hold (cmdW), so to a load not seen running on its return the next
+	// command to run is a start the protections hold
+	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	//
+	// DEC-LAYERED-PURE-DECISION-CORE, SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3:
+	// a load that has left its commanded state by itself is not held running
+	// by the system, so its resume is a start like any other. Where a resume
+	// is due, the command in force the shared path sees is off, and the
+	// stale-data hold, the start rules, the protection gate and the reduction
+	// for the site's import limit judge the start it proposes; the resume is
+	// that start, where it is one at or above the floor. Otherwise the load
+	// keeps the command it stands under (standW), judged on the same path and
+	// never raised: a load stopped by itself under a standing command is not
+	// sent off and started again later.
+	standW := cmdW
+	left := cfg.left(ctl, in, prev, drawFresh)
+	resumed := false
 	var d Decision
-	switch {
-	case !in.Available:
-		d = Decision{Command: Command{}, Binding: BindingUnavailable}
-	default:
-		d, next.Control = decideAvailable(cfg, ctl, in, cmdW, foundRunning, &next, siteFresh, drawFresh, now)
-	}
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: the one protection gate,
-	// applied to every proposal that starts or stops the load.
-	if w, keep, held := cfg.gate(next.Protect, on, cmdW, d.Command.W, now); held {
-		d.Command, d.Binding = Command{W: w, Keep: keep}, BindingProtection
-		if !(siteFresh && drawFresh) {
-			d.Binding = BindingStale
+	var stretch continuous.CapStretch
+	if left && !in.Satisfied && next.Retries < cfg.RetryCount && cfg.spaced(next.RetriedAt, now) {
+		r, c, rs := cfg.propose(ctl, in, 0, false, next, siteFresh, drawFresh, now)
+		if resumed = !r.Command.Keep && r.Command.W >= cfg.Load.FloorW; resumed {
+			d, next.Control, stretch, cmdW = r, c, rs, 0
 		}
 	}
-	// REQ-CAP-REDUCTION-001.C4: the reduction for import above the site's
-	// import limit applies last, over the gate, to off where needed.
-	limitW, limited, stretch := cfg.limitReduction(ctl, in, cmdW, foundRunning, next, siteFresh, drawFresh, now)
+	if !resumed {
+		d, next.Control, stretch = cfg.propose(ctl, in, standW, foundRunning, next, siteFresh, drawFresh, now)
+	}
 	next.LimitCap = stretch
-	// On a tie the import limit is named over any binding that ranks below a
-	// hard limit (a request, device protection); the command is unchanged.
-	if limited {
-		switch {
-		case limitW < d.Command.W:
-			d.Command, d.Binding = Command{W: limitW}, BindingImportCap
-		case limitW == d.Command.W && (d.Binding == BindingRequest || d.Binding == BindingProtection):
-			d.Binding = BindingImportCap
-		}
+	if in.Fault {
+		next.Restart = BindingFault // OBL-SAFETY-001.C13: restarted at no more than its floor
 	}
+	on := foundRunning || cmdW > 0
 	if in.Available {
 		cfg.pursue(ctl, in, cmdW, d.Command.W, drawFresh, &next, now)
-		if next.Alternative {
+		if next.Alternative && !in.Fault && d.Binding != BindingLost {
 			d.Binding = BindingAlternative
 		}
+	}
+	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR (SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4,
+	// .C5): a load the core keeps running is commanded at no less than its
+	// floor as it stands at this decision, so a command held below a floor
+	// that has since risen (a floor declared in current, at a higher voltage)
+	// is lifted to it. It applies once, to the settled command, after the
+	// declared alternative's bookkeeping, which takes no lift for a raise. It
+	// never starts a stopped load and never lifts one being stopped: only a
+	// command to run, to a load that runs, is lifted. The binding that held
+	// the command is unchanged: it still keeps the load from anything higher.
+	// The lift is made only on fresh measurements: while one the command
+	// relies on is stale (the same condition that names BindingStale), the
+	// stale path's hold or lowering stands, to at most the lower of the
+	// previous command and the floor (SOL-CORE-FOUNDATION.C8), and its stale
+	// grace stops the load as before.
+	if on && siteFresh && drawFresh && d.Command.W > 0 && d.Command.W < cfg.Load.FloorW {
+		d.Command.W = cfg.Load.FloorW
+	}
+	if left && !resumed {
+		d.Command.W = math.Min(d.Command.W, standW) // a standing command is kept, never raised
 	}
 	d.Reports = reports
 	// A load whose run state is unknown may run: a command to off stops it.
@@ -513,7 +718,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		if stops(next.Protect, on) {
 			next.Protect = next.Protect.Stopped(now)
 		}
-		if in.Request.Kind != RequestStop && in.Available {
+		if in.Request.Kind != RequestStop && in.Available && !in.Fault {
 			next.AutoStoppedAt = now
 		}
 	case !on && d.Command.W > 0:
@@ -529,11 +734,157 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	if !(d.Command.W > 0) {
 		next.Control = next.Control.Stopped()
 	}
-	if d.Command != prev.Command {
-		next.Control = next.Control.Changed(ctl, now, prev.Command.W, d.Command.W)
+	// A change, the first command after a lost stretch, or a resume (a start
+	// from off): the command in force before it is cmdW.
+	if d.Command != prev.Command || lapsed || resumed {
+		next.Control = next.Control.Changed(ctl, now, cmdW, d.Command.W)
+		next.SentAt = now
+	}
+	if d.Command.W > 0 && !d.Command.Keep {
+		next.Restart = "" // the restart or resume at no more than the floor is made
+	}
+	cfg.retry(ctl, in, &d, &next, left, resumed, drawFresh, now)
+	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
+		FailSafeUnconfirmed: !in.FailSafeConfirmed}
+	// REQ-LOST-LOAD-001.C4: the higher of the command in force and the latest
+	// plausible measured draw.
+	// The command this decision sends counts too, so a start or a raise is
+	// counted at its new level at once, and the previous command while the
+	// load may still be at it. Counting is the one reading that stays on the
+	// previous bound after a lost stretch: it is an upper bound on what the
+	// load may draw, never a command to it, and a load whose run state is
+	// unknown on its return may still draw what it was counted at while lost.
+	bound := prev.Command.W
+	if lapsed {
+		bound = prev.LostCountedW
+	}
+	next.LostCountedW = 0
+	d.CountedW = math.Max(bound, d.Command.W)
+	if next.DrawSeen {
+		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
 	next.Command = d.Command
 	return d, next
+}
+
+// lost reports whether the load is lost at now: it has never reported, or its
+// last report is the configured loss bound old or older
+// (REQ-LOST-LOAD-001.C1). A report stamped after now is not yet received.
+func (cfg Config) lost(in Inputs, now time.Time) bool {
+	r := in.LastReport
+	return r.IsZero() || r.After(now) || now.Sub(r) >= cfg.LossBound
+}
+
+// decideLost is the decision for a lost load: it is not commanded, and its
+// other inputs are ignored, so it keeps its last known availability and its
+// session. It is counted at its last command until its declared fail-safe
+// time has passed since the core last commanded it, and at its declared
+// fail-safe draw after that. Once it reports again it resumes at no more than
+// its floor ([State.Restart]).
+func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
+	next := prev
+	if next.LostSince.IsZero() {
+		next.LostSince = now
+	}
+	next.Restart = BindingLost
+	counted := prev.Command.W
+	if !(now.Sub(prev.CommandedAt) < cfg.Load.FailSafeTime) {
+		counted = cfg.Load.FailSafeW
+	}
+	next.LostCountedW = counted
+	return Decision{Command: Command{None: true}, Binding: BindingLost, CountedW: counted,
+		Conditions: Conditions{Lost: true, NotResponding: prev.NotResponding}}, next
+}
+
+// propose is the one path every command of a connected load is proposed on,
+// from the command in force cmdW (DEC-LAYERED-PURE-DECISION-CORE): a faulted
+// or unavailable load off, an available one by [decideAvailable]; then the
+// one protection gate (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2) judges
+// any start or stop it makes, from a load that runs by a command of the
+// core's that still holds at it (cmdW above zero) or as found at the first
+// decision; and the reduction for import above the site's import limit
+// applies last, over the gate, to off where needed (REQ-CAP-REDUCTION-001.C4).
+// It returns the proposal, the controller's state and the limit's stretch,
+// and changes nothing else.
+func (cfg Config) propose(ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next State,
+	siteFresh, drawFresh bool, now time.Time) (Decision, continuous.State, continuous.CapStretch) {
+	on := foundRunning || cmdW > 0
+	var d Decision
+	c := next.Control
+	switch {
+	case in.Fault: // OBL-SAFETY-001.C13: stopped
+		d = Decision{Command: Command{}, Binding: BindingFault}
+	case !in.Available:
+		d = Decision{Command: Command{}, Binding: BindingUnavailable}
+	default:
+		d, c = decideAvailable(cfg, ctl, in, cmdW, foundRunning, &next, siteFresh, drawFresh, now)
+	}
+	if w, keep, held := cfg.gate(next.Protect, on, cmdW, d.Command.W, now); held {
+		d.Command, d.Binding = Command{W: w, Keep: keep}, BindingProtection
+		if !(siteFresh && drawFresh) {
+			d.Binding = BindingStale
+		}
+	}
+	limitW, limited, stretch := cfg.limitReduction(ctl, in, cmdW, foundRunning, next, siteFresh, drawFresh, now)
+	// On a tie the import limit is named over any binding that ranks below a
+	// hard limit (a request, device protection); the command is unchanged.
+	if limited {
+		switch {
+		case limitW < d.Command.W:
+			d.Command, d.Binding = Command{W: limitW}, BindingImportCap
+		case limitW == d.Command.W && (d.Binding == BindingRequest || d.Binding == BindingProtection):
+			d.Binding = BindingImportCap
+		}
+	}
+	return d, c, stretch
+}
+
+// left reports whether the load has left its commanded state
+// (SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3): a fresh measurement of its draw,
+// taken at least its declared response time after the command in force was
+// sent at or above its floor, is below the configured tolerance, whatever run
+// state it reports. Only a command that still holds at the load can be left:
+// one sent before a lost stretch does not, and the restart that ends it is
+// judged from when it is sent ([State.SentAt]).
+func (cfg Config) left(ctl continuous.Config, in Inputs, prev State, drawFresh bool) bool {
+	return prev.LostSince.IsZero() && in.Available && !in.Fault && !prev.Command.Keep &&
+		prev.Command.W >= cfg.Load.FloorW && drawFresh && in.LoadDraw.Value < ctl.ToleranceW &&
+		!in.LoadDraw.Received.Before(prev.SentAt.Add(ctl.ResponseTime))
+}
+
+// spaced reports whether a resume may be sent at now: none has been sent in
+// the current count, or the configured interval has passed since the last.
+func (cfg Config) spaced(retriedAt, now time.Time) bool {
+	return retriedAt.IsZero() || now.Sub(retriedAt) >= cfg.RetryInterval
+}
+
+// retry keeps the record of a load that has left its commanded state
+// (SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3). The resume itself is the start
+// the one path proposes for it ([Decide]); here it is marked and counted.
+// Once the resumes are spent and an interval more has passed with the load
+// still left and commanded at or above its floor, it is reported not
+// responding. The report clears once it is seen following a command again,
+// is satisfied, or its session ends; for a load with no sessions, following
+// again also restarts the count.
+func (cfg Config) retry(ctl continuous.Config, in Inputs, d *Decision, next *State, left, resumed, drawFresh bool,
+	now time.Time) {
+	following := drawFresh && in.LoadDraw.Value > ctl.ToleranceW
+	entitled := !d.Command.Keep && d.Command.W >= cfg.Load.FloorW
+	switch {
+	case !in.Available, in.Satisfied:
+		next.NotResponding = false
+	case following:
+		next.NotResponding = false
+		if cfg.Load.AlwaysAvailable {
+			next.Retries, next.RetriedAt = 0, time.Time{}
+		}
+	case resumed:
+		d.Resume = true
+		next.Retries++
+		next.RetriedAt = now
+	case left && entitled && next.Retries >= cfg.RetryCount && cfg.spaced(next.RetriedAt, now):
+		next.NotResponding = true
+	}
 }
 
 // observed is the load's run state as the tick shows it, by the one rule
@@ -561,17 +912,24 @@ func stops(p protect.State, on bool) bool {
 
 // gate is the one protection gate (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1,
 // .C2): it applies the declared protections to the stop or start a proposed
-// command of w makes, from cmdW, or from a load found running (on), whatever
-// path proposed it. Only the reduction for the site's import limit, applied
+// command of w makes, from a load that runs (on: by a command of the core's
+// that still holds at it, or as found at the first decision), whatever path
+// proposed it. Only the reduction for the site's import limit, applied
 // after it ([Config.limitReduction]), overrides it. A command to run from off
 // is a start, and one to off a stop where [stops] says so; a load whose run
-// state is unknown is held to both. It returns the command and whether the
+// state is unknown is held to both, a refused start as a held stop is. It
+// returns the command and whether the
 // protections held it. A held stop leaves the load at no more than its floor;
 // where the core has not commanded it, at its floor, with whether it runs
 // left unchanged ([Command.Keep]) where that is unknown.
 func (cfg Config) gate(p protect.State, on bool, cmdW, w float64, now time.Time) (float64, bool, bool) {
 	decl := cfg.Load.Protections
 	if !on && w > 0 && !decl.MayStart(p, now) {
+		if !p.Known {
+			// It may run: a command to off would be a stop the gate has not
+			// judged, so whether it runs is left unchanged, at its floor.
+			return cfg.Load.FloorW, true, true
+		}
 		return 0, false, true
 	}
 	if stops(p, on) && !(w > 0) && !decl.MayStop(p, now) {
@@ -658,7 +1016,12 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	// running at the first decision, by its report or by its draw alike, is
 	// commanded at no more than its floor on it: one rule, one name.
 	foundRule := rule{on: foundRunning, w: cfg.Load.FloorW, binding: BindingUnconfirmed}
-	ordered := []rule{capRule, cutRule, staleRule, foundRule, holdRule}
+	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, .C6: after a lost stretch or a
+	// fault, the load next runs at no more than its floor; .C2: a load whose
+	// fail-safe is not confirmed armed runs at no more than its floor.
+	restartRule := rule{on: next.Restart != "", w: cfg.Load.FloorW, binding: next.Restart}
+	failRule := rule{on: !in.FailSafeConfirmed, w: cfg.Load.FloorW, binding: BindingFailSafe}
+	ordered := []rule{restartRule, capRule, cutRule, staleRule, failRule, foundRule, holdRule}
 	w := base.w
 	for _, r := range ordered {
 		if r.on {
@@ -697,8 +1060,10 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	if cutRule.on && cutRule.w == w {
 		c = cut
 	}
-	// Stale data, a hard limit, is named over a request.
-	if reqRule.on && reqRule.w == w && fresh {
+	// Stale data, a hard limit, and the safety holds at the floor are named
+	// over a request: a forced run is held there too.
+	safety := restartRule.on && restartRule.w == w || failRule.on && failRule.w == w
+	if reqRule.on && reqRule.w == w && fresh && !safety {
 		d.Binding = BindingRequest
 	}
 

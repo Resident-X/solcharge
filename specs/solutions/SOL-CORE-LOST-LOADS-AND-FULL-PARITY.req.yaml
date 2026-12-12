@@ -1,11 +1,15 @@
 id: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
 type: deliverable
 category: solution
-title: Lost, unconfirmed and self-stopped loads fall safe, and the whole core matches the predecessor on its tests and recorded days
+title: Lost, unconfirmed, self-stopped and faulted loads fall safe, and the core matches the predecessor on its command tests
 status: active
-version: 2
-text: |-
-  Completes the single-load core: a lost load is detected within a bound and counted at the most it may draw, a load whose fail-safe is unconfirmed is held at its floor, a self-stopped load is idle or retried and reported, a faulted load is stopped and restarts at no more than its floor, and the whole core is shown to match the predecessor on every command test and recorded day and never to raise on stale, missing or unconfirmed data.
+version: 3
+text: |
+  Completes the single-load core's fall-safe behaviour: a lost load is detected within a bound, counted at the most it may draw and not commanded, a load whose fail-safe is unconfirmed is held at its floor, a self-stopped load is idle or retried a bounded number of times and reported, and a faulted load is stopped and restarts at no more than its floor. The core is then shown to match the predecessor on every command test and never to raise on stale, missing or unconfirmed data. The comparison over recorded days is a separate solution that depends on this one.
+
+  Placement. Extends the core's one decision pipeline rather than adding path-local guards. The core's inputs gain the time of the load's last report, whether it reports itself satisfied, and whether its fail-safe is confirmed armed, beside the fault input the core already carries. Its configuration gains the loss bound and the retry interval and count, and the load's declared device facts gain its fail-safe time and fail-safe draw. Its state gains the lost stretch, the retry count and the start of the current session. The decision gains typed conditions (lost link, fault, idle, not responding, fail-safe unconfirmed) and the draw the load is counted at, as fields that later drivers and home automation read, not only as binding constraints or reason text. The new binding constraints (lost link, fault, unconfirmed fail-safe) join the documented set. The fault stop reuses the existing path for a load that leaves its running state by itself, so its declared protections do not hold it and the stop counts. The independent safety check itself gains the rules that no command takes a load above its floor while its fail-safe is unconfirmed and none raises a lost load, so every core test is checked by them. The parity harness maps the new inputs, treats a lost decision as the predecessor's "no action", and updates its registry of compared and pending tests. Rejected: carrying the conditions in the decision's reports, whose meaning is fixed as loosening observations not applied; keeping the last command while lost, which the safety check admits only at or below the floor with an unknown run state; and porting the predecessor's simulator and end-to-end packages.
+
+  Settled decisions. While lost the load is reported and not commanded, as the predecessor sent no action. In the parity comparison the fail-safe is confirmed except on the tick the predecessor sees a new connection (its connection identity changes, or it reconnects after being offline), where it is unconfirmed, because every establishment of a link re-confirms the fail-safe whether or not the loss was seen; the core gains no reconnect input of its own. The zero values of the new inputs are the safe ones: a load that has never reported is lost, and a fail-safe not reported confirmed is unconfirmed. While lost, the fail-safe time runs from the core's last decision that commanded the load before the loss, the latest the device's own timer can have restarted; the load keeps its last known availability, and its other inputs are ignored. A connected load is counted at the higher of its command and its latest plausible measured draw, fresh or not; a load found running but not yet commanded is counted at its measured draw. A load has left its commanded state when a fresh measurement of its draw, taken at least its declared response time after a command at or above its floor, is below the configured tolerance, whatever run state it reports; this includes a first start it never followed. The lost link outranks every other binding constraint and a fault outranks all but the lost link; where several constraints set the same command, the documented order of binding constraints decides, and that order records where the fail-safe hold ranks. A fault counts as the load having left its running state whether or not it is still drawing, so the path for a load that stops by itself is widened to take a fault. Whether a load has sessions is part of its declaration: a load declared always available has none. In the parity comparison the loss bound is shorter than one tick, so the core treats the load as lost on the first tick the predecessor sees it offline. The predecessor had no report of a satisfied load and woke a load only once after a pause, so the parity comparison never reports a load satisfied and compares the power command only; idle and retries are proved by the core's own tests. The parity registry may key a single subtest, so a subtest that needs a reached session target is pending on the energy-accounting task while the rest of its test is compared here. A session is the period since the load last became available, and losing the link does not end it. A retry is a resume command distinct from the routine refresh of the same command; only retries are counted and spaced. The retry count starts again with each session, and for a load that has no sessions once the load has been seen following a command again. A load that is not available is commanded off, as the divergence `unavailable-load-off` records. A difference a predecessor test shows that no listed divergence covers is a defect, unless a decision or requirement already settles it, in which case its entry is added to the divergence list with a version bump in this change.
 links:
   - target: TSK-CORE-PARITY.C1
     type: derives-from
@@ -41,6 +45,22 @@ links:
     type: depends-on
   - target: OBL-SAFETY-001.C13
     type: targets
+  - target: REQ-LOST-LOAD-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C1
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
+    type: targets
+  - target: DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+    type: justified-by
+  - target: DEF-SESSION
+    type: uses-term
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer
+  fingerprint: 4a69a4a28f00ea7f2ad1aa4f6e1d7d04f5189bdb4f06a0c6c2352554e2653d5c
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1
     class: new-condition

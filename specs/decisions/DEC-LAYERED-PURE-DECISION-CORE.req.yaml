@@ -3,10 +3,10 @@ type: decision
 category: tactical
 title: 'The decision core is layered and pure: site, plan, allocator, controllers, drivers'
 status: active
-version: 2
+version: 3
 decided_by: david
 text: |
-  Decision logic is a pure function of configuration, inputs, previous state and the current time, all injected. Only drivers and the daemon perform input and output. Within one load's decision, every path only proposes a command; the load's observed run state comes from one rule (running when its report or a fresh measured draw says so, stopped only when neither does and its report, a fresh draw or its unavailability says so, otherwise unknown); the device-protection gate then applies to every proposed start or stop, and the reduction for import above the site's import limit applies last, over the gate. No path applies either guard itself, so none can bypass them. The independent safety check reads run state by the same rule from its own record.
+  Decision logic is a pure function of configuration, inputs, previous state and the current time, all injected. Only drivers and the daemon perform input and output. Within one load's decision, every path only proposes a command; the load's observed run state comes from one rule (running when its report or a fresh measured draw says so, stopped only when neither does and its report, a fresh draw or its unavailability says so, otherwise unknown); the device-protection gate then applies to every proposed start or stop, and the reduction for import above the site's import limit applies last, over the gate. No path applies either guard itself, so none can bypass them. A start is any command that makes run a load the system does not hold running: a start from surplus or a guaranteed draw, a restart after a lost link, and a resume of a load that stopped by itself. Every start is proposed on the same path, from off, so the stale-data hold, the start rules and the protection gate judge it alike, and the independent safety check judges every start, a resume included, as a raise from off. The independent safety check reads run state by the same rule from its own record.
 rationale: |
   ## Context
   The predecessor's pure engine made every behaviour testable and the benchmark possible; several loads add planning and allocation above the controllers.

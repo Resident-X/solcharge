@@ -138,6 +138,16 @@ func (s State) Left(d Declared, now time.Time) State {
 	return s.TookEffect(d, now)
 }
 
+// Unknown records that whether the load runs is no longer known at now, for
+// example on its return after a lost stretch with its run state neither
+// reported nor measured: as at [Begin], it is taken as having both just
+// started and just stopped (REQ-PROTECTION-STATE-UNKNOWN-001). The stops
+// already counted, a stop still pending and when the core began are kept.
+func (s State) Unknown(now time.Time) State {
+	s.Known, s.Running, s.StartedAt, s.StoppedAt, s.Seen = false, false, now, now, Unknown
+	return s
+}
+
 // Started records a start at now. A start implies the last stop took effect,
 // so a stop still pending is counted, at now, before the start is recorded: a
 // pending stop is never dropped uncounted, whichever of the two a tick records

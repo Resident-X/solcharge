@@ -2,11 +2,11 @@ id: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1
 type: criterion
 title: A lost load is detected within a bound and counted at the most it may be drawing
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The load is treated as lost no later than the configured bound after its last report. While lost it is counted against the site's hard limit at its last command until its declared fail-safe time has passed and at its fail-safe draw afterwards; while connected it is counted at the higher of its commanded and its measured draw. Its session continues while it is lost, and losing the link does not by itself make it unavailable. The lost state ends at its next report, after which it resumes at no more than its floor; while lost the core's decision names the lost link as the binding constraint, the only surface in this slice that reads it. Out of scope: how a driver detects the link, and showing the loss in home automation.
+  The load is treated as lost no later than the configured bound after its last report. While lost it is not commanded, and it is counted against the site's hard limit at its last command until its declared fail-safe time has passed and at its fail-safe draw afterwards; while connected it is counted at the higher of its commanded and its measured draw. Its session continues while it is lost, and losing the link does not by itself make it unavailable. The lost state ends at its next report, after which it resumes at no more than its floor. The core's decision carries the draw the load is counted at, lost or connected; while lost it also carries the lost condition and names the lost link as the binding constraint. Out of scope: how a driver detects the link, and showing the loss in home automation.
 links:
   - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
     type: criterion-of

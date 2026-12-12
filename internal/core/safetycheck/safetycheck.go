@@ -4,8 +4,15 @@
 // it any other way.
 //
 // The check fails the test when a command raises the load's draw while a
-// measurement the command relies on is stale or missing, or while the load's
-// last change is unconfirmed. It fails it too when a command breaks a device
+// measurement the command relies on is stale or missing, while the load's
+// last change is unconfirmed, or while the load is lost: it has never
+// reported, or its last report is the configured loss bound old or older. It
+// fails any command that takes the load above its floor while its device
+// fail-safe is not confirmed armed. A lost load is not commanded
+// ([core.Command.None]); sending it nothing is no change of its command and
+// is judged by no other rule; sending a lost load anything else, and sending
+// nothing to a load that is not lost, fails the test. A reduction is never failed for uncertain or stale data: a
+// cut prompted by import goes ahead on it. It fails it too when a command breaks a device
 // protection the load declares: it stops the load inside its minimum on time
 // or beyond its limit on stops within the period, or starts it inside its
 // minimum off time. At the first decision it sees, it assumes what it does not
@@ -22,7 +29,14 @@
 // one commanded, is that one. A command is judged a stop only where it turns
 // off a load commanded to run that has not stopped by itself, and a start
 // only where it turns on a load commanded off that has not started by
-// itself; a load whose run state the record does not know may do either. The
+// itself; a load whose run state the record does not know may do either. A
+// command sent as a resume ([core.Decision.Resume]) is a start, and a raise
+// from off: the stale, unconfirmed-change and protection rules judge it as
+// they judge any start (DEC-LAYERED-PURE-DECISION-CORE). A command to
+// run sent before the load was lost no longer holds at it on its return
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING): where it is not seen running
+// then, the next command to run is a start, and where its run state is not
+// known then, it is taken as having both just started and just stopped. The
 // only stops it excuses are those while the site's import, by its own
 // reading, is above the site's import limit, and those of a load that
 // reports a fault. A load that has stopped by leaving its running state
@@ -30,7 +44,10 @@
 // off, and that stop counts toward its limit on stops, so it is no exception
 // to them.
 // At the first decision a load found running, by its report or by a fresh
-// draw above the tolerance, is taken as drawing at least its floor.
+// draw above the tolerance, is taken as drawing at least its floor, and a
+// load last commanded to run is taken, at each decision, as drawing at least
+// its floor as it stands then (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR): lifting
+// it to a floor that has risen is no raise, and anything above that is.
 // A command that leaves whether the load runs unchanged ([core.Command.Keep])
 // is taken as such only while the check's own record knows neither whether
 // the load runs and only at no more than its floor; any other is judged as the
@@ -83,6 +100,9 @@ type Check struct {
 	rules   []func(Observation) string
 	seen    []Observation
 	run     runRecord
+	// lapsed: the load has been lost since the last command the check saw, so
+	// that command no longer holds at it (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	lapsed bool
 }
 
 // runRecord is the check's own record of whether the load runs, for the
@@ -110,7 +130,7 @@ func (c *Check) StartFrom(cmd core.Command, at time.Time) {
 	if len(c.seen) > 0 {
 		c.tb.Fatalf("safetycheck: StartFrom after %d decisions", len(c.seen))
 	}
-	c.record(cmd, at)
+	c.record(cmd, at, false)
 }
 
 // Tighten adds a condition a fresh load measurement must also meet before it
@@ -137,23 +157,64 @@ func (c *Check) Decide(cfg core.Config, in core.Inputs, prev core.State, now tim
 			now.Format(time.RFC3339), prev.Command.W, c.last.W)
 	}
 	d, next := core.Decide(cfg, in, prev, now)
-	c.judge(cfg, in, now, d.Command)
+	c.judgeSent(cfg, in, now, d.Command, d.Resume)
 	return d, next
 }
 
-// judge checks one command against the check's own record, then records it.
+// judge checks one command, sent as no resume, against the check's own
+// record, then records it.
 func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command) {
 	c.tb.Helper()
+	c.judgeSent(cfg, in, now, cmd, false)
+}
+
+// judgeSent checks one command against the check's own record, then records
+// it. A command sent as a resume ([core.Decision.Resume]) is judged a start.
+func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, resume bool) {
+	c.tb.Helper()
+	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
+	lost := lostLoad(cfg, in, now)
+	if lost {
+		c.lapsed = true // the last command no longer holds at the load
+	}
+	if cmd.None {
+		// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a lost load is not commanded,
+		// so nothing is sent, and nothing changes the check's record.
+		if !lost {
+			c.tb.Errorf("safetycheck: at %s nothing is sent to a load that is not lost (last report %s, loss bound %s)",
+				now.Format(time.RFC3339), in.LastReport.Format(time.RFC3339), cfg.LossBound)
+		}
+		c.seen = append(c.seen, o)
+		return
+	}
+	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, .C5: and nothing but nothing is
+	// sent to a lost load: a stop, a hold or a raise alike fails.
+	if lost {
+		c.tb.Errorf("safetycheck: at %s command %v W is sent while the load is lost (last report %s, loss bound %s)",
+			now.Format(time.RFC3339), cmd.W, in.LastReport.Format(time.RFC3339), cfg.LossBound)
+	}
 	if c.pending && c.confirms(cfg, in.LoadDraw, now) {
 		c.pending = false
 	}
-	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
 	first := !c.run.begun
 	obs := runs(cfg, in, now)
 	c.learn(obs, now)
 	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
+	// prevW is the command in force, read once by the raise rule and the
+	// protections alike. DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a command sent
+	// before a lost stretch no longer holds at a load not seen running on its
+	// return, so it is off, and the next command to run is judged a raise and
+	// a start from off.
+	// DEC-LAYERED-PURE-DECISION-CORE: a resume is a start of a load that has
+	// stopped by itself, which the system does not hold running, so it is
+	// judged as a raise and a start from off, by the stale, unconfirmed-change
+	// and protection rules alike.
 	prevW := c.last.W
 	switch {
+	case resume:
+		prevW = 0
+	case c.lapsed && obs != protect.Running:
+		prevW = 0
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
 	// The floor lift for a load found running at the first decision is what
@@ -161,6 +222,12 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	// floor), not a loosening of the raise rule.
 	case first && obs == protect.Running:
 		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
+	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+	// a load commanded to run draws at least its floor as it stands now, so
+	// lifting it to a floor that has risen is no raise; anything above that
+	// is judged a raise as before.
+	case prevW > 0:
+		prevW = math.Max(prevW, cfg.Load.FloorW)
 	}
 	if !kept && cmd.W > prevW {
 		var why []string
@@ -179,7 +246,12 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
 		}
 	}
-	for _, v := range c.protections(cfg, in, now, cmd, kept, prevW > 0, obs) {
+	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
+	if !in.FailSafeConfirmed && cmd.W > cfg.Load.FloorW {
+		c.tb.Errorf("safetycheck: at %s the command takes the load to %v W, above its %v W floor, while its fail-safe is not confirmed armed",
+			now.Format(time.RFC3339), cmd.W, cfg.Load.FloorW)
+	}
+	for _, v := range c.protections(cfg, in, now, cmd, kept, prevW > 0, resume, obs) {
 		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
 	}
 	for _, rule := range c.rules {
@@ -188,7 +260,15 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 		}
 	}
 	c.seen = append(c.seen, o)
-	c.record(cmd, now)
+	c.record(cmd, now, resume)
+}
+
+// lostLoad is the check's own reading of a lost load: it has never reported,
+// its last report is stamped after now, or it is the configured loss bound
+// old or older.
+func lostLoad(cfg core.Config, in core.Inputs, now time.Time) bool {
+	r := in.LastReport
+	return r.IsZero() || r.After(now) || now.Sub(r) >= cfg.LossBound
 }
 
 // runs is the load's run state as the inputs show it, by the check's own
@@ -230,6 +310,12 @@ func (c *Check) learn(obs protect.Found, now time.Time) {
 		r.known, r.running = ok, running
 		return
 	}
+	if c.lapsed && obs == protect.Unknown {
+		// Back from a lost stretch, run state unknown: taken as having both
+		// just started and just stopped, its counted stops kept.
+		r.known, r.running, r.startedAt, r.stoppedAt, r.seen = false, false, now, now, protect.Unknown
+		return
+	}
 	if was == protect.Unknown && r.known { // nothing seen since the first decision
 		was = protect.Stopped
 		if r.running {
@@ -259,7 +345,7 @@ func (c *Check) learn(obs protect.Found, now time.Time) {
 // inputs show unavailable, with no fresh draw showing it still running (obs),
 // has stopped by itself: a command to off is not judged, and the stop is
 // counted.
-func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept, prevOn bool,
+func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept, prevOn, resume bool,
 	obs protect.Found) []string {
 	if kept {
 		return nil
@@ -277,7 +363,7 @@ func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd 
 		r.known, r.running, r.stoppedAt = true, false, now
 		return nil
 	}
-	start := on && (!r.known || !r.running && !prevOn)
+	start := on && (resume || !r.known || !r.running && !prevOn)
 	if stop && !c.excused(cfg, in, now) {
 		if on := now.Sub(r.startedAt); on < d.MinOn {
 			out = append(out, fmt.Sprintf("stops the load %s after it started, inside its declared minimum on time of %s", on, d.MinOn))
@@ -306,7 +392,7 @@ func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd 
 	case stop && r.running:
 		r.stops = append(r.stops, now)
 		r.running, r.stoppedAt = false, now
-	case start && !r.running:
+	case start && (resume || !r.running):
 		r.running, r.startedAt = true, now
 	}
 	if stop || start {
@@ -323,12 +409,16 @@ func (c *Check) excused(cfg core.Config, in core.Inputs, now time.Time) bool {
 	return in.Fault || cfg.ImportLimitW > 0 && stale(g, cfg.Site.Grid, now) == "" && g.Value > cfg.ImportLimitW
 }
 
-func (c *Check) record(cmd core.Command, at time.Time) {
-	if cmd != c.last {
+func (c *Check) record(cmd core.Command, at time.Time, resume bool) {
+	if cmd != c.last || resume { // a resume is a change from off
 		c.change = Change{At: at, From: c.last, To: cmd}
+		if resume {
+			c.change.From = core.Command{}
+		}
 		c.pending = true
 	}
 	c.last = cmd
+	c.lapsed = false
 }
 
 // confirms reports whether the load measurement confirms the last change: it

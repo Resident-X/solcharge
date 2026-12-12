@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Until the load's device fail-safe is confirmed armed, the core commands it at no more than its floor and reports it in its output. Out of scope: how a driver arms and confirms the fail-safe.
+text: |
+  Until the load's device fail-safe is confirmed armed, the core commands it at no more than its floor, a forced run included, since the hold is a safety limit and not control tuning, and reports the unconfirmed fail-safe in its output; when that hold is what sets the command, the core's decision names the unconfirmed fail-safe as the binding constraint, at its place in the documented order of binding constraints. Out of scope: how a driver arms and confirms the fail-safe.
 links:
   - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY
     type: criterion-of

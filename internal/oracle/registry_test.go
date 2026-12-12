@@ -73,6 +73,8 @@ func predecessorTests(t *testing.T) map[string]bool {
 
 // SOL-CORE-FOUNDATION.C3: every predecessor test has exactly one registry
 // entry, and every entry names a predecessor test.
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: an entry keyed "Test/subtest" names
+// a subtest of a predecessor test, which has its own entry too.
 func TestRegistryCoversEveryPredecessorTest(t *testing.T) {
 	tests := predecessorTests(t)
 	if len(tests) == 0 {
@@ -85,7 +87,8 @@ func TestRegistryCoversEveryPredecessorTest(t *testing.T) {
 		}
 	}
 	for n := range parity.Registry {
-		if _, ok := tests[n]; !ok {
+		top, _, _ := strings.Cut(n, "/")
+		if _, ok := tests[top]; !ok {
 			unknown = append(unknown, n)
 		}
 	}
@@ -105,6 +108,8 @@ func TestRegistryCoversEveryPredecessorTest(t *testing.T) {
 // excluded or pending, and a test that never calls it is pending only on the
 // task criterion that owns energy accounting, sessions or schedules, or else
 // is not a command test.
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: an entry keyed to a subtest is held
+// to the same rules, as its test calls the decision step or not.
 func TestRegistryEntriesAreValid(t *testing.T) {
 	listed, err := parity.ListedDivergences()
 	if err != nil {
@@ -115,11 +120,14 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskOwners := map[string]bool{"TSK-ENERGY-ACCOUNTING.C2": true, "TSK-MULTI-LOAD-CONTROL.C2": true}
-	for name, calls := range predecessorTests(t) {
-		e, ok := parity.Registry[name]
+	tests := predecessorTests(t)
+	for key, e := range parity.Registry {
+		name, _, _ := strings.Cut(key, "/")
+		calls, ok := tests[name]
 		if !ok {
 			continue // reported by TestRegistryCoversEveryPredecessorTest
 		}
+		name = key
 		switch e.Status {
 		case parity.Compared:
 			if !calls {
@@ -259,8 +267,60 @@ func TestNoTestPendingOnRequestsAndDeviceLimits(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"TestFault", "TestCalibrateOverruledBySafety"} {
-		if e := parity.Registry[name]; e.Status != parity.Pending || e.Owner != "SOL-CORE-LOST-LOADS-AND-FULL-PARITY" {
-			t.Errorf("%s: %+v, want pending on SOL-CORE-LOST-LOADS-AND-FULL-PARITY, which owns faulted, offline and unplugged loads", name, e)
+		if e := parity.Registry[name]; e.Status != parity.Compared && e.Status != parity.Excluded {
+			t.Errorf("%s: %+v, want it compared or excluded by the solution that owns faulted, offline and unplugged loads", name, e)
 		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: the tests of lost, self-stopped and
+// faulted loads and the remaining command tests are compared, or excluded
+// naming the listed divergences their differences rest on; the subtest of a
+// calibration overruled by a reached session target is pending on the task
+// that owns energy accounting, and the rest of that test is compared here.
+func TestLostLoadTestsComparedOrExcluded(t *testing.T) {
+	rests := map[string][]string{
+		"TestChargerOfflineAndReconnect":         {"rise-on-proportional-evidence"},
+		"TestStepDoesNotAliasSamples":            {"rise-on-proportional-evidence"},
+		"TestResumeWatchdogFiresOnce":            {"rise-on-proportional-evidence"},
+		"TestFault":                              {"forced-run-at-once", "start-after-stop-waits-for-confirmation"},
+		"TestReconnectRestartsAtFloor":           {"forced-run-at-once"},
+		"TestCarIdle":                            {"forced-run-at-once", "underdraw-headroom-in-forced-run"},
+		"TestWatchdogNotArmedOnFirstStart":       {"forced-run-at-once", "underdraw-headroom-in-forced-run"},
+		"TestReviewChargingAtZeroDraw":           {"forced-run-at-once", "underdraw-headroom-in-forced-run"},
+		"TestUnplugged":                          {"forced-run-at-once", "unavailable-load-off"},
+		"TestCalibrateOverruledBySafety":         {"unavailable-load-off"},
+		"TestCalibrateOverruledBySafety/offline": nil,
+		"TestCalibrateOverruledBySafety/fault":   nil,
+		"TestReviewResultFinite":                 nil,
+		"TestChargerMeterIntervalUsed":           nil,
+	}
+	for name, keys := range rests {
+		e := parity.Registry[name]
+		switch {
+		case keys == nil && e.Status != parity.Compared:
+			t.Errorf("%s: %+v, want it compared", name, e)
+		case keys != nil && (e.Status != parity.Excluded || !slices.Equal(e.Keys, keys)):
+			t.Errorf("%s: %+v, want it excluded on %q", name, e, keys)
+		}
+	}
+	if e := parity.Registry["TestCalibrateOverruledBySafety/target"]; e.Status != parity.Pending || e.Owner != "TSK-ENERGY-ACCOUNTING.C2" {
+		t.Errorf("TestCalibrateOverruledBySafety/target: %+v, want pending on TSK-ENERGY-ACCOUNTING.C2", e)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: no test remains pending on this
+// solution: each it owned is compared, or excluded on listed divergences, or
+// pending on the task criterion that owns energy accounting, sessions or
+// schedules. A test whose floor rises under a held command, as the voltage
+// changes, is compared (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR).
+func TestNoTestPendingOnLostLoadsAndFullParity(t *testing.T) {
+	for name, e := range parity.Registry {
+		if e.Status == parity.Pending && e.Owner == "SOL-CORE-LOST-LOADS-AND-FULL-PARITY" {
+			t.Errorf("%s is still pending on SOL-CORE-LOST-LOADS-AND-FULL-PARITY", name)
+		}
+	}
+	if e := parity.Registry["TestVoltageFallback"]; e.Status != parity.Compared {
+		t.Errorf("TestVoltageFallback: %+v, want it compared", e)
 	}
 }
