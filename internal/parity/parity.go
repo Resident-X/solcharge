@@ -108,6 +108,10 @@ type Tick struct {
 	// Hold is the reason the predecessor gives for its own command (its hold
 	// reason, "" for none).
 	Hold string
+	// SpansChange: the predecessor's run of surplus evidence at this decision
+	// starts before its own latest change, so surplus it measured before that
+	// change counts towards its command.
+	SpansChange bool
 }
 
 // The predecessor's fixed values for a charger that draws less than it is
@@ -589,12 +593,14 @@ func (h *Harness) finish(tb testing.TB) {
 }
 
 // signature is how a tick differs: the predecessor's command, the core's in
-// the predecessor's terms, the constraint that bound the core and the
-// predecessor's hold reason.
+// the predecessor's terms, the constraint that bound the core, the
+// predecessor's hold reason and whether its run of surplus evidence spans its
+// own latest change.
 type signature struct {
 	oracle, core OracleCommand
 	binding      core.Binding
 	hold         string
+	spansChange  bool
 }
 
 // difference is how the tick differs, as the attribution map keys it.
@@ -612,7 +618,7 @@ func (sig signature) difference() Difference {
 	case delta < 0:
 		d = Below
 	}
-	return Difference{Binding: sig.binding, Direction: d, Hold: sig.hold}
+	return Difference{Binding: sig.binding, Direction: d, Hold: sig.hold, SpansChange: sig.spansChange}
 }
 
 // diffRun is a stretch of consecutive ticks that differ in the same way.
@@ -622,15 +628,17 @@ type diffRun struct {
 }
 
 // differences groups the stream's differing ticks into runs. Every differing
-// tick falls in exactly one run.
-func differences(s *stream) (runs []diffRun, n int) {
+// tick falls in exactly one run. Whether the predecessor's evidence spans its
+// change is part of how a tick differs only where keyed, for an attributed
+// test.
+func differences(s *stream, keyed bool) (runs []diffRun, n int) {
 	for i, r := range s.ticks {
 		c := InOracleTerms(r.core.Command, r.tick)
 		if Same(r.tick.Oracle, c) {
 			continue
 		}
 		n++
-		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding, hold: r.tick.Hold}
+		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding, hold: r.tick.Hold, spansChange: keyed && r.tick.SpansChange}
 		if l := len(runs) - 1; l >= 0 && runs[l].last == i-1 && runs[l].sig == sig {
 			runs[l].last = i
 			continue
@@ -647,7 +655,7 @@ func differences(s *stream) (runs []diffRun, n int) {
 // run names it, the divergence line counts the ticks attributed to each and
 // those attributed to none, and unattributed is that last count.
 func report(test string, e Entry, s *stream, divergence string, attribute func(signature) string) (rep string, unattributed int) {
-	runs, n := differences(s)
+	runs, n := differences(s, attribute != nil)
 	if n == 0 {
 		return "", 0
 	}
@@ -682,8 +690,12 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 		if r.last != r.first {
 			span = fmt.Sprintf("ticks %d to %d (%d ticks)", r.first+1, r.last+1, r.last-r.first+1)
 		}
-		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s; predecessor's hold reason %s)\n",
-			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding, holdReason(r.sig.hold))
+		key := ""
+		if attribute != nil {
+			key = "; " + spans(r.sig.spansChange)
+		}
+		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s; predecessor's hold reason %s%s)\n",
+			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding, holdReason(r.sig.hold), key)
 		if attribute != nil {
 			a := attribute(r.sig)
 			if a == "" {
@@ -703,14 +715,23 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 				continue
 			}
 			for i := r.first; i <= r.last; i++ {
-				fmt.Fprintf(&b, "    %s tick %d at %s: predecessor %s, new core %s; binding constraint %s; core %s the predecessor; predecessor's hold reason %s\n",
+				fmt.Fprintf(&b, "    %s tick %d at %s: predecessor %s, new core %s; binding constraint %s; core %s the predecessor; predecessor's hold reason %s; %s\n",
 					test, i+1, s.ticks[i].tick.Now.Format("2006-01-02 15:04:05 MST"), r.sig.oracle, r.sig.core,
-					r.sig.binding, r.sig.difference().Direction, holdReason(r.sig.hold))
+					r.sig.binding, r.sig.difference().Direction, holdReason(r.sig.hold), spans(r.sig.spansChange))
 			}
 		}
 	}
 	b.WriteString("  divergence: " + divergence)
 	return b.String(), unattributed
+}
+
+// spans names whether the predecessor's run of surplus evidence spans its own
+// latest change.
+func spans(b bool) string {
+	if b {
+		return "predecessor's evidence spans its change"
+	}
+	return "predecessor's evidence within its change"
 }
 
 // holdReason names the predecessor's hold reason, "none" when it gives none.

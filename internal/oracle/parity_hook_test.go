@@ -77,9 +77,66 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		PrevChange:     st.LastChange,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
 		Hold:           string(r.Hold),
+		SpansChange:    evidenceSpansChange(p, st, next, r, now),
 	})
 	return r, next
 }
 
 // ownHarness is a stream observed by a harness of its own.
 type ownHarness interface{ harness() *parity.Harness }
+
+// evidenceSpansChange reports whether the predecessor's run of surplus
+// evidence at this decision starts before its own latest change. The run is
+// read from its state after the step, as its evidence rule reads it: its
+// measured site samples (those it set aside as bridged do not count, and do
+// not break the run), back from the newest, unbroken by a gap longer than the
+// one it allows, over which the surplus supported a level above the current
+// it offered before the decision; the change is the latest it made before
+// the decision. No run, or no change, spans nothing.
+func evidenceSpansChange(p Params, st, next State, r Result, now time.Time) bool {
+	if st.LastChange.IsZero() {
+		return false
+	}
+	start := evidenceRunStart(p, st.LimitA, next.Proven, r, now)
+	return !start.IsZero() && start.Before(st.LastChange)
+}
+
+// evidenceRunStart is the receive time of the oldest sample of the
+// predecessor's run of measured surplus supporting a level above base, as
+// its evidenceLevel finds the run, or zero where there is none.
+func evidenceRunStart(p Params, base float64, proven []sample, r Result, now time.Time) time.Time {
+	var ss []sample
+	for _, s := range proven {
+		if !s.Bridged {
+			ss = append(ss, s)
+		}
+	}
+	if len(ss) == 0 {
+		return time.Time{}
+	}
+	var gaps []time.Duration
+	for i := 1; i < len(ss); i++ {
+		gaps = append(gaps, ss[i].At.Sub(ss[i-1].At))
+	}
+	maxGap := min(2*max(medianDur(gaps), 5*time.Second), p.StaleAfter)
+	last := len(ss) - 1
+	if now.Sub(ss[last].At) > maxGap {
+		return time.Time{}
+	}
+	level := func(w float64) float64 {
+		return math.Min(floorStep(w/r.VoltageV-p.hyst(), p.StepA), r.EffectiveMax)
+	}
+	var start time.Time
+	minW := math.Inf(1)
+	for i := last; i >= 0; i-- {
+		if i < last && ss[i+1].At.Sub(ss[i].At) > maxGap {
+			break
+		}
+		minW = math.Min(minW, -ss[i].W-p.ExportMarginW+r.GridBudgetW)
+		if level(minW) <= base {
+			break
+		}
+		start = ss[i].At
+	}
+	return start
+}

@@ -180,10 +180,11 @@ func (pl *plant) command(now time.Time, a Action) {
 // it follows (parity.RecordedDays). Every tick passes the core's safety
 // check, and every tick whose commands differ must be attributed to a listed
 // divergence by parity.Attribution, by the core's binding constraint, the
-// direction of the difference and the predecessor's hold reason; each tick it
-// does not attribute is reported with the day, its time, both commands, the
-// binding, the direction and the hold reason. A location that is set but holds no feed
-// file, or a feed file the reader does not read, fails.
+// direction of the difference, the predecessor's hold reason and whether the
+// predecessor's run of surplus evidence spans its own latest change; each tick
+// it does not attribute is reported with the day, its time, both commands and
+// all four parts of its key. A location that is set but holds no feed file, or
+// a feed file the reader does not read, fails.
 // Slow: it replays whole days.
 func TestRecordedDayParity(t *testing.T) {
 	if testing.Short() {
@@ -209,5 +210,42 @@ func TestRecordedDayParity(t *testing.T) {
 			}
 			t.Logf("%s: %d samples, %d ticks replayed", d.Name, len(d.Samples), ticks)
 		})
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: the predecessor's run of surplus evidence
+// spans its own latest change where its measured samples supporting a level
+// above its current reach back past that change, the samples it set aside
+// while the change took effect bridged over; a run that starts after the
+// change, or no change at all, spans nothing.
+func TestEvidenceSpansChange(t *testing.T) {
+	p := daemonParams()
+	r := Result{VoltageV: 230, EffectiveMax: 32}
+	t0 := time.Date(2026, 12, 8, 10, 0, 0, 0, sydney)
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	// Surplus 3000 W supports 12.5 A, above the 10 A offered; 1000 W does not.
+	samples := func(before float64) []sample {
+		return []sample{
+			{At: at(0), W: -before}, {At: at(6), W: -before},
+			{At: at(12), W: -3000, Bridged: true}, // taken while the change took effect
+			{At: at(18), W: -3000}, {At: at(24), W: -3000},
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		before float64
+		change time.Time
+		want   bool
+	}{
+		{"surplus before the change counts across it", 3000, at(10), true},
+		{"surplus only since the change", 1000, at(10), false},
+		{"the run starts after the change", 3000, at(-1), false},
+		{"no change", 3000, time.Time{}, false},
+	} {
+		st := State{LimitA: 10, LastChange: c.change}
+		next := State{LimitA: 12.5, Proven: samples(c.before)}
+		if got := evidenceSpansChange(p, st, next, r, at(26)); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }

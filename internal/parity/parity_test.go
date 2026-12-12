@@ -737,21 +737,24 @@ func TestDifferenceDirection(t *testing.T) {
 
 // SOL-CORE-RECORDED-DAY-PARITY.C1: a test judged tick by tick passes when the
 // attribution map attributes every differing tick, by the core's binding
-// constraint, the direction and the predecessor's hold reason, to a listed
-// divergence, and reports each run with its attribution and the ticks
+// constraint, the direction, the predecessor's hold reason and whether the
+// predecessor's run of surplus evidence spans its own latest change, to a
+// listed divergence, and reports each run with its attribution and the ticks
 // attributed to each divergence; a differing tick the map does not attribute
 // fails, however many others it attributes, and is reported on its own with
-// the day, its time, both commands, the core's binding constraint, the
-// direction and the predecessor's hold reason; a map citing a divergence the
-// decision does not list is refused; and agreeing ticks need no attribution.
+// the day, its time, both commands and all four parts of its key; a map
+// citing a divergence the decision does not list is refused; and agreeing
+// ticks need no attribution.
 func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	// The predecessor charges 10 A at ticks 3-4 where the core, its start
 	// delay an hour, stays off: two ticks below, bound by no sustained
-	// surplus, the predecessor giving "start" and then "gap" as its reasons.
+	// surplus, the predecessor giving "start" and then "gap" as its reasons,
+	// its evidence at the second spanning its own latest change.
 	ticks := []Tick{tick(0, pause, 0), tick(1, pause, 0), tick(2, charge10, 0), tick(3, charge10, 0), tick(4, pause, 0)}
 	ticks[2].Hold, ticks[3].Hold = "start", "gap"
+	ticks[3].SpansChange = true
 	start := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start"}
-	gap := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap"}
+	gap := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true}
 
 	ft, _ := attributed(map[Difference]string{start: "grid-budget-dropped", gap: "grid-budget-dropped"}, false, ticks...)
 	if len(ft.errs) != 0 {
@@ -763,8 +766,8 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	for _, want := range []string{
 		"oracle test TestSeeded/2026-12-07/feed.csv (stream 1; judged tick by tick through the attribution map)",
 		"2 of 5 ticks differ, in 2 run(s)",
-		"run 1: tick 3 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason start)",
-		"run 2: tick 4 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason gap)",
+		"run 1: tick 3 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason start; predecessor's evidence within its change)",
+		"run 2: tick 4 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason gap; predecessor's evidence spans its change)",
 		`core below the predecessor, attributed to "grid-budget-dropped"`,
 		`divergence: 2 tick(s) attributed to "grid-budget-dropped"`,
 	} {
@@ -786,7 +789,7 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	for _, want := range []string{
 		`divergence: 1 tick(s) attributed to "grid-budget-dropped"; 1 tick(s) attributed to no divergence: they rest on no listed divergence`,
 		"ticks attributed to no divergence:\n    TestSeeded/2026-12-07/feed.csv tick 4 at " + ticks[3].Now.Format("2006-01-02 15:04:05 MST") +
-			": predecessor charge 10 A, new core off; binding constraint no-sustained-surplus; core below the predecessor; predecessor's hold reason gap\n",
+			": predecessor charge 10 A, new core off; binding constraint no-sustained-surplus; core below the predecessor; predecessor's hold reason gap; predecessor's evidence spans its change\n",
 	} {
 		if !strings.Contains(ft.errs[0], want) {
 			t.Errorf("report lacks %q:\n%s", want, ft.errs[0])
@@ -796,10 +799,20 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 		t.Errorf("an attributed tick is listed as unattributed:\n%s", ft.errs[0])
 	}
 
+	// The same binding, direction and hold reason, the predecessor's evidence
+	// not spanning its change, is another mechanism, not attributed.
+	within := gap
+	within.SpansChange = false
+	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", within: "grid-budget-dropped"}, false, ticks...)
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "tick 4 at "+ticks[3].Now.Format("2006-01-02 15:04:05 MST")) ||
+		!strings.Contains(ft.errs[0], "1 tick(s) attributed to no divergence") {
+		t.Errorf("evidence spanning the change where the map attributes it within: %v", ft.errs)
+	}
+
 	// The same difference in the other direction is not attributed.
 	ft, _ = attributed(map[Difference]string{
-		{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "start"}: "grid-budget-dropped",
-		{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "gap"}:   "grid-budget-dropped",
+		{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "start"}:                  "grid-budget-dropped",
+		{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "gap", SpansChange: true}: "grid-budget-dropped",
 	}, false, ticks...)
 	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "core below the predecessor, attributed to no divergence") ||
 		!strings.Contains(ft.errs[0], "divergence: 2 tick(s) attributed to no divergence: they rest on no listed divergence") {
@@ -808,8 +821,8 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 
 	// A binding constraint the map does not attribute fails.
 	ft, _ = attributed(map[Difference]string{
-		{Binding: core.BindingLatest, Direction: Below, Hold: "start"}: "grid-budget-dropped",
-		{Binding: core.BindingLatest, Direction: Below, Hold: "gap"}:   "grid-budget-dropped",
+		{Binding: core.BindingLatest, Direction: Below, Hold: "start"}:                  "grid-budget-dropped",
+		{Binding: core.BindingLatest, Direction: Below, Hold: "gap", SpansChange: true}: "grid-budget-dropped",
 	}, false, ticks...)
 	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "attributed to no divergence") {
 		t.Errorf("a binding constraint the map does not attribute: %v", ft.errs)
