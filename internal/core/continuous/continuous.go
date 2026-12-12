@@ -361,19 +361,54 @@ func (cfg Config) guaranteed(g float64) float64 {
 // ceiling is the highest level a start or rise from cmdW may reach under the
 // hold through a cycling house load and the headroom under the lowest import
 // cap in force, and the limit that sets it: the cycling hold where both set
-// the same level. It is +Inf when neither is in force.
+// the same level. It is +Inf when neither is in force. Under a cap with no
+// measurement of the load's draw to pair the site's with, it is the command
+// in force: no capped start or rise.
 func (cfg Config) ceiling(in Inputs, cmdW float64, s State) (float64, Limit) {
 	cyc, capW := math.Inf(1), math.Inf(1)
 	if s.Cycling {
 		cyc = math.Max(cfg.GuaranteedLevel(in.AllowanceW), cfg.step(s.PreStepW-s.CutW))
 	}
 	if in.CapW > 0 && in.GridFresh {
-		capW = cfg.step(math.Max(cmdW, 0) + in.CapW - in.Grid.Value)
+		capW = math.Max(cmdW, 0)
+		if w, ok := cfg.capLevel(in, cmdW); ok {
+			capW = w
+		}
 	}
 	if capW < cyc {
 		return capW, ImportCap
 	}
 	return cyc, Cycling
+}
+
+// capLevel is the most the load may draw under the lowest import cap in
+// force, on the latest fresh site measurement: the cap plus the surplus that
+// measurement shows with the load counted at the lowest draw its own
+// measurements around it allow, as the window pairs them (the newest sample,
+// or a site measurement awaiting the load's next measurement counted at its
+// measurement just before), and at no more than its command, cmdW. A site
+// measurement taken while the load was changing, or a load drawing below or
+// above its command within the tolerance, so never makes the level higher
+// than the cap allows: it errs low, under-estimating the headroom a start or
+// rise may take and over-estimating the excess a reduction must remove
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). ok is false
+// with no cap in force, the site measurement stale, or no measurement of the
+// load's draw paired or awaiting: then there is no level to take.
+func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
+	if !(in.CapW > 0) || !in.GridFresh {
+		return 0, false
+	}
+	newestW, ok := in.Window.Ceiling()
+	if latest, has := in.Window.Latest(); has {
+		if !ok || latest.W < newestW {
+			newestW = latest.W
+		}
+		ok = true
+	}
+	if !ok {
+		return 0, false
+	}
+	return cfg.step(in.CapW + math.Min(math.Max(cmdW, 0)-in.Grid.Value, newestW)), true
 }
 
 // bound is next held to the ceiling: a start or rise never above it, never
@@ -480,8 +515,13 @@ func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 // measurement above the cap and starts again whenever one shows import back
 // under it; stale measurements neither start nor stop it. Once it has run,
 // a fresh measurement above the cap reduces the command by at least the
-// excess it shows, rounded up to whole steps, to off where that leaves less
-// than the floor; a further reduction waits the configured interval after
+// excess it shows, rounded up to whole steps, and while the load's draw is
+// fresh to no more than the level that brings that measurement's import
+// under the cap with the load counted as a start or rise counts it
+// ([Config.capLevel]), so a load drawing below its command is reduced by
+// what it really draws; to off where that leaves less than the floor. With
+// the draw stale the window counts the load at nothing, so only the excess
+// bounds the reduction. A further reduction waits the configured interval after
 // the last, for a measurement taken after it. It returns the level it
 // reduces to and whether it reduces.
 func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
@@ -504,6 +544,9 @@ func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (fl
 		return cmdW, false, s
 	}
 	w := cmdW - cfg.stepUp(g.Value-in.CapW)
+	if capW, ok := cfg.capLevel(in, cmdW); ok && in.DrawFresh {
+		w = math.Min(w, capW)
+	}
 	if w < cfg.FloorW {
 		w = 0
 	}

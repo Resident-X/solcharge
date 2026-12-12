@@ -250,3 +250,107 @@ func TestRiseLimitedByTheCapHeadroom(t *testing.T) {
 		}
 	}
 }
+
+// capCfg is a controller with a 5 s response time and a 300 W tolerance, for
+// the cap headroom tests below.
+func capCfg() Config {
+	return Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
+		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 5 * time.Second, ExportMarginW: 100, HysteresisW: 50,
+		StartTime: time.Minute, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
+		ToleranceW: 300}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C2: a raise of guaranteed draw under a 3000 W cap
+// counts the load as the site measurement saw it. A grid reading of 2500 W
+// taken just after a raise from 1500 to 2000 W, before the load's draw rose,
+// pairs at the 1500 W draw before it: the import with the load at its 2000 W
+// command is already 3000 W, so the raise is held at the command, naming the
+// cap, not taken to 2500 W (3500 W of import). The same holds while that
+// reading still awaits the load's next measurement.
+// REQ-RAISE-UNDER-CAP-001.C1, OBL-SAFETY-001.C9
+func TestCapHeadroomCountsALaggingGridReadingAtTheDrawItSaw(t *testing.T) {
+	cfg := capCfg()
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	gridAt := t0.Add(8 * time.Second)
+	raised := State{Change: t0, FromW: 1500}
+	draw := site.Reading{Value: 2000, Received: t0.Add(9 * time.Second)}
+	grid := site.Reading{Value: 2500, Received: gridAt}
+	const houseW = 2500 - 1500 // import the grid reading shows less the load's draw then
+	for _, c := range []struct {
+		name string
+		w    site.Window
+	}{
+		{"paired", site.Window{Samples: []site.Sample{{At: gridAt, W: 1500 - 2500, Mean: 1500 - 2500, MidChange: true}}}},
+		{"awaiting", site.Window{Awaiting: []site.Awaiting{{Sample: site.Sample{At: gridAt, W: 1500 - 2500, Mean: 1500 - 2500}, GridW: 2500, BeforeW: 1500}}}},
+	} {
+		in := Inputs{Draw: draw, DrawFresh: true, Grid: grid, GridFresh: true, CapW: 3000, AllowanceW: 5000, Window: c.w}
+		got, why, _ := Command(cfg, in, 2000, raised)
+		if houseW+got > in.CapW || why != ImportCap {
+			t.Errorf("%s: raised to %v W naming %d: import %v W over the %v W cap, want at most %v W naming %d",
+				c.name, got, why, houseW+got, in.CapW, in.CapW-houseW, ImportCap)
+		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C2: a load drawing below or above its 2000 W
+// command within the tolerance is counted as its measurements show it and at
+// no more than its command, so a raise under a 3000 W cap leaves import at or
+// under the cap whether the load then draws its new command (drawing below)
+// or keeps its offset above it (drawing above).
+// REQ-RAISE-UNDER-CAP-001.C1, OBL-SAFETY-001.C9
+func TestCapHeadroomCountsADrawOffItsCommand(t *testing.T) {
+	cfg := capCfg()
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	now := t0.Add(time.Minute)
+	running := State{Change: t0}
+	for _, c := range []struct {
+		name         string
+		drawW, wantW float64
+	}{
+		{"drawing below", 1700, 2200},
+		{"drawing above", 2100, 2500},
+	} {
+		const gridW, cmdW = 2500, 2000
+		w := site.Window{Samples: []site.Sample{{At: now, W: c.drawW - gridW, Mean: c.drawW - gridW}}}
+		in := Inputs{Draw: site.Reading{Value: c.drawW, Received: now}, DrawFresh: true, CapW: 3000, AllowanceW: 5000,
+			Grid: site.Reading{Value: gridW, Received: now}, GridFresh: true, Window: w}
+		got, why, _ := Command(cfg, in, cmdW, running)
+		after := gridW - c.drawW + math.Max(got, got+c.drawW-cmdW)
+		if got != c.wantW || after > in.CapW || why != ImportCap {
+			t.Errorf("%s: raised to %v W naming %d, import after %v W; want %v W naming %d, import at most %v W",
+				c.name, got, why, after, c.wantW, ImportCap, in.CapW)
+		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C3: a cap reduction of a load drawing 2000 W on a
+// 3000 W command, with import 500 W over a 3000 W cap, is enough to bring that
+// import under the cap with the load counted as its measurements show it:
+// to 1500 W, not the 2500 W that taking the excess off the command would
+// leave, which the load would not notice. With the load's draw stale, only
+// the excess bounds it (the window then counts the load at nothing).
+// REQ-RAISE-UNDER-CAP-001.C2, OBL-SAFETY-001.C9
+func TestCapReductionCountsTheLoadAtItsMeasuredDraw(t *testing.T) {
+	cfg := capCfg()
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	const gridW, drawW, cmdW = 3500, 2000, 3000
+	w := site.Window{Samples: []site.Sample{{At: now, W: drawW - gridW, Mean: drawW - gridW}}}
+	for _, c := range []struct {
+		name  string
+		fresh bool
+		wantW float64
+	}{
+		{"draw fresh", true, 1500},
+		{"draw stale", false, 2500},
+	} {
+		in := Inputs{Draw: site.Reading{Value: drawW, Received: now}, DrawFresh: c.fresh, CapW: 3000,
+			Grid: site.Reading{Value: gridW, Received: now}, GridFresh: true, Window: w}
+		got, ok, _ := cfg.CapReduce(in, cmdW, State{}, now)
+		if !ok || got != c.wantW {
+			t.Errorf("%s: reduced to %v W (%v), want %v W", c.name, got, ok, c.wantW)
+		}
+		if c.fresh && gridW-drawW+math.Min(got, drawW) > in.CapW {
+			t.Errorf("%s: import after the reduction %v W, over the %v W cap", c.name, gridW-drawW+math.Min(got, drawW), in.CapW)
+		}
+	}
+}
