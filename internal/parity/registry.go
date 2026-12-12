@@ -27,9 +27,10 @@ const (
 	// Attributed: the test is judged tick by tick: every tick whose commands
 	// differ must be attributed by the harness's [Attribution] map to a listed
 	// divergence, by the core's binding constraint, the direction of the
-	// difference, the predecessor's hold reason and whether the predecessor's
-	// run of surplus evidence spans its own latest change; a differing tick the map
-	// does not attribute fails the test.
+	// difference, the predecessor's hold reason, whether the predecessor's
+	// run of surplus evidence spans its own latest change and whether its
+	// measured run met its evidence need; a differing tick the map does not
+	// attribute fails the test.
 	Attributed
 )
 
@@ -138,9 +139,10 @@ func (d Direction) String() string {
 
 // Difference is how a tick's commands differ, as the attribution map keys
 // it: the core's binding constraint, the direction of the difference, the
-// reason the predecessor gives for its own command (its hold reason) and
+// reason the predecessor gives for its own command (its hold reason),
 // whether the predecessor's run of surplus evidence spans its own latest
-// change, so each key names one mechanism.
+// change and whether its measured run met its evidence need (or it did not
+// rise), so each key names one mechanism.
 type Difference struct {
 	Binding     core.Binding
 	Direction   Direction

@@ -599,8 +599,8 @@ func (h *Harness) finish(tb testing.TB) {
 
 // signature is how a tick differs: the predecessor's command, the core's in
 // the predecessor's terms, the constraint that bound the core, the
-// predecessor's hold reason and whether its run of surplus evidence spans its
-// own latest change.
+// predecessor's hold reason, whether its run of surplus evidence spans its
+// own latest change and whether its measured run met its evidence need.
 type signature struct {
 	oracle, core OracleCommand
 	binding      core.Binding
@@ -635,8 +635,8 @@ type diffRun struct {
 
 // differences groups the stream's differing ticks into runs. Every differing
 // tick falls in exactly one run. Whether the predecessor's evidence spans its
-// change is part of how a tick differs only where keyed, for an attributed
-// test.
+// change and whether its measured run met its need are part of how a tick
+// differs only where keyed, for an attributed test.
 func differences(s *stream, keyed bool) (runs []diffRun, n int) {
 	for i, r := range s.ticks {
 		c := InOracleTerms(r.core.Command, r.tick)

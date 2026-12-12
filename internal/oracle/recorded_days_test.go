@@ -183,7 +183,7 @@ func (pl *plant) command(now time.Time, a Action) {
 // direction of the difference, the predecessor's hold reason and whether the
 // predecessor's run of surplus evidence spans its own latest change; each tick
 // it does not attribute is reported with the day, its time, both commands and
-// all four parts of its key. A location that is set but holds no feed file, or
+// all five parts of its key. A location that is set but holds no feed file, or
 // a feed file the reader does not read, fails.
 // Slow: it replays whole days.
 func TestRecordedDayParity(t *testing.T) {
