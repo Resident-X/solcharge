@@ -490,72 +490,83 @@ func TestMidChangeSampleEndsTheStretch(t *testing.T) {
 }
 
 // unmeasuredStep advances run and window by one tick at now on a fresh grid
-// reading of surplus surplusW, received at received, with the load's draw
-// last measured at drawAt.
-func unmeasuredStep(cfg Config, run *Run, w Window, surplusW float64, received, drawAt, now time.Duration) Window {
-	in := Inputs{Grid: reading(-surplusW, at(received))}
+// reading gridW received at received, with the load's draw last measured at
+// drawAt drawing drawW.
+func unmeasuredStep(cfg Config, run *Run, w Window, gridW, drawW float64, received, drawAt, now time.Duration) Window {
+	in := Inputs{Grid: reading(gridW, at(received))}
 	*run = NextRun(cfg, *run, in, at(now))
-	return NextWindow(cfg, w, *run, in, reading(0, at(drawAt)), drawB, func(time.Time) bool { return false },
+	return NextWindow(cfg, w, *run, in, reading(drawW, at(drawAt)), drawB, func(time.Time) bool { return false },
 		5*time.Minute, at(now))
 }
 
 // SOL-CORE-RAISE-AND-START.C3: a site measurement taken while the load's own
-// draw is not freshly measured ends the stretch, however long the gap bound:
-// the surplus it saw is unknown, so evidence restarts at the first sample
-// after the draw is measured again. A tick that brings no new site
-// measurement ends nothing.
-// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2
-func TestUnmeasuredDrawEndsTheStretch(t *testing.T) {
+// draw is not freshly measured is a sample at once, counting the draw at
+// zero, the lowest it can be: it understates surplus by whatever the load
+// was drawing and never overstates it. It does not end the stretch, so the
+// span stays one stretch within the gap bound, and a dip it shows is never
+// bridged: evidence at a level it fails restarts after it. A tick that brings
+// no new site measurement adds nothing.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-START-SUSTAINED-001.C2, REQ-RAISE-BOUND-001.C2
+func TestUnmeasuredDrawCountsAtZero(t *testing.T) {
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
 	for _, maxGap := range gaps {
 		t.Run(fmt.Sprintf("gap bound %s", maxGap), func(t *testing.T) {
 			cfg := Config{Grid: grid, MaxGap: maxGap, Smooth: 30 * time.Second}
 			var w Window
 			var run Run
-			for i := range 5 { // 0..20 s, the draw measured at every one
+			for i := range 5 { // 0..20 s: the load draws 1000 W, measured, on 3000 W of surplus
 				d := time.Duration(i) * 5 * time.Second
-				w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
+				w = unmeasuredStep(cfg, &run, w, -2000, 1000, d, d, d)
 			}
 			// The draw goes stale at 50 s; a tick then with no new site
-			// measurement ends nothing.
-			w = unmeasuredStep(cfg, &run, w, 3000, 20*time.Second, 20*time.Second, 50*time.Second)
-			if len(w.Samples) != 0 && maxGap < 30*time.Second {
-				t.Fatalf("setup: %d samples", len(w.Samples))
+			// measurement adds nothing.
+			w = unmeasuredStep(cfg, &run, w, -2000, 1000, 20*time.Second, 20*time.Second, 50*time.Second)
+			if want := map[bool]int{true: 0, false: 5}[maxGap < 30*time.Second]; len(w.Samples) != want {
+				t.Fatalf("no new site measurement, draw stale: %d samples, want %d", len(w.Samples), want)
 			}
-			if maxGap >= 30*time.Second && len(w.Samples) != 5 {
-				t.Fatalf("no new site measurement, draw stale: %d samples, want the 5 kept", len(w.Samples))
-			}
-			// Site measurements at 50 and 55 s, the draw unmeasured, show a dip.
-			for _, d := range []time.Duration{50 * time.Second, 55 * time.Second} {
-				if w = unmeasuredStep(cfg, &run, w, -2000, d, 20*time.Second, d); len(w.Samples) != 0 || !run.Active() {
-					t.Fatalf("at %s with the draw unmeasured: %d samples (run %+v), want none", d, len(w.Samples), run)
+			// Site measurements at 50 and 55 s, the draw unmeasured: the first
+			// shows the same export, the second a dip into import.
+			for _, c := range []struct {
+				d            time.Duration
+				gridW, wantW float64
+			}{{50 * time.Second, -2000, 2000}, {55 * time.Second, 1000, -1000}} {
+				w = unmeasuredStep(cfg, &run, w, c.gridW, 1000, c.d, 20*time.Second, c.d)
+				if n := len(w.Samples); n == 0 || w.Samples[n-1].At != at(c.d) || w.Samples[n-1].W != c.wantW || len(w.Awaiting) != 0 {
+					t.Fatalf("at %s with the draw unmeasured: %+v, awaiting %+v; want a sample at once of %v W, the draw at zero",
+						c.d, w.Samples, w.Awaiting, c.wantW)
 				}
 			}
 			for i := range 4 { // the draw measured again from 60 s
 				d := time.Duration(60+5*i) * time.Second
-				w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
+				w = unmeasuredStep(cfg, &run, w, -2000, 1000, d, d, d)
 			}
 			if got := w.SustainedFor(cfg, above(2000)); got != 15*time.Second {
-				t.Errorf("sustained at 2 kW for %s, want 15 s: from 60 s, never across the unmeasured span", got)
+				t.Errorf("sustained at 2 kW for %s, want 15 s: from 60 s, never across the dip", got)
+			}
+			want := 75 * time.Second // from 0 s: the 30 s with no site measurement is bridged
+			if maxGap < 30*time.Second {
+				want = 25 * time.Second // from 50 s: the unmeasured samples start the stretch
+			}
+			if got := w.SustainedFor(cfg, above(-2000)); got != want {
+				t.Errorf("sustained at all for %s, want %s: unmeasured samples never end the stretch", got, want)
 			}
 		})
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a site measurement first seen while the
-// load's own draw is not freshly measured never becomes a sample, even when
-// the draw is measured again on a later tick while it is still the newest
-// site measurement: it is the window's barrier, and evidence restarts at the
-// first site measurement after it. This holds with samples before it and with
+// SOL-CORE-RAISE-AND-START.C3, REQ-START-SUSTAINED-001.C2: a site
+// measurement with no fresh measurement of the load's draw before it is a
+// sample at once, counting the draw at zero, with samples before it and with
 // an empty window, as when the load's first meter reading arrives after a
-// site measurement.
-// REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-START-SUSTAINED-001.C1
-func TestUntrustedMeasurementNeverBecomesASample(t *testing.T) {
+// site measurement. The load's next reading does not pair it again: it is
+// evidence already, and evidence goes on through it.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-NO-OVERSTATED-SURPLUS-001.C5
+func TestUnmeasuredSiteMeasurementIsASampleAtOnce(t *testing.T) {
 	for _, maxGap := range gaps {
 		for _, c := range []struct {
 			name       string
-			before     bool          // samples were taken before the untrusted one
-			untrusted  time.Duration // its receive time
+			before     bool          // samples were taken before the unmeasured one
+			unmeasured time.Duration // its receive time
 			drawBefore time.Duration // the load's last draw reading before it
 		}{
 			{"after samples", true, 50 * time.Second, 20 * time.Second},
@@ -570,25 +581,26 @@ func TestUntrustedMeasurementNeverBecomesASample(t *testing.T) {
 						break
 					}
 					d := time.Duration(i) * 5 * time.Second
-					w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
+					w = unmeasuredStep(cfg, &run, w, -2000, 1000, d, d, d)
 				}
-				u := c.untrusted
-				w = unmeasuredStep(cfg, &run, w, 3000, u, c.drawBefore, u)
-				if len(w.Samples) != 0 || w.Barrier != at(u) {
-					t.Fatalf("setup: %d samples, barrier %s", len(w.Samples), w.Barrier.Sub(t0))
+				u := c.unmeasured
+				w = unmeasuredStep(cfg, &run, w, -2000, 1000, u, c.drawBefore, u)
+				n := len(w.Samples)
+				if n == 0 || w.Samples[n-1].At != at(u) || w.Samples[n-1].W != 2000 || len(w.Awaiting) != 0 {
+					t.Fatalf("setup: %+v, awaiting %+v; want a sample at %s of 2000 W", w.Samples, w.Awaiting, u)
 				}
-				// The draw is measured again 5 s on; the untrusted site
-				// measurement is still the newest.
-				if w = unmeasuredStep(cfg, &run, w, 3000, u, u+5*time.Second, u+5*time.Second); len(w.Samples) != 0 {
-					t.Fatalf("the site measurement at %s became a sample once the draw was measured again: %+v", u, w.Samples)
+				// The draw is measured again 5 s on; the unmeasured site
+				// measurement is still the newest, and stays as it was.
+				if w = unmeasuredStep(cfg, &run, w, -2000, 1000, u, u+5*time.Second, u+5*time.Second); len(w.Samples) != n ||
+					w.Samples[n-1].W != 2000 {
+					t.Fatalf("the load measured again after the site measurement at %s: %+v", u, w.Samples)
 				}
 				for i := range 3 {
 					d := u + time.Duration(10+5*i)*time.Second
-					w = unmeasuredStep(cfg, &run, w, 3000, d, d, d)
+					w = unmeasuredStep(cfg, &run, w, -2000, 1000, d, d, d)
 				}
-				if first := w.Samples[0].At; first != at(u+10*time.Second) || len(w.Samples) != 3 {
-					t.Errorf("%d samples from %s, want 3 from %s: evidence restarts after the barrier",
-						len(w.Samples), first.Sub(t0), u+10*time.Second)
+				if got := w.SustainedFor(cfg, func(Sample) bool { return true }); got < 20*time.Second {
+					t.Errorf("sustained %s, want at least 20 s: from the unmeasured site measurement at %s on", got, u)
 				}
 			})
 		}
@@ -700,52 +712,58 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a site measurement that cannot be paired with
-// the load's draw never becomes a sample and ends the stretch: one still
-// awaiting when the load's draw goes stale, and one whose load was first
-// measured after it. A site measurement first seen mid-change stays
-// mid-change when paired, whatever the load's state says by then.
+// SOL-CORE-RAISE-AND-START.C3: where the load's draw just before or just
+// after a site measurement is missing, the sample counts the draw at zero,
+// the lowest it can be: one still awaiting when the load's draw goes stale
+// becomes a sample so counted, and so does one whose load was first measured
+// after it, or whose load reading before it had gone stale by then. A load
+// reading that arrives later pairs none of them again. A site measurement
+// first seen mid-change stays mid-change when paired, whatever the load's
+// state says by then.
 // REQ-NO-OVERSTATED-SURPLUS-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C4
-func TestUnpairedSiteMeasurementEndsTheStretch(t *testing.T) {
+func TestMissingDrawCountsAtZero(t *testing.T) {
 	p := newPairer(t)
 	p.cfg.MaxGap = time.Minute
 	for d := time.Duration(0); d <= 20; d += 5 {
-		p.grid, p.draw = reading(-3000, at(d*time.Second)), reading(0, at(d*time.Second))
+		p.grid, p.draw = reading(-3000, at(d*time.Second)), reading(1000, at(d*time.Second))
 		p.tick(d * time.Second)
 	}
 	p.grid = reading(-3000, at(25*time.Second)) // the load's meter falls silent
 	p.tick(25 * time.Second)
-	if len(p.w.Awaiting) != 1 || len(p.w.Samples) != 5 {
-		t.Fatalf("setup: %d awaiting, %d samples", len(p.w.Awaiting), len(p.w.Samples))
+	if c, ok := p.w.Ceiling(); len(p.w.Awaiting) != 1 || len(p.w.Samples) != 5 || !ok || c != 4000 {
+		t.Fatalf("setup: %d awaiting (ceiling %v), %d samples", len(p.w.Awaiting), c, len(p.w.Samples))
 	}
 	p.tick(50 * time.Second) // the reading at 20 s is stale
-	if len(p.w.Awaiting) != 0 || len(p.w.Samples) != 0 || p.w.Barrier != at(25*time.Second) {
-		t.Fatalf("the draw stale while a site measurement awaited it: %+v; want it the barrier and no samples", p.w)
+	if s, ok := p.sample(25 * time.Second); !ok || s.W != 3000 || len(p.w.Awaiting) != 0 || len(p.w.Samples) != 6 {
+		t.Fatalf("the draw stale while a site measurement awaited it: %+v, awaiting %+v; want it a sample of 3000 W, the draw at zero",
+			p.w.Samples, p.w.Awaiting)
 	}
-	p.draw = reading(0, at(55*time.Second))
+	p.draw = reading(1000, at(55*time.Second))
 	p.tick(55 * time.Second)
-	if len(p.w.Samples) != 0 {
-		t.Fatalf("the site measurement at 25 s became a sample once the draw was measured again: %+v", p.w.Samples)
+	if s, _ := p.sample(25 * time.Second); s.W != 3000 || len(p.w.Samples) != 6 {
+		t.Fatalf("the draw measured again: %+v; want the site measurement at 25 s unchanged", p.w.Samples)
 	}
 
 	// The load's first reading ever arrives after the site measurement, and
 	// the first tick sees both.
 	p = newPairer(t)
-	p.grid, p.draw = reading(-3000, at(0)), reading(0, at(3*time.Second))
+	p.grid, p.draw = reading(-3000, at(0)), reading(1000, at(3*time.Second))
 	p.tick(5 * time.Second)
-	if len(p.w.Samples) != 0 || len(p.w.Awaiting) != 0 || p.w.Barrier != at(0) {
-		t.Fatalf("no load reading before the site measurement: %+v; want it the barrier", p.w)
+	if s, ok := p.sample(0); !ok || s.W != 3000 || len(p.w.Awaiting) != 0 {
+		t.Fatalf("no load reading before the site measurement: %+v, awaiting %+v; want a sample of 3000 W", p.w.Samples, p.w.Awaiting)
 	}
 	// The load's reading before the site measurement had gone stale by then,
-	// though a tick saw it fresh and the reading after it is fresh. The
-	// site measurement before, at 25 s, is paired and then dropped with it.
+	// though a tick saw it fresh and the reading after it is fresh. The site
+	// measurement before, at 25 s, is paired at the lower of its readings.
 	p = newPairer(t)
-	p.draw, p.grid = reading(0, at(0)), reading(-3000, at(25*time.Second))
+	p.draw, p.grid = reading(1000, at(0)), reading(-3000, at(25*time.Second))
 	p.tick(25 * time.Second)
-	p.grid, p.draw = reading(-3000, at(32*time.Second)), reading(0, at(33*time.Second))
+	p.grid, p.draw = reading(-3000, at(32*time.Second)), reading(2000, at(33*time.Second))
 	p.tick(35 * time.Second)
-	if len(p.w.Samples) != 0 || len(p.w.Awaiting) != 0 || p.w.Barrier != at(32*time.Second) {
-		t.Fatalf("the load's reading before the site measurement stale at it: %+v; want it the barrier", p.w)
+	s25, ok25 := p.sample(25 * time.Second)
+	s32, ok32 := p.sample(32 * time.Second)
+	if !ok25 || s25.W != 4000 || !ok32 || s32.W != 3000 || len(p.w.Awaiting) != 0 {
+		t.Fatalf("the load's reading before the site measurement stale at it: %+v; want 4000 W at 25 s and 3000 W at 32 s", p.w.Samples)
 	}
 
 	// First seen mid-change, paired once the load has responded.
@@ -764,8 +782,10 @@ func TestUnpairedSiteMeasurementEndsTheStretch(t *testing.T) {
 // SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window holds one unbroken run:
 // stale site data empties it, a gap longer than the bound between samples
 // (or since the last) drops everything before it, and a site measurement
-// with the draw unmeasured adds no sample and drops everything before it. Samples older than the keep time go, except the newest of them,
-// and the window never shares storage with the one it came from.
+// with the draw unmeasured adds a sample, counting the draw at zero, and
+// keeps everything before it. Samples older than the keep time go, except the
+// newest of them, and the window never shares storage with the one it came
+// from.
 // REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
 func TestWindowFollowsTheRun(t *testing.T) {
 	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
@@ -797,15 +817,15 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Samples) != 0 {
 		t.Errorf("13 s with no new reading kept %d samples, or the old reading came back", len(quiet.Samples))
 	}
-	// The load's draw unmeasured: a new site measurement adds no sample and
-	// drops the earlier ones at once, though the run goes on
+	// The load's draw unmeasured: a new site measurement is a sample at once,
+	// the draw counted at zero, and the earlier ones stay
 	// (SOL-CORE-RAISE-AND-START.C3).
 	r = at15
 	in := Inputs{Grid: reading(-3000, at(20*time.Second))}
 	r = NextRun(cfg, r, in, at(20*time.Second))
 	unmeasured := NextWindow(cfg, w, r, in, Reading{}, drawB, func(time.Time) bool { return false }, time.Minute, at(20*time.Second))
-	if len(unmeasured.Samples) != 0 || !r.Active() {
-		t.Errorf("a site measurement with the draw unmeasured kept %d samples (run %+v)", len(unmeasured.Samples), r)
+	if n := len(unmeasured.Samples); n != 5 || unmeasured.Samples[n-1].W != 3000 || !r.Active() {
+		t.Errorf("a site measurement with the draw unmeasured: %+v (run %+v), want 5 samples, the last of 3000 W", unmeasured.Samples, r)
 	}
 	var long Window
 	run = Run{}

@@ -23,8 +23,8 @@ import (
 type Config struct {
 	// Site is the site layer's configuration, whose gap rule bounds how long
 	// a stretch of sustained surplus survives missing site measurements only:
-	// a site measurement taken mid-change, or while the load's own draw is
-	// not freshly measured, ends the stretch. The decision step sets it, and
+	// a site measurement taken mid-change ends the stretch. The decision step
+	// sets it, and
 	// FloorW, from the one place each is configured.
 	Site site.Config
 	// FloorW and MaxW bound the load's command when it runs; StepW is the
@@ -242,14 +242,15 @@ func (cfg Config) judge(in Inputs, w site.Window, cmdW float64, s State) (float6
 // one's recent mean (the configured smoothing span), less the margin and the
 // hysteresis, each with the allowance, must cover the floor, as the
 // predecessor compares its smoothed surplus with the floor before a start.
-// A mid-change sample, or a site measurement that could not be paired with
-// the load's draw, ends the stretch (see site.Window.SustainedFor). A start
-// is judged on every tick, not once per site measurement, so a load that
-// becomes available after surplus has persisted starts at once; persistence
-// is still measured only over the samples, never to the current time. No
-// start goes ahead while a site measurement awaiting the load's next
-// measurement, at the most it could show once paired, would fail the test
-// every sample of the stretch passes.
+// A mid-change sample ends the stretch (see site.Window.SustainedFor); a
+// sample taken while the load's draw was unmeasured counts it at zero, so
+// surplus seen before the load became available counts. A start is judged on
+// every tick, not once per site measurement, so a load that becomes
+// available after surplus has persisted starts at once; persistence is still
+// measured only over the samples, never to the current time. No start goes
+// ahead while a site measurement awaiting the load's next measurement, at
+// the most it could show once paired, would fail the test every sample of
+// the stretch passes.
 func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (float64, Limit, State) {
 	floorOK := func(x site.Sample) bool {
 		return cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) >= cfg.FloorW &&
