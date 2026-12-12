@@ -780,13 +780,17 @@ func (cfg Config) lost(in Inputs, now time.Time) bool {
 // session. It is counted at its last command until its declared fail-safe
 // time has passed since the core last commanded it, and at its declared
 // fail-safe draw after that. Once it reports again it resumes at no more than
-// its floor ([State.Restart]).
+// its floor ([State.Restart]). Its usual excess over its command is
+// forgotten.
 func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
 	next := prev
 	if next.LostSince.IsZero() {
 		next.LostSince = now
 	}
 	next.Restart = BindingLost
+	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: its usual excess over its command
+	// is not known again until it is measured outside any change.
+	next.Control = next.Control.LinkLost()
 	counted := prev.Command.W
 	if !(now.Sub(prev.CommandedAt) < cfg.Load.FailSafeTime) {
 		counted = cfg.Load.FailSafeW

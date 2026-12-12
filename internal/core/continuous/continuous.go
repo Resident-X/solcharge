@@ -243,6 +243,14 @@ type State struct {
 	LastFresh bool
 	// Cap is the timing of the reductions for the lowest import cap in force.
 	Cap CapStretch
+	// ExcessW is the load's usual excess over its command: how much it drew
+	// above its command at its latest measurement outside any change, never
+	// less than nothing. ExcessKnown is false until the load has been so
+	// measured since it was last started or its link was last lost; until
+	// then a measurement taken before a change's response time passed is
+	// counted as it is (site.Commands.Settled).
+	ExcessW     float64
+	ExcessKnown bool
 }
 
 // CapStretch is the timing of the reductions for one import cap: OverSince is
@@ -265,10 +273,20 @@ type cutRun struct {
 
 // Observe updates the state with this tick's measurement of the load's draw,
 // before a decision. cmdW is the command in force. fresh reports whether the
-// measurement is fresh: a stale one tells nothing.
+// measurement is fresh: a stale one tells nothing. A fresh measurement taken
+// more than the response time after the last change, of a running load, is
+// outside any change and sets the load's usual excess over its command; a
+// load not running has none known, so one stopped and started again is
+// measured afresh.
 func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, now time.Time) State {
 	change := s.changedAt()
 	after := fresh && draw.Received.After(change.Add(cfg.ResponseTime))
+	switch {
+	case !(cmdW > 0):
+		s.ExcessW, s.ExcessKnown = 0, false
+	case after:
+		s.ExcessW, s.ExcessKnown = math.Max(draw.Value-cmdW, 0), true
+	}
 	switch {
 	case !(cmdW > 0):
 		s.UnderSince, s.Capped = time.Time{}, false
@@ -329,18 +347,33 @@ func (s State) changedAt() time.Time {
 // commands given at or after the site measurement, with the tolerance, let
 // the pairing tell a measurement that shows a later reduction from one that
 // shows the load's draw (site.Commands.FollowedBy).
+//
+// Where the site measurement was taken once the response time of the last
+// change in force at it had passed, and the load's usual excess over its
+// command is known, Settled is when that response time ended and CapW the
+// highest command in force raised by that excess: a measurement of the
+// load taken no later than Settled counts at no more than CapW at the high
+// end (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). That
+// change is the last one given before the site measurement, not the newest
+// in the record, so a cut made on the site measurement leaves its cap as it
+// was when the measurement is read again.
 func (s State) Commanded(cfg Config, at time.Time) site.Commands {
 	c := site.Commands{MidChange: s.MidChange(cfg, at), ToleranceW: cfg.ToleranceW}
 	from := at.Add(-cfg.ResponseTime)
+	var change time.Time // the last change in force at the site measurement
 	for i, e := range s.Commands {
 		if !e.At.IsZero() && !e.At.Before(at) {
 			c.Later = append(c.Later, site.Command{At: e.At, W: e.W})
 			continue
 		}
+		change = e.At
 		if i+1 < len(s.Commands) && s.Commands[i+1].At.Before(from) {
 			continue
 		}
 		c.HighW = math.Max(c.HighW, e.W)
+	}
+	if settled := change.Add(cfg.ResponseTime); !change.IsZero() && s.ExcessKnown && at.After(settled) {
+		c.Settled, c.CapW = settled, c.HighW+s.ExcessW
 	}
 	return c
 }
@@ -370,6 +403,14 @@ func (s State) Changed(cfg Config, now time.Time, fromW, toW float64) State {
 // Stopped ends any spell at the floor: the load has stopped.
 func (s State) Stopped() State {
 	s.SpellSince, s.SpellImportWh = time.Time{}, 0
+	return s
+}
+
+// LinkLost forgets the load's usual excess over its command: its link is
+// lost, so it is not known again until the load is measured outside any
+// change.
+func (s State) LinkLost() State {
+	s.ExcessW, s.ExcessKnown = 0, false
 	return s
 }
 
@@ -546,11 +587,15 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // at the high end of the range the window holds for that site measurement
 // (site.Sample.Draw), the other way from a start or rise
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY): no less
-// than its measurements just before and after it, and, only where no fresh
-// measurement follows it or it was taken mid-change, no less than any
-// command in force over the response time before it, which stands in for a
-// measurement missing after it, so the cut goes ahead while the draw is
-// uncertain or stale. A load measured either side outside any change is
+// than its measurements just before and after it, except that one taken
+// before the response time of its last change had passed counts, for a site
+// measurement taken once it has passed, at no more than the commands then in
+// force plus its usual excess over its command, so a reading of its draw
+// from before the change never holds the cut back to a later site
+// measurement; and, only where no fresh measurement follows it or it was
+// taken mid-change, no less than any command in force over the response
+// time before it, which stands in for a measurement missing after it, so
+// the cut goes ahead while the draw is uncertain or stale. A load measured either side outside any change is
 // counted at what it draws, so one steadily under its command is cut once,
 // to the margin level of its measured draw. So timing errs towards import
 // until the next measurement, which cuts it, never towards a cut below the
@@ -745,9 +790,12 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 // restart it, and its time runs on through them, but import accrues only
 // between ticks whose site and load measurements are both fresh. The import
 // counts the load at the high end of the range the site window holds for the
-// latest site measurement (site.Sample.Draw): its measurements either side,
-// raised to the commands in force only where no fresh measurement follows the
-// site measurement or it was taken mid-change, so a load whose draw moved
+// latest site measurement (site.Sample.Draw), as the cut does: its
+// measurements either side, the one before capped at the commands then in
+// force plus its usual excess where it was taken before the response time
+// of its last change had passed and the site measurement after, raised to
+// the commands in force only where no fresh measurement follows the site
+// measurement or it was taken mid-change, so a load whose draw moved
 // between its own measurement and the site's never makes the spell's import
 // look smaller than it was, and the hold ends no later than its bound
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY); a site

@@ -842,3 +842,139 @@ func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
 		})
 	}
 }
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: for a site measurement taken once the
+// response time of the last change in force at it has passed, the command
+// record caps a load measurement taken before then at the command in force
+// raised by the load's usual excess over its command: a load cut from 4485 W
+// to 3335 W, measured at 4600 W outside any change before the cut (an
+// excess of 115 W), is capped at 3450 W for a site measurement 10.8 s after
+// the cut, and not for one inside the response time. That change is the last
+// one given before the site measurement, so a further cut made on it leaves
+// the cap as it was when the measurement is read again; a site measurement
+// taken at the cut is capped by the start before it, in force there.
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the excess is never less than nothing,
+// so a load drawing under its command is capped at the command itself; and
+// where the excess is not known (never measured outside any change since the
+// load was started, or forgotten when it stopped or its link was lost) the
+// cap does not apply.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{ResponseTime: 10 * time.Second, ToleranceW: 300}
+	sec := func(s float64) time.Time { return t0.Add(time.Duration(s * float64(time.Second))) }
+	reading := func(w float64, at time.Time) site.Reading { return site.Reading{Value: w, Received: at} }
+	// Started at -60 s, measured outside any change at -5 s, cut at 0 s.
+	running := State{}.Changed(cfg, sec(-60), 0, 4485)
+	running = running.Observe(cfg, 4485, reading(4600, sec(-5)), true, sec(-5))
+	cut := running.Changed(cfg, sec(0), 4485, 3335)
+	cut = cut.Observe(cfg, 3335, reading(4600, sec(5)), true, sec(5)) // inside the response time: no excess
+	check := func(name string, s State, at time.Time, settled time.Time, capW float64) {
+		t.Helper()
+		c := s.Commanded(cfg, at)
+		if !c.Settled.Equal(settled) || c.CapW != capW {
+			t.Errorf("%s: settled %v, cap %v W; want %v, %v W", name, c.Settled, c.CapW, settled, capW)
+		}
+	}
+	check("10.8 s after the cut", cut, sec(10.8), sec(10), 3450)
+	check("inside the cut's response time", cut, sec(10), time.Time{}, 0)
+	check("at the cut, not yet in force there", cut, sec(0), sec(-50), 4600)
+	// A second cut made on the site measurement at 10.8 s, as it was read.
+	for _, made := range []float64{10.8, 11} {
+		again := cut.Changed(cfg, sec(made), 3335, 2185)
+		check("read again after a cut made on it", again, sec(10.8), sec(10), 3450)
+	}
+	under := running.Observe(cfg, 4485, reading(4000, sec(-4)), true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
+	check("a load drawing under its command", under, sec(10.8), sec(10), 3335)
+	started := State{}.Changed(cfg, sec(0), 0, 3335).Observe(cfg, 3335, reading(3335, sec(5)), true, sec(5))
+	check("measured only inside the start's response time", started, sec(10.8), time.Time{}, 0)
+	stopped := cut.Observe(cfg, 0, reading(0, sec(20)), true, sec(20)).Changed(cfg, sec(20), 0, 3335)
+	check("started again after a stop", stopped, sec(30.8), time.Time{}, 0)
+	check("its link lost", cut.LinkLost(), sec(10.8), time.Time{}, 0)
+	measured := cut.LinkLost().Observe(cfg, 3335, reading(3335, sec(12)), true, sec(12))
+	check("measured again outside any change", measured, sec(12.5), sec(10), 3335)
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C3: the floor hold's tally of a spell's
+// unintended import counts the load at the same capped high end as the cut.
+// A load running at 2000 W, measured at its command outside any change, is
+// in a spell with 1000 W of house load over the solar; it is cut to its
+// 1400 W floor at 0 s and follows at once, so the site imports 2400 W. Its
+// meter reads its old 2000 W at +4 s, inside the cut's 10 s response time,
+// then is silent. For the site measurements from +15 s, past that response
+// time, the +4 s reading counts at no more than the 1400 W floor plus its
+// usual excess (none), so each 5 s adds 1.94 Wh, not 2.78 Wh: the import the
+// load can no longer have been drawing is not counted, and the hold still
+// stops the load at the tick its 16 Wh bound is reached, +25 s. Where the cap
+// does not apply, the load started 2 s before the spell and never measured
+// outside a change, the tally is unchanged, counting 2000 W throughout, and
+// stops it at +20 s.
+// REQ-FLOOR-HOLD-BOUND-001.C1
+func TestFloorHoldTallyCountsTheCappedDraw(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
+		ToleranceW: 300, FloorHoldImportWh: 16, FloorHoldTime: 10 * time.Minute}
+	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	perTick := func(w float64) float64 { return w * 5 / 3600 }
+	for _, c := range []struct {
+		name    string
+		startAt int
+		highW   float64 // the load's count from +15 s
+		stopAt  int
+	}{
+		{"excess known", -300, 1400, 25},
+		{"excess not known", -12, 2000, 20},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := State{}.Changed(cfg, at(c.startAt), 0, 2000)
+			var run site.Run
+			var w site.Window
+			draw := rd(2000, -10)
+			stopped, done := 0, false
+			for sec := -10; sec <= 30 && !done; sec += 5 {
+				now, cmdW := at(sec), 2000.0
+				if sec >= 0 {
+					cmdW = cfg.FloorW
+				}
+				gridW := cmdW + 1000
+				switch {
+				case sec == 0:
+					s = s.Changed(cfg, now, 2000, cfg.FloorW)
+				case sec < 0:
+					draw = rd(2000, sec)
+				case sec == 5:
+					draw = rd(2000, 4) // still its old draw, inside the cut's response time
+				}
+				grid := rd(gridW, sec)
+				s = s.Observe(cfg, cmdW, draw, drawB.Fresh(draw, now), now)
+				sin := site.Inputs{Grid: grid}
+				run = site.NextRun(cfg.Site, run, sin, now)
+				w = site.NextWindow(cfg.Site, w, run, sin, draw, drawB, func(x time.Time) site.Commands { return s.Commanded(cfg, x) },
+					cfg.Keep(), now)
+				before := s.SpellImportWh
+				var got float64
+				got, _, s = cfg.FloorHold(Inputs{Grid: grid, GridFresh: true, Draw: draw, DrawFresh: drawB.Fresh(draw, now), Window: w}, cmdW, s, now)
+				if sec >= 15 {
+					if x, _ := w.At(now); x.Draw.HighW != c.highW {
+						t.Errorf("at +%d s: the load counted at %v W, want %v W", sec, x.Draw.HighW, c.highW)
+					}
+					if added := s.SpellImportWh - before; math.Abs(added-perTick(c.highW)) > 1e-9 {
+						t.Errorf("at +%d s: %v Wh added, want %v Wh", sec, added, perTick(c.highW))
+					}
+				}
+				if got == 0 {
+					stopped, done = sec, true
+				}
+			}
+			if s.SpellSince != at(-10) {
+				t.Fatalf("setup: spell from %s, want from -10 s", s.SpellSince.Sub(t0))
+			}
+			if !done || stopped != c.stopAt {
+				t.Fatalf("stopped at +%d s with %v Wh, want +%d s, the tick the 16 Wh bound is reached", stopped, s.SpellImportWh, c.stopAt)
+			}
+		})
+	}
+}

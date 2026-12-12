@@ -862,3 +862,28 @@ func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
 		}
 	}
 }
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a running load measured outside any
+// change has a known usual excess over its command; once its link is lost
+// that excess is forgotten, so no cap on a measurement taken before a
+// change's response time passed rests on it until the load is measured
+// outside any change again.
+// REQ-IMPORT-CUT-001.C3
+func TestLostLinkForgetsTheUsualExcess(t *testing.T) {
+	chk, st := running(t, 2000)
+	now := t0
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		_, st = chk.Decide(cfg, drawing(now, 2100), st, now)
+	}
+	if !st.Control.ExcessKnown || st.Control.ExcessW != 100 {
+		t.Fatalf("setup: excess %v W, known %v; want 100 W known", st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	in := drawing(now.Add(5*time.Second), 2100)
+	in.LastReport = now.Add(5*time.Second - cfg.LossBound)
+	d, st := chk.Decide(cfg, in, st, now.Add(5*time.Second))
+	if d.Binding != core.BindingLost || st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Fatalf("lost: %+v, excess %v W known %v; want the lost link naming %s and the excess forgotten",
+			d, st.Control.ExcessW, st.Control.ExcessKnown, core.BindingLost)
+	}
+}
