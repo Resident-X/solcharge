@@ -3,13 +3,18 @@ type: deliverable
 category: solution
 title: The new core matches the predecessor tick by tick on every recorded day, apart from attributed divergences
 status: active
-version: 1
+version: 2
 text: |
   Completes the predecessor comparison over recorded days: each recorded day available at run time is replayed through the predecessor engine and the new core, and the new core's commands are shown to match the predecessor's apart from listed divergences and never to raise on stale, missing or unconfirmed data.
 
-  Placement. A reader for recorded days in the recorded-days package, and a minimal plant in the parity harness whose load follows the predecessor's command, so both engines are fed the same ticks the way the harness already feeds them. The replay is a slow test that runs on demand and in the scheduled full run where recorded days are given, and skips otherwise. Rejected: porting the predecessor's simulator and end-to-end packages, which are daemon-level; a simulated charger driven over its protocol, which the end-to-end day of the single-load epic builds.
+  Placement. Extend the recorded-days package with a reader that lists the days found at the run-time location and parses each into a format-neutral sample stream (time, grid, solar, home, voltage); it is the seam the benchmark reuses later. Drive the replay from a new listed-added test file in the oracle package, reusing the existing mapping from predecessor state to a parity tick, with a minimal plant whose load follows the predecessor's command (grid is the recorded grid plus the plant's draw, the draw following the predecessor's command after one declared response time, metered at the predecessor's meter interval; the predecessor runs with its defaults in solar mode, the car plugged in all day and never full, stepping every five seconds, as its standing benchmark did). Extend the parity harness with the attribution map beside the parity registry and a registry status that judges each differing tick through that map, instead of passing, logging or excluding a whole test. The replay is a slow test that runs on demand where recorded days are given, and skips and says so otherwise. Rejected: parsing recorded days inside the parity harness, which the benchmark would then duplicate; driving the predecessor from the parity package, which duplicates the tick mapping; exporting the mapping from the predecessor's pinned non-test code; porting the predecessor's simulator and end-to-end packages, which are daemon-level; a simulated charger driven over its protocol, which the end-to-end day of the single-load epic builds.
 
-  Settled decisions. A recorded day is judged tick by tick, not as a whole: excluding every day that shows a listed divergence would prove nothing, since nearly every day shows one. Every tick where the two commands differ is attributed to a listed divergence by the core's binding constraint and whether the core's command is above or below the predecessor's, through one map kept beside the parity registry; a differing tick that no entry of the map attributes fails the comparison.
+  Settled decisions.
+  - Every difference is judged against the requirements, not against the predecessor (a proof of concept): where the core breaks a requirement it is fixed, as the immediate cut on import was in the maintenance lane before this replay is judged; where the predecessor does, the difference is a listed divergence naming the requirement.
+  - A recorded day is judged tick by tick, not as a whole: excluding every day that shows a listed divergence would prove nothing, since nearly every day shows one. Every tick where the two commands differ is attributed to a listed divergence by the core's binding constraint, whether the core's command is above or below the predecessor's, the reason the predecessor gives for its own command (its hold reason), whether the predecessor's run of surplus evidence spans its own latest change, and whether its measured run alone (first to latest site measurement) already met its evidence need, through one map kept beside the parity registry, so each map entry names one mechanism; a differing tick that no entry of the map attributes fails the comparison. Every divergence the map cites must be a listed one, checked as exclusions are. Direction follows the comparison's existing convention: not charging counts as zero current, and direction is the sign of the core's current minus the predecessor's.
+  - Each tick is judged from the state the load is actually in. Because the plant follows the predecessor, on the replay path the core's last sent command and its safety check are re-anchored at every tick to the command the plant follows, so a difference at one tick never leaves the core reasoning about a load that ignored it, and the safety check judges every command against the load's real previous command. The existing command-test comparisons keep their current behaviour.
+  - A recorded day is one feed file in a day folder of the run-time location, as the predecessor's benchmark read them: the candidates are the files named feed* in each day folder, and each is one replay, overlapping files of the same day included. A feed file in the home-automation export format (time, epoch seconds, grid, solar, home, meter and voltage columns) is replayed; a feed file in any other format, such as the predecessor's recorder lines, fails the run naming the file rather than being skipped; other files in a day folder are not recorded days and are ignored. A location that is set but holds no feed file fails, so a wrong path or an unread format can never pass silently.
+  - The predecessor runs with the engine parameters of its daemon defaults at the provenance commit (not the oracle tests' own test parameters), transcribing only engine parameters and never site settings.
 links:
   - target: TSK-CORE-PARITY.C1
     type: derives-from
@@ -31,3 +36,9 @@ links:
     type: uses-term
   - target: DEF-BINDING-CONSTRAINT
     type: uses-term
+  - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
+    type: depends-on
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-01330daee429bc16)
+  fingerprint: 0918b769beb597f260bee9c72b09b1277e1ad68fd96dc6ec139475f2a31b7d55
+  gating_profile: ""

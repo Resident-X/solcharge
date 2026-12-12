@@ -3,16 +3,16 @@ type: decision
 category: bootstrap
 title: 'Rebuild with parity: the predecessor''s engine and tests are the oracle until parity holds'
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
-  The new core must reproduce the predecessor's single-charger behaviour, except where a divergence is intentional and recorded. The oracle is temporary.
+  The new core must reproduce the predecessor's single-charger behaviour, except where a divergence is intentional and recorded, including where the predecessor breaks a requirement. The oracle is temporary.
 rationale: |
   ## Context
-  The predecessor runs at a site today and its tuning is evidence-backed.
+  The predecessor runs at a site today against a simulated charger. It was a proof of concept: it never charged a car and was only run a few times with a simulated car on real solar data, so its tuning is a starting point, not proven, and it may carry undetected defects and poor optimisation. It is the oracle because it is the only executable statement of the intended behaviour, and its value is in exposing every difference for judgement against the requirements, which decide.
 
   ## Trade-offs
-  The shim and oracle are throwaway work, in exchange for measured parity.
+  The shim and oracle are throwaway work, in exchange for a measured comparison that exposes every behavioural difference for judgement.
 
   ## Reversibility
   The oracle is deleted once parity holds; the decision is then historical.

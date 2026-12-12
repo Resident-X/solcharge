@@ -3,12 +3,15 @@ package parity
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 )
 
 // fakeTest stands in for an oracle test so the harness's verdicts can be
@@ -85,10 +88,10 @@ func TestHarnessReportsSeededDifference(t *testing.T) {
 	for _, want := range []string{
 		"oracle test TestSeeded",
 		"2 of 4 ticks differ, in 1 run(s)",
-		"run 1: ticks 3 to 4 (2 ticks): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus)",
+		"run 1: ticks 3 to 4 (2 ticks): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason none)",
 		"tick 3, at 2026-12-07 12:00:10 UTC (10s after the stream's first tick)",
 		"tick 4, at 2026-12-07 12:00:15 UTC (15s after the stream's first tick)",
-		"predecessor command: charge 10 A",
+		"predecessor command: charge 10 A (hold reason none)",
 		"new core command:    off in the predecessor's terms (0 W; binding constraint no-sustained-surplus)",
 		"grid -3000 W received 0s ago",
 		"PV 4000 W received 0s ago",
@@ -312,6 +315,28 @@ func TestListedDivergencesReadFromGraph(t *testing.T) {
 	got := ParseDivergences("id: X\n- `z-key`: before\ntext: |\n  - `a-key`: why\n  - `b2`: why\n  - not a key\nrationale: |\n  - `r-key`: a key under rationale is not listed\noptions_considered:\n  - option: `c-key`\n  mentions `d-key`: inline\n  - `e-key`: in the options\n")
 	if len(got) != 2 || !got["a-key"] || !got["b2"] {
 		t.Errorf("parsed %v", got)
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: every entry of the attribution map the
+// recorded-day replay judges by cites a divergence DEC-PREDECESSOR-DIVERGENCES
+// lists, keyed by a binding constraint the core names, a direction and a hold
+// reason of the predecessor's, so the map is checked without recorded days.
+func TestAttributionCitesListedDivergences(t *testing.T) {
+	listed, err := ListedDivergences()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(Attribution) == 0 || RecordedDays.Attribution == nil {
+		t.Fatal("the recorded-day replay judges by no attribution map")
+	}
+	for d, key := range Attribution {
+		if !listed[key] {
+			t.Errorf("%+v cites divergence %q, which DEC-PREDECESSOR-DIVERGENCES does not list", d, key)
+		}
+		if !slices.Contains(core.Bindings(), d.Binding) || (d.Direction != Above && d.Direction != Below) || d.Hold == "" {
+			t.Errorf("%+v is not a binding constraint, a direction and a hold reason", d)
+		}
 	}
 }
 
@@ -672,5 +697,357 @@ func TestShimMapsTheLinkAndFailSafe(t *testing.T) {
 	}
 	if got := InOracleTerms(core.Command{None: true}, k); got != none {
 		t.Errorf("a lost decision: %+v, want none", got)
+	}
+}
+
+// attributed feeds the ticks to a harness whose registry holds TestSeeded,
+// judged tick by tick through the given map, and ends the test.
+func attributed(m map[Difference]string, follow bool, ticks ...Tick) (*fakeTest, *Harness) {
+	h := &Harness{Registry: map[string]Entry{"TestSeeded": {Status: Attributed}}, Listed: listed, Attribution: m, Follow: follow}
+	ft := &fakeTest{name: "TestSeeded/2026-12-07/feed.csv"}
+	for _, k := range ticks {
+		h.Observe(ft, "day", k)
+	}
+	ft.end()
+	return ft, h
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: the direction of a difference is the sign
+// of the core's current minus the predecessor's, not charging counting as
+// zero current.
+func TestDifferenceDirection(t *testing.T) {
+	charge6, charge8 := OracleCommand{Kind: "charge", Amps: 6}, OracleCommand{Kind: "charge", Amps: 8}
+	for _, c := range []struct {
+		oracle, core OracleCommand
+		want         Direction
+	}{
+		{charge10, charge8, Below},
+		{charge8, charge10, Above},
+		{pause, charge6, Above},
+		{OracleCommand{Kind: "stop"}, charge6, Above},
+		{charge6, OracleCommand{Kind: "off"}, Below},
+		{charge6, OracleCommand{Kind: "none"}, Below},
+	} {
+		sig := signature{oracle: c.oracle, core: c.core, binding: core.BindingLatest}
+		if got := sig.difference(); got != (Difference{Binding: core.BindingLatest, Direction: c.want}) {
+			t.Errorf("predecessor %s, core %s: %v, want %v", c.oracle, c.core, got, c.want)
+		}
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: a test judged tick by tick passes when the
+// attribution map attributes every differing tick, by the core's binding
+// constraint, the direction, the predecessor's hold reason and whether the
+// predecessor's run of surplus evidence spans its own latest change, to a
+// listed divergence, and reports each run with its attribution and the ticks
+// attributed to each divergence; a differing tick the map does not attribute
+// fails, however many others it attributes, and is reported on its own with
+// the day, its time, both commands and all five parts of its key; a map
+// citing a divergence the decision does not list is refused; and agreeing
+// ticks need no attribution.
+func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
+	// The predecessor charges 10 A at ticks 3-4 where the core, its start
+	// delay an hour, stays off: two ticks below, bound by no sustained
+	// surplus, the predecessor giving "start" and then "gap" as its reasons,
+	// its evidence at the second spanning its own latest change.
+	ticks := []Tick{tick(0, pause, 0), tick(1, pause, 0), tick(2, charge10, 0), tick(3, charge10, 0), tick(4, pause, 0)}
+	ticks[2].Hold, ticks[3].Hold = "start", "gap"
+	ticks[3].SpansChange = true
+	ticks[2].Measured, ticks[3].Measured = RunDidNotRise, RunFellShort
+	start := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start"}
+	gap := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunFellShort}
+
+	ft, _ := attributed(map[Difference]string{start: "grid-budget-dropped", gap: "grid-budget-dropped"}, false, ticks...)
+	if len(ft.errs) != 0 {
+		t.Fatalf("every differing tick attributed: %v", ft.errs)
+	}
+	if len(ft.logs) != 1 {
+		t.Fatalf("want one report, got %v", ft.logs)
+	}
+	for _, want := range []string{
+		"oracle test TestSeeded/2026-12-07/feed.csv (stream 1; judged tick by tick through the attribution map)",
+		"2 of 5 ticks differ, in 2 run(s)",
+		"run 1: tick 3 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason start; predecessor's evidence within its change; predecessor did not rise)",
+		"run 2: tick 4 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason gap; predecessor's evidence spans its change; predecessor's measured run short of its need)",
+		`core below the predecessor, attributed to "grid-budget-dropped"`,
+		`divergence: 2 tick(s) attributed to "grid-budget-dropped"`,
+	} {
+		if !strings.Contains(ft.logs[0], want) {
+			t.Errorf("report lacks %q:\n%s", want, ft.logs[0])
+		}
+	}
+	if strings.Contains(ft.logs[0], "ticks attributed to no divergence") {
+		t.Errorf("a report with every tick attributed lists unattributed ticks:\n%s", ft.logs[0])
+	}
+
+	// The same binding and direction under another hold reason of the
+	// predecessor's is another mechanism, not attributed; the unattributed
+	// tick is reported on its own.
+	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped"}, false, ticks...)
+	if len(ft.errs) != 1 {
+		t.Fatalf("a hold reason the map does not attribute: %v", ft.errs)
+	}
+	for _, want := range []string{
+		`divergence: 1 tick(s) attributed to "grid-budget-dropped"; 1 tick(s) attributed to no divergence: they rest on no listed divergence`,
+		"ticks attributed to no divergence:\n    TestSeeded/2026-12-07/feed.csv tick 4 at " + ticks[3].Now.Format("2006-01-02 15:04:05 MST") +
+			": predecessor charge 10 A, new core off; binding constraint no-sustained-surplus; core below the predecessor; predecessor's hold reason gap; predecessor's evidence spans its change; predecessor's measured run short of its need\n",
+	} {
+		if !strings.Contains(ft.errs[0], want) {
+			t.Errorf("report lacks %q:\n%s", want, ft.errs[0])
+		}
+	}
+	if strings.Contains(ft.errs[0], "tick 3 at") {
+		t.Errorf("an attributed tick is listed as unattributed:\n%s", ft.errs[0])
+	}
+
+	// The same binding, direction and hold reason, the predecessor's evidence
+	// not spanning its change, is another mechanism, not attributed.
+	within := gap
+	within.SpansChange = false
+	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", within: "grid-budget-dropped"}, false, ticks...)
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "tick 4 at "+ticks[3].Now.Format("2006-01-02 15:04:05 MST")) ||
+		!strings.Contains(ft.errs[0], "1 tick(s) attributed to no divergence") {
+		t.Errorf("evidence spanning the change where the map attributes it within: %v", ft.errs)
+	}
+
+	// The same binding, direction, hold reason and spans, the predecessor's
+	// measured run having met its need, is another mechanism, not attributed;
+	// the report names it.
+	metTicks := slices.Clone(ticks)
+	metTicks[3].Measured = RunMetNeed
+	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", gap: "grid-budget-dropped"}, false, metTicks...)
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "predecessor's measured run met its need") ||
+		!strings.Contains(ft.errs[0], "1 tick(s) attributed to no divergence") {
+		t.Errorf("a measured run that met its need where the map attributes it short: %v", ft.errs)
+	}
+	met := gap
+	met.Measured = RunMetNeed
+	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", met: "grid-budget-dropped"}, false, metTicks...)
+	if len(ft.errs) != 0 {
+		t.Errorf("a measured run that met its need where the map attributes it so: %v", ft.errs)
+	}
+
+	// The same difference in the other direction is not attributed.
+	ft, _ = attributed(map[Difference]string{
+		{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "start"}:                  "grid-budget-dropped",
+		{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "gap", SpansChange: true}: "grid-budget-dropped",
+	}, false, ticks...)
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "core below the predecessor, attributed to no divergence") ||
+		!strings.Contains(ft.errs[0], "divergence: 2 tick(s) attributed to no divergence: they rest on no listed divergence") {
+		t.Errorf("a difference in a direction the map does not attribute: %v", ft.errs)
+	}
+
+	// A binding constraint the map does not attribute fails.
+	ft, _ = attributed(map[Difference]string{
+		{Binding: core.BindingLatest, Direction: Below, Hold: "start"}:                  "grid-budget-dropped",
+		{Binding: core.BindingLatest, Direction: Below, Hold: "gap", SpansChange: true}: "grid-budget-dropped",
+	}, false, ticks...)
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "attributed to no divergence") {
+		t.Errorf("a binding constraint the map does not attribute: %v", ft.errs)
+	}
+
+	// A map citing an unlisted divergence is refused, whether or not any tick differs.
+	unlisted := map[Difference]string{start: "made-up-divergence", gap: "grid-budget-dropped"}
+	for _, ks := range [][]Tick{ticks[:2], ticks} {
+		ft, _ = attributed(unlisted, false, ks...)
+		last := ft.errs[len(ft.errs)-1]
+		if !strings.Contains(last, `the attribution map cites divergence key "made-up-divergence", which DEC-PREDECESSOR-DIVERGENCES does not list`) {
+			t.Errorf("a map citing an unlisted divergence (%d ticks): %v", len(ks), ft.errs)
+		}
+	}
+
+	// Agreeing ticks need no attribution, and an empty map attributes nothing.
+	if ft, _ = attributed(nil, false, ticks[:2]...); len(ft.errs)+len(ft.logs) != 0 {
+		t.Errorf("agreeing ticks: %v %v", ft.errs, ft.logs)
+	}
+	if ft, _ = attributed(nil, false, ticks...); len(ft.errs) != 1 {
+		t.Errorf("an empty map: %v", ft.errs)
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1, .C2: on a replay whose load follows the
+// predecessor, the core is judged at every tick from the command the load
+// follows: where its last command differs from it, its command, when that was
+// sent, its record of the load's commands and its safety check's previous
+// command are re-anchored to it. Where they agree the core's state is its own. A
+// harness without Follow keeps the core's own commands, as the command tests
+// do.
+func TestHarnessReanchorsTheCoreToTheFollowedCommand(t *testing.T) {
+	ticks := []Tick{tick(0, pause, 0), tick(1, charge10, 0), tick(2, charge10, 0), tick(3, charge10, 2300), tick(4, charge10, 2300)}
+	prev := func(h *Harness, ft *fakeTest) []float64 {
+		var out []float64
+		for _, k := range ticks {
+			h.Observe(ft, "day", k)
+		}
+		s := h.tests[ft].byKey["day"]
+		for _, o := range s.check.Seen() {
+			out = append(out, o.Prev.W)
+		}
+		ft.end()
+		return out
+	}
+	entry := map[string]Entry{"TestSeeded": {Status: Attributed}}
+	attrib := map[Difference]string{{Binding: core.BindingNoSustainedSurplus, Direction: Below}: "grid-budget-dropped"}
+
+	ft := &fakeTest{name: "TestSeeded"}
+	got := prev(&Harness{Registry: entry, Listed: listed, Attribution: attrib, Follow: true}, ft)
+	// Tick 2 is judged from off; from tick 3 on, from the 10 A the load follows.
+	if want := []float64{0, 0, 2300, 2300, 2300}; !slices.Equal(got, want) {
+		t.Errorf("previous commands judged against %v, want %v", got, want)
+	}
+	if len(ft.errs) != 0 {
+		t.Errorf("re-anchored replay: %v", ft.errs)
+	}
+
+	ft = &fakeTest{name: "TestSeeded"}
+	got = prev(&Harness{Registry: entry, Listed: listed, Attribution: attrib}, ft)
+	if want := []float64{0, 0, 0, 0, 0}; !slices.Equal(got, want) {
+		t.Errorf("without Follow, previous commands %v, want the core's own %v", got, want)
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: re-anchoring sets the core's command, when
+// it was sent and its record of the load's commands to the load's, at every
+// tick, a "none" sending nothing so the load keeps the command before it; the
+// command and every entry of the record are the current the load was sent at
+// the tick's voltage, so a core holding its own power at a voltage that has
+// since risen is set to that current, not judged a step below it.
+func TestReanchorSetsTheLoadsCommand(t *testing.T) {
+	s := &stream{check: safetycheck.New(&fakeTest{name: "TestSeeded"}), followed: OracleCommand{Kind: "off"}}
+	k0 := tick(0, pause, 0)
+	k0.ApplyAllowance = 10 * time.Second
+	cfg, err := CoreConfig(k0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := CoreInputs(k0)
+	k := tick(1, charge10, 0)
+	s.follow(cfg, in, k)
+	s.follow(cfg, in, tick(2, OracleCommand{Kind: "none"}, 0)) // sends nothing: the load keeps 10 A
+	s.reanchor(tick(3, charge10, 0))
+	want := []continuous.Commanded{{W: 0}, {At: k.Now, W: 2300}}
+	if s.state.Command != (core.Command{W: 2300}) || !s.state.SentAt.Equal(k.Now) || !slices.Equal(s.state.Control.Commands, want) {
+		t.Errorf("re-anchored to %+v sent %v, record %v; want 2300 W sent at %v, record %v",
+			s.state.Command, s.state.SentAt, s.state.Control.Commands, k.Now, want)
+	}
+	// The core holds 2300 W, 10 A at 230 V; at 236 V that is 9.75 A, a step
+	// below. The load still follows 10 A: 2360 W at 236 V.
+	s.state = core.State{Command: core.Command{W: 2300}}
+	k4 := tick(4, charge10, 0)
+	k4.VoltageV = 236
+	if got := InOracleTerms(s.state.Command, k4); got.Amps != 9 {
+		t.Fatalf("2300 W at 236 V with 1 A steps is %v", got)
+	}
+	s.reanchor(k4)
+	want = []continuous.Commanded{{W: 0}, {At: k.Now, W: 2360}}
+	if s.state.Command.W != 2360 || !slices.Equal(s.state.Control.Commands, want) || !Same(charge10, InOracleTerms(s.state.Command, k4)) {
+		t.Errorf("at 236 V re-anchored to %+v, record %v; want 2360 W, record %v", s.state.Command, s.state.Control.Commands, want)
+	}
+	// A cut to 6 A sent at 236 V: within the response time the record holds
+	// both commands, each at the voltage of the tick it is re-anchored at,
+	// not at the voltage it was sent at.
+	k5 := tick(5, OracleCommand{Kind: "charge", Amps: 6}, 0)
+	k5.VoltageV = 236
+	s.follow(cfg, in, k5)
+	k6 := tick(6, OracleCommand{Kind: "charge", Amps: 6}, 0)
+	k6.VoltageV = 240
+	s.reanchor(k6)
+	want = []continuous.Commanded{{At: k.Now, W: 2400}, {At: k5.Now, W: 1440}}
+	if s.state.Command.W != 1440 || !slices.Equal(s.state.Control.Commands, want) {
+		t.Errorf("at 240 V re-anchored to %+v, record %v; want 1440 W, record %v", s.state.Command, s.state.Control.Commands, want)
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: a stop the load follows starts the core's
+// minimum off hold, whether or not the core made it, as the core's own
+// automatic stops do; a requested stop, or one of a load not available, does
+// not, and neither does a load that keeps running or was already off.
+func TestFollowedStopStartsTheMinimumOffHold(t *testing.T) {
+	k0 := tick(0, pause, 0)
+	cfg, err := CoreConfig(k0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopAt := tick(3, pause, 0)
+	for _, c := range []struct {
+		name string
+		in   func(core.Inputs) core.Inputs
+		cmds []Tick
+		want time.Time
+	}{
+		{"stop of a running load", nil, []Tick{tick(1, charge10, 0), tick(2, OracleCommand{Kind: "none"}, 0), stopAt}, stopAt.Now},
+		{"stop as a request", func(in core.Inputs) core.Inputs { in.Request = core.Request{Kind: core.RequestStop}; return in },
+			[]Tick{tick(1, charge10, 0), stopAt}, time.Time{}},
+		{"load not available", func(in core.Inputs) core.Inputs { in.Available = false; return in },
+			[]Tick{tick(1, charge10, 0), stopAt}, time.Time{}},
+		{"load faulted", func(in core.Inputs) core.Inputs { in.Fault = true; return in },
+			[]Tick{tick(1, charge10, 0), stopAt}, time.Time{}},
+		{"load keeps running", nil, []Tick{tick(1, charge10, 0), tick(3, OracleCommand{Kind: "charge", Amps: 6}, 0)}, time.Time{}},
+		{"load already off", nil, []Tick{tick(1, pause, 0), stopAt}, time.Time{}},
+	} {
+		s := &stream{check: safetycheck.New(&fakeTest{name: "TestSeeded"}), followed: OracleCommand{Kind: "off"}}
+		for i, k := range c.cmds {
+			in := CoreInputs(k)
+			if c.in != nil && i == len(c.cmds)-1 {
+				in = c.in(in)
+			}
+			s.follow(cfg, in, k)
+		}
+		if !s.state.AutoStoppedAt.Equal(c.want) {
+			t.Errorf("%s: stopped on its own at %v, want %v", c.name, s.state.AutoStoppedAt, c.want)
+		}
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: the map declares the measured-run part in
+// each entry, so which entries ignore it is pinned here: the persistence
+// entries on an evidence, gap or hysteresis hold require a short run, the
+// pairing and run-break entries a run that met its need, and every other
+// entry, those whose hold means the predecessor did not rise among them,
+// declares it a don't-care.
+func TestAttributionDeclaresMeasuredRun(t *testing.T) {
+	rises := map[string]bool{"evidence": true, "gap": true, "hysteresis": true}
+	for d, key := range Attribution {
+		want := RunAny
+		switch {
+		case key == persisted && rises[d.Hold] && d.Binding == core.BindingNoSustainedSurplus:
+			want = RunFellShort
+		case (key == paired && d.Binding == core.BindingNoSustainedSurplus) || key == runBreaks:
+			want = RunMetNeed
+		}
+		if d.Measured != want {
+			t.Errorf("%+v (%s): measured-run part %d, want %d", d, key, d.Measured, want)
+		}
+		if d.Measured != RunAny && !rises[d.Hold] {
+			t.Errorf("%+v: hold %q does not mean the predecessor rose, yet the entry claims a measured-run state", d, d.Hold)
+		}
+	}
+}
+
+// A tick on which the predecessor did not rise does not take an entry that
+// requires a short or a met run, and a don't-care entry takes any state.
+func TestLookupMeasuredRun(t *testing.T) {
+	key := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence"}
+	m := map[Difference]string{}
+	short := key
+	short.Measured = RunFellShort
+	m[short] = "a"
+	for _, c := range []struct {
+		state MeasuredRun
+		want  bool
+	}{{RunDidNotRise, false}, {RunFellShort, true}, {RunMetNeed, false}} {
+		d := key
+		d.Measured = c.state
+		if _, ok := lookup(m, d); ok != c.want {
+			t.Errorf("state %d against a short-run entry: %v, want %v", c.state, ok, c.want)
+		}
+	}
+	m = map[Difference]string{key: "b"}
+	for _, s := range []MeasuredRun{RunDidNotRise, RunFellShort, RunMetNeed} {
+		d := key
+		d.Measured = s
+		if _, ok := lookup(m, d); !ok {
+			t.Errorf("state %d against a don't-care entry is not attributed", s)
+		}
 	}
 }

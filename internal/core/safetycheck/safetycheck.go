@@ -133,6 +133,21 @@ func (c *Check) StartFrom(cmd core.Command, at time.Time) {
 	c.record(cmd, at, false)
 }
 
+// Follow records that, from the given time, the load follows cmd rather than
+// the last command the check saw, for a replay whose load follows another
+// controller's commands: every later command is judged against the command
+// the load actually follows. It may come at any point in the stream. Like
+// [Check.StartFrom] it is a change like any other, unconfirmed until a fresh
+// load measurement received after it is seen, so it never confirms a change
+// and never loosens the check. A cmd the check already holds as the last
+// command changes nothing.
+func (c *Check) Follow(cmd core.Command, at time.Time) {
+	if cmd == c.last {
+		return
+	}
+	c.record(cmd, at, false)
+}
+
 // Tighten adds a condition a fresh load measurement must also meet before it
 // confirms the load's last change. It can only hold a change unconfirmed for
 // longer: the base rule still applies.

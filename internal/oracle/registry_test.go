@@ -163,6 +163,10 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 			if calls {
 				t.Errorf("%s is registered as not a command test, but it calls the decision step", name)
 			}
+		case parity.Attributed:
+			// SOL-CORE-RECORDED-DAY-PARITY.C1: only the recorded-day replay is
+			// judged tick by tick, through its own harness.
+			t.Errorf("%s is judged tick by tick, which only the recorded-day replay is (parity.RecordedDays)", name)
 		default:
 			t.Errorf("%s has no valid registry state (%d)", name, e.Status)
 		}

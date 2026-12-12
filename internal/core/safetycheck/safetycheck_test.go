@@ -211,6 +211,68 @@ func TestStartFromOnlyBeforeFirstDecision(t *testing.T) {
 	}
 }
 
+// SOL-CORE-RECORDED-DAY-PARITY.C2: on a replay whose load follows another
+// controller's commands, the check is re-anchored mid-stream to the command
+// the load actually follows, and judges every later command against it: that
+// command is a change awaiting confirmation, so a raise above it before a
+// fresh draw received after it, or on stale data, fails, while a command
+// between the check's own last and the followed one is no raise. Following
+// the command already held changes nothing, so it never unconfirms or
+// confirms anything by itself.
+func TestFollowJudgesAgainstTheFollowedCommand(t *testing.T) {
+	rec := &recorder{}
+	c := New(rec)
+	c.judge(cfg, fresh(at(0)), at(0), w(1400))
+	c.judge(cfg, fresh(at(5*time.Second)), at(5*time.Second), w(1400)) // confirms the start
+	c.Follow(w(1400), at(6*time.Second))                               // already held: no change
+	in := fresh(at(10 * time.Second))
+	in.LoadDraw.Received = at(5 * time.Second)
+	c.judge(cfg, in, at(10*time.Second), w(1400))
+	if len(rec.errs) != 0 {
+		t.Fatalf("following the command already held: %v", rec.errs)
+	}
+
+	c.Follow(w(3000), at(12*time.Second)) // the load follows 3000 W from 12 s
+	if len(rec.errs) != 0 {
+		t.Fatalf("Follow mid-stream: %v", rec.errs)
+	}
+	in = fresh(at(15 * time.Second))
+	in.LoadDraw.Received = at(12 * time.Second) // not after the followed change
+	c.judge(cfg, in, at(15*time.Second), w(2600))
+	if len(rec.errs) != 0 {
+		t.Errorf("a cut below the followed command was judged a raise: %v", rec.errs)
+	}
+	if got := c.Seen()[len(c.Seen())-1].Prev; got != w(3000) {
+		t.Errorf("previous command %v, want the followed 3000 W", got)
+	}
+
+	rec.errs = nil
+	c.Follow(w(3000), at(20*time.Second))
+	in = fresh(at(25 * time.Second))
+	in.LoadDraw.Received = at(20 * time.Second)
+	c.judge(cfg, in, at(25*time.Second), w(3400))
+	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "from 3000 W to 3400 W") || !strings.Contains(rec.errs[0], "unconfirmed") {
+		t.Errorf("raise above the followed command before confirmation: %v", rec.errs)
+	}
+
+	rec.errs = nil
+	c.Follow(w(3000), at(30*time.Second))
+	in = fresh(at(40 * time.Second))
+	in.Site.Grid = site.Reading{}
+	c.judge(cfg, in, at(40*time.Second), w(3400))
+	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "grid measurement is missing") {
+		t.Errorf("raise above the followed command on missing grid data: %v", rec.errs)
+	}
+
+	rec.errs = nil
+	c.Follow(w(3000), at(50*time.Second))
+	c.judge(cfg, fresh(at(55*time.Second)), at(55*time.Second), w(3000))
+	c.judge(cfg, fresh(at(60*time.Second)), at(60*time.Second), w(3400))
+	if len(rec.errs) != 0 {
+		t.Errorf("raise once a fresh draw after the followed change confirmed it: %v", rec.errs)
+	}
+}
+
 // pcfg declares the given protections for a site with a 4000 W import limit.
 func pcfg(d protect.Declared) core.Config {
 	c := cfg
