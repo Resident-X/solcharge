@@ -601,19 +601,16 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		// no longer holds, so it does not hold either.
 		next.ReducedAt, next.Alternative = time.Time{}, false
 	}
-	// left: the load has left its commanded state, judged once for the tick
-	// by measured draw whatever run state it reports ([Config.left]).
-	//
-	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the load follows a command to run
-	// of the core's that holds at it where it has not left it: not on the
-	// tick its link returns (the device's fail-safe commanded it while lost)
-	// and not under a kept command. Only then does its draw set its usual
-	// excess over its command, so a load that reports running while drawing
-	// below the tolerance keeps the excess learned before it stopped
+	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a command to run of the core's
+	// holds at the load: not on the tick its link returns (the device's
+	// fail-safe commanded it while lost) and not under a kept command. Only
+	// under one can its draw set its usual excess over its command, and then
+	// only a measurement showing it drawing at least that command less the
+	// tolerance does, judged by [continuous.State.Observe] from the
+	// measurement alone, never from a run state or a floor
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-	left := cfg.left(ctl, in, prev, drawFresh)
-	follows := cmdW > 0 && !lapsed && !prev.Command.Keep && !left
-	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, follows, now)
+	holds := cmdW > 0 && !lapsed && !prev.Command.Keep
+	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, holds, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
 		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)
@@ -676,6 +673,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// never raised: a load stopped by itself under a standing command is not
 	// sent off and started again later.
 	standW := cmdW
+	left := cfg.left(ctl, in, prev, drawFresh)
 	resumed := false
 	var d Decision
 	var stretch continuous.CapStretch

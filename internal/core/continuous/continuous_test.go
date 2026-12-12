@@ -854,8 +854,10 @@ func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
 // the cap as it was when the measurement is read again; a site measurement
 // taken at the cut is capped by the start before it, in force there.
 // SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the excess is never less than nothing,
-// so a load drawing under its command is capped at the command itself; and
-// where the excess is not known (never measured outside any change since the
+// so a load drawing under its command by no more than the tolerance is capped
+// at the command itself; a measurement under its command by more than the
+// tolerance does not show the load following it, so it teaches nothing and
+// the excess learned before stands; and where the excess is not known (never measured outside any change since the
 // load was started, or forgotten when it stopped or its link was lost) the
 // cap does not apply.
 // REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
@@ -884,8 +886,12 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 		again := cut.Changed(cfg, sec(made), 3335, 2185)
 		check("read again after a cut made on it", again, sec(10.8), sec(10), 3450)
 	}
-	under := running.Observe(cfg, 4485, reading(4000, sec(-4)), true, true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
-	check("a load drawing under its command", under, sec(10.8), sec(10), 3335)
+	under := running.Observe(cfg, 4485, reading(4300, sec(-4)), true, true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
+	check("a load drawing under its command within the tolerance", under, sec(10.8), sec(10), 3335)
+	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: drawing 4000 W, 485 W under its
+	// command, is not following it: the 115 W excess learned before stands.
+	beyond := running.Observe(cfg, 4485, reading(4000, sec(-4)), true, true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
+	check("a load drawing under its command by more than the tolerance", beyond, sec(10.8), sec(10), 3450)
 	started := State{}.Changed(cfg, sec(0), 0, 3335).Observe(cfg, 3335, reading(3335, sec(5)), true, true, sec(5))
 	check("measured only inside the start's response time", started, sec(10.8), time.Time{}, 0)
 	stopped := cut.Observe(cfg, 0, reading(0, sec(20)), true, false, sec(20)).Changed(cfg, sec(20), 0, 3335)

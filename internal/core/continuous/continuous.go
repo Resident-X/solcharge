@@ -274,20 +274,24 @@ type cutRun struct {
 
 // Observe updates the state with this tick's measurement of the load's draw,
 // before a decision. cmdW is the command in force. fresh reports whether the
-// measurement is fresh: a stale one tells nothing. follows reports whether the
-// load is following a command to run that holds at it: the caller's one
-// judgement that the load has not left its command, made by measured draw
-// whatever run state it reports. A fresh measurement taken more than the
-// response time after the last change, while the load follows a command to run,
-// is outside any change and sets the load's usual excess over its command; no
-// other measurement does, so a reading taken while the load was stopped, lost
-// or following another command never sets it. The excess is forgotten in one
-// place, [State.Changed], on every start and every stop, and on a lost link
-// ([State.LinkLost]).
-func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh, follows bool, now time.Time) State {
+// measurement is fresh: a stale one tells nothing. holds reports whether a
+// command to run of the caller's holds at the load: not one its device's
+// fail-safe gave while its link was lost, nor a kept command. A fresh
+// measurement taken more than the response time after the last change, under
+// a command to run that holds, sets the load's usual excess over its command
+// only if it shows the load following that command: drawing at least the
+// command less the tolerance. That is judged from the measurement alone,
+// never from a run state or a floor, so a load that has stopped, is held back
+// or draws under its command never sets it, whatever run state it reports and
+// wherever its command sits against its floor; the excess learned before
+// stays as it was. No other measurement sets it. Leaving it not known only
+// leaves the cap off ([State.Commanded]), which never takes a cut deeper. The
+// excess is forgotten in one place, [State.Changed], on every start and every
+// stop, and on a lost link ([State.LinkLost]).
+func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh, holds bool, now time.Time) State {
 	change := s.changedAt()
 	after := fresh && draw.Received.After(change.Add(cfg.ResponseTime))
-	if follows && cmdW > 0 && after {
+	if holds && cmdW > 0 && after && draw.Value >= cmdW-cfg.ToleranceW {
 		s.ExcessW, s.ExcessKnown = math.Max(draw.Value-cmdW, 0), true
 	}
 	switch {

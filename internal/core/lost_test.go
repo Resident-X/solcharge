@@ -1161,3 +1161,98 @@ func TestLostLinkReturnTickSetsNoCap(t *testing.T) {
 			x, ok)
 	}
 }
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: whether a measurement teaches the usual
+// excess is judged from the measurement alone, never from a floor or a run
+// state. A load at a 1900 W command with a 200 W excess known stops drawing
+// while its floor rises to 1950 W, above its command, so the core cannot
+// judge it to have left its command. On fresh and on stale site data, and
+// whatever run state it reports, its fresh 0 W reading is not at least the
+// command less the tolerance, so the excess stays known at 200 W, not
+// overwritten with nothing.
+// REQ-IMPORT-CUT-001.C3
+func TestStoppedBelowTheFloorKeepsTheUsualExcess(t *testing.T) {
+	c := cfg
+	c.Load.FloorW = 1950
+	for _, siteFresh := range []bool{true, false} {
+		for _, rs := range []protect.Found{protect.Running, protect.Stopped, protect.Unknown} {
+			chk, st := running(t, 1900)
+			st.Control.ExcessW, st.Control.ExcessKnown = 200, true
+			now := t0.Add(15 * time.Second)
+			in := drawing(now, 0)
+			in.RunState = rs
+			if !siteFresh {
+				stale := now.Add(-2 * time.Minute)
+				in.Site.Grid, in.Site.PV = r(-3000, stale), r(4000, stale)
+			}
+			_, st = chk.Decide(c, in, st, now)
+			if !st.Control.ExcessKnown || st.Control.ExcessW != 200 {
+				t.Errorf("site fresh %v, run state %v: excess %v W known %v; want the 200 W learned earlier",
+					siteFresh, rs, st.Control.ExcessW, st.Control.ExcessKnown)
+			}
+		}
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a load at a 3000 W command, above its
+// floor, with no excess known, reports stopped and reads a fresh 0 W, its
+// resumes spent so the command stands. The reading is not at least the
+// command less the tolerance, so it does not teach the excess: it stays not
+// known rather than becoming a known excess of nothing.
+// REQ-IMPORT-CUT-001.C3
+func TestReportedStoppedAtNoDrawDoesNotLearnTheUsualExcess(t *testing.T) {
+	c := cfg
+	c.RetryCount = 0
+	chk, st := running(t, 3000)
+	now := t0
+	for i := range 3 {
+		now = now.Add(15 * time.Second)
+		in := drawing(now, 0)
+		in.RunState = protect.Stopped
+		var d core.Decision
+		d, st = chk.Decide(c, in, st, now)
+		if d.Command.W != 3000 {
+			t.Fatalf("setup, tick %d: %+v, want the 3000 W command standing", i+1, d)
+		}
+		if st.Control.ExcessKnown {
+			t.Fatalf("reported stopped at 0 W, tick %d: excess %v W known; want not known", i+1, st.Control.ExcessW)
+		}
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a load cut to 3000 W, with no excess
+// known, that then draws a steady 2600 W, under its command by more than the
+// 300 W tolerance, never
+// shows itself following the command, so no reading of it sets the usual
+// excess and the cap on a pre-change reading stays off.
+// REQ-IMPORT-CUT-001.C3
+func TestSteadilyUnderTheCommandNeverSetsTheUsualExcess(t *testing.T) {
+	chk, st := running(t, 3100)
+	now := t0.Add(5 * time.Second)
+	in := drawing(now, 3200) // cut to 3000 W, so the core holds a record of its command
+	in.Site.Grid, in.RunState = r(100, now), protect.Running
+	d, st := chk.Decide(cfg, in, st, now)
+	if d.Command.W != 3000 {
+		t.Fatalf("setup, the cut: %+v, want 3000 W", d)
+	}
+	// The setup tick's 3200 W reading against the 3100 W command taught an
+	// excess; start with none known, as for a load never seen following.
+	st.Control.ExcessW, st.Control.ExcessKnown = 0, false
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		in := drawing(now, 2600)
+		in.Site.Grid, in.RunState = r(0, now), protect.Running
+		d, st = chk.Decide(cfg, in, st, now)
+		if d.Command.W != 3000 {
+			t.Fatalf("setup at %s: %+v, want 3000 W", now.Sub(t0), d)
+		}
+		if st.Control.ExcessKnown {
+			t.Fatalf("drawing 2600 W under a 3000 W command at %s: excess %v W known; want not known",
+				now.Sub(t0), st.Control.ExcessW)
+		}
+		if cm := st.Control.Commanded(cfg.Control, now); !cm.Settled.IsZero() {
+			t.Fatalf("drawing 2600 W under a 3000 W command at %s: cap %v W from %s; want no cap",
+				now.Sub(t0), cm.CapW, cm.Settled.Sub(t0))
+		}
+	}
+}
