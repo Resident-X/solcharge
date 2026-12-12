@@ -56,14 +56,20 @@ type State struct {
 	// seen to take effect, so it is not yet counted. It is counted no later
 	// than the load's next start.
 	StopPending bool
+	// Seen is the run state last observed, Unknown until one is: a change of
+	// it is a transition the load made ([State.Observe]).
+	Seen Found
 }
 
 // Begin is the state at the core's first decision. Whatever is not known is
 // taken as the most restrictive (REQ-PROTECTION-STATE-UNKNOWN-001): a load
 // found running has just started, one found stopped has just stopped, and one
 // whose state is unknown has done both.
-func Begin(now time.Time, f Found) State {
-	s := State{Begun: now}
+//
+// The run state observed is seen apart from f, which may also take in a
+// command in force before the core began.
+func Begin(now time.Time, f, seen Found) State {
+	s := State{Begun: now, Seen: seen}
 	switch f {
 	case Running:
 		s.Known, s.Running, s.StartedAt = true, true, now
@@ -75,13 +81,39 @@ func Begin(now time.Time, f Found) State {
 	return s
 }
 
-// Learn records whether a load whose run state was unknown runs, once that is
-// known. Its start and stop stay where Begin assumed them.
-func (s State) Learn(f Found) State {
-	if s.Known || f == Unknown {
+// Observe brings the state up to the run state observed at now, f, on every
+// tick after the first decision. A load whose run state was unknown is known
+// once it is observed; its start and stop stay where Begin assumed them.
+// After that, a change of the observed run state is a transition the load
+// made:
+//   - running to stopped is a stop. Where the core's stop is pending, it is
+//     that stop, counted once; where the load was running by the core's
+//     record, it stopped by itself: it is off from now and the stop counts
+//     at once (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+//   - stopped to running is a start: where the load was off by the core's
+//     record, it started by itself now, a stop still pending counted first.
+//
+// A transition the core's record already holds, a start or stop it decided,
+// is that one, so nothing is recorded twice. An Unknown observation is no
+// transition.
+func (s State) Observe(d Declared, f Found, now time.Time) State {
+	if f == Unknown {
 		return s
 	}
-	s.Known, s.Running = true, f == Running
+	was := s.Seen
+	s.Seen = f
+	if !s.Known {
+		s.Known, s.Running = true, f == Running
+		return s
+	}
+	switch {
+	case was == Running && f == Stopped && s.StopPending:
+		s = s.TookEffect(d, now)
+	case was == Running && f == Stopped && s.Running:
+		s = s.Stopped(now).TookEffect(d, now)
+	case was == Stopped && f == Running && !s.Running:
+		s = s.Started(d, now)
+	}
 	return s
 }
 

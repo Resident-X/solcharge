@@ -12,12 +12,23 @@
 // know the most restrictive way: a load found running, by its report or by
 // drawing above the configured tolerance, has just started; one found stopped
 // has just stopped; one it knows neither of has done both; and the stops in
-// the part of the period before then reach the limit. The only stops it
-// excuses are those while the site's import, by its own reading, is above the
-// site's import limit, and those of a load that reports a fault. A load that
-// reports itself unavailable has left its running state by itself: a command
-// to off then stops nothing, and that stop counts toward its limit on stops
-// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING), so it is no exception to them.
+// the part of the period before then reach the limit. After that its record
+// follows the load's observed run state on every tick (its report, else a
+// fresh draw above or below the tolerance; an unavailable load is stopped
+// unless a fresh draw above the tolerance shows it still running): a load
+// seen to stop by itself has stopped then, and that stop counts toward its
+// limit on stops; one seen to start by itself has started then, and its
+// minimum on time runs from then. A start or stop the record already holds,
+// one commanded, is that one. A command is judged a stop only where it turns
+// off a load commanded to run that has not stopped by itself, and a start
+// only where it turns on a load commanded off that has not started by
+// itself; a load whose run state the record does not know may do either. The
+// only stops it excuses are those while the site's import, by its own
+// reading, is above the site's import limit, and those of a load that
+// reports a fault. A load that has stopped by leaving its running state
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING) is not stopped by a command to
+// off, and that stop counts toward its limit on stops, so it is no exception
+// to them.
 // At the first decision a load found running, by its report or by a fresh
 // draw above the tolerance, is taken as drawing at least its floor.
 // A command that leaves whether the load runs unchanged ([core.Command.Keep])
@@ -78,6 +89,7 @@ type Check struct {
 // declared protections.
 type runRecord struct {
 	begun, known, running bool
+	seen                  protect.Found // the run state last observed
 	begunAt               time.Time
 	startedAt, stoppedAt  time.Time
 	stops                 []time.Time
@@ -137,13 +149,14 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	}
 	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
 	first := !c.run.begun
-	c.learn(cfg, in, now)
+	obs := runs(cfg, in, now)
+	c.learn(obs, now)
 	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
 	prevW := c.last.W
 	switch {
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
-	case first && foundRunning(cfg, in, now):
+	case first && obs == protect.Running:
 		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
 	}
 	if !kept && cmd.W > prevW {
@@ -163,7 +176,7 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
 		}
 	}
-	for _, v := range c.protections(cfg, in, now, cmd, kept) {
+	for _, v := range c.protections(cfg, in, now, cmd, kept, prevW > 0, obs) {
 		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
 	}
 	for _, rule := range c.rules {
@@ -175,33 +188,41 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	c.record(cmd, now)
 }
 
-// runs is what the inputs show of whether the load runs, by the check's own
-// reading: running by its report or by a fresh draw above the tolerance,
-// stopped by its report or by a fresh draw, else unknown (ok false).
-func runs(cfg core.Config, in core.Inputs, now time.Time) (running, ok bool) {
+// runs is the load's run state as the inputs show it, by the check's own
+// reading: an unavailable load is stopped unless a fresh draw above the
+// tolerance shows it still running; otherwise its report where it reports
+// one, else running or stopped by a fresh draw above or below the tolerance,
+// else unknown.
+func runs(cfg core.Config, in core.Inputs, now time.Time) protect.Found {
 	fresh := stale(in.LoadDraw, cfg.Load.Draw, now) == ""
+	drawing := fresh && in.LoadDraw.Value > cfg.Control.ToleranceW
 	switch {
-	case in.RunState == protect.Running || fresh && in.LoadDraw.Value > cfg.Control.ToleranceW:
-		return true, true
-	case in.RunState == protect.Stopped || fresh:
-		return false, true
+	case !in.Available && !drawing:
+		return protect.Stopped
+	case in.RunState != protect.Unknown:
+		return in.RunState
+	case drawing:
+		return protect.Running
+	case fresh:
+		return protect.Stopped
 	}
-	return false, false
+	return protect.Unknown
 }
 
-// foundRunning reports whether the inputs show the load running, by its
-// report or by a fresh draw above the tolerance: the two are taken alike.
-func foundRunning(cfg core.Config, in core.Inputs, now time.Time) bool {
-	running, _ := runs(cfg, in, now)
-	return running
-}
-
-// learn brings the check's run record up to the tick: at the first decision
-// it assumes the most restrictive state, and a load whose state was unknown is
-// known once it reports it or its draw is measured.
-func (c *Check) learn(cfg core.Config, in core.Inputs, now time.Time) {
+// learn brings the check's run record up to the tick's observed run state,
+// obs. At the first decision it assumes the most restrictive state; a load
+// whose state was unknown is known once it is observed. After that a change
+// of the observed state is a transition the load made: running to stopped is
+// a stop, counted at once, unless the record already holds the load stopped
+// (a stop commanded); stopped to running is a start, unless the record
+// already holds it running (a start commanded).
+func (c *Check) learn(obs protect.Found, now time.Time) {
 	r := &c.run
-	running, ok := runs(cfg, in, now)
+	was := r.seen
+	if obs != protect.Unknown {
+		r.seen = obs
+	}
+	running, ok := obs == protect.Running, obs != protect.Unknown
 	if c.last.W > 0 && !c.last.Keep { // commanded before the first decision
 		running, ok = true, true
 	}
@@ -210,8 +231,16 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, now time.Time) {
 		r.known, r.running = ok, running
 		return
 	}
-	if !r.known && ok {
-		r.known, r.running = true, running
+	switch {
+	case !r.known:
+		if obs != protect.Unknown {
+			r.known, r.running = true, obs == protect.Running
+		}
+	case was == protect.Running && obs == protect.Stopped && r.running:
+		r.stops = append(r.stops, now)
+		r.running, r.stoppedAt = false, now
+	case was == protect.Stopped && obs == protect.Running && !r.running:
+		r.running, r.startedAt = true, now
 	}
 }
 
@@ -219,22 +248,27 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, now time.Time) {
 // the check's own run record, then records any start or stop it makes. While
 // the check knows neither whether the load runs, a command to run is judged as
 // a start and one to be off as a stop. A command kept (see [Check.judge]) makes
-// neither. A load its inputs show unavailable has stopped by itself: a command
-// to off is not judged, and the stop is counted.
-func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept bool) []string {
+// neither. A command is a stop only from a previous command to run (prevOn)
+// and a start only from one to be off, so a load that stopped or started by
+// itself is neither stopped nor started by the command in force. A load its
+// inputs show unavailable, with no fresh draw showing it still running (obs),
+// has stopped by itself: a command to off is not judged, and the stop is
+// counted.
+func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept, prevOn bool,
+	obs protect.Found) []string {
 	if kept {
 		return nil
 	}
 	d, r := cfg.Load.Protections, &c.run
 	var out []string
 	on := cmd.W > 0
-	stop := !on && (r.running || !r.known)
-	if stop && !in.Available {
+	stop := !on && (!r.known || r.running && prevOn)
+	if stop && !in.Available && obs != protect.Running {
 		r.stops = append(r.stops, now)
 		r.known, r.running, r.stoppedAt = true, false, now
 		return nil
 	}
-	start := on && (!r.running || !r.known)
+	start := on && (!r.known || !r.running && !prevOn)
 	if stop && !c.excused(cfg, in, now) {
 		if on := now.Sub(r.startedAt); on < d.MinOn {
 			out = append(out, fmt.Sprintf("stops the load %s after it started, inside its declared minimum on time of %s", on, d.MinOn))

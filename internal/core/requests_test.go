@@ -569,10 +569,12 @@ func TestUnknownRunStateStopsOnceAllowedOrForTheImportLimit(t *testing.T) {
 
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: a load that becomes
 // unavailable inside its minimum on time has left its running state by
-// itself: it is commanded off at once, naming unavailability, which the
-// safety check passes, and that stop counts at once, though its draw still
-// reads as running, toward its limit on stops: a stop request inside the
-// period after it is held by the limit.
+// itself once no fresh draw shows it still running: it is then commanded off
+// at once, naming unavailability, which the safety check passes, and that
+// stop counts once toward its limit on stops: a stop request inside the
+// period after it is held by the limit. While its fresh draw still reads as
+// running, a command to off would stop it, so its minimum on time holds it
+// at its floor.
 // DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, REQ-PROTECTION-STATE-UNKNOWN-001.C3
 func TestUnavailableLoadIsNotHeldAndItsStopCounts(t *testing.T) {
 	const minOn, period = 5 * time.Minute, 15 * time.Minute
@@ -581,8 +583,11 @@ func TestUnavailableLoadIsNotHeldAndItsStopCounts(t *testing.T) {
 		t.Fatalf("setup: running %s, not inside the minimum on time", l.now.Sub(startedAt(l)))
 	}
 	l.available, l.meterHeld = false, true // the load's reading still shows its draw
+	if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+		t.Fatalf("unavailable, its fresh draw still running: %+v, want the floor naming %s", d, core.BindingProtection)
+	}
 	if d := l.tick(); d.Command != (core.Command{}) || d.Binding != core.BindingUnavailable {
-		t.Fatalf("on becoming unavailable: %+v, want off naming %s", d, core.BindingUnavailable)
+		t.Fatalf("unavailable, its draw stopped: %+v, want off naming %s", d, core.BindingUnavailable)
 	}
 	left := l.now
 	if st := l.st.Protect.Stops; len(st) != 1 || st[0] != left {
@@ -591,6 +596,9 @@ func TestUnavailableLoadIsNotHeldAndItsStopCounts(t *testing.T) {
 	l.available = true
 	for l.now.Before(l.st.Protect.Begun.Add(period)) {
 		l.tick()
+	}
+	if st := l.st.Protect.Stops; len(st) != 1 {
+		t.Fatalf("stops %v, want the one stop it made leaving its running state", st)
 	}
 	if l.d.Command.W == 0 || !l.now.Before(left.Add(period)) {
 		t.Fatalf("setup at +%s: %+v, want running again inside the period after it left", l.now.Sub(t0), l.d)
@@ -798,5 +806,133 @@ func TestRequestAndProtectionBindingOrder(t *testing.T) {
 	l.run(time.Minute)
 	if l.d.Command.W != cfg.Load.FloorW || l.d.Binding != core.BindingStale {
 		t.Fatalf("deferred on stale data: %+v, want the floor naming %s", l.d, core.BindingStale)
+	}
+}
+
+// selfStop has the load stop by itself for d, reporting it, while the core
+// still commands it to run, then restart by itself; it returns when the load
+// was first seen stopped and when it was first seen running again.
+func selfStop(l *loop, d time.Duration) (stopped, restarted time.Time) {
+	l.t.Helper()
+	l.capW, l.in.RunState = 0, protect.Stopped
+	l.tick()
+	stopped = l.now
+	l.run(d - 5*time.Second)
+	l.capW, l.in.RunState = math.Inf(1), protect.Running
+	l.tick()
+	return stopped, l.now
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: the protection state follows
+// what the load does by itself. A load the core started stops by itself,
+// past its minimum on time, and restarts by itself a minute later: the stop
+// counts, and the restart is a start, so a stop request 30 s after it is held
+// at the floor by the minimum on time, naming the device protection, which
+// the independent check passes.
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, OBL-SAFETY-001.C6
+func TestSelfRestartRestartsTheMinimumOnTime(t *testing.T) {
+	l := steady(t, protected(protect.Declared{MinOn: 5 * time.Minute}))
+	l.run(10 * time.Minute)
+	stopped, restarted := selfStop(l, time.Minute)
+	if p := l.st.Protect; !p.Running || p.StartedAt != restarted || p.StoppedAt != stopped {
+		t.Fatalf("protection state %+v, want stopped at %s and started again at %s", p,
+			stopped.Format(time.RFC3339), restarted.Format(time.RFC3339))
+	}
+	l.run(30 * time.Second)
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+		t.Fatalf("a stop request %s after the load restarted by itself: %+v, want the floor naming %s",
+			l.now.Sub(restarted), d, core.BindingProtection)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: every stop counts, whatever
+// caused it. A load limited to two stops in 30 min stops twice by itself,
+// past the first period: each counts once, at the moment it is seen, so a
+// stop request after them is held at the floor by the limit, naming the
+// device protection.
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, REQ-PROTECTION-STATE-UNKNOWN-001.C3
+func TestSelfStopsCountTowardTheLimitOnStops(t *testing.T) {
+	const period = 30 * time.Minute
+	l := steady(t, protected(protect.Declared{MaxStops: 2, StopPeriod: period}))
+	for l.now.Before(t0.Add(period + time.Minute)) {
+		l.tick()
+	}
+	first, _ := selfStop(l, time.Minute)
+	l.run(time.Minute)
+	second, _ := selfStop(l, time.Minute)
+	l.run(time.Minute)
+	if st := l.st.Protect.Stops; !reflect.DeepEqual(st, []time.Time{first, second}) {
+		t.Fatalf("stops %v, want the two the load made by itself, at %s and %s", st,
+			first.Format(time.RFC3339), second.Format(time.RFC3339))
+	}
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+		t.Fatalf("a stop request after two stops of its own in the period: %+v, want the floor naming %s",
+			d, core.BindingProtection)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a stop the core commands and the
+// load's own stop that carries it out are one stop. Where the load keeps
+// drawing for a minute after the stop request, then is seen stopped, the
+// stop counts once, when it is seen; where the load is first seen stopped on
+// the tick the stop request arrives, the stop counts once, at that tick.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C3
+func TestCommandedStopAndItsObservationCountOnce(t *testing.T) {
+	const period = 30 * time.Minute
+	running := func() *loop {
+		l := steady(t, protected(protect.Declared{MaxStops: 2, StopPeriod: period}))
+		for l.now.Before(t0.Add(period + time.Minute)) {
+			l.tick()
+		}
+		return l
+	}
+
+	l := running()
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	l.ignoreW = 2000 // still drawing after the command to off
+	if d := l.tick(); d.Command.W != 0 {
+		t.Fatalf("the stop request: %+v, want off", d)
+	}
+	l.run(time.Minute)
+	if st := l.st.Protect.Stops; len(st) != 0 {
+		t.Fatalf("stops %v while the load still draws, want none counted yet", st)
+	}
+	l.ignoreW = 0
+	l.tick()
+	seen := l.now
+	l.run(time.Minute)
+	if st := l.st.Protect.Stops; !reflect.DeepEqual(st, []time.Time{seen}) {
+		t.Fatalf("seen late: stops %v, want the one stop, counted once when seen at %s", st, seen.Format(time.RFC3339))
+	}
+
+	l = running()
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	l.capW, l.in.RunState = 0, protect.Stopped // seen stopped on the tick of the request
+	if d := l.tick(); d.Command.W != 0 {
+		t.Fatalf("the stop request: %+v, want off", d)
+	}
+	seen = l.now
+	l.run(time.Minute)
+	if st := l.st.Protect.Stops; !reflect.DeepEqual(st, []time.Time{seen}) {
+		t.Fatalf("seen on the tick of the request: stops %v, want the one stop, counted once at %s", st, seen.Format(time.RFC3339))
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a forced run of 3500 W on a load
+// found running at the core's first decision is capped at its floor until
+// its change is confirmed, and the decision names that the same way whether
+// the load reports running or is found running by its draw alone.
+// REQ-LOSS-BY-CONSTRAINT-001.C1
+func TestFoundRunningForcedRunCappedAtTheFloorIsNamedAlike(t *testing.T) {
+	for _, report := range []protect.Found{protect.Running, protect.Unknown} {
+		in := fresh(t0)
+		in.LoadDraw.Value, in.RunState = 2500, report
+		in.Request = core.Request{Kind: core.RequestForced, W: 3500}
+		d, _ := safetycheck.New(t).Decide(cfg, in, core.State{}, t0)
+		if d.Command != (core.Command{W: cfg.Load.FloorW}) || d.Binding != core.BindingUnconfirmed {
+			t.Errorf("run state reported %v: %+v, want the floor naming %s", report, d, core.BindingUnconfirmed)
+		}
 	}
 }

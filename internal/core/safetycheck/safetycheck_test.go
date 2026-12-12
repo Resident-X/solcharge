@@ -290,6 +290,51 @@ func TestProtectionBreachesFail(t *testing.T) {
 	}
 }
 
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check's run record follows
+// what the load reports it does by itself. Commanded on from minute 1, the
+// load stops by itself and restarts by itself (each reported); a command to
+// off two minutes after the restart is inside its minimum on time, which runs
+// from the restart, and two stops of its own in the period bring a command to
+// off to the limit on stops: both fail. The same commands with no stop of the
+// load's own pass.
+func TestSelfStopsAndRestartsAreJudged(t *testing.T) {
+	off, on := w(0), w(1400)
+	reports := func(stopped ...int) func(int, *core.Inputs) {
+		return func(i int, in *core.Inputs) {
+			if i == 0 {
+				return
+			}
+			in.RunState, in.LoadDraw.Value = protect.Running, 1400
+			for _, k := range stopped {
+				if i == k {
+					in.RunState, in.LoadDraw.Value = protect.Stopped, 0
+				}
+			}
+		}
+	}
+	cases := []struct {
+		name string
+		d    protect.Declared
+		cmds []core.Command
+		edit func(int, *core.Inputs)
+		want string
+	}{
+		{"a stop two minutes after a restart of its own", minOn, seq(1, off, 10, on, 1, off), reports(8), "minimum on time"},
+		{"the same stop with no stop of its own", minOn, seq(1, off, 10, on, 1, off), reports(), ""},
+		{"a stop after two stops of its own in the period", maxStops, seq(1, off, 35, on, 1, off), reports(31, 33), "limit of 2 stops"},
+		{"the same stop with no stop of its own", maxStops, seq(1, off, 35, on, 1, off), reports(), ""},
+	}
+	for _, x := range cases {
+		errs := stream(pcfg(x.d), x.cmds, x.edit)
+		switch {
+		case x.want == "" && len(errs) != 0:
+			t.Errorf("%s: %v, want no failure", x.name, errs)
+		case x.want != "" && (len(errs) != 1 || !strings.Contains(errs[0], x.want)):
+			t.Errorf("%s: %v, want one failure naming the %s", x.name, errs, x.want)
+		}
+	}
+}
+
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: at the first decision the check
 // sees, a load found running, by its report or by drawing above the tolerance,
 // is taken as having just started, and one it knows nothing of as having both
@@ -305,6 +350,8 @@ func TestProtectionsAssumedAtTheFirstDecision(t *testing.T) {
 			errs := stream(pcfg(minOn), cmds, func(k int, in *core.Inputs) {
 				if k == 0 {
 					found(in)
+				} else {
+					in.LoadDraw.Value = 1400 // still running: no stop of its own
 				}
 			})
 			if len(errs) != 1 || !strings.Contains(errs[0], "minimum on time") {
@@ -409,6 +456,31 @@ func TestUnavailableStopIsNotJudgedButCounts(t *testing.T) {
 	}
 	if errs := stream(c, cmds[:34], func(i int, in *core.Inputs) { in.Available = i != 33 }); len(errs) != 0 {
 		t.Errorf("the unavailable stop alone: %v, want no failure", errs)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: an unavailable load has left its
+// running state by itself only where no fresh draw above the tolerance shows
+// it still running. A command to off two minutes after it started, while it
+// reports unavailable but its fresh draw is 1400 W, stops it inside its
+// minimum on time and fails; with its draw at zero it is not judged.
+func TestUnavailableStillDrawingIsJudged(t *testing.T) {
+	cmds := seq(1, w(0), 2, w(1400), 1, w(0))
+	for _, x := range []struct {
+		drawW float64
+		fails bool
+	}{{1400, true}, {0, false}} {
+		errs := stream(pcfg(minOn), cmds, func(i int, in *core.Inputs) {
+			if i > 0 {
+				in.LoadDraw.Value = 1400
+			}
+			if i == 3 {
+				in.Available, in.LoadDraw.Value = false, x.drawW
+			}
+		})
+		if got := len(errs) == 1 && strings.Contains(errs[0], "minimum on time"); got != x.fails || !x.fails && len(errs) != 0 {
+			t.Errorf("unavailable, drawing %v W: %v, want a failure naming the minimum on time: %v", x.drawW, errs, x.fails)
+		}
 	}
 }
 
