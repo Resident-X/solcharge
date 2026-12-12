@@ -601,7 +601,16 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		// no longer holds, so it does not hold either.
 		next.ReducedAt, next.Alternative = time.Time{}, false
 	}
-	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, now)
+	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a command to run of the core's
+	// holds at the load: not on the tick its link returns (the device's
+	// fail-safe commanded it while lost) and not under a kept command. Only
+	// under one can its draw set its usual excess over its command, and then
+	// only a measurement showing it drawing at least that command less the
+	// tolerance does, judged by [continuous.State.Observe] from the
+	// measurement alone, never from a run state or a floor
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+	holds := cmdW > 0 && !lapsed && !prev.Command.Keep
+	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, holds, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
 		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)
@@ -735,9 +744,18 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		next.Control = next.Control.Stopped()
 	}
 	// A change, the first command after a lost stretch, or a resume (a start
-	// from off): the command in force before it is cmdW.
+	// from off): the command in force before it is cmdW. A return after a
+	// lost link and a change from a kept command are each from no command to
+	// run of the core's, so [continuous.State.Changed] forgets the load's
+	// usual excess on them as on every other start
+	// (SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2). Either has a command record
+	// already, so fromW changes only the forgetting.
 	if d.Command != prev.Command || lapsed || resumed {
-		next.Control = next.Control.Changed(ctl, now, cmdW, d.Command.W)
+		fromW := cmdW
+		if lapsed || prev.Command.Keep {
+			fromW = 0
+		}
+		next.Control = next.Control.Changed(ctl, now, fromW, d.Command.W)
 		next.SentAt = now
 	}
 	if d.Command.W > 0 && !d.Command.Keep {
@@ -780,13 +798,18 @@ func (cfg Config) lost(in Inputs, now time.Time) bool {
 // session. It is counted at its last command until its declared fail-safe
 // time has passed since the core last commanded it, and at its declared
 // fail-safe draw after that. Once it reports again it resumes at no more than
-// its floor ([State.Restart]).
+// its floor ([State.Restart]). Its usual excess over its command is
+// forgotten here, since a lost link is no change of command and
+// [continuous.State.Changed] does not see it.
 func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
 	next := prev
 	if next.LostSince.IsZero() {
 		next.LostSince = now
 	}
 	next.Restart = BindingLost
+	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: its usual excess over its command
+	// is not known again until it is measured outside any change.
+	next.Control = next.Control.LinkLost()
 	counted := prev.Command.W
 	if !(now.Sub(prev.CommandedAt) < cfg.Load.FailSafeTime) {
 		counted = cfg.Load.FailSafeW

@@ -1,0 +1,16 @@
+id: EVD-SOL-CORE-CUTS-CAPS-HOLDS-C1-CAPPED-PRE-CHANGE
+type: evidence
+title: 'test evidence for SOL-CORE-CUTS-CAPS-HOLDS.C1 (v3 clause: a measurement taken before a change''s response time counts capped)'
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-12T17:34:41Z"
+artifact:
+  kind: external
+  reference: internal/core/cuts_test.go::TestCutCapsAReadingFromAnEarlierCutWhoseResponseTimeHasPassed
+  artifact_version: 57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef
+  verifier: WF-BUILD round gate crun-7193f84046dee09d
+links:
+  - target: SOL-CORE-CUTS-CAPS-HOLDS.C1
+    type: satisfies

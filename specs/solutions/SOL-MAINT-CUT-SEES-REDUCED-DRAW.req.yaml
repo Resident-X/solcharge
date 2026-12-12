@@ -1,0 +1,33 @@
+id: SOL-MAINT-CUT-SEES-REDUCED-DRAW
+type: deliverable
+category: solution
+title: A cut counts the load at its reduced draw once the change's response time has passed
+status: active
+version: 1
+text: |
+  Restores the immediate cut on import (the reduction responds to the first site measurement that shows the import). Replaying a recorded day showed the core counting a load at a measurement taken while a cut was still taking effect, after the load had had its response time to follow the cut, so real import ran one more site measurement uncut. The pairing rule now counts a load measurement taken before the response time of a change given before the site measurement had passed, for that site measurement after it, at no more than the commands then in force plus the load's usual excess over its command, as the pairing decision states. Only the highest end of the range is capped; the lowest end is unchanged, so starts, rises and headroom under a cap are untouched. Readers of the highest end are the import cut and the floor hold's import tally; both take the capped count. This solution lands before the open floor-hold solution that moves the spell judgement onto the highest end.
+
+  Placement. Extend the site layer's per-measurement range of the load's draw, where the highest end is worked out, and the continuous controller's record of commands in force, which already forgets a command once the load can no longer be drawing it; it must also say when the latest change whose response time has passed before the site measurement finished it. Every rule reads that one range, so the fix lands once and no rule works out the load's draw any other way. Rejected: special-casing the import cut, which would leave the floor hold and the other readers of the highest end on the old count; adding the configured tolerance to the cap, which would hide a small cut's import entirely.
+
+  The delivered import-cut criterion (SOL-CORE-CUTS-CAPS-HOLDS.C1) already states the changed clause at its new version; this build re-evidences it with this solution's tests.
+
+  The change that sets the cap is the latest change given before the site measurement whose response time had passed by then, so two changes in quick succession are both covered; a command given at or after the site measurement never counts for it, so a cut made on that measurement never switches its own cap off when the measurement is read again on a later tick. The load's usual excess over its command is learned only from a measurement outside any change that shows the load drawing at least its command less the configured tolerance, and is forgotten on every start (a resume, a start from a kept command, a return after a lost link), every stop the core commands, every lost link, and every fresh measurement showing the load drawing no more than the tolerance; until it is learned again the cap does not apply.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-IMPORT-CUT-001.C2
+    type: targets
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer (run crun-9b1f3f1db55a2bb0)
+  fingerprint: d52879471cb1871e3cc2983290f72372078cbac4ea10d0129f71c7a7ac1e1169
+  gating_profile: ""

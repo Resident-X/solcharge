@@ -862,3 +862,374 @@ func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
 		}
 	}
 }
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a reading received during the loss
+// does not set the usual excess on the tick the link returns, so the cap
+// does not apply until the load is measured outside any change again.
+func TestLostLinkReturnTickDoesNotRelearnTheUsualExcess(t *testing.T) {
+	chk, st := running(t, 3000)
+	now := t0
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		_, st = chk.Decide(cfg, drawing(now, 3000), st, now)
+	}
+	lostAt := now.Add(5 * time.Second)
+	in := drawing(lostAt, 3000)
+	in.LastReport = lostAt.Add(-cfg.LossBound)
+	if _, st = chk.Decide(cfg, in, st, lostAt); st.LostSince.IsZero() {
+		t.Fatalf("setup: link not lost")
+	}
+	back := lostAt.Add(10 * time.Second)
+	in = drawing(back, 3100)
+	in.LoadDraw = r(3100, back.Add(-3*time.Second)) // received during the loss
+	in.LastReport = back
+	_, st = chk.Decide(cfg, in, st, back)
+	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Errorf("return tick: excess %v W known %v; want it not known", st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a running load measured outside any
+// change has a known usual excess over its command; once its link is lost
+// that excess is forgotten, so no cap on a measurement taken before a
+// change's response time passed rests on it until the load is measured
+// outside any change again.
+// REQ-IMPORT-CUT-001.C3
+func TestLostLinkForgetsTheUsualExcess(t *testing.T) {
+	chk, st := running(t, 2000)
+	now := t0
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		_, st = chk.Decide(cfg, drawing(now, 2100), st, now)
+	}
+	if !st.Control.ExcessKnown || st.Control.ExcessW != 100 {
+		t.Fatalf("setup: excess %v W, known %v; want 100 W known", st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	in := drawing(now.Add(5*time.Second), 2100)
+	in.LastReport = now.Add(5*time.Second - cfg.LossBound)
+	d, st := chk.Decide(cfg, in, st, now.Add(5*time.Second))
+	if d.Binding != core.BindingLost || st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Fatalf("lost: %+v, excess %v W known %v; want the lost link naming %s and the excess forgotten",
+			d, st.Control.ExcessW, st.Control.ExcessKnown, core.BindingLost)
+	}
+}
+
+// afterStart drives a load just started at 3100 W from start: at +5 s it
+// draws 3300 W, and a site measurement at +10.8 s, past the start's 10 s
+// response time, shows 1000 W of import. It returns the decision on that
+// site measurement. allowW is the guaranteed draw at +5 s and at +10.8 s.
+func afterStart(t *testing.T, c core.Config, chk *safetycheck.Check, st core.State, start time.Time,
+	allowW [2]float64) core.Decision {
+	t.Helper()
+	plus5 := start.Add(5 * time.Second)
+	in := drawing(plus5, 3300)
+	in.Site.Grid, in.AllowanceW = r(0, plus5), allowW[0]
+	d, st := chk.Decide(c, in, st, plus5)
+	if d.Command.W != 3100 {
+		t.Fatalf("setup, 5 s after the start: %+v, want 3100 W held", d)
+	}
+	siteAt := start.Add(10800 * time.Millisecond)
+	in = drawing(siteAt, 3300)
+	in.LoadDraw = r(3300, plus5)
+	in.Site.Grid, in.AllowanceW = r(1000, siteAt), allowW[1]
+	d, _ = chk.Decide(c, in, st, siteAt)
+	return d
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a resume is a start, so the usual
+// excess learned before the load stopped by itself is forgotten on it, and
+// no reading taken while it was stopped sets it. A load running at a 3100 W
+// command and drawing 3300 W has a 200 W excess known; it stops by itself
+// and is resumed to 3100 W; after the resume tick the excess is not known.
+// It draws 3300 W at +5 s, and a site measurement at +10.8 s shows 1000 W of
+// import: the load is counted at the 3300 W it draws and cut to the 2200 W
+// margin level, not capped at its 3100 W command and cut to 2000 W.
+// REQ-IMPORT-CUT-001.C3
+func TestResumeForgetsTheUsualExcess(t *testing.T) {
+	c := retrying()
+	chk, st := running(t, 3100)
+	now := t0
+	var d core.Decision
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		in := drawing(now, 3300)
+		in.Site.Grid = r(0, now)
+		d, st = chk.Decide(c, in, st, now)
+	}
+	if d.Command.W != 3100 || !st.Control.ExcessKnown || st.Control.ExcessW != 200 {
+		t.Fatalf("setup: %+v, excess %v W known %v; want 3100 W held with 200 W known",
+			d, st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	now = now.Add(5 * time.Second)
+	in := drawing(now, 0) // stopped by itself
+	in.Site.Grid, in.AllowanceW = r(0, now), 3100
+	if d, st = chk.Decide(c, in, st, now); !d.Resume || d.Command.W != 3100 {
+		t.Fatalf("setup, stopped by itself: %+v, want resumed to 3100 W", d)
+	}
+	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Fatalf("after the resume tick: excess %v W known %v; want it not known",
+			st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	if d := afterStart(t, c, chk, st, now, [2]float64{0, 0}); d.Command.W != 2200 || d.Binding != core.BindingImportCut {
+		t.Errorf("the site measurement 10.8 s after the resume showing 1000 W of import: %+v, want 2200 W naming %s",
+			d, core.BindingImportCut)
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a start from a kept command is a
+// start, so no reading taken under the kept command sets the usual excess
+// and the start forgets any excess known before it. A load whose run state is
+// unknown is kept at its floor. Every way into a kept command already leaves
+// the excess not known, so the test sets a 200 W excess known on the kept
+// command, standing for one any earlier path could leave, and the start must
+// forget it. The load then reports stopped with no draw and its guaranteed
+// draw starts it at 3100 W from the kept command. It draws 3300 W at +5 s,
+// and a site measurement at +10.8 s shows 1000 W of import: the load is
+// counted at the 3300 W it draws and cut to the 2200 W margin level, not
+// capped at its 3100 W command and cut to 2000 W.
+// REQ-IMPORT-CUT-001.C3
+func TestStartFromAKeptCommandForgetsTheUsualExcess(t *testing.T) {
+	c := cfg
+	c.Load.Protections = protect.Declared{MinOn: time.Minute, MinOff: 10 * time.Second}
+	chk := safetycheck.New(t)
+	st := core.State{}
+	now := t0
+	var d core.Decision
+	for range 4 {
+		now = now.Add(5 * time.Second)
+		in := fresh(now)
+		in.LoadDraw = r(0, time.Time{}) // neither reported nor measured
+		in.Site.Grid, in.AllowanceW = r(0, now), 3100
+		d, st = chk.Decide(c, in, st, now)
+	}
+	if d.Command != (core.Command{W: cfg.Load.FloorW, Keep: true}) {
+		t.Fatalf("setup, run state unknown: %+v, want kept at the %v W floor", d, cfg.Load.FloorW)
+	}
+	st.Control.ExcessW, st.Control.ExcessKnown = 200, true
+	now = now.Add(5 * time.Second)
+	in := drawing(now, 0)
+	in.RunState = protect.Stopped
+	in.Site.Grid, in.AllowanceW = r(0, now), 3100
+	if d, st = chk.Decide(c, in, st, now); d.Command != (core.Command{W: 3100}) {
+		t.Fatalf("setup, reported stopped under the kept command: %+v, want started at 3100 W", d)
+	}
+	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Fatalf("after the start: excess %v W known %v; want it not known", st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	if d := afterStart(t, c, chk, st, now, [2]float64{3100, 2000}); d.Command.W != 2200 || d.Binding != core.BindingImportCut {
+		t.Errorf("the site measurement 10.8 s after the start showing 1000 W of import: %+v, want 2200 W naming %s",
+			d, core.BindingImportCut)
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a fresh reading of no draw is a stop
+// whatever run state is reported, and forgets the usual excess; a load that
+// stops by itself and restarts by itself learns it afresh. A load running at
+// a 3000 W command and drawing 3200 W has a 200 W excess known; it stops
+// drawing while reporting running, and the excess is forgotten on the first
+// reading of 0 W. It restarts by itself, drawing 3200 W at its command with
+// no change in the last response time: the reading shows it following its
+// command and teaches the 200 W excess afresh.
+// REQ-IMPORT-CUT-001.C3
+func TestReadingOfNoDrawForgetsTheUsualExcessAndARestartLearnsItAfresh(t *testing.T) {
+	chk, st := running(t, 3100)
+	now := t0.Add(5 * time.Second)
+	tick := func(in core.Inputs) core.Decision {
+		t.Helper()
+		var d core.Decision
+		d, st = chk.Decide(cfg, in, st, now)
+		return d
+	}
+	in := drawing(now, 3200) // cut to 3000 W, so the core holds a record of its command
+	in.Site.Grid, in.RunState = r(100, now), protect.Running
+	if d := tick(in); d.Command.W != 3000 {
+		t.Fatalf("setup, the first cut: %+v, want 3000 W", d)
+	}
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		in := drawing(now, 3200)
+		in.Site.Grid, in.RunState = r(0, now), protect.Running
+		tick(in)
+	}
+	if !st.Control.ExcessKnown || st.Control.ExcessW != 200 {
+		t.Fatalf("setup: excess %v W known %v; want 200 W known", st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	for i := range 3 {
+		now = now.Add(5 * time.Second)
+		in := drawing(now, 0) // stopped drawing, still reporting running
+		in.Site.Grid, in.RunState = r(0, now), protect.Running
+		if d := tick(in); d.Command.W != 3000 {
+			t.Fatalf("setup, stopped drawing tick %d: %+v, want 3000 W kept", i+1, d)
+		}
+		if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+			t.Fatalf("reporting running at 0 W, tick %d: excess %v W known %v; want it forgotten",
+				i+1, st.Control.ExcessW, st.Control.ExcessKnown)
+		}
+	}
+	now = now.Add(5 * time.Second)
+	in = drawing(now, 3200) // restarted by itself, at its command, outside any change
+	in.Site.Grid, in.RunState = r(0, now), protect.Running
+	tick(in)
+	if !st.Control.ExcessKnown || st.Control.ExcessW != 200 {
+		t.Errorf("restarted by itself and drawing 3200 W at 3000 W: excess %v W known %v; want 200 W learned afresh",
+			st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: on the tick its link returns the load
+// is not following a command of the core's (its device's fail-safe commanded
+// it while lost), so no reading then sets the usual excess, and a site
+// measurement first seen on that tick has no cap on the load's earlier
+// reading. With a long draw freshness limit, a load cut from 3000 W to 1800 W
+// still reads 3000 W 5 s after the cut, then its link is lost for a minute.
+// On its return a site measurement shows 500 W of import, and the load's
+// next reading, 1800 W, comes after it. The reading from before the loss
+// counts as it is, 3000 W: had the return tick's reading set an excess of
+// nothing, it would be capped at the 1800 W command.
+// REQ-IMPORT-CUT-001.C3
+func TestLostLinkReturnTickSetsNoCap(t *testing.T) {
+	c := cfg
+	c.Load.Draw.MaxAge = 5 * time.Minute
+	chk, st := running(t, 3100)
+	now := t0
+	tick := func(in core.Inputs) core.Decision {
+		t.Helper()
+		var d core.Decision
+		d, st = chk.Decide(c, in, st, now)
+		return d
+	}
+	for i := range 7 {
+		now = now.Add(5 * time.Second)
+		in := drawing(now, 3000)
+		in.Site.Grid = r(0, now)
+		if i == 0 {
+			in.LoadDraw, in.Site.Grid = r(3200, now), r(100, now) // cut to 3000 W: the core holds a record
+		}
+		if d := tick(in); d.Command.W != 3000 {
+			t.Fatalf("setup at %s: %+v, want 3000 W", now.Sub(t0), d)
+		}
+	}
+	now = now.Add(5 * time.Second)
+	cutAt := now
+	in := drawing(now, 3000)
+	in.Site.Grid, in.AllowanceW = r(1100, now), c.Load.FloorW
+	if d := tick(in); d.Command.W != 1800 || d.Binding != core.BindingImportCut {
+		t.Fatalf("setup, the cut: %+v, want 1800 W naming %s", d, core.BindingImportCut)
+	}
+	now = cutAt.Add(5 * time.Second)
+	in = drawing(now, 3000) // still its old draw, inside the cut's response time
+	in.Site.Grid, in.AllowanceW = r(1100, cutAt), c.Load.FloorW
+	if d := tick(in); d.Command.W != 1800 {
+		t.Fatalf("setup, 5 s after the cut: %+v, want 1800 W held", d)
+	}
+	now = cutAt.Add(10 * time.Second)
+	in = drawing(now, 3000)
+	in.LastReport = now.Add(-c.LossBound)
+	if tick(in); st.LostSince.IsZero() {
+		t.Fatalf("setup: link not lost")
+	}
+	now = cutAt.Add(70 * time.Second)
+	siteAt := now.Add(-2 * time.Second)
+	in = drawing(now, 1800)
+	in.LoadDraw = r(1800, now.Add(-time.Second))
+	in.Site.Grid, in.AllowanceW = r(500, siteAt), c.Load.FloorW
+	tick(in)
+	if x, ok := st.Window.At(siteAt); !ok || x.Draw.HighW != 3000 {
+		t.Errorf("the site measurement first seen on the return tick: %+v, ok %v; want the load counted at 3000 W, uncapped",
+			x, ok)
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: whether a measurement teaches the usual
+// excess is judged from the measurement alone, never from a floor or a run
+// state. A load at a 1900 W command with a 200 W excess known stops drawing
+// while its floor rises to 1950 W, above its command. On fresh and on stale
+// site data, and whatever run state it reports, its fresh 0 W reading is a
+// stop and forgets the excess, and it is not relearned from a reading below
+// the command less the tolerance.
+// REQ-IMPORT-CUT-001.C3
+func TestStoppedBelowTheFloorForgetsTheUsualExcess(t *testing.T) {
+	c := cfg
+	c.Load.FloorW = 1950
+	for _, siteFresh := range []bool{true, false} {
+		for _, rs := range []protect.Found{protect.Running, protect.Stopped, protect.Unknown} {
+			chk, st := running(t, 1900)
+			st.Control.ExcessW, st.Control.ExcessKnown = 200, true
+			now := t0.Add(15 * time.Second)
+			in := drawing(now, 0)
+			in.RunState = rs
+			if !siteFresh {
+				stale := now.Add(-2 * time.Minute)
+				in.Site.Grid, in.Site.PV = r(-3000, stale), r(4000, stale)
+			}
+			_, st = chk.Decide(c, in, st, now)
+			if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+				t.Errorf("site fresh %v, run state %v: excess %v W known %v; want it forgotten",
+					siteFresh, rs, st.Control.ExcessW, st.Control.ExcessKnown)
+			}
+		}
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a load at a 3000 W command, above its
+// floor, with no excess known, reports stopped and reads a fresh 0 W, its
+// resumes spent so the command stands. The reading is not at least the
+// command less the tolerance, so it does not teach the excess: it stays not
+// known rather than becoming a known excess of nothing.
+// REQ-IMPORT-CUT-001.C3
+func TestReportedStoppedAtNoDrawDoesNotLearnTheUsualExcess(t *testing.T) {
+	c := cfg
+	c.RetryCount = 0
+	chk, st := running(t, 3000)
+	now := t0
+	for i := range 3 {
+		now = now.Add(15 * time.Second)
+		in := drawing(now, 0)
+		in.RunState = protect.Stopped
+		var d core.Decision
+		d, st = chk.Decide(c, in, st, now)
+		if d.Command.W != 3000 {
+			t.Fatalf("setup, tick %d: %+v, want the 3000 W command standing", i+1, d)
+		}
+		if st.Control.ExcessKnown {
+			t.Fatalf("reported stopped at 0 W, tick %d: excess %v W known; want not known", i+1, st.Control.ExcessW)
+		}
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a load cut to 3000 W, with no excess
+// known, that then draws a steady 2600 W, under its command by more than the
+// 300 W tolerance, never
+// shows itself following the command, so no reading of it sets the usual
+// excess and the cap on a pre-change reading stays off.
+// REQ-IMPORT-CUT-001.C3
+func TestSteadilyUnderTheCommandNeverSetsTheUsualExcess(t *testing.T) {
+	chk, st := running(t, 3100)
+	now := t0.Add(5 * time.Second)
+	in := drawing(now, 3200) // cut to 3000 W, so the core holds a record of its command
+	in.Site.Grid, in.RunState = r(100, now), protect.Running
+	d, st := chk.Decide(cfg, in, st, now)
+	if d.Command.W != 3000 {
+		t.Fatalf("setup, the cut: %+v, want 3000 W", d)
+	}
+	// The setup tick's 3200 W reading against the 3100 W command taught an
+	// excess; start with none known, as for a load never seen following.
+	st.Control.ExcessW, st.Control.ExcessKnown = 0, false
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		in := drawing(now, 2600)
+		in.Site.Grid, in.RunState = r(0, now), protect.Running
+		d, st = chk.Decide(cfg, in, st, now)
+		if d.Command.W != 3000 {
+			t.Fatalf("setup at %s: %+v, want 3000 W", now.Sub(t0), d)
+		}
+		if st.Control.ExcessKnown {
+			t.Fatalf("drawing 2600 W under a 3000 W command at %s: excess %v W known; want not known",
+				now.Sub(t0), st.Control.ExcessW)
+		}
+		if cm := st.Control.Commanded(cfg.Control, now); !cm.Settled.IsZero() {
+			t.Fatalf("drawing 2600 W under a 3000 W command at %s: cap %v W from %s; want no cap",
+				now.Sub(t0), cm.CapW, cm.Settled.Sub(t0))
+		}
+	}
+}

@@ -19,3 +19,5 @@ links:
     type: justified-by
   - target: SOL-CORE-CUTS-CAPS-HOLDS
     type: depends-on
+  - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
+    type: depends-on

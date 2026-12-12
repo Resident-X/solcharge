@@ -1042,3 +1042,77 @@ func TestMeasurementAfterAReductionNarrowsOnlyBelowIt(t *testing.T) {
 		}
 	}
 }
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: a load cut from 4485 W to 3335 W at
+// 0 s, its response time ending at 10 s, still reads 4485 W at 5 s. For the
+// site measurement at 10.8 s that reading counts at the high end at no more
+// than the 3335 W command plus its usual excess (none here), whether the
+// site measurement awaits the load's next measurement, is paired with one at
+// the same tick, or is left unpaired when the draw goes stale. A measurement
+// after the site measurement is counted as before: a load that ignored the
+// cut and still reads 4485 W at 15 s is counted at 4485 W.
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the low end is unchanged, the
+// measurement as read (4485 W while awaiting, so its surplus too); a reading
+// taken after the response time ended, or with the excess not known (no
+// Settled), counts as it is; and a reading taken while a rise takes effect
+// is never counted lower at the low end than the measurements allow.
+// SOL-CORE-CUTS-CAPS-HOLDS.C1
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+func TestPreChangeMeasurementCappedOnceTheResponseTimeHasPassed(t *testing.T) {
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	cut := Commands{HighW: 3335, Settled: at(10 * time.Second), CapW: 3335}
+	for _, c := range []struct {
+		name            string
+		cmd             Commands
+		beforeW         float64
+		beforeAt        time.Duration
+		await           Range
+		afterW          float64 // the load's next reading at 15 s; NaN: the draw goes stale
+		paired          Range
+		pairedLowIsLowW bool
+	}{
+		{"followed the cut", cut, 4485, 5 * time.Second, Range{LowW: 4485, HighW: 3335}, 3335, Range{LowW: 3335, HighW: 3335}, false},
+		{"ignored the cut", cut, 4485, 5 * time.Second, Range{LowW: 4485, HighW: 3335}, 4485, Range{LowW: 4485, HighW: 4485}, false},
+		{"the draw went stale", cut, 4485, 5 * time.Second, Range{LowW: 4485, HighW: 3335}, math.NaN(), Range{HighW: 3335}, true},
+		{"read just before the change", cut, 4485, -ms(500), Range{LowW: 4485, HighW: 3335}, 3335, Range{LowW: 3335, HighW: 3335}, false},
+		{"read at the end of the response time", cut, 4485, 10 * time.Second, Range{LowW: 4485, HighW: 3335}, 3335, Range{LowW: 3335, HighW: 3335}, false},
+		{"read after the response time", cut, 4485, ms(10500), Range{LowW: 4485, HighW: 4485}, 3335, Range{LowW: 3335, HighW: 4485}, false},
+		{"excess not known", Commands{HighW: 3335}, 4485, 5 * time.Second, Range{LowW: 4485, HighW: 4485}, 3335, Range{LowW: 3335, HighW: 4485}, false},
+		{"a usual 200 W excess", Commands{HighW: 3335, Settled: at(10 * time.Second), CapW: 3535}, 4485, 5 * time.Second,
+			Range{LowW: 4485, HighW: 3535}, 3535, Range{LowW: 3535, HighW: 3535}, false},
+		{"a rise taking effect", Commands{HighW: 3000, Settled: at(10 * time.Second), CapW: 3000}, 2000, 5 * time.Second,
+			Range{LowW: 2000, HighW: 3000}, 3000, Range{LowW: 2000, HighW: 3000}, false},
+	} {
+		p := newPairer(t)
+		p.mid = func(time.Time) Commands { return c.cmd }
+		p.grid, p.draw = reading(1000, at(ms(10800))), reading(c.beforeW, at(c.beforeAt))
+		p.tick(ms(10800))
+		if a, ok := p.w.At(at(ms(10800))); !ok || a.Draw != c.await || a.W != c.beforeW-1000 {
+			t.Errorf("%s, awaiting: %+v, ok %v; want %+v, %v W", c.name, a, ok, c.await, c.beforeW-1000)
+		}
+		if math.IsNaN(c.afterW) {
+			p.tick(40 * time.Second)
+		} else {
+			p.draw = reading(c.afterW, at(15*time.Second))
+			p.tick(15 * time.Second)
+		}
+		want := c.paired
+		if c.pairedLowIsLowW {
+			want.LowW = lowW
+		}
+		if s, ok := p.sample(ms(10800)); !ok || s.Draw != want {
+			t.Errorf("%s, paired: %+v, ok %v; want %+v", c.name, s, ok, want)
+		}
+	}
+	t.Run("paired on the tick it is first seen", func(t *testing.T) {
+		p := newPairer(t)
+		p.mid = func(time.Time) Commands { return cut }
+		p.grid, p.draw = reading(-500, at(5*time.Second)), reading(4485, at(5*time.Second))
+		p.tick(5 * time.Second)
+		p.grid, p.draw = reading(1000, at(ms(10800))), reading(3335, at(12*time.Second))
+		p.tick(12 * time.Second)
+		if s, ok := p.sample(ms(10800)); !ok || s.Draw != (Range{LowW: 3335, HighW: 3335}) {
+			t.Errorf("%+v, ok %v; want 3335 W at both ends", s, ok)
+		}
+	})
+}

@@ -1,0 +1,12 @@
+id: SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2
+type: criterion
+title: The earlier cut never takes the balance below the export margin
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A cut made on such a site measurement brings the balance to the configured export margin and no further, including for a load that steadily draws above its command, which is counted at that excess, and never takes a running load below the larger of its floor and its guaranteed draw. The low end of the load's range is unchanged, a measurement taken while a rise takes effect never counted lower at the low end than the load's measurements allow, so no start, rise or headroom under an import cap is made larger by this change. Where the load has no measurement outside any change since it was last started or re-established after a lost link, its excess is not known, the cap does not apply and the measurement counts as it is. A fresh measurement showing the load drawing no more than the configured tolerance is a stop, whether the core commanded it or the load stopped by itself, and forgets the excess, so the cap does not apply until the load is measured again drawing at least its command less the tolerance outside any change; where a load's meter dips to no draw during a change and shows its earlier draw again before the response time has passed, that measurement counts uncapped and the cut waits for the load's next measurement, a delay accepted because it never takes a cut deeper. Out of scope: loads that follow a change more slowly than their declared response time.
+links:
+  - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
+    type: criterion-of

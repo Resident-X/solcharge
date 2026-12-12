@@ -177,9 +177,13 @@ type Sample struct {
 // Range is the load's draw at a site measurement: the lowest and the highest
 // it can have drawn at that moment. The lowest comes from its measurements
 // alone. The highest is the higher of its measurements just before and after
-// the site measurement; where no fresh measurement follows it, or it was
-// taken mid-change, it is also no less than every command in force over the
-// declared response time before it. A measurement after it that follows a
+// the site measurement, except that a measurement taken before the response
+// time of a change of the load's had passed counts, for a site measurement
+// taken once it has passed, at no more than the commands then in force plus
+// the load's usual excess over its command (see Commands.Settled); where no
+// fresh measurement follows it, or it was taken mid-change, it is also no
+// less than every command in force over the declared response time before
+// it. A measurement after it that follows a
 // reduction made after it counts as following it only where it is below the
 // reduced command by more than the tolerance: a load draws at most its
 // command, so a reduction can only have pulled down a load that was above
@@ -190,7 +194,10 @@ type Sample struct {
 // sample's W); a cut and the import the load causes during a floor hold take
 // the highest. So a start or rise never rests on surplus larger than it was,
 // a cut never goes below the export margin, and a floor hold ends no later
-// than its bound.
+// than its bound. While a site measurement still waits for the load's next
+// reading (see Awaiting) the ends can cross, the lowest being the uncapped
+// reading and the highest the capped one, so no reader may take their width
+// or midpoint; each end is read alone.
 type Range struct {
 	LowW, HighW float64
 }
@@ -217,11 +224,40 @@ type Range struct {
 // by more than ToleranceW (see FollowedBy). A raise after the site
 // measurement needs no such guard: a measurement after it can only count
 // the load higher, the safe side for a cut.
+//
+// Settled, where it is set, is the latest end of a change's response time
+// that had passed when the site measurement was taken: the change given
+// before it need not be the last, as a second cut can still be taking
+// effect. CapW is then the highest command in force raised by the
+// load's usual excess over its command, as much as it drew above its command
+// at its latest measurement outside any change. By Settled the load has had
+// its response time to follow the change, so a measurement of its draw taken
+// no later than Settled (while the change took effect, or before it was
+// made) counts at the high end at no more than CapW: a reading of the draw
+// it had before a cut never hides import from a cut, while a load that
+// steadily draws above its command is still counted at that excess. Settled
+// is zero where the excess is not known (the load has not been measured
+// outside any change since it was last started or its link was lost) or the
+// site measurement was taken within the response time of every change
+// before it: measurements then count as they are. The cap bounds only the high end.
 type Commands struct {
 	MidChange  bool
 	HighW      float64
 	Later      []Command
 	ToleranceW float64
+	Settled    time.Time
+	CapW       float64
+}
+
+// highOf is a measurement drawW of the load's draw taken at the given time,
+// just before the site measurement, as the high end of the range counts it:
+// at no more than CapW where it was taken no later than Settled, and as it
+// is otherwise.
+func (c Commands) highOf(taken time.Time, drawW float64) float64 {
+	if c.Settled.IsZero() || taken.After(c.Settled) {
+		return drawW
+	}
+	return math.Min(drawW, c.CapW)
 }
 
 // Command is one command in the load's command record: W, given at At.
@@ -250,7 +286,9 @@ func (c Commands) FollowedBy(taken time.Time, drawW float64) bool {
 
 // Awaiting is a fresh site measurement, with a fresh measurement of the
 // load's draw just before it, whose load draw has not yet been measured after
-// it, so it is no evidence yet. Once paired it shows the grid reading net of
+// it, so it is no evidence yet. While it waits the ends of its range can
+// cross (the low end the uncapped reading, the high end the capped one), so
+// no reader takes their width or midpoint. Once paired it shows the grid reading net of
 // the load's draw counted at the lower of its measurements either side. Its
 // Sample is the most it can show: the load's draw counted at its measurement
 // just before, the low end of its range while it waits. That is the bound it
@@ -258,17 +296,20 @@ func (c Commands) FollowedBy(taken time.Time, drawW float64) bool {
 // refuse every start or rise near the threshold whenever the load's meter
 // reports just before the site's
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Its range's
-// high end is the greater of that measurement and the commands, which stand
-// in for the measurement missing after it. Its
+// high end is the greater of that measurement, capped where it was taken
+// before a change's response time passed (Commands.Settled), and the
+// commands, which stand in for the measurement missing after it. Its
 // Mean is taken over the samples and the awaiting measurements before it.
 // Commands is what the load's commands said about it when it was first seen,
 // which a later change cannot alter: a command given after a site
 // measurement was not in force when it was taken. Only whether it is
 // mid-change and the commands given after it are read again when it is
-// paired.
+// paired, so a cut made on it never lifts its cap. BeforeAt is when the
+// measurement just before it, BeforeW, was taken.
 type Awaiting struct {
 	Sample
 	BeforeW  float64
+	BeforeAt time.Time
 	Commands Commands
 }
 
@@ -439,7 +480,14 @@ func (w Window) Provisional() Window {
 //
 // The high end is the highest the load can have drawn: the greater of its
 // measurements just before and after the site measurement, as far as each
-// exists; where no fresh measurement follows the site measurement, or it was
+// exists, except that one just before it taken no later than the end of the
+// response time of a change of the load's counts, for a site measurement
+// taken after that end, at no more than the commands then in force plus the
+// load's usual excess over its command (see Commands.Settled): by then the
+// load has had its response time to follow the change, so a reading of its
+// draw from before a cut never holds the cut back by a site measurement,
+// while one that steadily draws above its command is still counted at that
+// excess. Where no fresh measurement follows the site measurement, or it was
 // taken mid-change, also every command in force over the declared response
 // time before it (see Commands), the commands standing in for a measurement
 // missing after it or for a command the load may not have finished
@@ -498,8 +546,8 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 	}
 	// pair makes a site measurement whose grid reading is gridW a sample, the
 	// load's draw counted at lowW at the low end of its range and at the
-	// greatest of measured, the measurements of its draw either side, at the
-	// high end. followed tells whether measured holds one taken at or after
+	// greatest of measured, the measurements of its draw either side (the one
+	// before as Commands.highOf counts it), at the high end. followed tells whether measured holds one taken at or after
 	// the site measurement that follows it (see Commands.FollowedBy); where
 	// none does, or the site measurement was taken mid-change, the commands
 	// raise the high end too.
@@ -521,10 +569,11 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		a := aw[k]
 		c, cur := a.Commands, commands(a.At)
 		c.MidChange, c.Later = a.MidChange || cur.MidChange, cur.Later
+		beforeHighW := c.highOf(a.BeforeAt, a.BeforeW)
 		if !drawFresh {
-			pair(a.At, c, a.GridW, unmeasuredW, false, a.BeforeW)
+			pair(a.At, c, a.GridW, unmeasuredW, false, beforeHighW)
 		} else if !draw.Received.Before(a.At) {
-			pair(a.At, c, a.GridW, math.Min(a.BeforeW, draw.Value), c.FollowedBy(draw.Received, draw.Value), a.BeforeW, draw.Value)
+			pair(a.At, c, a.GridW, math.Min(a.BeforeW, draw.Value), c.FollowedBy(draw.Received, draw.Value), beforeHighW, draw.Value)
 		} else {
 			break
 		}
@@ -549,11 +598,12 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 				pair(at, c, in.Grid.Value, unmeasuredW, false)
 			}
 		case after:
-			pair(at, c, in.Grid.Value, math.Min(before.Value, draw.Value), c.FollowedBy(draw.Received, draw.Value), before.Value, draw.Value)
+			pair(at, c, in.Grid.Value, math.Min(before.Value, draw.Value), c.FollowedBy(draw.Received, draw.Value),
+				c.highOf(before.Received, before.Value), draw.Value)
 		default:
-			r := Range{LowW: before.Value, HighW: math.Max(before.Value, c.HighW)}
+			r := Range{LowW: before.Value, HighW: math.Max(c.highOf(before.Received, before.Value), c.HighW)}
 			s := Sample{At: at, GridW: in.Grid.Value, W: before.Value - in.Grid.Value, MidChange: c.MidChange, Draw: r}
-			aw = append(aw, Awaiting{Sample: s, BeforeW: before.Value, Commands: c})
+			aw = append(aw, Awaiting{Sample: s, BeforeW: before.Value, BeforeAt: before.Received, Commands: c})
 		}
 	}
 	// An awaiting measurement's mean is taken over the samples and the

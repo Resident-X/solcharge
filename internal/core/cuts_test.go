@@ -900,3 +900,141 @@ func TestCutThatDidNotSetTheCommandIsNotCounted(t *testing.T) {
 		}
 	})
 }
+
+// ampsCfg is cfg for a load commanded in half-amp steps at 230 V: 115 W
+// steps and a 1380 W (6 A) floor.
+func ampsCfg() core.Config {
+	c := cfg
+	c.Load.FloorW = 1380
+	c.Control.StepW, c.Control.MaxW = 115, 7360
+	return c
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: the recorded case, rebuilt. A load
+// running at 19.5 A (4485 W) is cut to 14.5 A (3335 W) on import at T. Its
+// own meter, read 5 s later, still shows 4485 W; the next site measurement,
+// 10.8 s after the cut and past its 10 s response time, shows 1000 W of
+// import with the load following the cut. The core cuts on that site
+// measurement, to the 2185 W margin level of the load at its 3335 W command,
+// rather than counting it at the 4485 W it read before the cut and waiting
+// for its next reading. Read again on the next tick, with the load's next
+// reading taken after the second cut, that site measurement keeps the
+// capped count, and no further cut follows.
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the earlier cut goes to the export
+// margin and no further. A load that steadily draws 200 W above its command
+// is counted at that excess, 3535 W, and cut to the 2415 W margin level of
+// that draw, not deeper; a larger import cuts a running load to its floor,
+// or to the level its guaranteed draw holds, never below.
+// SOL-CORE-CUTS-CAPS-HOLDS.C1
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestCutOnTheFirstSiteMeasurementAfterTheResponseTime(t *testing.T) {
+	c := ampsCfg()
+	sec := func(base time.Time, s float64) time.Time { return base.Add(time.Duration(s * float64(time.Second))) }
+	for _, x := range []struct {
+		name                      string
+		excessW, surplusW, allowW float64
+		wantW                     float64
+	}{
+		{"the recorded case", 0, 2335, 0, 2185},
+		{"a load drawing 200 W above its command", 200, 2535, 0, 2415},
+		{"to the floor, never below", 0, 335, 0, 1380},
+		{"to the guaranteed draw's level, never below", 0, 335, 2000, 2070},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			chk, st := running(t, 4485)
+			in := fresh(t0)
+			tick := func(now time.Time) core.Decision {
+				t.Helper()
+				in.LastReport = now
+				var d core.Decision
+				d, st = chk.Decide(c, in, st, now)
+				return d
+			}
+			now := t0
+			for range 12 { // steady at 4485 W, 4700 W of surplus: no rise, no cut
+				now = now.Add(5 * time.Second)
+				in.Site.Grid, in.LoadDraw = r(4485+x.excessW-4700, now), r(4485+x.excessW, now)
+				if d := tick(now); d.Command.W != 4485 {
+					t.Fatalf("setup at %s: %+v, want 4485 W held", now.Sub(t0), d)
+				}
+			}
+			cutAt := now.Add(5 * time.Second)
+			in.Site.Grid, in.LoadDraw = r(4485+x.excessW-3500, cutAt), r(4485+x.excessW, cutAt)
+			if d := tick(cutAt); d.Command.W != 3335 || d.Binding != core.BindingImportCut {
+				t.Fatalf("setup, the first cut: %+v, want 3335 W naming %s", d, core.BindingImportCut)
+			}
+			in.LoadDraw = r(4485+x.excessW, sec(cutAt, 5)) // still its old draw
+			if d := tick(sec(cutAt, 5)); d.Command.W != 3335 {
+				t.Fatalf("setup, 5 s after the cut: %+v, want 3335 W held", d)
+			}
+			siteAt := sec(cutAt, 10.8)
+			in.Site.Grid, in.AllowanceW = r(3335+x.excessW-x.surplusW, siteAt), x.allowW
+			d := tick(siteAt)
+			if d.Command.W != x.wantW || d.Binding != core.BindingImportCut {
+				t.Fatalf("at the site measurement 10.8 s after the cut showing %v W of import: %+v, want %v W naming %s",
+					in.Site.Grid.Value, d, x.wantW, core.BindingImportCut)
+			}
+			in.LoadDraw = r(3335+x.excessW, sec(cutAt, 15))
+			if d := tick(sec(cutAt, 15)); d.Command.W != x.wantW {
+				t.Fatalf("on the next tick, the same site measurement read again: %+v, want %v W held", d, x.wantW)
+			}
+			if s, ok := st.Window.At(siteAt); !ok || s.Draw.HighW != 3335+x.excessW {
+				t.Fatalf("the site measurement read again: %+v, ok %v; want the load counted at %v W", s, ok, 3335+x.excessW)
+			}
+		})
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: two cuts in quick succession. A load
+// running at 18 A (4140 W) is cut to 16 A (3680 W) on import at T; its own
+// meter, read 5 s later during that cut, still shows 4140 W, and a site
+// measurement taken with it shows more import, so it is cut again, to 15 A
+// (3450 W). The next site measurement, 10.8 s after the first cut and so
+// past its 10 s response time but inside the second's, shows 500 W of
+// import. The reading taken during the first cut counts at no more than the
+// highest command in force over the response time before the site
+// measurement, 3680 W (with no usual excess), not at the 4140 W it showed,
+// so the core cuts to the 2990 W margin level of the load at 3680 W rather
+// than holding 3450 W on a count of 4140 W.
+// REQ-IMPORT-CUT-001.C2
+func TestCutCapsAReadingFromAnEarlierCutWhoseResponseTimeHasPassed(t *testing.T) {
+	c := ampsCfg()
+	sec := func(base time.Time, s float64) time.Time { return base.Add(time.Duration(s * float64(time.Second))) }
+	chk, st := running(t, 4140)
+	in := fresh(t0)
+	tick := func(now time.Time) core.Decision {
+		t.Helper()
+		in.LastReport = now
+		var d core.Decision
+		d, st = chk.Decide(c, in, st, now)
+		return d
+	}
+	now := t0
+	for range 12 { // steady at 4140 W, 4355 W of surplus: no rise, no cut
+		now = now.Add(5 * time.Second)
+		in.Site.Grid, in.LoadDraw = r(4140-4355, now), r(4140, now)
+		if d := tick(now); d.Command.W != 4140 {
+			t.Fatalf("setup at %s: %+v, want 4140 W held", now.Sub(t0), d)
+		}
+	}
+	cutAt := now.Add(5 * time.Second)
+	in.Site.Grid, in.LoadDraw = r(4140-3850, cutAt), r(4140, cutAt)
+	if d := tick(cutAt); d.Command.W != 3680 || d.Binding != core.BindingImportCut {
+		t.Fatalf("setup, the first cut: %+v, want 3680 W naming %s", d, core.BindingImportCut)
+	}
+	second := sec(cutAt, 5)
+	in.Site.Grid, in.LoadDraw = r(4140-3600, second), r(4140, second) // still its old draw
+	if d := tick(second); d.Command.W != 3450 || d.Binding != core.BindingImportCut {
+		t.Fatalf("setup, the second cut 5 s after the first: %+v, want 3450 W naming %s", d, core.BindingImportCut)
+	}
+	siteAt := sec(cutAt, 10.8)
+	in.Site.Grid = r(500, siteAt)
+	d := tick(siteAt)
+	if s, ok := st.Window.At(siteAt); !ok || s.Draw.HighW != 3680 {
+		t.Fatalf("the site measurement 10.8 s after the first cut: %+v, ok %v; want the load counted at 3680 W", s, ok)
+	}
+	if d.Command.W != 2990 || d.Binding != core.BindingImportCut {
+		t.Fatalf("at the site measurement 10.8 s after the first cut showing 500 W of import: %+v, want 2990 W naming %s",
+			d, core.BindingImportCut)
+	}
+}

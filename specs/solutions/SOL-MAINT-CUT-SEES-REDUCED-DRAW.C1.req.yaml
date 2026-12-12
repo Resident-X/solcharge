@@ -1,0 +1,12 @@
+id: SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1
+type: criterion
+title: A cut is made on the first site measurement that shows import once a change's response time has passed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When a site measurement taken after a change's declared response time has passed shows import beyond the load's entitlement, and the load's latest measurement before that site measurement was taken before the change's response time had passed (while the change was taking effect, or just before it was made), the core cuts in response to that site measurement, counting the load at no more than the highest command in force over the response time before it, raised by the load's usual excess over its command, learned from its latest measurement outside any change that showed it drawing at least its command less the configured tolerance, rather than waiting for a later measurement. The recorded case is the test: a running load cut from 19.5 A to 14.5 A, its own measurement five seconds later still at 19.5 A, and a site measurement 10.8 seconds after the change showing about 1 kW of import, is cut on that site measurement. A load measurement taken after the site measurement narrows the load's count as it did before. The predecessor's command tests still give the same commands from the new core, apart from listed divergences. Out of scope: loads that follow a change more slowly than their declared response time.
+links:
+  - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
+    type: criterion-of
