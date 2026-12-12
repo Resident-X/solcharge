@@ -61,6 +61,10 @@ links:
     type: targets
   - target: OBL-SAFETY-001.C12
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-2e95beb1b45f6fa6)
+  fingerprint: 0dedfe47647905ac12e076b48079062ef4a4078c7b0c3daba0d21663ee9da856
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-CUTS-CAPS-HOLDS.C4
     class: new-condition
