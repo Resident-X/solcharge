@@ -10,6 +10,7 @@ package parity
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -340,6 +341,15 @@ type stream struct {
 	check *safetycheck.Check
 	state core.State
 	ticks []record
+
+	// For a harness whose load follows the predecessor (Harness.Follow): the
+	// predecessor's command the load follows, its power and when it was sent,
+	// and the record of the commands the load was sent, as the core keeps its
+	// own (continuous.State.Commands).
+	followed   OracleCommand
+	followedW  float64
+	followedAt time.Time
+	sent       continuous.State
 }
 
 type testStreams struct {
@@ -348,10 +358,20 @@ type testStreams struct {
 }
 
 // Harness holds the parity registry, the source of listed divergence keys and
-// the streams of the tests in progress.
+// the streams of the tests in progress. Attribution judges the differing ticks
+// of a test whose entry is [Attributed].
+//
+// Follow is set for a replay whose load follows the predecessor's commands,
+// not the core's: at every tick the core's command, when it was sent, its
+// record of the load's commands and its safety check are re-anchored to the
+// command the load follows, so the core is judged at every tick from the
+// state the load is actually in.
+// Without it, the core keeps its own commands, as in the command tests.
 type Harness struct {
-	Registry map[string]Entry
-	Listed   func() (map[string]bool, error)
+	Registry    map[string]Entry
+	Listed      func() (map[string]bool, error)
+	Attribution map[Difference]string
+	Follow      bool
 
 	mu    sync.Mutex
 	tests map[testing.TB]*testStreams
@@ -384,7 +404,7 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	}
 	s := ts.byKey[key]
 	if s == nil {
-		s = &stream{n: len(ts.order) + 1, check: safetycheck.New(tb)}
+		s = &stream{n: len(ts.order) + 1, check: safetycheck.New(tb), followed: OracleCommand{Kind: "off"}}
 		ts.byKey[key] = s
 		ts.order = append(ts.order, s)
 		if k.PrevA > 0 { // a test that hands the predecessor a running state starts the core there too
@@ -392,6 +412,8 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0, s.state.Command.W)
 			s.state.SentAt = k.PrevChange
 			s.check.StartFrom(s.state.Command, k.PrevChange)
+			s.followed = OracleCommand{Kind: "charge", Amps: k.PrevA}
+			s.followedW, s.followedAt, s.sent = s.state.Command.W, k.PrevChange, s.state.Control
 		}
 	}
 	if n := len(s.ticks); n > 0 {
@@ -410,9 +432,49 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 		return
 	}
 	in := CoreInputs(k)
+	if h.Follow {
+		s.reanchor(k)
+	}
 	d, next := s.check.Decide(cfg, in, s.state, k.Now)
 	s.state = next
 	s.ticks = append(s.ticks, record{tick: k, in: in, core: d})
+	if h.Follow {
+		s.follow(cfg, k)
+	}
+}
+
+// reanchor sets the core's state to the command the load follows, at every
+// tick: the command, as the current the load follows at the tick's voltage
+// (the load follows a current, so that is the power it draws at the tick),
+// when it was sent, the record of the load's commands, and the safety check's
+// previous command. Every other part of the core's state is its own.
+func (s *stream) reanchor(k Tick) {
+	w := 0.0
+	if s.followed.Kind == "charge" {
+		w = s.followed.Amps * volts(k.VoltageV)
+	}
+	s.state.Command = core.Command{W: w}
+	s.state.SentAt = s.followedAt
+	s.state.Control.Commands = append([]continuous.Commanded(nil), s.sent.Commands...)
+	if n := len(s.state.Control.Commands); n > 0 {
+		s.state.Control.Commands[n-1].W = w
+	}
+	s.check.Follow(s.state.Command, s.followedAt)
+}
+
+// follow records the predecessor's command at the tick as the one the load
+// follows from then, when it changes it; "none" sends nothing, so the load
+// keeps the command before it.
+func (s *stream) follow(cfg core.Config, k Tick) {
+	if k.Oracle.Kind == "none" || Same(s.followed, k.Oracle) {
+		return
+	}
+	w := 0.0
+	if k.Oracle.Kind == "charge" {
+		w = k.Oracle.Amps * volts(k.VoltageV)
+	}
+	s.sent = s.sent.Changed(cfg.Control, k.Now, s.followedW, w)
+	s.followed, s.followedW, s.followedAt = k.Oracle, w, k.Now
 }
 
 // finish gives the test's verdict from its registry entry. Every stream's
@@ -433,6 +495,7 @@ func (h *Harness) finish(tb testing.TB) {
 		entry, ok = h.Registry[name]
 	}
 	refusal, divergence := "", "none; this difference rests on no listed divergence"
+	var attribute func(signature) string // for an attributed test: each run's attribution
 	switch {
 	case !ok:
 		refusal = fmt.Sprintf("parity: oracle test %s calls the decision step but has no parity registry entry", name)
@@ -465,17 +528,44 @@ func (h *Harness) finish(tb testing.TB) {
 				}
 				divergence = fmt.Sprintf("rests on the listed %s %s (DEC-PREDECESSOR-DIVERGENCES)", noun, quoted(entry.Keys))
 			}
+		case Attributed:
+			name = tb.Name() // each recorded day is its own subtest
+			listed, err := h.Listed()
+			var unlisted []string
+			for _, k := range h.Attribution {
+				if err == nil && !listed[k] && !slices.Contains(unlisted, k) {
+					unlisted = append(unlisted, k)
+				}
+			}
+			slices.Sort(unlisted)
+			switch {
+			case err != nil:
+				refusal = fmt.Sprintf("parity: cannot read the listed divergences: %v", err)
+			case len(unlisted) > 0:
+				refusal = fmt.Sprintf("parity: the attribution map cites divergence key %s, which DEC-PREDECESSOR-DIVERGENCES does not list", quoted(unlisted))
+			}
+			attribute = func(sig signature) string {
+				key, ok := h.Attribution[sig.difference()]
+				switch {
+				case !ok:
+					return ""
+				case err != nil || !listed[key]:
+					return fmt.Sprintf("%q, which DEC-PREDECESSOR-DIVERGENCES does not list", key)
+				}
+				return fmt.Sprintf("%q", key)
+			}
 		default:
 			refusal = fmt.Sprintf("parity: oracle test %s has a registry entry with unknown parity status %d", name, entry.Status)
 		}
 	}
 	fails := refusal != "" || entry.Status == Compared
 	for _, s := range ts.order {
-		switch rep := report(name, entry, s, divergence); {
+		rep, unattributed := report(name, entry, s, divergence, attribute)
+		switch {
 		case rep == "":
-		case fails:
+		case fails || unattributed > 0:
 			tb.Error(rep)
-		default: // pending, or excluded on a listed key
+		default: // pending, excluded on a listed key, or every differing tick attributed
 			tb.Log(rep)
 		}
 	}
@@ -489,6 +579,24 @@ func (h *Harness) finish(tb testing.TB) {
 type signature struct {
 	oracle, core OracleCommand
 	binding      core.Binding
+}
+
+// difference is how the tick differs, as the attribution map keys it.
+func (sig signature) difference() Difference {
+	amps := func(c OracleCommand) float64 {
+		if c.Kind == "charge" {
+			return c.Amps
+		}
+		return 0
+	}
+	d := Direction(0)
+	switch delta := amps(sig.core) - amps(sig.oracle); {
+	case delta > 0:
+		d = Above
+	case delta < 0:
+		d = Below
+	}
+	return Difference{Binding: sig.binding, Direction: d}
 }
 
 // diffRun is a stretch of consecutive ticks that differ in the same way.
@@ -518,11 +626,37 @@ func differences(s *stream) (runs []diffRun, n int) {
 
 // report describes the stream's differences, or returns "" when there are
 // none: every run of ticks that differ in the same way, with its first and
-// last tick in full, and the divergence the differences rest on.
-func report(test string, e Entry, s *stream, divergence string) string {
+// last tick in full, and the divergence the differences rest on. For an
+// attributed test, attribute gives each run's divergence ("" for none), each
+// run names it, the divergence line counts the ticks attributed to each and
+// those attributed to none, and unattributed is that last count.
+func report(test string, e Entry, s *stream, divergence string, attribute func(signature) string) (rep string, unattributed int) {
 	runs, n := differences(s)
 	if n == 0 {
-		return ""
+		return "", 0
+	}
+	if attribute != nil {
+		counts := map[string]int{}
+		var order []string
+		for _, r := range runs {
+			a := attribute(r.sig)
+			if a == "" {
+				unattributed += r.last - r.first + 1
+				continue
+			}
+			if counts[a] == 0 {
+				order = append(order, a)
+			}
+			counts[a] += r.last - r.first + 1
+		}
+		var parts []string
+		for _, a := range order {
+			parts = append(parts, fmt.Sprintf("%d tick(s) attributed to %s", counts[a], a))
+		}
+		if unattributed > 0 {
+			parts = append(parts, fmt.Sprintf("%d tick(s) attributed to no divergence: they rest on no listed divergence", unattributed))
+		}
+		divergence = strings.Join(parts, "; ")
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "parity difference in oracle test %s (stream %d; %s)\n", test, s.n, e.describe())
@@ -534,13 +668,20 @@ func report(test string, e Entry, s *stream, divergence string) string {
 		}
 		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s)\n",
 			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding)
+		if attribute != nil {
+			a := attribute(r.sig)
+			if a == "" {
+				a = "no divergence"
+			}
+			fmt.Fprintf(&b, "    core %s the predecessor, attributed to %s\n", r.sig.difference().Direction, a)
+		}
 		writeTick(&b, s, r.first)
 		if r.last != r.first {
 			writeTick(&b, s, r.last)
 		}
 	}
 	b.WriteString("  divergence: " + divergence)
-	return b.String()
+	return b.String(), unattributed
 }
 
 // writeTick writes one tick in full: its time, both commands, the binding

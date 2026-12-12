@@ -37,5 +37,6 @@
 //	85ca588208cdc23cd0056d00149d2f4f2b67a1cf969db287c37fa7aa3ca3d214 types.go
 //
 // Files this repository adds: doc.go, parity_hook_test.go,
-// provenance_test.go, registry_test.go, guard_test.go.
+// provenance_test.go, registry_test.go, guard_test.go,
+// recorded_days_test.go.
 package oracle

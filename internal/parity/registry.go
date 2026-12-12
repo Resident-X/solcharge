@@ -3,6 +3,8 @@ package parity
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Resident-X/solcharge/internal/core"
 )
 
 // Status is a predecessor test's parity state.
@@ -22,6 +24,11 @@ const (
 	// energy accounting, sessions or schedules; it runs only as the
 	// predecessor's own test, with nothing to compare.
 	NotCommand
+	// Attributed: the test is judged tick by tick: every tick whose commands
+	// differ must be attributed by the harness's [Attribution] map to a listed
+	// divergence, by the core's binding constraint and the direction of the
+	// difference; a differing tick the map does not attribute fails the test.
+	Attributed
 )
 
 // Entry is one predecessor test's registry entry.
@@ -46,6 +53,8 @@ func (e Entry) describe() string {
 		return "pending: " + e.Owner + " will compare it"
 	case NotCommand:
 		return "not a command test"
+	case Attributed:
+		return "judged tick by tick through the attribution map"
 	}
 	return "no valid registry state"
 }
@@ -94,6 +103,52 @@ func quoted(keys []string) string {
 }
 
 var notCommand = Entry{Status: NotCommand}
+
+// Direction is the sign of the core's current minus the predecessor's at a
+// differing tick, not charging counting as zero current.
+type Direction int
+
+const (
+	Below Direction = -1 // the core's command is below the predecessor's
+	Above Direction = 1  // the core's command is above the predecessor's
+)
+
+func (d Direction) String() string {
+	switch d {
+	case Below:
+		return "below"
+	case Above:
+		return "above"
+	}
+	return "level"
+}
+
+// Difference is how a tick's commands differ, as the attribution map keys
+// it: the core's binding constraint and the direction of the difference.
+type Difference struct {
+	Binding   core.Binding
+	Direction Direction
+}
+
+// Attribution assigns each way a tick of a recorded day can differ to the
+// divergence of DEC-PREDECESSOR-DIVERGENCES it rests on. Every divergence it
+// cites must be listed, as for exclusions.
+var Attribution = map[Difference]string{}
+
+// RecordedDayTest is the recorded-day replay, the one test judged tick by
+// tick; its harness is [RecordedDays].
+const RecordedDayTest = "TestRecordedDayParity"
+
+// RecordedDays is the harness the recorded-day replay uses: its registry holds
+// the replay alone, judged tick by tick through [Attribution], and the core is
+// re-anchored at every tick to the command the load follows (see
+// [Harness.Follow]).
+var RecordedDays = &Harness{
+	Registry:    map[string]Entry{RecordedDayTest: {Status: Attributed}},
+	Listed:      ListedDivergences,
+	Attribution: Attribution,
+	Follow:      true,
+}
 
 // Registry holds one entry for every predecessor engine test. A command test
 // is compared, excluded on the listed divergences its differences follow

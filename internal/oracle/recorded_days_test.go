@@ -1,0 +1,210 @@
+package oracle
+
+import (
+	"math"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/parity"
+	"github.com/Resident-X/solcharge/internal/realdays"
+)
+
+// daemonParams are the engine parameters of the predecessor's daemon defaults
+// at the provenance commit (config.Default, through Config.EngineParams), as
+// its standing benchmark ran: the engine parameters only, no site settings.
+// Its adjust interval resolves to the minimum change interval, as the
+// proportional evidence rule is on and no adjust interval is set.
+func daemonParams() Params {
+	return Params{
+		Location:           sydney,
+		HardMaxCurrent:     32,
+		StepA:              0.5,
+		PauseMethod:        PauseZeroLimit,
+		StaleAfter:         60 * time.Second,
+		MeterInterval:      10 * time.Second,
+		ExportMarginW:      100,
+		SmoothWindow:       30 * time.Second,
+		AdjustInterval:     8 * time.Second,
+		RampUpA:            2,
+		StartDelay:         120 * time.Second,
+		StopDelay:          600 * time.Second,
+		StopImportWh:       20,
+		MinOn:              300 * time.Second,
+		MinOff:             300 * time.Second,
+		StaleGrace:         120 * time.Second,
+		MaxPausesPerHour:   4,
+		MaxPausesPerDay:    20,
+		ProvenWindow:       120 * time.Second,
+		EvidenceSPerA:      2,
+		EvidenceMin:        10 * time.Second,
+		LoadAware:          true,
+		LoadAwareCycleOnly: true,
+		MinChangeInterval:  8 * time.Second,
+		MaxProfilesPerHour: 240,
+		UpHysteresisA:      0.4,
+	}
+}
+
+// recordedDay is the stream of one recorded day, observed by the replay's
+// harness.
+type recordedDay string
+
+func (recordedDay) harness() *parity.Harness { return parity.RecordedDays }
+
+// replayTick is how often the replay steps the predecessor, as its daemon did.
+const replayTick = 5 * time.Second
+
+// plant is the minimal site a recorded day is replayed through: a charger with
+// a car plugged in all day that is never full, so it draws what the
+// predecessor last offered it, one declared response time after the offer,
+// metered at the meter interval; the grid meter reads the recorded grid plus
+// that draw. A reading the recording does not hold is missing: the reading
+// before it stands, ageing.
+type plant struct {
+	p       Params
+	samples []realdays.Sample
+	next    int // the first sample not yet read
+
+	gridW, pvW, voltageV    float64
+	gridAt, pvAt, voltageAt time.Time
+	offers                  []offer // the predecessor's offers, oldest first
+	powerW                  float64
+	meterAt                 time.Time
+	start                   time.Time
+}
+
+// offer is a current the predecessor offered the charger from a time on.
+type offer struct {
+	at   time.Time
+	amps float64
+}
+
+func newPlant(p Params, samples []realdays.Sample) *plant {
+	return &plant{p: p, samples: samples, start: samples[0].At}
+}
+
+// offered is the current the charger was offered at t.
+func (pl *plant) offered(t time.Time) float64 {
+	a := 0.0
+	for _, o := range pl.offers {
+		if o.at.After(t) {
+			break
+		}
+		a = o.amps
+	}
+	return a
+}
+
+// volts is the grid voltage the plant draws at: the latest recorded, or the
+// predecessor's 230 V before there is one.
+func (pl *plant) volts() float64 {
+	if pl.voltageAt.IsZero() {
+		return 230
+	}
+	return pl.voltageV
+}
+
+// drawW is the car's draw at t: the current offered one declared response
+// time before.
+func (pl *plant) drawW(t time.Time) float64 {
+	return pl.offered(t.Add(-pl.p.allowance())) * pl.volts()
+}
+
+// inputs reads the samples up to now and gives the predecessor's inputs.
+func (pl *plant) inputs(now time.Time) Inputs {
+	for ; pl.next < len(pl.samples) && !pl.samples[pl.next].At.After(now); pl.next++ {
+		s := pl.samples[pl.next]
+		if !math.IsNaN(s.VoltageV) {
+			pl.voltageV, pl.voltageAt = s.VoltageV, s.At
+		}
+		if !math.IsNaN(s.GridW) {
+			pl.gridW, pl.gridAt = s.GridW+pl.drawW(s.At), s.At
+		}
+		if !math.IsNaN(s.SolarW) {
+			pl.pvW, pl.pvAt = s.SolarW, s.At
+		}
+	}
+	if pl.meterAt.IsZero() || now.Sub(pl.meterAt) >= pl.p.MeterInterval {
+		pl.powerW, pl.meterAt = pl.drawW(now), now
+	}
+	v := 0.0 // unknown, or not fresh
+	if !pl.voltageAt.IsZero() && now.Sub(pl.voltageAt) < pl.p.StaleAfter {
+		v = pl.voltageV
+	}
+	offered := pl.offered(now)
+	status := StatusCharging
+	switch {
+	case offered < MinSafeCurrent:
+		status = StatusSuspendedEVSE
+	case pl.drawW(now) < 0.5*pl.volts():
+		status = StatusSuspendedEV
+	}
+	profiles := 0
+	for _, o := range pl.offers {
+		if now.Sub(o.at) < time.Hour {
+			profiles++
+		}
+	}
+	return Inputs{
+		Charger: ChargerState{
+			Connected: true, LastSeen: now, Status: status,
+			TxActive: true, TxID: 1, TxStart: pl.start, TxSeenStart: true,
+			PowerW: pl.powerW, CurrentA: pl.powerW / pl.volts(), VoltageV: pl.volts(), OfferedA: offered, MeterAt: pl.meterAt,
+			MeterInterval: pl.p.MeterInterval, FailsafeInstalled: true, Connection: 1, ConnectedSince: pl.start,
+			ProfilesLastHour: profiles,
+		},
+		Solar: SolarInput{GridW: pl.gridW, GridAt: pl.gridAt, PVW: pl.pvW, PVAt: pl.pvAt, VoltageV: v},
+	}
+}
+
+// command applies the predecessor's action: an offer of its current, or of
+// none for a pause or a stop; sending nothing changes nothing.
+func (pl *plant) command(now time.Time, a Action) {
+	amps := 0.0
+	switch a.Kind {
+	case ActNone:
+		return
+	case ActCharge:
+		amps = a.Amps
+	}
+	if amps != pl.offered(now) {
+		pl.offers = append(pl.offers, offer{at: now, amps: amps})
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1, .C2: every recorded day is replayed tick by
+// tick through the predecessor engine and the new core, fed the same inputs,
+// with the predecessor in its solar mode on its daemon defaults, a car plugged
+// in all day and never full, stepped every five seconds; the plant follows
+// the predecessor, and the core is re-anchored at every tick to the command
+// it follows (parity.RecordedDays). Every tick passes the core's safety
+// check, and every tick whose commands differ must be attributed to a listed
+// divergence by parity.Attribution. A location that is set but holds no feed
+// file, or a feed file the reader does not read, fails.
+// Slow: it replays whole days.
+func TestRecordedDayParity(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: replays every recorded day; run on demand with " + realdays.Env + " set")
+	}
+	days, err := realdays.Days(realdays.Dir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range days {
+		t.Run(d.Name, func(t *testing.T) {
+			p := daemonParams()
+			s := DefaultSettings(p.HardMaxCurrent)
+			s.Mode = ModeSolar
+			pl := newPlant(p, d.Samples)
+			var st State
+			ticks := 0
+			for now := d.Samples[0].At.In(sydney); !now.After(d.Samples[len(d.Samples)-1].At); now = now.Add(replayTick) {
+				r, next := parityStep(t, recordedDay(d.Name), p, s, pl.inputs(now), st, now)
+				st = next
+				pl.command(now, r.Action)
+				ticks++
+			}
+			t.Logf("%s: %d samples, %d ticks replayed", d.Name, len(d.Samples), ticks)
+		})
+	}
+}
