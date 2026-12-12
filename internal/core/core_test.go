@@ -30,14 +30,16 @@ var cfg = core.Config{
 		FloorHoldTime: 5 * time.Minute,
 	},
 	StaleGrace: 2 * time.Minute,
+	LossBound:  time.Minute,
 }
 
 func r(w float64, received time.Time) site.Reading { return site.Reading{Value: w, Received: received} }
 
 // fresh is a tick's inputs with every measurement received at now, for an
-// available load.
+// available load that reported at now and whose fail-safe is confirmed armed.
 func fresh(now time.Time) core.Inputs {
-	return core.Inputs{Site: site.Inputs{Grid: r(-3000, now), PV: r(4000, now)}, LoadDraw: r(0, now), Available: true}
+	return core.Inputs{Site: site.Inputs{Grid: r(-3000, now), PV: r(4000, now)}, LoadDraw: r(0, now), Available: true,
+		LastReport: now, FailSafeConfirmed: true}
 }
 
 // staleInputs are the ways a measurement the command relies on can be stale.
@@ -89,7 +91,8 @@ func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 // previous command is off: a stale first tick stays off, and a fresh one
 // holds off naming a lack of sustained surplus.
 func TestFirstTickPreviousCommandIsOff(t *testing.T) {
-	d, _ := safetycheck.New(t).Decide(cfg, core.Inputs{Available: true}, core.State{}, t0)
+	d, _ := safetycheck.New(t).Decide(cfg, core.Inputs{Available: true, LastReport: t0, FailSafeConfirmed: true},
+		core.State{}, t0)
 	if d.Command.W != 0 || d.Binding != core.BindingStale {
 		t.Errorf("first tick with nothing received: %+v", d)
 	}
@@ -198,7 +201,7 @@ func TestDecideIsDeterministic(t *testing.T) {
 func TestReadingBetweenTicksUsedAtNextTick(t *testing.T) {
 	c := safetycheck.New(t)
 	var prev core.State
-	in := core.Inputs{LoadDraw: r(0, t0), Available: true} // no grid reading yet
+	in := core.Inputs{LoadDraw: r(0, t0), Available: true, LastReport: t0, FailSafeConfirmed: true} // no grid reading yet
 	d, prev := c.Decide(cfg, in, prev, t0)
 	if d.Binding != core.BindingStale {
 		t.Fatalf("tick 1: %+v", d)

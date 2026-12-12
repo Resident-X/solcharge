@@ -89,6 +89,7 @@ func (l *loop) tick() core.Decision {
 		l.in.LoadDraw = r(v, l.now.Add(-l.meterLag))
 	}
 	l.in.Available, l.in.AllowanceW = l.available, l.allowanceW
+	l.in.LastReport, l.in.FailSafeConfirmed = l.now, true
 	prev := l.st.Command
 	l.d, l.st = l.c.Decide(l.cfg, l.in, l.st, l.now)
 	if l.d.Command != prev {

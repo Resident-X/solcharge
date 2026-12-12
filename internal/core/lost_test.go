@@ -1,0 +1,426 @@
+package core_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+)
+
+// running is a check and a state for a load the core commanded at w at t0,
+// which it followed.
+func running(t *testing.T, w float64) (*safetycheck.Check, core.State) {
+	c := safetycheck.New(t)
+	c.StartFrom(core.Command{W: w}, t0)
+	return c, core.State{Command: core.Command{W: w}, SentAt: t0}
+}
+
+// drawing is fresh inputs at now with the load drawing w.
+func drawing(now time.Time, w float64) core.Inputs {
+	in := fresh(now)
+	in.LoadDraw = r(w, now)
+	return in
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load is lost no later than the
+// configured bound after its last report. While lost it is not commanded,
+// whatever its other inputs say, import included, so it is not cut; it names
+// the lost link and carries the lost condition; it is counted at its last
+// command until its declared fail-safe time has passed since the core last
+// commanded it, and at its fail-safe draw after that; and it keeps its last
+// known availability and its session. While connected it is counted at the
+// higher of its command and its latest plausible measured draw, fresh or not.
+// A lost load is not cut: the import that cut it while connected cuts it no
+// further once it is lost.
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a lost load is not cut, and no
+// command raises it; the safety check judges every decision.
+// Its next report ends the lost state, and it resumes at no more than its
+// floor, with its session unchanged.
+// REQ-LOST-LOAD-001.C1, REQ-LOST-LOAD-001.C3, REQ-LOST-LOAD-001.C4
+func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
+	cfg := cfg
+	cfg.LossBound = 30 * time.Second
+	cfg.Load.FailSafeTime, cfg.Load.FailSafeW = time.Minute, 1500
+	c, st := running(t, 3000)
+	var d core.Decision
+
+	d, st = c.Decide(cfg, drawing(at(5*time.Second), 3000), st, at(5*time.Second))
+	session := st.SessionStart
+	if d.CountedW != 3000 || d.Conditions.Lost || session.IsZero() {
+		t.Fatalf("connected at its command: %+v, session %s", d, session)
+	}
+	d, st = c.Decide(cfg, drawing(at(10*time.Second), 3600), st, at(10*time.Second))
+	if d.CountedW != 3600 {
+		t.Errorf("drawing 3600 W above its command: counted at %v W, want its measured draw", d.CountedW)
+	}
+	in := drawing(at(45*time.Second), 0)
+	in.LoadDraw = r(3600, at(10*time.Second)) // stale, but the latest plausible draw
+	d, st = c.Decide(cfg, in, st, at(45*time.Second))
+	if d.CountedW < 3600 || d.Command.None {
+		t.Errorf("latest plausible draw stale: %+v, want it counted at 3600 W", d)
+	}
+
+	// The load last reports at 45 s. It is connected until the bound has
+	// passed, and lost from then, however much import the site shows.
+	last := at(45 * time.Second)
+	lastW := st.Command.W
+	for k := 1; k <= 12; k++ {
+		now := last.Add(time.Duration(k) * 5 * time.Second)
+		in := drawing(now, 3000)
+		in.LastReport = last
+		in.Site.Grid = r(5000, now) // import beyond any entitlement
+		lost := now.Sub(last) >= cfg.LossBound
+		in.Available = !lost // ignored while lost
+		prevSession := st.SessionStart
+		d, st = c.Decide(cfg, in, st, now)
+		if d.Command.None != lost || d.Conditions.Lost != lost {
+			t.Fatalf("%s after the last report: %+v, lost %v", now.Sub(last), d, lost)
+		}
+		if !lost {
+			lastW = d.Command.W // cut for the import
+			continue
+		}
+		// The core last commanded the load 25 s after the last report.
+		wantW := lastW
+		if now.Sub(last.Add(25*time.Second)) >= cfg.Load.FailSafeTime {
+			wantW = cfg.Load.FailSafeW
+		}
+		if d.Binding != core.BindingLost || d.CountedW != wantW || !st.Available || st.SessionStart != prevSession {
+			t.Fatalf("lost %s after the last report: %+v, available %v, session %s; want named %s, counted at %v W, available, session %s",
+				now.Sub(last), d, st.Available, st.SessionStart, core.BindingLost, wantW, prevSession)
+		}
+	}
+	if st.LostSince != last.Add(30*time.Second) {
+		t.Errorf("lost since %s, want the bound after the last report", st.LostSince)
+	}
+
+	// It reports again: the lost state ends, and it resumes at no more than its
+	// floor, in its same session, on ample surplus.
+	now := last.Add(65 * time.Second)
+	in = drawing(now, 0)
+	in.Site.Grid = r(-9000, now)
+	d, st = c.Decide(cfg, in, st, now)
+	if d.Command.None || d.Conditions.Lost || d.Command.W > cfg.Load.FloorW || d.Binding != core.BindingLost ||
+		!st.LostSince.IsZero() || st.SessionStart != session {
+		t.Errorf("first decision after the loss: %+v, lost since %s, session %s; want at no more than the %v W floor naming %s, session %s",
+			d, st.LostSince, st.SessionStart, cfg.Load.FloorW, core.BindingLost, session)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load that has never reported is
+// lost, so the zero value of the last report is the safe one.
+// REQ-LOST-LOAD-001.C1
+func TestNeverReportedLoadIsLost(t *testing.T) {
+	in := fresh(t0)
+	in.LastReport = time.Time{}
+	d, st := safetycheck.New(t).Decide(cfg, in, core.State{}, t0)
+	if !d.Command.None || d.Binding != core.BindingLost || !d.Conditions.Lost || st.Command != (core.Command{}) {
+		t.Errorf("never reported: %+v, state command %+v", d, st.Command)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C2: until the load's fail-safe is
+// confirmed armed it is commanded at no more than its floor, a forced run
+// included, and the decision reports the unconfirmed fail-safe; where that
+// hold sets the command it is named, at its place in the documented order,
+// below stale data. Once confirmed, the forced run goes to its set power.
+func TestUnconfirmedFailSafeHoldsAtFloor(t *testing.T) {
+	floor := cfg.Load.FloorW
+	forced := func(in core.Inputs) core.Inputs {
+		in.Request = core.Request{Kind: core.RequestForced, W: 7000}
+		in.FailSafeConfirmed = false
+		return in
+	}
+	c := safetycheck.New(t)
+	d, st := c.Decide(cfg, forced(fresh(t0)), core.State{}, t0)
+	if d.Command.W != floor || d.Binding != core.BindingFailSafe || !d.Conditions.FailSafeUnconfirmed {
+		t.Errorf("forced run from off: %+v, want the %v W floor naming %s", d, floor, core.BindingFailSafe)
+	}
+
+	c, st = running(t, 5000)
+	d, st = c.Decide(cfg, forced(drawing(at(15*time.Second), 5000)), st, at(15*time.Second))
+	if d.Command.W != floor || d.Binding != core.BindingFailSafe {
+		t.Errorf("forced run at 5000 W: %+v, want the floor naming %s", d, core.BindingFailSafe)
+	}
+
+	c, st = running(t, 3000)
+	in := drawing(at(15*time.Second), 3000)
+	in.Site.Grid = r(-9000, at(15*time.Second))
+	in.FailSafeConfirmed = false
+	if d, _ = c.Decide(cfg, in, st, at(15*time.Second)); d.Command.W != floor || d.Binding != core.BindingFailSafe {
+		t.Errorf("on ample surplus: %+v, want the floor naming %s", d, core.BindingFailSafe)
+	}
+
+	// Stale data, a hard limit, is named ahead of the fail-safe hold when both
+	// give the floor.
+	c, st = running(t, 3000)
+	in = drawing(at(15*time.Second), 3000)
+	in.LoadDraw.Received = t0.Add(-time.Minute)
+	in.FailSafeConfirmed = false
+	if d, _ = c.Decide(cfg, in, st, at(15*time.Second)); d.Command.W != floor || d.Binding != core.BindingStale ||
+		!d.Conditions.FailSafeUnconfirmed {
+		t.Errorf("stale and unconfirmed: %+v, want the floor naming %s", d, core.BindingStale)
+	}
+
+	// Confirmed: the forced run goes on to its set power once its change is.
+	c = safetycheck.New(t)
+	st = core.State{}
+	for k := 0; k <= 6; k++ {
+		now := at(time.Duration(k) * 5 * time.Second)
+		in := forced(drawing(now, st.Command.W))
+		in.FailSafeConfirmed = k > 0
+		d, st = c.Decide(cfg, in, st, now)
+	}
+	if d.Command.W != 7000 || d.Binding != core.BindingRequest || d.Conditions.FailSafeUnconfirmed {
+		t.Errorf("confirmed: %+v, want the forced run's 7000 W naming %s", d, core.BindingRequest)
+	}
+}
+
+// retrying is a load with a guaranteed draw at its floor, so the core commands
+// it at its floor whatever the surplus, configured to be resumed twice a
+// minute apart.
+func retrying() core.Config {
+	cfg := cfg
+	cfg.RetryInterval, cfg.RetryCount = time.Minute, 2
+	return cfg
+}
+
+func entitled(now time.Time, w float64) core.Inputs {
+	in := drawing(now, w)
+	in.AllowanceW = cfg.Load.FloorW
+	in.Site.Grid = r(0, now) // no surplus: the guaranteed draw alone entitles it
+	return in
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: a load that leaves its commanded
+// state (a fresh draw below the tolerance at least its response time after a
+// command at or above its floor, whatever run state it reports) without
+// reporting itself satisfied, while the core still commands it at or above
+// its floor, is sent a resume distinct from the routine refresh of its
+// command, no more often than the configured interval and no more than the
+// configured number of times; it is reported not responding once they fail.
+// The report clears once it is seen following again; the count does not
+// start again within the session, and does when a new session starts.
+// REQ-SELF-STOPPED-LOAD-001.C2
+func TestSelfStoppedLoadRetriedBoundedThenNotResponding(t *testing.T) {
+	cfg := retrying()
+	floor := cfg.Load.FloorW
+	c, st := running(t, floor)
+	var resumes []time.Duration
+	var d core.Decision
+	tick := func(k int, w float64, f func(*core.Inputs)) core.Decision {
+		now := at(time.Duration(k) * 5 * time.Second)
+		in := entitled(now, w)
+		in.RunState = protect.Running // it reports running throughout
+		if f != nil {
+			f(&in)
+		}
+		d, st = c.Decide(cfg, in, st, now)
+		if d.Resume {
+			resumes = append(resumes, now.Sub(t0))
+		}
+		return d
+	}
+	tick(1, floor, nil)
+	for k := 2; k <= 26; k++ { // stops drawing at 10 s
+		tick(k, 0, nil)
+		if d.Command.W != floor || d.Command.None {
+			t.Fatalf("at %s: %+v, want the floor refreshed", at(time.Duration(k)*5*time.Second).Sub(t0), d)
+		}
+		if notResp := k >= 26; d.Conditions.NotResponding != notResp {
+			t.Fatalf("at %s: not responding %v, want %v (resumes %v)", time.Duration(k)*5*time.Second, d.Conditions.NotResponding, notResp, resumes)
+		}
+	}
+	if want := []time.Duration{10 * time.Second, 70 * time.Second}; len(resumes) != 2 || resumes[0] != want[0] || resumes[1] != want[1] {
+		t.Fatalf("resumes at %v, want %v", resumes, want)
+	}
+	if st.Retries != 2 {
+		t.Errorf("retries %d, want 2", st.Retries)
+	}
+	// Seen following again: the report clears; the count does not restart
+	// within the session, so a new self-stop is reported, not resumed.
+	if tick(27, floor, nil); d.Conditions.NotResponding {
+		t.Errorf("following again: %+v", d)
+	}
+	for k := 28; k <= 30; k++ {
+		tick(k, 0, nil)
+	}
+	if len(resumes) != 2 || !d.Conditions.NotResponding {
+		t.Errorf("a second self-stop in the session: resumes %v, %+v; want no more and reported", resumes, d)
+	}
+	// The session ends, clearing the report; a new one starts the count again.
+	if tick(31, 0, func(in *core.Inputs) { in.Available = false }); d.Conditions.NotResponding {
+		t.Errorf("session ended: %+v", d)
+	}
+	tick(32, floor, nil)
+	start := st.SessionStart
+	for k := 33; k <= 36; k++ {
+		tick(k, 0, nil)
+	}
+	if start != at(32*5*time.Second) || st.Retries != 1 || len(resumes) != 3 {
+		t.Errorf("new session from %s: retries %d, resumes %v; want the count started again", start.Sub(t0), st.Retries, resumes)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: a first start the load never
+// follows is resumed too. A resume is a start: one the declared protections
+// hold back waits and is not counted until it is sent, and once sent it
+// counts as a start, its minimum on time running from it.
+// REQ-SELF-STOPPED-LOAD-001.C2
+func TestResumeIsAGatedStart(t *testing.T) {
+	cfg := retrying()
+	floor := cfg.Load.FloorW
+	c := safetycheck.New(t)
+	var st core.State
+	var d core.Decision
+	for k := 0; k <= 2; k++ { // started at once, and never drawing
+		now := at(time.Duration(k) * 5 * time.Second)
+		d, st = c.Decide(cfg, entitled(now, 0), st, now)
+	}
+	if d.Command.W != floor || !d.Resume || st.Retries != 1 {
+		t.Errorf("a first start never followed: %+v, retries %d; want resumed its response time after", d, st.Retries)
+	}
+
+	cfg.Load.Protections = protect.Declared{MinOff: 30 * time.Second, MinOn: time.Minute}
+	c, st = running(t, floor)
+	var resumedAt time.Time
+	for k := 1; k <= 12; k++ {
+		now := at(time.Duration(k) * 5 * time.Second)
+		w := 0.0
+		if k <= 2 {
+			w = floor // it stops by itself at 15 s
+		}
+		d, st = c.Decide(cfg, entitled(now, w), st, now)
+		switch {
+		case d.Resume && resumedAt.IsZero():
+			resumedAt = now
+			if st.Protect.StartedAt != now || !st.Protect.Running || st.Retries != 1 {
+				t.Errorf("a resume is not recorded as a start: %+v, retries %d", st.Protect, st.Retries)
+			}
+		case d.Resume:
+			t.Fatalf("resumed at %s and again at %s", resumedAt.Sub(t0), now.Sub(t0))
+		case resumedAt.IsZero() && st.Retries != 0:
+			t.Fatalf("at %s: a resume held back was counted (%d)", now.Sub(t0), st.Retries)
+		}
+	}
+	// It has left its commanded state from 15 s, when it was seen to stop, so
+	// its minimum off time holds the resume until 45 s.
+	if resumedAt != at(45*time.Second) {
+		t.Errorf("resumed at %s, want 45s, once its minimum off time allowed", resumedAt.Sub(t0))
+	}
+	// The resume started it: its minimum on time holds a stop from then.
+	in := entitled(at(65*time.Second), 0)
+	in.Request = core.Request{Kind: core.RequestStop}
+	if d, _ = c.Decide(cfg, in, st, at(65*time.Second)); d.Command.W != floor || d.Binding != core.BindingProtection {
+		t.Errorf("a stop 20 s after the resume: %+v, want held at the floor naming %s", d, core.BindingProtection)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: a load that reports itself
+// satisfied is idle: it is not resumed and raises no alert, however long it
+// draws nothing; and a load that has no sessions starts its count again once
+// it is seen following a command again.
+// REQ-SELF-STOPPED-LOAD-001.C1, REQ-SELF-STOPPED-LOAD-001.C2
+func TestSatisfiedLoadIsIdleAndSessionlessCountRestarts(t *testing.T) {
+	cfg := retrying()
+	floor := cfg.Load.FloorW
+	c, st := running(t, floor)
+	var d core.Decision
+	for k := 1; k <= 40; k++ {
+		now := at(time.Duration(k) * 5 * time.Second)
+		in := entitled(now, 0)
+		in.Satisfied = true
+		d, st = c.Decide(cfg, in, st, now)
+		if d.Resume || d.Conditions.NotResponding || !d.Conditions.Idle {
+			t.Fatalf("satisfied at %s: %+v", now.Sub(t0), d)
+		}
+	}
+
+	cfg.Load.AlwaysAvailable = true
+	cfg.RetryCount = 1
+	c, st = running(t, floor)
+	resumes := 0
+	for k := 1; k <= 40; k++ {
+		now := at(time.Duration(k) * 5 * time.Second)
+		w := 0.0
+		if k == 20 { // seen following once
+			w = floor
+		}
+		d, st = c.Decide(cfg, entitled(now, w), st, now)
+		if d.Resume {
+			resumes++
+		}
+	}
+	if resumes != 2 || !st.SessionStart.IsZero() {
+		t.Errorf("a load with no sessions: %d resumes, session %s; want the count started again once it followed", resumes, st.SessionStart)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C6: a load that reports a fault is
+// stopped in the next decision, inside its minimum on time and beyond its
+// limit on stops alike, which would otherwise hold the stop; the stop counts
+// once toward that limit; the fault is reported and named while it lasts,
+// over the lost link only outranked; once it clears the load restarts at no
+// more than its floor.
+// OBL-SAFETY-001.C13
+func TestFaultStopsDespiteProtectionsAndRestartsAtFloor(t *testing.T) {
+	cfg := cfg
+	cfg.Load.Protections = protect.Declared{MinOn: 10 * time.Minute, MaxStops: 1, StopPeriod: time.Hour}
+	forced := func(now time.Time, w float64) core.Inputs {
+		in := drawing(now, w)
+		in.Request = core.Request{Kind: core.RequestForced, W: 7000}
+		return in
+	}
+	// Without a fault, a stop request at the first decision is held at the
+	// floor by the protections.
+	c, st := running(t, 5000)
+	in := drawing(at(5*time.Second), 5000)
+	in.Request = core.Request{Kind: core.RequestStop}
+	if d, _ := c.Decide(cfg, in, st, at(5*time.Second)); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+		t.Fatalf("stop request held by its protections: %+v", d)
+	}
+
+	c, st = running(t, 5000)
+	var d core.Decision
+	for k := 1; k <= 3; k++ {
+		now := at(time.Duration(k) * 5 * time.Second)
+		in := forced(now, 5000) // still drawing
+		in.Fault = true
+		d, st = c.Decide(cfg, in, st, now)
+		if d.Command.W != 0 || d.Command.Keep || d.Binding != core.BindingFault || !d.Conditions.Fault {
+			t.Fatalf("faulted, tick %d: %+v, want off naming %s", k, d, core.BindingFault)
+		}
+	}
+	if len(st.Protect.Stops) != 1 || st.Protect.Stops[0] != at(5*time.Second) {
+		t.Errorf("stops counted %v, want the one at 5s", st.Protect.Stops)
+	}
+	// The fault clears: the forced run restarts at no more than the floor, once
+	// the stop is seen followed.
+	var started bool
+	for k := 4; k <= 12 && !started; k++ {
+		now := at(time.Duration(k) * 5 * time.Second)
+		d, st = c.Decide(cfg, forced(now, st.Command.W), st, now)
+		if d.Conditions.Fault {
+			t.Fatalf("fault cleared: %+v", d)
+		}
+		if d.Command.W > 0 {
+			started = true
+			if d.Command.W > cfg.Load.FloorW || d.Binding != core.BindingFault {
+				t.Errorf("restart after the fault: %+v, want at no more than the %v W floor naming %s", d, cfg.Load.FloorW, core.BindingFault)
+			}
+		}
+	}
+	if !started {
+		t.Fatalf("not restarted after the fault: %+v", d)
+	}
+
+	// A lost link outranks a fault: a lost load is not commanded.
+	c, st = running(t, 5000)
+	in = forced(at(5*time.Second), 5000)
+	in.Fault, in.LastReport = true, time.Time{}
+	if d, _ = c.Decide(cfg, in, st, at(5*time.Second)); !d.Command.None || d.Binding != core.BindingLost {
+		t.Errorf("lost and faulted: %+v, want nothing sent naming %s", d, core.BindingLost)
+	}
+}

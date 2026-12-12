@@ -99,6 +99,9 @@ func TestNoCutOnExportInsideTheMarginOrEntitledImport(t *testing.T) {
 // measurement is stale, counting the load at its command, and is named ahead
 // of the stale data when both give the command; with no import, the stale
 // data is named.
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: the reduction prompted by import
+// goes ahead, through the safety check, while the load's draw is stale.
+// REQ-NO-OVERSTATED-SURPLUS-001.C3
 func TestCutGoesAheadOnAStaleLoadMeasurement(t *testing.T) {
 	for _, c := range []struct {
 		name     string
