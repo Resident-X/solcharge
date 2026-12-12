@@ -54,7 +54,7 @@ func (e Entry) describe() string {
 const (
 	rise       = "rise-on-proportional-evidence"
 	unmeasured = "unmeasured-load-floor-or-off"
-	current    = "start-waits-for-current-load-reading"
+	paired     = "site-reading-waits-for-load-reading"
 )
 
 // Owners of pending predecessor tests.
@@ -95,10 +95,10 @@ var Registry = map[string]Entry{
 	//
 	// The charger's meter reports 5 s after each grid reading. At the start
 	// tick the predecessor starts at 13 A on a meter reading 5 s older than
-	// the grid reading; the core waits for a load reading no older than it
-	// and starts at the next tick, the same. That one tick is the only
-	// difference.
-	"TestCarCappedMidSessionNoStepUp": excluded(current),
+	// the grid reading; the core waits for the charger's next meter reading
+	// after that grid reading, naming the wait, and starts at the next tick,
+	// the same. That one tick is the only difference.
+	"TestCarCappedMidSessionNoStepUp": excluded(paired),
 	// The predecessor creeps up by a fixed step where the core rises in one
 	// change on proportional evidence; once the commands differ, the core is
 	// fed the predecessor's draw and caps or confirms on it.
@@ -116,9 +116,12 @@ var Registry = map[string]Entry{
 	"TestStartDelayAcrossPlugIn": excluded(unmeasured, rise),
 	// The load's meter reports 5 s after the grid meter. The core starts later:
 	// the grid readings before the load's first meter reading end the stretch
-	// instead of counting, and a start waits for a load reading no older than
-	// the grid reading. Once started, it rises on proportional evidence.
-	"TestNoOscillationWithSkewedSensors": excluded(unmeasured, current, rise),
+	// instead of counting, and a grid reading counts only once the load's
+	// meter has reported after it. Where the predecessor's draw, fed to the
+	// core, rose between two meter readings, the core counts the lower, so in
+	// two streams it starts or rises lower than it would on the newer one.
+	// Once started, it rises on proportional evidence.
+	"TestNoOscillationWithSkewedSensors": excluded(unmeasured, paired, rise),
 	// The zero-surplus samples from before the load's first meter reading are
 	// missing from the core's recent mean, which reaches the floor sooner, so
 	// it starts 10 s before the predecessor. Later the meter stops: the core
