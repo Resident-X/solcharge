@@ -888,3 +888,31 @@ func TestUnmeasuredDrawNeverCountsAboveZero(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: the import a load caused is the import up to
+// its draw; the part its guaranteed draw needed beyond the surplus is
+// intended, and the rest unintended, over the span given.
+// DEF-LOAD-CAUSED-IMPORT
+func TestLoadCausedImportSplitsIntendedFromUnintended(t *testing.T) {
+	for _, c := range []struct {
+		name                         string
+		gridW, drawW, guaranteedW    float64
+		span                         time.Duration
+		wantIntended, wantUnintended float64
+	}{
+		{"surplus only, importing 400 W", 400, 1400, 0, time.Hour, 0, 400},
+		{"house load importing more than the load draws", 3000, 1400, 0, time.Hour, 0, 1400},
+		{"exporting", -200, 1400, 0, time.Hour, 0, 0},
+		{"guaranteed draw below the draw", 900, 1400, 800, time.Hour, 300, 600},
+		{"guaranteed draw covering the draw", 900, 1400, 2000, time.Hour, 900, 0},
+		{"guaranteed draw covered by surplus", 200, 1400, 800, time.Hour, 0, 200},
+		{"over 5 s", 400, 1400, 0, 5 * time.Second, 0, 400 * 5.0 / 3600},
+		{"no span", 400, 1400, 0, 0, 0, 0},
+		{"non-numeric", math.NaN(), 1400, 0, time.Hour, 0, 0},
+	} {
+		in, un := LoadCausedImport(c.gridW, c.drawW, c.guaranteedW, c.span)
+		if math.Abs(in-c.wantIntended) > 1e-9 || math.Abs(un-c.wantUnintended) > 1e-9 {
+			t.Errorf("%s: intended %v Wh, unintended %v Wh; want %v, %v", c.name, in, un, c.wantIntended, c.wantUnintended)
+		}
+	}
+}

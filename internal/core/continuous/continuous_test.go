@@ -165,7 +165,7 @@ func TestZeroStartTimeNeverStartsOnImport(t *testing.T) {
 func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{ResponseTime: 10 * time.Second}
-	changed := State{}.Changed(t0)
+	changed := State{}.Changed(t0, 0)
 	for _, c := range []struct {
 		name string
 		s    State
@@ -181,6 +181,72 @@ func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 	} {
 		if got := c.s.MidChange(cfg, t0.Add(c.at)); got != c.want {
 			t.Errorf("%s: mid-change %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load cut from 6000 W to 3000 W on 2900 W of
+// import is not cut again for that import by a site measurement taken within
+// its response time that still shows it, even when its own meter already
+// reads the new 3000 W: there it counts at no less than its 6000 W before the
+// cut. Import beyond that, 1000 W more, is cut at once; after the response
+// time the same reading is the import it shows.
+// REQ-IMPORT-CUT-001.C3
+func TestCutNotRepeatedForTheSameImport(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
+	s := State{}.Changed(t0, 6000)
+	for _, c := range []struct {
+		name  string
+		at    time.Duration
+		gridW float64
+		cut   bool
+		wantW float64
+	}{
+		{"within the response time, the same import", 5 * time.Second, 2900, false, 3000},
+		{"within the response time, 1000 W more", 5 * time.Second, 3900, true, 2000},
+		{"after the response time", 15 * time.Second, 2900, true, 1400},
+	} {
+		at := t0.Add(c.at)
+		in := Inputs{Grid: site.Reading{Value: c.gridW, Received: at}, GridFresh: true,
+			Draw: site.Reading{Value: 3000, Received: at}, DrawFresh: true}
+		if w, cut, _ := cfg.Cut(in, 3000, s, at); cut != c.cut || w != c.wantW {
+			t.Errorf("%s: %v W, cut %v; want %v W, cut %v", c.name, w, cut, c.wantW, c.cut)
+		}
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C2: a rise of surplus-drawn power that the
+// evidence supports to 5800 W goes no higher than the headroom between the
+// latest measured import and the cap allows, and names the import cap; with
+// the headroom gone, it holds the command, still naming it.
+// REQ-RAISE-UNDER-CAP-001.C1
+func TestRiseLimitedByTheCapHeadroom(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
+		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100, HysteresisW: 50,
+		StartTime: time.Minute, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
+		ToleranceW: 300}
+	var w site.Window
+	for i := range 13 {
+		w.Samples = append(w.Samples, site.Sample{At: t0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
+	}
+	now := t0.Add(time.Minute)
+	running := State{Change: t0.Add(-time.Minute)}
+	for _, c := range []struct {
+		name        string
+		capW, gridW float64
+		wantW       float64
+		want        Limit
+	}{
+		{"no cap", 0, 300, 5800, Hysteresis},
+		{"1200 W of headroom", 1500, 300, 3200, ImportCap},
+		{"none left", 1500, 1600, 2000, ImportCap},
+	} {
+		in := Inputs{Draw: site.Reading{Value: 2000, Received: now}, DrawFresh: true, Window: w, CapW: c.capW,
+			Grid: site.Reading{Value: c.gridW, Received: now}, GridFresh: true}
+		if got, why, _ := Command(cfg, in, 2000, running); got != c.wantW || why != c.want {
+			t.Errorf("%s: %v W naming %d, want %v W naming %d", c.name, got, why, c.wantW, c.want)
 		}
 	}
 }

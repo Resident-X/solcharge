@@ -479,3 +479,26 @@ func (w Window) SustainedFor(cfg Config, ok func(Sample) bool) time.Duration {
 	}
 	return newest.Sub(oldest)
 }
+
+// LoadCausedImport is the grid import the controlled load caused over a span
+// in which the grid reading was gridW and the load drew drawW, split into its
+// intended and unintended parts, in watt-hours (DEF-LOAD-CAUSED-IMPORT). The
+// load caused the import it would not have occurred had it drawn nothing: the
+// import, up to its draw. The part its guaranteed draw needed beyond the
+// surplus is intended: guaranteed draw takes surplus first
+// (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST), so only what surplus did not
+// cover of the guaranteed draw it drew is intended. The rest is unintended.
+// Non-numeric values and a non-positive span cause no import.
+func LoadCausedImport(gridW, drawW, guaranteedW float64, span time.Duration) (intendedWh, unintendedWh float64) {
+	if !(span > 0) || !finite(gridW) || !finite(drawW) || !finite(guaranteedW) {
+		return 0, 0
+	}
+	caused := math.Min(math.Max(drawW, 0), math.Max(gridW, 0))
+	surplus := math.Max(drawW-gridW, 0)
+	uncovered := math.Max(math.Min(math.Max(guaranteedW, 0), math.Max(drawW, 0))-surplus, 0)
+	intended := math.Min(caused, uncovered)
+	h := span.Hours()
+	return intended * h, (caused - intended) * h
+}
+
+func finite(x float64) bool { return !math.IsNaN(x) && !math.IsInf(x, 0) }

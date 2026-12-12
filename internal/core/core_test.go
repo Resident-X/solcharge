@@ -27,7 +27,9 @@ var cfg = core.Config{
 		StartTime:    60 * time.Second,
 		EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: 60 * time.Second,
 		ToleranceW: 300, UnderdrawTime: 45 * time.Second, HeadroomW: 400,
+		FloorHoldTime: 5 * time.Minute,
 	},
+	StaleGrace: 2 * time.Minute,
 }
 
 func r(w float64, received time.Time) site.Reading { return site.Reading{Value: w, Received: received} }
@@ -63,6 +65,8 @@ func staleInputs(now time.Time) map[string]core.Inputs {
 // SOL-CORE-FOUNDATION.C8: while a measurement the command relies on is
 // stale, the decision names stale measurements and holds or lowers the
 // command, to at most the lower of the previous command and the floor.
+// SOL-CORE-CUTS-CAPS-HOLDS.C6: within the stale grace, for a load whose
+// demand entitles no grid draw.
 func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 	for _, prevW := range []float64{0, 700, 1400, 3000, 7400} {
 		want := math.Min(prevW, cfg.Load.FloorW)
