@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
-version: 7
+version: 8
 decided_by: david
 decided_on: "2026-12-11"
 text: |
@@ -18,9 +18,10 @@ text: |
   - `out-of-bounds-requests-refused`: requests outside their bounds are refused, where the predecessor clamped them;
   - `calibration-proposed-not-applied`: calibration results are proposed for the installer to adopt, not applied automatically (DEC-DEVICE-FACTS-FROM-DECLARATION);
   - `rise-on-proportional-evidence`: a continuous load rises on evidence proportional to the rise, where the predecessor could step up by a fixed amount each interval (DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE);
-  - `unmeasured-load-floor-or-off`: a load without a fresh measurement of its own draw is held at most at its floor and is never started or raised, where the predecessor held or started it on site data alone (DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS);
+  - `unmeasured-load-floor-or-off`: a load without a fresh measurement of its own draw is held at most at its floor, is stopped once the stale grace has passed where its demand entitles less than its floor, and is never started or raised, where the predecessor held or started it on site data alone (DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS);
   - `site-reading-waits-for-load-reading`: a site measurement is used for a start or raise only once the load's own draw has been measured after it, with the load's draw counted at the lower of its measurements either side (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY), where the predecessor paired the latest measurement of each;
-  - `cycling-from-cuts-alone`: a cycling house load is recognised from the size and spacing of import-prompted cuts alone (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD), where the predecessor could optionally, off by default, also check that solar generation held steady, to tell a passing cloud from a cycling load;
+  - `cycling-from-cuts-alone`: a cycling house load is recognised from the size and spacing of import-prompted cuts alone, and its hold ends once surplus has swung by less than the configured share of the step over the configured window (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD), where the predecessor sized each step by the fall in surplus between two of its samples, measured the swing over twice the period it saw, and could optionally, off by default, also check that solar generation held steady, to tell a passing cloud from a cycling load;
+  - `guaranteed-draw-waits-for-site-data`: a load whose demand entitles a minimum power is not started while the site's import measurement is stale (REQ-RAISE-UNDER-CAP-001.C3), where the predecessor started its minimum-plus-solar mode at the floor with no grid data at all;
   - `underdraw-cap-within-headroom`: a load drawing less than it is offered is offered at most its measured draw plus the configured headroom, rounded down to the load's resolution (REQ-UNDERDRAW-HEADROOM-001.C1), where the predecessor rounded the measured draw up before adding the headroom.
 
   A parity exclusion cites the key of the entry it rests on. An exclusion covers a whole test, so a regression inside an excluded test is not caught by the parity comparison: the behaviour an exclusion covers is guarded by the core's own tests, and recorded days give the whole-core comparison. A key is never reused for a different divergence; a dropped divergence's entry is removed with its key.

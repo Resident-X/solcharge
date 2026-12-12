@@ -55,11 +55,13 @@ const (
 	rise       = "rise-on-proportional-evidence"
 	unmeasured = "unmeasured-load-floor-or-off"
 	paired     = "site-reading-waits-for-load-reading"
+	budget     = "grid-budget-dropped"
+	cycling    = "cycling-from-cuts-alone"
+	waitsSite  = "guaranteed-draw-waits-for-site-data"
 )
 
 // Owners of pending predecessor tests.
 const (
-	cuts     = "SOL-CORE-CUTS-CAPS-HOLDS"
 	requests = "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS"
 	lost     = "SOL-CORE-LOST-LOADS-AND-FULL-PARITY"
 	energy   = "TSK-ENERGY-ACCOUNTING.C2"
@@ -128,28 +130,59 @@ var Registry = map[string]Entry{
 	// that draw is above its command beyond the tolerance, as above.
 	"TestNoOscillationWithSkewedSensors": excluded(paired, rise),
 	// The meter stops: the core falls to the floor where the predecessor
-	// holds its limit.
+	// holds its limit, and once the stale grace has passed, off.
 	"TestTrimNeedsConfirmation": excluded(unmeasured),
 	// No meter reading ever: the core never starts the load.
 	"TestNoJumpWithoutMeterValues": excluded(unmeasured),
 
 	// Ramping down, import ceilings, stop delay and floor holds,
 	// minimum-power holds, stale-data holds and a cycling house load.
-	"TestKettleSpikeNoPause":              pending(cuts),
-	"TestReviewNoRampWithoutChargerMeter": pending(cuts), // a minimum-power hold
-	"TestRampDownIsImmediate":             pending(cuts),
-	"TestStopDelayHoldsMinThenPauses":     pending(cuts),
-	"TestStaleDataSolar":                  pending(cuts),
-	"TestStaleDataMinSolarNeverRampsUp":   pending(cuts),
-	"TestImportCeiling":                   pending(cuts),
-	"TestGridBudget":                      pending(cuts),
-	"TestMinSolarBelowMinimumHolds":       pending(cuts),
-	"TestLoadAwarePVTellsLoadFromCloud":   pending(cuts),
-	"TestNightSolarAndMinSolar":           pending(cuts),
-	"TestReviewBadChargerPower":           pending(cuts),
-	"TestReviewBadSolarInput":             pending(cuts),
-	"TestDownStepDeadband":                pending(cuts),
-	"TestCyclingLoadRecognised":           pending(cuts),
+	//
+	// A load holding its minimum power with no surplus gives the same
+	// commands throughout.
+	"TestMinSolarBelowMinimumHolds": compared,
+	// Each reaches its steady charge, or comes back from a dip, by the
+	// predecessor's creep, where the core rises in one change on the
+	// evidence; once the commands differ the core is fed the predecessor's
+	// draw and holds as unconfirmed while that is above its command beyond
+	// the tolerance. Every cut, stop delay, stale hold and pause gives the
+	// same command on the same tick: the kettle's cut and the absence of a
+	// pause through it, the immediate ramp-down, the floor held for the stop
+	// delay and the pause at its end, the floor held through the stale grace
+	// and the pause after it, the minimum power held on stale data, the
+	// export inside the margin that cuts nothing and the import that cuts to
+	// the margin.
+	"TestKettleSpikeNoPause":            excluded(rise),
+	"TestRampDownIsImmediate":           excluded(rise),
+	"TestStopDelayHoldsMinThenPauses":   excluded(rise),
+	"TestStaleDataSolar":                excluded(rise),
+	"TestStaleDataMinSolarNeverRampsUp": excluded(rise),
+	"TestReviewBadSolarInput":           excluded(rise),
+	"TestDownStepDeadband":              excluded(rise),
+	// A minimum-power load whose charger never reports its draw is never
+	// started; a running one whose charger reports an implausible draw is
+	// held at its floor and stopped once the stale grace has passed, where
+	// the predecessor held the floor for its stop delay.
+	"TestReviewNoRampWithoutChargerMeter": excluded(unmeasured),
+	"TestReviewBadChargerPower":           excluded(unmeasured),
+	// The predecessor's grid budget raises the load above its minimum power.
+	"TestGridBudget": excluded(budget),
+	// At night, with no grid data at all, the minimum-power load is not
+	// started; the surplus-only load gives the same commands.
+	"TestNightSolarAndMinSolar": excluded(waitsSite),
+	// Repeated cloud dips of the same size are a cycling house load to the
+	// core, which recognises one from its cuts alone; the predecessor's
+	// optional check of solar generation told them apart. The other two
+	// streams give the same commands.
+	"TestLoadAwarePVTellsLoadFromCloud": excluded(cycling),
+	// The start waits for the load's reading after the grid's, one tick. The
+	// core recognises the cycle at its third similar cut, one cycle before
+	// the predecessor, whose first step, sized between two of its samples,
+	// was not similar; and it ends the hold two ticks before it, measuring
+	// the swing over its configured window.
+	"TestCyclingLoadRecognised": excluded(paired, cycling),
+	// An import ceiling under a forced run.
+	"TestImportCeiling": pending(requests),
 
 	// Boosts and forced runs, stops, dwell, pause budgets, pause methods,
 	// restarts, and a device limiting or rounding its draw.
