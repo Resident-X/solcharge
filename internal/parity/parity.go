@@ -112,6 +112,10 @@ type Tick struct {
 	// starts before its own latest change, so surplus it measured before that
 	// change counts towards its command.
 	SpansChange bool
+	// MeasuredMet: the predecessor's run of measured surplus alone, from its
+	// first to its latest measured site sample, already lasted as long as its
+	// evidence rule needs, so it did not rise on time counted on to the decision.
+	MeasuredMet bool
 }
 
 // The predecessor's fixed values for a charger that draws less than it is
@@ -601,6 +605,7 @@ type signature struct {
 	binding      core.Binding
 	hold         string
 	spansChange  bool
+	measuredMet  bool
 }
 
 // difference is how the tick differs, as the attribution map keys it.
@@ -618,7 +623,7 @@ func (sig signature) difference() Difference {
 	case delta < 0:
 		d = Below
 	}
-	return Difference{Binding: sig.binding, Direction: d, Hold: sig.hold, SpansChange: sig.spansChange}
+	return Difference{Binding: sig.binding, Direction: d, Hold: sig.hold, SpansChange: sig.spansChange, MeasuredMet: sig.measuredMet}
 }
 
 // diffRun is a stretch of consecutive ticks that differ in the same way.
@@ -638,7 +643,7 @@ func differences(s *stream, keyed bool) (runs []diffRun, n int) {
 			continue
 		}
 		n++
-		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding, hold: r.tick.Hold, spansChange: keyed && r.tick.SpansChange}
+		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding, hold: r.tick.Hold, spansChange: keyed && r.tick.SpansChange, measuredMet: keyed && r.tick.MeasuredMet}
 		if l := len(runs) - 1; l >= 0 && runs[l].last == i-1 && runs[l].sig == sig {
 			runs[l].last = i
 			continue
@@ -692,7 +697,7 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 		}
 		key := ""
 		if attribute != nil {
-			key = "; " + spans(r.sig.spansChange)
+			key = "; " + spans(r.sig.spansChange) + "; " + measured(r.sig.measuredMet)
 		}
 		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s; predecessor's hold reason %s%s)\n",
 			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding, holdReason(r.sig.hold), key)
@@ -715,9 +720,9 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 				continue
 			}
 			for i := r.first; i <= r.last; i++ {
-				fmt.Fprintf(&b, "    %s tick %d at %s: predecessor %s, new core %s; binding constraint %s; core %s the predecessor; predecessor's hold reason %s; %s\n",
+				fmt.Fprintf(&b, "    %s tick %d at %s: predecessor %s, new core %s; binding constraint %s; core %s the predecessor; predecessor's hold reason %s; %s; %s\n",
 					test, i+1, s.ticks[i].tick.Now.Format("2006-01-02 15:04:05 MST"), r.sig.oracle, r.sig.core,
-					r.sig.binding, r.sig.difference().Direction, holdReason(r.sig.hold), spans(r.sig.spansChange))
+					r.sig.binding, r.sig.difference().Direction, holdReason(r.sig.hold), spans(r.sig.spansChange), measured(r.sig.measuredMet))
 			}
 		}
 	}
@@ -732,6 +737,15 @@ func spans(b bool) string {
 		return "predecessor's evidence spans its change"
 	}
 	return "predecessor's evidence within its change"
+}
+
+// measured names whether the predecessor's measured run alone met its
+// evidence need.
+func measured(b bool) string {
+	if b {
+		return "predecessor's measured run met its need"
+	}
+	return "predecessor's measured run short of its need"
 }
 
 // holdReason names the predecessor's hold reason, "none" when it gives none.

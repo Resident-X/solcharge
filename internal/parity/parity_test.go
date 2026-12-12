@@ -742,7 +742,7 @@ func TestDifferenceDirection(t *testing.T) {
 // listed divergence, and reports each run with its attribution and the ticks
 // attributed to each divergence; a differing tick the map does not attribute
 // fails, however many others it attributes, and is reported on its own with
-// the day, its time, both commands and all four parts of its key; a map
+// the day, its time, both commands and all five parts of its key; a map
 // citing a divergence the decision does not list is refused; and agreeing
 // ticks need no attribution.
 func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
@@ -766,8 +766,8 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	for _, want := range []string{
 		"oracle test TestSeeded/2026-12-07/feed.csv (stream 1; judged tick by tick through the attribution map)",
 		"2 of 5 ticks differ, in 2 run(s)",
-		"run 1: tick 3 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason start; predecessor's evidence within its change)",
-		"run 2: tick 4 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason gap; predecessor's evidence spans its change)",
+		"run 1: tick 3 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason start; predecessor's evidence within its change; predecessor's measured run short of its need)",
+		"run 2: tick 4 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason gap; predecessor's evidence spans its change; predecessor's measured run short of its need)",
 		`core below the predecessor, attributed to "grid-budget-dropped"`,
 		`divergence: 2 tick(s) attributed to "grid-budget-dropped"`,
 	} {
@@ -789,7 +789,7 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	for _, want := range []string{
 		`divergence: 1 tick(s) attributed to "grid-budget-dropped"; 1 tick(s) attributed to no divergence: they rest on no listed divergence`,
 		"ticks attributed to no divergence:\n    TestSeeded/2026-12-07/feed.csv tick 4 at " + ticks[3].Now.Format("2006-01-02 15:04:05 MST") +
-			": predecessor charge 10 A, new core off; binding constraint no-sustained-surplus; core below the predecessor; predecessor's hold reason gap; predecessor's evidence spans its change\n",
+			": predecessor charge 10 A, new core off; binding constraint no-sustained-surplus; core below the predecessor; predecessor's hold reason gap; predecessor's evidence spans its change; predecessor's measured run short of its need\n",
 	} {
 		if !strings.Contains(ft.errs[0], want) {
 			t.Errorf("report lacks %q:\n%s", want, ft.errs[0])
@@ -807,6 +807,23 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "tick 4 at "+ticks[3].Now.Format("2006-01-02 15:04:05 MST")) ||
 		!strings.Contains(ft.errs[0], "1 tick(s) attributed to no divergence") {
 		t.Errorf("evidence spanning the change where the map attributes it within: %v", ft.errs)
+	}
+
+	// The same binding, direction, hold reason and spans, the predecessor's
+	// measured run having met its need, is another mechanism, not attributed;
+	// the report names it.
+	metTicks := slices.Clone(ticks)
+	metTicks[3].MeasuredMet = true
+	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", gap: "grid-budget-dropped"}, false, metTicks...)
+	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "predecessor's measured run met its need") ||
+		!strings.Contains(ft.errs[0], "1 tick(s) attributed to no divergence") {
+		t.Errorf("a measured run that met its need where the map attributes it short: %v", ft.errs)
+	}
+	met := gap
+	met.MeasuredMet = true
+	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", met: "grid-budget-dropped"}, false, metTicks...)
+	if len(ft.errs) != 0 {
+		t.Errorf("a measured run that met its need where the map attributes it so: %v", ft.errs)
 	}
 
 	// The same difference in the other direction is not attributed.

@@ -146,6 +146,7 @@ type Difference struct {
 	Direction   Direction
 	Hold        string
 	SpansChange bool
+	MeasuredMet bool
 }
 
 // Attribution assigns each way a tick of a recorded day can differ to the
@@ -211,9 +212,9 @@ var Attribution = map[Difference]string{
 	// its own latest change, bridging the site measurements it set aside
 	// while that change took effect; the core's run ends at a measurement
 	// taken mid-change, so it rose later, on surplus measured since.
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", SpansChange: true}:   runBreaks,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true}:        runBreaks,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", SpansChange: true}: runBreaks,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", SpansChange: true, MeasuredMet: true}:   runBreaks,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, MeasuredMet: true}:        runBreaks,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", SpansChange: true, MeasuredMet: true}: runBreaks,
 
 	// A start rests on surplus persisted from the first to the latest site
 	// measurement showing it; the predecessor counted from the decision that
@@ -221,6 +222,11 @@ var Attribution = map[Difference]string{
 	// earlier, or, held by its start delay, later.
 	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start"}: persisted,
 	{Binding: core.BindingHysteresis, Direction: Above, Hold: "start_delay"}:   persisted,
+	// Where its measured run was short of its need, it rose only by counting
+	// time on to the decision, so the core's run of measured surplus rose later.
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence"}:   persisted,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap"}:        persisted,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis"}: persisted,
 
 	// The floor hold counts the import of its spell only; the predecessor
 	// also counted the decision interval before it and stopped a decision
@@ -232,8 +238,28 @@ var Attribution = map[Difference]string{
 	// measurements either side, where the predecessor paired the latest of
 	// each: the core waits for the load's reading, or rises a step less at the
 	// edge of the hysteresis.
-	{Binding: core.BindingAwaitingLoadReading, Direction: Below, Hold: "start"}: paired,
-	{Binding: core.BindingHysteresis, Direction: Below, Hold: "gap"}:            paired,
+	{Binding: core.BindingAwaitingLoadReading, Direction: Below, Hold: "start"}:                        paired,
+	{Binding: core.BindingHysteresis, Direction: Below, Hold: "gap"}:                                   paired,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", MeasuredMet: true}:   paired,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", MeasuredMet: true}:        paired,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", MeasuredMet: true}: paired,
+}
+
+// Whether the predecessor's measured run alone met its evidence need tells
+// two mechanisms apart only where a rise in the core's run was later than the
+// predecessor's with the predecessor's evidence within its change; everywhere
+// else an entry holds whichever way it is, and its twin is added here.
+func init() {
+	for d, a := range Attribution {
+		if d.MeasuredMet || (d.Binding == core.BindingNoSustainedSurplus && d.Direction == Below && !d.SpansChange &&
+			(d.Hold == "evidence" || d.Hold == "gap" || d.Hold == "hysteresis")) {
+			continue
+		}
+		d.MeasuredMet = true
+		if _, ok := Attribution[d]; !ok {
+			Attribution[d] = a
+		}
+	}
 }
 
 // RecordedDayTest is the recorded-day replay, the one test judged tick by

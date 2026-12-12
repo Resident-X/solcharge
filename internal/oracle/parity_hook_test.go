@@ -78,6 +78,7 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
 		Hold:           string(r.Hold),
 		SpansChange:    evidenceSpansChange(p, st, next, r, now),
+		MeasuredMet:    measuredRunMetNeed(p, st, next, r, now),
 	})
 	return r, next
 }
@@ -97,14 +98,36 @@ func evidenceSpansChange(p Params, st, next State, r Result, now time.Time) bool
 	if st.LastChange.IsZero() {
 		return false
 	}
-	start := evidenceRunStart(p, st.LimitA, next.Proven, r, now)
+	start, _ := evidenceRun(p, st.LimitA, 0, next.Proven, r, now)
 	return !start.IsZero() && start.Before(st.LastChange)
 }
 
-// evidenceRunStart is the receive time of the oldest sample of the
-// predecessor's run of measured surplus supporting a level above base, as
-// its evidenceLevel finds the run, or zero where there is none.
-func evidenceRunStart(p Params, base float64, proven []sample, r Result, now time.Time) time.Time {
+// measuredRunMetNeed reports whether the predecessor's run of measured surplus
+// alone, from its first to its latest measured site sample (no time counted on
+// to the decision), already lasted as long as its evidence rule needs for the
+// level it rose to: clamp(Δ × EvidenceSPerA, EvidenceMin, ProvenWindow) above
+// the current it offered. A decision that did not rise, or has no such run, is
+// false. The post-drop backoff is not applied.
+func measuredRunMetNeed(p Params, st, next State, r Result, now time.Time) bool {
+	target := next.LimitA
+	if !next.Charging || target <= st.LimitA {
+		return false
+	}
+	start, lastAt := evidenceRun(p, st.LimitA, target, next.Proven, r, now)
+	if start.IsZero() {
+		return false
+	}
+	need := time.Duration((target - st.LimitA) * p.EvidenceSPerA * float64(time.Second))
+	need = min(max(need, p.EvidenceMin), max(p.ProvenWindow, p.EvidenceMin))
+	return lastAt.Sub(start) >= need
+}
+
+// evidenceRun is the receive time of the oldest sample of the predecessor's
+// run of measured surplus supporting a level above base, as its evidenceLevel
+// finds the run, and the time of its latest measured sample; the start is
+// zero where there is no run. With target above zero the run is the one
+// supporting that level, not merely one above base.
+func evidenceRun(p Params, base, target float64, proven []sample, r Result, now time.Time) (start, lastAt time.Time) {
 	var ss []sample
 	for _, s := range proven {
 		if !s.Bridged {
@@ -112,7 +135,7 @@ func evidenceRunStart(p Params, base float64, proven []sample, r Result, now tim
 		}
 	}
 	if len(ss) == 0 {
-		return time.Time{}
+		return time.Time{}, time.Time{}
 	}
 	var gaps []time.Duration
 	for i := 1; i < len(ss); i++ {
@@ -121,22 +144,21 @@ func evidenceRunStart(p Params, base float64, proven []sample, r Result, now tim
 	maxGap := min(2*max(medianDur(gaps), 5*time.Second), p.StaleAfter)
 	last := len(ss) - 1
 	if now.Sub(ss[last].At) > maxGap {
-		return time.Time{}
+		return time.Time{}, time.Time{}
 	}
 	level := func(w float64) float64 {
 		return math.Min(floorStep(w/r.VoltageV-p.hyst(), p.StepA), r.EffectiveMax)
 	}
-	var start time.Time
 	minW := math.Inf(1)
 	for i := last; i >= 0; i-- {
 		if i < last && ss[i+1].At.Sub(ss[i].At) > maxGap {
 			break
 		}
 		minW = math.Min(minW, -ss[i].W-p.ExportMarginW+r.GridBudgetW)
-		if level(minW) <= base {
+		if l := level(minW); l <= base || l < target {
 			break
 		}
 		start = ss[i].At
 	}
-	return start
+	return start, ss[last].At
 }

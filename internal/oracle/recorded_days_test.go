@@ -249,3 +249,49 @@ func TestEvidenceSpansChange(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: the predecessor's measured run met its
+// need where, from its first to its latest measured site sample, it already
+// lasted clamp(Δ × EvidenceSPerA, EvidenceMin, ProvenWindow) for the level it
+// rose to, without time counted on to the decision; a shorter run, a run
+// whose time is counted on to the decision, and a decision that did not rise
+// do not.
+func TestMeasuredRunMetNeed(t *testing.T) {
+	p := daemonParams()
+	r := Result{VoltageV: 230, EffectiveMax: 32}
+	t0 := time.Date(2026, 12, 8, 10, 0, 0, 0, sydney)
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	// 3000 W supports 12 A, 2 A above the 10 A offered: 4 s at
+	// EvidenceSPerA 2 is clamped up to EvidenceMin.
+	run := func(first, last int) []sample {
+		var ss []sample
+		for s := first; s <= last; s += 6 {
+			ss = append(ss, sample{At: at(s), W: -3000})
+		}
+		return ss
+	}
+	need := int(max(2*p.EvidenceSPerA, p.EvidenceMin.Seconds()))
+	for _, c := range []struct {
+		name   string
+		proven []sample
+		limit  float64
+		charge bool
+		want   bool
+	}{
+		{"measured run lasts the need", run(0, need+6), 12, true, true},
+		{"measured run short, the rest counted on to the decision", run(0, need-6), 12, true, false},
+		{"no rise", run(0, need+6), 10, true, false},
+		{"not charging", run(0, need+6), 12, false, false},
+		{"no run", nil, 12, true, false},
+	} {
+		st := State{LimitA: 10}
+		next := State{LimitA: c.limit, Charging: c.charge, Proven: c.proven}
+		now := at(need + 8)
+		if len(c.proven) > 0 {
+			now = c.proven[len(c.proven)-1].At.Add(2 * time.Second)
+		}
+		if got := measuredRunMetNeed(p, st, next, r, now); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
