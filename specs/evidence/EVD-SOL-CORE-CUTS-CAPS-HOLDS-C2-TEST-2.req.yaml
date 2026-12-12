@@ -1,0 +1,16 @@
+id: EVD-SOL-CORE-CUTS-CAPS-HOLDS-C2-TEST-2
+type: evidence
+title: test evidence for SOL-CORE-CUTS-CAPS-HOLDS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-12T08:35:46.905581Z"
+artifact:
+  kind: external
+  reference: internal/core/continuous/continuous_test.go::TestRiseLimitedByTheCapHeadroom
+  artifact_version: 30e3291b8822d66538abf00ef8a5bcfcb4cdae09
+attested_by: crun-0079313f5342d8ec
+links:
+  - target: SOL-CORE-CUTS-CAPS-HOLDS.C2
+    type: satisfies
