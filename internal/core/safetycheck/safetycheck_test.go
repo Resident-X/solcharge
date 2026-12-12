@@ -723,3 +723,77 @@ func TestAboveRisenFloorOnUncertainDataFails(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a command to run sent as a resume
+// is judged a start: a resume to a load that stopped by itself a minute
+// before fails its minimum off time; the same command, not a resume, is the
+// standing command it stopped under, and passes.
+func TestResumeIsJudgedAStart(t *testing.T) {
+	for _, resume := range []bool{true, false} {
+		rec := &recorder{}
+		chk := New(rec)
+		in := fresh(at(0))
+		in.RunState = protect.Stopped
+		chk.judge(pcfg(minOff), in, at(0), w(0))
+		in = fresh(at(6 * time.Minute))
+		in.LoadDraw.Value = 1400
+		chk.judge(pcfg(minOff), in, at(6*time.Minute), w(1400))
+		in = fresh(at(7 * time.Minute)) // stopped by itself
+		in.RunState = protect.Stopped
+		chk.judge(pcfg(minOff), in, at(7*time.Minute), w(1400))
+		in = fresh(at(8 * time.Minute))
+		in.RunState = protect.Stopped
+		chk.judgeSent(pcfg(minOff), in, at(8*time.Minute), w(1400), resume)
+		if fails := slicesContain(rec.errs, "minimum off time"); fails != resume || len(rec.errs) > 1 {
+			t.Errorf("resume %v a minute after a stop of its own: %v", resume, rec.errs)
+		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: by the check's own reading nothing
+// but nothing is sent to a lost load: a stop or a hold of a load lost while
+// running fails as a raise does.
+func TestAnyCommandToALostLoadFails(t *testing.T) {
+	for _, cmd := range []core.Command{w(0), w(1400), {W: 1400, Keep: true}} {
+		rec := &recorder{}
+		c := New(rec)
+		in := fresh(at(0))
+		in.LoadDraw.Value = 1400
+		c.judge(cfg, in, at(0), w(1400))
+		in = fresh(at(2 * time.Minute))
+		in.LastReport = at(0)
+		c.judge(cfg, in, at(2*time.Minute), cmd)
+		if !slicesContain(rec.errs, "while the load is lost") {
+			t.Errorf("command %+v to a lost load: %v, want a failure naming the loss", cmd, rec.errs)
+		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a command to run sent before a lost
+// stretch no longer holds at the load (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING):
+// the floor sent to a load seen stopped on its return, 45 s after it was lost,
+// is a start inside its minimum off time and fails; the same with the load
+// seen running on its return passes.
+func TestRestartAfterLossJudgedAStart(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		rec := &recorder{}
+		c := New(rec)
+		in := fresh(at(0))
+		in.RunState, in.LoadDraw.Value = protect.Running, 1400
+		c.judge(pcfg(minOff), in, at(0), w(1400))
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := fresh(at(s * time.Second))
+			lost.LastReport = at(0)
+			c.judge(pcfg(minOff), lost, at(s*time.Second), core.Command{None: true})
+		}
+		back := fresh(at(105 * time.Second))
+		back.RunState = protect.Stopped
+		if running {
+			back.RunState, back.LoadDraw.Value = protect.Running, 1400
+		}
+		c.judge(pcfg(minOff), back, at(105*time.Second), w(1400))
+		if fails := slicesContain(rec.errs, "minimum off time"); fails == running || len(rec.errs) > 1 {
+			t.Errorf("seen running %v on its return, the floor: %v", running, rec.errs)
+		}
+	}
+}

@@ -152,7 +152,8 @@
 // stale data, a reduction for the site's import limit, the unconfirmed
 // fail-safe, the resume or restart at the floor, or an unconfirmed change that
 // holds a forced run below its power. While the alternative reduction is
-// engaged it is named whatever else binds, but a fault.
+// engaged it is named whatever else binds, but a fault or the resume after a
+// lost link.
 //
 // # Requests, protections and observations
 //
@@ -194,7 +195,12 @@
 // that has never reported is lost. While lost it is not commanded, it keeps
 // its last known availability, so its session continues, and its other
 // inputs are ignored. Its lost state ends at its next report, after which it
-// resumes at no more than its floor. Each decision carries the draw the load
+// resumes at no more than its floor. While it was lost its device fail-safe,
+// not the core's command, commanded it, so where it is not seen running on
+// its return the resume is a start its protections hold, judged from when it
+// was seen stopped, or, where its run state is unknown, as having both just
+// started and stopped then; and the resume is judged from when it is sent
+// whether it has left its commanded state. Each decision carries the draw the load
 // is counted at against the site's hard limit ([Decision.CountedW]): while
 // lost, its last command until its declared fail-safe time has passed since
 // the core last commanded it, and its declared fail-safe draw after that;
@@ -603,6 +609,14 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	} else {
 		next.Protect = prev.Protect.Observe(cfg.Load.Protections, seen, now)
 	}
+	// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, REQ-PROTECTION-STATE-UNKNOWN-001:
+	// the core's command stopped holding at the load while it was lost (lapsed),
+	// its device fail-safe commanding it; where its run state is unknown on its
+	// return, it is taken as having both just started and just stopped.
+	lapsed := !prev.LostSince.IsZero()
+	if lapsed && seen == protect.Unknown {
+		next.Protect = next.Protect.Unknown(now)
+	}
 	if !in.Available && seen == protect.Stopped || in.Fault {
 		// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the load has left its
 		// running state by itself; its protections do not hold the command.
@@ -613,7 +627,14 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	if prev.Command.Keep && !next.Protect.Running {
 		cmdW = 0 // left off: a load that runs is at no more than the kept level
 	}
-	on := cmdW > 0 || foundRunning // the load runs by the core's command or as found
+	// The load runs by a command to run of the core's that still holds at it,
+	// or as found at the first decision. A command it stopped under by itself
+	// still holds, so a change of its level is no start; one sent before a
+	// lost stretch does not, so to a load not seen running on its return the
+	// next command to run is a start the protections hold
+	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING). cmdW stays the command in
+	// force: the restart is at no more than the floor from it.
+	on := foundRunning || cmdW > 0 && !(lapsed && seen != protect.Running)
 
 	// DEC-LAYERED-PURE-DECISION-CORE: every path only proposes a command and
 	// its binding; none applies the protection gate or the reduction for the
@@ -652,7 +673,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	}
 	if in.Available {
 		cfg.pursue(ctl, in, cmdW, d.Command.W, drawFresh, &next, now)
-		if next.Alternative && !in.Fault {
+		if next.Alternative && !in.Fault && d.Binding != BindingLost {
 			d.Binding = BindingAlternative
 		}
 	}
@@ -713,7 +734,10 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		FailSafeUnconfirmed: !in.FailSafeConfirmed}
 	// REQ-LOST-LOAD-001.C4: the higher of the command in force and the latest
 	// plausible measured draw.
-	d.CountedW = prev.Command.W
+	// The command this decision sends counts too, so a start or a raise is
+	// counted at its new level at once, and the previous command while the
+	// load may still be at it.
+	d.CountedW = math.Max(prev.Command.W, d.Command.W)
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
@@ -764,7 +788,11 @@ func (cfg Config) retry(ctl continuous.Config, in Inputs, prev State, d *Decisio
 	now time.Time) {
 	floor := cfg.Load.FloorW
 	following := drawFresh && in.LoadDraw.Value > ctl.ToleranceW
-	left := in.Available && !in.Fault && !prev.Command.Keep && prev.Command.W >= floor && drawFresh &&
+	// Only a command that still holds at the load can be left: one sent
+	// before a lost stretch does not, and the restart that ends it is judged
+	// from when it is sent ([State.SentAt]).
+	holds := prev.LostSince.IsZero()
+	left := holds && in.Available && !in.Fault && !prev.Command.Keep && prev.Command.W >= floor && drawFresh &&
 		in.LoadDraw.Value < ctl.ToleranceW && !in.LoadDraw.Received.Before(prev.SentAt.Add(ctl.ResponseTime))
 	entitled := !d.Command.Keep && d.Command.W >= floor
 	switch {
@@ -817,17 +845,24 @@ func stops(p protect.State, on bool) bool {
 
 // gate is the one protection gate (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1,
 // .C2): it applies the declared protections to the stop or start a proposed
-// command of w makes, from cmdW, or from a load found running (on), whatever
-// path proposed it. Only the reduction for the site's import limit, applied
+// command of w makes, from a load that runs (on: by a command of the core's
+// that still holds at it, or as found at the first decision), whatever path
+// proposed it. Only the reduction for the site's import limit, applied
 // after it ([Config.limitReduction]), overrides it. A command to run from off
 // is a start, and one to off a stop where [stops] says so; a load whose run
-// state is unknown is held to both. It returns the command and whether the
+// state is unknown is held to both, a refused start as a held stop is. It
+// returns the command and whether the
 // protections held it. A held stop leaves the load at no more than its floor;
 // where the core has not commanded it, at its floor, with whether it runs
 // left unchanged ([Command.Keep]) where that is unknown.
 func (cfg Config) gate(p protect.State, on bool, cmdW, w float64, now time.Time) (float64, bool, bool) {
 	decl := cfg.Load.Protections
 	if !on && w > 0 && !decl.MayStart(p, now) {
+		if !p.Known {
+			// It may run: a command to off would be a stop the gate has not
+			// judged, so whether it runs is left unchanged, at its floor.
+			return cfg.Load.FloorW, true, true
+		}
 		return 0, false, true
 	}
 	if stops(p, on) && !(w > 0) && !decl.MayStop(p, now) {
