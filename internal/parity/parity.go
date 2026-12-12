@@ -46,10 +46,19 @@ type Tick struct {
 	PVAt     time.Time
 	VoltageV float64 // grid meter voltage (0: unknown)
 
-	Connected bool      // the charger is connected
-	Plugged   bool      // a vehicle is (very likely) plugged in: the load is available
-	ChargerW  float64   // the charger's measured power
-	MeterAt   time.Time // its receive time (zero: none received)
+	Connected bool // the charger is connected
+	Plugged   bool // a vehicle is (very likely) plugged in: the load is available
+	// Connection is the charger's connection identity, which changes on every
+	// (re)connect, and PrevConnection the one the predecessor commanded the
+	// limit on as the tick found it (0: none yet).
+	Connection, PrevConnection int
+	// LastReportAt and AfterOffline are set by the harness from the stream:
+	// the last tick on which the charger was connected (zero: none), and
+	// whether the stream's previous tick found it offline.
+	LastReportAt time.Time
+	AfterOffline bool
+	ChargerW     float64   // the charger's measured power
+	MeterAt      time.Time // its receive time (zero: none received)
 
 	StaleAfter    time.Duration // the predecessor's grid freshness bound
 	MeterInterval time.Duration // the charger's metering interval in force
@@ -104,6 +113,18 @@ const (
 	carLimitedAfter   = 45 * time.Second
 	carHeadroomA      = 2.0
 )
+
+// The predecessor's fixed values for a load that stops drawing: it woke the
+// load once per plug-in, a resume watchdog after the resume.
+const (
+	resumeWatchdog = 5 * time.Minute
+	wakes          = 1
+)
+
+// lossBound is the shim's loss bound, shorter than one tick, so the core
+// treats the charger as lost on the first tick the predecessor sees it
+// offline.
+const lossBound = time.Second
 
 // The predecessor's fixed values for its import ceiling and its cycling-load
 // rule. It reduced once import had stayed above the ceiling for ceilingHold
@@ -174,7 +195,12 @@ func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
 // cycling hold. Its minimum off dwell is the core's minimum off hold, control
 // tuning; its minimum on dwell and its pause and change budgets were its own
 // tuning too, which the core does not keep, and none is a declared device
-// protection, so the charger declares none. It is an error when Evidence is.
+// protection, so the charger declares none. The loss bound is shorter than one
+// tick, so the charger is lost on the first tick the predecessor sees it
+// offline; its fail-safe draws the floor, at once, as the predecessor's
+// charger fell to its fail-safe limit when offline; it has sessions; and it is
+// resumed once, a resume watchdog after the last, as the predecessor woke it.
+// It is an error when Evidence is.
 func CoreConfig(k Tick) (core.Config, error) {
 	v := volts(k.VoltageV)
 	perW, minT, full, err := Evidence(k)
@@ -188,8 +214,9 @@ func CoreConfig(k Tick) (core.Config, error) {
 			Smooth: k.SmoothWindow,
 		},
 		Load: core.Load{
-			FloorW: k.FloorA * v,
-			Draw:   site.Bounds{MaxAge: 3 * k.MeterInterval, Min: minDrawW, Max: maxDrawW},
+			FloorW:    k.FloorA * v,
+			Draw:      site.Bounds{MaxAge: 3 * k.MeterInterval, Min: minDrawW, Max: maxDrawW},
+			FailSafeW: k.FloorA * v,
 		},
 		Control: continuous.Config{
 			MaxW:          k.MaxA * v,
@@ -210,9 +237,12 @@ func CoreConfig(k Tick) (core.Config, error) {
 			FloorHoldImportWh: k.StopImportWh,
 			FloorHoldTime:     k.StopDelay,
 		},
-		ImportLimitW: k.ImportCeilingW,
-		StaleGrace:   k.StaleGrace,
-		MinOffHold:   k.MinOff,
+		ImportLimitW:  k.ImportCeilingW,
+		StaleGrace:    k.StaleGrace,
+		MinOffHold:    k.MinOff,
+		LossBound:     lossBound,
+		RetryInterval: resumeWatchdog,
+		RetryCount:    wakes,
 	}
 	if k.LoadAware {
 		cfg.Control.CycleCuts, cfg.Control.CycleInterval, cfg.Control.CycleTolerance = cycleCuts, cycleWindow, cycleTolerance
@@ -233,6 +263,13 @@ func CoreConfig(k Tick) (core.Config, error) {
 // boost included, is a forced run at its effective maximum, a calibration a
 // forced run at the calibration current, and its off mode a stop request. No
 // peak-import cap is in force: the predecessor had none.
+//
+// A connected charger reports at the tick; a disconnected one last reported
+// at the stream's last connected tick. Its fail-safe is confirmed armed
+// except on the tick the predecessor sees a new connection, its identity
+// changed or reconnecting after being offline, since every establishment of
+// the link re-confirms it. The predecessor had no report of a satisfied load,
+// so the charger never reports one.
 func CoreInputs(k Tick) core.Inputs {
 	v := volts(k.VoltageV)
 	in := core.Inputs{Site: site.Inputs{
@@ -251,7 +288,10 @@ func CoreInputs(k Tick) core.Inputs {
 	case k.Mode == "off":
 		in.Request = core.Request{Kind: core.RequestStop}
 	}
+	in.LastReport = k.LastReportAt
+	in.FailSafeConfirmed = !(k.Connected && (k.AfterOffline || k.PrevConnection != 0 && k.Connection != k.PrevConnection))
 	if k.Connected {
+		in.LastReport = k.Now
 		in.LoadDraw = site.Reading{Value: k.ChargerW, Received: k.MeterAt}
 		in.RunState = protect.Stopped
 		if k.Status == "Charging" || k.Status == "SuspendedEV" {
@@ -263,9 +303,10 @@ func CoreInputs(k Tick) core.Inputs {
 
 // InOracleTerms expresses a core command as the predecessor would: off, a
 // charge current at the tick's voltage, rounded down to its resolution, or,
-// for a command that leaves whether the load runs unchanged, none.
+// for a command that leaves whether the load runs unchanged or for a lost
+// load, which is sent nothing, none.
 func InOracleTerms(c core.Command, k Tick) OracleCommand {
-	if c.Keep {
+	if c.Keep || c.None {
 		return OracleCommand{Kind: "none"}
 	}
 	if !(c.W > 0) {
@@ -349,7 +390,16 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 		if k.PrevA > 0 { // a test that hands the predecessor a running state starts the core there too
 			s.state.Command = core.Command{W: k.PrevA * volts(k.VoltageV)}
 			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0, s.state.Command.W)
+			s.state.SentAt = k.PrevChange
 			s.check.StartFrom(s.state.Command, k.PrevChange)
+		}
+	}
+	if n := len(s.ticks); n > 0 {
+		last := s.ticks[n-1].tick
+		k.AfterOffline = !last.Connected
+		k.LastReportAt = last.LastReportAt
+		if last.Connected {
+			k.LastReportAt = last.Now
 		}
 	}
 	h.mu.Unlock()
@@ -375,8 +425,13 @@ func (h *Harness) finish(tb testing.TB) {
 	delete(h.tests, tb)
 	h.mu.Unlock()
 
-	name, _, _ := strings.Cut(tb.Name(), "/")
+	// An entry may key a single subtest; the test's own entry covers the rest.
+	name := tb.Name()
 	entry, ok := h.Registry[name]
+	if !ok {
+		name, _, _ = strings.Cut(name, "/")
+		entry, ok = h.Registry[name]
+	}
 	refusal, divergence := "", "none; this difference rests on no listed divergence"
 	switch {
 	case !ok:

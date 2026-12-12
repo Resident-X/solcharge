@@ -581,3 +581,96 @@ func TestShimCarriesRequestsAndDeviceState(t *testing.T) {
 		t.Errorf("a command that keeps whether the load runs: %+v, want none", got)
 	}
 }
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: an entry keyed "Test/subtest"
+// governs that subtest alone; the test's own entry governs its other
+// subtests.
+func TestHarnessKeysASubtest(t *testing.T) {
+	h := &Harness{Registry: map[string]Entry{
+		"TestSeeded":        compared,
+		"TestSeeded/target": pending("TSK-ENERGY-ACCOUNTING.C2"),
+	}, Listed: listed}
+	differ := []Tick{tick(0, pause, 0), tick(1, charge10, 0)}
+	for _, c := range []struct {
+		name  string
+		fails bool
+	}{{"TestSeeded/target", false}, {"TestSeeded/offline", true}} {
+		ft := &fakeTest{name: c.name}
+		for _, k := range differ {
+			h.Observe(ft, "site", k)
+		}
+		ft.end()
+		if failed := len(ft.errs) > 0; failed != c.fails {
+			t.Errorf("%s: errors %v, logs %v; want failing %v", c.name, ft.errs, ft.logs, c.fails)
+		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: the shim gives the core the
+// predecessor's link to the charger. A connected charger reports at the tick;
+// a disconnected one last reported at the stream's last connected tick, so
+// with a loss bound under one tick the core finds it lost on the first tick
+// the predecessor sees it offline. Its fail-safe is confirmed except on the
+// tick the predecessor sees a new connection: its identity changed, or it
+// reconnected after being offline. It never reports itself satisfied. The
+// charger's fail-safe draws its floor, it has sessions, and it is resumed once
+// a resume watchdog apart. A lost decision is the predecessor's no action.
+func TestShimMapsTheLinkAndFailSafe(t *testing.T) {
+	k := tick(0, pause, 0)
+	cfg, err := CoreConfig(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LossBound <= 0 || cfg.LossBound >= 5*time.Second || cfg.Load.FailSafeW != cfg.Load.FloorW ||
+		cfg.Load.AlwaysAvailable || cfg.RetryCount != 1 || cfg.RetryInterval != 5*time.Minute {
+		t.Errorf("config %+v", cfg)
+	}
+	if in := CoreInputs(k); in.LastReport != k.Now || !in.FailSafeConfirmed || in.Satisfied {
+		t.Errorf("connected: %+v", in)
+	}
+	for _, c := range []struct {
+		name      string
+		set       func(*Tick)
+		confirmed bool
+	}{
+		{"same connection", func(k *Tick) { k.Connection, k.PrevConnection = 2, 2 }, true},
+		{"first connection", func(k *Tick) { k.Connection, k.PrevConnection = 1, 0 }, true},
+		{"new identity", func(k *Tick) { k.Connection, k.PrevConnection = 2, 1 }, false},
+		{"after offline", func(k *Tick) { k.AfterOffline = true }, false},
+	} {
+		k := k
+		c.set(&k)
+		if got := CoreInputs(k).FailSafeConfirmed; got != c.confirmed {
+			t.Errorf("%s: fail-safe confirmed %v, want %v", c.name, got, c.confirmed)
+		}
+	}
+
+	h := &Harness{Registry: map[string]Entry{"TestSeeded": compared}, Listed: listed}
+	ft := &fakeTest{name: "TestSeeded"}
+	none := OracleCommand{Kind: "none"}
+	ticks := []Tick{tick(0, pause, 0), tick(1, none, 0), tick(2, none, 0), tick(3, pause, 0)}
+	ticks[1].Connected, ticks[2].Connected = false, false
+	for _, k := range ticks {
+		h.Observe(ft, "site", k)
+	}
+	recs := h.tests[ft].order[0].ticks
+	ft.end()
+	if len(ft.errs) != 0 {
+		t.Errorf("a lost charger against the predecessor's no action: %v", ft.errs)
+	}
+	for i, want := range []struct {
+		report    time.Time
+		confirmed bool
+		lost      bool
+	}{{ticks[0].Now, true, false}, {ticks[0].Now, true, true}, {ticks[0].Now, true, true}, {ticks[3].Now, false, false}} {
+		r := recs[i]
+		if r.in.LastReport != want.report || r.in.FailSafeConfirmed != want.confirmed ||
+			r.core.Command.None != want.lost {
+			t.Errorf("tick %d: last report %s, fail-safe confirmed %v, decision %+v; want %s, %v, lost %v", i,
+				r.in.LastReport, r.in.FailSafeConfirmed, r.core, want.report, want.confirmed, want.lost)
+		}
+	}
+	if got := InOracleTerms(core.Command{None: true}, k); got != none {
+		t.Errorf("a lost decision: %+v, want none", got)
+	}
+}

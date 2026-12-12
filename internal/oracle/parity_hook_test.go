@@ -37,6 +37,8 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		VoltageV:       in.Solar.VoltageV,
 		Connected:      in.Charger.Connected,
 		Plugged:        in.Charger.Plugged(),
+		Connection:     in.Charger.Connection,
+		PrevConnection: st.Connection,
 		ChargerW:       in.Charger.PowerW,
 		MeterAt:        in.Charger.MeterAt,
 		StaleAfter:     p.StaleAfter,

@@ -66,6 +66,7 @@ const (
 	forcedCap  = "underdraw-headroom-in-forced-run"
 	calibStep  = "calibration-at-declared-resolution"
 	afterStop  = "start-after-stop-waits-for-confirmation"
+	unplugged  = "unavailable-load-off"
 )
 
 // Owners of pending predecessor tests.
@@ -97,7 +98,9 @@ var notCommand = Entry{Status: NotCommand}
 
 // Registry holds one entry for every predecessor engine test. A command test
 // is compared, excluded on the listed divergences its differences follow
-// from, or pending on the solution whose criterion will compare it.
+// from, or pending on the solution whose criterion will compare it. An entry
+// keyed "Test/subtest" governs that one subtest; the test's own entry governs
+// its other subtests.
 var Registry = map[string]Entry{
 	// Starting, start delay, raising, confirmation before a raise, and a load
 	// drawing less than it is offered.
@@ -256,22 +259,46 @@ var Registry = map[string]Entry{
 	"TestRestartAdoptsChargingTransaction": compared,
 
 	// Lost and self-stopped loads, faulted loads, and the remaining command
-	// tests the whole-core comparison covers. A calibration overruled by an
-	// offline charger, a fault, an unplugged vehicle or a reached target
-	// differs only there.
-	"TestFault":                        pending(lost),
-	"TestCalibrateOverruledBySafety":   pending(lost),
-	"TestResumeWatchdogFiresOnce":      pending(lost),
-	"TestWatchdogNotArmedOnFirstStart": pending(lost),
-	"TestChargerOfflineAndReconnect":   pending(lost),
-	"TestUnplugged":                    pending(lost),
-	"TestCarIdle":                      pending(lost),
-	"TestReconnectRestartsAtFloor":     pending(lost),
-	"TestReviewChargingAtZeroDraw":     pending(lost),
-	"TestReviewResultFinite":           pending(lost),
-	"TestStepDoesNotAliasSamples":      pending(lost),
-	"TestVoltageFallback":              pending(lost),
-	"TestChargerMeterIntervalUsed":     pending(lost),
+	// tests the whole-core comparison covers.
+	//
+	// The charger goes offline: the core finds it lost on the first offline
+	// tick and sends nothing, as the predecessor; on reconnecting it resumes at
+	// its floor. Before that, the core rises on proportional evidence.
+	"TestChargerOfflineAndReconnect": excluded(rise),
+	"TestStepDoesNotAliasSamples":    excluded(rise),
+	"TestResumeWatchdogFiresOnce":    excluded(rise),
+	// A fault stops the load on the same tick; once it clears, the core waits
+	// for the load to be seen following the stop before it starts again, at
+	// its floor. Before it, a forced run at once.
+	"TestFault": excluded(atOnce, afterStop),
+	// A reconnect never seen as offline: the fail-safe is confirmed again, so
+	// the core holds the forced run at its floor on that tick, as the
+	// predecessor restarted from it. Before it, a forced run at once.
+	"TestReconnectRestartsAtFloor": excluded(atOnce),
+	// A forced run at once, then offered its draw plus the headroom, where the
+	// predecessor crept up to its maximum. The core resumes the car that does
+	// not draw, which changes no power command.
+	"TestCarIdle":                      excluded(atOnce, forcedCap),
+	"TestWatchdogNotArmedOnFirstStart": excluded(atOnce, forcedCap),
+	"TestReviewChargingAtZeroDraw":     excluded(atOnce, forcedCap),
+	// No car plugged in: the core keeps the charger off, where the predecessor
+	// preset it to its floor in a minimum-power or forced mode.
+	"TestUnplugged": excluded(atOnce, unplugged),
+	// A calibration overruled: by an unplugged vehicle, off where the
+	// predecessor preset the floor; offline and faulted give the same commands;
+	// a reached session target is energy accounting's.
+	"TestCalibrateOverruledBySafety":         excluded(unplugged),
+	"TestCalibrateOverruledBySafety/offline": compared,
+	"TestCalibrateOverruledBySafety/fault":   compared,
+	"TestCalibrateOverruledBySafety/target":  pending(energy),
+	// Non-numeric inputs, and a meter interval the charger accepted, give the
+	// same commands.
+	"TestReviewResultFinite":       compared,
+	"TestChargerMeterIntervalUsed": compared,
+	// Two ticks at the same instant with the voltage changing from 230 V to
+	// 245 V: the core holds its unconfirmed 1380 W command, 5 A at 245 V,
+	// where the predecessor holds 6 A. No listed divergence covers it.
+	"TestVoltageFallback": pending(lost),
 
 	// Energy accounting and sessions.
 	"TestLedgerNightNoGridData":               pending(energy),
