@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CUT-SEES-REDUCED-DRAW-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-12T17:31:28.963669Z"
+artifact:
+  kind: external
+  reference: internal/core/cuts_test.go::TestCutOnTheFirstSiteMeasurementAfterTheResponseTime
+  artifact_version: 57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef
+attested_by: crun-7193f84046dee09d
+links:
+  - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2
+    type: satisfies
