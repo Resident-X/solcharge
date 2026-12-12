@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: The new decision core matches the predecessor on one continuous load
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 3
 text: |
