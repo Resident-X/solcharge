@@ -273,7 +273,10 @@ func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (
 		return cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) >= cfg.FloorW &&
 			cfg.step(x.Mean+in.AllowanceW-cfg.ExportMarginW-cfg.HysteresisW) >= cfg.FloorW
 	}
-	if w.SustainedFor(cfg.Site, floorOK) < cfg.StartTime {
+	// The newest sample must cover the floor whatever the configured start
+	// time: with a start time of zero, the stretch's length alone would let a
+	// load start on a measurement showing import.
+	if !floorOK(latest) || w.SustainedFor(cfg.Site, floorOK) < cfg.StartTime {
 		return 0, NotSustained, s
 	}
 	for _, a := range w.Awaiting {

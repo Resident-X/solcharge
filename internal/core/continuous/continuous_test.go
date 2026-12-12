@@ -128,6 +128,35 @@ func TestUnderdrawCapStaysWithinTheHeadroom(t *testing.T) {
 	}
 }
 
+// SOL-CORE-RAISE-AND-START.C2: a configured start time of zero never lets a
+// load start on a measurement that does not cover its floor: the newest
+// sample must cover it whatever the start time. Found by the engine's review
+// of the build: with a start time of zero the stretch's length alone let a
+// load start at its floor on a measurement showing 2000 W of import.
+// REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C1
+func TestZeroStartTimeNeverStartsOnImport(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
+		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100, HysteresisW: 50,
+		StartTime: 0, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
+		ToleranceW: 300}
+	draw := site.Reading{Value: 0, Received: t0.Add(time.Second)}
+	for _, c := range []struct {
+		name  string
+		w, m  float64
+		wantW float64
+	}{
+		{"one sample showing 2000 W of import", -2000, -2000, 0},
+		{"one sample just short of the floor", 1400, 1400, 0},
+		{"one sample covering the floor: starts at the floor, a rise above it needs its evidence time", 3000, 3000, 1400},
+	} {
+		w := site.Window{Samples: []site.Sample{{At: t0, W: c.w, Mean: c.m}}}
+		if got, why, _ := Command(cfg, Inputs{Draw: draw, Window: w}, 0, State{}); got != c.wantW {
+			t.Errorf("%s: %v W naming %d, want %v W", c.name, got, why, c.wantW)
+		}
+	}
+}
+
 // SOL-CORE-RAISE-AND-START.C3: a site measurement is mid-change only between
 // a commanded change and the end of the declared response time, the earliest
 // a measurement of the load's draw can show its response: whether or not the
