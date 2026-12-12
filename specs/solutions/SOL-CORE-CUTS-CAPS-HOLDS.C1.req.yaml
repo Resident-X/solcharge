@@ -2,11 +2,11 @@ id: SOL-CORE-CUTS-CAPS-HOLDS.C1
 type: criterion
 title: Real import is cut on the first measurement that shows it, back to the export margin
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Export smaller than the configured margin, and import within the load's entitlement, cause no reduction. A site measurement showing import beyond entitlement prompts a reduction in response to that measurement, without waiting for later measurements to confirm it, that brings the balance it shows to the configured export margin and no further; a load still within its declared response time after an earlier reduction is not reduced again for the same import. The reduction goes ahead while the load's draw is uncertain or its measurement is stale. After the configured number of import-prompted cuts, each within the configured cycle interval of the one before and within the configured size tolerance of each other, the house load is treated as cycling and the load is held below its pre-step level through the cycle's off phases, until no import-prompted cut has occurred for the configured quiet interval. Out of scope: reductions the load refuses.
+  Export smaller than the configured margin, and import within the load's entitlement, cause no reduction. A site measurement showing import beyond entitlement prompts a reduction in response to that measurement, without waiting for later measurements to confirm it, that brings the balance it shows to the configured export margin and no further; a load still within its declared response time after an earlier reduction is not reduced again for the same import. The reduction goes ahead while the load's draw is uncertain or its measurement is stale. After the configured number of import-prompted cuts, each within the configured cycle interval of the one before and within the configured size tolerance of each other, the house load is treated as cycling and the load is held below its pre-step level through the cycle's off phases, until the house load's swing over the configured window falls below the configured share of the step size. Out of scope: reductions the load refuses.
 links:
   - target: SOL-CORE-CUTS-CAPS-HOLDS
     type: criterion-of

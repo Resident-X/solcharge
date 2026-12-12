@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Requests act at once within declared protections, and what the core learns about a device only tightens its commands
 status: active
-version: 1
+version: 2
 text: |-
   Adds the single-load core's handling of one-off requests and device behaviour: stop requests and forced runs that bypass the system's own holds but never declared protections, restart-safe assumptions about protection state, run-time observations that only tighten commands, and pursuit of a refused reduction by the device type's alternative, matched against the predecessor's tests.
 links:
@@ -35,6 +35,10 @@ links:
     type: uses-term
   - target: SOL-CORE-CUTS-CAPS-HOLDS
     type: depends-on
+  - target: REQ-CAP-REDUCTION-001.C4
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C1
+    type: targets
 design_question_answers:
   - answered_by: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4
     class: new-condition

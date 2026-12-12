@@ -1,0 +1,12 @@
+id: SOL-CORE-CUTS-CAPS-HOLDS.C6
+type: criterion
+title: A load without grid entitlement is stopped once stale data outlasts the configured grace
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While the site's measurement or the load's draw measurement is stale, the load is neither started nor raised and draws no more than the larger of its floor and its guaranteed draw. If its demand entitles no grid draw, the load is stopped once the data has been stale for the configured grace, and a fresh measurement before then leaves it running; guaranteed draw already running continues at its level. While the data is stale the core's decision names stale data as the binding constraint. Out of scope: a stop that waits on declared device protections, which comes with requests and device limits.
+links:
+  - target: SOL-CORE-CUTS-CAPS-HOLDS
+    type: criterion-of

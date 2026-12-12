@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: One continuous load is cut on real import, kept under import caps, and held at its floor only within bounds
 status: active
-version: 1
-text: |-
-  Adds the continuous-load controller's downward and limiting paths: an immediate, non-overshooting cut on real import, raises and starts limited to headroom under the lowest import cap, bounded reductions when import stays above a cap, the cycling house-load hold, and floor holds ended by accumulated import or time, matched against the predecessor's tests.
+version: 2
+text: |
+  Adds the continuous-load controller's downward and limiting paths: an immediate, non-overshooting cut on real import, raises and starts limited to headroom under the lowest import cap, bounded reductions when import stays above a cap, the cycling house-load hold, floor holds ended by accumulated import or time, and the stop of a load without grid entitlement once stale data outlasts its grace, matched against the predecessor's tests. Forced runs and declared device protections, and how the caps weigh against them, come with the solution for requests and device limits, which builds on this one.
 links:
   - target: TSK-CORE-PARITY.C1
     type: derives-from
@@ -43,6 +43,24 @@ links:
     type: uses-term
   - target: SOL-CORE-RAISE-AND-START
     type: depends-on
+  - target: REQ-IMPORT-CUT-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C2
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C1
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C2
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C1
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C2
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C2
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C3
+    type: targets
+  - target: OBL-SAFETY-001.C12
+    type: targets
 design_question_answers:
   - answered_by: SOL-CORE-CUTS-CAPS-HOLDS.C4
     class: new-condition
