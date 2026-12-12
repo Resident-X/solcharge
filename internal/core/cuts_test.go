@@ -752,3 +752,48 @@ func TestSteadyUnderdrawIsCutOnceToTheMarginLevel(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: the same steady underdraw with the load's
+// meter reading 2 s before each grid reading, every 5 s: each site
+// measurement is first seen awaiting the load's next reading, counted at its
+// command, so the cut it prompts at first sight may stop short of the margin
+// level. The cut follows that site measurement's count as it stands: on the
+// tick the load's next reading arrives and narrows it to what the load drew,
+// the cut deepens to the margin level of the measured draw, as one cut. No
+// import is left once that cut takes effect, no further cut follows, and no
+// cycling house load is recognised.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestSteadyUnderdrawReadBeforeTheGridIsCutOnceToTheMarginLevel(t *testing.T) {
+	c := cycleCfg()
+	margin, step := c.Control.ExportMarginW, c.Control.StepW
+	l := newLoop(t, c)
+	l.meterLag = 2 * time.Second
+	l.surplusW, l.capW = 4500, 3000 // the load never draws more than 3000 W
+	l.run(5 * time.Minute)
+	cmdW, drawW := l.d.Command.W, l.drawing()
+	if !(cmdW-drawW > c.Control.ToleranceW) || l.now.Sub(l.lastChange) <= c.Control.ResponseTime {
+		t.Fatalf("setup: %+v drawing %v W, want a steady draw below the command beyond the %v W tolerance",
+			l.d, drawW, c.Control.ToleranceW)
+	}
+	const houseSurplusW = 2500 // a house load brings 500 W of import at 3000 W
+	l.surplusW = houseSurplusW
+	wantW := math.Floor((houseSurplusW-margin)/step) * step
+	if d := l.tick(); d.Binding != core.BindingImportCut || d.Command.W >= cmdW || d.Command.W < wantW {
+		t.Fatalf("at the first measurement showing import: %+v, want a cut from %v W to no lower than the %v W margin level naming %s",
+			d, cmdW, wantW, core.BindingImportCut)
+	}
+	if d := l.tick(); d.Command.W != wantW || d.Binding != core.BindingImportCut {
+		t.Fatalf("on the tick the load's next reading arrives: %+v, want the cut to the %v W margin level naming %s",
+			d, wantW, core.BindingImportCut)
+	}
+	cut, n := l.now, l.changes
+	for l.now.Sub(cut) < 3*time.Minute {
+		d := l.tick()
+		if d.Binding == core.BindingImportCut || d.Binding == core.BindingCycling || l.changes != n {
+			t.Fatalf("at +%s after the cut: %+v, want %v W held, no further cut and no cycling", l.now.Sub(cut), d, wantW)
+		}
+		if gridW := l.in.Site.Grid.Value; gridW > -margin {
+			t.Fatalf("at +%s after the cut: the site imports %v W, want the %v W margin exported", l.now.Sub(cut), gridW, margin)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package continuous
 
 import (
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -344,6 +345,72 @@ func TestCutForgetsACommandOnceTheResponseTimeHasPassed(t *testing.T) {
 	in := Inputs{Grid: g, GridFresh: true, Draw: rd(3000, 15), DrawFresh: true, Window: w}
 	if got, did, _ := cfg.Cut(in, 3000, s, g.Received); !did || got != 1600 {
 		t.Fatalf("%v W, cut %v; want 1600 W: the load counted at the 3800 W in force over the response time", got, did)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: the cut follows the count the window holds for
+// the site measurement that prompted it, as it stands. A load commanded
+// 3500 W is read 1 s before a site measurement showing 500 W of import, so
+// at first sight it is counted at its command and cut to 2900 W. 2 s later
+// its next reading pairs that site measurement, beside a newer one taken
+// mid-change:
+//   - (a) a load following its command reads 3500 W before and 2900 W, the
+//     cut's command, after: still counted at 3500 W, it is cut no further;
+//   - (b) a load steadily drawing 2500 W reads 2500 W either side: the count
+//     narrows to 2500 W and the cut deepens to its 1900 W margin level on
+//     that tick, as the same cut, 1600 W from 3500 W, the first of its run.
+//
+// In both, working the cut out again on the same paired site measurement,
+// with the command it left, changes nothing.
+// REQ-IMPORT-CUT-001.C3
+func TestCutFollowsThePairedCountOfItsSiteMeasurement(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
+		CycleCuts: 3, CycleInterval: 10 * time.Minute, CycleTolerance: 0.35, CycleWindow: 3 * time.Minute, CycleSwingShare: 0.5}
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	for _, c := range []struct {
+		name          string
+		beforeW, nowW float64 // the load's reading before the site measurement, and 2 s after it
+		cut           bool
+		wantW         float64
+	}{
+		{"(a) the load follows its cut command", 3500, 2900, false, 2900},
+		{"(b) the load steadily draws 2500 W", 2500, 2500, true, 1900},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := State{}.Changed(cfg, at(-60), 0, 3500)
+			g, g2 := rd(500, 6), rd(500, 8)
+			w := cutWindow(t, cfg, s, at(5), at(6), rd(c.beforeW, 5), g, rd(c.beforeW, 5))
+			in := Inputs{Grid: g, GridFresh: true, Draw: rd(c.beforeW, 5), DrawFresh: true, Window: w}
+			got, did, s := cfg.Cut(in, 3500, s, at(6))
+			if !did || got != 2900 {
+				t.Fatalf("at first sight: %v W, cut %v; want 2900 W, the load counted at its 3500 W command", got, did)
+			}
+			s = s.Changed(cfg, at(6), 3500, 2900)
+			w = pairedWindow(t, cfg, s, g, tick{at(5), rd(-500, 5), rd(c.beforeW, 5)}, tick{at(6), g, rd(c.beforeW, 5)},
+				tick{at(8), g2, rd(c.nowW, 8)})
+			in = Inputs{Grid: g2, GridFresh: true, Draw: rd(c.nowW, 8), DrawFresh: true, Window: w}
+			got, did, s2 := cfg.Cut(in, 2900, s, at(8))
+			if did != c.cut || got != c.wantW {
+				t.Fatalf("on pairing: %v W, cut %v; want %v W, cut %v", got, did, c.wantW, c.cut)
+			}
+			if s2.Similar != 1 || s2.CutW != 3500-c.wantW || !s2.CutAt.Equal(at(6)) {
+				t.Fatalf("on pairing: run of %d cuts, the last %v W at %s; want one cut of %v W at %s",
+					s2.Similar, s2.CutW, s2.CutAt, 3500-c.wantW, at(6))
+			}
+			if did {
+				s2 = s2.Changed(cfg, at(8), 2900, got)
+			}
+			for _, now := range []time.Time{at(8), at(9)} {
+				again, didAgain, s3 := cfg.Cut(in, got, s2, now)
+				if didAgain || again != got || !reflect.DeepEqual(s3, s2) {
+					t.Fatalf("worked out again at %s: %v W, cut %v, state changed %v; want %v W held and nothing changed",
+						now, again, didAgain, !reflect.DeepEqual(s3, s2), got)
+				}
+			}
+		})
 	}
 }
 

@@ -193,9 +193,20 @@ type State struct {
 	UnderSince time.Time
 	Capped     bool
 
-	// CutJudged is the receive time of the last site measurement judged for
-	// an import cut: each is judged once, when first seen.
-	CutJudged time.Time
+	// CutFor is the receive time of the site measurement the last
+	// import-prompted cut was made for, and CutGridW its grid reading; a cut
+	// is known by that site measurement. CutFromW is the level the cut
+	// started from, CutToW the level it set, last at CutMadeAt. While the
+	// command stays where the cut set it, the cut follows that site
+	// measurement's count of the load as it stands: a narrower count, once
+	// the load's next measurement arrives, deepens it, as the same cut.
+	CutFor           time.Time
+	CutGridW         float64
+	CutFromW, CutToW float64
+	CutMadeAt        time.Time
+	// beforeCut is the run of similar cuts as it stood before the last cut,
+	// so a cut deepened for the same site measurement is counted once.
+	beforeCut cutRun
 	// CutAt and CutW are when the last import-prompted cut was made and its
 	// size; Similar counts the cuts in its run of similar ones, PreStepW is
 	// the level before the step, and Cycling is set while the house load is
@@ -218,6 +229,17 @@ type State struct {
 	// CapCutAt when the last reduction for it was made.
 	OverCapSince time.Time
 	CapCutAt     time.Time
+}
+
+// cutRun is the run of similar import-prompted cuts: the last cut's time and
+// size, the cuts in the run, the level before the step and whether the
+// house load is treated as cycling.
+type cutRun struct {
+	At       time.Time
+	W        float64
+	Similar  int
+	PreStepW float64
+	Cycling  bool
 }
 
 // Observe updates the state with this tick's measurement of the load's draw,
@@ -488,10 +510,12 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 	return math.Max(cmdW, ceil)
 }
 
-// Cut is the cut on real import. It judges each site measurement once, when
-// first seen, and only a fresh one. It counts the load at the high end of the
-// range the site window holds for that site measurement (site.Sample.Draw),
-// the other way from a start or rise
+// Cut is the cut on real import. It is worked out on every tick, only on a
+// fresh site measurement, from the newest site measurement and the count of
+// the load the site window holds for it as it stands, against the command:
+// worked out again with nothing new, it changes nothing. It counts the load
+// at the high end of the range the window holds for that site measurement
+// (site.Sample.Draw), the other way from a start or rise
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY): no less
 // than its measurements just before and after it, and, only where no fresh
 // measurement follows it or it was taken mid-change, no less than any
@@ -499,13 +523,21 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // measurement missing after it, so the cut goes ahead while the draw is
 // uncertain or stale. A load measured either side outside any change is
 // counted at what it draws, so one steadily under its command is cut once,
-// to the margin level of its measured draw. So timing errs towards import until the next measurement, which
-// cuts it, never towards a cut below the export margin; a load reduced
-// earlier is not reduced again for the import that reduction met, only for
-// import beyond it, and a command that stopped being in force more than the
-// response time before the site measurement no longer holds a cut back. It
-// works out the load's draw no other way: a site measurement the window
-// holds no range for, which a fresh one never is, is judged without a cut.
+// to the margin level of its measured draw. So timing errs towards import
+// until the next measurement, which cuts it, never towards a cut below the
+// export margin; a load reduced earlier is not reduced again for the import
+// that reduction met, only for import beyond it, and a command that stopped
+// being in force more than the response time before the site measurement no
+// longer holds a cut back. It works out the load's draw no other way: a site
+// measurement the window holds no range for, which a fresh one never is, is
+// judged without a cut.
+//
+// A site measurement first seen before the load's next measurement counts
+// the load at its command, so the cut it prompts can stop short. While the
+// command stays where that cut set it, the cut follows the count the window
+// holds for that site measurement too, even once newer ones arrive: when the
+// load's next measurement narrows it, the deeper cut it implies is made on
+// that tick, and it is the same cut, for recognising a cycling house load.
 //
 // A measurement shows import beyond entitlement when it shows import and the
 // load draws more than its guaranteed draw: export, and import within the
@@ -517,39 +549,71 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // and counts the cut towards recognising a cycling house load.
 func (cfg Config) Cut(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
 	g := in.Grid
-	if !(cmdW > 0) || !in.GridFresh || !g.Received.After(s.CutJudged) {
+	if !(cmdW > 0) || !in.GridFresh {
 		return cmdW, false, s
 	}
-	s.CutJudged = g.Received
-	x, ok := in.Window.At(g.Received)
-	if !ok {
+	at, gridW := g.Received, g.Value
+	target, ok := cfg.cutTo(in, at, gridW)
+	if s.cutStands(cmdW) && s.CutFor.Before(at) {
+		if w, k := cfg.cutTo(in, s.CutFor, s.CutGridW); k && (!ok || w < target) {
+			at, gridW, target, ok = s.CutFor, s.CutGridW, w, true
+		}
+	}
+	if !ok || target >= cmdW {
 		return cmdW, false, s
+	}
+	return target, true, s.noteCut(cfg, at, gridW, cmdW, target, now)
+}
+
+// cutTo is the level the site measurement received at the given time, whose
+// grid reading is gridW, cuts the load to, with the load counted at the high
+// end of the range the window now holds for it; ok is false where it shows
+// no import beyond entitlement or the window holds no range for it.
+func (cfg Config) cutTo(in Inputs, at time.Time, gridW float64) (float64, bool) {
+	x, ok := in.Window.At(at)
+	if !ok {
+		return 0, false
 	}
 	// SOL-CORE-CUTS-CAPS-HOLDS.C1: the load at the most it can have drawn.
 	drawW := x.Draw.HighW
 	guaranteedW := math.Max(in.AllowanceW, 0)
-	if !(g.Value > 0) || !(drawW > guaranteedW) {
-		return cmdW, false, s
+	if !(gridW > 0) || !(drawW > guaranteedW) {
+		return 0, false
 	}
-	target := math.Max(cfg.GuaranteedLevel(guaranteedW), cfg.step(drawW-g.Value-cfg.ExportMarginW))
-	if target >= cmdW {
-		return cmdW, false, s
-	}
-	return target, true, s.noteCut(cfg, cmdW, cmdW-target, now)
+	return math.Max(cfg.GuaranteedLevel(guaranteedW), cfg.step(drawW-gridW-cfg.ExportMarginW)), true
 }
 
-// noteCut counts an import-prompted cut from fromW of sizeW towards
-// recognising a cycling house load: a cut within the cycle interval of the
-// one before and within the size tolerance of it extends the run of similar
-// cuts, any other starts a new one, and a run of the configured number marks
-// the house load as cycling. The level before the step is kept through a
-// cycle: the cut that completes the run keeps the level before the one it
-// follows.
-func (s State) noteCut(cfg Config, fromW, sizeW float64, now time.Time) State {
+// cutStands reports whether the command cmdW is still where the last cut set
+// it, with no change since.
+func (s State) cutStands(cmdW float64) bool {
+	return !s.CutFor.IsZero() && cmdW == s.CutToW && !s.changedAt().After(s.CutMadeAt)
+}
+
+// noteCut records an import-prompted cut from fromW to toW for the site
+// measurement received at forAt, whose grid reading is gridW, and counts it
+// towards recognising a cycling house load. A cut for the site measurement
+// the last cut was made for deepens that cut: it is counted as the one cut,
+// from the level it started from, at the time it was first made. A cut
+// within the cycle interval of the one before and within the size tolerance
+// of it extends the run of similar cuts, any other starts a new one, and a
+// run of the configured number marks the house load as cycling. The level
+// before the step is kept through a cycle: the cut that completes the run
+// keeps the level before the one it follows.
+func (s State) noteCut(cfg Config, forAt time.Time, gridW, fromW, toW float64, now time.Time) State {
+	at := now
+	if !s.CutFor.IsZero() && s.CutFor.Equal(forAt) {
+		fromW, at = s.CutFromW, s.CutAt
+		b := s.beforeCut
+		s.CutAt, s.CutW, s.Similar, s.PreStepW, s.Cycling = b.At, b.W, b.Similar, b.PreStepW, b.Cycling
+	} else {
+		s.beforeCut = cutRun{At: s.CutAt, W: s.CutW, Similar: s.Similar, PreStepW: s.PreStepW, Cycling: s.Cycling}
+	}
+	s.CutFor, s.CutGridW, s.CutFromW, s.CutToW, s.CutMadeAt = forAt, gridW, fromW, toW, now
 	if cfg.CycleCuts <= 0 {
 		return s
 	}
-	similar := !s.CutAt.IsZero() && now.Sub(s.CutAt) < cfg.CycleInterval &&
+	sizeW := fromW - toW
+	similar := !s.CutAt.IsZero() && at.Sub(s.CutAt) < cfg.CycleInterval &&
 		math.Abs(sizeW-s.CutW) <= cfg.CycleTolerance*math.Max(sizeW, s.CutW)
 	if similar {
 		s.Similar++
@@ -560,7 +624,7 @@ func (s State) noteCut(cfg Config, fromW, sizeW float64, now time.Time) State {
 	if !cycling {
 		s.PreStepW = fromW
 	}
-	s.Cycling, s.CutAt, s.CutW = cycling, now, sizeW
+	s.Cycling, s.CutAt, s.CutW = cycling, at, sizeW
 	return s
 }
 
