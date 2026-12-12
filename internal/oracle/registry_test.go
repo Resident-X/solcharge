@@ -308,3 +308,19 @@ func TestLostLoadTestsComparedOrExcluded(t *testing.T) {
 		t.Errorf("TestCalibrateOverruledBySafety/target: %+v, want pending on TSK-ENERGY-ACCOUNTING.C2", e)
 	}
 }
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: no test remains pending on this
+// solution: each it owned is compared, or excluded on listed divergences, or
+// pending on the task criterion that owns energy accounting, sessions or
+// schedules. A test whose floor rises under a held command, as the voltage
+// changes, is compared (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR).
+func TestNoTestPendingOnLostLoadsAndFullParity(t *testing.T) {
+	for name, e := range parity.Registry {
+		if e.Status == parity.Pending && e.Owner == "SOL-CORE-LOST-LOADS-AND-FULL-PARITY" {
+			t.Errorf("%s is still pending on SOL-CORE-LOST-LOADS-AND-FULL-PARITY", name)
+		}
+	}
+	if e := parity.Registry["TestVoltageFallback"]; e.Status != parity.Compared {
+		t.Errorf("TestVoltageFallback: %+v, want it compared", e)
+	}
+}

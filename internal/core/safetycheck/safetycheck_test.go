@@ -654,3 +654,72 @@ func TestReductionOnUncertainDrawPasses(t *testing.T) {
 		}
 	}
 }
+
+// risen is cfg with the floor risen from 1380 W to 1470 W, as a floor of 6 A
+// does from 230 V to 245 V.
+func risen() core.Config {
+	c := cfg
+	c.Load.FloorW = 1470
+	return c
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// a running load's command lifted to a floor that has risen under it is no
+// raise, so it passes while the load's last change is unconfirmed, its draw
+// measurement is stale or missing, or its fail-safe is not confirmed armed.
+func TestLiftToARisenFloorPasses(t *testing.T) {
+	now := at(5 * time.Second)
+	for name, spoil := range map[string]func(*core.Inputs){
+		"change unconfirmed":    func(in *core.Inputs) { in.LoadDraw.Received = at(0) },
+		"draw stale":            func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) },
+		"draw missing":          func(in *core.Inputs) { in.LoadDraw = site.Reading{} },
+		"grid missing":          func(in *core.Inputs) { in.Site.Grid = site.Reading{} },
+		"fail-safe unconfirmed": func(in *core.Inputs) { in.FailSafeConfirmed = false },
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		c.StartFrom(w(1380), at(0)) // unconfirmed until a draw received after it
+		in := fresh(now)
+		in.LoadDraw.Value = 1380
+		spoil(&in)
+		c.judge(risen(), in, now, w(1470))
+		if len(rec.errs) != 0 {
+			t.Errorf("%s: lifting a running load to its risen floor failed: %v", name, rec.errs)
+		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// the lift widens nothing above the current floor: a command above it is
+// still a raise and fails on unconfirmed, stale or missing data, and above
+// the floor on an unconfirmed fail-safe; and a stopped load is not running,
+// so starting it at its floor is still a raise.
+func TestAboveRisenFloorOnUncertainDataFails(t *testing.T) {
+	now := at(5 * time.Second)
+	for _, c := range []struct {
+		name     string
+		from, to float64
+		spoil    func(*core.Inputs)
+		want     string
+	}{
+		{"change unconfirmed", 1380, 1480, func(in *core.Inputs) { in.LoadDraw.Received = at(0) }, "unconfirmed"},
+		{"draw stale", 1380, 1480, func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) }, "is stale"},
+		{"draw missing", 1380, 1480, func(in *core.Inputs) { in.LoadDraw = site.Reading{} }, "is missing"},
+		{"fail-safe unconfirmed", 1380, 1480, func(in *core.Inputs) { in.FailSafeConfirmed = false }, "fail-safe is not confirmed armed"},
+		{"stopped, draw stale", 0, 1470, func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) }, "is stale"},
+	} {
+		rec := &recorder{}
+		ck := New(rec)
+		if c.from > 0 {
+			ck.StartFrom(w(c.from), at(0))
+		}
+		in := fresh(now)
+		in.LoadDraw.Value = c.from
+		c.spoil(&in)
+		ck.judge(risen(), in, now, w(c.to))
+		if !slicesContain(rec.errs, c.want) {
+			t.Errorf("%s: %v W to %v W over a %v W floor: failures %v, want one naming %q",
+				c.name, c.from, c.to, risen().Load.FloorW, rec.errs, c.want)
+		}
+	}
+}

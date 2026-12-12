@@ -656,6 +656,23 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 			d.Binding = BindingAlternative
 		}
 	}
+	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR (SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4,
+	// .C5): a load the core keeps running is commanded at no less than its
+	// floor as it stands at this decision, so a command held below a floor
+	// that has since risen (a floor declared in current, at a higher voltage)
+	// is lifted to it. It applies once, to the settled command, after the
+	// declared alternative's bookkeeping, which takes no lift for a raise. It
+	// never starts a stopped load and never lifts one being stopped: only a
+	// command to run, to a load that runs, is lifted. The binding that held
+	// the command is unchanged: it still keeps the load from anything higher.
+	// The lift is made only on fresh measurements: while one the command
+	// relies on is stale (the same condition that names BindingStale), the
+	// stale path's hold or lowering stands, to at most the lower of the
+	// previous command and the floor (SOL-CORE-FOUNDATION.C8), and its stale
+	// grace stops the load as before.
+	if on && siteFresh && drawFresh && d.Command.W > 0 && d.Command.W < cfg.Load.FloorW {
+		d.Command.W = cfg.Load.FloorW
+	}
 	d.Reports = reports
 	// A load whose run state is unknown may run: a command to off stops it.
 	// A stop the core commands to a load that has stopped by itself is no

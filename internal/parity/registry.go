@@ -71,7 +71,6 @@ const (
 
 // Owners of pending predecessor tests.
 const (
-	lost     = "SOL-CORE-LOST-LOADS-AND-FULL-PARITY"
 	energy   = "TSK-ENERGY-ACCOUNTING.C2"
 	schedule = "TSK-MULTI-LOAD-CONTROL.C2"
 )
@@ -296,9 +295,10 @@ var Registry = map[string]Entry{
 	"TestReviewResultFinite":       compared,
 	"TestChargerMeterIntervalUsed": compared,
 	// Two ticks at the same instant with the voltage changing from 230 V to
-	// 245 V: the core holds its unconfirmed 1380 W command, 5 A at 245 V,
-	// where the predecessor holds 6 A. No listed divergence covers it.
-	"TestVoltageFallback": pending(lost),
+	// 245 V: the floor rises under the core's held command, which is lifted
+	// to it (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR), so it holds 6 A as the
+	// predecessor does.
+	"TestVoltageFallback": compared,
 
 	// Energy accounting and sessions.
 	"TestLedgerNightNoGridData":               pending(energy),

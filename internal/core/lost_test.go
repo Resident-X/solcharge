@@ -424,3 +424,77 @@ func TestFaultStopsDespiteProtectionsAndRestartsAtFloor(t *testing.T) {
 		t.Errorf("lost and faulted: %+v, want nothing sent naming %s", d, core.BindingLost)
 	}
 }
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4, .C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// a running load on fresh measurements whose floor rises under a held command
+// (1400 W to 1500 W, as a floor declared in current does at a higher voltage)
+// is lifted to the new floor, and no higher, whatever held it: an unconfirmed
+// change on ample surplus, or an unconfirmed fail-safe. On a stale draw the
+// lift is not made: the stale path holds or lowers the command, to at most the
+// lower of the previous command and the floor (SOL-CORE-FOUNDATION.C8), naming
+// stale measurements. The safety check judges every decision, so the lift is
+// no raise on that data.
+func TestHeldCommandLiftedToARisenFloor(t *testing.T) {
+	high := cfg
+	high.Load.FloorW = 1500
+	for name, tc := range map[string]struct {
+		spoil func(*core.Inputs)
+		want  float64
+		stale bool
+	}{
+		"change unconfirmed":    {func(in *core.Inputs) { in.LoadDraw.Received = t0 }, 1500, false},
+		"draw stale":            {func(in *core.Inputs) { in.LoadDraw.Received = t0.Add(-time.Minute) }, 1400, true},
+		"fail-safe unconfirmed": {func(in *core.Inputs) { in.FailSafeConfirmed = false; in.LoadDraw.Received = t0 }, 1500, false},
+	} {
+		c, st := running(t, 1400)
+		now := at(5 * time.Second)
+		in := drawing(now, 1400)
+		in.Site.Grid = r(-9000, now) // ample surplus: only the hold keeps it down
+		tc.spoil(&in)
+		d, _ := c.Decide(high, in, st, now)
+		if d.Command != (core.Command{W: tc.want}) {
+			t.Errorf("%s: floor risen to 1500 W under a held 1400 W: %+v, want exactly %v W", name, d, tc.want)
+		}
+		if tc.stale && d.Binding != core.BindingStale {
+			t.Errorf("%s: %+v, want the stale hold naming %s", name, d, core.BindingStale)
+		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// the lift never starts a load: a load commanded off stays off as its floor
+// rises, on surplus too short to start it and on stale data alike; and a
+// running load that is stopped, by a request or a fault, is stopped, not
+// lifted.
+func TestRisingFloorNeverStartsOrHoldsUpALoad(t *testing.T) {
+	high := cfg
+	high.Load.FloorW = 1500
+	c := safetycheck.New(t)
+	var st core.State
+	for k, cf := range []core.Config{cfg, high, high} {
+		now := at(time.Duration(k) * 5 * time.Second)
+		in := fresh(now)
+		in.Site.Grid = r(200, now) // importing: nothing to start on
+		if k == 2 {
+			in.LoadDraw.Received = now.Add(-time.Minute)
+		}
+		var d core.Decision
+		d, st = c.Decide(cf, in, st, now)
+		if d.Command != (core.Command{}) {
+			t.Fatalf("stopped load, floor %v W, tick %d: %+v, want it left off", cf.Load.FloorW, k, d)
+		}
+	}
+	for name, stop := range map[string]func(*core.Inputs){
+		"stop request": func(in *core.Inputs) { in.Request = core.Request{Kind: core.RequestStop} },
+		"fault":        func(in *core.Inputs) { in.Fault = true },
+	} {
+		c, st := running(t, 1400)
+		now := at(5 * time.Second)
+		in := drawing(now, 1400)
+		in.LoadDraw.Received = t0 // its last change unconfirmed
+		stop(&in)
+		if d, _ := c.Decide(high, in, st, now); d.Command.W != 0 {
+			t.Errorf("%s under a risen floor: %+v, want it stopped", name, d)
+		}
+	}
+}
