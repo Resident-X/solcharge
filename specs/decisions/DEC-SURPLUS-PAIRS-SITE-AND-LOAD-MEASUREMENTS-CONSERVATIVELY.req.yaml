@@ -1,11 +1,13 @@
 id: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
 type: decision
 category: tactical
-title: A site measurement counts once each load has been measured at or after it, with each load's draw at the lowest its measurements allow
+title: A site measurement counts for a start or rise once each load has been measured at or after it, at the lowest draw its measurements allow, and a cut counts each load at the highest
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Surplus is the site measurement net of each controlled load's own measured draw, and the two are measured at different moments. A site measurement is used as surplus evidence only once each controlled load's own draw has been measured at or after it, and each load's draw is counted at the lower of its measurements just before and just after that site measurement. A load with no fresh measurement of its own draw before a site measurement is counted there at the lowest its draw can plausibly be (zero, or the configured lower bound of its plausible readings where that is below zero), and that site measurement counts without waiting for it. When the measurements disagree or are missing, the figure errs towards less surplus: a load that started or stopped drawing on its own between them, or whose meter is silent, never makes surplus look larger than it was. A start or raise still needs the load's own draw measured at or after the newest site measurement it uses; it waits at most until the load's next measurement, and while it waits the decision names that wait as its binding constraint. A site measurement still waiting for the load's next measurement can only lower the level a start or rise takes, never justify one. While it waits, it bounds a start or rise with the load counted at its measurement just before it: counting the load lower would refuse every start or rise, for as long as surplus stays near the threshold, whenever the load's meter reports just before the site meter
+
+  A cut counts each load the other way, at the highest its draw can have been when the site measurement was taken: no less than its measurements just before and after it, no less than its command where it has no measurement after it, and, for a site measurement taken within the declared response time after a change, no less than any command in force over that time. So measurement timing errs towards import that lasts until the next site measurement, which cuts it, and never towards a cut below the export margin (REQ-IMPORT-CUT-001.C3).
 rationale: |
   ## Context
   The grid meter and each load's meter report on their own schedules, and some load meters are silent for long periods (an EV charger reports its draw only during a charging session). Every surplus figure combines readings taken at different moments, so a load that changes its own draw between them (a thermostat, a car's battery management, a load resuming after a restart) can make surplus look larger or smaller than it was. Building the single-load core showed that each simple pairing either overstates surplus (a start into import) or can stall or delay starts.
@@ -31,7 +33,7 @@ options_considered:
     reason_rejected: A charger that reports only during a session could never start at once when plugged in after a sunny spell (REQ-START-SUSTAINED-001.C2), though counting its draw at zero can never overstate surplus.
   - option: Count a load at zero only when its device type declares it draws nothing while unavailable
     reason_rejected: Needs a device-specific guarantee for what the lowest-possible-draw bound already makes safe for every load.
-chosen: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at the lowest it can plausibly be where it has no fresh measurement before
+chosen: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at the lowest it can plausibly be where it has no fresh measurement before; a cut counts each load at the highest its measurements, its command and the commands in force while it was changing allow
 links:
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
     type: addresses
