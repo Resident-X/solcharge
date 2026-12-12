@@ -35,6 +35,7 @@ type loop struct {
 	meterEvery  time.Duration // the load's meter reports every this; 0: every tick
 	meterOffset time.Duration // with meterEvery, its readings come this long after each multiple
 	meterLag    time.Duration // each load reading is this old when it arrives
+	meterHeld   bool          // the next load reading shows the draw before this tick's change: taken before it
 	followLag   time.Duration // the load keeps its old draw this long after a change
 	oldW        float64       // the command before the last change
 	selfW       float64       // what the load draws on its own while commanded off
@@ -77,7 +78,11 @@ func (l *loop) tick() core.Decision {
 		l.in.Site.Grid = r(w-l.surplusW, l.now)
 	}
 	if !l.meterOff && (l.meterEvery == 0 || (l.now.Sub(t0)-l.meterOffset)%l.meterEvery == 0) {
-		l.in.LoadDraw = r(w, l.now.Add(-l.meterLag))
+		v := w
+		if l.meterHeld {
+			v, l.meterHeld = l.in.LoadDraw.Value, false
+		}
+		l.in.LoadDraw = r(v, l.now.Add(-l.meterLag))
 	}
 	l.in.Available, l.in.AllowanceW = l.available, l.allowanceW
 	prev := l.st.Command
@@ -1036,6 +1041,39 @@ func TestStartNotOverstatedByALoadThatStopsOnItsOwn(t *testing.T) {
 	}
 	if d := l.tick(); d.Command.W != 2800 || d.Binding != core.BindingHysteresis {
 		t.Fatalf("at +75 s: %+v, want 2800 W naming %s", d, core.BindingHysteresis)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C1, .C3: the same with the paired readings
+// already covering the start time when the waiting site measurement arrives.
+// Both meters report every tick, the load's 1 s before the grid's. The load,
+// off, draws 3000 W on its own on 6000 W of surplus. Between its reading at
+// 69 s and the site measurement at 70 s it stops, as a 3000 W house load
+// comes on, so that site measurement is unchanged. The samples from 5 s to
+// 65 s already cover the start time, but the waiting site measurement bounds
+// the start with the load counted at the lowest it can plausibly be: 3000 W
+// less the meter's 50 W below zero, which supports 2800 W with the margin and
+// the hysteresis, not the 5800 W the load's earlier reading would give. The
+// decision names the wait, which held the start lower.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-RAISE-BOUND-001.C1
+func TestStartBoundedByAWaitingMeasurementOnceTheStartTimeIsCovered(t *testing.T) {
+	l := newLoop(t, cfg)
+	margin := cfg.Control.ExportMarginW
+	l.c.AddRule(func(o safetycheck.Observation) string {
+		if o.Raise() && o.Command.W > l.surplusW-margin {
+			return fmt.Sprintf("started at %v W on %v W of surplus", o.Command.W, l.surplusW)
+		}
+		return ""
+	})
+	l.meterLag = time.Second
+	l.selfW, l.surplusW = 3000, 6000
+	l.run(65 * time.Second)
+	if l.d.Command.W != 0 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.selfW, l.surplusW, l.meterHeld = 0, 3000, true
+	if d := l.tick(); d.Command.W != 2800 || d.Binding != core.BindingAwaitingLoadReading {
+		t.Fatalf("at +70 s, the load stopped after its reading at 69 s: %+v, want 2800 W naming %s", d, core.BindingAwaitingLoadReading)
 	}
 }
 

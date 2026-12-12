@@ -31,7 +31,8 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 		}
 		for i, c := range ceilW {
 			at := t0.Add(time.Duration(samples+i) * 5 * time.Second)
-			w.Awaiting = append(w.Awaiting, site.Awaiting{Sample: site.Sample{At: at, W: c, Mean: c}})
+			x := site.Sample{At: at, W: c, Mean: c}
+			w.Awaiting = append(w.Awaiting, site.Awaiting{Sample: x, Low: x})
 		}
 		return w
 	}
@@ -52,11 +53,60 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 		{"start: 60 s paired, an awaiting measurement below the floor", 0, window(13, 1000), State{}, 0, Latest},
 		{"rise: 60 s paired, an awaiting measurement showing at most 3000 W", 2000, window(13, 3000), running, 2800, Hysteresis},
 		{"rise: 5 s paired, 15 s more awaiting", 2000, window(2, 2650, 2650, 2650), running, 2000, Awaiting},
+		{"rise: 60 s paired, awaiting at most 6000 W, at least 3000 W", 2000, waiting(window(13), 6000, 3000), running, 5800, Hysteresis},
 	} {
 		in := Inputs{Draw: draw, Window: c.w}
 		in.Draw.Value = c.cmdW
 		if got, why, _ := Command(cfg, in, c.cmdW, c.s); got != c.wantW || why != c.wantLm {
 			t.Errorf("%s: %v W naming %d, want %v W naming %d", c.name, got, why, c.wantW, c.wantLm)
+		}
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C1, .C3: while a site measurement awaits the
+// load's next measurement it bounds a start with the load counted at the
+// lowest it can plausibly be. The load, off, measured drawing 3000 W on its
+// own just before a site measurement exporting 3000 W, may have stopped
+// between the two as house load rose as much: the site measurement shows at
+// most 6000 W once paired, and at least 3000 W. The start goes no higher than
+// that least supports, for the floor test (its value and recent mean, with
+// the demand's allowance) and for the level, and the decision names the wait
+// whenever the bound holds the start below what the window would give once
+// paired. A rise is bounded at the most, as above.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-RAISE-BOUND-001.C1
+func TestAwaitingBoundsAStartAtTheLowestPlausibleDraw(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
+		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100, HysteresisW: 50,
+		StartTime: time.Minute, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
+		ToleranceW: 300}
+	var w site.Window
+	for i := range 13 { // 60 s of paired samples at 6000 W
+		w.Samples = append(w.Samples, site.Sample{At: t0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
+	}
+	at := t0.Add(65 * time.Second)
+	for _, c := range []struct {
+		name         string
+		leastW, mean float64
+		allowanceW   float64
+		wantW        float64
+		wantLm       Limit
+	}{
+		{"at least 3000 W", 3000, 5750, 0, 2800, Awaiting},
+		{"at least 1000 W, below the floor", 1000, 5250, 0, 0, Awaiting},
+		{"at least 1000 W, with a 500 W allowance covering the floor", 1000, 5250, 500, 1400, Awaiting},
+		{"at least 1600 W, mean short of the floor's hysteresis", 1600, 1520, 0, 0, Awaiting},
+		{"at least 1600 W, mean short, with a 100 W allowance", 1600, 1520, 100, 1400, Awaiting},
+		{"at least 6000 W, an off load measured at 0 W", 6000, 6000, 0, 5800, Hysteresis},
+	} {
+		ww := w
+		ww.Awaiting = []site.Awaiting{{
+			Sample: site.Sample{At: at, W: 6000, Mean: 6000},
+			Low:    site.Sample{At: at, W: c.leastW, Mean: c.mean},
+		}}
+		in := Inputs{AllowanceW: c.allowanceW, Draw: site.Reading{Value: 0, Received: at.Add(-time.Second)}, Window: ww}
+		if got, why, _ := Command(cfg, in, 0, State{}); got != c.wantW || why != c.wantLm {
+			t.Errorf("%s: started at %v W naming %d, want %v W naming %d", c.name, got, why, c.wantW, c.wantLm)
 		}
 	}
 }
@@ -107,4 +157,15 @@ func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 			t.Errorf("%s: mid-change %v, want %v", c.name, got, c.want)
 		}
 	}
+}
+
+// waiting adds to w a site measurement awaiting the load's next measurement,
+// showing at most mostW once paired and at least leastW.
+func waiting(w site.Window, mostW, leastW float64) site.Window {
+	at := w.Samples[len(w.Samples)-1].At.Add(5 * time.Second)
+	w.Awaiting = append(w.Awaiting, site.Awaiting{
+		Sample: site.Sample{At: at, W: mostW, Mean: mostW},
+		Low:    site.Sample{At: at, W: leastW, Mean: leastW},
+	})
+	return w
 }

@@ -650,7 +650,8 @@ func (p *pairer) sample(d time.Duration) (Sample, bool) {
 // the load's own draw has been measured after it (or at the same instant), and
 // the sample counts the load's draw at the lower of its measurements just
 // before and just after it. Until then it awaits that measurement: no sample,
-// and its ceiling is the most it can show once paired. A load that starts or
+// bounded by the most it can show once paired (the load at its measurement
+// before) and the least (the load at the lowest it can plausibly be). A load that starts or
 // stops drawing on its own between the two measurements never makes surplus
 // look larger than it was, and one load measurement after several site
 // measurements pairs them all.
@@ -661,9 +662,12 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	// drawing 3000 W.
 	p.draw, p.grid = reading(3000, at(5*time.Second)), reading(-3000, at(10*time.Second))
 	p.tick(10 * time.Second)
-	if c, ok := p.w.Ceiling(); len(p.w.Samples) != 0 || !ok || c != 6000 {
+	if c, ok := p.w.Ceiling(Most); len(p.w.Samples) != 0 || !ok || c != 6000 {
 		t.Fatalf("at 10 s, the load last measured before the site: samples %+v, ceiling %v %v; want none, awaiting at 6000 W",
 			p.w.Samples, c, ok)
+	}
+	if c, _ := p.w.Ceiling(Least); c != 3000+lowW {
+		t.Fatalf("at 10 s: least bound %v W, want %v W: the load counted at the lowest it can plausibly be", c, 3000+lowW)
 	}
 	// It stopped on its own just after its reading: its reading at 15 s
 	// shows 0 W, so the site's 3000 W of export was all the surplus.
@@ -735,7 +739,7 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	}
 	p.grid = reading(-3000, at(25*time.Second)) // the load's meter falls silent
 	p.tick(25 * time.Second)
-	if c, ok := p.w.Ceiling(); len(p.w.Awaiting) != 1 || len(p.w.Samples) != 5 || !ok || c != 4000 {
+	if c, ok := p.w.Ceiling(Most); len(p.w.Awaiting) != 1 || len(p.w.Samples) != 5 || !ok || c != 4000 {
 		t.Fatalf("setup: %d awaiting (ceiling %v), %d samples", len(p.w.Awaiting), c, len(p.w.Samples))
 	}
 	p.tick(50 * time.Second) // the reading at 20 s is stale
