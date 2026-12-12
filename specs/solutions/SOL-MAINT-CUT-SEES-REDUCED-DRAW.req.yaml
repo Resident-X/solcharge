@@ -1,0 +1,25 @@
+id: SOL-MAINT-CUT-SEES-REDUCED-DRAW
+type: deliverable
+category: solution
+title: A cut counts the load at its reduced draw once the change's response time has passed
+status: active
+version: 1
+text: |
+  Restores the immediate cut on import (the reduction responds to the first site measurement that shows the import). Replaying a recorded day showed the core counting a load at a measurement taken while a cut was still taking effect, after the load had had its response time to follow the cut, so real import ran one more site measurement uncut. The pairing rule now counts such a measurement at no more than the commands in force once the response time has passed, as the pairing decision states.
+
+  Placement. Extend the site layer's per-measurement range of the load's draw, where the highest end is worked out, and the continuous controller's record of commands in force, which already forgets a command once the load can no longer be drawing it; it must also say when the last change's response time ended. Every rule reads that one range, so the fix lands once and no rule works out the load's draw any other way. Rejected: special-casing the import cut, which would leave the floor hold and the other readers of the highest end on the old count; adding the configured tolerance to the cap, which would hide a small cut's import entirely.
+
+  This restates, for a measurement taken mid-change, the clause of the delivered import-cut criterion that counts the load at no less than its measurements just before and after the site measurement.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-IMPORT-CUT-001.C2
+    type: targets
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term

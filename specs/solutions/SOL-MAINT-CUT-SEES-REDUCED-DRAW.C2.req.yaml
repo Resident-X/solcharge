@@ -1,0 +1,12 @@
+id: SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2
+type: criterion
+title: The earlier cut never takes the balance below the export margin
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A cut made on such a site measurement, with the load drawing its command once its response time has passed, brings the balance to the configured export margin and no further, and never takes a running load below the larger of its floor and its guaranteed draw. A measurement taken while a rise takes effect is never counted lower than the load's measurements allow, so no start, rise or headroom under an import cap is made larger by this change. Out of scope: loads that follow a change more slowly than their declared response time.
+links:
+  - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
+    type: criterion-of
