@@ -526,8 +526,8 @@ func TestUnmeasuredDrawCountsAtItsLowest(t *testing.T) {
 			// The draw goes stale at 50 s; a tick then with no new site
 			// measurement adds nothing.
 			w = unmeasuredStep(cfg, &run, w, -2000, 1000, 20*time.Second, 20*time.Second, 50*time.Second)
-			if want := map[bool]int{true: 0, false: 5}[maxGap < 30*time.Second]; len(w.Samples) != want {
-				t.Fatalf("no new site measurement, draw stale: %d samples, want %d", len(w.Samples), want)
+			if want := map[bool]int{true: 0, false: 5}[maxGap < 30*time.Second]; len(w.Evidence().Samples) != want {
+				t.Fatalf("no new site measurement, draw stale: %d samples of evidence, want %d", len(w.Evidence().Samples), want)
 			}
 			// Site measurements at 50 and 55 s, the draw unmeasured: the first
 			// shows the same export, the second a dip into import.
@@ -804,13 +804,15 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window holds one unbroken run:
-// stale site data empties it, a gap longer than the bound between samples
-// (or since the last) drops everything before it, and a site measurement
-// with the draw unmeasured adds a sample, counting the draw at its lowest, and
-// keeps everything before it. Samples older than the keep time go, except the
-// newest of them, and the window never shares storage with the one it came
-// from.
+// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window's evidence holds one
+// unbroken run: stale site data empties the window, a gap longer than the
+// bound between samples (or since the last) leaves everything before it out
+// of the evidence, and a site measurement with the draw unmeasured adds a
+// sample, counting the draw at its lowest, and keeps everything before it.
+// Samples older than the keep time go, except the newest of them, and the
+// window never shares storage with the one it came from.
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: past such a gap, while the site measurement
+// is still fresh, the window still holds its entry, the load's draw at it.
 // REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
 func TestWindowFollowsTheRun(t *testing.T) {
 	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
@@ -834,13 +836,17 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	}
 	r := at15
 	gap := windowStep(cfg, &r, w, 3000, 28*time.Second, 28*time.Second, false, time.Minute) // 13 s after the last
-	if len(gap.Samples) != 1 || gap.Samples[0].At != at(28*time.Second) {
-		t.Errorf("after a 13 s gap: %+v, want only the new sample", gap.Samples)
+	if ev := gap.Evidence(); len(ev.Samples) != 1 || ev.Samples[0].At != at(28*time.Second) {
+		t.Errorf("after a 13 s gap: evidence %+v, want only the new sample", ev.Samples)
 	}
 	r = at15
 	quiet := windowStep(cfg, &r, w, 3000, 15*time.Second, 28*time.Second, false, time.Minute) // no new reading, 13 s on
-	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Samples) != 0 {
-		t.Errorf("13 s with no new reading kept %d samples, or the old reading came back", len(quiet.Samples))
+	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Evidence().Samples) != 0 {
+		t.Errorf("13 s with no new reading kept %d samples as evidence, or the old reading came back", len(quiet.Evidence().Samples))
+	}
+	if x, ok := quiet.At(at(15 * time.Second)); !ok || x.W != 3000 || len(quiet.Samples) != 4 {
+		t.Errorf("13 s with no new reading, the 15 s site measurement still fresh: entry %+v (found %v), %d samples; want it held",
+			x, ok, len(quiet.Samples))
 	}
 	// The load's draw unmeasured: a new site measurement is a sample at once,
 	// the draw counted at its lowest, and the earlier ones stay

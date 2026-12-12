@@ -813,3 +813,87 @@ func TestSteadyUnderdrawReadBeforeTheGridIsCutWithoutOvershoot(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: the floor hold counts the import of every
+// fresh site measurement, whether or not it is still evidence for a start or
+// rise. With the grid meter reporting every 20 s, longer than the 12 s gap a
+// run of evidence survives but well inside the 60 s freshness bound, the
+// 400 W of import the hold leaves accrues on every tick, so the load is
+// stopped at the 9.5 Wh bound, 90 s into the hold, as with a meter that
+// reports every tick. SOL-CORE-CUTS-CAPS-HOLDS.C1: the site window holds the
+// load's draw for such a site measurement too.
+// REQ-FLOOR-HOLD-BOUND-001.C1
+func TestFloorHoldAccruesOnSiteMeasurementsPastTheGapBound(t *testing.T) {
+	l, began := spell(t, floorCfg(), 0, 1000)
+	l.gridEvery = 20 * time.Second
+	if took := l.stopsAt(began, 5*time.Minute, ""); took != 90*time.Second {
+		t.Fatalf("stopped %s into the hold, want 90 s: the import of every fresh site measurement accrues", took)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C3: the configured interval spaces reductions
+// within one stretch above a cap only. With an interval of 2 min and a time
+// of 30 s, the first reduction brings import back under the cap; 20 s later
+// house load rises and import exceeds the cap again. That new stretch's
+// first reduction comes the configured 30 s after its first measurement, not
+// the interval after the last reduction.
+// REQ-CAP-REDUCTION-001.C1
+func TestCapTimeStartsAgainForANewStretch(t *testing.T) {
+	c := cfg
+	c.Control.CapTime, c.Control.CapInterval = 30*time.Second, 2*time.Minute
+	l, over := overCap(t, c, 250)
+	l.run(c.Control.CapTime)
+	l.run(20 * time.Second) // under the cap
+	if l.d.Command.W != 1700 || l.in.Site.Grid.Value >= 4000 {
+		t.Fatalf("setup: %+v importing %v W at +%s", l.d, l.in.Site.Grid.Value, l.now.Sub(over))
+	}
+	l.surplusW -= 300                                  // at 1700 W, 250 W over again
+	took := l.until(5*time.Minute, "") - 5*time.Second // from the next tick's measurement, the first over the cap
+	if took > c.Control.CapTime || l.d.Command.W != 1400 || l.d.Binding != core.BindingImportCap {
+		t.Fatalf("the new stretch's first reduction %s after it began: %+v, want 1400 W within %s naming %s",
+			took, l.d, c.Control.CapTime, core.BindingImportCap)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a cut is recorded, and counted towards
+// recognising a cycling house load, only where it sets the command. Where a
+// cap reduction to off, or the stale-data hold at the floor, sets a lower
+// command than the cut gives, no cut is left behind to count.
+func TestCutThatDidNotSetTheCommandIsNotCounted(t *testing.T) {
+	t.Run("a cap reduction sets a lower command", func(t *testing.T) {
+		c := cycleCfg()
+		c.ImportLimitW, c.Control.CapTime = 3000, 0
+		l := newLoop(t, c)
+		l.allowanceW, l.surplusW = 2000, 4200
+		l.run(4 * time.Minute)
+		if l.d.Command.W != 4000 {
+			t.Fatalf("setup: %+v", l.d)
+		}
+		l.surplusW = -2500 // the cut gives 2000 W, the cap reduction off
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingImportCap {
+			t.Fatalf("setup: %+v", d)
+		}
+		if s := l.st.Control; s.Similar != 0 || !s.CutAt.IsZero() || !s.CutFor.IsZero() {
+			t.Fatalf("a cut overridden by the cap reduction was counted: %d similar, the last at %s for %s",
+				s.Similar, s.CutAt, s.CutFor)
+		}
+	})
+	t.Run("the stale-data hold sets a lower command", func(t *testing.T) {
+		l := newLoop(t, cycleCfg())
+		l.surplusW = 4200
+		l.run(4 * time.Minute)
+		if l.d.Command.W != 4000 {
+			t.Fatalf("setup: %+v", l.d)
+		}
+		l.meterOff = true // its last reading goes stale 30 s on
+		l.run(25 * time.Second)
+		l.surplusW = 3000 // 1000 W of import at 4000 W: the cut gives 2900 W, the stale hold the floor
+		if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingStale {
+			t.Fatalf("setup: %+v", d)
+		}
+		if s := l.st.Control; s.Similar != 0 || !s.CutAt.IsZero() || !s.CutFor.IsZero() {
+			t.Fatalf("a cut overridden by the stale hold was counted: %d similar, the last at %s for %s",
+				s.Similar, s.CutAt, s.CutFor)
+		}
+	})
+}

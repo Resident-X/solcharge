@@ -32,8 +32,9 @@
 //     missing, so nothing is started or raised. While the load's own draw is
 //     stale the command is held or lowered to at most the lower of the
 //     previous command and the floor; while only the site's measurement is
-//     stale, to at most the larger of the floor and the guaranteed draw, so
-//     guaranteed draw already running continues. A load whose guaranteed
+//     stale, to at most the larger of the floor and the guaranteed draw
+//     rounded up to the load's step, so guaranteed draw already running
+//     continues. A load whose guaranteed
 //     draw is below its floor, none included, is stopped once the data has
 //     been stale for the configured grace.
 //   - [BindingUnavailable] ("unavailable"): the load is unavailable (for
@@ -253,7 +254,8 @@ type rule struct {
 // cmdW. The base command is the controller's start or rise on fresh data, or
 // the stale-data hold; each rule in force may only lower it. The decision
 // names the first rule, in the documented order, that gives its command, and
-// otherwise what set the base.
+// otherwise what set the base. The import cut's record, which recognises a
+// cycling house load, is kept only where the cut gives the command.
 func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64, next State, siteFresh, drawFresh bool,
 	now time.Time) (Decision, continuous.State) {
 	c := next.Control
@@ -268,9 +270,10 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 		base = rule{on: true, w: staleHold(cfg, ctl, in, cmdW, drawFresh, next.StaleSince, now), binding: BindingStale}
 	}
 	var capRule, cutRule, holdRule rule
+	var cut continuous.State
 	capRule.w, capRule.on, c = ctl.CapReduce(cin, cmdW, c, now)
-	cutRule.w, cutRule.on, c = ctl.Cut(cin, cmdW, c, now)
 	holdRule.w, holdRule.on, c = ctl.FloorHold(cin, cmdW, c, now)
+	cutRule.w, cutRule.on, cut = ctl.Cut(cin, cmdW, c, now)
 	capRule.binding, cutRule.binding, holdRule.binding = BindingImportCap, BindingImportCut, BindingNoSustainedSurplus
 	ordered := []rule{capRule, cutRule, {on: !fresh, w: base.w, binding: BindingStale}, holdRule}
 	w := base.w
@@ -289,14 +292,22 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 			break
 		}
 	}
+	// SOL-CORE-CUTS-CAPS-HOLDS.C1: a cut is recorded, and counted towards
+	// recognising a cycling house load, only where it set the command; a cap
+	// reduction, the stale-data hold or the floor hold that sets a lower one
+	// leaves no cut behind.
+	if cutRule.on && cutRule.w == w {
+		c = cut
+	}
 	return d, c
 }
 
 // staleHold is the command while a measurement the command relies on is
 // stale: nothing is started or raised; with the load's own draw stale it is
 // at most the floor, and with only the site's measurement stale at most the
-// larger of the floor and the guaranteed draw, so guaranteed draw already
-// running continues. A load whose guaranteed draw is below its floor is
+// larger of the floor and the guaranteed draw rounded up to the load's step
+// (continuous.Config.GuaranteedLevel), so guaranteed draw already running
+// continues. A load whose guaranteed draw is below its floor is
 // stopped once the data has been stale for the configured grace.
 func staleHold(cfg Config, ctl continuous.Config, in Inputs, cmdW float64, drawFresh bool, staleSince, now time.Time) float64 {
 	if !(cmdW > 0) {

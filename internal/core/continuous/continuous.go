@@ -160,7 +160,9 @@ type Inputs struct {
 	GridFresh bool
 	// CapW is the lowest import cap in force; zero for none.
 	CapW float64
-	// Window is the site window, this tick's measurements included.
+	// Window is the site window, this tick's measurements included. A start
+	// or rise reads its evidence (site.Window.Evidence); the cut, the cap
+	// headroom and reductions and the floor hold read the whole of it.
 	Window site.Window
 }
 
@@ -379,8 +381,11 @@ func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
 // and [Config.FloorHold]. It takes no current time: a start or rise rests
 // only on measurements, so time passing with no new one adds no evidence.
 //
-// A start or rise rests only on the window's samples: site measurements
-// paired with the load's own draw measured after them. A site measurement
+// A start or rise rests only on the window's evidence (site.Window.Evidence):
+// samples of the current run of fresh site measurements, each paired with
+// the load's own draw measured after it. The headroom under an import cap is
+// an estimate of the newest site measurement and reads the whole window. A
+// site measurement
 // still awaiting that measurement is no evidence and can only lower a start
 // or rise: either goes no higher than it shows with the load counted at its
 // measurement just before (site.Window.Ceiling). Whenever that bound holds
@@ -406,6 +411,7 @@ func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, Stat
 		return cmdW, Unconfirmed, s
 	}
 	ceil, ceilWhy := cfg.ceiling(in, cmdW, s)
+	in.Window = in.Window.Evidence()
 	if g := cfg.guaranteed(in.AllowanceW); g > cmdW {
 		next, why := g, NotSustained
 		if latest, ok := in.Window.Latest(); ok && !latest.MidChange {
@@ -549,7 +555,9 @@ func (cfg Config) bound(next, cmdW, ceil float64) float64 {
 // entitles, at the lower whole step, and never takes the load below the
 // larger of its floor and its guaranteed draw: below that, the floor hold
 // bounds the import. It returns the level it cuts to and whether it cuts,
-// and counts the cut towards recognising a cycling house load.
+// and the state with the cut recorded and counted towards recognising a
+// cycling house load; the caller keeps that state only where the cut sets
+// the command, so a cut that a lower command overrides is never counted.
 func (cfg Config) Cut(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
 	g := in.Grid
 	if !(cmdW > 0) || !in.GridFresh {
@@ -631,22 +639,21 @@ func (s State) noteCut(cfg Config, forAt time.Time, fromW, toW float64, now time
 	return s
 }
 
-// Settle ends the hold through a cycling house load once the swing of
-// surplus over the cycle window, measured from the window's trusted samples
-// within it, has fallen below the configured share of the step's size, at
-// least a cycle window after the last cut.
+// Settle ends the hold through a cycling house load only on positive
+// evidence that the swing has subsided, at least a cycle window after the
+// last cut: trusted samples of the window's evidence cover the whole cycle
+// window, unbroken by a mid-change sample or a gap a run does not survive,
+// the oldest of them received at or before the window's start
+// (site.Window.Covers), and the swing of surplus over them is below the
+// configured share of the step's size. Without that evidence (no samples, or
+// samples covering only part of the window) the hold is kept.
 func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 	if !s.Cycling || now.Sub(s.CutAt) < cfg.CycleWindow {
 		return s
 	}
-	lo, hi := math.Inf(1), math.Inf(-1)
-	for _, x := range w.Samples {
-		if x.MidChange || x.At.Before(now.Add(-cfg.CycleWindow)) {
-			continue
-		}
-		lo, hi = math.Min(lo, x.W), math.Max(hi, x.W)
-	}
-	if hi < lo || hi-lo < cfg.CycleSwingShare*s.CutW {
+	// SOL-CORE-CUTS-CAPS-HOLDS.C1: the hold ends only on evidence covering
+	// the whole window.
+	if swingW, ok := w.Covers(cfg.Site, now.Add(-cfg.CycleWindow)); ok && swingW < cfg.CycleSwingShare*s.CutW {
 		s.Cycling, s.Similar = false, 0
 	}
 	return s
@@ -663,19 +670,21 @@ func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 // low end of its range ([Config.capLevel]), so a load drawing below its
 // command is reduced by what it really draws; to off where that leaves less
 // than the floor. With the draw stale the window counts the load at nothing,
-// so only the excess bounds the reduction. A further reduction waits the
-// configured interval after the last, for a measurement taken after it. It
-// returns the level it reduces to and whether it reduces.
+// so only the excess bounds the reduction. A further reduction within one
+// stretch above the cap waits the configured interval after the last, for a
+// measurement taken after it; the interval spaces reductions within a
+// stretch only, so once import falls back under the cap the next stretch's
+// first reduction is due the configured time after it begins. It returns the
+// level it reduces to and whether it reduces.
 func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
 	g := in.Grid
 	switch {
-	case !(in.CapW > 0):
-		s.OverCapSince = time.Time{}
+	case !in.GridFresh && in.CapW > 0:
 		return cmdW, false, s
-	case !in.GridFresh:
-		return cmdW, false, s
-	case !(g.Value > in.CapW):
-		s.OverCapSince = time.Time{}
+	case !(in.CapW > 0) || !(g.Value > in.CapW):
+		// SOL-CORE-CUTS-CAPS-HOLDS.C3: the stretch ends; the next one's first
+		// reduction waits the configured time, not the interval.
+		s.OverCapSince, s.CapCutAt = time.Time{}, time.Time{}
 		return cmdW, false, s
 	}
 	if s.OverCapSince.IsZero() {

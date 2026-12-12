@@ -724,3 +724,121 @@ func TestCapHeadroomCountsADrawAboveItsCommandAsPaired(t *testing.T) {
 			got, why, after, ImportCap, in.CapW)
 	}
 }
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: the cut follows its site measurement's count
+// of the load even where the load's next measurement arrives later than the
+// gap a run of evidence survives, while that site measurement is still
+// fresh. A load commanded 3500 W steadily draws 2500 W; a site measurement
+// at +6 s shows 500 W of import before the load's next measurement, so it
+// counts the load at its command and cuts to 2900 W. The load's next
+// measurement, 2500 W, arrives at +20 s, 14 s on, past the 12 s gap bound but
+// inside the 60 s freshness bound, with no newer site measurement: it
+// narrows the count to 2500 W, and the cut deepens, as the same cut, to the
+// 1900 W margin level.
+// SOL-CORE-CUTS-CAPS-HOLDS.C4: the floor hold reads the same entry.
+// REQ-IMPORT-CUT-001.C3, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+func TestCutDeepensOnPairingPastTheGapBound(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
+		ToleranceW: 300, CycleCuts: 3, CycleInterval: 10 * time.Minute, CycleTolerance: 0.35, CycleWindow: 3 * time.Minute,
+		CycleSwingShare: 0.5}
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	s := State{}.Changed(cfg, at(-60), 0, 3500)
+	g := rd(500, 6)
+	var run site.Run
+	var w site.Window
+	step := func(now time.Time, grid, draw site.Reading) {
+		in := site.Inputs{Grid: grid}
+		run = site.NextRun(cfg.Site, run, in, now)
+		w = site.NextWindow(cfg.Site, w, run, in, draw, drawB, func(x time.Time) site.Commands { return s.Commanded(cfg, x) },
+			cfg.Keep(), now)
+	}
+	step(at(5), rd(-500, 5), rd(2500, 5))
+	step(at(6), g, rd(2500, 5))
+	in := Inputs{Grid: g, GridFresh: true, Draw: rd(2500, 5), DrawFresh: true, Window: w}
+	got, did, s := cfg.Cut(in, 3500, s, at(6))
+	if !did || got != 2900 {
+		t.Fatalf("at first sight: %v W, cut %v; want 2900 W, the load counted at its 3500 W command", got, did)
+	}
+	s = s.Changed(cfg, at(6), 3500, 2900)
+	for sec := 10; sec < 20; sec += 5 {
+		step(at(sec), g, rd(2500, 5))
+	}
+	step(at(20), g, rd(2500, 20))
+	if run.Active() {
+		t.Fatalf("setup: the run survives the 14 s gap")
+	}
+	x, ok := w.At(g.Received)
+	if !ok || x.Draw.HighW != 2500 {
+		t.Fatalf("past the gap bound: entry %+v (found %v), want the site measurement paired at 2500 W", x, ok)
+	}
+	in = Inputs{Grid: g, GridFresh: true, Draw: rd(2500, 20), DrawFresh: true, Window: w}
+	got, did, s2 := cfg.Cut(in, 2900, s, at(20))
+	if !did || got != 1900 {
+		t.Fatalf("on pairing past the gap bound: %v W, cut %v; want the cut deepened to 1900 W", got, did)
+	}
+	if s2.Similar != 1 || s2.CutW != 3500-1900 || !s2.CutAt.Equal(at(6)) {
+		t.Fatalf("on pairing: run of %d cuts, the last %v W at %s; want one cut of 1600 W at %s", s2.Similar, s2.CutW, s2.CutAt, at(6))
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: the hold through a cycling house load ends
+// only on positive evidence that the swing has subsided: trusted samples
+// covering the whole 3 min cycle window, the oldest at or before its start,
+// unbroken by a gap a run does not survive or a mid-change sample, swinging
+// by less than half the 1000 W step. With no samples, with samples covering
+// only part of the window, or with a gap or a mid-change sample inside it,
+// the hold is kept; covered with a 400 W swing it ends, and covered with a
+// 600 W swing it is kept.
+func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
+		CycleCuts: 3, CycleInterval: 10 * time.Minute, CycleTolerance: 0.35, CycleWindow: 3 * time.Minute, CycleSwingShare: 0.5}
+	now := t0.Add(10 * time.Minute)
+	held := State{Cycling: true, Similar: 3, CutAt: t0, CutW: 1000, PreStepW: 4000}
+	// samples every 5 s from span before now to now, swinging between 2000 W
+	// and 2000 W + swing.
+	samples := func(span time.Duration, swingW float64, edit func(i int, x *site.Sample)) site.Window {
+		var w site.Window
+		for i, d := 0, span; d >= 0; i, d = i+1, d-5*time.Second {
+			x := site.Sample{At: now.Add(-d), W: 2000 + float64(i%2)*swingW}
+			x.Mean = x.W
+			if edit != nil {
+				edit(i, &x)
+			}
+			w.Samples = append(w.Samples, x)
+		}
+		return w
+	}
+	gap := func(i int, x *site.Sample) { // 20 s with no site measurement, 1 min in
+		if i < 12 {
+			x.At = x.At.Add(-15 * time.Second)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		w    site.Window
+		ends bool
+	}{
+		{"no samples", site.Window{}, false},
+		{"samples covering 1 min of the 3", samples(time.Minute, 0, nil), false},
+		{"samples from 5 s after the window's start", samples(3*time.Minute-5*time.Second, 0, nil), false},
+		{"a gap the run does not survive inside the window", samples(3*time.Minute+5*time.Second, 0, gap), false},
+		{"a mid-change sample inside the window", samples(3*time.Minute+5*time.Second, 0,
+			func(i int, x *site.Sample) { x.MidChange = i == 20 }), false},
+		{"covered, swinging by 600 W", samples(3*time.Minute+5*time.Second, 600, nil), false},
+		{"covered, swinging by 400 W", samples(3*time.Minute+5*time.Second, 400, nil), true},
+		{"covered from the window's start exactly", samples(3*time.Minute, 400, nil), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := held.Settle(cfg, c.w, now)
+			if got.Cycling == c.ends {
+				t.Fatalf("cycling %v after settling, want cycling %v", got.Cycling, !c.ends)
+			}
+		})
+	}
+}
