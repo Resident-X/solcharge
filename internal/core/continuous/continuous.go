@@ -244,9 +244,10 @@ type State struct {
 	// Cap is the timing of the reductions for the lowest import cap in force.
 	Cap CapStretch
 	// ExcessW is the load's usual excess over its command: how much it drew
-	// above its command at its latest measurement outside any change, never
-	// less than nothing. ExcessKnown is false until the load has been so
-	// measured since it was last started or its link was last lost; until
+	// above its command at its latest measurement outside any change while it
+	// followed a command to run, never less than nothing. ExcessKnown is false
+	// until the load has been so measured since it was last started or
+	// stopped or its link was last lost; until
 	// then a measurement taken before a change's response time passed is
 	// counted as it is (site.Commands.Settled).
 	ExcessW     float64
@@ -273,18 +274,19 @@ type cutRun struct {
 
 // Observe updates the state with this tick's measurement of the load's draw,
 // before a decision. cmdW is the command in force. fresh reports whether the
-// measurement is fresh: a stale one tells nothing. A fresh measurement taken
-// more than the response time after the last change, of a running load, is
-// outside any change and sets the load's usual excess over its command; a
-// load not running has none known, so one stopped and started again is
-// measured afresh.
-func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh bool, now time.Time) State {
+// measurement is fresh: a stale one tells nothing. follows reports whether
+// the load is following a command to run: it runs, by a command to run that
+// holds at it. A fresh measurement taken more than the response time after
+// the last change, while the load follows a command to run, is outside any
+// change and sets the load's usual excess over its command; no other
+// measurement does, so a reading taken while the load was stopped, lost or
+// following another command never sets it. The excess is forgotten in one
+// place, [State.Changed], on every start and every stop, and on a lost link
+// ([State.LinkLost]).
+func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh, follows bool, now time.Time) State {
 	change := s.changedAt()
 	after := fresh && draw.Received.After(change.Add(cfg.ResponseTime))
-	switch {
-	case !(cmdW > 0):
-		s.ExcessW, s.ExcessKnown = 0, false
-	case after:
+	if follows && cmdW > 0 && after {
 		s.ExcessW, s.ExcessKnown = math.Max(draw.Value-cmdW, 0), true
 	}
 	switch {
@@ -383,9 +385,21 @@ func (s State) Commanded(cfg Config, at time.Time) site.Commands {
 // response time before now is dropped: no site measurement first seen from
 // now on can have been taken while the load could still be drawing it, so
 // the record holds only the command in force and those that stopped within
-// the response time of the last change. fromW starts the record of a load
-// never commanded; otherwise the command in force is the record's.
+// the response time of the last change. fromW is the command to run in force
+// before the change, zero where the load was not running by one; it starts
+// the record of a load never commanded, and otherwise the command in force is
+// the record's.
+//
+// It is the one place the load's usual excess over its command is forgotten
+// on a start or a stop (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY):
+// a change from no command to run (fromW zero) or to off (toW zero) leaves it
+// not known until the load is measured again outside any change while it
+// follows a command to run ([State.Observe]). A resume, a start from a kept
+// command and a return after a lost link are each a change from zero.
 func (s State) Changed(cfg Config, now time.Time, fromW, toW float64) State {
+	if !(fromW > 0) || !(toW > 0) {
+		s.ExcessW, s.ExcessKnown = 0, false
+	}
 	rec := make([]Commanded, 0, len(s.Commands)+2)
 	if len(s.Commands) == 0 {
 		rec = append(rec, Commanded{W: fromW})
@@ -408,7 +422,9 @@ func (s State) Stopped() State {
 
 // LinkLost forgets the load's usual excess over its command: its link is
 // lost, so it is not known again until the load is measured outside any
-// change.
+// change while it follows a command to run. A lost link is no change of the
+// command, so [State.Changed] does not see it; this is the one other place
+// the excess is forgotten.
 func (s State) LinkLost() State {
 	s.ExcessW, s.ExcessKnown = 0, false
 	return s

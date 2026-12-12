@@ -913,3 +913,107 @@ func TestLostLinkForgetsTheUsualExcess(t *testing.T) {
 			d, st.Control.ExcessW, st.Control.ExcessKnown, core.BindingLost)
 	}
 }
+
+// afterStart drives a load just started at 3100 W from start: at +5 s it
+// draws 3300 W, and a site measurement at +10.8 s, past the start's 10 s
+// response time, shows 1000 W of import. It returns the decision on that
+// site measurement. allowW is the guaranteed draw at +5 s and at +10.8 s.
+func afterStart(t *testing.T, c core.Config, chk *safetycheck.Check, st core.State, start time.Time,
+	allowW [2]float64) core.Decision {
+	t.Helper()
+	plus5 := start.Add(5 * time.Second)
+	in := drawing(plus5, 3300)
+	in.Site.Grid, in.AllowanceW = r(0, plus5), allowW[0]
+	d, st := chk.Decide(c, in, st, plus5)
+	if d.Command.W != 3100 {
+		t.Fatalf("setup, 5 s after the start: %+v, want 3100 W held", d)
+	}
+	siteAt := start.Add(10800 * time.Millisecond)
+	in = drawing(siteAt, 3300)
+	in.LoadDraw = r(3300, plus5)
+	in.Site.Grid, in.AllowanceW = r(1000, siteAt), allowW[1]
+	d, _ = chk.Decide(c, in, st, siteAt)
+	return d
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a resume is a start, so the usual
+// excess learned before the load stopped by itself is forgotten on it, and
+// no reading taken while it was stopped sets it. A load running at a 3100 W
+// command and drawing 3300 W has a 200 W excess known; it stops by itself
+// and is resumed to 3100 W; after the resume tick the excess is not known.
+// It draws 3300 W at +5 s, and a site measurement at +10.8 s shows 1000 W of
+// import: the load is counted at the 3300 W it draws and cut to the 2200 W
+// margin level, not capped at its 3100 W command and cut to 2000 W.
+// REQ-IMPORT-CUT-001.C3
+func TestResumeForgetsTheUsualExcess(t *testing.T) {
+	c := retrying()
+	chk, st := running(t, 3100)
+	now := t0
+	var d core.Decision
+	for range 6 {
+		now = now.Add(5 * time.Second)
+		in := drawing(now, 3300)
+		in.Site.Grid = r(0, now)
+		d, st = chk.Decide(c, in, st, now)
+	}
+	if d.Command.W != 3100 || !st.Control.ExcessKnown || st.Control.ExcessW != 200 {
+		t.Fatalf("setup: %+v, excess %v W known %v; want 3100 W held with 200 W known",
+			d, st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	now = now.Add(5 * time.Second)
+	in := drawing(now, 0) // stopped by itself
+	in.Site.Grid, in.AllowanceW = r(0, now), 3100
+	if d, st = chk.Decide(c, in, st, now); !d.Resume || d.Command.W != 3100 {
+		t.Fatalf("setup, stopped by itself: %+v, want resumed to 3100 W", d)
+	}
+	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Fatalf("after the resume tick: excess %v W known %v; want it not known",
+			st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	if d := afterStart(t, c, chk, st, now, [2]float64{0, 0}); d.Command.W != 2200 || d.Binding != core.BindingImportCut {
+		t.Errorf("the site measurement 10.8 s after the resume showing 1000 W of import: %+v, want 2200 W naming %s",
+			d, core.BindingImportCut)
+	}
+}
+
+// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a start from a kept command is a
+// start, so no reading taken under the kept command sets the usual excess
+// and the start leaves it not known. A load whose run state is unknown is
+// kept at its floor; it then reports stopped with no draw and its guaranteed
+// draw starts it at 3100 W from the kept command. It draws 3300 W at +5 s,
+// and a site measurement at +10.8 s shows 1000 W of import: the load is
+// counted at the 3300 W it draws and cut to the 2200 W margin level, not
+// capped at its 3100 W command and cut to 2000 W.
+// REQ-IMPORT-CUT-001.C3
+func TestStartFromAKeptCommandForgetsTheUsualExcess(t *testing.T) {
+	c := cfg
+	c.Load.Protections = protect.Declared{MinOn: time.Minute, MinOff: 10 * time.Second}
+	chk := safetycheck.New(t)
+	st := core.State{}
+	now := t0
+	var d core.Decision
+	for range 4 {
+		now = now.Add(5 * time.Second)
+		in := fresh(now)
+		in.LoadDraw = r(0, time.Time{}) // neither reported nor measured
+		in.Site.Grid, in.AllowanceW = r(0, now), 3100
+		d, st = chk.Decide(c, in, st, now)
+	}
+	if d.Command != (core.Command{W: cfg.Load.FloorW, Keep: true}) {
+		t.Fatalf("setup, run state unknown: %+v, want kept at the %v W floor", d, cfg.Load.FloorW)
+	}
+	now = now.Add(5 * time.Second)
+	in := drawing(now, 0)
+	in.RunState = protect.Stopped
+	in.Site.Grid, in.AllowanceW = r(0, now), 3100
+	if d, st = chk.Decide(c, in, st, now); d.Command != (core.Command{W: 3100}) {
+		t.Fatalf("setup, reported stopped under the kept command: %+v, want started at 3100 W", d)
+	}
+	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
+		t.Fatalf("after the start: excess %v W known %v; want it not known", st.Control.ExcessW, st.Control.ExcessKnown)
+	}
+	if d := afterStart(t, c, chk, st, now, [2]float64{3100, 2000}); d.Command.W != 2200 || d.Binding != core.BindingImportCut {
+		t.Errorf("the site measurement 10.8 s after the start showing 1000 W of import: %+v, want 2200 W naming %s",
+			d, core.BindingImportCut)
+	}
+}

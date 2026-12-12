@@ -866,9 +866,9 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 	reading := func(w float64, at time.Time) site.Reading { return site.Reading{Value: w, Received: at} }
 	// Started at -60 s, measured outside any change at -5 s, cut at 0 s.
 	running := State{}.Changed(cfg, sec(-60), 0, 4485)
-	running = running.Observe(cfg, 4485, reading(4600, sec(-5)), true, sec(-5))
+	running = running.Observe(cfg, 4485, reading(4600, sec(-5)), true, true, sec(-5))
 	cut := running.Changed(cfg, sec(0), 4485, 3335)
-	cut = cut.Observe(cfg, 3335, reading(4600, sec(5)), true, sec(5)) // inside the response time: no excess
+	cut = cut.Observe(cfg, 3335, reading(4600, sec(5)), true, true, sec(5)) // inside the response time: no excess
 	check := func(name string, s State, at time.Time, settled time.Time, capW float64) {
 		t.Helper()
 		c := s.Commanded(cfg, at)
@@ -884,14 +884,14 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 		again := cut.Changed(cfg, sec(made), 3335, 2185)
 		check("read again after a cut made on it", again, sec(10.8), sec(10), 3450)
 	}
-	under := running.Observe(cfg, 4485, reading(4000, sec(-4)), true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
+	under := running.Observe(cfg, 4485, reading(4000, sec(-4)), true, true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
 	check("a load drawing under its command", under, sec(10.8), sec(10), 3335)
-	started := State{}.Changed(cfg, sec(0), 0, 3335).Observe(cfg, 3335, reading(3335, sec(5)), true, sec(5))
+	started := State{}.Changed(cfg, sec(0), 0, 3335).Observe(cfg, 3335, reading(3335, sec(5)), true, true, sec(5))
 	check("measured only inside the start's response time", started, sec(10.8), time.Time{}, 0)
-	stopped := cut.Observe(cfg, 0, reading(0, sec(20)), true, sec(20)).Changed(cfg, sec(20), 0, 3335)
+	stopped := cut.Observe(cfg, 0, reading(0, sec(20)), true, false, sec(20)).Changed(cfg, sec(20), 0, 3335)
 	check("started again after a stop", stopped, sec(30.8), time.Time{}, 0)
 	check("its link lost", cut.LinkLost(), sec(10.8), time.Time{}, 0)
-	measured := cut.LinkLost().Observe(cfg, 3335, reading(3335, sec(12)), true, sec(12))
+	measured := cut.LinkLost().Observe(cfg, 3335, reading(3335, sec(12)), true, true, sec(12))
 	check("measured again outside any change", measured, sec(12.5), sec(10), 3335)
 }
 
@@ -949,7 +949,7 @@ func TestFloorHoldTallyCountsTheCappedDraw(t *testing.T) {
 					draw = rd(2000, 4) // still its old draw, inside the cut's response time
 				}
 				grid := rd(gridW, sec)
-				s = s.Observe(cfg, cmdW, draw, drawB.Fresh(draw, now), now)
+				s = s.Observe(cfg, cmdW, draw, drawB.Fresh(draw, now), cmdW > 0, now)
 				sin := site.Inputs{Grid: grid}
 				run = site.NextRun(cfg.Site, run, sin, now)
 				w = site.NextWindow(cfg.Site, w, run, sin, draw, drawB, func(x time.Time) site.Commands { return s.Commanded(cfg, x) },
