@@ -259,7 +259,7 @@ func TestSelfStoppedLoadRetriedBoundedThenNotResponding(t *testing.T) {
 	}
 	tick(32, floor, nil)
 	start := st.SessionStart
-	for k := 33; k <= 36; k++ {
+	for k := 33; k <= 37; k++ {
 		tick(k, 0, nil)
 	}
 	if start != at(32*5*time.Second) || st.Retries != 1 || len(resumes) != 3 {
@@ -278,7 +278,9 @@ func TestResumeIsAGatedStart(t *testing.T) {
 	c := safetycheck.New(t)
 	var st core.State
 	var d core.Decision
-	for k := 0; k <= 2; k++ { // started at once, and never drawing
+	// A resume is a start, so it rests, as any start does, on a draw taken
+	// more than its response time after the last change: the tick after.
+	for k := 0; k <= 3; k++ { // started at once, and never drawing
 		now := at(time.Duration(k) * 5 * time.Second)
 		d, st = c.Decide(cfg, entitled(now, 0), st, now)
 	}
@@ -670,8 +672,10 @@ func TestRestartAfterLossIsNoResume(t *testing.T) {
 			resumedAt = now
 		}
 	}
-	if want := at(time.Minute).Add(cfg.Control.ResponseTime); resumedAt != want || st.Retries != 1 {
-		t.Errorf("first resume at %s, retries %d; want at %s, the response time after the restart",
+	// A resume is a start: it rests on the first draw taken more than the
+	// response time after the restart (ticks 5 s apart).
+	if want := at(time.Minute).Add(cfg.Control.ResponseTime + 5*time.Second); resumedAt != want || st.Retries != 1 {
+		t.Errorf("first resume at %s, retries %d; want at %s, the first tick past the response time after the restart",
 			resumedAt.Sub(t0), st.Retries, want.Sub(t0))
 	}
 }
@@ -810,5 +814,51 @@ func TestReturnDropsThePreLossAlternative(t *testing.T) {
 	_, d, st := lostAndBack(t, cfg, func(st *core.State) { st.Alternative = true }, stoppedOnReturn)
 	if d.Command.W != 0 || d.Binding != core.BindingProtection || st.Alternative {
 		t.Errorf("return seen stopped: %+v, alternative %v; want held off naming %s, not engaged", d, st.Alternative, core.BindingProtection)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3, .C5, DEC-LAYERED-PURE-DECISION-CORE:
+// a load that has left its commanded state by itself is not held running, so
+// its resume is a start judged on the one path, from off: with the site's
+// measurement stale it is not resumed, whether a guaranteed draw or surplus
+// alone entitled it, and its standing command is kept, never raised; once
+// the site's measurement is fresh again, a load its guaranteed draw entitles
+// is resumed, counted once.
+func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
+	for _, guaranteed := range []bool{true, false} {
+		cfg := retrying()
+		c, st := running(t, 3000)
+		var d core.Decision
+		tick := func(k int, w float64, stale bool) {
+			now := at(time.Duration(k) * 5 * time.Second)
+			in := drawing(now, w)
+			if guaranteed {
+				in = entitled(now, w)
+			}
+			if stale {
+				in.Site.Grid.Received = now.Add(-90 * time.Second)
+				in.Site.PV.Received = now.Add(-90 * time.Second)
+			}
+			d, st = c.Decide(cfg, in, st, now)
+		}
+		tick(1, 3000, false)
+		for k := 2; k <= 6; k++ { // stops drawing at 10 s, the site's measurement stale
+			if tick(k, 0, true); d.Resume || st.Retries != 0 || d.Command.W > 3000 || d.Command.W <= 0 {
+				t.Fatalf("guaranteed %v, at %s, stopped by itself, site stale: %+v, retries %d; want no resume, the standing command kept",
+					guaranteed, at(time.Duration(k)*5*time.Second).Sub(t0), d, st.Retries)
+			}
+		}
+		if !guaranteed {
+			continue
+		}
+		resumes := 0
+		for k := 7; k <= 10; k++ {
+			if tick(k, 0, false); d.Resume {
+				resumes++
+			}
+		}
+		if resumes != 1 || st.Retries != 1 {
+			t.Errorf("site fresh again: %d resumes, retries %d; want one", resumes, st.Retries)
+		}
 	}
 }

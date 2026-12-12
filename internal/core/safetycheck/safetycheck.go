@@ -30,7 +30,9 @@
 // off a load commanded to run that has not stopped by itself, and a start
 // only where it turns on a load commanded off that has not started by
 // itself; a load whose run state the record does not know may do either. A
-// command sent as a resume ([core.Decision.Resume]) is a start. A command to
+// command sent as a resume ([core.Decision.Resume]) is a start, and a raise
+// from off: the stale, unconfirmed-change and protection rules judge it as
+// they judge any start (DEC-LAYERED-PURE-DECISION-CORE). A command to
 // run sent before the load was lost no longer holds at it on its return
 // (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING): where it is not seen running
 // then, the next command to run is a start, and where its run state is not
@@ -128,7 +130,7 @@ func (c *Check) StartFrom(cmd core.Command, at time.Time) {
 	if len(c.seen) > 0 {
 		c.tb.Fatalf("safetycheck: StartFrom after %d decisions", len(c.seen))
 	}
-	c.record(cmd, at)
+	c.record(cmd, at, false)
 }
 
 // Tighten adds a condition a fresh load measurement must also meet before it
@@ -203,8 +205,14 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	// before a lost stretch no longer holds at a load not seen running on its
 	// return, so it is off, and the next command to run is judged a raise and
 	// a start from off.
+	// DEC-LAYERED-PURE-DECISION-CORE: a resume is a start of a load that has
+	// stopped by itself, which the system does not hold running, so it is
+	// judged as a raise and a start from off, by the stale, unconfirmed-change
+	// and protection rules alike.
 	prevW := c.last.W
 	switch {
+	case resume:
+		prevW = 0
 	case c.lapsed && obs != protect.Running:
 		prevW = 0
 	case c.last.Keep && !c.run.running:
@@ -252,7 +260,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		}
 	}
 	c.seen = append(c.seen, o)
-	c.record(cmd, now)
+	c.record(cmd, now, resume)
 }
 
 // lostLoad is the check's own reading of a lost load: it has never reported,
@@ -401,9 +409,12 @@ func (c *Check) excused(cfg core.Config, in core.Inputs, now time.Time) bool {
 	return in.Fault || cfg.ImportLimitW > 0 && stale(g, cfg.Site.Grid, now) == "" && g.Value > cfg.ImportLimitW
 }
 
-func (c *Check) record(cmd core.Command, at time.Time) {
-	if cmd != c.last {
+func (c *Check) record(cmd core.Command, at time.Time, resume bool) {
+	if cmd != c.last || resume { // a resume is a change from off
 		c.change = Change{At: at, From: c.last, To: cmd}
+		if resume {
+			c.change.From = core.Command{}
+		}
 		c.pending = true
 	}
 	c.last = cmd

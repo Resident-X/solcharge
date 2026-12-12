@@ -750,6 +750,36 @@ func TestResumeIsJudgedAStart(t *testing.T) {
 	}
 }
 
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-LAYERED-PURE-DECISION-CORE: a
+// resume is a start of a load the system does not hold running, so it is
+// judged as a raise from off: the floor sent as a resume to a load that
+// stopped by itself under 3000 W fails on a stale grid measurement or a stale
+// draw alike; the same command sent as no resume is a reduction of the
+// standing command and passes.
+func TestResumeOnStaleDataFails(t *testing.T) {
+	for name, spoil := range map[string]func(*core.Inputs, time.Time){
+		"grid": func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) },
+		"draw": func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) },
+	} {
+		for _, resume := range []bool{true, false} {
+			rec := &recorder{}
+			c := New(rec)
+			in := fresh(at(0))
+			in.RunState, in.LoadDraw.Value = protect.Running, 3000
+			c.judge(cfg, in, at(0), w(3000))
+			in = fresh(at(30 * time.Second)) // followed, then stopped by itself
+			c.judge(cfg, in, at(30*time.Second), w(3000))
+			now := at(45 * time.Second)
+			in = fresh(now)
+			spoil(&in, now)
+			c.judgeSent(cfg, in, now, w(1400), resume)
+			if fails := slicesContain(rec.errs, "measurement is stale"); fails != resume || len(rec.errs) > 1 {
+				t.Errorf("%s stale, resume %v: failures %v; want a stale failure only for the resume", name, resume, rec.errs)
+			}
+		}
+	}
+}
+
 // SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: by the check's own reading nothing
 // but nothing is sent to a lost load: a stop or a hold of a load lost while
 // running fails as a raise does.
