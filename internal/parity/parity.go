@@ -112,10 +112,11 @@ type Tick struct {
 	// starts before its own latest change, so surplus it measured before that
 	// change counts towards its command.
 	SpansChange bool
-	// MeasuredMet: the predecessor's run of measured surplus alone, from its
-	// first to its latest measured site sample, already lasted as long as its
-	// evidence rule needs, so it did not rise on time counted on to the decision.
-	MeasuredMet bool
+	// Measured: the state of the predecessor's run of measured surplus at the
+	// decision: it did not rise, or it rose and the run alone, from its first
+	// to its latest measured site sample, fell short of what its evidence rule
+	// needs (it counted time on to the decision), or met it.
+	Measured MeasuredRun
 }
 
 // The predecessor's fixed values for a charger that draws less than it is
@@ -567,7 +568,7 @@ func (h *Harness) finish(tb testing.TB) {
 				refusal = fmt.Sprintf("parity: the attribution map cites divergence key %s, which DEC-PREDECESSOR-DIVERGENCES does not list", quoted(unlisted))
 			}
 			attribute = func(sig signature) string {
-				key, ok := h.Attribution[sig.difference()]
+				key, ok := lookup(h.Attribution, sig.difference())
 				switch {
 				case !ok:
 					return ""
@@ -605,7 +606,7 @@ type signature struct {
 	binding      core.Binding
 	hold         string
 	spansChange  bool
-	measuredMet  bool
+	measured     MeasuredRun
 }
 
 // difference is how the tick differs, as the attribution map keys it.
@@ -623,7 +624,7 @@ func (sig signature) difference() Difference {
 	case delta < 0:
 		d = Below
 	}
-	return Difference{Binding: sig.binding, Direction: d, Hold: sig.hold, SpansChange: sig.spansChange, MeasuredMet: sig.measuredMet}
+	return Difference{Binding: sig.binding, Direction: d, Hold: sig.hold, SpansChange: sig.spansChange, Measured: sig.measured}
 }
 
 // diffRun is a stretch of consecutive ticks that differ in the same way.
@@ -643,7 +644,10 @@ func differences(s *stream, keyed bool) (runs []diffRun, n int) {
 			continue
 		}
 		n++
-		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding, hold: r.tick.Hold, spansChange: keyed && r.tick.SpansChange, measuredMet: keyed && r.tick.MeasuredMet}
+		if !keyed {
+			r.tick.SpansChange, r.tick.Measured = false, RunAny
+		}
+		sig := signature{oracle: r.tick.Oracle, core: c, binding: r.core.Binding, hold: r.tick.Hold, spansChange: r.tick.SpansChange, measured: r.tick.Measured}
 		if l := len(runs) - 1; l >= 0 && runs[l].last == i-1 && runs[l].sig == sig {
 			runs[l].last = i
 			continue
@@ -697,7 +701,7 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 		}
 		key := ""
 		if attribute != nil {
-			key = "; " + spans(r.sig.spansChange) + "; " + measured(r.sig.measuredMet)
+			key = "; " + spans(r.sig.spansChange) + "; " + measured(r.sig.measured)
 		}
 		fmt.Fprintf(&b, "  run %d: %s: predecessor %s, new core %s (binding constraint %s; predecessor's hold reason %s%s)\n",
 			i+1, span, r.sig.oracle, r.sig.core, r.sig.binding, holdReason(r.sig.hold), key)
@@ -722,7 +726,7 @@ func report(test string, e Entry, s *stream, divergence string, attribute func(s
 			for i := r.first; i <= r.last; i++ {
 				fmt.Fprintf(&b, "    %s tick %d at %s: predecessor %s, new core %s; binding constraint %s; core %s the predecessor; predecessor's hold reason %s; %s; %s\n",
 					test, i+1, s.ticks[i].tick.Now.Format("2006-01-02 15:04:05 MST"), r.sig.oracle, r.sig.core,
-					r.sig.binding, r.sig.difference().Direction, holdReason(r.sig.hold), spans(r.sig.spansChange), measured(r.sig.measuredMet))
+					r.sig.binding, r.sig.difference().Direction, holdReason(r.sig.hold), spans(r.sig.spansChange), measured(r.sig.measured))
 			}
 		}
 	}
@@ -739,13 +743,15 @@ func spans(b bool) string {
 	return "predecessor's evidence within its change"
 }
 
-// measured names whether the predecessor's measured run alone met its
-// evidence need.
-func measured(b bool) string {
-	if b {
+// measured names the state of the predecessor's measured run.
+func measured(m MeasuredRun) string {
+	switch m {
+	case RunMetNeed:
 		return "predecessor's measured run met its need"
+	case RunFellShort:
+		return "predecessor's measured run short of its need"
 	}
-	return "predecessor's measured run short of its need"
+	return "predecessor did not rise"
 }
 
 // holdReason names the predecessor's hold reason, "none" when it gives none.
@@ -783,4 +789,15 @@ func draw(k Tick) string {
 		return "none (charger not connected)"
 	}
 	return reading(k.ChargerW, k.MeterAt, k.Now)
+}
+
+// lookup finds the attribution entry for a tick's difference: one that names
+// its measured-run state, or else one that declares it a don't-care (RunAny).
+func lookup(m map[Difference]string, d Difference) (string, bool) {
+	if k, ok := m[d]; ok {
+		return k, true
+	}
+	d.Measured = RunAny
+	k, ok := m[d]
+	return k, ok
 }

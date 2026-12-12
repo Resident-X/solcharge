@@ -78,7 +78,7 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
 		Hold:           string(r.Hold),
 		SpansChange:    evidenceSpansChange(p, st, next, r, now),
-		MeasuredMet:    measuredRunMetNeed(p, st, next, r, now),
+		Measured:       measuredRunMetNeed(p, st, next, r, now),
 	})
 	return r, next
 }
@@ -102,24 +102,28 @@ func evidenceSpansChange(p Params, st, next State, r Result, now time.Time) bool
 	return !start.IsZero() && start.Before(st.LastChange)
 }
 
-// measuredRunMetNeed reports whether the predecessor's run of measured surplus
-// alone, from its first to its latest measured site sample (no time counted on
+// measuredRunMetNeed judges the predecessor's run of measured surplus: it did
+// not rise (not charging, no higher limit, or no run), fell short, or met its
+// need. The run alone, from its first to its latest measured site sample (no time counted on
 // to the decision), already lasted as long as its evidence rule needs for the
 // level it rose to: clamp(Δ × EvidenceSPerA, EvidenceMin, ProvenWindow) above
-// the current it offered. A decision that did not rise, or has no such run, is
-// false. The post-drop backoff is not applied.
-func measuredRunMetNeed(p Params, st, next State, r Result, now time.Time) bool {
+// the current it offered. A rise with no such run counts as short. The
+// post-drop backoff is not applied.
+func measuredRunMetNeed(p Params, st, next State, r Result, now time.Time) parity.MeasuredRun {
 	target := next.LimitA
 	if !next.Charging || target <= st.LimitA {
-		return false
+		return parity.RunDidNotRise
 	}
 	start, lastAt := evidenceRun(p, st.LimitA, target, next.Proven, r, now)
 	if start.IsZero() {
-		return false
+		return parity.RunFellShort
 	}
 	need := time.Duration((target - st.LimitA) * p.EvidenceSPerA * float64(time.Second))
 	need = min(max(need, p.EvidenceMin), max(p.ProvenWindow, p.EvidenceMin))
-	return lastAt.Sub(start) >= need
+	if lastAt.Sub(start) >= need {
+		return parity.RunMetNeed
+	}
+	return parity.RunFellShort
 }
 
 // evidenceRun is the receive time of the oldest sample of the predecessor's

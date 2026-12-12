@@ -276,13 +276,13 @@ func TestMeasuredRunMetNeed(t *testing.T) {
 		proven []sample
 		limit  float64
 		charge bool
-		want   bool
+		want   parity.MeasuredRun
 	}{
-		{"measured run lasts the need", run(0, need+6), 12, true, true},
-		{"measured run short, the rest counted on to the decision", run(0, need-6), 12, true, false},
-		{"no rise", run(0, need+6), 10, true, false},
-		{"not charging", run(0, need+6), 12, false, false},
-		{"no run", nil, 12, true, false},
+		{"measured run lasts the need", run(0, need+6), 12, true, parity.RunMetNeed},
+		{"measured run short, the rest counted on to the decision", run(0, need-6), 12, true, parity.RunFellShort},
+		{"no rise", run(0, need+6), 10, true, parity.RunDidNotRise},
+		{"not charging", run(0, need+6), 12, false, parity.RunDidNotRise},
+		{"a rise with no run", nil, 12, true, parity.RunFellShort},
 	} {
 		st := State{LimitA: 10}
 		next := State{LimitA: c.limit, Charging: c.charge, Proven: c.proven}

@@ -753,8 +753,9 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	ticks := []Tick{tick(0, pause, 0), tick(1, pause, 0), tick(2, charge10, 0), tick(3, charge10, 0), tick(4, pause, 0)}
 	ticks[2].Hold, ticks[3].Hold = "start", "gap"
 	ticks[3].SpansChange = true
+	ticks[2].Measured, ticks[3].Measured = RunDidNotRise, RunFellShort
 	start := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start"}
-	gap := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true}
+	gap := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunFellShort}
 
 	ft, _ := attributed(map[Difference]string{start: "grid-budget-dropped", gap: "grid-budget-dropped"}, false, ticks...)
 	if len(ft.errs) != 0 {
@@ -766,7 +767,7 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	for _, want := range []string{
 		"oracle test TestSeeded/2026-12-07/feed.csv (stream 1; judged tick by tick through the attribution map)",
 		"2 of 5 ticks differ, in 2 run(s)",
-		"run 1: tick 3 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason start; predecessor's evidence within its change; predecessor's measured run short of its need)",
+		"run 1: tick 3 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason start; predecessor's evidence within its change; predecessor did not rise)",
 		"run 2: tick 4 (1 tick): predecessor charge 10 A, new core off (binding constraint no-sustained-surplus; predecessor's hold reason gap; predecessor's evidence spans its change; predecessor's measured run short of its need)",
 		`core below the predecessor, attributed to "grid-budget-dropped"`,
 		`divergence: 2 tick(s) attributed to "grid-budget-dropped"`,
@@ -813,14 +814,14 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	// measured run having met its need, is another mechanism, not attributed;
 	// the report names it.
 	metTicks := slices.Clone(ticks)
-	metTicks[3].MeasuredMet = true
+	metTicks[3].Measured = RunMetNeed
 	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", gap: "grid-budget-dropped"}, false, metTicks...)
 	if len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "predecessor's measured run met its need") ||
 		!strings.Contains(ft.errs[0], "1 tick(s) attributed to no divergence") {
 		t.Errorf("a measured run that met its need where the map attributes it short: %v", ft.errs)
 	}
 	met := gap
-	met.MeasuredMet = true
+	met.Measured = RunMetNeed
 	ft, _ = attributed(map[Difference]string{start: "grid-budget-dropped", met: "grid-budget-dropped"}, false, metTicks...)
 	if len(ft.errs) != 0 {
 		t.Errorf("a measured run that met its need where the map attributes it so: %v", ft.errs)
@@ -994,6 +995,59 @@ func TestFollowedStopStartsTheMinimumOffHold(t *testing.T) {
 		}
 		if !s.state.AutoStoppedAt.Equal(c.want) {
 			t.Errorf("%s: stopped on its own at %v, want %v", c.name, s.state.AutoStoppedAt, c.want)
+		}
+	}
+}
+
+// SOL-CORE-RECORDED-DAY-PARITY.C1: the map declares the measured-run part in
+// each entry, so which entries ignore it is pinned here: the persistence
+// entries on an evidence, gap or hysteresis hold require a short run, the
+// pairing and run-break entries a run that met its need, and every other
+// entry, those whose hold means the predecessor did not rise among them,
+// declares it a don't-care.
+func TestAttributionDeclaresMeasuredRun(t *testing.T) {
+	rises := map[string]bool{"evidence": true, "gap": true, "hysteresis": true}
+	for d, key := range Attribution {
+		want := RunAny
+		switch {
+		case key == persisted && rises[d.Hold] && d.Binding == core.BindingNoSustainedSurplus:
+			want = RunFellShort
+		case (key == paired && d.Binding == core.BindingNoSustainedSurplus) || key == runBreaks:
+			want = RunMetNeed
+		}
+		if d.Measured != want {
+			t.Errorf("%+v (%s): measured-run part %d, want %d", d, key, d.Measured, want)
+		}
+		if d.Measured != RunAny && !rises[d.Hold] {
+			t.Errorf("%+v: hold %q does not mean the predecessor rose, yet the entry claims a measured-run state", d, d.Hold)
+		}
+	}
+}
+
+// A tick on which the predecessor did not rise does not take an entry that
+// requires a short or a met run, and a don't-care entry takes any state.
+func TestLookupMeasuredRun(t *testing.T) {
+	key := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence"}
+	m := map[Difference]string{}
+	short := key
+	short.Measured = RunFellShort
+	m[short] = "a"
+	for _, c := range []struct {
+		state MeasuredRun
+		want  bool
+	}{{RunDidNotRise, false}, {RunFellShort, true}, {RunMetNeed, false}} {
+		d := key
+		d.Measured = c.state
+		if _, ok := lookup(m, d); ok != c.want {
+			t.Errorf("state %d against a short-run entry: %v, want %v", c.state, ok, c.want)
+		}
+	}
+	m = map[Difference]string{key: "b"}
+	for _, s := range []MeasuredRun{RunDidNotRise, RunFellShort, RunMetNeed} {
+		d := key
+		d.Measured = s
+		if _, ok := lookup(m, d); !ok {
+			t.Errorf("state %d against a don't-care entry is not attributed", s)
 		}
 	}
 }

@@ -146,15 +146,38 @@ type Difference struct {
 	Direction   Direction
 	Hold        string
 	SpansChange bool
-	MeasuredMet bool
+	Measured    MeasuredRun
 }
+
+// MeasuredRun is the fifth part of a [Difference]: where the predecessor's own
+// measured run of surplus stood at the tick, in three states.
+type MeasuredRun int
+
+const (
+	// RunAny, written in an attribution entry only, declares the part a
+	// don't-care: the entry's mechanism does not depend on it. It matches
+	// every state; a tick never has it.
+	RunAny MeasuredRun = iota
+	// RunDidNotRise: the predecessor did not rise at this decision.
+	RunDidNotRise
+	// RunFellShort: the predecessor rose, and its measured run alone fell
+	// short of its evidence need, so it counted time on to the decision.
+	RunFellShort
+	// RunMetNeed: the predecessor rose, and its measured run alone met its
+	// evidence need.
+	RunMetNeed
+)
 
 // Attribution assigns each way a tick of a recorded day can differ to the
 // divergence of DEC-PREDECESSOR-DIVERGENCES it rests on. Every divergence it
-// cites must be listed, as for exclusions. Each entry names one mechanism,
-// checked on the recorded ticks it attributes; the hold reasons are the
-// predecessor's own (its Hold values), and spans is whether the predecessor's
-// run of surplus evidence starts before its own latest change.
+// cites must be listed, as for exclusions. Each entry names one mechanism;
+// the hold reasons are the predecessor's own (its Hold values), spans is
+// whether the predecessor's run of surplus evidence starts before its own
+// latest change, and Measured is the three-state [MeasuredRun], RunAny where
+// the mechanism does not depend on it, declared in the entry itself. No entry
+// whose hold means the predecessor did not rise names a state. The replay
+// judges every differing tick against these entries; it does not check an
+// entry against the ticks it attributes beyond that.
 var Attribution = map[Difference]string{
 	// The core counts the load at the most it can have drawn when the site
 	// measurement was taken, so a measurement taken while the predecessor's
@@ -164,10 +187,10 @@ var Attribution = map[Difference]string{
 	// reduced, reading and cut below the export margin, to its floor where
 	// that is below it; where its evidence spans its change, the cut is the
 	// same.
-	{Binding: core.BindingImportCut, Direction: Above, Hold: "cut"}:                      highest,
-	{Binding: core.BindingUnconfirmed, Direction: Above, Hold: "cut"}:                    highest,
-	{Binding: core.BindingUnconfirmed, Direction: Above, Hold: "cut", SpansChange: true}: highest,
-	{Binding: core.BindingUnconfirmed, Direction: Above, Hold: "floor_dip"}:              highest,
+	{Binding: core.BindingImportCut, Direction: Above, Hold: "cut", Measured: RunAny}:                      highest,
+	{Binding: core.BindingUnconfirmed, Direction: Above, Hold: "cut", Measured: RunAny}:                    highest,
+	{Binding: core.BindingUnconfirmed, Direction: Above, Hold: "cut", SpansChange: true, Measured: RunAny}: highest,
+	{Binding: core.BindingUnconfirmed, Direction: Above, Hold: "floor_dip", Measured: RunAny}:              highest,
 
 	// A load reading taken before the response time of the predecessor's
 	// last cut had passed counts, for a later site measurement, at the
@@ -176,90 +199,73 @@ var Attribution = map[Difference]string{
 	// margin, where the predecessor counted the reading and left import just
 	// above it. Re-anchored to the predecessor's command, the core cuts again
 	// on the same site measurement while the predecessor waits to confirm.
-	{Binding: core.BindingImportCut, Direction: Below, Hold: "cut"}:                        usualExcess,
-	{Binding: core.BindingImportCut, Direction: Below, Hold: "confirm"}:                    usualExcess,
-	{Binding: core.BindingImportCut, Direction: Below, Hold: "confirm", SpansChange: true}: usualExcess,
+	{Binding: core.BindingImportCut, Direction: Below, Hold: "cut", Measured: RunAny}:                        usualExcess,
+	{Binding: core.BindingImportCut, Direction: Below, Hold: "confirm", Measured: RunAny}:                    usualExcess,
+	{Binding: core.BindingImportCut, Direction: Below, Hold: "confirm", SpansChange: true, Measured: RunAny}: usualExcess,
 
 	// The predecessor's own cycling-load rule held it below the level before
 	// a drop the core recognised no cycle in, or below the core's own hold
 	// through a cycle; and where the core recognised a cycle from its cuts,
 	// it held through it while the predecessor rose.
-	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "cycle_load"}:         cycling,
-	{Binding: core.BindingHysteresis, Direction: Above, Hold: "cycle_load"}:                 cycling,
-	{Binding: core.BindingLatest, Direction: Above, Hold: "cycle_load"}:                     cycling,
-	{Binding: core.BindingCycling, Direction: Above, Hold: "cycle_load"}:                    cycling,
-	{Binding: core.BindingCycling, Direction: Below, Hold: "evidence"}:                      cycling,
-	{Binding: core.BindingCycling, Direction: Below, Hold: "evidence", SpansChange: true}:   cycling,
-	{Binding: core.BindingCycling, Direction: Below, Hold: "hysteresis"}:                    cycling,
-	{Binding: core.BindingCycling, Direction: Below, Hold: "hysteresis", SpansChange: true}: cycling,
-	{Binding: core.BindingCycling, Direction: Below, Hold: "gap"}:                           cycling,
-	{Binding: core.BindingCycling, Direction: Below, Hold: "gap", SpansChange: true}:        cycling,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "cycle_load", Measured: RunAny}:         cycling,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "cycle_load", Measured: RunAny}:                 cycling,
+	{Binding: core.BindingLatest, Direction: Above, Hold: "cycle_load", Measured: RunAny}:                     cycling,
+	{Binding: core.BindingCycling, Direction: Above, Hold: "cycle_load", Measured: RunAny}:                    cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "evidence", Measured: RunAny}:                      cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "evidence", SpansChange: true, Measured: RunAny}:   cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "hysteresis", Measured: RunAny}:                    cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "hysteresis", SpansChange: true, Measured: RunAny}: cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "gap", Measured: RunAny}:                           cycling,
+	{Binding: core.BindingCycling, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunAny}:        cycling,
 
 	// After a change, the core counts the site measurements taken once the
 	// load's response time has passed; the predecessor set them aside until a
 	// load reading after its settle allowance had arrived, holding for
 	// confirmation or for evidence it had not yet counted, so the core rose
 	// sooner (where it also held below a cycle it recognised, by that hold).
-	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "evidence"}:                   afterResponse,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "confirm", SpansChange: true}: afterResponse,
-	{Binding: core.BindingHysteresis, Direction: Above, Hold: "evidence"}:                           afterResponse,
-	{Binding: core.BindingHysteresis, Direction: Above, Hold: "confirm", SpansChange: true}:         afterResponse,
-	{Binding: core.BindingLatest, Direction: Above, Hold: "evidence"}:                               afterResponse,
-	{Binding: core.BindingLatest, Direction: Above, Hold: "evidence", SpansChange: true}:            afterResponse,
-	{Binding: core.BindingCycling, Direction: Above, Hold: "evidence"}:                              afterResponse,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "evidence", Measured: RunAny}:                   afterResponse,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "confirm", SpansChange: true, Measured: RunAny}: afterResponse,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "evidence", Measured: RunAny}:                           afterResponse,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "confirm", SpansChange: true, Measured: RunAny}:         afterResponse,
+	{Binding: core.BindingLatest, Direction: Above, Hold: "evidence", Measured: RunAny}:                               afterResponse,
+	{Binding: core.BindingLatest, Direction: Above, Hold: "evidence", SpansChange: true, Measured: RunAny}:            afterResponse,
+	{Binding: core.BindingCycling, Direction: Above, Hold: "evidence", Measured: RunAny}:                              afterResponse,
 
 	// The predecessor rose on a run of surplus evidence that starts before
 	// its own latest change, bridging the site measurements it set aside
 	// while that change took effect; the core's run ends at a measurement
 	// taken mid-change, so it rose later, on surplus measured since.
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", SpansChange: true, MeasuredMet: true}:   runBreaks,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, MeasuredMet: true}:        runBreaks,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", SpansChange: true, MeasuredMet: true}: runBreaks,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", SpansChange: true, Measured: RunMetNeed}:   runBreaks,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunMetNeed}:        runBreaks,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", SpansChange: true, Measured: RunMetNeed}: runBreaks,
 
 	// A start rests on surplus persisted from the first to the latest site
 	// measurement showing it; the predecessor counted from the decision that
 	// first saw it to the current one, so it started a measurement interval
 	// earlier, or, held by its start delay, later.
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start"}: persisted,
-	{Binding: core.BindingHysteresis, Direction: Above, Hold: "start_delay"}:   persisted,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start", Measured: RunAny}: persisted,
+	{Binding: core.BindingHysteresis, Direction: Above, Hold: "start_delay", Measured: RunAny}:   persisted,
 	// Where its measured run was short of its need, it rose only by counting
 	// time on to the decision, so the core's run of measured surplus rose later.
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence"}:   persisted,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap"}:        persisted,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis"}: persisted,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", Measured: RunFellShort}:   persisted,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", Measured: RunFellShort}:        persisted,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", Measured: RunFellShort}: persisted,
 
 	// The floor hold counts the import of its spell only; the predecessor
 	// also counted the decision interval before it and stopped a decision
 	// earlier.
-	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "below_floor"}: withinSpell,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Above, Hold: "below_floor", Measured: RunAny}: withinSpell,
 
 	// A site measurement is used for a start or rise only once the load has
 	// been measured after it, the load counted at the lower of its
 	// measurements either side, where the predecessor paired the latest of
 	// each: the core waits for the load's reading, or rises a step less at the
 	// edge of the hysteresis.
-	{Binding: core.BindingAwaitingLoadReading, Direction: Below, Hold: "start"}:                        paired,
-	{Binding: core.BindingHysteresis, Direction: Below, Hold: "gap"}:                                   paired,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", MeasuredMet: true}:   paired,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", MeasuredMet: true}:        paired,
-	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", MeasuredMet: true}: paired,
-}
-
-// Whether the predecessor's measured run alone met its evidence need tells
-// two mechanisms apart only where a rise in the core's run was later than the
-// predecessor's with the predecessor's evidence within its change; everywhere
-// else an entry holds whichever way it is, and its twin is added here.
-func init() {
-	for d, a := range Attribution {
-		if d.MeasuredMet || (d.Binding == core.BindingNoSustainedSurplus && d.Direction == Below && !d.SpansChange &&
-			(d.Hold == "evidence" || d.Hold == "gap" || d.Hold == "hysteresis")) {
-			continue
-		}
-		d.MeasuredMet = true
-		if _, ok := Attribution[d]; !ok {
-			Attribution[d] = a
-		}
-	}
+	{Binding: core.BindingAwaitingLoadReading, Direction: Below, Hold: "start", Measured: RunAny}:         paired,
+	{Binding: core.BindingHysteresis, Direction: Below, Hold: "gap", Measured: RunAny}:                    paired,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "evidence", Measured: RunMetNeed}:   paired,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", Measured: RunMetNeed}:        paired,
+	{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "hysteresis", Measured: RunMetNeed}: paired,
 }
 
 // RecordedDayTest is the recorded-day replay, the one test judged tick by
