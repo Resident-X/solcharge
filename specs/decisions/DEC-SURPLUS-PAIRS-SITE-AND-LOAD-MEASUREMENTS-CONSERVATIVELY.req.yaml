@@ -1,0 +1,37 @@
+id: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+type: decision
+category: tactical
+title: A site measurement counts once each load has been measured after it, with each load's draw at the lower of its measurements either side
+status: active
+version: 1
+text: |
+  Surplus is the site measurement net of each controlled load's own measured draw, and the two are measured at different moments. A site measurement is used as surplus evidence only once each controlled load's own draw has been measured after it, and each load's draw is counted at the lower of its measurements just before and just after that site measurement. When the two measurements disagree about when a load's draw changed, the figure errs towards less surplus: a load that started or stopped drawing on its own between them never makes surplus look larger than it was. A start or raise waits at most until the load's next measurement, and while it waits the decision names that wait as its binding constraint.
+rationale: |
+  ## Context
+  The grid meter and each load's meter report on their own schedules. Every surplus figure combines readings taken at different moments, so a load that changes its own draw between them (a thermostat, a car's battery management, a load resuming after a restart) can make surplus look larger or smaller than it was. Building the single-load core showed that each simple pairing either overstates surplus (a start into import) or can stall starts indefinitely.
+
+  ## Trade-offs
+  The site owner (PER-OWNER-001) needs little unintended import and needs met without attention; a stall silently breaks the second and cannot be diagnosed from the home-automation view, while a brief over-offer shows as import, is cut on the next measurement and is attributed. The chosen rule avoids both for any load whose draw changes at most once between two of its own measurements; a load whose draw dips and recovers between two of its measurements can still be over-offered until the next site measurement shows the import, which the immediate cut on import bounds. Decisions wait up to one load-measurement interval. The installer (PER-INSTALLER-001) configures nothing for it; how often each load's meter reports is a fact of its device type and installation.
+
+  ## Reversibility
+  Local to the site layer's sample construction; replaceable without changing requirements.
+
+  ## Consequences
+  With several loads, a site measurement becomes evidence once every controlled load's draw has been measured after it. A load whose meter reports much less often than the site meter slows every decision that depends on it.
+options_considered:
+  - option: Use a site measurement once each load's draw has been measured after it, counting each load's draw at the lower of its measurements just before and just after
+    reason_rejected: ""
+  - option: Pair the latest site measurement with the latest measurement of each load's draw (the predecessor)
+    reason_rejected: Overstates surplus when a load starts drawing on its own between the two measurements, which starts or raises another load into import.
+  - option: Act only when the load's latest measurement is newer than the latest site measurement
+    reason_rejected: Never acts when the load's meter reports just before the site meter at the same rate, so a load can be held back for a whole day; the owner sees only that it is waiting.
+  - option: Pair a load measurement with the next site measurement after it
+    reason_rejected: Stalls in the same way as requiring the load measurement to be newer, mirrored; and still overstates when the load changes after its measurement.
+  - option: Count a load's draw as zero whenever its measurement is not simultaneous with the site measurement
+    reason_rejected: Surplus net of a running load would always omit that load's own draw, so a running load could never be raised.
+chosen: Use a site measurement once each load's draw has been measured after it, counting each load's draw at the lower of its measurements just before and just after
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: addresses
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C5
+    type: addresses

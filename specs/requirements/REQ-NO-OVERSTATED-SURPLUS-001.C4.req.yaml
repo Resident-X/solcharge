@@ -1,0 +1,14 @@
+id: REQ-NO-OVERSTATED-SURPLUS-001.C4
+type: criterion
+title: Measurements taken at different moments never overstate surplus
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  No raise or start rests on a surplus figure that a change in a load's own draw, between that load's measurement and the site measurement it is combined with, could have overstated.
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001
+    type: criterion-of
+  - target: REQ-CHANGE-CONFIRMATION-001.C2
+    type: supersedes

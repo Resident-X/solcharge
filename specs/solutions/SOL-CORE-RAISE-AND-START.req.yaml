@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Raises and starts of one continuous load rest only on confirmed, persisted surplus
 status: active
-version: 2
+version: 3
 text: |
   Adds the continuous-load controller's upward path: evidence-proportional raises bounded by the latest measurement and persisted surplus, starts on surplus that sustained the floor, confirmation of the last change before any raise, and a bounded offer to a load that takes less than it is offered, matched against the predecessor's tests.
 
@@ -49,14 +49,18 @@ links:
     type: targets
   - target: REQ-START-SUSTAINED-001.C2
     type: targets
-  - target: REQ-CHANGE-CONFIRMATION-001.C2
-    type: targets
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
     type: targets
   - target: REQ-UNDERDRAW-HEADROOM-001.C1
     type: targets
   - target: REQ-UNDERDRAW-HEADROOM-001.C2
     type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C5
+    type: targets
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
 brief_confirmation:
   confirmer: claude-opus-5-5 (independent brief reviewer, run crun-57c1fa0397976544)
   fingerprint: a39bc30460097abe40d140a211597b5f1202e55403a7250b22662e6e5efa8578

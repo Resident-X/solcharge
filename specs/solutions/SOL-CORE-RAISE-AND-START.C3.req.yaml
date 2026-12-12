@@ -2,11 +2,11 @@ id: SOL-CORE-RAISE-AND-START.C3
 type: criterion
 title: Only a current measurement of the load's own draw confirms its last change
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  A load measurement taken less than the device type's declared response time after a change never confirms that change, and a raise never relies on a load measurement older than the site measurement it uses, even when that load measurement was taken after the change. A site measurement taken between a commanded change and the first measurement showing the load's response, or the end of its declared response time if that comes first, justifies holding or reducing draw and never raising it; a load that has not responded by then is treated as not following. Such a measurement, and a site measurement taken while the load's own draw is not freshly measured, ends any stretch of sustained surplus: evidence for a start or rise restarts after it, and only a span with no site measurement is bridged, within the configured gap bound. The unconfirmed state ends at the first confirming measurement; while it holds a raise back the core's decision names it as the binding constraint, the only surface in this slice that reads it. Out of scope: pursuing a reduction the load refuses.
+  A load measurement taken less than the device type's declared response time after a change never confirms that change. A site measurement is used as evidence for a start or raise only once the load's own draw has been measured after it, with the load's draw counted at the lower of its measurements just before and just after that site measurement; while a start or raise waits for that measurement, the core's decision names the wait as its binding constraint. A site measurement taken between a commanded change and the first measurement showing the load's response, or the end of its declared response time if that comes first, justifies holding or reducing draw and never raising it; a load that has not responded by then is treated as not following. Such a measurement, and a site measurement taken while the load's own draw is not freshly measured, ends any stretch of sustained surplus: evidence for a start or rise restarts after it, and only a span with no site measurement is bridged, within the configured gap bound. The unconfirmed state ends at the first confirming measurement; while it holds a raise back the core's decision names it as the binding constraint, the only surface in this slice that reads it. Out of scope: pursuing a reduction the load refuses.
 links:
   - target: SOL-CORE-RAISE-AND-START
     type: criterion-of
