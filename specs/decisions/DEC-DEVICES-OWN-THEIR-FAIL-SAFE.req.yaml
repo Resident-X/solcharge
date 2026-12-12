@@ -3,10 +3,12 @@ type: decision
 category: tactical
 title: Fail-safe is enforced by each device; planning and deadlines are kept in the system
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
   When the system stops refreshing control, every device falls back by itself. The device's fallback keeps the household served (for example hot water from the heater's own schedule) but is not the optimiser.
+
+  While the system has lost the link to a load, the device's fallback, not the system's last command, controls it. On the link's return the system's earlier command therefore no longer holds: a load not seen running is off as far as the system is concerned, and every rule that reads the command in force (the stale-data hold, the start rules, the declared protections, and the independent safety check) reads it as off, so the restart is a start judged like any other and is capped at the floor. A load seen running on its return is taken over at no more than its floor.
 rationale: |
   ## Context
   The predecessor relied on the charger's failsafe profile; the water heater firmware offers an external-control lease that expires to its local schedule.
