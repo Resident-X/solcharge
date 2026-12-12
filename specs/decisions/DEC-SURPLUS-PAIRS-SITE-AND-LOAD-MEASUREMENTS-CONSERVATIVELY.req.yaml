@@ -11,7 +11,7 @@ rationale: |
   The grid meter and each load's meter report on their own schedules, and some load meters are silent for long periods (an EV charger reports its draw only during a charging session). Every surplus figure combines readings taken at different moments, so a load that changes its own draw between them (a thermostat, a car's battery management, a load resuming after a restart) can make surplus look larger or smaller than it was. Building the single-load core showed that each simple pairing either overstates surplus (a start into import) or can stall or delay starts.
 
   ## Trade-offs
-  The site owner (PER-OWNER-001) needs little unintended import and needs met without attention; a stall silently breaks the second and cannot be diagnosed from the home-automation view, while a brief over-offer shows as import, is cut on the next measurement and is attributed. Counting each load at the lowest draw its measurements allow, and at zero where it has none, can never overstate surplus, so it needs no device-specific guarantee; its cost is that a running load whose meter is silent makes surplus look smaller, which can only hold loads back. A car plugged in after a sunny spell starts at once, as the household expects (REQ-START-SUSTAINED-001.C2). A load whose draw dips and recovers between two of its own measurements can still be over-offered until the next site measurement shows the import, which the immediate cut on import bounds. Decisions wait up to one load-measurement interval. The installer (PER-INSTALLER-001) configures nothing for it.
+  The site owner (PER-OWNER-001) needs little unintended import and needs met without attention; a stall silently breaks the second and cannot be diagnosed from the home-automation view, while a brief over-offer shows as import, is cut on the next measurement and is attributed. Counting each load at the lowest draw its measurements allow, and at the lowest it can plausibly be (zero, or the configured lower bound of its plausible readings where that is below zero) where it has none, can never overstate surplus, so it needs no device-specific guarantee; its cost is that a running load whose meter is silent makes surplus look smaller, which can only hold loads back. A car plugged in after a sunny spell starts at once, as the household expects (REQ-START-SUSTAINED-001.C2). A load whose draw dips and recovers between two of its own measurements can still be over-offered until the next site measurement shows the import, which the immediate cut on import bounds. Decisions wait up to one load-measurement interval. The installer (PER-INSTALLER-001) configures nothing for it.
 
   ## Reversibility
   Local to the site layer's sample construction; replaceable without changing requirements.
@@ -19,19 +19,19 @@ rationale: |
   ## Consequences
   With several loads, a site measurement becomes evidence once every controlled load's draw has been measured at or after it, or is counted at zero. A load whose meter reports much less often than the site meter slows every decision that depends on it.
 options_considered:
-  - option: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at zero where it has no fresh measurement before
+  - option: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at the lowest it can plausibly be where it has no fresh measurement before
     reason_rejected: ""
   - option: Pair the latest site measurement with the latest measurement of each load's draw (the predecessor)
-    reason_rejected: Overstates surplus when a load starts drawing on its own between the two measurements, which starts or raises another load into import.
+    reason_rejected: ""
   - option: Act only when the load's latest measurement is newer than the latest site measurement
-    reason_rejected: Never acts when the load's meter reports just before the site meter at the same rate, so a load can be held back for a whole day; the owner sees only that it is waiting.
+    reason_rejected: ""
   - option: Pair a load measurement with the next site measurement after it
-    reason_rejected: Stalls in the same way as requiring the load measurement to be newer, mirrored; and still overstates when the load changes after its measurement.
+    reason_rejected: ""
   - option: Let a site measurement taken while a load's own draw is not freshly measured end the evidence
-    reason_rejected: A charger that reports only during a session could never start at once when plugged in after a sunny spell (REQ-START-SUSTAINED-001.C2), though counting its draw at zero can never overstate surplus.
+    reason_rejected: ""
   - option: Count a load at zero only when its device type declares it draws nothing while unavailable
-    reason_rejected: Needs a device-specific guarantee for what the lowest-possible-draw bound already makes safe for every load.
-chosen: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at zero where it has no fresh measurement before
+    reason_rejected: ""
+chosen: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at the lowest it can plausibly be where it has no fresh measurement before
 links:
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
     type: addresses
