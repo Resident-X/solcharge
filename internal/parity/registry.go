@@ -58,11 +58,18 @@ const (
 	budget     = "grid-budget-dropped"
 	cycling    = "cycling-from-cuts-alone"
 	waitsSite  = "guaranteed-draw-waits-for-site-data"
+	limitOff   = "import-limit-cuts-to-off"
+	calibrated = "calibration-proposed-not-applied"
+	tuning     = "tuning-holds-delay-no-stop"
+	atOnce     = "forced-run-at-once"
+	changes    = "change-budget-dropped"
+	forcedCap  = "underdraw-headroom-in-forced-run"
+	calibStep  = "calibration-at-declared-resolution"
+	afterStop  = "start-after-stop-waits-for-confirmation"
 )
 
 // Owners of pending predecessor tests.
 const (
-	requests = "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS"
 	lost     = "SOL-CORE-LOST-LOADS-AND-FULL-PARITY"
 	energy   = "TSK-ENERGY-ACCOUNTING.C2"
 	schedule = "TSK-MULTI-LOAD-CONTROL.C2"
@@ -181,37 +188,79 @@ var Registry = map[string]Entry{
 	// was not similar; and it ends the hold two ticks before it, measuring
 	// the swing over its configured window.
 	"TestCyclingLoadRecognised": excluded(paired, cycling),
-	// An import ceiling under a forced run.
-	"TestImportCeiling": pending(requests),
+	// An import ceiling under a forced run: the forced run starts at once at
+	// the headroom under the ceiling where the predecessor crept up to it; the
+	// reduction after 30 s above it is the same; with the house alone above it
+	// the core reduces the load to off where the predecessor held its floor.
+	"TestImportCeiling": excluded(atOnce, limitOff),
 
 	// Boosts and forced runs, stops, dwell, pause budgets, pause methods,
-	// restarts, and a device limiting or rounding its draw.
-	"TestCarLimitedFastStaysAtMax":             pending(requests), // a forced run
-	"TestNoRampWithoutTransaction":             pending(requests), // a forced run
-	"TestCarMaxHint":                           pending(requests), // a learned limit
-	"TestRelayBudgetPerHour":                   pending(requests),
-	"TestRelayBudgetPerDayAndUserStopsCounted": pending(requests),
-	"TestCalibrateHoldsLimitCappedAtHardMax":   pending(requests),
-	"TestCalibrateOverruledBySafety":           pending(requests),
-	"TestAfterCalibrationRestartsAtFloor":      pending(requests),
-	"TestRestartStartsAtFloorAndRamps":         pending(requests),
-	"TestMinOnDwell":                           pending(requests),
-	"TestMinOffDwellAndModeChangeBypass":       pending(requests),
-	"TestStaleDataFast":                        pending(requests),
-	"TestFault":                                pending(requests),
-	"TestEffectiveMax":                         pending(requests),
-	"TestPrecedence":                           pending(requests),
-	"TestBoostExpiry":                          pending(requests),
-	"TestBoostSurvivesRestartAndIgnoresTarget": pending(requests),
-	"TestPauseMethodNone":                      pending(requests),
-	"TestOffStopsEvenWithPauseMethodNone":      pending(requests),
-	"TestRestartAdoptsChargingTransaction":     pending(requests),
-	"TestNightFastUsesFastCurrent":             pending(requests),
-	"TestNightBoost":                           pending(requests),
-	"TestProfileSoftCap":                       pending(requests),
+	// restarts, and a device limiting or rounding its draw. The predecessor's
+	// fast mode, boosts included, is a forced run at its effective maximum, its
+	// off mode a stop request and a calibration a forced run at the calibration
+	// current; its minimum off dwell is the core's minimum off hold, and its
+	// minimum on dwell and pause and change budgets are tuning the core does
+	// not keep (see CoreInputs and CoreConfig).
+	//
+	// A forced run goes to its set power in one change where the predecessor
+	// crept up from the floor; the stops, expiries and lowered rates give the
+	// same commands on the same ticks.
+	"TestBoostExpiry":                          excluded(atOnce),
+	"TestBoostSurvivesRestartAndIgnoresTarget": excluded(atOnce),
+	"TestOffStopsEvenWithPauseMethodNone":      excluded(atOnce),
+	// Forced runs at once as above; the solar and minimum-power cases rise on
+	// the evidence and, fed the predecessor's draw once the commands differ,
+	// hold as unconfirmed while it is above their command (see the rise
+	// exclusions above).
+	"TestEffectiveMax":                 excluded(rise, atOnce),
+	"TestRestartStartsAtFloorAndRamps": excluded(rise, atOnce),
+	// The vehicle draws 16 A: the core offers it its draw plus the headroom,
+	// 18 A, where the predecessor kept its fast mode at 32 A.
+	"TestCarLimitedFastStaysAtMax": excluded(atOnce, forcedCap),
+	// No meter readings until the transaction starts, so the core does not
+	// start the load where the predecessor held its floor; then a forced run
+	// at once.
+	"TestNoRampWithoutTransaction": excluded(unmeasured, atOnce),
+	// No grid data at all: a forced run is not started.
+	"TestStaleDataFast":            excluded(waitsSite),
+	"TestNightFastUsesFastCurrent": excluded(waitsSite),
+	"TestNightBoost":               excluded(waitsSite),
+	// The core starts at the level the evidence supports and, fed the
+	// predecessor's draw while it creeps up, holds as unconfirmed; the
+	// minimum off hold and the mode change that bypasses it give the same
+	// commands.
+	"TestMinOffDwellAndModeChangeBypass":  excluded(rise),
+	"TestPauseMethodNone":                 excluded(rise),
+	"TestAfterCalibrationRestartsAtFloor": excluded(rise),
+	// As above, and the predecessor's calibrated car maximum, a calibration
+	// result the core does not apply, stops its creep at the hint.
+	"TestCarMaxHint": excluded(rise, calibrated),
+	// As above, and the load is stopped at the floor hold's bound where the
+	// predecessor's minimum on dwell, or its spent pause budget, held it at its
+	// floor.
+	"TestMinOnDwell":         excluded(rise, tuning),
+	"TestRelayBudgetPerHour": excluded(rise, tuning),
+	// As above, and after the one-tick stop request the core waits for the
+	// load to be seen following the stop, and for surplus sustained since,
+	// before it starts again, where the predecessor started at once.
+	"TestRelayBudgetPerDayAndUserStopsCounted": excluded(rise, tuning, afterStop),
+	// A sub-amp calibration current is commanded in whole steps.
+	"TestCalibrateHoldsLimitCappedAtHardMax": excluded(calibStep),
+	// The predecessor holds a half-amp rise back once its own count of current
+	// changes is spent; the core keeps no such budget.
+	"TestProfileSoftCap": excluded(changes),
+	// The same commands throughout: off is a stop request, a schedule rule a
+	// minimum power and a boost a forced run; a charging transaction found at a
+	// restart is taken over at its floor and stopped at the floor hold's bound.
+	"TestPrecedence":                       compared,
+	"TestRestartAdoptsChargingTransaction": compared,
 
-	// Lost and self-stopped loads, and the remaining command tests the
-	// whole-core comparison covers.
+	// Lost and self-stopped loads, faulted loads, and the remaining command
+	// tests the whole-core comparison covers. A calibration overruled by an
+	// offline charger, a fault, an unplugged vehicle or a reached target
+	// differs only there.
+	"TestFault":                        pending(lost),
+	"TestCalibrateOverruledBySafety":   pending(lost),
 	"TestResumeWatchdogFiresOnce":      pending(lost),
 	"TestWatchdogNotArmedOnFirstStart": pending(lost),
 	"TestChargerOfflineAndReconnect":   pending(lost),

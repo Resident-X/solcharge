@@ -163,20 +163,18 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 
 // SOL-CORE-RAISE-AND-START.C5: no predecessor test is left pending on the
 // raise-and-start solution: each is compared, excluded on listed
-// divergences, or pending on the sibling that owns its behaviour.
+// divergences, or pending on the sibling that owns its behaviour. The
+// forced-run and learned-limit tests it handed to the requests and device
+// limits solution are compared or excluded there.
 func TestNoTestPendingOnRaiseAndStart(t *testing.T) {
 	for name, e := range parity.Registry {
 		if e.Status == parity.Pending && e.Owner == "SOL-CORE-RAISE-AND-START" {
 			t.Errorf("%s is still pending on SOL-CORE-RAISE-AND-START", name)
 		}
 	}
-	for name, owner := range map[string]string{
-		"TestCarLimitedFastStaysAtMax": "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
-		"TestNoRampWithoutTransaction": "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
-		"TestCarMaxHint":               "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS",
-	} {
-		if e := parity.Registry[name]; e.Status != parity.Pending || e.Owner != owner {
-			t.Errorf("%s: %+v, want pending on %s, which owns its behaviour", name, e, owner)
+	for _, name := range []string{"TestCarLimitedFastStaysAtMax", "TestNoRampWithoutTransaction", "TestCarMaxHint"} {
+		if e := parity.Registry[name]; e.Status != parity.Compared && e.Status != parity.Excluded {
+			t.Errorf("%s: %+v, want it compared or excluded by the solution that owns its behaviour", name, e)
 		}
 	}
 }
@@ -187,8 +185,8 @@ func TestNoTestPendingOnRaiseAndStart(t *testing.T) {
 // holds, stale-data holds and a cycling house load is compared or excluded
 // on the listed divergences its differences rest on, the test of the
 // predecessor's optional solar check in recognising a cycling load on
-// "cycling-from-cuts-alone"; an import ceiling under a forced run is pending
-// on the sibling that owns forced runs.
+// "cycling-from-cuts-alone"; an import ceiling under a forced run is compared
+// or excluded by the sibling that owns forced runs.
 func TestNoTestPendingOnCutsCapsHolds(t *testing.T) {
 	for name, e := range parity.Registry {
 		if e.Status == parity.Pending && e.Owner == "SOL-CORE-CUTS-CAPS-HOLDS" {
@@ -208,7 +206,61 @@ func TestNoTestPendingOnCutsCapsHolds(t *testing.T) {
 	if e := parity.Registry["TestLoadAwarePVTellsLoadFromCloud"]; !slices.Contains(e.Keys, "cycling-from-cuts-alone") {
 		t.Errorf("TestLoadAwarePVTellsLoadFromCloud: %+v, want it to rest on cycling-from-cuts-alone", e)
 	}
-	if e := parity.Registry["TestImportCeiling"]; e.Status != parity.Pending || e.Owner != "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS" {
-		t.Errorf("TestImportCeiling: %+v, want pending on SOL-CORE-REQUESTS-AND-DEVICE-LIMITS, which owns forced runs", e)
+	if e := parity.Registry["TestImportCeiling"]; e.Status != parity.Compared && e.Status != parity.Excluded {
+		t.Errorf("TestImportCeiling: %+v, want it compared or excluded by the solution that owns forced runs", e)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C5: no predecessor test is left pending
+// on the requests and device limits solution. Each of its tests of boosts and
+// forced runs, import ceilings under a forced run, stops, minimum on and off
+// dwell, pause budgets, pause methods, restarts and a device limiting or
+// rounding its draw is compared, or excluded naming the listed divergences
+// its differences rest on; the tests whose remaining differences come from a
+// faulted, offline or unplugged charger are pending on the solution that owns
+// lost and faulted loads.
+func TestNoTestPendingOnRequestsAndDeviceLimits(t *testing.T) {
+	for name, e := range parity.Registry {
+		if e.Status == parity.Pending && e.Owner == "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS" {
+			t.Errorf("%s is still pending on SOL-CORE-REQUESTS-AND-DEVICE-LIMITS", name)
+		}
+	}
+	rests := map[string][]string{
+		"TestImportCeiling":                        {"forced-run-at-once", "import-limit-cuts-to-off"},
+		"TestCarLimitedFastStaysAtMax":             {"forced-run-at-once", "underdraw-headroom-in-forced-run"},
+		"TestNoRampWithoutTransaction":             {"unmeasured-load-floor-or-off", "forced-run-at-once"},
+		"TestCarMaxHint":                           {"rise-on-proportional-evidence", "calibration-proposed-not-applied"},
+		"TestRelayBudgetPerHour":                   {"rise-on-proportional-evidence", "tuning-holds-delay-no-stop"},
+		"TestRelayBudgetPerDayAndUserStopsCounted": {"rise-on-proportional-evidence", "tuning-holds-delay-no-stop", "start-after-stop-waits-for-confirmation"},
+		"TestCalibrateHoldsLimitCappedAtHardMax":   {"calibration-at-declared-resolution"},
+		"TestAfterCalibrationRestartsAtFloor":      {"rise-on-proportional-evidence"},
+		"TestRestartStartsAtFloorAndRamps":         {"rise-on-proportional-evidence", "forced-run-at-once"},
+		"TestMinOnDwell":                           {"rise-on-proportional-evidence", "tuning-holds-delay-no-stop"},
+		"TestMinOffDwellAndModeChangeBypass":       {"rise-on-proportional-evidence"},
+		"TestStaleDataFast":                        {"guaranteed-draw-waits-for-site-data"},
+		"TestEffectiveMax":                         {"rise-on-proportional-evidence", "forced-run-at-once"},
+		"TestPrecedence":                           nil,
+		"TestBoostExpiry":                          {"forced-run-at-once"},
+		"TestBoostSurvivesRestartAndIgnoresTarget": {"forced-run-at-once"},
+		"TestPauseMethodNone":                      {"rise-on-proportional-evidence"},
+		"TestOffStopsEvenWithPauseMethodNone":      {"forced-run-at-once"},
+		"TestRestartAdoptsChargingTransaction":     nil,
+		"TestNightFastUsesFastCurrent":             {"guaranteed-draw-waits-for-site-data"},
+		"TestNightBoost":                           {"guaranteed-draw-waits-for-site-data"},
+		"TestProfileSoftCap":                       {"change-budget-dropped"},
+	}
+	for name, keys := range rests {
+		e := parity.Registry[name]
+		switch {
+		case keys == nil && e.Status != parity.Compared:
+			t.Errorf("%s: %+v, want it compared", name, e)
+		case keys != nil && (e.Status != parity.Excluded || !slices.Equal(e.Keys, keys)):
+			t.Errorf("%s: %+v, want it excluded on %q", name, e, keys)
+		}
+	}
+	for _, name := range []string{"TestFault", "TestCalibrateOverruledBySafety"} {
+		if e := parity.Registry[name]; e.Status != parity.Pending || e.Owner != "SOL-CORE-LOST-LOADS-AND-FULL-PARITY" {
+			t.Errorf("%s: %+v, want pending on SOL-CORE-LOST-LOADS-AND-FULL-PARITY, which owns faulted, offline and unplugged loads", name, e)
+		}
 	}
 }

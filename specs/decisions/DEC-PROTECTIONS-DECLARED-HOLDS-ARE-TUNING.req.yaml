@@ -3,11 +3,11 @@ type: decision
 category: tactical
 title: Only device-type-declared constraints are device protections; the system's own holds are tuning that requests bypass
 status: active
-version: 1
+version: 2
 decided_by: david
 decided_on: "2026-12-11"
 text: |
-  A device protection is what a device type declares to protect the device; it ranks above one-off requests (OBL-SAFETY-001.C15) and is never bypassed. The system's own holds, such as how long it waits before raising, a minimum dwell it chooses, or a budget on how often it pauses a load, are control tuning: they shape automatic behaviour and give way at once to a one-off request, a fault or a hard limit. Every stop, whatever its cause, still counts toward any declared limit on starts or stops.
+  A device protection is what a device type declares to protect the device; it ranks above one-off requests (OBL-SAFETY-001.C15) and is never bypassed. The system's own holds, such as how long it waits before raising, a minimum dwell it chooses, or a budget on how often it pauses a load, are control tuning: they shape automatic behaviour and give way at once to a one-off request, a fault or a hard limit. Every stop, whatever its cause, still counts toward any declared limit on starts or stops. A load that leaves its running state by itself (it becomes unavailable, for example a vehicle unplugged, or it stops on its own) is not stopped by the system: its declared protections do not hold the system's command to it, and that stop still counts toward its declared limits on stops.
 rationale: |
   ## Context
   The predecessor's dwell and pause budget spared the charger's contactor by its own choice, not because the charger declared them, and requests bypassed them.

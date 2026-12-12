@@ -1,6 +1,7 @@
 package oracle
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -19,6 +20,10 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		prevA = st.LimitA
 	}
 	r, next := Step(p, s, in, st, now)
+	calibA := 0.0
+	if in.CalibrateA > 0 { // as the predecessor clamps it
+		calibA = math.Max(MinSafeCurrent, math.Min(in.CalibrateA, p.HardMaxCurrent))
+	}
 	meterInterval := p.MeterInterval
 	if in.Charger.MeterInterval > 0 { // the interval the charger accepted, as Step uses it
 		meterInterval = in.Charger.MeterInterval
@@ -55,6 +60,11 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		StaleGrace:     p.StaleGrace,
 		ImportCeilingW: p.ImportCeilingW,
 		LoadAware:      p.LoadAware,
+		Charging:       st.Charging,
+		Status:         string(in.Charger.Status),
+		CalibrationA:   calibA,
+		PauseMethod:    string(p.PauseMethod),
+		MinOff:         p.MinOff,
 		PrevA:          prevA,
 		PrevChange:     st.LastChange,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},

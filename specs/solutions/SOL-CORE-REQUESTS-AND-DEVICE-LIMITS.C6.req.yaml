@@ -1,0 +1,12 @@
+id: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6
+type: criterion
+title: The independent safety check fails any command that breaks a declared device protection
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The independent safety check that every core test's commands pass through fails a test when a command stops a load inside its declared minimum on time, starts it inside its declared minimum off time (the state assumed after the core starts included), or stops it beyond its declared limit on stops within the window. It judges this from its own record of commands and reported run state, never from the core's decision, and the only exceptions it allows are import above the site's import limit and a stop of a load that reports a fault, judged from the fault in the inputs it records. Out of scope: limits on starts or on changes.
+links:
+  - target: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS
+    type: criterion-of

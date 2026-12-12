@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Lost, unconfirmed and self-stopped loads fall safe, and the whole core matches the predecessor on its tests and recorded days
 status: active
-version: 1
+version: 2
 text: |-
-  Completes the single-load core: a lost load is detected within a bound and counted at the most it may draw, a load whose fail-safe is unconfirmed is held at its floor, a self-stopped load is idle or retried and reported, and the whole core is shown to match the predecessor on every command test and recorded day and never to raise on stale, missing or unconfirmed data.
+  Completes the single-load core: a lost load is detected within a bound and counted at the most it may draw, a load whose fail-safe is unconfirmed is held at its floor, a self-stopped load is idle or retried and reported, a faulted load is stopped and restarts at no more than its floor, and the whole core is shown to match the predecessor on every command test and recorded day and never to raise on stale, missing or unconfirmed data.
 links:
   - target: TSK-CORE-PARITY.C1
     type: derives-from
@@ -39,6 +39,8 @@ links:
     type: uses-term
   - target: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS
     type: depends-on
+  - target: OBL-SAFETY-001.C13
+    type: targets
 design_question_answers:
   - answered_by: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1
     class: new-condition

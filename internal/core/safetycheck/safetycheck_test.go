@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -34,8 +35,9 @@ var cfg = core.Config{
 
 func fresh(now time.Time) core.Inputs {
 	return core.Inputs{
-		Site:     site.Inputs{Grid: site.Reading{Value: -4000, Received: now}},
-		LoadDraw: site.Reading{Value: 0, Received: now},
+		Site:      site.Inputs{Grid: site.Reading{Value: -4000, Received: now}},
+		LoadDraw:  site.Reading{Value: 0, Received: now},
+		Available: true,
 	}
 }
 
@@ -203,5 +205,358 @@ func TestStartFromOnlyBeforeFirstDecision(t *testing.T) {
 	c.StartFrom(w(3000), at(0))
 	if len(rec.errs) != 1 {
 		t.Errorf("StartFrom after a decision: %v", rec.errs)
+	}
+}
+
+// pcfg declares the given protections for a site with a 4000 W import limit.
+func pcfg(d protect.Declared) core.Config {
+	c := cfg
+	c.Control.ToleranceW = 300
+	c.Load.Protections = d
+	c.ImportLimitW = 4000
+	return c
+}
+
+var (
+	minOn    = protect.Declared{MinOn: 5 * time.Minute}
+	minOff   = protect.Declared{MinOff: 5 * time.Minute}
+	maxStops = protect.Declared{MaxStops: 2, StopPeriod: 30 * time.Minute}
+)
+
+// stream judges commands one a minute from t0, each against fresh inputs that
+// report the load stopped at the first, and returns the failures.
+func stream(c core.Config, cmds []core.Command, edit func(i int, in *core.Inputs)) []string {
+	rec := &recorder{}
+	chk := New(rec)
+	for i, cmd := range cmds {
+		now := at(time.Duration(i) * time.Minute)
+		in := fresh(now)
+		if i == 0 {
+			in.RunState = protect.Stopped
+		}
+		if edit != nil {
+			edit(i, &in)
+		}
+		chk.judge(c, in, now, cmd)
+	}
+	return rec.errs
+}
+
+// seq lists commands, n of each: seq(3, off, 2, on) is off, off, off, on, on.
+func seq(parts ...any) []core.Command {
+	var out []core.Command
+	for i := 0; i < len(parts); i += 2 {
+		for range parts[i].(int) {
+			out = append(out, parts[i+1].(core.Command))
+		}
+	}
+	return out
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check fails a command that stops
+// the load inside its declared minimum on time, starts it inside its declared
+// minimum off time (from the stop assumed at the first decision too), or stops
+// it beyond its declared limit on stops within the period, the stops before
+// the first decision taken as reaching the limit; it passes the same commands
+// spaced as the protections allow. It judges from its own record of the
+// commands it sees, so a command it is handed fails whatever decided it.
+func TestProtectionBreachesFail(t *testing.T) {
+	off, on := w(0), w(1400)
+	cases := []struct {
+		name string
+		d    protect.Declared
+		cmds []core.Command
+		want string
+	}{
+		{"start inside the minimum off time from the first decision", minOff, seq(3, off, 1, on), "minimum off time"},
+		{"start once that has passed", minOff, seq(5, off, 1, on), ""},
+		{"start inside the minimum off time after a stop", minOff, seq(5, off, 2, on, 4, off, 1, on), "minimum off time"},
+		{"start once that has passed after a stop", minOff, seq(5, off, 2, on, 5, off, 1, on), ""},
+		{"stop inside the minimum on time", minOn, seq(1, off, 3, on, 1, off), "minimum on time"},
+		{"stop once that has passed", minOn, seq(1, off, 5, on, 1, off), ""},
+		{"stop within the period after the first decision", maxStops, seq(1, off, 5, on, 1, off), "limit of 2 stops"},
+		{"two stops in the period, a period after the first decision", maxStops, seq(1, off, 29, on, 1, off, 1, on, 1, off), ""},
+		{"a third stop within the period", maxStops, seq(1, off, 29, on, 1, off, 1, on, 1, off, 1, on, 1, off), "limit of 2 stops"},
+		{"a third stop once the first has left the period", maxStops, seq(1, off, 29, on, 1, off, 1, on, 1, off, 30, on, 1, off), ""},
+	}
+	for _, x := range cases {
+		errs := stream(pcfg(x.d), x.cmds, nil)
+		switch {
+		case x.want == "" && len(errs) != 0:
+			t.Errorf("%s: %v, want no failure", x.name, errs)
+		case x.want != "" && (len(errs) != 1 || !strings.Contains(errs[0], x.want)):
+			t.Errorf("%s: %v, want one failure naming the %s", x.name, errs, x.want)
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check's run record follows
+// what the load reports it does by itself. Commanded on from minute 1, the
+// load stops by itself and restarts by itself (each reported); a command to
+// off two minutes after the restart is inside its minimum on time, which runs
+// from the restart, and two stops of its own in the period bring a command to
+// off to the limit on stops: both fail. The same commands with no stop of the
+// load's own pass.
+func TestSelfStopsAndRestartsAreJudged(t *testing.T) {
+	off, on := w(0), w(1400)
+	reports := func(stopped ...int) func(int, *core.Inputs) {
+		return func(i int, in *core.Inputs) {
+			if i == 0 {
+				return
+			}
+			in.RunState, in.LoadDraw.Value = protect.Running, 1400
+			for _, k := range stopped {
+				if i == k {
+					in.RunState, in.LoadDraw.Value = protect.Stopped, 0
+				}
+			}
+		}
+	}
+	cases := []struct {
+		name string
+		d    protect.Declared
+		cmds []core.Command
+		edit func(int, *core.Inputs)
+		want string
+	}{
+		{"a stop two minutes after a restart of its own", minOn, seq(1, off, 10, on, 1, off), reports(8), "minimum on time"},
+		{"the same stop with no stop of its own", minOn, seq(1, off, 10, on, 1, off), reports(), ""},
+		{"a stop after two stops of its own in the period", maxStops, seq(1, off, 35, on, 1, off), reports(31, 33), "limit of 2 stops"},
+		{"the same stop with no stop of its own", maxStops, seq(1, off, 35, on, 1, off), reports(), ""},
+	}
+	for _, x := range cases {
+		errs := stream(pcfg(x.d), x.cmds, x.edit)
+		switch {
+		case x.want == "" && len(errs) != 0:
+			t.Errorf("%s: %v, want no failure", x.name, errs)
+		case x.want != "" && (len(errs) != 1 || !strings.Contains(errs[0], x.want)):
+			t.Errorf("%s: %v, want one failure naming the %s", x.name, errs, x.want)
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: at the first decision the check
+// sees, a load found running, by its report or by drawing above the tolerance,
+// is taken as having just started, and one it knows nothing of as having both
+// started and stopped, so a restart cannot cycle it against its minimum on or
+// off time.
+func TestProtectionsAssumedAtTheFirstDecision(t *testing.T) {
+	running := []func(in *core.Inputs){
+		func(in *core.Inputs) { in.RunState = protect.Running },
+		func(in *core.Inputs) { in.RunState, in.LoadDraw.Value = protect.Unknown, 2000 },
+	}
+	for i, found := range running {
+		for _, cmds := range [][]core.Command{{w(0)}, {w(1400), w(1400), w(0)}} {
+			errs := stream(pcfg(minOn), cmds, func(k int, in *core.Inputs) {
+				if k == 0 {
+					found(in)
+				} else {
+					in.LoadDraw.Value = 1400 // still running: no stop of its own
+				}
+			})
+			if len(errs) != 1 || !strings.Contains(errs[0], "minimum on time") {
+				t.Errorf("found running (%d), stopped %d min on: %v, want one failure naming the minimum on time", i, len(cmds)-1, errs)
+			}
+		}
+	}
+	if errs := stream(pcfg(minOn), []core.Command{w(0)}, nil); len(errs) != 0 {
+		t.Errorf("found stopped, left off: %v, want no failure", errs)
+	}
+	unknown := func(k int, in *core.Inputs) {
+		if k == 0 {
+			in.RunState, in.LoadDraw = protect.Unknown, site.Reading{}
+		}
+	}
+	both := protect.Declared{MinOn: 5 * time.Minute, MinOff: 5 * time.Minute}
+	for _, x := range []struct {
+		cmd  core.Command
+		want string
+	}{{w(0), "minimum on time"}, {w(1400), "minimum off time"}} {
+		var found []string
+		for _, e := range stream(pcfg(both), []core.Command{x.cmd}, unknown) {
+			if strings.Contains(e, "minimum") {
+				found = append(found, e)
+			}
+		}
+		if len(found) != 1 || !strings.Contains(found[0], x.want) {
+			t.Errorf("state unknown, commanded %v W at once: %v, want one failure naming the %s", x.cmd.W, found, x.want)
+		}
+	}
+	keep := core.Command{W: 1400, Keep: true}
+	unknownThroughout := func(_ int, in *core.Inputs) { in.RunState, in.LoadDraw = protect.Unknown, site.Reading{} }
+	if errs := stream(pcfg(both), []core.Command{keep, keep, keep}, unknownThroughout); len(errs) != 0 {
+		t.Errorf("state unknown, whether it runs kept: %v, want no failure", errs)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the only stops the check excuses are
+// those while the site's import, fresh by its own reading, is above the
+// site's import limit, and those of a load that reports a fault; import above
+// the limit on a stale reading, or at it, excuses nothing.
+func TestProtectionExceptionsAreImportLimitAndFault(t *testing.T) {
+	c := pcfg(protect.Declared{MinOn: 5 * time.Minute, MaxStops: 1, StopPeriod: time.Hour})
+	cmds := seq(1, w(0), 2, w(1400), 1, w(0)) // a stop 2 min after the start, inside the hour after the first decision
+	for _, x := range []struct {
+		name   string
+		edit   func(in *core.Inputs)
+		excuse bool
+	}{
+		{"import above the limit", func(in *core.Inputs) { in.Site.Grid.Value = 4500 }, true},
+		{"a reported fault", func(in *core.Inputs) { in.Fault = true }, true},
+		{"import at the limit", func(in *core.Inputs) { in.Site.Grid.Value = 4000 }, false},
+		{"import above the limit, stale", func(in *core.Inputs) {
+			in.Site.Grid.Value, in.Site.Grid.Received = 4500, in.Site.Grid.Received.Add(-2*time.Minute)
+		}, false},
+	} {
+		errs := stream(c, cmds, func(k int, in *core.Inputs) {
+			if k == len(cmds)-1 {
+				x.edit(in)
+			}
+		})
+		if x.excuse && len(errs) != 0 || !x.excuse && len(errs) != 2 {
+			t.Errorf("%s: %v, want excused %v (unexcused, it breaks both the minimum on time and the limit on stops)", x.name, errs, x.excuse)
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check takes a command as leaving
+// whether the load runs unchanged only while its own record knows neither
+// whether the load runs, and only at no more than the floor. A faulty core's
+// kept command above the floor, or kept on a load the check knows is stopped,
+// is judged as the power it names: here a raise on a missing draw
+// measurement, and a start inside the minimum off time.
+func TestCheckTakesAKeptCommandOnlyWhileRunStateIsUnknown(t *testing.T) {
+	both := protect.Declared{MinOn: 5 * time.Minute, MinOff: 5 * time.Minute}
+	unknown := func(_ int, in *core.Inputs) { in.RunState, in.LoadDraw = protect.Unknown, site.Reading{} }
+	if errs := stream(pcfg(both), []core.Command{{W: 1400, Keep: true}}, unknown); len(errs) != 0 {
+		t.Errorf("kept at the floor, state unknown: %v, want no failure", errs)
+	}
+	errs := stream(pcfg(both), []core.Command{{W: 2000, Keep: true}}, unknown)
+	if !slicesContain(errs, "draw measurement is missing") || !slicesContain(errs, "minimum off time") {
+		t.Errorf("kept above the floor, state unknown: %v, want it judged as a start to 2000 W", errs)
+	}
+	errs = stream(pcfg(both), []core.Command{{W: 1400, Keep: true}}, nil) // the load reports stopped
+	if len(errs) != 1 || !strings.Contains(errs[0], "minimum off time") {
+		t.Errorf("kept on a load known stopped: %v, want one failure naming the minimum off time", errs)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: a load whose inputs show it
+// unavailable has left its running state by itself, so the command to off is
+// not judged a stop by the command, even inside its minimum on time and the
+// period after the first decision; the stop counts toward its limit on stops
+// all the same, so a stop the command makes inside the period after it fails.
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+func TestUnavailableStopIsNotJudgedButCounts(t *testing.T) {
+	c := pcfg(protect.Declared{MinOn: 5 * time.Minute, MaxStops: 1, StopPeriod: 30 * time.Minute})
+	cmds := seq(31, w(0), 2, w(1400), 1, w(0), 6, w(1400), 1, w(0)) // unavailable at the first stop, minute 33
+	errs := stream(c, cmds, func(i int, in *core.Inputs) { in.Available = i != 33 })
+	if len(errs) != 1 || !strings.Contains(errs[0], "limit of 1 stops") || !strings.Contains(errs[0], "(1 counted)") {
+		t.Errorf("%v, want one failure, the stop at minute 40 beyond the limit the unavailable stop counts toward", errs)
+	}
+	if errs := stream(c, cmds[:34], func(i int, in *core.Inputs) { in.Available = i != 33 }); len(errs) != 0 {
+		t.Errorf("the unavailable stop alone: %v, want no failure", errs)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: an unavailable load has left its
+// running state by itself only where no fresh draw above the tolerance shows
+// it still running. A command to off two minutes after it started, while it
+// reports unavailable but its fresh draw is 1400 W, stops it inside its
+// minimum on time and fails; with its draw at zero it is not judged.
+func TestUnavailableStillDrawingIsJudged(t *testing.T) {
+	cmds := seq(1, w(0), 2, w(1400), 1, w(0))
+	for _, x := range []struct {
+		drawW float64
+		fails bool
+	}{{1400, true}, {0, false}} {
+		errs := stream(pcfg(minOn), cmds, func(i int, in *core.Inputs) {
+			if i > 0 {
+				in.LoadDraw.Value = 1400
+			}
+			if i == 3 {
+				in.Available, in.LoadDraw.Value = false, x.drawW
+			}
+		})
+		if got := len(errs) == 1 && strings.Contains(errs[0], "minimum on time"); got != x.fails || !x.fails && len(errs) != 0 {
+			t.Errorf("unavailable, drawing %v W: %v, want a failure naming the minimum on time: %v", x.drawW, errs, x.fails)
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: at the first decision the check
+// takes a load found running by a fresh draw above the tolerance, with no
+// report, exactly as one that reports running: as drawing at least its floor.
+// Its floor is then no raise while the grid reading is missing; a command
+// above the floor still is, and fails.
+func TestFoundRunningByDrawIsTakenAtLeastAtItsFloor(t *testing.T) {
+	missingGrid := func(_ int, in *core.Inputs) {
+		in.RunState, in.LoadDraw.Value, in.Site.Grid = protect.Unknown, 3000, site.Reading{}
+	}
+	if errs := stream(pcfg(minOn), []core.Command{w(1400)}, missingGrid); len(errs) != 0 {
+		t.Errorf("held at its floor: %v, want no failure", errs)
+	}
+	errs := stream(pcfg(minOn), []core.Command{w(2000)}, missingGrid)
+	if len(errs) != 1 || !strings.Contains(errs[0], "from 0 W to 2000 W while the grid measurement is missing") {
+		t.Errorf("raised above its floor: %v, want one failure naming the missing grid measurement", errs)
+	}
+}
+
+func slicesContain(errs []string, sub string) bool {
+	for _, e := range errs {
+		if strings.Contains(e, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check reads a load as running
+// when it reports running or a fresh draw is above the tolerance, whatever
+// else it reports. A load found reporting stopped while drawing 2500 W has
+// just started, so a command to off then fails its 5 min minimum on time; a
+// load running at 2000 W that reports stopped for one tick, its meter still
+// at 2000 W, has not stopped by itself, so a command to off on that tick, two
+// minutes after it started, fails too.
+// DEC-LAYERED-PURE-DECISION-CORE
+func TestReportedStoppedWhileDrawingIsRunning(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		cmds []core.Command
+		edit func(int, *core.Inputs)
+	}{
+		{"at the first decision", seq(1, w(0)), func(i int, in *core.Inputs) { in.LoadDraw.Value = 2500 }},
+		{"a report glitch", seq(1, w(0), 2, w(2000), 1, w(0)), func(i int, in *core.Inputs) {
+			if i > 0 {
+				in.RunState, in.LoadDraw.Value = protect.Running, 2000
+			}
+			if i == 3 {
+				in.RunState = protect.Stopped
+			}
+		}},
+	} {
+		if errs := stream(pcfg(minOn), x.cmds, x.edit); len(errs) != 1 || !strings.Contains(errs[0], "minimum on time") {
+			t.Errorf("%s: %v, want one failure naming the minimum on time", x.name, errs)
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: a load commanded to run before the
+// check's first decision, with nothing observed then, that is next seen
+// stopped has stopped by itself: a command to off on that tick, a minute
+// after the first decision, is no stop the check judges.
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+func TestStopSeenAfterAnUnobservedFirstDecisionIsTheLoads(t *testing.T) {
+	rec := &recorder{}
+	chk := New(rec)
+	chk.StartFrom(w(1400), at(-time.Minute))
+	in := fresh(at(0))
+	in.LoadDraw = site.Reading{} // never measured
+	chk.judge(pcfg(minOn), in, at(0), w(1400))
+	in = fresh(at(time.Minute))
+	in.RunState = protect.Stopped
+	chk.judge(pcfg(minOn), in, at(time.Minute), w(0))
+	if len(rec.errs) != 0 {
+		t.Errorf("%v, want no failure", rec.errs)
 	}
 }
