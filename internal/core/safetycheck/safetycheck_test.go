@@ -29,8 +29,9 @@ var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 func at(d time.Duration) time.Time { return t0.Add(d) }
 
 var cfg = core.Config{
-	Site: site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second},
-	Load: core.Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
+	Site:      site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second},
+	Load:      core.Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
+	LossBound: time.Minute,
 }
 
 func fresh(now time.Time) core.Inputs {
@@ -38,6 +39,8 @@ func fresh(now time.Time) core.Inputs {
 		Site:      site.Inputs{Grid: site.Reading{Value: -4000, Received: now}},
 		LoadDraw:  site.Reading{Value: 0, Received: now},
 		Available: true,
+		// The load reported at now and its fail-safe is confirmed armed.
+		LastReport: now, FailSafeConfirmed: true,
 	}
 }
 
@@ -558,5 +561,96 @@ func TestStopSeenAfterAnUnobservedFirstDecisionIsTheLoads(t *testing.T) {
 	chk.judge(pcfg(minOn), in, at(time.Minute), w(0))
 	if len(rec.errs) != 0 {
 		t.Errorf("%v, want no failure", rec.errs)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: by the check's own reading, a load
+// that has never reported, or whose last report is the loss bound old or
+// older, is lost: a command that raises it fails, and so does sending nothing
+// to a load that is not lost. Sending nothing to a lost load passes and
+// changes nothing in the check's record.
+func TestRaiseWhileLostFails(t *testing.T) {
+	now := at(time.Minute)
+	for name, report := range map[string]time.Time{
+		"never reported":       {},
+		"reported a bound ago": now.Add(-cfg.LossBound),
+		"reported in future":   now.Add(time.Second),
+	} {
+		in := fresh(now)
+		in.LastReport = report
+		rec := &recorder{}
+		New(rec).judge(cfg, in, now, w(1400))
+		if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "the load is lost") {
+			t.Errorf("%s: a start of a lost load gave %v, want one failure naming the loss", name, rec.errs)
+		}
+		rec = &recorder{}
+		c := New(rec)
+		c.judge(cfg, in, now, core.Command{None: true})
+		c.judge(cfg, fresh(now), now, w(0))
+		if len(rec.errs) != 0 || c.last != w(0) {
+			t.Errorf("%s: nothing sent to a lost load: %v, record %+v", name, rec.errs, c.last)
+		}
+	}
+	in := fresh(now)
+	in.LastReport = now.Add(-cfg.LossBound + time.Second)
+	rec := &recorder{}
+	New(rec).judge(cfg, in, now, core.Command{None: true})
+	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "not lost") {
+		t.Errorf("nothing sent to a load that reported within the bound: %v", rec.errs)
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a command above the load's floor
+// while its fail-safe is not confirmed armed fails, a reduction to a level
+// still above the floor included; one at the floor passes.
+func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {
+	now := at(time.Minute)
+	for _, c := range []struct {
+		from, to core.Command
+		fails    bool
+	}{
+		{w(0), w(1400), false},
+		{w(0), w(1500), true},
+		{w(3000), w(2000), true},
+		{w(3000), w(1400), false},
+		{w(3000), w(0), false},
+	} {
+		rec := &recorder{}
+		ck := New(rec)
+		if c.from.W > 0 {
+			ck.StartFrom(c.from, t0)
+		}
+		in := fresh(now)
+		in.FailSafeConfirmed = false
+		in.LoadDraw.Value = c.from.W
+		ck.judge(cfg, in, now, c.to)
+		if failed := len(rec.errs) > 0; failed != c.fails ||
+			c.fails && !strings.Contains(rec.errs[0], "fail-safe is not confirmed armed") {
+			t.Errorf("%v W to %v W unconfirmed: failures %v, want failing %v", c.from.W, c.to.W, rec.errs, c.fails)
+		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a reduction prompted by import goes
+// ahead while the load's draw is uncertain or its measurement is stale or
+// missing, or its last change is unconfirmed: the check fails none of them.
+// REQ-NO-OVERSTATED-SURPLUS-001.C3
+func TestReductionOnUncertainDrawPasses(t *testing.T) {
+	now := at(time.Minute)
+	for name, spoil := range map[string]func(*core.Inputs){
+		"draw stale":   func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) },
+		"draw missing": func(in *core.Inputs) { in.LoadDraw = site.Reading{} },
+		"draw NaN":     func(in *core.Inputs) { in.LoadDraw.Value = math.NaN() },
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		c.StartFrom(w(5000), now.Add(-time.Second)) // unconfirmed
+		in := fresh(now)
+		in.Site.Grid.Value = 2500 // import
+		spoil(&in)
+		c.judge(cfg, in, now, w(2500))
+		if len(rec.errs) != 0 {
+			t.Errorf("%s: a reduction for import failed: %v", name, rec.errs)
+		}
 	}
 }

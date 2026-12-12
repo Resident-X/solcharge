@@ -4,8 +4,15 @@
 // it any other way.
 //
 // The check fails the test when a command raises the load's draw while a
-// measurement the command relies on is stale or missing, or while the load's
-// last change is unconfirmed. It fails it too when a command breaks a device
+// measurement the command relies on is stale or missing, while the load's
+// last change is unconfirmed, or while the load is lost: it has never
+// reported, or its last report is the configured loss bound old or older. It
+// fails any command that takes the load above its floor while its device
+// fail-safe is not confirmed armed. A lost load is not commanded
+// ([core.Command.None]); sending it nothing is no change of its command and
+// is judged by no other rule, and sending nothing to a load that is not lost
+// fails the test. A reduction is never failed for uncertain or stale data: a
+// cut prompted by import goes ahead on it. It fails it too when a command breaks a device
 // protection the load declares: it stops the load inside its minimum on time
 // or beyond its limit on stops within the period, or starts it inside its
 // minimum off time. At the first decision it sees, it assumes what it does not
@@ -144,10 +151,21 @@ func (c *Check) Decide(cfg core.Config, in core.Inputs, prev core.State, now tim
 // judge checks one command against the check's own record, then records it.
 func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command) {
 	c.tb.Helper()
+	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
+	lost := lostLoad(cfg, in, now)
+	if cmd.None {
+		// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a lost load is not commanded,
+		// so nothing is sent, and nothing changes the check's record.
+		if !lost {
+			c.tb.Errorf("safetycheck: at %s nothing is sent to a load that is not lost (last report %s, loss bound %s)",
+				now.Format(time.RFC3339), in.LastReport.Format(time.RFC3339), cfg.LossBound)
+		}
+		c.seen = append(c.seen, o)
+		return
+	}
 	if c.pending && c.confirms(cfg, in.LoadDraw, now) {
 		c.pending = false
 	}
-	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
 	first := !c.run.begun
 	obs := runs(cfg, in, now)
 	c.learn(obs, now)
@@ -174,10 +192,18 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 			why = append(why, fmt.Sprintf("the load's last change (%v W to %v W at %s) is unconfirmed",
 				c.change.From.W, c.change.To.W, c.change.At.Format(time.RFC3339)))
 		}
+		if lost {
+			why = append(why, "the load is lost")
+		}
 		for _, w := range why {
 			c.tb.Errorf("safetycheck: at %s the command raises the load from %v W to %v W while %s",
 				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
 		}
+	}
+	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
+	if !in.FailSafeConfirmed && cmd.W > cfg.Load.FloorW {
+		c.tb.Errorf("safetycheck: at %s the command takes the load to %v W, above its %v W floor, while its fail-safe is not confirmed armed",
+			now.Format(time.RFC3339), cmd.W, cfg.Load.FloorW)
 	}
 	for _, v := range c.protections(cfg, in, now, cmd, kept, prevW > 0, obs) {
 		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
@@ -189,6 +215,14 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	}
 	c.seen = append(c.seen, o)
 	c.record(cmd, now)
+}
+
+// lostLoad is the check's own reading of a lost load: it has never reported,
+// its last report is stamped after now, or it is the configured loss bound
+// old or older.
+func lostLoad(cfg core.Config, in core.Inputs, now time.Time) bool {
+	r := in.LastReport
+	return r.IsZero() || r.After(now) || now.Sub(r) >= cfg.LossBound
 }
 
 // runs is the load's run state as the inputs show it, by the check's own
