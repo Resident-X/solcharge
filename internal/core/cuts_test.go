@@ -630,6 +630,9 @@ func TestStaleDataStopsALoadWithoutEntitlementAfterTheGrace(t *testing.T) {
 			stop(l, true)
 			from := l.now.Add(5 * time.Second)
 			for {
+				if l.now.Sub(from) > 10*time.Minute {
+					t.Fatalf("not stopped 10 min after the data went stale: %+v", l.d)
+				}
 				d := l.tick()
 				if d.Binding != core.BindingStale {
 					t.Fatalf("at +%s stale: %+v, want %s named", l.now.Sub(from), d, core.BindingStale)
