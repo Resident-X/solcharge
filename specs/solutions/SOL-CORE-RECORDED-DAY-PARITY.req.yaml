@@ -39,6 +39,6 @@ links:
   - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
     type: depends-on
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-02cc169e062098db)
-  fingerprint: 47141cbaf9daf027f634eb87e0d3af8d990b288350049cf538fb6d3cd4b05c21
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-01330daee429bc16)
+  fingerprint: 0918b769beb597f260bee9c72b09b1277e1ad68fd96dc6ec139475f2a31b7d55
   gating_profile: ""
