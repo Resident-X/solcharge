@@ -13,8 +13,9 @@ import (
 // samples spanning less than the start time it starts nothing, even though
 // counted it would complete the start time, and the decision names the wait.
 // Nor does any start or rise go above the most an awaiting measurement could
-// show once paired: it bounds them as the newest site measurement, and below
-// the floor it holds a start back.
+// show once paired: it bounds them as the newest site measurement, with the
+// margin and the hysteresis as a paired one would, and a start is held back
+// while it would fail the floor test a paired one must pass.
 // REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-NO-OVERSTATED-SURPLUS-001.C5, REQ-RAISE-BOUND-001.C1
 func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
@@ -45,9 +46,10 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 	}{
 		{"start: 55 s paired, one more awaiting", 0, window(12, 6000), State{}, 0, Awaiting},
 		{"start: 60 s paired", 0, window(13), State{}, 5800, Hysteresis},
-		{"start: 60 s paired, an awaiting measurement showing at most 2000 W", 0, window(13, 6000, 2000), State{}, 1900, Latest},
+		{"start: 60 s paired, an awaiting measurement showing at most 2000 W", 0, window(13, 6000, 2000), State{}, 1800, Hysteresis},
+		{"start: 60 s paired, an awaiting measurement whose mean is short of the floor's hysteresis", 0, window(13, 1520), State{}, 0, Hysteresis},
 		{"start: 60 s paired, an awaiting measurement below the floor", 0, window(13, 1000), State{}, 0, Latest},
-		{"rise: 60 s paired, an awaiting measurement showing at most 3000 W", 2000, window(13, 3000), running, 2900, Latest},
+		{"rise: 60 s paired, an awaiting measurement showing at most 3000 W", 2000, window(13, 3000), running, 2800, Hysteresis},
 		{"rise: 5 s paired, 15 s more awaiting", 2000, window(2, 2650, 2650, 2650), running, 2000, Awaiting},
 	} {
 		in := Inputs{Draw: draw, Window: c.w}

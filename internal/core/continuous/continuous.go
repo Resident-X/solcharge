@@ -248,7 +248,8 @@ func (cfg Config) judge(in Inputs, w site.Window, cmdW float64, s State) (float6
 // becomes available after surplus has persisted starts at once; persistence
 // is still measured only over the samples, never to the current time. No
 // start goes ahead while a site measurement awaiting the load's next
-// measurement could show too little for the floor.
+// measurement, at the most it could show once paired, would fail the test
+// every sample of the stretch passes.
 func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (float64, Limit, State) {
 	floorOK := func(x site.Sample) bool {
 		return cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) >= cfg.FloorW &&
@@ -257,8 +258,13 @@ func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (
 	if w.SustainedFor(cfg.Site, floorOK) < cfg.StartTime {
 		return 0, NotSustained, s
 	}
-	if ceilW, ok := w.Ceiling(); ok && cfg.step(ceilW+in.AllowanceW-cfg.ExportMarginW) < cfg.FloorW {
-		return 0, Latest, s
+	for _, a := range w.Awaiting {
+		if !floorOK(a.Sample) {
+			if cfg.step(a.W+in.AllowanceW-cfg.ExportMarginW) < cfg.FloorW {
+				return 0, Latest, s
+			}
+			return 0, Hysteresis, s
+		}
 	}
 	next, why := cfg.rise(w, latest, cfg.FloorW)
 	s.Judged, s.Judgement = latest.At, why
@@ -270,20 +276,25 @@ func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (
 // measurement supports less the export margin, whose support has lasted long
 // enough: every fresh measurement of a stretch spanning at least
 // need(L − base), the latest included, shows surplus of at least L plus the
-// margin and the hysteresis. The newest site measurement is the latest
-// sample, or, while site measurements await the load's next measurement,
-// the most the lowest of them could show once paired. It reads no recent
-// mean: the stretch's minimum already bounds it. The levels tried are those
-// the samples support. It never returns less than base, and names the limit
-// that kept it from going higher.
+// margin and the hysteresis. While site measurements await the load's next
+// measurement, the most the lowest of them could show once paired must
+// support L with the margin and the hysteresis too, as it would once paired
+// and part of the stretch. It reads no recent mean: the stretch's minimum
+// already bounds it. The levels tried are those the samples support. It
+// never returns less than base, and names the limit that kept it from going
+// higher: the newest site measurement (the latest sample or that awaiting
+// most, whichever is lower) when it supports no higher level less the
+// margin, else the hysteresis when it does only without it.
 func (cfg Config) rise(w site.Window, latest site.Sample, base float64) (float64, Limit) {
 	newestW := latest.W
+	top := cfg.MaxW
 	if ceilW, ok := w.Ceiling(); ok {
 		newestW = math.Min(newestW, ceilW)
+		top = math.Min(top, cfg.step(ceilW-cfg.ExportMarginW-cfg.HysteresisW))
 	}
 	latestW := cfg.step(newestW - cfg.ExportMarginW)
 	hystW := cfg.step(newestW - cfg.ExportMarginW - cfg.HysteresisW)
-	top := math.Min(latestW, cfg.MaxW)
+	top = math.Min(top, latestW)
 	best := base
 	for _, x := range w.Samples {
 		if x.MidChange {
