@@ -9,7 +9,9 @@ text: |
 
   Placement. Extend the site layer's per-measurement range of the load's draw, where the highest end is worked out, and the continuous controller's record of commands in force, which already forgets a command once the load can no longer be drawing it; it must also say when the last change's response time ended. Every rule reads that one range, so the fix lands once and no rule works out the load's draw any other way. Rejected: special-casing the import cut, which would leave the floor hold and the other readers of the highest end on the old count; adding the configured tolerance to the cap, which would hide a small cut's import entirely.
 
-  This build also restates, in the delivered import-cut criterion and with a version bump, the clause it changes, and re-evidences that criterion with this solution's tests: the clause the clause of the delivered import-cut criterion that counts the load at no less than its measurements just before and after the site measurement.
+  The delivered import-cut criterion (SOL-CORE-CUTS-CAPS-HOLDS.C1) already states the changed clause at its new version; this build re-evidences it with this solution's tests.
+
+  The last change that sets the cap is the last command change at or before the site measurement, not the newest entry in the record, so a cut made on that measurement never switches its own cap off when the measurement is read again on a later tick. The load's usual excess over its command is forgotten when the load stops or its link is lost, so the cap does not apply until it is measured again outside any change.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from

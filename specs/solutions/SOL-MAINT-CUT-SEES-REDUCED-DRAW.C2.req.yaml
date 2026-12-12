@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  A cut made on such a site measurement brings the balance to the configured export margin and no further, including for a load that steadily draws above its command, which is counted at that excess, and never takes a running load below the larger of its floor and its guaranteed draw. A measurement taken while a rise takes effect is never counted lower than the load's measurements allow, so no start, rise or headroom under an import cap is made larger by this change. Out of scope: loads that follow a change more slowly than their declared response time.
+  A cut made on such a site measurement brings the balance to the configured export margin and no further, including for a load that steadily draws above its command, which is counted at that excess, and never takes a running load below the larger of its floor and its guaranteed draw. The low end of the load's range is unchanged, a measurement taken while a rise takes effect never counted lower at the low end than the load's measurements allow, so no start, rise or headroom under an import cap is made larger by this change. Where the load has no measurement outside any change since it was last started or re-established after a lost link, its excess is not known, the cap does not apply and the measurement counts as it is. Out of scope: loads that follow a change more slowly than their declared response time.
 links:
   - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
     type: criterion-of
