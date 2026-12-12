@@ -1,0 +1,12 @@
+id: REQ-NO-OVERSTATED-SURPLUS-001.C5
+type: criterion
+title: Measurement timing alone never holds a load back indefinitely
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While the site and a load's own draw keep being freshly measured, the moments at which they are measured never stop surplus that has persisted for the configured time from starting or raising that load.
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001
+    type: criterion-of

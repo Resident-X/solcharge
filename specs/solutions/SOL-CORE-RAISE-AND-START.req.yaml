@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: Raises and starts of one continuous load rest only on confirmed, persisted surplus
 status: active
-version: 1
-text: |-
+version: 3
+text: |
   Adds the continuous-load controller's upward path: evidence-proportional raises bounded by the latest measurement and persisted surplus, starts on surplus that sustained the floor, confirmation of the last change before any raise, and a bounded offer to a load that takes less than it is offered, matched against the predecessor's tests.
+
+  Placement. The site layer (internal/core/site) is extended with a bounded window of fresh net-surplus samples and one reusable query: whether surplus was sustained at a given level for a given duration over the unbroken run of fresh readings, under the run and gap rules the site layer already holds. The future allocator reuses that query for its own start check (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME). A new continuous-load controller package, ranked between site and core in the purity order, holds the rise, start, confirmation and under-draw rules; core.Decide calls it in place of its current hold. The parity tick, configuration, inputs and hook are extended to carry the predecessor's raise and start parameters. Rejected: all of the logic inside core.Decide, which breaks the layering (DEC-LAYERED-PURE-DECISION-CORE) and is rebuilt once there are several loads; a private sample window inside the controller, which would duplicate the site layer's run and gap rules.
+
+  Settled for this slice:
+  - The demand's grid allowance in C2 is an input to the start rule. It is zero in every predecessor comparison, because the predecessor's solar mode draws surplus only (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER), and the slice's own test exercises it non-zero.
+  - The predecessor's fixed-step creep is not carried (DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE). Predecessor tests that depend on it are excluded or adjusted under divergence key `rise-on-proportional-evidence`, and the start-delay and plug-in behaviour they check is covered by the slice's own tests for C2.
+  - A load without a fresh measurement of its own draw is never raised or started (OBL-SAFETY-001.C2, DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS). Predecessor tests that differ on this rest on divergence key `unmeasured-load-floor-or-off`.
+  - Predecessor tests registered to this slice that test behaviour a sibling owns are re-registered to that sibling: forced runs and learned limits to SOL-CORE-REQUESTS-AND-DEVICE-LIMITS (TestCarLimitedFastStaysAtMax, TestNoRampWithoutTransaction, TestCarMaxHint); the minimum-power hold to SOL-CORE-CUTS-CAPS-HOLDS (TestReviewNoRampWithoutChargerMeter).
 links:
   - target: TSK-CORE-PARITY.C1
     type: derives-from
@@ -37,6 +45,26 @@ links:
     type: uses-term
   - target: SOL-CORE-FOUNDATION
     type: depends-on
+  - target: REQ-RAISE-BOUND-001.C2
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C1
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C5
+    type: targets
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer
+  fingerprint: 3e0498d40fd5aac0d0173e06b38ab4715d536a23e3e24b2d0b48c97b74e7bbd7
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-RAISE-AND-START.C3
     class: new-condition

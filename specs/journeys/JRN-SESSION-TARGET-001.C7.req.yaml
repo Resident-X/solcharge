@@ -1,0 +1,12 @@
+id: JRN-SESSION-TARGET-001.C7
+type: criterion
+title: A load tapering towards its target is not switched off for taking less than offered
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load that draws less than it is offered while it can still take energy is kept at no less than its minimum draw, and is not switched off or restarted for drawing less.
+links:
+  - target: JRN-SESSION-TARGET-001
+    type: criterion-of

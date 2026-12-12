@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -17,15 +18,24 @@ var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 func at(d time.Duration) time.Time { return t0.Add(d) }
 
 var cfg = core.Config{
-	Site: site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second},
+	Site: site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second},
 	Load: core.Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
+	Control: continuous.Config{
+		MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second,
+		ExportMarginW: 100, HysteresisW: 50,
+		StartTime:    60 * time.Second,
+		EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: 60 * time.Second,
+		ToleranceW: 300, UnderdrawTime: 45 * time.Second, HeadroomW: 400,
+	},
 }
 
 func r(w float64, received time.Time) site.Reading { return site.Reading{Value: w, Received: received} }
 
-// fresh is a tick's inputs with every measurement received at now.
+// fresh is a tick's inputs with every measurement received at now, for an
+// available load.
 func fresh(now time.Time) core.Inputs {
-	return core.Inputs{Site: site.Inputs{Grid: r(-3000, now), PV: r(4000, now)}, LoadDraw: r(0, now)}
+	return core.Inputs{Site: site.Inputs{Grid: r(-3000, now), PV: r(4000, now)}, LoadDraw: r(0, now), Available: true}
 }
 
 // staleInputs are the ways a measurement the command relies on can be stale.
@@ -46,7 +56,7 @@ func staleInputs(now time.Time) map[string]core.Inputs {
 	set("draw non-numeric", func(in *core.Inputs) { in.LoadDraw.Value = math.Inf(1) })
 	set("draw implausible", func(in *core.Inputs) { in.LoadDraw.Value = 20000 })
 	set("draw replayed", func(in *core.Inputs) { in.LoadDraw.Replayed = true })
-	set("both missing", func(in *core.Inputs) { *in = core.Inputs{} })
+	set("both missing", func(in *core.Inputs) { in.Site, in.LoadDraw = site.Inputs{}, site.Reading{} })
 	return out
 }
 
@@ -75,7 +85,7 @@ func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 // previous command is off: a stale first tick stays off, and a fresh one
 // holds off naming a lack of sustained surplus.
 func TestFirstTickPreviousCommandIsOff(t *testing.T) {
-	d, _ := safetycheck.New(t).Decide(cfg, core.Inputs{}, core.State{}, t0)
+	d, _ := safetycheck.New(t).Decide(cfg, core.Inputs{Available: true}, core.State{}, t0)
 	if d.Command.W != 0 || d.Binding != core.BindingStale {
 		t.Errorf("first tick with nothing received: %+v", d)
 	}
@@ -86,9 +96,12 @@ func TestFirstTickPreviousCommandIsOff(t *testing.T) {
 }
 
 // SOL-CORE-FOUNDATION.C8: when every measurement the command relies on is
-// fresh, the decision holds the previous command and names a lack of
-// sustained surplus, however much surplus there is. A stale PV reading is not
-// one the command relies on.
+// fresh but surplus has not yet been sustained long enough for any start or
+// rise, the decision holds the previous command and names a lack of sustained
+// surplus, however much surplus there is. A stale PV reading is not one the
+// command relies on.
+// SOL-CORE-RAISE-AND-START.C1, .C2: the hold lasts until the evidence a
+// rise or start needs has persisted.
 func TestFreshHoldsNamingNoSustainedSurplus(t *testing.T) {
 	for _, prevW := range []float64{0, 1400, 4600} {
 		c := safetycheck.New(t)
@@ -96,7 +109,7 @@ func TestFreshHoldsNamingNoSustainedSurplus(t *testing.T) {
 		if prevW > 0 {
 			c.StartFrom(prev.Command, t0)
 		}
-		for k := 1; k <= 30; k++ {
+		for k := 1; k <= 2; k++ { // 10 s: under the evidence minimum and the start time
 			now := at(time.Duration(k) * 5 * time.Second)
 			in := fresh(now)
 			in.LoadDraw.Value = prevW
@@ -119,8 +132,11 @@ func TestFreshHoldsNamingNoSustainedSurplus(t *testing.T) {
 // from the documented set, across fresh, stale and mixed inputs.
 func TestEveryDecisionNamesOneDocumentedBinding(t *testing.T) {
 	set := core.Bindings()
-	if len(set) != 2 || !slices.Contains(set, core.BindingStale) || !slices.Contains(set, core.BindingNoSustainedSurplus) {
+	if !slices.Contains(set, core.BindingStale) || !slices.Contains(set, core.BindingNoSustainedSurplus) {
 		t.Fatalf("documented set %v", set)
+	}
+	if u := slices.Compact(slices.Sorted(slices.Values(set))); len(u) != len(set) {
+		t.Fatalf("documented set %v names a value twice", set)
 	}
 	c := safetycheck.New(t)
 	var prev core.State
@@ -152,6 +168,8 @@ func TestDecideIsDeterministic(t *testing.T) {
 	in := fresh(at(time.Minute))
 	prev := core.State{Command: core.Command{W: 2000}, Run: site.Run{Start: t0, Last: at(55 * time.Second)}}
 	inCopy, prevCopy, cfgCopy := in, prev, cfg
+	prev.Window = site.Window{Samples: []site.Sample{{At: at(50 * time.Second), W: 3000, Mean: 3000}}}
+	prevCopy.Window = site.Window{Samples: append([]site.Sample(nil), prev.Window.Samples...)}
 	var first core.Decision
 	var firstNext core.State
 	for i := range 3 {
@@ -160,12 +178,12 @@ func TestDecideIsDeterministic(t *testing.T) {
 		d, next := c.Decide(cfg, in, prev, at(time.Minute))
 		if i == 0 {
 			first, firstNext = d, next
-		} else if d != first || next != firstNext {
+		} else if d != first || !reflect.DeepEqual(next, firstNext) {
 			t.Errorf("call %d: %+v %+v, first call %+v %+v", i, d, next, first, firstNext)
 		}
 		time.Sleep(time.Millisecond) // wall time passes between calls; the result must not change
 	}
-	if !reflect.DeepEqual(in, inCopy) || prev != prevCopy || cfg != cfgCopy {
+	if !reflect.DeepEqual(in, inCopy) || !reflect.DeepEqual(prev, prevCopy) || cfg != cfgCopy {
 		t.Error("the decision step changed its arguments")
 	}
 }
@@ -176,7 +194,7 @@ func TestDecideIsDeterministic(t *testing.T) {
 func TestReadingBetweenTicksUsedAtNextTick(t *testing.T) {
 	c := safetycheck.New(t)
 	var prev core.State
-	in := core.Inputs{LoadDraw: r(0, t0)} // no grid reading yet
+	in := core.Inputs{LoadDraw: r(0, t0), Available: true} // no grid reading yet
 	d, prev := c.Decide(cfg, in, prev, t0)
 	if d.Binding != core.BindingStale {
 		t.Fatalf("tick 1: %+v", d)

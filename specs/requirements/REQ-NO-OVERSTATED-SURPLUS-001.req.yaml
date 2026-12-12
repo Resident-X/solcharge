@@ -4,9 +4,9 @@ category: functional
 title: No raise rests on a surplus figure that could overstate the real surplus
 status: active
 priority: must
-version: 1
+version: 2
 text: |
-  The system shall raise a load's draw only on a surplus figure that cannot exceed the real surplus, including while any controlled load's own draw is not freshly measured.
+  The system shall raise a load's draw only on a surplus figure that cannot exceed the real surplus, including while any controlled load's own draw is not freshly measured and when the site and a load are measured at different moments; the timing of measurements alone shall never hold a load back indefinitely.
 links:
   - target: OBL-SAFETY-001.C1
     type: derives-from

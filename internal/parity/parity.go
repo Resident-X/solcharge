@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -45,16 +46,38 @@ type Tick struct {
 	VoltageV float64 // grid meter voltage (0: unknown)
 
 	Connected bool      // the charger is connected
+	Plugged   bool      // a vehicle is (very likely) plugged in: the load is available
 	ChargerW  float64   // the charger's measured power
 	MeterAt   time.Time // its receive time (zero: none received)
 
 	StaleAfter    time.Duration // the predecessor's grid freshness bound
 	MeterInterval time.Duration // the charger's metering interval in force
 	FloorA        float64       // the predecessor's effective floor this tick
+	MaxA          float64       // the predecessor's effective maximum this tick
 	StepA         float64       // the predecessor's current resolution
+
+	// The predecessor's raise and start parameters.
+	ExportMarginW  float64
+	SmoothWindow   time.Duration
+	StartDelay     time.Duration
+	HysteresisA    float64       // the up hysteresis in force
+	EvidenceSPerA  float64       // 0: the predecessor's fixed-step creep
+	EvidenceMin    time.Duration // the shortest evidence any rise needs
+	ProvenWindow   time.Duration // the longest evidence any rise needs
+	AdjustInterval time.Duration // the creep: RampUpA at most once per AdjustInterval
+	RampUpA        float64
+	ApplyAllowance time.Duration // the settle allowance in force: the declared response time
 
 	Oracle OracleCommand
 }
+
+// The predecessor's fixed values for a charger that draws less than it is
+// offered (its car-limited rule).
+const (
+	carLimitedMarginA = 1.5
+	carLimitedAfter   = 45 * time.Second
+	carHeadroomA      = 2.0
+)
 
 // Plausible ranges the shim configures, matching the predecessor's own
 // plausibility bounds for a single-phase 32 A charger.
@@ -73,28 +96,79 @@ func volts(v float64) float64 {
 	return defaultV
 }
 
+// Evidence is the core's proportional evidence for a tick's up rule: the
+// time per watt of rise, and the shortest and longest time any rise needs.
+// The predecessor's own proportional rule maps across at the tick's voltage.
+// Its fixed-step creep (EvidenceSPerA zero), RampUpA at most once per
+// AdjustInterval, maps to the same rate: a rise of RampUpA needs
+// AdjustInterval, no rise needs less, and the full period is the time the
+// creep takes from the floor to the maximum. The core is never given a zero
+// evidence time: settings that would give one are an error.
+func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
+	v := volts(k.VoltageV)
+	if k.EvidenceSPerA > 0 {
+		perW, minT, full = time.Duration(k.EvidenceSPerA/v*float64(time.Second)), k.EvidenceMin, k.ProvenWindow
+	} else {
+		if !(k.AdjustInterval > 0 && k.RampUpA > 0) {
+			return 0, 0, 0, fmt.Errorf("the predecessor creeps by %g A every %s, which maps to no evidence time", k.RampUpA, k.AdjustInterval)
+		}
+		perW, minT = time.Duration(float64(k.AdjustInterval)/(k.RampUpA*v)), k.AdjustInterval
+		steps := math.Max(1, math.Ceil((k.MaxA-k.FloorA)/k.RampUpA-1e-9))
+		full = time.Duration(steps) * k.AdjustInterval
+	}
+	if !(perW > 0) || max(minT, full) <= 0 {
+		return 0, 0, 0, fmt.Errorf("the predecessor's evidence settings (%g s/A, minimum %s, full %s) map to a zero evidence time",
+			k.EvidenceSPerA, k.EvidenceMin, k.ProvenWindow)
+	}
+	return perW, minT, full, nil
+}
+
 // CoreConfig is the installation configuration the shim gives the core for a
-// tick: the predecessor's freshness bounds and floor, in watts.
-func CoreConfig(k Tick) core.Config {
+// tick: the predecessor's freshness bounds, floor, maximum, resolution and
+// raise and start parameters, in watts at the tick's voltage, with its up
+// rule mapped by [Evidence]. It is an error when Evidence is.
+func CoreConfig(k Tick) (core.Config, error) {
+	v := volts(k.VoltageV)
+	perW, minT, full, err := Evidence(k)
+	if err != nil {
+		return core.Config{}, err
+	}
 	return core.Config{
 		Site: site.Config{
 			Grid:   site.Bounds{MaxAge: k.StaleAfter, Min: -maxGridW, Max: maxGridW},
 			MaxGap: k.StaleAfter,
+			Smooth: k.SmoothWindow,
 		},
 		Load: core.Load{
-			FloorW: k.FloorA * volts(k.VoltageV),
+			FloorW: k.FloorA * v,
 			Draw:   site.Bounds{MaxAge: 3 * k.MeterInterval, Min: minDrawW, Max: maxDrawW},
 		},
-	}
+		Control: continuous.Config{
+			MaxW:          k.MaxA * v,
+			StepW:         k.StepA * v,
+			ResponseTime:  k.ApplyAllowance,
+			ExportMarginW: k.ExportMarginW,
+			HysteresisW:   k.HysteresisA * v,
+			StartTime:     k.StartDelay,
+			EvidencePerW:  perW,
+			EvidenceMin:   minT,
+			EvidenceFull:  full,
+			ToleranceW:    carLimitedMarginA * v,
+			UnderdrawTime: carLimitedAfter,
+			HeadroomW:     carHeadroomA * v,
+		},
+	}, nil
 }
 
 // CoreInputs are the core's inputs for a tick. A disconnected charger gives
-// no draw measurement.
+// no draw measurement. The load is available while a vehicle is plugged in.
+// The predecessor's solar mode draws surplus only, so the demand's grid
+// allowance is zero.
 func CoreInputs(k Tick) core.Inputs {
 	in := core.Inputs{Site: site.Inputs{
 		Grid: site.Reading{Value: k.GridW, Received: k.GridAt},
 		PV:   site.Reading{Value: k.PVW, Received: k.PVAt},
-	}}
+	}, Available: k.Plugged}
 	if k.Connected {
 		in.LoadDraw = site.Reading{Value: k.ChargerW, Received: k.MeterAt}
 	}
@@ -185,8 +259,13 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	}
 	h.mu.Unlock()
 
+	cfg, err := CoreConfig(k)
+	if err != nil {
+		tb.Fatalf("parity: stream %d at %s: %v", s.n, k.Now.Format(time.RFC3339), err)
+		return
+	}
 	in := CoreInputs(k)
-	d, next := s.check.Decide(CoreConfig(k), in, s.state, k.Now)
+	d, next := s.check.Decide(cfg, in, s.state, k.Now)
 	s.state = next
 	s.ticks = append(s.ticks, record{tick: k, in: in, core: d})
 }
@@ -214,15 +293,27 @@ func (h *Harness) finish(tb testing.TB) {
 			refusal = fmt.Sprintf("parity: oracle test %s is registered as not a command test, but it calls the decision step", name)
 		case Excluded:
 			listed, err := h.Listed()
+			var unlisted []string
+			for _, k := range entry.Keys {
+				if err == nil && !listed[k] {
+					unlisted = append(unlisted, k)
+				}
+			}
 			switch {
+			case len(entry.Keys) == 0:
+				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing no divergence key", name)
 			case err != nil:
 				refusal = fmt.Sprintf("parity: cannot read the listed divergences: %v", err)
-				divergence = fmt.Sprintf("cites %q, but the listed divergences cannot be read", entry.Key)
-			case !listed[entry.Key]:
-				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing divergence key %q, which DEC-PREDECESSOR-DIVERGENCES does not list", name, entry.Key)
-				divergence = fmt.Sprintf("cites %q, which DEC-PREDECESSOR-DIVERGENCES does not list, so it rests on no listed divergence", entry.Key)
+				divergence = fmt.Sprintf("cites %s, but the listed divergences cannot be read", quoted(entry.Keys))
+			case len(unlisted) > 0:
+				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing divergence key %s, which DEC-PREDECESSOR-DIVERGENCES does not list", name, quoted(unlisted))
+				divergence = fmt.Sprintf("cites %s, which DEC-PREDECESSOR-DIVERGENCES does not list, so it rests on no listed divergence", quoted(unlisted))
 			default:
-				divergence = fmt.Sprintf("rests on the listed divergence %q (DEC-PREDECESSOR-DIVERGENCES)", entry.Key)
+				noun := "divergence"
+				if len(entry.Keys) > 1 {
+					noun = "divergences"
+				}
+				divergence = fmt.Sprintf("rests on the listed %s %s (DEC-PREDECESSOR-DIVERGENCES)", noun, quoted(entry.Keys))
 			}
 		default:
 			refusal = fmt.Sprintf("parity: oracle test %s has a registry entry with unknown parity status %d", name, entry.Status)
@@ -314,7 +405,7 @@ func writeTick(b *strings.Builder, s *stream, i int) {
 		InOracleTerms(r.core.Command, k), r.core.Command.W, r.core.Binding)
 	fmt.Fprintf(b, "      inputs: grid %s; PV %s; load draw %s; voltage %g V; floor %g A (%g W); grid bound %s, draw bound %s\n",
 		reading(k.GridW, k.GridAt, k.Now), reading(k.PVW, k.PVAt, k.Now), draw(k), volts(k.VoltageV),
-		k.FloorA, CoreConfig(k).Load.FloorW, k.StaleAfter, 3*k.MeterInterval)
+		k.FloorA, k.FloorA*volts(k.VoltageV), k.StaleAfter, 3*k.MeterInterval)
 }
 
 func reading(w float64, at, now time.Time) string {

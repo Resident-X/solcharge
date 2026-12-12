@@ -4,9 +4,9 @@ category: functional
 title: A load's response to its last change is confirmed only by a current measurement of its own draw
 status: active
 priority: must
-version: 1
+version: 2
 text: |
-  The system shall accept as confirmation that a load followed its last change only a measurement of that load's own draw taken at least the device type's declared response time after the change and no older than the site measurement the next raise relies on.
+  The system shall accept as confirmation that a load followed its last change only a measurement of that load's own draw taken at least the device type's declared response time after the change.
 links:
   - target: OBL-SAFETY-001.C2
     type: derives-from

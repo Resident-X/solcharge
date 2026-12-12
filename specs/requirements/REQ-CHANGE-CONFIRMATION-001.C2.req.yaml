@@ -1,7 +1,7 @@
 id: REQ-CHANGE-CONFIRMATION-001.C2
 type: criterion
 title: A measurement older than the site measurement does not confirm
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

@@ -1,6 +1,9 @@
 package parity
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Status is a predecessor test's parity state.
 type Status int
@@ -8,7 +11,7 @@ type Status int
 const (
 	// Compared: every difference fails the test.
 	Compared Status = iota + 1
-	// Excluded: the test rests on a listed divergence, named by Key; its
+	// Excluded: the test rests on listed divergences, named by Keys; its
 	// differences are reported without failing.
 	Excluded
 	// Pending: Owner (a solution, or for energy accounting, sessions and
@@ -24,8 +27,10 @@ const (
 // Entry is one predecessor test's registry entry.
 type Entry struct {
 	Status Status
-	Key    string // the divergence key, for Excluded
-	Owner  string // the owning node id, for Pending
+	// Keys are the divergence keys an Excluded test rests on: one for each
+	// listed divergence its differences follow from.
+	Keys  []string
+	Owner string // the owning node id, for Pending
 }
 
 func (e Entry) describe() string {
@@ -33,7 +38,10 @@ func (e Entry) describe() string {
 	case Compared:
 		return "compared"
 	case Excluded:
-		return fmt.Sprintf("excluded on divergence %q", e.Key)
+		if len(e.Keys) > 1 {
+			return "excluded on divergences " + quoted(e.Keys)
+		}
+		return "excluded on divergence " + quoted(e.Keys)
 	case Pending:
 		return "pending: " + e.Owner + " will compare it"
 	case NotCommand:
@@ -42,9 +50,15 @@ func (e Entry) describe() string {
 	return "no valid registry state"
 }
 
+// Divergence keys of DEC-PREDECESSOR-DIVERGENCES that exclusions cite.
+const (
+	rise       = "rise-on-proportional-evidence"
+	unmeasured = "unmeasured-load-floor-or-off"
+	paired     = "site-reading-waits-for-load-reading"
+)
+
 // Owners of pending predecessor tests.
 const (
-	raise    = "SOL-CORE-RAISE-AND-START"
 	cuts     = "SOL-CORE-CUTS-CAPS-HOLDS"
 	requests = "SOL-CORE-REQUESTS-AND-DEVICE-LIMITS"
 	lost     = "SOL-CORE-LOST-LOADS-AND-FULL-PARITY"
@@ -54,47 +68,94 @@ const (
 
 func pending(owner string) Entry { return Entry{Status: Pending, Owner: owner} }
 
+func excluded(keys ...string) Entry { return Entry{Status: Excluded, Keys: keys} }
+
+var compared = Entry{Status: Compared}
+
+// quoted lists keys as "a", "a" and "b", or "a", "b" and "c".
+func quoted(keys []string) string {
+	q := make([]string, len(keys))
+	for i, k := range keys {
+		q[i] = fmt.Sprintf("%q", k)
+	}
+	if len(q) < 2 {
+		return strings.Join(q, "")
+	}
+	return strings.Join(q[:len(q)-1], ", ") + " and " + q[len(q)-1]
+}
+
 var notCommand = Entry{Status: NotCommand}
 
-// Registry holds one entry for every predecessor engine test. No command test
-// exercises only the foundation's behaviour, so every command test is pending
-// on the solution whose criterion will compare it.
+// Registry holds one entry for every predecessor engine test. A command test
+// is compared, excluded on the listed divergences its differences follow
+// from, or pending on the solution whose criterion will compare it.
 var Registry = map[string]Entry{
 	// Starting, start delay, raising, confirmation before a raise, and a load
 	// drawing less than it is offered.
-	"TestCarLimitedTracksCar":              pending(raise),
-	"TestCarLimitedFastStaysAtMax":         pending(raise),
-	"TestNoOscillationWithSkewedSensors":   pending(raise),
-	"TestCarMaxHint":                       pending(raise),
-	"TestSolarStartDelayRampAndReason":     pending(raise),
-	"TestStartDelayNeedsContinuousSurplus": pending(raise),
-	"TestNoRampWithoutTransaction":         pending(raise),
-	"TestReviewNoRampWithoutChargerMeter":  pending(raise),
-	"TestReviewSlowApplyNotCarLimited":     pending(raise),
-	"TestStartDelayAcrossPlugIn":           pending(raise),
-	"TestCarCappedMidSessionNoStepUp":      pending(raise),
-	"TestTrimNeedsConfirmation":            pending(raise),
-	"TestNoJumpWithoutMeterValues":         pending(raise),
+	//
+	// The charger's meter reports 5 s after each grid reading. At the start
+	// tick the predecessor starts at 13 A on a meter reading 5 s older than
+	// the grid reading; the core waits for the charger's next meter reading
+	// after that grid reading, naming the wait, and starts at the next tick,
+	// the same. That one tick is the only difference.
+	"TestCarCappedMidSessionNoStepUp": excluded(paired),
+	// The predecessor creeps up by a fixed step where the core rises in one
+	// change on proportional evidence, its creep mapped to the same rate (see
+	// Evidence): the core starts on the same tick at the level the evidence
+	// supports, or waits for the evidence of a whole rise and takes it at
+	// once; once the commands differ, the core is fed the predecessor's draw
+	// and caps or confirms on it: a draw above the core's command beyond the
+	// tolerance has not followed it, so the core holds its command, naming
+	// the unconfirmed change, for as long as the predecessor draws so
+	// (SOL-CORE-RAISE-AND-START.C3).
+	"TestCarLimitedTracksCar":              excluded(rise),
+	"TestSolarStartDelayRampAndReason":     excluded(rise),
+	"TestStartDelayNeedsContinuousSurplus": excluded(rise),
+	"TestReviewSlowApplyNotCarLimited":     excluded(rise),
+	// The charger's meter is silent while it is unplugged; the core counts
+	// those site measurements with its draw at its lowest plausible value
+	// (below zero by the predecessor's meter range), so it starts on the same
+	// tick as the predecessor in every case. It starts above the floor, at
+	// the level the evidence supports, where the predecessor creeps from it.
+	"TestStartDelayAcrossPlugIn": excluded(rise),
+	// The load's meter reports 5 s after the grid meter, or every 30 s. A
+	// grid reading counts only once the load's meter has reported after it,
+	// so the core starts a tick or more later. Where the predecessor's draw,
+	// fed to the core, rose between two meter readings, the core counts the
+	// lower, so in two streams it starts or rises lower than it would on the
+	// newer one. Once started, it rises on proportional evidence, and, fed the
+	// predecessor's draw once the commands differ, holds as unconfirmed while
+	// that draw is above its command beyond the tolerance, as above.
+	"TestNoOscillationWithSkewedSensors": excluded(paired, rise),
+	// The meter stops: the core falls to the floor where the predecessor
+	// holds its limit.
+	"TestTrimNeedsConfirmation": excluded(unmeasured),
+	// No meter reading ever: the core never starts the load.
+	"TestNoJumpWithoutMeterValues": excluded(unmeasured),
 
 	// Ramping down, import ceilings, stop delay and floor holds,
 	// minimum-power holds, stale-data holds and a cycling house load.
-	"TestKettleSpikeNoPause":            pending(cuts),
-	"TestRampDownIsImmediate":           pending(cuts),
-	"TestStopDelayHoldsMinThenPauses":   pending(cuts),
-	"TestStaleDataSolar":                pending(cuts),
-	"TestStaleDataMinSolarNeverRampsUp": pending(cuts),
-	"TestImportCeiling":                 pending(cuts),
-	"TestGridBudget":                    pending(cuts),
-	"TestMinSolarBelowMinimumHolds":     pending(cuts),
-	"TestLoadAwarePVTellsLoadFromCloud": pending(cuts),
-	"TestNightSolarAndMinSolar":         pending(cuts),
-	"TestReviewBadChargerPower":         pending(cuts),
-	"TestReviewBadSolarInput":           pending(cuts),
-	"TestDownStepDeadband":              pending(cuts),
-	"TestCyclingLoadRecognised":         pending(cuts),
+	"TestKettleSpikeNoPause":              pending(cuts),
+	"TestReviewNoRampWithoutChargerMeter": pending(cuts), // a minimum-power hold
+	"TestRampDownIsImmediate":             pending(cuts),
+	"TestStopDelayHoldsMinThenPauses":     pending(cuts),
+	"TestStaleDataSolar":                  pending(cuts),
+	"TestStaleDataMinSolarNeverRampsUp":   pending(cuts),
+	"TestImportCeiling":                   pending(cuts),
+	"TestGridBudget":                      pending(cuts),
+	"TestMinSolarBelowMinimumHolds":       pending(cuts),
+	"TestLoadAwarePVTellsLoadFromCloud":   pending(cuts),
+	"TestNightSolarAndMinSolar":           pending(cuts),
+	"TestReviewBadChargerPower":           pending(cuts),
+	"TestReviewBadSolarInput":             pending(cuts),
+	"TestDownStepDeadband":                pending(cuts),
+	"TestCyclingLoadRecognised":           pending(cuts),
 
 	// Boosts and forced runs, stops, dwell, pause budgets, pause methods,
 	// restarts, and a device limiting or rounding its draw.
+	"TestCarLimitedFastStaysAtMax":             pending(requests), // a forced run
+	"TestNoRampWithoutTransaction":             pending(requests), // a forced run
+	"TestCarMaxHint":                           pending(requests), // a learned limit
 	"TestRelayBudgetPerHour":                   pending(requests),
 	"TestRelayBudgetPerDayAndUserStopsCounted": pending(requests),
 	"TestCalibrateHoldsLimitCappedAtHardMax":   pending(requests),

@@ -3,10 +3,10 @@ type: decision
 category: tactical
 title: A continuous load rises on evidence proportional to the rise and is cut on the first measurement showing real import
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
-  A rise of a given size needs surplus sustained for a time that grows with the size of the rise, between a configured minimum and a configured full period, and needs both the recent mean and the latest measurement to support it; surplus sustained for the full period is taken up in one change. A cut acts on the latest measurement alone, only when it shows real import beyond entitlement; export inside the configured margin is no reason to cut, and a rise needs the configured hysteresis above the current level. Surplus is smoothed net of controlled loads, never the raw grid signal. All times, margins and hysteresis are configuration.
+  A rise of a given size needs surplus sustained for a time that grows with the size of the rise, between a configured minimum and a configured full period, and needs every fresh measurement over that time, the latest included, to support it with the configured hysteresis; surplus sustained for the full period is taken up in one change. The levels a rise tries are those the measurements themselves have supported, so a step up in surplus is taken whole once it has the evidence its size needs rather than climbed through intermediate levels, as the predecessor's tuned rule did; climbing through intermediate levels is a tuning variant to be judged on the benchmark. A cut acts on the latest measurement alone, only when it shows real import beyond entitlement; export inside the configured margin is no reason to cut, and a rise needs the configured hysteresis above the current level. Surplus is smoothed net of controlled loads, never the raw grid signal. All times, margins and hysteresis are configuration.
 rationale: |
   ## Context
   Raising is where reaction-lag import and missed surplus trade off; cutting is where import is stopped. The predecessor's tuning compared these variants on synthetic fixtures and a recorded day.

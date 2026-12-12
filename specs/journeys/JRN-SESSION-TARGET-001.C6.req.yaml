@@ -1,0 +1,12 @@
+id: JRN-SESSION-TARGET-001.C6
+type: criterion
+title: A load that becomes available on lasting surplus starts drawing straight away
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When a load becomes available after surplus has covered its floor for the configured time, the system starts drawing for it without first waiting for that surplus to persist again.
+links:
+  - target: JRN-SESSION-TARGET-001
+    type: criterion-of
