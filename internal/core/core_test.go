@@ -199,9 +199,7 @@ func TestReadingBetweenTicksUsedAtNextTick(t *testing.T) {
 	if d.Binding != core.BindingStale {
 		t.Fatalf("tick 1: %+v", d)
 	}
-	// Both arrive between ticks: a start never rests on a load reading older
-	// than the site reading (REQ-CHANGE-CONFIRMATION-001.C2).
-	in.Site.Grid, in.LoadDraw = r(-2000, at(2*time.Second)), r(0, at(2*time.Second))
+	in.Site.Grid = r(-2000, at(2*time.Second)) // arrives between ticks
 	d, prev = c.Decide(cfg, in, prev, at(time.Second))
 	if d.Binding != core.BindingStale {
 		t.Errorf("a reading stamped after the tick was used: %+v", d)

@@ -192,17 +192,18 @@ func TestRiseBoundedByLatestMeasurement(t *testing.T) {
 		}
 		return ""
 	})
-	// 90 s of 6200 W of surplus while the load's readings lag the grid's, so
-	// no rise is confirmed; then the newest measurement shows only 3050 W.
-	l.meterLag, l.surplusW = 5*time.Second, 6200
-	l.run(90 * time.Second)
-	if l.d.Command.W != 2000 {
-		t.Fatalf("raised on lagging load readings: %+v", l.d)
+	// 40 s of 6200 W of surplus while the load draws only 1000 W of its
+	// 2000 W, not following, so no rise; then it follows again and the newest
+	// measurement shows only 3050 W.
+	l.capW, l.surplusW = 1000, 6200
+	l.run(40 * time.Second)
+	if l.d.Command.W != 2000 || l.d.Binding != core.BindingUnconfirmed {
+		t.Fatalf("setup: %+v", l.d)
 	}
-	l.meterLag, l.surplusW = 0, 3050
+	l.capW, l.surplusW = math.Inf(1), 3050
 	d := l.tick()
 	if d.Command.W != 2900 || d.Binding != core.BindingLatest {
-		t.Errorf("after 90 s of 6200 W and a latest 3050 W: %+v, want 2900 W naming %s", d, core.BindingLatest)
+		t.Errorf("after 40 s of 6200 W and a latest 3050 W: %+v, want 2900 W naming %s", d, core.BindingLatest)
 	}
 }
 
@@ -431,31 +432,6 @@ func TestRiseJudgedOncePerSiteMeasurement(t *testing.T) {
 	if took != 20*time.Second || l.d.Command.W != 2500 {
 		t.Fatalf("rose to %v W %s after the first site measurement of the surplus, want 2500 W at the next one, 20 s on",
 			l.d.Command.W, took)
-	}
-}
-
-// SOL-CORE-RAISE-AND-START.C3: a raise never relies on a load measurement
-// older than the site measurement it uses, even when it was taken after the
-// change; once a current one arrives, surplus sustained all along is taken
-// up in one change.
-// REQ-CHANGE-CONFIRMATION-001.C2, REQ-RAISE-BOUND-001.C2
-func TestOldLoadMeasurementNeverConfirms(t *testing.T) {
-	l := steady(t, cfg)
-	l.c.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.In.LoadDraw.Received.Before(o.In.Site.Grid.Received) {
-			return "raised on a load measurement older than the site measurement"
-		}
-		return ""
-	})
-	l.meterLag, l.surplusW = 5*time.Second, 6200 // every load reading 5 s old: fresh, but older than the grid's
-	for range 36 {                               // 3 min, three times the full period
-		if d := l.tick(); d.Command.W != 2000 || d.Binding != core.BindingUnconfirmed {
-			t.Fatalf("on load readings older than the site's: %+v", d)
-		}
-	}
-	l.meterLag = 0
-	if d := l.tick(); d.Command.W != 6000 || l.changes != 2 {
-		t.Fatalf("once a current load reading arrived: %+v after %d changes, want 6000 W in one change", d, l.changes)
 	}
 }
 
@@ -775,7 +751,7 @@ func TestStartNeedsMeasurementsCoveringTheStartTime(t *testing.T) {
 // draw past its declared response time, is not following: no further raise
 // rests on it while its own measurements show the old draw, however much
 // surplus there is. Once it follows, raises resume on the evidence.
-// REQ-CHANGE-CONFIRMATION-001.C1, REQ-CHANGE-CONFIRMATION-001.C2
+// REQ-CHANGE-CONFIRMATION-001.C1
 func TestLateResponseHoldsFurtherRaises(t *testing.T) {
 	l := steady(t, cfg)
 	tol := cfg.Control.ToleranceW
@@ -890,40 +866,15 @@ func TestMeterResumingBetweenSiteMeasurementsRestartsEvidence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a load that has never been commanded, as after
-// a restart, starts only on a measurement of its own draw no older than the
-// site measurement in use: with every load reading 5 s older than the grid's,
-// it is not started however long surplus lasts, and the decision names the
-// unconfirmed reading; once a current one arrives, the surplus sustained all
-// along starts it at once.
-// REQ-CHANGE-CONFIRMATION-001.C2, OBL-SAFETY-001.C2
-func TestFirstStartWaitsForCurrentLoadReading(t *testing.T) {
-	l := newLoop(t, cfg)
-	l.c.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.In.LoadDraw.Received.Before(o.In.Site.Grid.Received) {
-			return "started on a load measurement older than the site measurement"
-		}
-		return ""
-	})
-	l.meterLag, l.surplusW = 5*time.Second, 3000
-	for range 36 { // 3 min, three times the start time
-		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingUnconfirmed {
-			t.Fatalf("at +%s on load readings older than the site's: %+v", l.now.Sub(t0), d)
-		}
-	}
-	l.meterLag = 0
-	if d := l.tick(); d.Command.W != 2800 {
-		t.Fatalf("once a current load reading arrived: %+v, want 2800 W", d)
-	}
-}
-
 // SOL-CORE-RAISE-AND-START.C3: after a restart, the state knows of no change,
 // and the load's last reading, still fresh, shows it drawing 3000 W on its
-// own thermostat; it has stopped since. The site measurements show the 3000 W
-// as export, so surplus net of that reading is overstated by 3000 W. No start
-// rests on it: every site measurement is newer than the load's reading.
-// Counted, it would start the load at 3800 W on 1000 W of surplus.
-// REQ-CHANGE-CONFIRMATION-001.C2, OBL-SAFETY-001.C2
+// own thermostat; it has stopped since, and its meter is silent. The site
+// measurements show the 3000 W as export, so surplus net of that reading is
+// overstated by 3000 W. No start rests on it: no load reading follows any
+// site measurement, so none becomes evidence, and the decision names the
+// wait for the load's meter until its reading goes stale. Counted, it would
+// start the load at 3800 W on 1000 W of surplus.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, OBL-SAFETY-001.C2
 func TestRestartNeverStartsOnAnOldLoadReading(t *testing.T) {
 	c := cfg
 	c.Load.Draw.MaxAge = 2 * time.Minute // a slow meter: its reading stays fresh for 2 min
@@ -932,13 +883,16 @@ func TestRestartNeverStartsOnAnOldLoadReading(t *testing.T) {
 	l.in.LoadDraw = r(3000, t0) // the load's last reading, before it stopped
 	for range 36 {
 		d := l.tick()
-		want := core.BindingUnconfirmed
+		ok := d.Binding == core.BindingNoSustainedSurplus || d.Binding == core.BindingAwaitingLoadReading
 		if l.now.Sub(t0) >= c.Load.Draw.MaxAge {
-			want = core.BindingStale
+			ok = d.Binding == core.BindingStale
 		}
-		if d.Command.W != 0 || d.Binding != want {
-			t.Fatalf("at +%s on a load reading from before it stopped: %+v, want off naming %s", l.now.Sub(t0), d, want)
+		if d.Command.W != 0 || !ok {
+			t.Fatalf("at +%s on a load reading from before it stopped: %+v", l.now.Sub(t0), d)
 		}
+	}
+	if !l.sawBindings[core.BindingAwaitingLoadReading] {
+		t.Error("the decision never named the wait for the load's meter")
 	}
 }
 
@@ -946,11 +900,12 @@ func TestRestartNeverStartsOnAnOldLoadReading(t *testing.T) {
 // load's 5 s after it. The load, drawing 3000 W on its own, stops just after
 // its reading at 65 s, as a 3000 W house load comes on: the site measurement
 // at 70 s is unchanged, so net of that reading it shows 6000 W where there
-// are 3000 W. The start waits for the load's reading at 75 s and rests on
-// the site measurement at 70 s net of it: 2800 W, the level the latest
-// measurement supports with the margin and the hysteresis, not 5800 W.
-// REQ-CHANGE-CONFIRMATION-001.C2, REQ-RAISE-BOUND-001.C1
-func TestStartRestsOnLatestMeasurementNetOfCurrentLoadReading(t *testing.T) {
+// are 3000 W. The start waits for the load's reading at 75 s, naming the
+// wait, and counts the load's draw at the lower of its readings either side,
+// 0 W: 2800 W, the level the latest measurement supports with the margin and
+// the hysteresis, not 5800 W.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-RAISE-BOUND-001.C1
+func TestStartNotOverstatedByALoadThatStopsOnItsOwn(t *testing.T) {
 	l := newLoop(t, cfg)
 	margin := cfg.Control.ExportMarginW
 	l.c.AddRule(func(o safetycheck.Observation) string {
@@ -966,10 +921,171 @@ func TestStartRestsOnLatestMeasurementNetOfCurrentLoadReading(t *testing.T) {
 		t.Fatalf("setup: %+v", l.d)
 	}
 	l.selfW, l.surplusW = 0, 3000
-	if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingUnconfirmed {
-		t.Fatalf("at +70 s, the load last measured at 65 s: %+v, want off naming %s", d, core.BindingUnconfirmed)
+	if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingAwaitingLoadReading {
+		t.Fatalf("at +70 s, the load last measured at 65 s: %+v, want off naming %s", d, core.BindingAwaitingLoadReading)
 	}
 	if d := l.tick(); d.Command.W != 2800 || d.Binding != core.BindingHysteresis {
 		t.Fatalf("at +75 s: %+v, want 2800 W naming %s", d, core.BindingHysteresis)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: the reverse. The site meter reports every 10 s
+// and the load's 5 s after it. The load is off and the site exports 6000 W;
+// at 70 s surplus falls to 3000 W, and just after that site measurement the
+// load starts drawing 3000 W on its own (a thermostat, or a charger resuming
+// after a restart). Net of its reading at 75 s the site measurement at 70 s
+// would show 6000 W; at the lower of its readings either side, 0 W, it shows
+// the 3000 W there were. The start rests on that: 2800 W, never above the
+// real surplus less the margin.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-RAISE-BOUND-001.C1
+func TestStartNotOverstatedByALoadThatStartsOnItsOwn(t *testing.T) {
+	l := newLoop(t, cfg)
+	margin := cfg.Control.ExportMarginW
+	l.c.AddRule(func(o safetycheck.Observation) string {
+		if o.Raise() && o.Command.W > l.surplusW-margin {
+			return fmt.Sprintf("started at %v W on %v W of surplus", o.Command.W, l.surplusW)
+		}
+		return ""
+	})
+	l.gridEvery, l.meterEvery, l.meterOffset = 10*time.Second, 10*time.Second, 5*time.Second
+	l.surplusW = 6000
+	l.run(65 * time.Second)
+	if l.d.Command.W != 0 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.surplusW = 3000
+	if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingAwaitingLoadReading {
+		t.Fatalf("at +70 s: %+v, want off naming %s", d, core.BindingAwaitingLoadReading)
+	}
+	l.selfW = 3000 // from just after the site measurement at 70 s
+	if d := l.tick(); d.Command.W != 2800 || d.Binding != core.BindingHysteresis {
+		t.Fatalf("at +75 s, the load drawing 3000 W on its own: %+v, want 2800 W naming %s", d, core.BindingHysteresis)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: the rise variant. The load runs at 2000 W but
+// draws only 1000 W for a while (a car's battery management), not following
+// its command, while the site shows 6200 W of surplus. At 220 s surplus falls
+// to 3000 W; just after that site measurement the load resumes its full
+// 2000 W. Net of its reading at 225 s the site measurement at 220 s would
+// show 4000 W and raise the load to 3900 W; at the lower of its readings
+// either side, 1000 W, it shows the 3000 W there were, which supports no
+// rise above 2900 W.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-RAISE-BOUND-001.C1
+func TestRiseNotOverstatedByALoadThatResumesOnItsOwn(t *testing.T) {
+	c := cfg
+	c.Control.EvidencePerW = 5 * time.Millisecond // 30 s of evidence covers a 1900 W rise
+	l := steady(t, c)
+	margin := c.Control.ExportMarginW
+	l.c.AddRule(func(o safetycheck.Observation) string {
+		if o.Raise() && o.Command.W > l.surplusW-margin {
+			return fmt.Sprintf("raised to %v W on %v W of surplus", o.Command.W, l.surplusW)
+		}
+		return ""
+	})
+	l.gridEvery, l.meterEvery, l.meterOffset = 10*time.Second, 10*time.Second, 5*time.Second
+	l.capW, l.surplusW = 1000, 6200
+	for l.now.Sub(t0) < 215*time.Second {
+		if d := l.tick(); d.Command.W != 2000 || d.Binding != core.BindingUnconfirmed {
+			t.Fatalf("at +%s, the load drawing 1000 W of 2000 W: %+v", l.now.Sub(t0), d)
+		}
+	}
+	l.surplusW = 3000
+	l.tick() // the site measurement at 220 s
+	l.capW = math.Inf(1)
+	if d := l.tick(); d.Command.W > 2900 {
+		t.Fatalf("at +225 s, the load back at 2000 W: %+v, want no rise above 2900 W", d)
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: the moments at which the site and the load
+// are measured never stop surplus that has persisted from starting and then
+// raising the load. Whether the load's meter reports just before the grid's
+// on the same period, lags it, or reports less often, the start and the
+// rise each wait at most one load-meter interval past the tick at which
+// counting the awaiting site measurements would act, and every tick of that
+// wait names it.
+// REQ-NO-OVERSTATED-SURPLUS-001.C5, REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2
+func TestMeterTimingNeverStallsAStartOrRise(t *testing.T) {
+	for _, m := range []struct {
+		name                  string
+		gridEvery, meterEvery time.Duration
+		meterLag              time.Duration
+	}{
+		{"same period, load meter 1 s before the grid's", 10 * time.Second, 10 * time.Second, time.Second},
+		{"every tick, load readings 5 s old", 0, 0, 5 * time.Second},
+		{"load meter every 20 s, grid every 5 s", 0, 20 * time.Second, time.Second},
+	} {
+		t.Run(m.name, func(t *testing.T) {
+			c := cfg
+			c.Site.MaxGap = 15 * time.Second
+			l := newLoop(t, c)
+			l.gridEvery, l.meterEvery, l.meterLag = m.gridEvery, m.meterEvery, m.meterLag
+			interval := max(m.meterEvery, 5*time.Second)
+			l.surplusW = 3000
+			if l.waitsForTheMeter(5*time.Minute, interval); l.d.Command.W < c.Load.FloorW {
+				t.Fatalf("started at %+v", l.d)
+			}
+			l.run(time.Minute) // past the response time and through the evidence of the start's level
+			from := l.d.Command.W
+			l.surplusW = 6200
+			if l.waitsForTheMeter(5*time.Minute, interval); l.d.Command.W <= from {
+				t.Fatalf("rise from %v W: %+v", from, l.d)
+			}
+		})
+	}
+}
+
+// waitsForTheMeter ticks until the command changes, for at most limit. Once a
+// tick names the wait for the load's meter, every tick names it until the
+// change, which comes at most interval after the first.
+func (l *loop) waitsForTheMeter(limit, interval time.Duration) {
+	l.t.Helper()
+	from, n := l.now, l.changes
+	var since time.Time
+	for l.now.Sub(from) < limit {
+		l.tick()
+		if l.changes != n {
+			if since.IsZero() {
+				l.t.Fatalf("at +%s: %+v without naming the wait for the load's meter", l.now.Sub(t0), l.d)
+			}
+			if waited := l.now.Sub(since); waited > interval {
+				l.t.Fatalf("at +%s: %+v after waiting %s for the load's meter, more than its %s interval",
+					l.now.Sub(t0), l.d, waited, interval)
+			}
+			return
+		}
+		switch {
+		case l.d.Binding == core.BindingAwaitingLoadReading && since.IsZero():
+			since = l.now
+		case l.d.Binding != core.BindingAwaitingLoadReading && !since.IsZero():
+			l.t.Fatalf("at +%s: %+v; the wait for the load's meter was named from +%s", l.now.Sub(t0), l.d, since.Sub(t0))
+		}
+	}
+	l.t.Fatalf("no change within %s: %+v", limit, l.d)
+}
+
+// SOL-CORE-RAISE-AND-START.C3: a load without a fresh measurement of its own
+// draw taken since a site measurement is never started or raised on it: not
+// one whose meter never reports, and not one whose meter falls silent while
+// it runs, however much surplus there is, while its last reading is still
+// fresh and once it is stale.
+// OBL-SAFETY-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C4
+func TestUnmeasuredLoadNeverStartedOrRaised(t *testing.T) {
+	never := newLoop(t, cfg)
+	never.meterOff, never.surplusW = true, 9000
+	for range 60 {
+		if d := never.tick(); d.Command.W != 0 {
+			t.Fatalf("at +%s, the load's meter never reporting: %+v", never.now.Sub(t0), d)
+		}
+	}
+	l := steady(t, cfg)
+	l.meterOff, l.surplusW = true, 9000
+	last := l.in.LoadDraw.Received
+	for range 60 {
+		prev := l.d.Command.W
+		if d := l.tick(); d.Command.W > prev {
+			t.Fatalf("at +%s, the load last measured at +%s: raised to %+v", l.now.Sub(t0), last.Sub(t0), d)
+		}
 	}
 }
