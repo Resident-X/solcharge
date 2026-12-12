@@ -64,13 +64,17 @@ file holds only the session steps and the operator's pause policy, never a copy 
 
 ## Session policy
 
+- **Goal: deliver each leaf quickly and correctly.** Compute and wall-clock time are the scarce resources; spend
+  them only where they buy confidence about the delta.
 - **Continue automatically** when the path is clear, either obvious from the start or made clear by homework, and
   you are not recommending a model change. A model change is the operator's call (`/staircase-build`'s
   tier-inadequacy rule).
-- **Facts and design choices are the operator's.** A fact only the operator holds (their site, their devices,
-  what a device actually does on the bench) and a design choice between workable options (a margin, a protocol
+- **Facts and user-visible choices are the operator's.** A fact only the operator holds (their site, their
+  devices, what a device actually does on the bench) and a choice a user would notice (a margin, a device
   behaviour, a trade-off against the predecessor) are brought to them with a recommendation, never settled on
-  their behalf. Homework supplies the facts the choice rests on.
+  their behalf. Phrase it as a concrete user scenario with each option's pros and cons for the user, and record
+  the answer at the user level (journey, requirement or decision) before deriving the implementation. Internal
+  design and implementation detail are yours to settle. Homework supplies the facts the choice rests on.
 - **The deployed site is the owner's.** Changing a deployed host, or anything that touches the real site's devices
   or measurement feed, needs the operator's confirmation first, every time (AGENTS.md).
 - **Homework before any pause.** When something is unclear, blocked or contradictory with no obvious
@@ -82,14 +86,18 @@ file holds only the session steps and the operator's pause policy, never a copy 
   - the predecessor's design, tuning and research docs and its engine tests (paths in `CLAUDE.local.md`), which
     are the parity oracle and the record of rejected variants.
 
-  Pick each agent's model tier by its task and resolve it through `/staircase-wf`'s tier→model table. Tell every
+  Pick each agent's model tier by its task, resolve it through `/staircase-wf`'s tier→model table, and tell the
+  operator the tier chosen. Tell every
   agent to discover with the engine CLI (`capabilities <cmd>` on an unknown flag), never guess commands, and report
   node IDs and conclusions, not file dumps. Tell each agent that time matters: do not spend time that can be
   avoided. Fan out again on specifics if the first pass raises new unknowns.
-- **Then decide.** If the homework makes the correct choice clear (strategic, maintainable, reusing a shared seam
-  where reasonable; correct, not easy), proceed, even if it differs from these steps. Pause only if it is still
+- **Then decide.** Look for the common cause behind a failure or finding, not its local symptom. If the homework
+  makes the correct choice clear (strategic, maintainable, reusing a shared seam where reasonable; correct, not
+  easy), proceed, even if it differs from these steps. Pause only if it is still
   genuinely unclear, and bring a plain-language recommendation grounded in the graph and the work done, never a
   blind "which do you want?".
+- **Re-enter narrow.** Re-enter at the narrowest workflow state and subagent that fixes the problem; a local fix
+  never restarts a whole build or review cycle.
 - **A failure that is not the slice's.** When a check fails on something the branch did not touch, first
   `git fetch` and look at what has merged to `main` since the worktree was cut. Another session may already have
   fixed it, and a rebase clears it. Only if `main` still carries it, find or author the maintenance-lane solution
@@ -97,6 +105,8 @@ file holds only the session steps and the operator's pause policy, never a copy 
 - **Fast checks only.** A build runs the fast tests of the packages it affects, never whole suites; slow tests run
   on demand for the area being changed (AGENTS.md, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Hard stops** (`/stage0-build`): a finding class that recurs in a later review round, and the end of fix
-  round 3 without a clean review. These signal a design problem; stop and bring a recommendation.
+  round 3 without a clean review. These signal a design problem: step back, work out the general pattern, record
+  it in the governing decision and continue (`/stage0-build` Step 5). They are not a reason to ask the operator
+  about internal design.
 - **Token discipline.** Keep the main context light: delegate reading to fresh, narrowly-briefed agents and keep
   only their conclusions.
