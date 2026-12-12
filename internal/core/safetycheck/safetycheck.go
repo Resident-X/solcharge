@@ -14,7 +14,13 @@
 // has just stopped; one it knows neither of has done both; and the stops in
 // the part of the period before then reach the limit. The only stops it
 // excuses are those while the site's import, by its own reading, is above the
-// site's import limit, and those of a load that reports a fault. It judges
+// site's import limit, and those of a load that reports a fault. A load that
+// reports itself unavailable has left its running state by itself: a command
+// to off then stops nothing, and that stop counts toward its limit on stops.
+// A command that leaves whether the load runs unchanged ([core.Command.Keep])
+// is taken as such only while the check's own record knows neither whether
+// the load runs and only at no more than its floor; any other is judged as the
+// power it names, by the raise and protection rules alike. It judges
 // from its own record of the commands and inputs it has seen and its own
 // reading of staleness, never from the core's verdicts or state.
 //
@@ -129,6 +135,7 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
 	first := !c.run.begun
 	c.learn(cfg, in, now)
+	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
 	prevW := c.last.W
 	switch {
 	case c.last.Keep && !c.run.running:
@@ -136,7 +143,7 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	case first && in.RunState == protect.Running:
 		prevW = math.Max(prevW, cfg.Load.FloorW) // a load that reports running draws at least its floor
 	}
-	if !cmd.Keep && cmd.W > prevW {
+	if !kept && cmd.W > prevW {
 		var why []string
 		if r := stale(in.Site.Grid, cfg.Site.Grid, now); r != "" {
 			why = append(why, "the grid measurement is "+r)
@@ -153,7 +160,7 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
 		}
 	}
-	for _, v := range c.protections(cfg, in, now, cmd) {
+	for _, v := range c.protections(cfg, in, now, cmd, kept) {
 		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
 	}
 	for _, rule := range c.rules {
@@ -201,15 +208,22 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, now time.Time) {
 // protections judges the command against the load's declared protections from
 // the check's own run record, then records any start or stop it makes. While
 // the check knows neither whether the load runs, a command to run is judged as
-// a start and one to be off as a stop.
-func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command) []string {
-	if cmd.Keep {
+// a start and one to be off as a stop. A command kept (see [Check.judge]) makes
+// neither. A load its inputs show unavailable has stopped by itself: a command
+// to off is not judged, and the stop is counted.
+func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept bool) []string {
+	if kept {
 		return nil
 	}
 	d, r := cfg.Load.Protections, &c.run
 	var out []string
 	on := cmd.W > 0
 	stop := !on && (r.running || !r.known)
+	if stop && !in.Available {
+		r.stops = append(r.stops, now)
+		r.known, r.running, r.stoppedAt = true, false, now
+		return nil
+	}
 	start := on && (!r.running || !r.known)
 	if stop && !c.excused(cfg, in, now) {
 		if on := now.Sub(r.startedAt); on < d.MinOn {

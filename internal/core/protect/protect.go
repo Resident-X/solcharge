@@ -50,8 +50,11 @@ type State struct {
 	// StartedAt and StoppedAt are when the load last started and stopped.
 	StartedAt, StoppedAt time.Time
 	// Stops are the times of the load's stops within the stop period, oldest
-	// first.
+	// first, each counted when it took effect.
 	Stops []time.Time
+	// StopPending is whether the last stop is recorded but has not yet been
+	// seen to take effect, so it is not yet counted.
+	StopPending bool
 }
 
 // Begin is the state at the core's first decision. Whatever is not known is
@@ -81,22 +84,33 @@ func (s State) Learn(f Found) State {
 	return s
 }
 
-// Started records a start at now.
+// Started records a start at now. A stop still pending never took effect, so
+// it is not counted.
 func (s State) Started(now time.Time) State {
-	s.Known, s.Running, s.StartedAt = true, true, now
+	s.Known, s.Running, s.StartedAt, s.StopPending = true, true, now, false
 	return s
 }
 
-// Stopped records a stop at now: every stop counts, whatever caused it.
-func (s State) Stopped(d Declared, now time.Time) State {
-	s.Known, s.Running, s.StoppedAt = true, false, now
+// Stopped records a stop decided at now: the load is off from now, and the
+// stop is counted once it takes effect ([State.TookEffect]).
+func (s State) Stopped(now time.Time) State {
+	s.Known, s.Running, s.StoppedAt, s.StopPending = true, false, now, true
+	return s
+}
+
+// TookEffect counts the pending stop, once, at now, the moment it is seen to
+// take effect: every stop counts, whatever caused it.
+func (s State) TookEffect(d Declared, now time.Time) State {
+	if !s.StopPending {
+		return s
+	}
 	keep := make([]time.Time, 0, len(s.Stops)+1)
 	for _, t := range s.Stops {
 		if now.Sub(t) < d.StopPeriod {
 			keep = append(keep, t)
 		}
 	}
-	s.Stops = append(keep, now)
+	s.Stops, s.StopPending = append(keep, now), false
 	return s
 }
 

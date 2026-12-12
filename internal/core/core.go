@@ -44,7 +44,9 @@
 //
 //   - [BindingUnavailable] ("unavailable"): the load is unavailable (for
 //     example, a charger with no vehicle plugged in), so it is off and is not
-//     started, whatever its measurements say.
+//     started, whatever its measurements say. It has left its running state
+//     by itself, so its declared protections do not hold the command to off,
+//     and that stop counts toward its declared limit on stops.
 //
 //   - [BindingNoSustainedSurplus] ("no-sustained-surplus"): surplus is not
 //     sustained. Every measurement the command relies on is fresh, but
@@ -146,10 +148,17 @@
 // configured tolerance, is taken as just started and run at no more than its
 // floor until it is next raised (one that reports running is taken over at
 // its floor; one only drawing on its own stays off where nothing starts it,
-// which is a stop); a load found stopped is taken as just stopped; and a load whose run state is neither reported nor measured is
-// taken as both, and while that lasts is commanded no change to whether it
-// runs ([Command.Keep]), at no more than its floor. Every stop counts toward
-// a declared limit on stops, and the stops in the part of its period before
+// which is a stop); a load found stopped is taken as just stopped; and a load
+// whose run state is neither reported nor measured is taken as both. Such a
+// load may run or not, so the gate takes a command to run as a start and one
+// to be off as a stop: while its protections forbid the change, it is
+// commanded no change to whether it runs ([Command.Keep]), at no more than its
+// floor; a request, the stale-data rules and the site's import limit apply to
+// it as to any load, and a stop takes effect once its protections allow it,
+// or at once for the site's import limit. Every stop counts toward a declared
+// limit on stops, once, when it takes effect: the load is seen stopped, by its
+// report, its measured draw or leaving its running state by itself, or the
+// alternative reduction engages. The stops in the part of its period before
 // the core began are taken as reaching the limit.
 //
 // A run-time observation only tightens how the load is commanded: once the
@@ -415,7 +424,8 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 
 	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the protection state, assumed
 	// the most restrictive where it is not known.
-	found := cfg.found(in, drawFresh)
+	seen := cfg.found(in, drawFresh)
+	found := seen
 	cmdW := prev.Command.W
 	foundRunning := false // found running at the first decision, not yet commanded
 	if prev.Protect.Begun.IsZero() {
@@ -441,22 +451,30 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	var d Decision
 	switch {
 	case !in.Available:
+		// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the load has left its
+		// running state by itself; its protections do not hold the command.
 		d = Decision{Command: Command{}, Binding: BindingUnavailable}
-	case !next.Protect.Known && cfg.Load.Protections.Any():
-		d = cfg.decideUnknown()
 	default:
 		d, next.Control = decideAvailable(cfg, ctl, in, cmdW, foundRunning, &next, siteFresh, drawFresh, now)
 	}
 	d.Reports = reports
+	// A load whose run state is unknown may run: a command to off stops it.
 	switch {
 	case d.Command.Keep:
-	case running && !(d.Command.W > 0):
-		next.Protect = next.Protect.Stopped(cfg.Load.Protections, now)
+	case (running || !next.Protect.Known) && !(d.Command.W > 0):
+		next.Protect = next.Protect.Stopped(now)
 		if in.Request.Kind != RequestStop && in.Available {
 			next.AutoStoppedAt = now
 		}
 	case !running && d.Command.W > 0:
 		next.Protect = next.Protect.Started(now)
+	}
+	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a stop counts once, when it
+	// takes effect: the load is seen stopped (by its report, by its measured
+	// draw, or by leaving its running state by itself), or the alternative
+	// reduction engages.
+	if !in.Available || seen == protect.Stopped || next.Alternative {
+		next.Protect = next.Protect.TookEffect(cfg.Load.Protections, now)
 	}
 	if !(d.Command.W > 0) {
 		next.Control = next.Control.Stopped()
@@ -479,14 +497,6 @@ func (cfg Config) found(in Inputs, drawFresh bool) protect.Found {
 		return protect.Stopped
 	}
 	return protect.Unknown
-}
-
-// decideUnknown decides for a load whose run state is neither reported nor
-// measured and which declares protections: it is held to both its minimum on
-// and off times, so whether it runs is left unchanged, at no more than its
-// floor. Its draw is not measured, so the decision names stale measurements.
-func (cfg Config) decideUnknown() Decision {
-	return Decision{Command: Command{W: cfg.Load.FloorW, Keep: true}, Binding: BindingStale}
 }
 
 // reports are the observations that would loosen how the load is commanded.
@@ -557,7 +567,14 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	capRule.w, capRule.on, c = ctl.CapReduce(cin, cmdW, c, now)
 	limitIn := cin
 	limitIn.CapW = cfg.ImportLimitW
-	limitRule.w, limitRule.on, next.LimitCap = ctl.ReduceFor(limitIn, cmdW, next.LimitCap, now)
+	// REQ-CAP-REDUCTION-001.C4: the site's import limit reduces a load that
+	// may run though the core has not commanded it (found running, or its run
+	// state unknown) from the floor it is held at, so to off.
+	mayDrawW := cmdW
+	if !(cmdW > 0) && (foundRunning || !next.Protect.Known) {
+		mayDrawW = cfg.Load.FloorW
+	}
+	limitRule.w, limitRule.on, next.LimitCap = ctl.ReduceFor(limitIn, mayDrawW, next.LimitCap, now)
 	holdRule.w, holdRule.on, c = ctl.FloorHold(cin, cmdW, c, now)
 	cutRule.w, cutRule.on, cut = ctl.Cut(cin, cmdW, c, now)
 	capRule.binding, cutRule.binding, holdRule.binding = BindingImportCap, BindingImportCut, BindingNoSustainedSurplus
@@ -622,22 +639,27 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 		w, d.Command.W, d.Binding = 0, 0, BindingNoSustainedSurplus
 	}
 
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, REQ-CAP-REDUCTION-001.C4: one
-	// gate for every stop and start the core decides, whatever prompts it,
-	// which only a reduction to off for the site's import limit passes.
+	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2, REQ-CAP-REDUCTION-001.C4:
+	// one gate for every stop and start the core decides, whatever prompts
+	// it, which only a reduction to off for the site's import limit passes.
+	// A load whose run state is unknown may run or not, so it is held to
+	// both: a command to run is a start, and one to be off a stop.
 	decl := cfg.Load.Protections
+	known := next.Protect.Known
 	running := cmdW > 0 || foundRunning
 	protected := false
-	switch {
-	case running && !(w > 0) && !(limitRule.on && !(limitRule.w > 0)) && !decl.MayStop(next.Protect, now):
-		// Held at its floor meanwhile; a load found running that the core has
-		// not commanded is left running, at no more than its floor.
+	if !running && w > 0 && !decl.MayStart(next.Protect, now) {
+		w, protected = 0, true
+	}
+	if (running || !known) && !(w > 0) && !(limitRule.on && !(limitRule.w > 0)) && !decl.MayStop(next.Protect, now) {
+		// Held at its floor meanwhile. A load the core has not commanded is
+		// left running at no more than its floor where it is found running,
+		// and where its run state is unknown, whether it runs is left
+		// unchanged ([Command.Keep]).
 		w, protected = math.Min(cmdW, cfg.Load.FloorW), true
 		if !(cmdW > 0) {
-			w, d.Command.Keep = cfg.Load.FloorW, true
+			w, d.Command.Keep = cfg.Load.FloorW, !known
 		}
-	case !running && w > 0 && !decl.MayStart(next.Protect, now):
-		w, protected = 0, true
 	}
 	if protected {
 		d.Command.W, d.Binding = w, BindingProtection

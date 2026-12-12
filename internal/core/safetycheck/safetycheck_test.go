@@ -35,8 +35,9 @@ var cfg = core.Config{
 
 func fresh(now time.Time) core.Inputs {
 	return core.Inputs{
-		Site:     site.Inputs{Grid: site.Reading{Value: -4000, Received: now}},
-		LoadDraw: site.Reading{Value: 0, Received: now},
+		Site:      site.Inputs{Grid: site.Reading{Value: -4000, Received: now}},
+		LoadDraw:  site.Reading{Value: 0, Received: now},
+		Available: true,
 	}
 }
 
@@ -335,7 +336,8 @@ func TestProtectionsAssumedAtTheFirstDecision(t *testing.T) {
 		}
 	}
 	keep := core.Command{W: 1400, Keep: true}
-	if errs := stream(pcfg(both), []core.Command{keep, keep, keep}, unknown); len(errs) != 0 {
+	unknownThroughout := func(_ int, in *core.Inputs) { in.RunState, in.LoadDraw = protect.Unknown, site.Reading{} }
+	if errs := stream(pcfg(both), []core.Command{keep, keep, keep}, unknownThroughout); len(errs) != 0 {
 		t.Errorf("state unknown, whether it runs kept: %v, want no failure", errs)
 	}
 }
@@ -368,4 +370,53 @@ func TestProtectionExceptionsAreImportLimitAndFault(t *testing.T) {
 			t.Errorf("%s: %v, want excused %v (unexcused, it breaks both the minimum on time and the limit on stops)", x.name, errs, x.excuse)
 		}
 	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check takes a command as leaving
+// whether the load runs unchanged only while its own record knows neither
+// whether the load runs, and only at no more than the floor. A faulty core's
+// kept command above the floor, or kept on a load the check knows is stopped,
+// is judged as the power it names: here a raise on a missing draw
+// measurement, and a start inside the minimum off time.
+func TestCheckTakesAKeptCommandOnlyWhileRunStateIsUnknown(t *testing.T) {
+	both := protect.Declared{MinOn: 5 * time.Minute, MinOff: 5 * time.Minute}
+	unknown := func(_ int, in *core.Inputs) { in.RunState, in.LoadDraw = protect.Unknown, site.Reading{} }
+	if errs := stream(pcfg(both), []core.Command{{W: 1400, Keep: true}}, unknown); len(errs) != 0 {
+		t.Errorf("kept at the floor, state unknown: %v, want no failure", errs)
+	}
+	errs := stream(pcfg(both), []core.Command{{W: 2000, Keep: true}}, unknown)
+	if !slicesContain(errs, "draw measurement is missing") || !slicesContain(errs, "minimum off time") {
+		t.Errorf("kept above the floor, state unknown: %v, want it judged as a start to 2000 W", errs)
+	}
+	errs = stream(pcfg(both), []core.Command{{W: 1400, Keep: true}}, nil) // the load reports stopped
+	if len(errs) != 1 || !strings.Contains(errs[0], "minimum off time") {
+		t.Errorf("kept on a load known stopped: %v, want one failure naming the minimum off time", errs)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: a load whose inputs show it
+// unavailable has left its running state by itself, so the command to off is
+// not judged a stop by the command, even inside its minimum on time and the
+// period after the first decision; the stop counts toward its limit on stops
+// all the same, so a stop the command makes inside the period after it fails.
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+func TestUnavailableStopIsNotJudgedButCounts(t *testing.T) {
+	c := pcfg(protect.Declared{MinOn: 5 * time.Minute, MaxStops: 1, StopPeriod: 30 * time.Minute})
+	cmds := seq(31, w(0), 2, w(1400), 1, w(0), 6, w(1400), 1, w(0)) // unavailable at the first stop, minute 33
+	errs := stream(c, cmds, func(i int, in *core.Inputs) { in.Available = i != 33 })
+	if len(errs) != 1 || !strings.Contains(errs[0], "limit of 1 stops") || !strings.Contains(errs[0], "(1 counted)") {
+		t.Errorf("%v, want one failure, the stop at minute 40 beyond the limit the unavailable stop counts toward", errs)
+	}
+	if errs := stream(c, cmds[:34], func(i int, in *core.Inputs) { in.Available = i != 33 }); len(errs) != 0 {
+		t.Errorf("the unavailable stop alone: %v, want no failure", errs)
+	}
+}
+
+func slicesContain(errs []string, sub string) bool {
+	for _, e := range errs {
+		if strings.Contains(e, sub) {
+			return true
+		}
+	}
+	return false
 }

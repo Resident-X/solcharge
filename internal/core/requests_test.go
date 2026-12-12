@@ -93,8 +93,17 @@ func TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed(t *testing.T) {
 		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingRequest {
 			t.Fatalf("a period after the core began: %+v, want off naming %s", d, core.BindingRequest)
 		}
-		first := l.now
+		// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the stop counts when it takes
+		// effect, at the next decision, which sees the load stopped.
+		if st := l.st.Protect.Stops; len(st) != 0 {
+			t.Fatalf("stops counted at the command: %v, want none until the load is seen stopped", st)
+		}
 		l.in.Request = core.Request{}
+		l.tick()
+		first := l.now
+		if st := l.st.Protect.Stops; len(st) != 1 || st[0] != first {
+			t.Fatalf("stops %v, want the stop counted once, when the load is seen stopped at %s", st, first.Format(time.RFC3339))
+		}
 		l.run(3 * time.Minute) // started again on the surplus
 		if l.d.Command.W == 0 {
 			t.Fatalf("not started again: %+v", l.d)
@@ -114,6 +123,7 @@ func TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed(t *testing.T) {
 		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingNoSustainedSurplus {
 			t.Fatalf("once the first stop left the window: %+v, want off naming %s", d, core.BindingNoSustainedSurplus)
 		}
+		l.tick() // the load is seen stopped
 		if st := l.st.Protect.Stops; len(st) != 1 || st[0] != l.now {
 			t.Errorf("stops in the window: %v, want only the floor hold's, at %s", st, l.now.Format(time.RFC3339))
 		}
@@ -397,15 +407,16 @@ func TestRestartTakesAStoppedLoadAsJustStopped(t *testing.T) {
 
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found drawing above the
 // tolerance on its own, with no report, is taken as running: where the core
-// would leave it off, its minimum on time keeps it running, whether it runs
-// left unchanged at no more than its floor, naming the device protection.
+// would leave it off, its minimum on time keeps it running at its floor,
+// naming the device protection. Its run state is known, so the command is its
+// floor, not one that leaves whether it runs unchanged.
 // REQ-PROTECTION-STATE-UNKNOWN-001.C1
 func TestRestartTakesALoadDrawingOnItsOwnAsJustStarted(t *testing.T) {
 	l := newLoop(t, protected(protect.Declared{MinOn: 10 * time.Minute}))
 	l.surplusW, l.selfW = 0, 3000
 	d := l.tick()
-	if d.Command != (core.Command{W: cfg.Load.FloorW, Keep: true}) || d.Binding != core.BindingProtection {
-		t.Fatalf("the first decision: %+v, want whether it runs kept, at its floor, naming %s", d, core.BindingProtection)
+	if d.Command != (core.Command{W: cfg.Load.FloorW}) || d.Binding != core.BindingProtection {
+		t.Fatalf("the first decision: %+v, want its floor, naming %s", d, core.BindingProtection)
 	}
 	if !l.st.Protect.Running || l.st.Protect.StartedAt != l.now {
 		t.Errorf("protection state %+v, want it running since the core started", l.st.Protect)
@@ -449,6 +460,89 @@ func TestUnknownRunStateIsHeldToBoth(t *testing.T) {
 	d, st = chk.Decide(c, in, st, now)
 	if d.Command.Keep || d.Command.W != cfg.Load.FloorW || !st.Protect.Running || st.Protect.StartedAt != begun {
 		t.Fatalf("once it reports running: %+v, state %+v; want it at its floor, running since %s", d, st.Protect, begun)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a load whose run state is unknown
+// is held to both its minimum on and off times only while they forbid a
+// change. A stop request, or the stop the stale-data rules decide, takes
+// effect at the first decision its minimum on time allows, and the load
+// stays off; import above the site's import limit stops it at once, against
+// its protections.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1, REQ-REQUEST-PROMPTNESS-001.C1, REQ-CAP-REDUCTION-001.C4
+func TestUnknownRunStateStopsOnceAllowedOrForTheImportLimit(t *testing.T) {
+	const minOn = time.Minute
+	c := protected(protect.Declared{MinOn: minOn, MinOff: minOn})
+	c.ImportLimitW = 5000
+	keep := core.Command{W: cfg.Load.FloorW, Keep: true}
+	for _, x := range []struct {
+		name  string
+		req   core.RequestKind
+		gridW float64
+		held  time.Duration // how long it is kept as it is
+	}{
+		{"a stop request", core.RequestStop, -3000, minOn},
+		{"the stale-data stop", core.RequestNone, -3000, minOn},
+		{"import above the site's import limit", core.RequestNone, 8000, 0},
+	} {
+		chk := safetycheck.New(t)
+		st := core.State{}
+		stoppedAt := time.Time{}
+		for now := t0; now.Before(t0.Add(minOn + time.Minute)); now = now.Add(5 * time.Second) {
+			in := fresh(now)
+			in.LoadDraw = r(0, time.Time{}) // never measured
+			in.Site.Grid.Value = x.gridW
+			in.Request = core.Request{Kind: x.req}
+			var d core.Decision
+			d, st = chk.Decide(c, in, st, now)
+			switch {
+			case now.Sub(t0) < x.held:
+				if d.Command != keep {
+					t.Fatalf("%s at +%s, inside the minimum on time: %+v, want whether it runs kept at its floor", x.name, now.Sub(t0), d)
+				}
+			case d.Command != (core.Command{}):
+				t.Fatalf("%s at +%s: %+v, want off", x.name, now.Sub(t0), d)
+			case stoppedAt.IsZero():
+				stoppedAt = now
+			}
+		}
+		if want := t0.Add(x.held); stoppedAt != want {
+			t.Errorf("%s: stopped at +%s, want at +%s", x.name, stoppedAt.Sub(t0), want.Sub(t0))
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: a load that becomes
+// unavailable inside its minimum on time has left its running state by
+// itself: it is commanded off at once, naming unavailability, which the
+// safety check passes, and that stop counts at once, though its draw still
+// reads as running, toward its limit on stops: a stop request inside the
+// period after it is held by the limit.
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, REQ-PROTECTION-STATE-UNKNOWN-001.C3
+func TestUnavailableLoadIsNotHeldAndItsStopCounts(t *testing.T) {
+	const minOn, period = 5 * time.Minute, 15 * time.Minute
+	l := steady(t, protected(protect.Declared{MinOn: minOn, MaxStops: 1, StopPeriod: period}))
+	if l.now.Sub(startedAt(l)) >= minOn {
+		t.Fatalf("setup: running %s, not inside the minimum on time", l.now.Sub(startedAt(l)))
+	}
+	l.available, l.meterHeld = false, true // the load's reading still shows its draw
+	if d := l.tick(); d.Command != (core.Command{}) || d.Binding != core.BindingUnavailable {
+		t.Fatalf("on becoming unavailable: %+v, want off naming %s", d, core.BindingUnavailable)
+	}
+	left := l.now
+	if st := l.st.Protect.Stops; len(st) != 1 || st[0] != left {
+		t.Fatalf("stops %v, want the stop counted once, at %s", st, left.Format(time.RFC3339))
+	}
+	l.available = true
+	for l.now.Before(l.st.Protect.Begun.Add(period)) {
+		l.tick()
+	}
+	if l.d.Command.W == 0 || !l.now.Before(left.Add(period)) {
+		t.Fatalf("setup at +%s: %+v, want running again inside the period after it left", l.now.Sub(t0), l.d)
+	}
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+		t.Fatalf("a stop request inside the period after it left: %+v, want the floor naming %s", d, core.BindingProtection)
 	}
 }
 
@@ -583,6 +677,7 @@ func TestRefusedStopIsPursuedByTheAlternativeAndReleased(t *testing.T) {
 				}
 				a.tick()
 			}
+			engaged := a.now
 			a.in.Refused = false
 			if a.d.Command.W != 0 {
 				t.Fatalf("reported %v, round %d: engaged at %v W", reported, round, a.d.Command.W)
@@ -595,9 +690,11 @@ func TestRefusedStopIsPursuedByTheAlternativeAndReleased(t *testing.T) {
 					t.Fatalf("reported %v, round %d: while engaged: %+v", reported, round, d)
 				}
 			}
-			if st := a.st.Protect.Stops; a.st.Protect.StoppedAt != stopped || len(st) != 1 || st[0] != stopped {
-				t.Fatalf("reported %v, round %d: stops %v, last at %s; want the refused stop counted once, at %s",
-					reported, round, st, a.st.Protect.StoppedAt.Format(time.RFC3339), stopped.Format(time.RFC3339))
+			// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the refused stop counts once,
+			// when the alternative takes effect, not when it was commanded.
+			if st := a.st.Protect.Stops; a.st.Protect.StoppedAt != stopped || len(st) != 1 || st[0] != engaged {
+				t.Fatalf("reported %v, round %d: stops %v, last stopped at %s; want the refused stop counted once, at %s, when the alternative engaged",
+					reported, round, st, a.st.Protect.StoppedAt.Format(time.RFC3339), engaged.Format(time.RFC3339))
 			}
 			a.in.Request = core.Request{}
 			released := false
