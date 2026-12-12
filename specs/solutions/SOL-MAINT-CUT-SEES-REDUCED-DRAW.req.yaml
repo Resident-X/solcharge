@@ -11,7 +11,7 @@ text: |
 
   The delivered import-cut criterion (SOL-CORE-CUTS-CAPS-HOLDS.C1) already states the changed clause at its new version; this build re-evidences it with this solution's tests.
 
-  The last change that sets the cap is the last command change at or before the site measurement, not the newest entry in the record, so a cut made on that measurement never switches its own cap off when the measurement is read again on a later tick. The load's usual excess over its command is forgotten when the load stops or its link is lost, so the cap does not apply until it is measured again outside any change.
+  The last change that sets the cap is the last command change at or before the site measurement, not the newest entry in the record, so a cut made on that measurement never switches its own cap off when the measurement is read again on a later tick. The load's usual excess over its command is learned only from a measurement outside any change that shows the load drawing at least its command less the configured tolerance, and is forgotten on every start (a resume, a start from a kept command, a return after a lost link), every stop the core commands, every lost link, and every fresh measurement showing the load drawing no more than the tolerance; until it is learned again the cap does not apply.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
