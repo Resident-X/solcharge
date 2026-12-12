@@ -1,0 +1,16 @@
+id: EVD-SOL-CORE-RAISE-AND-START-C5-TEST-5
+type: evidence
+title: test evidence for SOL-CORE-RAISE-AND-START.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-12T04:21:53.028681Z"
+artifact:
+  kind: external
+  reference: internal/oracle/engine_test.go::TestSolarStartDelayRampAndReason
+  artifact_version: 7d3390f7c025e1b874b19c256987c4cd8cbfc5f8
+attested_by: crun-4c68da2cfc1a9164
+links:
+  - target: SOL-CORE-RAISE-AND-START.C5
+    type: satisfies
