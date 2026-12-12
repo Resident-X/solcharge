@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  While the site's measurement or the load's draw measurement is stale, the load is neither started nor raised and draws no more than the larger of its floor and its guaranteed draw. If its demand entitles no grid draw, the load is stopped once the data has been stale for the configured grace, and a fresh measurement before then leaves it running; guaranteed draw already running continues at its level. While the data is stale the core's decision names stale data as the binding constraint, unless a cap reduction or an import cut on a fresh site measurement sets the command. Out of scope: a stop that waits on declared device protections, which comes with requests and device limits.
+  While the site's measurement or the load's draw measurement is stale, the load is neither started nor raised and draws no more than the larger of its floor and its guaranteed draw. If the draw its demand entitles is below its floor, none included, the load is stopped once the data has been stale for the configured grace, and a fresh measurement before then leaves it running; guaranteed draw at or above the floor that is already running continues at its level. While the data is stale the core's decision names stale data as the binding constraint, ahead of the cycling hold and the floor hold, unless a cap reduction or an import cut on a fresh site measurement sets the command. Out of scope: a stop that waits on declared device protections, which comes with requests and device limits.
 links:
   - target: SOL-CORE-CUTS-CAPS-HOLDS
     type: criterion-of
