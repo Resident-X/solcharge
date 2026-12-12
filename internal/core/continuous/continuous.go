@@ -177,11 +177,19 @@ func (s State) Changed(now time.Time) State {
 // following reports whether the load's latest draw measurement confirms its
 // last change, and so whether a start or rise may rest on it: it was taken
 // more than the response time after the change and shows the load drawing
-// within the tolerance of its command. A load never commanded, including any
-// load after a restart, has no response time to wait out. Which site
-// measurements a start or rise may rest on is the site window's pairing.
+// within the tolerance of its command. For a running load that holds on both
+// sides: a load drawing above its command beyond the tolerance, such as one
+// that ignored a reduction, has not followed it either. A load commanded off
+// need only not read below zero beyond the tolerance: what it draws on its
+// own is counted by the site window's pairing and the start bound, not
+// here. A load never commanded, including any load after a restart, has no
+// response time to wait out. Which site measurements a start or rise may
+// rest on is the site window's pairing.
 func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
 	if !s.Change.IsZero() && !draw.Received.After(s.Change.Add(cfg.ResponseTime)) {
+		return false
+	}
+	if cmdW > 0 && draw.Value > cmdW+cfg.ToleranceW {
 		return false
 	}
 	return draw.Value >= cmdW-cfg.ToleranceW

@@ -104,7 +104,10 @@ var Registry = map[string]Entry{
 	// Evidence): the core starts on the same tick at the level the evidence
 	// supports, or waits for the evidence of a whole rise and takes it at
 	// once; once the commands differ, the core is fed the predecessor's draw
-	// and caps or confirms on it.
+	// and caps or confirms on it: a draw above the core's command beyond the
+	// tolerance has not followed it, so the core holds its command, naming
+	// the unconfirmed change, for as long as the predecessor draws so
+	// (SOL-CORE-RAISE-AND-START.C3).
 	"TestCarLimitedTracksCar":              excluded(rise),
 	"TestSolarStartDelayRampAndReason":     excluded(rise),
 	"TestStartDelayNeedsContinuousSurplus": excluded(rise),
@@ -120,7 +123,9 @@ var Registry = map[string]Entry{
 	// so the core starts a tick or more later. Where the predecessor's draw,
 	// fed to the core, rose between two meter readings, the core counts the
 	// lower, so in two streams it starts or rises lower than it would on the
-	// newer one. Once started, it rises on proportional evidence.
+	// newer one. Once started, it rises on proportional evidence, and, fed the
+	// predecessor's draw once the commands differ, holds as unconfirmed while
+	// that draw is above its command beyond the tolerance, as above.
 	"TestNoOscillationWithSkewedSensors": excluded(paired, rise),
 	// The meter stops: the core falls to the floor where the predecessor
 	// holds its limit.

@@ -721,6 +721,26 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	}
 }
 
+// SOL-CORE-RAISE-AND-START.C3: a site measurement first seen on the same
+// tick as a newer load reading pairs at once with the load at the lower of
+// that reading and the one an earlier tick saw, here the earlier one. The
+// load draws nothing at 30 s; the site exports 1000 W at 40 s; the load
+// starts on its own and reads 3000 W at 42 s, before the tick at 45 s. The
+// surplus at 40 s was 1000 W: net of the newer reading alone it would look
+// like 4000 W.
+// REQ-NO-OVERSTATED-SURPLUS-001.C4
+func TestSiteMeasurementPairedOnTheTickOfAHigherLoadReading(t *testing.T) {
+	p := newPairer(t)
+	p.grid, p.draw = reading(0, at(30*time.Second)), reading(0, at(30*time.Second))
+	p.tick(30 * time.Second)
+	p.grid, p.draw = reading(-1000, at(40*time.Second)), reading(3000, at(42*time.Second))
+	p.tick(45 * time.Second)
+	if s, ok := p.sample(40 * time.Second); !ok || s.W != 1000 || len(p.w.Awaiting) != 0 {
+		t.Fatalf("the load started between the site's reading and its own, both seen at the tick: %+v, awaiting %+v; "+
+			"want 1000 W, net of the lower 0 W", p.w.Samples, p.w.Awaiting)
+	}
+}
+
 // SOL-CORE-RAISE-AND-START.C3: where the load's draw just before or just
 // after a site measurement is missing, the sample counts the draw at its
 // lowest, the lower bound of its plausible range: one still awaiting when the load's draw goes stale

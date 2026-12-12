@@ -39,6 +39,7 @@ type loop struct {
 	followLag   time.Duration // the load keeps its old draw this long after a change
 	oldW        float64       // the command before the last change
 	selfW       float64       // what the load draws on its own while commanded off
+	ignoreW     float64       // while non-zero, the load draws this whatever its command
 	changes     int
 	lastChange  time.Time
 	sawBindings map[core.Binding]bool
@@ -60,6 +61,9 @@ func newLoop(t *testing.T, cfg core.Config) *loop {
 func (l *loop) drawing() float64 {
 	if !l.available {
 		return 0
+	}
+	if l.ignoreW != 0 {
+		return l.ignoreW
 	}
 	if l.followLag > 0 && !l.lastChange.IsZero() && l.now.Sub(l.lastChange) <= l.followLag {
 		return math.Min(l.oldW, l.capW)
@@ -831,6 +835,45 @@ func TestLateResponseHoldsFurtherRaises(t *testing.T) {
 	l.until(2*time.Minute, "")
 	if l.d.Command.W <= 3000 || l.now.Sub(rose) <= 30*time.Second {
 		t.Fatalf("after the load followed: %+v at %s", l.d, l.now.Sub(rose))
+	}
+}
+
+// SOL-CORE-RAISE-AND-START.C3: a running load measured drawing above its
+// command beyond the tolerance has not followed its last change. The load
+// runs at 4300 W; its meter falls silent and the core drops it to its floor,
+// which it ignores, drawing 4300 W still. Once its meter is back, no raise
+// rests on it while it keeps drawing so, however long surplus persists, and
+// the decision names the unconfirmed change; once it follows its floor,
+// raises resume. (Judged on the low side only, it counted as following and
+// was raised to 4300 W within five minutes.) Pursuing the refused reduction
+// is out of scope.
+// REQ-CHANGE-CONFIRMATION-001.C1
+func TestLoadIgnoringAReductionIsUnconfirmed(t *testing.T) {
+	l := newLoop(t, cfg)
+	l.surplusW = 4500
+	l.until(5*time.Minute, "")
+	l.run(3 * time.Minute)
+	if l.d.Command.W != 4300 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.meterOff = true
+	l.until(time.Minute, "")
+	if l.d.Command.W != cfg.Load.FloorW || l.d.Binding != core.BindingStale {
+		t.Fatalf("with the meter silent: %+v, want the floor naming %s", l.d, core.BindingStale)
+	}
+	dropped := l.now
+	l.ignoreW = 4300 // it ignores the drop
+	l.meterOff = false
+	for l.now.Sub(dropped) < 10*time.Minute {
+		if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingUnconfirmed {
+			t.Fatalf("at +%s, the load drawing 4300 W of a %v W command: %+v, want the floor held naming %s",
+				l.now.Sub(dropped), cfg.Load.FloorW, d, core.BindingUnconfirmed)
+		}
+	}
+	l.ignoreW = 0 // it follows its floor at last
+	l.until(5*time.Minute, "")
+	if l.d.Command.W <= cfg.Load.FloorW {
+		t.Fatalf("after the load followed: %+v", l.d)
 	}
 }
 
