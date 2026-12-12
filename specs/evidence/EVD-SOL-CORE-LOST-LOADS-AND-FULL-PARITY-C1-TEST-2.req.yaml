@@ -1,0 +1,16 @@
+id: EVD-SOL-CORE-LOST-LOADS-AND-FULL-PARITY-C1-TEST-2
+type: evidence
+title: test evidence for SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-12T14:00:55.171138Z"
+artifact:
+  kind: external
+  reference: internal/core/lost_test.go::TestNeverReportedLoadIsLost
+  artifact_version: a8ea35b476d314227ad87371c60e3448a24901c4
+attested_by: crun-cdd2efdaa8071ae3
+links:
+  - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1
+    type: satisfies
