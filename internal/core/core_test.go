@@ -182,7 +182,7 @@ func TestDecideIsDeterministic(t *testing.T) {
 		d, next := c.Decide(cfg, in, prev, at(time.Minute))
 		if i == 0 {
 			first, firstNext = d, next
-		} else if d != first || !reflect.DeepEqual(next, firstNext) {
+		} else if !reflect.DeepEqual(d, first) || !reflect.DeepEqual(next, firstNext) {
 			t.Errorf("call %d: %+v %+v, first call %+v %+v", i, d, next, first, firstNext)
 		}
 		time.Sleep(time.Millisecond) // wall time passes between calls; the result must not change

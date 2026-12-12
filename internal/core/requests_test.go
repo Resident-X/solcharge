@@ -1,0 +1,650 @@
+package core_test
+
+import (
+	"math"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+)
+
+// protected is the test configuration with the given declared protections.
+func protected(d protect.Declared) core.Config {
+	c := cfg
+	c.Load.Protections = d
+	return c
+}
+
+// startedAt is when the check first saw the load commanded on.
+func startedAt(l *loop) time.Time {
+	for _, o := range l.c.Seen() {
+		if o.Command.W > 0 {
+			return o.Now
+		}
+	}
+	l.t.Fatal("the load never started")
+	return time.Time{}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a stop request takes effect in the
+// next decision, naming the request, and holds the load off while it lasts:
+// no hold of the system's own delays it. Without declared protections the
+// floor hold's bound is not waited for either.
+// REQ-REQUEST-PROMPTNESS-001.C1
+func TestStopRequestActsAtTheNextDecision(t *testing.T) {
+	l := steady(t, cfg)
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingRequest {
+		t.Fatalf("the decision after the stop request: %+v, want off naming %s", d, core.BindingRequest)
+	}
+	for range 24 {
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingRequest {
+			t.Fatalf("while the stop request lasts: %+v", d)
+		}
+	}
+	if n := len(l.st.Protect.Stops); n != 1 {
+		t.Errorf("stops counted: %d, want the one", n)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a declared minimum on time defers a
+// stop request: the load is held at its floor, naming the device protection,
+// and stopped at the first decision the protection allows, naming the request.
+// A declared limit on stops defers a stop the same way, whatever prompts it:
+// a stop request counts toward it, and the floor hold's stop that follows is
+// held at the floor until the first stop leaves the window.
+// REQ-REQUEST-PROMPTNESS-001.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C3
+func TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed(t *testing.T) {
+	t.Run("minimum on time", func(t *testing.T) {
+		const minOn = 5 * time.Minute
+		l := steady(t, protected(protect.Declared{MinOn: minOn}))
+		allowed := startedAt(l).Add(minOn)
+		l.in.Request = core.Request{Kind: core.RequestStop}
+		for l.now.Add(5 * time.Second).Before(allowed) {
+			if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+				t.Fatalf("at +%s, %s before the minimum on time ends: %+v, want the floor naming %s",
+					l.now.Sub(t0), allowed.Sub(l.now), d, core.BindingProtection)
+			}
+		}
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingRequest {
+			t.Fatalf("at the first decision the minimum on time allows (+%s): %+v, want off naming %s",
+				l.now.Sub(allowed), d, core.BindingRequest)
+		}
+	})
+	t.Run("limit on stops", func(t *testing.T) {
+		const period = 10 * time.Minute
+		c := protected(protect.Declared{MaxStops: 1, StopPeriod: period})
+		c.Control.FloorHoldTime = time.Minute
+		l := newLoop(t, c)
+		l.surplusW = 2200
+		l.run(3 * time.Minute)
+		begun := l.st.Protect.Begun
+		// The stops in the period before the core began are unknown: taken as
+		// reaching the limit, so no stop until a period after it began.
+		l.in.Request = core.Request{Kind: core.RequestStop}
+		for l.now.Add(5 * time.Second).Before(begun.Add(period)) {
+			if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+				t.Fatalf("at +%s: %+v, want the floor naming %s", l.now.Sub(t0), d, core.BindingProtection)
+			}
+		}
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingRequest {
+			t.Fatalf("a period after the core began: %+v, want off naming %s", d, core.BindingRequest)
+		}
+		first := l.now
+		l.in.Request = core.Request{}
+		l.run(3 * time.Minute) // started again on the surplus
+		if l.d.Command.W == 0 {
+			t.Fatalf("not started again: %+v", l.d)
+		}
+		l.surplusW = 500 // the floor hold's stop, a minute on, waits for the first stop to leave the window
+		sawHeld := false
+		for l.now.Add(5 * time.Second).Before(first.Add(period)) {
+			d := l.tick()
+			if d.Command.W == 0 {
+				t.Fatalf("stopped at +%s after the first stop, inside the %s window", l.now.Sub(first), period)
+			}
+			sawHeld = sawHeld || d.Binding == core.BindingProtection && d.Command.W == cfg.Load.FloorW
+		}
+		if !sawHeld {
+			t.Error("the floor hold's stop was never held by the limit on stops")
+		}
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingNoSustainedSurplus {
+			t.Fatalf("once the first stop left the window: %+v, want off naming %s", d, core.BindingNoSustainedSurplus)
+		}
+		if st := l.st.Protect.Stops; len(st) != 1 || st[0] != l.now {
+			t.Errorf("stops in the window: %v, want only the floor hold's, at %s", st, l.now.Format(time.RFC3339))
+		}
+	})
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a forced run starts at once at its
+// set power, on no surplus at all, without waiting for sustained surplus, and
+// names the request; on ample surplus it holds its set power rather than
+// rising above it. A load above the set power is brought down to it.
+// REQ-REQUEST-PROMPTNESS-001.C2
+func TestForcedRunStartsAtOnceAndHoldsItsSetPower(t *testing.T) {
+	l := newLoop(t, cfg)
+	l.surplusW = -500 // importing already
+	l.in.Request = core.Request{Kind: core.RequestForced, W: 3000}
+	if d := l.tick(); d.Command.W != 3000 || d.Binding != core.BindingRequest {
+		t.Fatalf("the first decision of the forced run: %+v, want 3000 W naming %s", d, core.BindingRequest)
+	}
+	l.surplusW = 9000
+	for range 36 {
+		if d := l.tick(); d.Command.W != 3000 || d.Binding != core.BindingRequest {
+			t.Fatalf("on ample surplus at +%s: %+v, want 3000 W held naming %s", l.now.Sub(t0), d, core.BindingRequest)
+		}
+	}
+	l.in.Request = core.Request{}
+	l.run(3 * time.Minute)
+	if l.d.Command.W <= 3000 {
+		t.Fatalf("after the forced run, on 9000 W of surplus: %+v", l.d)
+	}
+	l.in.Request = core.Request{Kind: core.RequestForced, W: 2000}
+	if d := l.tick(); d.Command.W != 2000 || d.Binding != core.BindingRequest {
+		t.Fatalf("a forced run below the running level: %+v, want 2000 W naming %s", d, core.BindingRequest)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: the system's own minimum off hold
+// holds an automatic start from surplus alone after the core stopped the load
+// on its own, naming a lack of sustained surplus; it gives way at once to a
+// forced run and to a guaranteed draw.
+// REQ-REQUEST-PROMPTNESS-001.C2
+func TestMinimumOffHoldGivesWayToARequest(t *testing.T) {
+	c := cfg
+	c.MinOffHold = 10 * time.Minute
+	for _, way := range []string{"forced run", "guaranteed draw"} {
+		t.Run(way, func(t *testing.T) {
+			l := steady(t, c)
+			l.surplusW = 500
+			l.until(time.Minute, "")   // cut to the floor
+			l.until(6*time.Minute, "") // stopped at the floor hold's bound
+			if l.d.Command.W != 0 {
+				t.Fatalf("setup: %+v", l.d)
+			}
+			stopped := l.now
+			l.surplusW = 4000
+			l.run(cfg.Control.StartTime + 30*time.Second) // the stop confirmed and the start time passed
+			for l.now.Sub(stopped) < 3*time.Minute {
+				if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingNoSustainedSurplus {
+					t.Fatalf("at +%s after the automatic stop: %+v, want held off naming %s", l.now.Sub(stopped), d,
+						core.BindingNoSustainedSurplus)
+				}
+			}
+			if way == "forced run" {
+				l.in.Request = core.Request{Kind: core.RequestForced, W: 2000}
+			} else {
+				l.allowanceW = 2000
+			}
+			if d := l.tick(); d.Command.W < 2000 {
+				t.Fatalf("the %s inside the minimum off hold: %+v, want it started at once", way, d)
+			}
+		})
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a forced run neither starts while
+// the site's measurement is stale or missing, nor raises before the load's
+// last change is confirmed, and its start is limited to the headroom under
+// the lowest import cap in force; each is named.
+// REQ-RAISE-UNDER-CAP-001.C1, REQ-REQUEST-PROMPTNESS-001.C2
+func TestForcedRunWaitsForFreshDataConfirmationAndCapHeadroom(t *testing.T) {
+	forced := core.Request{Kind: core.RequestForced, W: 5000}
+	t.Run("stale", func(t *testing.T) {
+		l := newLoop(t, cfg)
+		l.gridOff = true
+		l.in.Request = forced
+		for range 12 {
+			if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingStale {
+				t.Fatalf("no site measurement: %+v, want off naming %s", d, core.BindingStale)
+			}
+		}
+	})
+	t.Run("unconfirmed", func(t *testing.T) {
+		l := steady(t, cfg)
+		l.followLag = 20 * time.Second // the load keeps its old draw for 20 s after a change
+		l.surplusW = 1000
+		l.tick() // cut to the floor
+		cut := l.now
+		l.in.Request = forced
+		for d := l.tick(); d.Command.W == cfg.Load.FloorW; d = l.tick() {
+			if d.Binding != core.BindingUnconfirmed {
+				t.Fatalf("at +%s after the cut: %+v, want the floor held naming %s", l.now.Sub(cut), d, core.BindingUnconfirmed)
+			}
+		}
+		if l.d.Command.W != 5000 || l.d.Binding != core.BindingRequest || l.now.Sub(cut) <= 20*time.Second {
+			t.Fatalf("at +%s after the cut: %+v, want 5000 W naming %s once the load is seen to follow the cut",
+				l.now.Sub(cut), l.d, core.BindingRequest)
+		}
+	})
+	t.Run("cap headroom", func(t *testing.T) {
+		l := newLoop(t, cfg)
+		l.in.PeakCapW, l.surplusW = 2500, -500 // 500 W of house import: 2000 W of headroom
+		l.in.Request = forced
+		d := l.tick()
+		if d.Command.W != 2000 || d.Binding != core.BindingImportCap {
+			t.Fatalf("a forced run under a 2500 W cap with 500 W imported: %+v, want 2000 W naming %s", d, core.BindingImportCap)
+		}
+	})
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: import above the site's import
+// limit reduces the load to off inside its minimum on time, naming the import
+// cap; import above the peak-import cap only reduces it to its floor there,
+// naming the device protection. Stale data stops a load only once its
+// minimum on time allows, and is named over the protection meanwhile.
+// REQ-CAP-REDUCTION-001.C4
+func TestImportLimitOverridesProtectionsAndThePeakCapDoesNot(t *testing.T) {
+	c := protected(protect.Declared{MinOn: time.Hour})
+	c.ImportLimitW = 4000
+	for _, x := range []struct {
+		name     string
+		surplusW float64
+		wantW    float64
+		want     core.Binding
+	}{
+		{"above the peak cap only", -1000, cfg.Load.FloorW, core.BindingProtection}, // grid 3000 W
+		{"above the site's import limit", -3000, 0, core.BindingImportCap},          // grid 5000 W
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			l := steady(t, c)
+			l.in.PeakCapW = 500
+			l.surplusW = x.surplusW
+			if d := l.tick(); d.Command.W != x.wantW || d.Binding != x.want {
+				t.Fatalf("%+v, want %v W naming %s", d, x.wantW, x.want)
+			}
+		})
+	}
+	t.Run("stale grace", func(t *testing.T) {
+		const minOn = 8 * time.Minute
+		l := steady(t, protected(protect.Declared{MinOn: minOn}))
+		allowed := startedAt(l).Add(minOn)
+		l.gridOff = true
+		for l.tick().Binding != core.BindingStale { // the grid reading goes stale a minute on
+		}
+		if grace := l.now.Add(cfg.StaleGrace); !grace.Before(allowed) {
+			t.Fatalf("setup: the stale grace ends at +%s, not inside the minimum on time", grace.Sub(t0))
+		}
+		for l.now.Add(5 * time.Second).Before(allowed) {
+			if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingStale {
+				t.Fatalf("at +%s on stale data: %+v, want the floor naming %s", l.now.Sub(t0), d, core.BindingStale)
+			}
+		}
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingStale {
+			t.Fatalf("once the minimum on time allows: %+v, want off naming %s", d, core.BindingStale)
+		}
+	})
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a declared minimum off time refuses
+// a start, naming the device protection, until it has passed since the stop.
+func TestMinimumOffTimeRefusesAStart(t *testing.T) {
+	const minOff = 4 * time.Minute
+	l := newLoop(t, protected(protect.Declared{MinOff: minOff}))
+	l.surplusW = 2200
+	l.run(6 * time.Minute) // found stopped, so started only once the minimum off time from the core's start passed
+	if l.d.Command.W == 0 {
+		t.Fatalf("setup: %+v", l.d)
+	}
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	l.tick()
+	stopped := l.now
+	l.in.Request = core.Request{Kind: core.RequestForced, W: 2000}
+	l.run(cfg.Control.ResponseTime) // the stop confirmed
+	for l.now.Add(5 * time.Second).Before(stopped.Add(minOff)) {
+		if d := l.tick(); d.Command.W != 0 || d.Binding != core.BindingProtection {
+			t.Fatalf("at +%s after the stop: %+v, want off naming %s", l.now.Sub(stopped), d, core.BindingProtection)
+		}
+	}
+	if d := l.tick(); d.Command.W != 2000 || d.Binding != core.BindingRequest {
+		t.Fatalf("once the minimum off time has passed: %+v, want 2000 W naming %s", d, core.BindingRequest)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: after the core starts, a load that
+// reports running is taken as having just started: taken over at no more than
+// its floor, and stopped, here by the floor hold's bound, only once its
+// minimum on time has passed since the core started. Restarting the core
+// every three minutes never stops it.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1
+func TestRestartTakesARunningLoadAsJustStarted(t *testing.T) {
+	const minOn = 10 * time.Minute
+	c := protected(protect.Declared{MinOn: minOn})
+	l := newLoop(t, c)
+	l.surplusW, l.selfW, l.in.RunState = 9000, 7000, protect.Running
+	if d := l.tick(); d.Command.W != cfg.Load.FloorW {
+		t.Fatalf("the first decision for a load found running: %+v, want its floor", d)
+	}
+	l.selfW = 0
+	l.surplusW = 0
+	for l.now.Sub(t0) < minOn {
+		if d := l.tick(); d.Command.W == 0 {
+			t.Fatalf("stopped at +%s, inside the minimum on time from the core's start", l.now.Sub(t0))
+		}
+	}
+	l.until(time.Minute, "")
+	if l.d.Command.W != 0 {
+		t.Fatalf("not stopped once the minimum on time passed: %+v", l.d)
+	}
+
+	// Restarts: each a fresh core and a fresh check, the load found running.
+	var st core.State
+	now := t0
+	for restart := range 10 {
+		chk := safetycheck.New(t)
+		st = core.State{}
+		for k := range 36 {
+			now = now.Add(5 * time.Second)
+			in := fresh(now)
+			in.Site.Grid.Value, in.LoadDraw.Value, in.RunState = 500, cfg.Load.FloorW, protect.Running
+			d, next := chk.Decide(c, in, st, now)
+			if d.Command.W == 0 {
+				t.Fatalf("restart %d, tick %d: stopped %s after the core started, inside the minimum on time", restart, k, time.Duration(k+1)*5*time.Second)
+			}
+			st = next
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: after the core starts, a load found
+// stopped, by its report or by a fresh draw at most the tolerance, is taken as
+// having just stopped: on ample surplus it starts only once its minimum off
+// time has passed, naming the device protection meanwhile. Restarting the
+// core every three minutes never starts it.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C2
+func TestRestartTakesAStoppedLoadAsJustStopped(t *testing.T) {
+	const minOff = 5 * time.Minute
+	c := protected(protect.Declared{MinOff: minOff})
+	for _, report := range []protect.Found{protect.Stopped, protect.Unknown} {
+		l := newLoop(t, c)
+		l.surplusW, l.in.RunState = 9000, report
+		sawHeld := false
+		for l.now.Add(5 * time.Second).Before(t0.Add(5 * time.Second).Add(minOff)) {
+			d := l.tick()
+			if d.Command.W != 0 {
+				t.Fatalf("report %v: started at +%s, inside the minimum off time from the core's start", report, l.now.Sub(t0))
+			}
+			sawHeld = sawHeld || d.Binding == core.BindingProtection
+		}
+		if !sawHeld {
+			t.Errorf("report %v: the start was never named as held by the device protection", report)
+		}
+		if d := l.tick(); d.Command.W == 0 {
+			t.Fatalf("report %v: not started once the minimum off time passed: %+v", report, d)
+		}
+	}
+	var st core.State
+	now := t0
+	for restart := range 10 {
+		chk := safetycheck.New(t)
+		st = core.State{}
+		for range 36 {
+			now = now.Add(5 * time.Second)
+			in := fresh(now)
+			in.Site.Grid.Value, in.RunState = -9000, protect.Stopped
+			d, next := chk.Decide(c, in, st, now)
+			if d.Command.W != 0 {
+				t.Fatalf("restart %d: started inside the minimum off time from the core's start", restart)
+			}
+			st = next
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found drawing above the
+// tolerance on its own, with no report, is taken as running: where the core
+// would leave it off, its minimum on time keeps it running, whether it runs
+// left unchanged at no more than its floor, naming the device protection.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1
+func TestRestartTakesALoadDrawingOnItsOwnAsJustStarted(t *testing.T) {
+	l := newLoop(t, protected(protect.Declared{MinOn: 10 * time.Minute}))
+	l.surplusW, l.selfW = 0, 3000
+	d := l.tick()
+	if d.Command != (core.Command{W: cfg.Load.FloorW, Keep: true}) || d.Binding != core.BindingProtection {
+		t.Fatalf("the first decision: %+v, want whether it runs kept, at its floor, naming %s", d, core.BindingProtection)
+	}
+	if !l.st.Protect.Running || l.st.Protect.StartedAt != l.now {
+		t.Errorf("protection state %+v, want it running since the core started", l.st.Protect)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load whose run state is not
+// reported and whose draw is not measured is held to both its minimum on and
+// off times: every decision leaves whether it runs unchanged, at no more than
+// its floor, however often the core restarts, until its state is known. Once
+// it reports running it is taken as having started when the core began.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C2
+func TestUnknownRunStateIsHeldToBoth(t *testing.T) {
+	c := protected(protect.Declared{MinOn: 10 * time.Minute, MinOff: 10 * time.Minute})
+	keep := core.Command{W: cfg.Load.FloorW, Keep: true}
+	now := t0
+	for restart := range 5 {
+		chk := safetycheck.New(t)
+		st := core.State{}
+		for k := range 24 {
+			now = now.Add(5 * time.Second)
+			in := fresh(now)
+			in.LoadDraw = r(0, time.Time{}) // never measured
+			in.Site.Grid.Value = []float64{-9000, 3000}[k%2]
+			d, next := chk.Decide(c, in, st, now)
+			if d.Command != keep || d.Binding != core.BindingStale {
+				t.Fatalf("restart %d, tick %d: %+v, want whether it runs kept at its floor, naming %s", restart, k, d, core.BindingStale)
+			}
+			st = next
+		}
+	}
+	chk := safetycheck.New(t)
+	st := core.State{}
+	in := fresh(now)
+	in.LoadDraw = r(0, time.Time{})
+	d, st := chk.Decide(c, in, st, now)
+	begun := now
+	now = now.Add(5 * time.Second)
+	in = fresh(now)
+	in.LoadDraw, in.RunState, in.Site.Grid.Value = r(cfg.Load.FloorW, now), protect.Running, 3000
+	d, st = chk.Decide(c, in, st, now)
+	if d.Command.Keep || d.Command.W != cfg.Load.FloorW || !st.Protect.Running || st.Protect.StartedAt != begun {
+		t.Fatalf("once it reports running: %+v, state %+v; want it at its floor, running since %s", d, st.Protect, begun)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3: once the load is seen to apply its
+// commands at a coarser resolution than configured, here whole 230 W steps
+// for a configured 100 W, it is commanded only at whole steps of it, rounded
+// down, at or below what the configured resolution would give, from then on,
+// though it is observed only once.
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+func TestCoarserResolutionIsCommandedCoarsely(t *testing.T) {
+	plain, coarse := newLoop(t, cfg), newLoop(t, cfg)
+	plain.surplusW, coarse.surplusW = 4000, 4000
+	coarse.in.Observed.StepW = 230
+	for k := range 72 {
+		p, d := plain.tick(), coarse.tick()
+		coarse.in.Observed = core.Observed{}
+		if w := d.Command.W; w > 0 && w != cfg.Load.FloorW && math.Mod(w, 230) != 0 {
+			t.Fatalf("tick %d: commanded %v W, not a whole number of 230 W steps", k, w)
+		}
+		if d.Command.W > p.Command.W {
+			t.Fatalf("tick %d: commanded %v W, above the %v W the configured resolution gives", k, d.Command.W, p.Command.W)
+		}
+	}
+	if coarse.d.Command.W != math.Floor(plain.d.Command.W/230)*230 {
+		t.Errorf("settled at %v W where the configured resolution gives %v W", coarse.d.Command.W, plain.d.Command.W)
+	}
+	plain.surplusW, coarse.surplusW = 9000, 9000 // up to the 7400 W maximum, not a whole number of 230 W steps
+	plain.run(4 * time.Minute)
+	coarse.run(4 * time.Minute)
+	if plain.d.Command.W != cfg.Control.MaxW || coarse.d.Command.W != 7360 {
+		t.Errorf("at the maximum: %v W, and %v W with the configured resolution; want 7360 W and %v W",
+			coarse.d.Command.W, plain.d.Command.W, cfg.Control.MaxW)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3: an observed maximum above the
+// configured one, a finer resolution, a faster response and a higher reading
+// of the load's draw are each reported in the decision, with the observed and
+// configured values, and none is applied: the commands are those given with
+// no observation.
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+func TestLooserObservationsAreReportedNotApplied(t *testing.T) {
+	plain, seen := newLoop(t, cfg), newLoop(t, cfg)
+	plain.surplusW, seen.surplusW = 9000, 9000
+	seen.in.Observed = core.Observed{MaxW: 11000, StepW: 50, ResponseTime: 2 * time.Second, DrawScale: 1.05}
+	want := []core.Report{
+		{What: core.ReportMaximum, Observed: 11000, Configured: cfg.Control.MaxW},
+		{What: core.ReportResolution, Observed: 50, Configured: cfg.Control.StepW},
+		{What: core.ReportResponse, Observed: 2, Configured: cfg.Control.ResponseTime.Seconds()},
+		{What: core.ReportDrawScale, Observed: 1.05, Configured: 1},
+	}
+	for k := range 72 {
+		p, d := plain.tick(), seen.tick()
+		if d.Command != p.Command || d.Binding != p.Binding {
+			t.Fatalf("tick %d: %+v with the observations, %+v without: they were applied", k, d, p)
+		}
+		if !reflect.DeepEqual(d.Reports, want) {
+			t.Fatalf("tick %d: reports %+v, want %+v", k, d.Reports, want)
+		}
+		if len(p.Reports) != 0 {
+			t.Fatalf("tick %d: reports %+v with nothing observed", k, p.Reports)
+		}
+	}
+	if seen.d.Command.W != cfg.Control.MaxW {
+		t.Errorf("settled at %v W, want the configured %v W maximum", seen.d.Command.W, cfg.Control.MaxW)
+	}
+	tighter := newLoop(t, cfg)
+	tighter.surplusW = 9000
+	tighter.in.Observed = core.Observed{MaxW: 5000, ResponseTime: 20 * time.Second, DrawScale: 0.95}
+	if d := tighter.tick(); len(d.Reports) != 0 {
+		t.Errorf("tightening observations reported as looser: %+v", d.Reports)
+	}
+}
+
+// alternativeLoop is a load running steadily at 2000 W whose device type
+// declares an alternative reduction. While the decision names the
+// alternative, the load's draw falls to the command after the alternative's
+// own delay; until then a refusing load draws what it drew.
+type alternativeLoop struct {
+	*loop
+	refusing bool
+	engaged  time.Time
+}
+
+func newAlternativeLoop(t *testing.T) *alternativeLoop {
+	c := cfg
+	c.Load.Alternative = true
+	return &alternativeLoop{loop: steady(t, c)}
+}
+
+func (a *alternativeLoop) tick() core.Decision {
+	a.t.Helper()
+	switch {
+	case a.d.Binding == core.BindingAlternative && a.engaged.IsZero():
+		a.engaged = a.now
+	case a.d.Binding != core.BindingAlternative:
+		a.engaged = time.Time{}
+	}
+	if a.refusing && !a.engaged.IsZero() && a.now.Sub(a.engaged) >= 5*time.Second {
+		a.refusing, a.ignoreW = false, 0
+	}
+	if a.refusing {
+		a.ignoreW = 2000
+	}
+	return a.loop.tick()
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: a stop the load refuses, by its
+// report or by drawing on past its declared response time, is pursued by the
+// declared alternative within the load's response time and one decision: the
+// decision names the alternative, the load's measured draw falls, and the
+// stop counts once. The alternative is released at the next decision that
+// commands a higher draw and holds no later command below what the core
+// decides; a new refusal engages it again. A load whose device type declares
+// no alternative is never pursued by one.
+// REQ-REFUSED-REDUCTION-001.C1, REQ-REFUSED-REDUCTION-001.C2, REQ-PROTECTION-STATE-UNKNOWN-001.C3
+func TestRefusedStopIsPursuedByTheAlternativeAndReleased(t *testing.T) {
+	for _, reported := range []bool{true, false} {
+		a := newAlternativeLoop(t)
+		for round := range 2 {
+			a.in.Request = core.Request{Kind: core.RequestStop}
+			a.refusing = true
+			if d := a.tick(); d.Command.W != 0 || d.Binding != core.BindingRequest {
+				t.Fatalf("reported %v, round %d: the stop: %+v", reported, round, d)
+			}
+			stopped := a.now
+			a.in.Refused = reported
+			for a.d.Binding != core.BindingAlternative {
+				if a.now.Sub(stopped) > cfg.Control.ResponseTime+5*time.Second {
+					t.Fatalf("reported %v, round %d: no alternative %s after the refused stop: %+v", reported, round,
+						a.now.Sub(stopped), a.d)
+				}
+				a.tick()
+			}
+			a.in.Refused = false
+			if a.d.Command.W != 0 {
+				t.Fatalf("reported %v, round %d: engaged at %v W", reported, round, a.d.Command.W)
+			}
+			for a.in.LoadDraw.Value > cfg.Control.ToleranceW {
+				if a.now.Sub(stopped) > time.Minute {
+					t.Fatalf("reported %v, round %d: the load's draw did not fall: %+v", reported, round, a.in.LoadDraw)
+				}
+				if d := a.tick(); d.Binding != core.BindingAlternative || d.Command.W != 0 {
+					t.Fatalf("reported %v, round %d: while engaged: %+v", reported, round, d)
+				}
+			}
+			if st := a.st.Protect.Stops; a.st.Protect.StoppedAt != stopped || len(st) != 1 || st[0] != stopped {
+				t.Fatalf("reported %v, round %d: stops %v, last at %s; want the refused stop counted once, at %s",
+					reported, round, st, a.st.Protect.StoppedAt.Format(time.RFC3339), stopped.Format(time.RFC3339))
+			}
+			a.in.Request = core.Request{}
+			released := false
+			for range 60 {
+				d := a.tick()
+				if d.Command.W > 0 {
+					if d.Binding == core.BindingAlternative {
+						t.Fatalf("reported %v, round %d: a higher draw still names the alternative: %+v", reported, round, d)
+					}
+					released = true
+				}
+			}
+			if !released || a.d.Command.W != 2000 {
+				t.Fatalf("reported %v, round %d: after the request ended: %+v, want back at 2000 W", reported, round, a.d)
+			}
+		}
+	}
+	l := steady(t, cfg) // no alternative declared
+	l.in.Request, l.ignoreW, l.in.Refused = core.Request{Kind: core.RequestStop}, 2000, true
+	for range 12 {
+		if d := l.tick(); d.Binding == core.BindingAlternative {
+			t.Fatalf("an alternative pursued for a load that declares none: %+v", d)
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: the decision names the binding
+// constraint in the documented order: a device protection over a request,
+// stale data over both, and the request where it alone sets the command.
+func TestRequestAndProtectionBindingOrder(t *testing.T) {
+	for _, b := range []core.Binding{core.BindingRequest, core.BindingProtection, core.BindingAlternative} {
+		found := false
+		for _, s := range core.Bindings() {
+			found = found || s == b
+		}
+		if !found {
+			t.Errorf("%s is not in the documented set %v", b, core.Bindings())
+		}
+	}
+	l := steady(t, protected(protect.Declared{MinOn: time.Hour}))
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	if d := l.tick(); d.Binding != core.BindingProtection {
+		t.Fatalf("a stop request deferred by the minimum on time: %+v, want %s", d, core.BindingProtection)
+	}
+	l.gridOff = true
+	l.run(time.Minute)
+	if l.d.Command.W != cfg.Load.FloorW || l.d.Binding != core.BindingStale {
+		t.Fatalf("deferred on stale data: %+v, want the floor naming %s", l.d, core.BindingStale)
+	}
+}

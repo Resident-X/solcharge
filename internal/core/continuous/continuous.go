@@ -225,11 +225,15 @@ type State struct {
 	// measurements were both fresh: import accrues only between fresh ticks.
 	LastTick  time.Time
 	LastFresh bool
-	// OverCapSince is the receive time of the first measurement of the
-	// current stretch above the lowest import cap, zero while under it, and
-	// CapCutAt when the last reduction for it was made.
-	OverCapSince time.Time
-	CapCutAt     time.Time
+	// Cap is the timing of the reductions for the lowest import cap in force.
+	Cap CapStretch
+}
+
+// CapStretch is the timing of the reductions for one import cap: OverSince is
+// the receive time of the first measurement of the current stretch above the
+// cap, zero while under it, and CutAt when the last reduction for it was made.
+type CapStretch struct {
+	OverSince, CutAt time.Time
 }
 
 // cutRun is the run of similar import-prompted cuts: the last cut's time and
@@ -677,6 +681,14 @@ func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 // first reduction is due the configured time after it begins. It returns the
 // level it reduces to and whether it reduces.
 func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
+	w, ok, c := cfg.ReduceFor(in, cmdW, s.Cap, now)
+	s.Cap = c
+	return w, ok, s
+}
+
+// ReduceFor is [Config.CapReduce] for the one cap in.CapW, timed by its own
+// stretch, so a caller can tell the reduction one cap of several needs.
+func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time) (float64, bool, CapStretch) {
 	g := in.Grid
 	switch {
 	case !in.GridFresh && in.CapW > 0:
@@ -684,14 +696,13 @@ func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (fl
 	case !(in.CapW > 0) || !(g.Value > in.CapW):
 		// SOL-CORE-CUTS-CAPS-HOLDS.C3: the stretch ends; the next one's first
 		// reduction waits the configured time, not the interval.
-		s.OverCapSince, s.CapCutAt = time.Time{}, time.Time{}
-		return cmdW, false, s
+		return cmdW, false, CapStretch{}
 	}
-	if s.OverCapSince.IsZero() {
-		s.OverCapSince = g.Received
+	if s.OverSince.IsZero() {
+		s.OverSince = g.Received
 	}
-	if !(cmdW > 0) || now.Sub(s.OverCapSince) < cfg.CapTime ||
-		!s.CapCutAt.IsZero() && (now.Sub(s.CapCutAt) < cfg.CapInterval || !g.Received.After(s.CapCutAt)) {
+	if !(cmdW > 0) || now.Sub(s.OverSince) < cfg.CapTime ||
+		!s.CutAt.IsZero() && (now.Sub(s.CutAt) < cfg.CapInterval || !g.Received.After(s.CutAt)) {
 		return cmdW, false, s
 	}
 	w := cmdW - cfg.stepUp(g.Value-in.CapW)
@@ -701,7 +712,7 @@ func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (fl
 	if w < cfg.FloorW {
 		w = 0
 	}
-	s.CapCutAt = now
+	s.CutAt = now
 	return w, true, s
 }
 

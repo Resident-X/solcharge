@@ -17,6 +17,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -76,6 +77,16 @@ type Tick struct {
 	StaleGrace     time.Duration // how long it held the floor on stale grid data before a pause
 	ImportCeilingW float64       // its import ceiling (0: none)
 	LoadAware      bool          // its cycling-load rule was on
+
+	// The predecessor's requests and device state: whether it was offering
+	// current as the tick found it, the charger's reported status, the current
+	// a bring-up calibration asks for (clamped as it clamps it; 0: none), its
+	// pause method and its minimum off dwell.
+	Charging     bool
+	Status       string
+	CalibrationA float64
+	PauseMethod  string
+	MinOff       time.Duration
 
 	// The predecessor's state as the tick found it: the current it was
 	// offering (0: not charging) and when that last changed. A stream whose
@@ -160,7 +171,10 @@ func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
 // rule mapped by [Evidence]. Its import ceiling is the site's import limit,
 // its stop delay and import at the floor bound the floor hold, its stale
 // grace is the stale grace, and its cycling-load rule, when on, is the
-// cycling hold. It is an error when Evidence is.
+// cycling hold. Its minimum off dwell is the core's minimum off hold, control
+// tuning; its minimum on dwell and its pause and change budgets were its own
+// tuning too, which the core does not keep, and none is a declared device
+// protection, so the charger declares none. It is an error when Evidence is.
 func CoreConfig(k Tick) (core.Config, error) {
 	v := volts(k.VoltageV)
 	perW, minT, full, err := Evidence(k)
@@ -198,6 +212,7 @@ func CoreConfig(k Tick) (core.Config, error) {
 		},
 		ImportLimitW: k.ImportCeilingW,
 		StaleGrace:   k.StaleGrace,
+		MinOffHold:   k.MinOff,
 	}
 	if k.LoadAware {
 		cfg.Control.CycleCuts, cfg.Control.CycleInterval, cfg.Control.CycleTolerance = cycleCuts, cycleWindow, cycleTolerance
@@ -207,28 +222,52 @@ func CoreConfig(k Tick) (core.Config, error) {
 }
 
 // CoreInputs are the core's inputs for a tick. A disconnected charger gives
-// no draw measurement. The load is available while a vehicle is plugged in.
-// The predecessor's solar mode draws surplus only, so the demand's guaranteed
+// no draw measurement and no run state; a connected one runs while it reports
+// charging, or a vehicle that paused itself, and a fault is its reported
+// fault. The load is available while a vehicle is plugged in. The
+// predecessor's solar mode draws surplus only, so the demand's guaranteed
 // draw is zero; its minimum-plus-solar mode is a minimum power at the floor
-// (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER), so the guaranteed draw is the floor.
-// No peak-import cap is in force: the predecessor had none.
+// (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER), so the guaranteed draw is the floor,
+// and so is its solar mode with the pause method none while it charges, as its
+// own engine treats it; its other pause methods are a stop. Its fast mode, a
+// boost included, is a forced run at its effective maximum, a calibration a
+// forced run at the calibration current, and its off mode a stop request. No
+// peak-import cap is in force: the predecessor had none.
 func CoreInputs(k Tick) core.Inputs {
+	v := volts(k.VoltageV)
 	in := core.Inputs{Site: site.Inputs{
 		Grid: site.Reading{Value: k.GridW, Received: k.GridAt},
 		PV:   site.Reading{Value: k.PVW, Received: k.PVAt},
-	}, Available: k.Plugged}
-	if k.Mode == "min_solar" {
-		in.AllowanceW = k.FloorA * volts(k.VoltageV)
+	}, Available: k.Plugged, Fault: k.Status == "Faulted"}
+	switch {
+	case k.Mode == "min_solar", k.Mode == "solar" && k.PauseMethod == "none" && k.Charging:
+		in.AllowanceW = k.FloorA * v
+	}
+	switch {
+	case k.CalibrationA > 0:
+		in.Request = core.Request{Kind: core.RequestForced, W: k.CalibrationA * v}
+	case k.Mode == "fast":
+		in.Request = core.Request{Kind: core.RequestForced, W: k.MaxA * v}
+	case k.Mode == "off":
+		in.Request = core.Request{Kind: core.RequestStop}
 	}
 	if k.Connected {
 		in.LoadDraw = site.Reading{Value: k.ChargerW, Received: k.MeterAt}
+		in.RunState = protect.Stopped
+		if k.Status == "Charging" || k.Status == "SuspendedEV" {
+			in.RunState = protect.Running
+		}
 	}
 	return in
 }
 
-// InOracleTerms expresses a core command as the predecessor would: off, or a
-// charge current at the tick's voltage, rounded down to its resolution.
+// InOracleTerms expresses a core command as the predecessor would: off, a
+// charge current at the tick's voltage, rounded down to its resolution, or,
+// for a command that leaves whether the load runs unchanged, none.
 func InOracleTerms(c core.Command, k Tick) OracleCommand {
+	if c.Keep {
+		return OracleCommand{Kind: "none"}
+	}
 	if !(c.W > 0) {
 		return OracleCommand{Kind: "off"}
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 )
 
 // fakeTest stands in for an oracle test so the harness's verdicts can be
@@ -506,5 +507,77 @@ func TestHarnessStartsAStreamWhereThePredecessorRuns(t *testing.T) {
 	k.PrevA = 0
 	if ft := run(compared, k); len(ft.errs) != 1 || !strings.Contains(ft.errs[0], "new core off") {
 		t.Errorf("a stream started stopped: %v", ft.errs)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C5: the shim gives the core the
+// predecessor's requests and device state. Its fast mode, boosts included, is
+// a forced run at its effective maximum and a calibration a forced run at the
+// calibration current, ahead of the mode; its off mode is a stop request. Its
+// solar mode with the pause method none is a guaranteed draw of the floor
+// while it charges and surplus only while it does not; its other pause
+// methods leave the solar mode surplus only. Its minimum off dwell is the
+// core's minimum off hold, and the charger declares no protection: the
+// minimum on dwell and budgets are tuning. A connected charger reports its run
+// state and any fault; a disconnected one reports neither. A command that
+// leaves whether the load runs unchanged is no command in the predecessor's
+// terms.
+func TestShimCarriesRequestsAndDeviceState(t *testing.T) {
+	k := tick(0, pause, 1380)
+	k.VoltageV, k.MaxA, k.MinOff = 240, 16, 5*time.Minute
+	cfg, err := CoreConfig(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MinOffHold != 5*time.Minute || cfg.Load.Protections.Any() {
+		t.Errorf("config: minimum off hold %s, protections %+v; want 5m0s and none declared", cfg.MinOffHold, cfg.Load.Protections)
+	}
+	for _, c := range []struct {
+		name       string
+		set        func(*Tick)
+		req        core.Request
+		allowanceW float64
+	}{
+		{"solar", func(k *Tick) { k.Mode = "solar" }, core.Request{}, 0},
+		{"fast", func(k *Tick) { k.Mode = "fast" }, core.Request{Kind: core.RequestForced, W: 16 * 240}, 0},
+		{"off", func(k *Tick) { k.Mode = "off" }, core.Request{Kind: core.RequestStop}, 0},
+		{"calibrating in solar", func(k *Tick) { k.Mode, k.CalibrationA = "solar", 20 },
+			core.Request{Kind: core.RequestForced, W: 20 * 240}, 0},
+		{"calibrating in off", func(k *Tick) { k.Mode, k.CalibrationA = "off", 6.5 },
+			core.Request{Kind: core.RequestForced, W: 6.5 * 240}, 0},
+		{"solar, pause method none, charging", func(k *Tick) { k.Mode, k.PauseMethod, k.Charging = "solar", "none", true },
+			core.Request{}, 6 * 240},
+		{"solar, pause method none, not charging", func(k *Tick) { k.Mode, k.PauseMethod = "solar", "none" }, core.Request{}, 0},
+		{"solar, pause method remote stop, charging", func(k *Tick) { k.Mode, k.PauseMethod, k.Charging = "solar", "remote_stop", true },
+			core.Request{}, 0},
+	} {
+		k := k
+		c.set(&k)
+		in := CoreInputs(k)
+		if in.Request != c.req || in.AllowanceW != c.allowanceW {
+			t.Errorf("%s: request %+v, guaranteed draw %v W; want %+v and %v W", c.name, in.Request, in.AllowanceW, c.req, c.allowanceW)
+		}
+	}
+	for _, c := range []struct {
+		status    string
+		connected bool
+		run       protect.Found
+		fault     bool
+	}{
+		{"Charging", true, protect.Running, false},
+		{"SuspendedEV", true, protect.Running, false},
+		{"SuspendedEVSE", true, protect.Stopped, false},
+		{"Preparing", true, protect.Stopped, false},
+		{"Faulted", true, protect.Stopped, true},
+		{"Charging", false, protect.Unknown, false},
+	} {
+		k := k
+		k.Status, k.Connected = c.status, c.connected
+		if in := CoreInputs(k); in.RunState != c.run || in.Fault != c.fault {
+			t.Errorf("%s, connected %v: run state %v, fault %v; want %v, %v", c.status, c.connected, in.RunState, in.Fault, c.run, c.fault)
+		}
+	}
+	if got := InOracleTerms(core.Command{W: 1440, Keep: true}, k); got != (OracleCommand{Kind: "none"}) {
+		t.Errorf("a command that keeps whether the load runs: %+v, want none", got)
 	}
 }
