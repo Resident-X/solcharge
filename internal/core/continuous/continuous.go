@@ -445,10 +445,13 @@ func (cfg Config) ceiling(in Inputs, cmdW float64, s State) (float64, Limit) {
 // measurement shows with the load counted at the low end of the range the
 // window holds for it (site.Sample.Draw, as surplus the sample's W: the
 // newest sample, or a site measurement awaiting the load's next measurement,
-// counted at its measurement just before), and at no more than its command,
-// cmdW. A site measurement taken while the load was changing, or a load
-// drawing below or above its command within the tolerance, so never makes
-// the level higher than the cap allows: it errs low, under-estimating the
+// counted at its measurement just before). It also projects what the load
+// will draw at a new command: a load drawing above its command, cmdW, is
+// taken to draw above the new command by as much, so the surplus is never
+// counted as more than the command against the grid reading leaves. A site
+// measurement taken while the load was changing, or a load drawing below or
+// above its command within the tolerance, so never makes the level higher
+// than the cap allows: it errs low, under-estimating the
 // headroom a start or rise may take and over-estimating the excess a
 // reduction must remove
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). ok is false
@@ -468,8 +471,8 @@ func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	// SOL-CORE-CUTS-CAPS-HOLDS.C2: the range's low end, and the command
-	// against the latest grid reading so the load counts at no more than it.
+	// SOL-CORE-CUTS-CAPS-HOLDS.C2: the range's low end, and the projection of
+	// an overdraw onto the new command (the command against the grid reading).
 	return cfg.step(in.CapW + math.Min(math.Max(cmdW, 0)-in.Grid.Value, newestW)), true
 }
 
