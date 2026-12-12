@@ -799,8 +799,8 @@ func (cfg Config) lost(in Inputs, now time.Time) bool {
 // time has passed since the core last commanded it, and at its declared
 // fail-safe draw after that. Once it reports again it resumes at no more than
 // its floor ([State.Restart]). Its usual excess over its command is
-// forgotten: a lost link is no change of command, so this is the one place
-// besides [continuous.State.Changed] that forgets it.
+// forgotten here, since a lost link is no change of command and
+// [continuous.State.Changed] does not see it.
 func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
 	next := prev
 	if next.LostSince.IsZero() {

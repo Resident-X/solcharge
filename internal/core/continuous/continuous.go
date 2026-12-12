@@ -401,8 +401,8 @@ func (s State) Commanded(cfg Config, at time.Time) site.Commands {
 // the record of a load never commanded, and otherwise the command in force is
 // the record's.
 //
-// It is the one place the load's usual excess over its command is forgotten
-// on a start or a stop (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY):
+// It forgets the load's usual excess over its command on every start or stop
+// the core commands (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY):
 // a change from no command to run (fromW zero) or to off (toW zero) leaves it
 // not known until the load is measured again outside any change while it
 // follows a command to run ([State.Observe]). A resume, a start from a kept
@@ -434,8 +434,8 @@ func (s State) Stopped() State {
 // LinkLost forgets the load's usual excess over its command: its link is
 // lost, so it is not known again until the load is measured outside any
 // change while it follows a command to run. A lost link is no change of the
-// command, so [State.Changed] does not see it; this is the one other place
-// the excess is forgotten.
+// command, so [State.Changed] does not see it. The excess is forgotten here,
+// in [State.Changed] and, on a reading of no draw, in [State.Observe].
 func (s State) LinkLost() State {
 	s.ExcessW, s.ExcessKnown = 0, false
 	return s
