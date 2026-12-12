@@ -103,7 +103,6 @@ var Registry = map[string]Entry{
 	// change on proportional evidence; once the commands differ, the core is
 	// fed the predecessor's draw and caps or confirms on it.
 	"TestCarLimitedTracksCar":              excluded(rise),
-	"TestNoOscillationWithSkewedSensors":   excluded(rise),
 	"TestSolarStartDelayRampAndReason":     excluded(rise),
 	"TestStartDelayNeedsContinuousSurplus": excluded(rise),
 	"TestReviewSlowApplyNotCarLimited":     excluded(rise),
@@ -115,6 +114,11 @@ var Registry = map[string]Entry{
 	// predecessor. It starts above the floor where the predecessor creeps
 	// from it.
 	"TestStartDelayAcrossPlugIn": excluded(unmeasured, rise),
+	// The load's meter reports 5 s after the grid meter. The core starts later:
+	// the grid readings before the load's first meter reading end the stretch
+	// instead of counting, and a start waits for a load reading no older than
+	// the grid reading. Once started, it rises on proportional evidence.
+	"TestNoOscillationWithSkewedSensors": excluded(unmeasured, current, rise),
 	// The zero-surplus samples from before the load's first meter reading are
 	// missing from the core's recent mean, which reaches the floor sooner, so
 	// it starts 10 s before the predecessor. Later the meter stops: the core
