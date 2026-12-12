@@ -22,7 +22,7 @@ text: |
   - `site-reading-waits-for-load-reading`: a site measurement is used for a start or raise only once the load's own draw has been measured after it, with the load's draw counted at the lower of its measurements either side (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY), where the predecessor paired the latest measurement of each;
   - `underdraw-cap-within-headroom`: a load drawing less than it is offered is offered at most its measured draw plus the configured headroom, rounded down to the load's resolution (REQ-UNDERDRAW-HEADROOM-001.C1), where the predecessor rounded the measured draw up before adding the headroom.
 
-  A parity exclusion cites the key of the entry it rests on. A key is never reused for a different divergence; a dropped divergence's entry is removed with its key.
+  A parity exclusion cites the key of the entry it rests on. An exclusion covers a whole test, so a regression inside an excluded test is not caught by the parity comparison: the behaviour an exclusion covers is guarded by the core's own tests, and recorded days give the whole-core comparison. A key is never reused for a different divergence; a dropped divergence's entry is removed with its key.
 
   Behaviour with no predecessor counterpart (for example a peak-import cap) is configured off in the parity comparison and needs no entry, because it changes no command the predecessor gives. An entry is added, with a version bump, in the change that makes a new default alter a command the predecessor would give.
 rationale: |
