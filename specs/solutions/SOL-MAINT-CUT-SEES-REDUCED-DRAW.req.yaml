@@ -25,3 +25,5 @@ links:
     type: justified-by
   - target: DEF-BINDING-CONSTRAINT
     type: uses-term
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: targets
