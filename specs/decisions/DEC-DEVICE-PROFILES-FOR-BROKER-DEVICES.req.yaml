@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Protocol devices get compiled drivers; message-broker devices are described by a device profile bound per site, so the system never dictates a device's topics
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
   The system adapts to devices; it never defines what a device must publish. A device whose control interface is a protocol (such as OCPP for a charger) is served by a driver compiled into the one static binary. A device that publishes its state and takes commands as messages on the site's message broker, under topics and payloads of its own, is served by one built-in adapter driven by a device profile: data that maps the device's own topics and payloads onto the system's fixed roles (measured draw, running state, command, fail-safe refresh, fail-safe state where the device reports it, progress towards a target, cumulative energy) and carries the device type's declaration. A profile can only say where each value is, its unit and scale, and what each state value means; it cannot compute, so it cannot change how the system decides. The installer authors or adopts the profile, declaration included, as part of describing the site; examples may come from the device's own project or other sites, and none is reviewed into this repository. The installation configuration selects a profile for each load and binds it to that load's topics at the site. Commissioning checks each role it can observe before the load is controlled; a value that is missing or cannot be interpreted at run time is treated as missing. Every driver and the adapter sit behind the one load interface.
@@ -15,7 +15,7 @@ rationale: |
   ## Reversibility
   A device can move between a profile and a compiled driver without touching decision logic, since both sit behind the load interface.
   ## Consequences
-  No code in this repository names a site's device; profiles for particular devices may ship as examples or come from the device's own project. Simulated devices for message-broker devices publish per a profile. Safety still rests on the device's own fail-safe; a profile only says how to keep it armed and cannot create one.
+  No code in this repository names a site's device; profiles for particular devices may ship as examples or come from the device's own project. Simulated devices for message-broker devices publish per a profile. Safety still rests on the device's own fail-safe; a profile only says how to keep it armed and cannot create one. A driver or profile for a device commanded in current hands the core its command and its measured draw as power at the same measured voltage: the core confirms a change by comparing the draw with the command within a tolerance, so a command worked out at nominal voltage against a draw measured at a higher grid voltage reads as drawing above the command and holds the load's raises (found building SOL-CORE-RAISE-AND-START).
 options_considered:
   - option: Compiled drivers for protocols; message-broker devices described by data profiles mapping their own topics onto fixed roles, bound per site in the installation configuration and proved by commissioning
     reason_rejected: ""
