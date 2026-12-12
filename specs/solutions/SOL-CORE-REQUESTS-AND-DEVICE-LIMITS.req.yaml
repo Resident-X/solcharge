@@ -55,6 +55,10 @@ links:
     type: targets
   - target: REQ-REFUSED-REDUCTION-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, executor for crun-d5b8d5c09f6ad14a)
+  fingerprint: cc4104328908207dd7de396430b67f0da161dd1605a62775f093b42b8ecd3dc0
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4
     class: new-condition
