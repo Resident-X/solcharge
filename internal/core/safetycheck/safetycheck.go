@@ -156,6 +156,9 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	switch {
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
+	// The floor lift for a load found running at the first decision is what
+	// C2 and OBL-SAFETY-001.C7 allow (a restart resumes at no more than the
+	// floor), not a loosening of the raise rule.
 	case first && obs == protect.Running:
 		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
 	}

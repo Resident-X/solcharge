@@ -290,6 +290,33 @@ func TestImportLimitOverridesProtectionsAndThePeakCapDoesNot(t *testing.T) {
 	})
 }
 
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: on a tie the import limit is named
+// over a device protection: a site import limit whose reduction lands exactly
+// on the floor a declared minimum on time also holds names the import limit;
+// the protection alone at the floor names the device protection.
+// REQ-CAP-REDUCTION-001.C4
+func TestImportLimitIsNamedOnATieWithAProtectionAtTheFloor(t *testing.T) {
+	for _, x := range []struct {
+		name   string
+		limitW float64
+		want   core.Binding
+	}{
+		{"import limit and protection both at the floor", 2400, core.BindingImportCap}, // grid 3000 W
+		{"protection alone at the floor", 2600, core.BindingProtection},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			c := protected(protect.Declared{MinOn: time.Hour})
+			c.ImportLimitW = x.limitW
+			l := steady(t, c)
+			l.in.PeakCapW = 500
+			l.surplusW = -1000
+			if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != x.want {
+				t.Fatalf("%+v, want the floor naming %s", d, x.want)
+			}
+		})
+	}
+}
+
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a declared minimum off time refuses
 // a start, naming the device protection, until it has passed since the stop.
 func TestMinimumOffTimeRefusesAStart(t *testing.T) {

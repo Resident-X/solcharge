@@ -487,8 +487,15 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// import limit applies last, over the gate, to off where needed.
 	limitW, limited, stretch := cfg.limitReduction(ctl, in, cmdW, foundRunning, next, siteFresh, drawFresh, now)
 	next.LimitCap = stretch
-	if limited && (limitW < d.Command.W || limitW == d.Command.W && d.Binding == BindingRequest) {
-		d.Command, d.Binding = Command{W: limitW}, BindingImportCap
+	// On a tie the import limit is named over any binding that ranks below a
+	// hard limit (a request, device protection); the command is unchanged.
+	if limited {
+		switch {
+		case limitW < d.Command.W:
+			d.Command, d.Binding = Command{W: limitW}, BindingImportCap
+		case limitW == d.Command.W && (d.Binding == BindingRequest || d.Binding == BindingProtection):
+			d.Binding = BindingImportCap
+		}
 	}
 	if in.Available {
 		cfg.pursue(ctl, in, cmdW, d.Command.W, drawFresh, &next, now)
