@@ -27,3 +27,7 @@ links:
     type: uses-term
   - target: REQ-FLOOR-HOLD-BOUND-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-d6123b0e4e8e154a)
+  fingerprint: 84c44dfacf54820645c0dd3c164595f2d4167b57d4b63ddfac7ad3f03b71c0fc
+  gating_profile: ""
