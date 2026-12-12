@@ -4,7 +4,7 @@ category: journey
 title: Household member sets a target for a load's session
 status: active
 priority: must
-version: 1
+version: 2
 text: |
   A household member asks for a load to receive a set amount for its current session, for example a car just plugged in.
 
@@ -16,10 +16,12 @@ text: |
   5. The load becomes unavailable (for example the car is unplugged); the system ends the session and records its energy, solar share and cost.
 
   Extensions:
+  1a. Surplus has already covered the load's floor for the configured time when it becomes available (for example the car is plugged in at noon after a sunny morning): the system starts drawing for it straight away.
   2a. The household member sets no target: the standing policy applies.
   2b. The household member asks the load to stop: the system stops drawing for it until the session ends or the request is withdrawn.
   3a. The session has a deadline that surplus alone cannot meet: the system draws from the grid once waiting any longer would miss it.
   3b. The load stops taking energy by itself (for example the car is full): the system recognises the load as idle rather than as a fault, and does not keep retrying.
+  3c. The load takes less than it is offered as it nears its target (for example a car's battery tapering as it fills): the system keeps offering it at least its minimum draw rather than switching it off, and the load finishes by itself (3b).
   4a. The device ends and restarts its own transaction while still available: the system treats it as the same session, and the session's target and energy carry over.
 links:
   - target: PER-HOUSEHOLD-001.C1

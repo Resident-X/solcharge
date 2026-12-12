@@ -10,3 +10,5 @@ text: |
 links:
   - target: OBL-OBJECTIVE-001.C1
     type: derives-from
+  - target: JRN-SESSION-TARGET-001.C7
+    type: derives-from
