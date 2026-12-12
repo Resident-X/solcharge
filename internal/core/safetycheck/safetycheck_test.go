@@ -510,3 +510,53 @@ func slicesContain(errs []string, sub string) bool {
 	}
 	return false
 }
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check reads a load as running
+// when it reports running or a fresh draw is above the tolerance, whatever
+// else it reports. A load found reporting stopped while drawing 2500 W has
+// just started, so a command to off then fails its 5 min minimum on time; a
+// load running at 2000 W that reports stopped for one tick, its meter still
+// at 2000 W, has not stopped by itself, so a command to off on that tick, two
+// minutes after it started, fails too.
+// DEC-LAYERED-PURE-DECISION-CORE
+func TestReportedStoppedWhileDrawingIsRunning(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		cmds []core.Command
+		edit func(int, *core.Inputs)
+	}{
+		{"at the first decision", seq(1, w(0)), func(i int, in *core.Inputs) { in.LoadDraw.Value = 2500 }},
+		{"a report glitch", seq(1, w(0), 2, w(2000), 1, w(0)), func(i int, in *core.Inputs) {
+			if i > 0 {
+				in.RunState, in.LoadDraw.Value = protect.Running, 2000
+			}
+			if i == 3 {
+				in.RunState = protect.Stopped
+			}
+		}},
+	} {
+		if errs := stream(pcfg(minOn), x.cmds, x.edit); len(errs) != 1 || !strings.Contains(errs[0], "minimum on time") {
+			t.Errorf("%s: %v, want one failure naming the minimum on time", x.name, errs)
+		}
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: a load commanded to run before the
+// check's first decision, with nothing observed then, that is next seen
+// stopped has stopped by itself: a command to off on that tick, a minute
+// after the first decision, is no stop the check judges.
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+func TestStopSeenAfterAnUnobservedFirstDecisionIsTheLoads(t *testing.T) {
+	rec := &recorder{}
+	chk := New(rec)
+	chk.StartFrom(w(1400), at(-time.Minute))
+	in := fresh(at(0))
+	in.LoadDraw = site.Reading{} // never measured
+	chk.judge(pcfg(minOn), in, at(0), w(1400))
+	in = fresh(at(time.Minute))
+	in.RunState = protect.Stopped
+	chk.judge(pcfg(minOn), in, at(time.Minute), w(0))
+	if len(rec.errs) != 0 {
+		t.Errorf("%v, want no failure", rec.errs)
+	}
+}

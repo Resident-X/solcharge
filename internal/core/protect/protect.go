@@ -95,7 +95,9 @@ func Begin(now time.Time, f, seen Found) State {
 //
 // A transition the core's record already holds, a start or stop it decided,
 // is that one, so nothing is recorded twice. An Unknown observation is no
-// transition.
+// transition. Where nothing has been observed since the core began but the
+// state is known (from a command in force then), the change is judged
+// against whether the load runs by the core's record.
 func (s State) Observe(d Declared, f Found, now time.Time) State {
 	if f == Unknown {
 		return s
@@ -106,6 +108,12 @@ func (s State) Observe(d Declared, f Found, now time.Time) State {
 		s.Known, s.Running = true, f == Running
 		return s
 	}
+	if was == Unknown {
+		was = Stopped
+		if s.Running {
+			was = Running
+		}
+	}
 	switch {
 	case was == Running && f == Stopped && s.StopPending:
 		s = s.TookEffect(d, now)
@@ -115,6 +123,19 @@ func (s State) Observe(d Declared, f Found, now time.Time) State {
 		s = s.Started(d, now)
 	}
 	return s
+}
+
+// Left records that the load has left its running state by itself at now,
+// for example by becoming unavailable: where the core's record holds it
+// running, it stopped by itself then, and that stop, like a stop of the
+// core's still pending, counts at once
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING). A command to off is then no
+// stop the protections hold.
+func (s State) Left(d Declared, now time.Time) State {
+	if s.Running || !s.Known {
+		s = s.Stopped(now)
+	}
+	return s.TookEffect(d, now)
 }
 
 // Started records a start at now. A start implies the last stop took effect,

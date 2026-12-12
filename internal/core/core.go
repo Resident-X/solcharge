@@ -394,14 +394,17 @@ type Decision struct {
 // the tick's measurements: the run of fresh site measurements, what the
 // load's own draw shows about its last change, the window of surplus samples
 // and whether the hold through a cycling house load has ended, and, at its
-// first decision, the protection state it assumes. An unavailable load is
-// off. On fresh data the continuous-load controller decides any start or
-// rise; on stale data the command is held or lowered, and stopped once the
-// stale grace has passed where the guaranteed draw is below the floor. The
-// cap reduction, the import cut and the floor hold then lower the command
-// where they apply, a request sets it, the declared protections gate any stop
-// or start, and the decision names one binding constraint, in the documented
-// order.
+// first decision, the protection state it assumes, from the load's observed
+// run state ([Config.observed]). Each path then only proposes a command: an
+// unavailable load off; for an available one, on fresh data the
+// continuous-load controller decides any start or rise, and on stale data the
+// command is held or lowered, and stopped once the stale grace has passed
+// where the guaranteed draw is below the floor; the cap reduction, the import
+// cut and the floor hold then lower the command where they apply, and a
+// request sets it. The declared protections then gate any stop or start the
+// proposal makes, the reduction for import above the site's import limit
+// applies last, over the gate, and the decision names one binding
+// constraint, in the documented order (DEC-LAYERED-PURE-DECISION-CORE).
 func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) {
 	ctl := cfg.Control
 	ctl.FloorW, ctl.Site = cfg.Load.FloorW, cfg.Site
@@ -449,29 +452,46 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	} else {
 		next.Protect = prev.Protect.Observe(cfg.Load.Protections, seen, now)
 	}
+	if !in.Available && seen == protect.Stopped {
+		// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the load has left its
+		// running state by itself; its protections do not hold the command.
+		next.Protect = next.Protect.Left(cfg.Load.Protections, now)
+	}
 	if prev.Command.Keep && !next.Protect.Running {
 		cmdW = 0 // left off: a load that runs is at no more than the kept level
 	}
 	on := cmdW > 0 || foundRunning // the load runs by the core's command or as found
 
+	// DEC-LAYERED-PURE-DECISION-CORE: every path only proposes a command and
+	// its binding; none applies the protection gate or the reduction for the
+	// site's import limit itself.
 	var d Decision
 	switch {
 	case !in.Available:
-		// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the load has left its
-		// running state by itself; its protections do not hold the command.
-		// One whose fresh draw shows it still running has not: a command to
-		// off stops it, and passes the protection gate.
 		d = Decision{Command: Command{}, Binding: BindingUnavailable}
-		if seen == protect.Running {
-			if w, keep, held := cfg.gate(next.Protect, on, cmdW, 0, false, now); held {
-				d = Decision{Command: Command{W: w, Keep: keep}, Binding: BindingProtection}
-				if !(siteFresh && drawFresh) {
-					d.Binding = BindingStale
-				}
-			}
-		}
 	default:
 		d, next.Control = decideAvailable(cfg, ctl, in, cmdW, foundRunning, &next, siteFresh, drawFresh, now)
+	}
+	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: the one protection gate,
+	// applied to every proposal that starts or stops the load.
+	if w, keep, held := cfg.gate(next.Protect, on, cmdW, d.Command.W, now); held {
+		d.Command, d.Binding = Command{W: w, Keep: keep}, BindingProtection
+		if !(siteFresh && drawFresh) {
+			d.Binding = BindingStale
+		}
+	}
+	// REQ-CAP-REDUCTION-001.C4: the reduction for import above the site's
+	// import limit applies last, over the gate, to off where needed.
+	limitW, limited, stretch := cfg.limitReduction(ctl, in, cmdW, foundRunning, next, siteFresh, drawFresh, now)
+	next.LimitCap = stretch
+	if limited && (limitW < d.Command.W || limitW == d.Command.W && d.Binding == BindingRequest) {
+		d.Command, d.Binding = Command{W: limitW}, BindingImportCap
+	}
+	if in.Available {
+		cfg.pursue(ctl, in, cmdW, d.Command.W, drawFresh, &next, now)
+		if next.Alternative {
+			d.Binding = BindingAlternative
+		}
 	}
 	d.Reports = reports
 	// A load whose run state is unknown may run: a command to off stops it.
@@ -506,21 +526,17 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	return d, next
 }
 
-// observed is the load's run state as the tick shows it. An unavailable load
-// has stopped unless a fresh draw above the configured tolerance shows it
-// still running. Otherwise it is its reported run state where it reports one,
-// else running or stopped by a fresh measurement of its draw above or below
-// the tolerance, else unknown.
+// observed is the load's run state as the tick shows it, by the one rule
+// (DEC-LAYERED-PURE-DECISION-CORE): running when it reports running or a
+// fresh measurement of its draw is above the configured tolerance; stopped
+// only when neither holds and it reports stopped, a fresh measurement of its
+// draw is below the tolerance, or it is unavailable; otherwise unknown.
 func (cfg Config) observed(in Inputs, drawFresh bool) protect.Found {
 	drawing := drawFresh && in.LoadDraw.Value > cfg.Control.ToleranceW
 	switch {
-	case !in.Available && !drawing:
-		return protect.Stopped
-	case in.RunState != protect.Unknown:
-		return in.RunState
-	case drawing:
+	case in.RunState == protect.Running || drawing:
 		return protect.Running
-	case drawFresh:
+	case in.RunState == protect.Stopped || drawFresh || !in.Available:
 		return protect.Stopped
 	}
 	return protect.Unknown
@@ -534,21 +550,21 @@ func stops(p protect.State, on bool) bool {
 }
 
 // gate is the one protection gate (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1,
-// .C2, REQ-CAP-REDUCTION-001.C4): it applies the declared protections to the
-// stop or start a command of w makes, from cmdW, or from a load found running
-// (on), whatever prompts it; only a
-// reduction to off for the site's import limit (importLimitOff) passes it. A
-// command to run from off is a start, and one to off a stop where [stops]
-// says so; a load whose run state is unknown is held to both. It returns the
-// command and whether the protections held it. A held stop leaves the load at
-// no more than its floor; where the core has not commanded it, at its floor,
-// with whether it runs left unchanged ([Command.Keep]) where that is unknown.
-func (cfg Config) gate(p protect.State, on bool, cmdW, w float64, importLimitOff bool, now time.Time) (float64, bool, bool) {
+// .C2): it applies the declared protections to the stop or start a proposed
+// command of w makes, from cmdW, or from a load found running (on), whatever
+// path proposed it. Only the reduction for the site's import limit, applied
+// after it ([Config.limitReduction]), overrides it. A command to run from off
+// is a start, and one to off a stop where [stops] says so; a load whose run
+// state is unknown is held to both. It returns the command and whether the
+// protections held it. A held stop leaves the load at no more than its floor;
+// where the core has not commanded it, at its floor, with whether it runs
+// left unchanged ([Command.Keep]) where that is unknown.
+func (cfg Config) gate(p protect.State, on bool, cmdW, w float64, now time.Time) (float64, bool, bool) {
 	decl := cfg.Load.Protections
 	if !on && w > 0 && !decl.MayStart(p, now) {
 		return 0, false, true
 	}
-	if stops(p, on) && !(w > 0) && !importLimitOff && !decl.MayStop(p, now) {
+	if stops(p, on) && !(w > 0) && !decl.MayStop(p, now) {
 		if !(cmdW > 0) {
 			return cfg.Load.FloorW, !p.Known, true
 		}
@@ -584,13 +600,13 @@ type rule struct {
 	binding Binding
 }
 
-// decideAvailable decides for an available load whose command in force is
-// cmdW. The base command is the controller's start or rise on fresh data, or
-// the stale-data hold; each rule in force may only lower it, and a request
-// sets it. The configured minimum off hold then holds an automatic start from
-// surplus alone, the declared protections gate any stop or start, and the
-// alternative reduction is engaged or released. The decision names the
-// binding constraint in the documented order. The import cut's record, which
+// decideAvailable proposes the command for an available load whose command
+// in force is cmdW. The base command is the controller's start or rise on
+// fresh data, or the stale-data hold; each rule in force may only lower it,
+// and a request sets it. The configured minimum off hold then holds an
+// automatic start from surplus alone. It names the binding constraint in the
+// documented order. It applies neither the protection gate nor the reduction
+// for the site's import limit: [Decide] applies both to every proposal. The import cut's record, which
 // recognises a cycling house load, is kept only where the cut gives the
 // command.
 //
@@ -621,19 +637,9 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	} else {
 		base = rule{on: true, w: staleHold(cfg, ctl, cin, cmdW, drawFresh, next.StaleSince, now), binding: BindingStale}
 	}
-	var capRule, cutRule, holdRule, limitRule rule
+	var capRule, cutRule, holdRule rule
 	var cut continuous.State
 	capRule.w, capRule.on, c = ctl.CapReduce(cin, cmdW, c, now)
-	limitIn := cin
-	limitIn.CapW = cfg.ImportLimitW
-	// REQ-CAP-REDUCTION-001.C4: the site's import limit reduces a load that
-	// may run though the core has not commanded it (found running, or its run
-	// state unknown) from the floor it is held at, so to off.
-	mayDrawW := cmdW
-	if !(cmdW > 0) && (foundRunning || !next.Protect.Known) {
-		mayDrawW = cfg.Load.FloorW
-	}
-	limitRule.w, limitRule.on, next.LimitCap = ctl.ReduceFor(limitIn, mayDrawW, next.LimitCap, now)
 	holdRule.w, holdRule.on, c = ctl.FloorHold(cin, cmdW, c, now)
 	cutRule.w, cutRule.on, cut = ctl.Cut(cin, cmdW, c, now)
 	capRule.binding, cutRule.binding, holdRule.binding = BindingImportCap, BindingImportCut, BindingNoSustainedSurplus
@@ -686,10 +692,8 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	if cutRule.on && cutRule.w == w {
 		c = cut
 	}
-	// A hard limit is named over a request or a protection: stale data, or a
-	// reduction for the site's import limit that gives the command.
-	hard := !fresh || limitRule.on && limitRule.w == w
-	if reqRule.on && reqRule.w == w && !hard {
+	// Stale data, a hard limit, is named over a request.
+	if reqRule.on && reqRule.w == w && fresh {
 		d.Binding = BindingRequest
 	}
 
@@ -697,22 +701,34 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	// surplus alone.
 	if !(cmdW > 0) && w > 0 && req.Kind == RequestNone && !(allowanceW >= cfg.Load.FloorW) &&
 		!next.AutoStoppedAt.IsZero() && now.Sub(next.AutoStoppedAt) < cfg.MinOffHold {
-		w, d.Command.W, d.Binding = 0, 0, BindingNoSustainedSurplus
+		d.Command.W, d.Binding = 0, BindingNoSustainedSurplus
 	}
+	return d, c
+}
 
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: the one protection gate.
-	w, keep, protected := cfg.gate(next.Protect, cmdW > 0 || foundRunning, cmdW, w, limitRule.on && !(limitRule.w > 0), now)
-	if protected {
-		d.Command, d.Binding = Command{W: w, Keep: keep}, BindingProtection
-		if !fresh {
-			d.Binding = BindingStale
-		}
+// limitReduction is the reduction for import above the site's import limit
+// alone (REQ-CAP-REDUCTION-001.C4), timed by its own stretch, for every load
+// on every path: the most it lets the load draw, whether it applies, and the
+// stretch. It reduces from the command in force, cmdW; a load that may run
+// though the core has not commanded it (found running, or its run state
+// unknown) from the floor it is held at, so to off.
+func (cfg Config) limitReduction(ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next State,
+	siteFresh, drawFresh bool, now time.Time) (float64, bool, continuous.CapStretch) {
+	limitIn := continuous.Inputs{Draw: in.LoadDraw, DrawFresh: drawFresh, Grid: in.Site.Grid, GridFresh: siteFresh,
+		CapW: cfg.ImportLimitW, Window: next.Window}
+	mayDrawW := cmdW
+	if !(cmdW > 0) && (foundRunning || !next.Protect.Known) {
+		mayDrawW = cfg.Load.FloorW
 	}
+	return ctl.ReduceFor(limitIn, mayDrawW, next.LimitCap, now)
+}
 
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: a reduction the load refuses, or
-	// does not follow within its declared response time, is pursued by the
-	// declared alternative, which holds the load to the command until the core
-	// decides a higher draw.
+// pursue is the bookkeeping of the declared alternative reduction, from the
+// final command w (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4): a reduction the
+// load refuses, or does not follow within its declared response time, is
+// pursued by the declared alternative, which holds the load to the command
+// until the core decides a higher draw.
+func (cfg Config) pursue(ctl continuous.Config, in Inputs, cmdW, w float64, drawFresh bool, next *State, now time.Time) {
 	switch {
 	case w > cmdW:
 		next.ReducedAt, next.Alternative = time.Time{}, false
@@ -723,10 +739,6 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 			in.LoadDraw.Value > w+ctl.ToleranceW
 		next.Alternative = in.Refused || notFollowing
 	}
-	if next.Alternative {
-		d.Binding = BindingAlternative
-	}
-	return d, c
 }
 
 // staleHold is the command while a measurement the command relies on is

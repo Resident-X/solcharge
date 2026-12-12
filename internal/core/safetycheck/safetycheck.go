@@ -189,21 +189,17 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 }
 
 // runs is the load's run state as the inputs show it, by the check's own
-// reading: an unavailable load is stopped unless a fresh draw above the
-// tolerance shows it still running; otherwise its report where it reports
-// one, else running or stopped by a fresh draw above or below the tolerance,
-// else unknown.
+// reading of the one rule (DEC-LAYERED-PURE-DECISION-CORE): running when it
+// reports running or a fresh draw is above the tolerance; stopped only when
+// neither holds and it reports stopped, a fresh draw is below the tolerance,
+// or it is unavailable; otherwise unknown.
 func runs(cfg core.Config, in core.Inputs, now time.Time) protect.Found {
 	fresh := stale(in.LoadDraw, cfg.Load.Draw, now) == ""
 	drawing := fresh && in.LoadDraw.Value > cfg.Control.ToleranceW
 	switch {
-	case !in.Available && !drawing:
-		return protect.Stopped
-	case in.RunState != protect.Unknown:
-		return in.RunState
-	case drawing:
+	case in.RunState == protect.Running || drawing:
 		return protect.Running
-	case fresh:
+	case in.RunState == protect.Stopped || fresh || !in.Available:
 		return protect.Stopped
 	}
 	return protect.Unknown
@@ -230,6 +226,12 @@ func (c *Check) learn(obs protect.Found, now time.Time) {
 		r.begun, r.begunAt, r.startedAt, r.stoppedAt = true, now, now, now
 		r.known, r.running = ok, running
 		return
+	}
+	if was == protect.Unknown && r.known { // nothing seen since the first decision
+		was = protect.Stopped
+		if r.running {
+			was = protect.Running
+		}
 	}
 	switch {
 	case !r.known:
