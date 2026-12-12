@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  The floor hold's tally of a spell's unintended import counts the load at the same capped highest as the cut, so a load measurement taken before its last change's response time had passed adds no import the load can no longer have been drawing once that time has passed; with the load drawing at most its command plus its usual excess, the hold still stops the load once the spell's import reaches the configured amount. Where the cap does not apply, the tally is unchanged. Out of scope: loads that follow a change more slowly than their declared response time.
+  The floor hold's tally of a spell's unintended import counts the load at the same capped highest as the cut, so a load measurement taken before the response time of a change given before the site measurement had passed adds no import the load can no longer have been drawing once that time has passed; with the load drawing at most its command plus its usual excess, the hold still stops the load once the spell's import reaches the configured amount. Where the cap does not apply, the tally is unchanged. Out of scope: loads that follow a change more slowly than their declared response time.
 links:
   - target: SOL-MAINT-CUT-SEES-REDUCED-DRAW
     type: criterion-of
