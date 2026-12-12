@@ -309,7 +309,7 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 		ts.order = append(ts.order, s)
 		if k.PrevA > 0 { // a test that hands the predecessor a running state starts the core there too
 			s.state.Command = core.Command{W: k.PrevA * volts(k.VoltageV)}
-			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0)
+			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0, s.state.Command.W)
 			s.check.StartFrom(s.state.Command, k.PrevChange)
 		}
 	}

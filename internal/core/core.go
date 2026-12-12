@@ -216,7 +216,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	next := State{Command: prev.Command, Run: site.NextRun(cfg.Site, prev.Run, in.Site, now), StaleSince: prev.StaleSince}
 	next.Control = prev.Control.Observe(ctl, prev.Command.W, in.LoadDraw, drawFresh, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
-		func(at time.Time) bool { return next.Control.MidChange(ctl, at) }, ctl.Keep(), now)
+		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)
 	switch {
 	case siteFresh && drawFresh:
@@ -235,7 +235,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		next.Control = next.Control.Stopped()
 	}
 	if d.Command != prev.Command {
-		next.Control = next.Control.Changed(ctl, now, prev.Command.W)
+		next.Control = next.Control.Changed(ctl, now, prev.Command.W, d.Command.W)
 	}
 	next.Command = d.Command
 	return d, next

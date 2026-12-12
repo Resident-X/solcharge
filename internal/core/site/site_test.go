@@ -389,7 +389,7 @@ const lowW = -50.0
 func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now time.Duration, mid bool, keep time.Duration) Window {
 	in := Inputs{Grid: reading(-surplusW, at(received))}
 	*run = NextRun(cfg, *run, in, at(now))
-	return NextWindow(cfg, w, *run, in, reading(0, at(now)), drawB, func(time.Time) bool { return mid }, keep, at(now))
+	return NextWindow(cfg, w, *run, in, reading(0, at(now)), drawB, midChange(mid), keep, at(now))
 }
 
 // SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window answers how long surplus
@@ -499,7 +499,7 @@ func TestMidChangeSampleEndsTheStretch(t *testing.T) {
 func unmeasuredStep(cfg Config, run *Run, w Window, gridW, drawW float64, received, drawAt, now time.Duration) Window {
 	in := Inputs{Grid: reading(gridW, at(received))}
 	*run = NextRun(cfg, *run, in, at(now))
-	return NextWindow(cfg, w, *run, in, reading(drawW, at(drawAt)), drawB, func(time.Time) bool { return false },
+	return NextWindow(cfg, w, *run, in, reading(drawW, at(drawAt)), drawB, midChange(false),
 		5*time.Minute, at(now))
 }
 
@@ -621,12 +621,12 @@ type pairer struct {
 	w    Window
 	grid Reading
 	draw Reading
-	mid  func(time.Time) bool
+	mid  func(time.Time) Commands
 }
 
 func newPairer(t *testing.T) *pairer {
 	return &pairer{t: t, cfg: Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
-		mid: func(time.Time) bool { return false }}
+		mid: midChange(false)}
 }
 
 // tick advances to now with the latest grid and draw readings.
@@ -794,9 +794,9 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	// First seen mid-change, paired once the load has responded.
 	p = newPairer(t)
 	p.draw, p.grid = reading(0, at(5*time.Second)), reading(-3000, at(10*time.Second))
-	p.mid = func(time.Time) bool { return true }
+	p.mid = midChange(true)
 	p.tick(10 * time.Second)
-	p.mid = func(time.Time) bool { return false }
+	p.mid = midChange(false)
 	p.draw = reading(0, at(15*time.Second))
 	p.tick(15 * time.Second)
 	if s, ok := p.sample(10 * time.Second); !ok || !s.MidChange || s.Mean != s.W {
@@ -848,7 +848,7 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	r = at15
 	in := Inputs{Grid: reading(-3000, at(20*time.Second))}
 	r = NextRun(cfg, r, in, at(20*time.Second))
-	unmeasured := NextWindow(cfg, w, r, in, Reading{}, drawB, func(time.Time) bool { return false }, time.Minute, at(20*time.Second))
+	unmeasured := NextWindow(cfg, w, r, in, Reading{}, drawB, midChange(false), time.Minute, at(20*time.Second))
 	if n := len(unmeasured.Samples); n != 5 || unmeasured.Samples[n-1].W != 3000+lowW || !r.Active() {
 		t.Errorf("a site measurement with the draw unmeasured: %+v (run %+v), want 5 samples, the last of %v W", unmeasured.Samples, r, 3000+lowW)
 	}
@@ -882,7 +882,7 @@ func TestUnmeasuredDrawNeverCountsAboveZero(t *testing.T) {
 		b.Min = c.min
 		in := Inputs{Grid: reading(-3000, at(0))}
 		run := NextRun(cfg, Run{}, in, at(0))
-		w := NextWindow(cfg, Window{}, run, in, Reading{}, b, func(time.Time) bool { return false }, time.Minute, at(0))
+		w := NextWindow(cfg, Window{}, run, in, Reading{}, b, midChange(false), time.Minute, at(0))
 		if len(w.Samples) != 1 || w.Samples[0].W != c.wantW {
 			t.Errorf("draw range from %v W: %+v, want one sample of %v W", c.min, w.Samples, c.wantW)
 		}
@@ -915,4 +915,10 @@ func TestLoadCausedImportSplitsIntendedFromUnintended(t *testing.T) {
 			t.Errorf("%s: intended %v Wh, unintended %v Wh; want %v, %v", c.name, in, un, c.wantIntended, c.wantUnintended)
 		}
 	}
+}
+
+// midChange is the load's commands as a window built with no command record
+// sees them: every site measurement mid-change, or none.
+func midChange(mid bool) func(time.Time) Commands {
+	return func(time.Time) Commands { return Commands{MidChange: mid} }
 }

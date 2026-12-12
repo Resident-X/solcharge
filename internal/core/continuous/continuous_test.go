@@ -37,7 +37,7 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 		return w
 	}
 	draw := site.Reading{Value: 0, Received: t0.Add(time.Minute)}
-	running := State{Change: t0.Add(-time.Minute)}
+	running := State{Commands: []Commanded{{At: t0.Add(-time.Minute), W: 2000}}}
 	for _, c := range []struct {
 		name   string
 		cmdW   float64
@@ -117,7 +117,7 @@ func TestAwaitingBoundsAStartAtTheLoadsDrawBefore(t *testing.T) {
 func TestUnderdrawCapStaysWithinTheHeadroom(t *testing.T) {
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{FloorW: 6 * 230, MaxW: 32 * 230, StepW: 230, HeadroomW: 2 * 230, ToleranceW: 345, ResponseTime: 10 * time.Second}
-	s := State{Change: t0.Add(-time.Minute), Capped: true}
+	s := State{Commands: []Commanded{{At: t0.Add(-time.Minute), W: 24 * 230}}, Capped: true}
 	in := Inputs{Draw: site.Reading{Value: 16.3 * 230, Received: t0}}
 	got, why, _ := Command(cfg, in, 24*230, s)
 	if want := 18.0 * 230; math.Abs(got-want) > 1e-6 || why != Headroom {
@@ -165,7 +165,7 @@ func TestZeroStartTimeNeverStartsOnImport(t *testing.T) {
 func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{ResponseTime: 10 * time.Second}
-	changed := State{}.Changed(cfg, t0, 0)
+	changed := State{}.Changed(cfg, t0, 0, 1400)
 	for _, c := range []struct {
 		name string
 		s    State
@@ -194,8 +194,9 @@ func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 // REQ-IMPORT-CUT-001.C3
 func TestCutNotRepeatedForTheSameImport(t *testing.T) {
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
-	s := State{}.Changed(cfg, t0, 6000)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
+	s := State{}.Changed(cfg, t0, 6000, 3000)
 	for _, c := range []struct {
 		name  string
 		at    time.Duration
@@ -208,32 +209,45 @@ func TestCutNotRepeatedForTheSameImport(t *testing.T) {
 		{"after the response time", 15 * time.Second, 2900, true, 1400},
 	} {
 		at := t0.Add(c.at)
-		in := Inputs{Grid: site.Reading{Value: c.gridW, Received: at}, GridFresh: true,
-			Draw: site.Reading{Value: 3000, Received: at}, DrawFresh: true}
+		g, draw := site.Reading{Value: c.gridW, Received: at}, site.Reading{Value: 3000, Received: at}
+		in := Inputs{Grid: g, GridFresh: true, Draw: draw, DrawFresh: true,
+			Window: cutWindow(t, cfg, s, at.Add(-time.Second), at, site.Reading{Value: 3000, Received: at.Add(-time.Second)}, g, draw)}
 		if w, cut, _ := cfg.Cut(in, 3000, s, at); cut != c.cut || w != c.wantW {
 			t.Errorf("%s: %v W, cut %v; want %v W, cut %v", c.name, w, cut, c.wantW, c.cut)
 		}
 	}
 }
 
-// cutWindow is the site window as the core pairs it for a cut judged at t2:
-// a tick at t1 sees an earlier site measurement and the load's draw d1, and
-// a tick at t2 sees the site measurement g and the load's draw d2, which is
-// d1 again when the load's meter has not reported since.
-func cutWindow(t *testing.T, cfg Config, t1, t2 time.Time, d1, g, d2 site.Reading, mid func(time.Time) bool) site.Window {
+// cutWindow is the site window as the core pairs it for a cut judged at t2,
+// with the load's commands as the record s holds them: a tick at t1 sees an
+// earlier site measurement and the load's draw d1, and a tick at t2 sees the
+// site measurement g and the load's draw d2, which is d1 again when the
+// load's meter has not reported since.
+func cutWindow(t *testing.T, cfg Config, s State, t1, t2 time.Time, d1, g, d2 site.Reading) site.Window {
+	t.Helper()
+	return pairedWindow(t, cfg, s, g, tick{t1, site.Reading{Value: -500, Received: t1}, d1}, tick{t2, g, d2})
+}
+
+// tick is one tick the site layer sees: the latest site measurement and
+// measurement of the load's draw at now.
+type tick struct {
+	now        time.Time
+	grid, draw site.Reading
+}
+
+// pairedWindow is the site window the core builds over the ticks, with the
+// load's commands as the record s holds them; it must hold an entry for the
+// site measurement g.
+func pairedWindow(t *testing.T, cfg Config, s State, g site.Reading, ticks ...tick) site.Window {
+	t.Helper()
 	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
 	var run site.Run
 	var w site.Window
-	for _, tick := range []struct {
-		now   time.Time
-		in    site.Inputs
-		drawR site.Reading
-	}{
-		{t1, site.Inputs{Grid: site.Reading{Value: -500, Received: t1}}, d1},
-		{t2, site.Inputs{Grid: g}, d2},
-	} {
-		run = site.NextRun(cfg.Site, run, tick.in, tick.now)
-		w = site.NextWindow(cfg.Site, w, run, tick.in, tick.drawR, drawB, mid, cfg.Keep(), tick.now)
+	for _, k := range ticks {
+		in := site.Inputs{Grid: k.grid}
+		run = site.NextRun(cfg.Site, run, in, k.now)
+		w = site.NextWindow(cfg.Site, w, run, in, k.draw, drawB, func(x time.Time) site.Commands { return s.Commanded(cfg, x) },
+			cfg.Keep(), k.now)
 	}
 	if _, ok := w.At(g.Received); !ok {
 		t.Fatalf("setup: the window holds no entry for the site measurement at %s", g.Received)
@@ -275,38 +289,122 @@ func TestCutCountsTheLoadAtTheMostItCanHaveDrawn(t *testing.T) {
 	}
 
 	t.Run("(a) the probe: mid-change after a rise, then after the response time", func(t *testing.T) {
-		s := State{}.Changed(cfg, at(0), 3000)
-		w := cutWindow(t, cfg, at(5), at(6), rd(4000, 5), rd(200, 6), rd(4000, 5), func(x time.Time) bool { return s.MidChange(cfg, x) })
+		s := State{}.Changed(cfg, at(0), 3000, 4000)
+		w := cutWindow(t, cfg, s, at(5), at(6), rd(4000, 5), rd(200, 6), rd(4000, 5))
 		if got, did := cut(s, 4000, w, rd(200, 6), rd(4000, 5)); !did || got != 3700 {
 			t.Fatalf("mid-change: %v W, cut %v; want 3700 W", got, did)
 		}
-		s = s.Changed(cfg, at(6), 4000)
-		w = cutWindow(t, cfg, at(16), at(17), rd(3700, 16), rd(900, 17), rd(3700, 17), func(x time.Time) bool { return s.MidChange(cfg, x) })
+		s = s.Changed(cfg, at(6), 4000, 3700)
+		w = cutWindow(t, cfg, s, at(16), at(17), rd(3700, 16), rd(900, 17), rd(3700, 17))
 		if got, did := cut(s, 3700, w, rd(900, 17), rd(3700, 17)); !did || got != 2700 {
 			t.Fatalf("after the response time: %v W, cut %v; want 2700 W", got, did)
 		}
 	})
 	t.Run("(b) a rise with the load's meter still at the old draw", func(t *testing.T) {
-		s := State{}.Changed(cfg, at(0), 3000)
-		w := cutWindow(t, cfg, at(5), at(7), rd(3000, 5), rd(200, 6), rd(3000, 7), func(x time.Time) bool { return s.MidChange(cfg, x) })
+		s := State{}.Changed(cfg, at(0), 3000, 4000)
+		w := cutWindow(t, cfg, s, at(5), at(7), rd(3000, 5), rd(200, 6), rd(3000, 7))
 		if got, did := cut(s, 4000, w, rd(200, 6), rd(3000, 7)); !did || got != 3700 {
 			t.Fatalf("%v W, cut %v; want 3700 W, never below it", got, did)
 		}
 	})
 	t.Run("(c) two reductions within one response time", func(t *testing.T) {
-		s := State{}.Changed(cfg, at(0), 5000).Changed(cfg, at(6), 4000)
-		w := cutWindow(t, cfg, at(7), at(8), rd(3500, 7), rd(600, 8), rd(3500, 8), func(x time.Time) bool { return s.MidChange(cfg, x) })
+		s := State{}.Changed(cfg, at(0), 5000, 4000).Changed(cfg, at(6), 4000, 3500)
+		w := cutWindow(t, cfg, s, at(7), at(8), rd(3500, 7), rd(600, 8), rd(3500, 8))
 		if got, did := cut(s, 3500, w, rd(600, 8), rd(3500, 8)); did {
 			t.Fatalf("%v W, cut %v; want no cut: counted at 5000 W the margin level is 4300 W", got, did)
 		}
 	})
 	t.Run("(d) the load drops its own draw after the site measurement", func(t *testing.T) {
-		s := State{}.Changed(cfg, at(-60), 2000)
-		w := cutWindow(t, cfg, at(5), at(7), rd(3000, 5), rd(200, 6), rd(1000, 7), func(x time.Time) bool { return s.MidChange(cfg, x) })
+		s := State{}.Changed(cfg, at(-60), 2000, 3000)
+		w := cutWindow(t, cfg, s, at(5), at(7), rd(3000, 5), rd(200, 6), rd(1000, 7))
 		if got, did := cut(s, 3000, w, rd(200, 6), rd(1000, 7)); !did || got != 2700 {
 			t.Fatalf("%v W, cut %v; want 2700 W, never below it", got, did)
 		}
 	})
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a command is forgotten once it stopped being in
+// force more than the response time before a site measurement. Cut from
+// 6000 W to 3800 W at t0 and to 3000 W 10 s later (a 10 s response time), the
+// load measured at 3000 W either side of a site measurement at +15 s showing
+// 2100 W of import: only 3800 W and 3000 W were in force over the response
+// time before it, so the load is counted at 3800 W and cut to the 1600 W
+// margin level at once, not held off for 6 s more by the 6000 W that ended
+// 15 s before.
+// REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
+func TestCutForgetsACommandOnceTheResponseTimeHasPassed(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	s := State{}.Changed(cfg, at(0), 6000, 3800).Changed(cfg, at(10), 3800, 3000)
+	g := rd(2100, 15)
+	w := cutWindow(t, cfg, s, at(14), at(15), rd(3000, 14), g, rd(3000, 15))
+	in := Inputs{Grid: g, GridFresh: true, Draw: rd(3000, 15), DrawFresh: true, Window: w}
+	if got, did, _ := cfg.Cut(in, 3000, s, g.Received); !did || got != 1600 {
+		t.Fatalf("%v W, cut %v; want 1600 W: the load counted at the 3800 W in force over the response time", got, did)
+	}
+}
+
+// chainedChange is a load cut from 6000 W to 3800 W at t0 and to 3000 W 10 s
+// later, within one response time, whose meter reads 2600 W before a site
+// measurement at +15 s showing 1500 W of import and 2900 W after it; with
+// that site measurement paired, the controller's inputs at +16 s. The range
+// the window holds for it is 2600 W to 3800 W: its measurements, and the
+// commands in force over the response time before it. No other count of the
+// load gives what the rules below give: its newest measurement (2900 W), its
+// command (3000 W), or any earlier command (6000 W).
+func chainedChange(t *testing.T) (Config, State, Inputs) {
+	t.Helper()
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
+	s := State{}.Changed(cfg, at(0), 6000, 3800).Changed(cfg, at(10), 3800, 3000)
+	g := rd(1500, 15)
+	w := pairedWindow(t, cfg, s, g, tick{at(14), rd(-500, 14), rd(2600, 14)}, tick{at(15), g, rd(2600, 14)},
+		tick{at(16), g, rd(2900, 16)})
+	if x, _ := w.At(g.Received); x.Draw != (site.Range{LowW: 2600, HighW: 3800}) {
+		t.Fatalf("setup: the range for the site measurement is %+v, want 2600 W to 3800 W", x.Draw)
+	}
+	return cfg, s, Inputs{Grid: g, GridFresh: true, Draw: rd(2900, 16), DrawFresh: true, Window: w}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C1: a cut counts the load at the high end of the
+// range the window holds for the site measurement, and at nothing else:
+// after a chained change within one response time, 1500 W of import counted
+// at 3800 W cuts to the 2200 W margin level. Counted at its newest
+// measurement or its command it would cut to the 1400 W floor, below the
+// margin had the grid seen 3800 W; counted at the 6000 W it no longer drew it
+// would not cut at all.
+// REQ-IMPORT-CUT-001.C3
+func TestCutReadsTheHighEndOfTheRange(t *testing.T) {
+	cfg, s, in := chainedChange(t)
+	if got, did, _ := cfg.Cut(in, 3000, s, in.Draw.Received); !did || got != 2200 {
+		t.Fatalf("%v W, cut %v; want 2200 W, the load counted at the range's 3800 W high end", got, did)
+	}
+}
+
+// SOL-CORE-CUTS-CAPS-HOLDS.C3: a cap reduction counts the load at the low end
+// of the range the window holds for the site measurement, and at no more
+// than its command: after the same chained change, 1500 W of import over a
+// 1000 W cap, counted at 2600 W, is reduced to 2100 W, which brings that
+// import under the cap. Counted at its newest measurement (2900 W) the level
+// would be 2400 W, and at any command in force the 2500 W the excess alone
+// gives: import above the cap either way.
+// REQ-RAISE-UNDER-CAP-001.C2, OBL-SAFETY-001.C9
+func TestCapReductionReadsTheLowEndOfTheRange(t *testing.T) {
+	cfg, s, in := chainedChange(t)
+	in.CapW = 1000
+	got, ok, _ := cfg.CapReduce(in, 3000, s, in.Draw.Received)
+	if !ok || got != 2100 {
+		t.Fatalf("reduced to %v W (%v), want 2100 W, the load counted at the range's 2600 W low end", got, ok)
+	}
+	if after := in.Grid.Value - 2600 + got; after > in.CapW {
+		t.Fatalf("import after the reduction %v W with the load at its lowest, over the %v W cap", after, in.CapW)
+	}
 }
 
 // SOL-CORE-CUTS-CAPS-HOLDS.C2: a rise of surplus-drawn power that the
@@ -325,7 +423,7 @@ func TestRiseLimitedByTheCapHeadroom(t *testing.T) {
 		w.Samples = append(w.Samples, site.Sample{At: t0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
 	}
 	now := t0.Add(time.Minute)
-	running := State{Change: t0.Add(-time.Minute)}
+	running := State{Commands: []Commanded{{At: t0.Add(-time.Minute), W: 2000}}}
 	for _, c := range []struct {
 		name        string
 		capW, gridW float64
@@ -365,7 +463,7 @@ func TestCapHeadroomCountsALaggingGridReadingAtTheDrawItSaw(t *testing.T) {
 	cfg := capCfg()
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	gridAt := t0.Add(8 * time.Second)
-	raised := State{Change: t0, FromW: 1500}
+	raised := State{}.Changed(cfg, t0, 1500, 2000)
 	draw := site.Reading{Value: 2000, Received: t0.Add(9 * time.Second)}
 	grid := site.Reading{Value: 2500, Received: gridAt}
 	const houseW = 2500 - 1500 // import the grid reading shows less the load's draw then
@@ -395,7 +493,7 @@ func TestCapHeadroomCountsADrawOffItsCommand(t *testing.T) {
 	cfg := capCfg()
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	now := t0.Add(time.Minute)
-	running := State{Change: t0}
+	running := State{Commands: []Commanded{{At: t0, W: 2000}}}
 	for _, c := range []struct {
 		name         string
 		drawW, wantW float64
