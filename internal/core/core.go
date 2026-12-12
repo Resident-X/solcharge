@@ -574,7 +574,24 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		v.Value <= cfg.Load.Draw.Max {
 		next.DrawW, next.DrawSeen = v.Value, true // the latest plausible draw, fresh or not
 	}
-	next.Control = prev.Control.Observe(ctl, prev.Command.W, in.LoadDraw, drawFresh, now)
+	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the protection state follows
+	// the load's observed run state on every tick, assumed the most
+	// restrictive where it is not known.
+	seen := cfg.observed(in, drawFresh)
+	// cmdW is the command in force, read by every rule below: the stale-data
+	// hold, the start rules, the declared protections, the floor lift, the
+	// reductions and the bookkeeping. DEC-DEVICES-OWN-THEIR-FAIL-SAFE: while
+	// the load was lost (lapsed) its device fail-safe, not the core's command,
+	// commanded it, so on its return a load not seen running is off as far as
+	// the core is concerned, and the restart is a start judged like any other,
+	// at no more than its floor ([State.Restart]). A load seen running on its
+	// return is taken over at no more than its floor.
+	lapsed := !prev.LostSince.IsZero()
+	cmdW := prev.Command.W
+	if lapsed && seen != protect.Running {
+		cmdW = 0
+	}
+	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
 		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)
@@ -585,11 +602,6 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		next.StaleSince = now
 	}
 
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the protection state follows
-	// the load's observed run state on every tick, assumed the most
-	// restrictive where it is not known.
-	seen := cfg.observed(in, drawFresh)
-	cmdW := prev.Command.W
 	// foundRunning: found running at the first decision, not yet commanded,
 	// by its report or by its draw alike, so at no more than its floor on
 	// that decision (OBL-SAFETY-001.C7); raises follow from the next.
@@ -609,11 +621,9 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	} else {
 		next.Protect = prev.Protect.Observe(cfg.Load.Protections, seen, now)
 	}
-	// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, REQ-PROTECTION-STATE-UNKNOWN-001:
-	// the core's command stopped holding at the load while it was lost (lapsed),
-	// its device fail-safe commanding it; where its run state is unknown on its
-	// return, it is taken as having both just started and just stopped.
-	lapsed := !prev.LostSince.IsZero()
+	// REQ-PROTECTION-STATE-UNKNOWN-001: where its run state is unknown on its
+	// return from a lost stretch, it is taken as having both just started and
+	// just stopped.
 	if lapsed && seen == protect.Unknown {
 		next.Protect = next.Protect.Unknown(now)
 	}
@@ -630,11 +640,10 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// The load runs by a command to run of the core's that still holds at it,
 	// or as found at the first decision. A command it stopped under by itself
 	// still holds, so a change of its level is no start; one sent before a
-	// lost stretch does not, so to a load not seen running on its return the
-	// next command to run is a start the protections hold
-	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING). cmdW stays the command in
-	// force: the restart is at no more than the floor from it.
-	on := foundRunning || cmdW > 0 && !(lapsed && seen != protect.Running)
+	// lost stretch does not (cmdW), so to a load not seen running on its
+	// return the next command to run is a start the protections hold
+	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	on := foundRunning || cmdW > 0
 
 	// DEC-LAYERED-PURE-DECISION-CORE: every path only proposes a command and
 	// its binding; none applies the protection gate or the reduction for the
@@ -720,11 +729,11 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	if !(d.Command.W > 0) {
 		next.Control = next.Control.Stopped()
 	}
-	if d.Command != prev.Command {
-		next.Control = next.Control.Changed(ctl, now, prev.Command.W, d.Command.W)
-	}
-	if d.Command != prev.Command || !prev.LostSince.IsZero() {
-		next.SentAt = now // a change, or the first command after a lost stretch
+	// A change, or the first command after a lost stretch: the command in
+	// force before it is cmdW.
+	if d.Command != prev.Command || lapsed {
+		next.Control = next.Control.Changed(ctl, now, cmdW, d.Command.W)
+		next.SentAt = now
 	}
 	if d.Command.W > 0 && !d.Command.Keep {
 		next.Restart = "" // the restart or resume at no more than the floor is made
@@ -736,7 +745,10 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// plausible measured draw.
 	// The command this decision sends counts too, so a start or a raise is
 	// counted at its new level at once, and the previous command while the
-	// load may still be at it.
+	// load may still be at it. Counting is the one reading that stays on the
+	// previous command after a lost stretch: it is an upper bound on what the
+	// load may draw, never a command to it, and a load whose run state is
+	// unknown on its return may still draw what it did before.
 	d.CountedW = math.Max(prev.Command.W, d.Command.W)
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)

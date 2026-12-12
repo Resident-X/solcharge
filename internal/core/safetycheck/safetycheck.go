@@ -198,8 +198,15 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	obs := runs(cfg, in, now)
 	c.learn(obs, now)
 	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
+	// prevW is the command in force, read once by the raise rule and the
+	// protections alike. DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a command sent
+	// before a lost stretch no longer holds at a load not seen running on its
+	// return, so it is off, and the next command to run is judged a raise and
+	// a start from off.
 	prevW := c.last.W
 	switch {
+	case c.lapsed && obs != protect.Running:
+		prevW = 0
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
 	// The floor lift for a load found running at the first decision is what
@@ -236,12 +243,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		c.tb.Errorf("safetycheck: at %s the command takes the load to %v W, above its %v W floor, while its fail-safe is not confirmed armed",
 			now.Format(time.RFC3339), cmd.W, cfg.Load.FloorW)
 	}
-	// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: a command to run sent before
-	// a lost stretch no longer holds at a load not seen running on its return,
-	// so the next command to run is judged a start; prevW still bounds the
-	// raise rule, since the restart at the floor is no raise.
-	prevOn := prevW > 0 && !(c.lapsed && obs != protect.Running)
-	for _, v := range c.protections(cfg, in, now, cmd, kept, prevOn, resume, obs) {
+	for _, v := range c.protections(cfg, in, now, cmd, kept, prevW > 0, resume, obs) {
 		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
 	}
 	for _, rule := range c.rules {

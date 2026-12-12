@@ -98,10 +98,12 @@ func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
 	}
 
 	// It reports again: the lost state ends, and it resumes at no more than its
-	// floor, in its same session, on ample surplus.
+	// floor, in its same session, a start its guaranteed draw entitles at once
+	// (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
 	now := last.Add(65 * time.Second)
 	in = drawing(now, 0)
 	in.Site.Grid = r(-9000, now)
+	in.AllowanceW = cfg.Load.FloorW
 	d, st = c.Decide(cfg, in, st, now)
 	if d.Command.None || d.Conditions.Lost || d.Command.W > cfg.Load.FloorW || d.Binding != core.BindingLost ||
 		!st.LostSince.IsZero() || st.SessionStart != session {
@@ -553,12 +555,101 @@ func lostAndBack(t *testing.T, cfg core.Config, st0 func(*core.State), ret func(
 }
 
 // stoppedOnReturn is the load reporting again, stopped by its fail-safe, on
-// ample surplus.
+// ample surplus, with a guaranteed draw that entitles a start at once.
 func stoppedOnReturn(now time.Time) core.Inputs {
 	in := drawing(now, 0)
 	in.RunState = protect.Stopped
 	in.Site.Grid = r(-9000, now)
+	in.AllowanceW = cfg.Load.FloorW
 	return in
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, .C5, DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
+// the command sent before a lost stretch no longer holds at a load not seen
+// running on its return, so every rule reads it as off: a restart on stale or
+// missing data is no hold of a running load but a start, and is not made,
+// naming stale measurements; on fresh data the start rules apply, so a load
+// with neither sustained surplus nor a guaranteed draw stays off. A load whose
+// run state is unknown on its return, with no protection to keep it as it is,
+// is not started on stale data either. The safety check judges every decision.
+// SOL-CORE-FOUNDATION.C8, REQ-PROTECTION-STATE-UNKNOWN-001.C1
+func TestReturnNotSeenRunningIsJudgedAsAnyStart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ret  func(now time.Time) core.Inputs
+		want core.Binding
+	}{
+		"seen stopped, site stale": {func(now time.Time) core.Inputs {
+			in := stoppedOnReturn(now)
+			in.Site.Grid.Received = now.Add(-2 * time.Minute)
+			return in
+		}, core.BindingStale},
+		"seen stopped, draw stale": {func(now time.Time) core.Inputs {
+			in := stoppedOnReturn(now)
+			in.LoadDraw.Received = now.Add(-time.Minute)
+			return in
+		}, core.BindingStale},
+		"unknown, site stale": {func(now time.Time) core.Inputs {
+			in := stoppedOnReturn(now)
+			in.RunState, in.LoadDraw = protect.Unknown, site.Reading{}
+			in.Site.Grid.Received = now.Add(-2 * time.Minute)
+			return in
+		}, core.BindingStale},
+		"seen stopped, importing, nothing guaranteed": {func(now time.Time) core.Inputs {
+			in := stoppedOnReturn(now)
+			in.AllowanceW, in.Site.Grid = 0, r(2000, now)
+			return in
+		}, core.BindingNoSustainedSurplus},
+	} {
+		_, d, st := lostAndBack(t, cfg, nil, tc.ret)
+		if d.Command != (core.Command{}) || d.Binding != tc.want {
+			t.Errorf("%s: %+v, want off naming %s", name, d, tc.want)
+		}
+		if st.Protect.Running {
+			t.Errorf("%s: protection %+v, want no start recorded", name, st.Protect)
+		}
+	}
+}
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a
+// load seen stopped on its return, on surplus alone, starts once the surplus
+// has been sustained as any start needs, and then at no more than its floor,
+// naming the lost link; a load seen running on its return is taken over at
+// its floor at once.
+// OBL-SAFETY-001.C7
+func TestReturnStartsOnSustainedSurplusAtTheFloor(t *testing.T) {
+	surplus := func(now time.Time) core.Inputs {
+		in := stoppedOnReturn(now)
+		in.AllowanceW = 0
+		return in
+	}
+	back := at(time.Minute)
+	c, d, st := lostAndBack(t, cfg, nil, surplus)
+	if d.Command != (core.Command{}) {
+		t.Fatalf("return seen stopped on surplus not yet sustained: %+v, want off", d)
+	}
+	var startedAt time.Time
+	for k := 13; k <= 13+12*3 && startedAt.IsZero(); k++ {
+		now := at(time.Duration(k) * 5 * time.Second)
+		if d, st = c.Decide(cfg, surplus(now), st, now); d.Command.W > 0 {
+			startedAt = now
+		}
+	}
+	if startedAt.IsZero() || startedAt.Sub(back) < cfg.Control.StartTime {
+		t.Fatalf("started at %s after the return, want no sooner than the %s start time", startedAt.Sub(back), cfg.Control.StartTime)
+	}
+	if d.Command != (core.Command{W: cfg.Load.FloorW}) || d.Binding != core.BindingLost {
+		t.Errorf("start after the return on sustained surplus: %+v, want the %v W floor naming %s",
+			d, cfg.Load.FloorW, core.BindingLost)
+	}
+
+	_, d, _ = lostAndBack(t, cfg, nil, func(now time.Time) core.Inputs {
+		in := drawing(now, 3000)
+		in.Site.Grid = r(-9000, now)
+		return in
+	})
+	if d.Command != (core.Command{W: cfg.Load.FloorW}) || d.Binding != core.BindingLost {
+		t.Errorf("return seen running: %+v, want the %v W floor at once naming %s", d, cfg.Load.FloorW, core.BindingLost)
+	}
 }
 
 // SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: the restart that ends a lost stretch

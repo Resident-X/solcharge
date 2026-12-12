@@ -797,3 +797,49 @@ func TestRestartAfterLossJudgedAStart(t *testing.T) {
 		}
 	}
 }
+
+// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a
+// command sent before a lost stretch no longer holds at a load not seen
+// running on its return, so the raise rule judges from off: the floor sent to
+// a load lost at 3000 W and seen stopped on its return fails on a stale grid
+// measurement or a stale draw alike; to a load seen running on its return it
+// is no raise and passes.
+func TestRestartAfterLossOnStaleDataFails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spoil   func(*core.Inputs, time.Time)
+		running bool
+		fails   string
+	}{
+		"seen stopped, grid stale": {func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) },
+			false, "the grid measurement is stale"},
+		"seen stopped, draw stale": {func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) },
+			false, "the load's draw measurement is stale"},
+		"seen running, grid stale": {func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) },
+			true, ""},
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		in := fresh(at(0))
+		in.RunState, in.LoadDraw.Value = protect.Running, 3000
+		c.judge(cfg, in, at(0), w(3000))
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := fresh(at(s * time.Second))
+			lost.LastReport = at(0)
+			c.judge(cfg, lost, at(s*time.Second), core.Command{None: true})
+		}
+		now := at(105 * time.Second)
+		back := fresh(now)
+		back.RunState = protect.Stopped
+		if tc.running {
+			back.RunState, back.LoadDraw.Value = protect.Running, 3000
+		}
+		tc.spoil(&back, now)
+		c.judge(cfg, back, now, w(1400))
+		switch {
+		case tc.fails == "" && len(rec.errs) != 0:
+			t.Errorf("%s, the floor: %v, want no failure", name, rec.errs)
+		case tc.fails != "" && !slicesContain(rec.errs, tc.fails):
+			t.Errorf("%s, the floor: %v, want a failure naming %q", name, rec.errs, tc.fails)
+		}
+	}
+}
