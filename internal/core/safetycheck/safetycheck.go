@@ -16,7 +16,10 @@
 // excuses are those while the site's import, by its own reading, is above the
 // site's import limit, and those of a load that reports a fault. A load that
 // reports itself unavailable has left its running state by itself: a command
-// to off then stops nothing, and that stop counts toward its limit on stops.
+// to off then stops nothing, and that stop counts toward its limit on stops
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING), so it is no exception to them.
+// At the first decision a load found running, by its report or by a fresh
+// draw above the tolerance, is taken as drawing at least its floor.
 // A command that leaves whether the load runs unchanged ([core.Command.Keep])
 // is taken as such only while the check's own record knows neither whether
 // the load runs and only at no more than its floor; any other is judged as the
@@ -140,8 +143,8 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 	switch {
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
-	case first && in.RunState == protect.Running:
-		prevW = math.Max(prevW, cfg.Load.FloorW) // a load that reports running draws at least its floor
+	case first && foundRunning(cfg, in, now):
+		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
 	}
 	if !kept && cmd.W > prevW {
 		var why []string
@@ -184,6 +187,13 @@ func runs(cfg core.Config, in core.Inputs, now time.Time) (running, ok bool) {
 		return false, true
 	}
 	return false, false
+}
+
+// foundRunning reports whether the inputs show the load running, by its
+// report or by a fresh draw above the tolerance: the two are taken alike.
+func foundRunning(cfg core.Config, in core.Inputs, now time.Time) bool {
+	running, _ := runs(cfg, in, now)
+	return running
 }
 
 // learn brings the check's run record up to the tick: at the first decision

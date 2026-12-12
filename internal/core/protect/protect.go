@@ -53,7 +53,8 @@ type State struct {
 	// first, each counted when it took effect.
 	Stops []time.Time
 	// StopPending is whether the last stop is recorded but has not yet been
-	// seen to take effect, so it is not yet counted.
+	// seen to take effect, so it is not yet counted. It is counted no later
+	// than the load's next start.
 	StopPending bool
 }
 
@@ -84,10 +85,13 @@ func (s State) Learn(f Found) State {
 	return s
 }
 
-// Started records a start at now. A stop still pending never took effect, so
-// it is not counted.
-func (s State) Started(now time.Time) State {
-	s.Known, s.Running, s.StartedAt, s.StopPending = true, true, now, false
+// Started records a start at now. A start implies the last stop took effect,
+// so a stop still pending is counted, at now, before the start is recorded: a
+// pending stop is never dropped uncounted, whichever of the two a tick records
+// first.
+func (s State) Started(d Declared, now time.Time) State {
+	s = s.TookEffect(d, now)
+	s.Known, s.Running, s.StartedAt = true, true, now
 	return s
 }
 

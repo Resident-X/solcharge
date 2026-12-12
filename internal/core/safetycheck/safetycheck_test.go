@@ -412,6 +412,24 @@ func TestUnavailableStopIsNotJudgedButCounts(t *testing.T) {
 	}
 }
 
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: at the first decision the check
+// takes a load found running by a fresh draw above the tolerance, with no
+// report, exactly as one that reports running: as drawing at least its floor.
+// Its floor is then no raise while the grid reading is missing; a command
+// above the floor still is, and fails.
+func TestFoundRunningByDrawIsTakenAtLeastAtItsFloor(t *testing.T) {
+	missingGrid := func(_ int, in *core.Inputs) {
+		in.RunState, in.LoadDraw.Value, in.Site.Grid = protect.Unknown, 3000, site.Reading{}
+	}
+	if errs := stream(pcfg(minOn), []core.Command{w(1400)}, missingGrid); len(errs) != 0 {
+		t.Errorf("held at its floor: %v, want no failure", errs)
+	}
+	errs := stream(pcfg(minOn), []core.Command{w(2000)}, missingGrid)
+	if len(errs) != 1 || !strings.Contains(errs[0], "from 0 W to 2000 W while the grid measurement is missing") {
+		t.Errorf("raised above its floor: %v, want one failure naming the missing grid measurement", errs)
+	}
+}
+
 func slicesContain(errs []string, sub string) bool {
 	for _, e := range errs {
 		if strings.Contains(e, sub) {

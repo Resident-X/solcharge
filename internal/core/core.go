@@ -467,12 +467,12 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 			next.AutoStoppedAt = now
 		}
 	case !running && d.Command.W > 0:
-		next.Protect = next.Protect.Started(now)
+		next.Protect = next.Protect.Started(cfg.Load.Protections, now)
 	}
 	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a stop counts once, when it
 	// takes effect: the load is seen stopped (by its report, by its measured
-	// draw, or by leaving its running state by itself), or the alternative
-	// reduction engages.
+	// draw, or by leaving its running state by itself), the alternative
+	// reduction engages, or the load is next started ([protect.State.Started]).
 	if !in.Available || seen == protect.Stopped || next.Alternative {
 		next.Protect = next.Protect.TookEffect(cfg.Load.Protections, now)
 	}

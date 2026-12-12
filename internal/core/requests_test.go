@@ -423,6 +423,61 @@ func TestRestartTakesALoadDrawingOnItsOwnAsJustStarted(t *testing.T) {
 	}
 }
 
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found drawing above the
+// tolerance on its own while the grid reading is missing is held at its floor
+// for its minimum on time, and the independent check passes that command: the
+// load found running by its draw is taken as drawing at least its floor, as
+// one that reports running is, so the floor is no raise on missing data.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1
+func TestRestartHoldsALoadDrawingOnItsOwnAtItsFloorWithTheGridMissing(t *testing.T) {
+	l := newLoop(t, protected(protect.Declared{MinOn: 5 * time.Minute}))
+	l.gridOff, l.selfW = true, 3000
+	if d := l.tick(); d.Command != (core.Command{W: cfg.Load.FloorW}) {
+		t.Fatalf("the first decision: %+v, want its floor", d)
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a stop the core commands is counted
+// no later than the load's next start, even when the load's meter is silent
+// until the tick the core starts it again: the first reading showing it
+// stopped and the start on the same tick count the stop once, so a second
+// stop inside the period is held by the limit on stops.
+// REQ-PROTECTION-STATE-UNKNOWN-001.C3
+func TestStopSeenOnTheTickOfTheNextStartCounts(t *testing.T) {
+	const period = 10 * time.Minute
+	l := newLoop(t, protected(protect.Declared{MaxStops: 1, StopPeriod: period}))
+	l.surplusW = 2200
+	for l.now.Before(t0.Add(period + time.Minute)) {
+		l.tick()
+	}
+	if l.d.Command.W != 2000 {
+		t.Fatalf("setup: %+v, want running at 2000 W past the first period", l.d)
+	}
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	if d := l.tick(); d.Command.W != 0 {
+		t.Fatalf("the stop request: %+v, want off", d)
+	}
+	stopped := l.now
+	l.in.Request = core.Request{}
+	l.meterOff = true
+	for l.now.Before(stopped.Add(2 * time.Minute)) {
+		if d := l.tick(); d.Command.W != 0 {
+			t.Fatalf("started at +%s while the meter is silent: %+v", l.now.Sub(stopped), d)
+		}
+	}
+	l.meterOff = false
+	if d := l.tick(); d.Command.W == 0 {
+		t.Fatalf("setup: not started on the first reading showing it stopped: %+v", d)
+	}
+	if st := l.st.Protect.Stops; len(st) != 1 {
+		t.Fatalf("stops %v, want the stop counted once, by the start at %s", st, l.now.Format(time.RFC3339))
+	}
+	l.in.Request = core.Request{Kind: core.RequestStop}
+	if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+		t.Fatalf("a second stop request inside the period: %+v, want the floor naming %s", d, core.BindingProtection)
+	}
+}
+
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load whose run state is not
 // reported and whose draw is not measured is held to both its minimum on and
 // off times: every decision leaves whether it runs unchanged, at no more than
