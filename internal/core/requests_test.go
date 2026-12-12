@@ -641,6 +641,38 @@ func TestCoarserResolutionIsCommandedCoarsely(t *testing.T) {
 	}
 }
 
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3: an observed coarser resolution
+// only ever lowers a command, a guaranteed draw's included: a forced run of
+// 3500 W, rounded up at the configured 100 W step, is then brought down to
+// whole 1000 W steps, so commanded 3000 W, never 4000 W; a minimum-power
+// allowance of 1500 W is commanded at the 1400 W floor, never 2000 W.
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1, SOL-CORE-CUTS-CAPS-HOLDS.C6
+func TestCoarserResolutionNeverRaisesAGuaranteedDraw(t *testing.T) {
+	l := steady(t, cfg)
+	l.in.Observed.StepW = 1000
+	l.in.Request = core.Request{Kind: core.RequestForced, W: 3500}
+	l.surplusW = 9000
+	for k := range 24 {
+		if d := l.tick(); d.Command.W > 3500 {
+			t.Fatalf("forced run, tick %d: %+v, above its 3500 W set power", k, d)
+		}
+	}
+	if l.d.Command.W != 3000 || l.d.Binding != core.BindingRequest {
+		t.Fatalf("forced run: %+v, want 3000 W naming %s", l.d, core.BindingRequest)
+	}
+	g := newLoop(t, cfg)
+	g.in.Observed.StepW = 1000
+	g.allowanceW, g.surplusW = 1500, 0
+	for k := range 24 {
+		if d := g.tick(); d.Command.W > 1500 {
+			t.Fatalf("minimum-power allowance, tick %d: %+v, above the 1500 W allowance", k, d)
+		}
+	}
+	if g.d.Command.W != cfg.Load.FloorW {
+		t.Fatalf("minimum-power allowance: %+v, want the %v W floor", g.d, cfg.Load.FloorW)
+	}
+}
+
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3: an observed maximum above the
 // configured one, a finer resolution, a faster response and a higher reading
 // of the load's draw are each reported in the decision, with the observed and
@@ -784,6 +816,55 @@ func TestRefusedStopIsPursuedByTheAlternativeAndReleased(t *testing.T) {
 	}
 }
 
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: a refused reduction, not only a
+// refused stop, is pursued by the declared alternative: a load steady at
+// 3800 W keeps drawing 3800 W after an import cut lowers its command; past
+// its declared response time and within one decision more the decision names
+// the alternative, and goes on naming it while engaged, until the core
+// decides a higher draw, which releases it.
+// REQ-REFUSED-REDUCTION-001.C1, REQ-REFUSED-REDUCTION-001.C2
+func TestRefusedReductionIsPursuedByTheAlternativeAndReleased(t *testing.T) {
+	c := cfg
+	c.Load.Alternative = true
+	l := steady(t, c)
+	l.surplusW = 3950
+	l.run(3 * time.Minute)
+	if l.d.Command.W != 3800 {
+		t.Fatalf("setup: %+v, want steady at 3800 W", l.d)
+	}
+	l.ignoreW, l.surplusW = 3800, 1500 // the load refuses what follows
+	for l.d.Command.W >= 3800 {
+		if l.now.Sub(t0) > 10*time.Minute {
+			t.Fatalf("no import cut: %+v", l.d)
+		}
+		l.tick()
+	}
+	reduced, reducedW := l.now, l.d.Command.W
+	if !(reducedW > 0) {
+		t.Fatalf("setup: the cut stopped the load: %+v", l.d)
+	}
+	for l.d.Binding != core.BindingAlternative {
+		if l.now.Sub(reduced) > c.Control.ResponseTime+5*time.Second {
+			t.Fatalf("no alternative %s after the refused reduction to %v W: %+v", l.now.Sub(reduced), reducedW, l.d)
+		}
+		l.tick()
+	}
+	l.ignoreW = 0 // the alternative takes effect
+	engagedW := l.d.Command.W
+	l.surplusW = 9000
+	for l.d.Command.W <= engagedW {
+		if l.now.Sub(reduced) > 10*time.Minute {
+			t.Fatalf("never released: %+v", l.d)
+		}
+		if d := l.tick(); d.Command.W <= engagedW && d.Binding != core.BindingAlternative {
+			t.Fatalf("while engaged at +%s: %+v, want the alternative named", l.now.Sub(reduced), d)
+		}
+	}
+	if l.d.Binding == core.BindingAlternative {
+		t.Fatalf("a higher draw still names the alternative: %+v", l.d)
+	}
+}
+
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: the decision names the binding
 // constraint in the documented order: a device protection over a request,
 // stale data over both, and the request where it alone sets the command.
@@ -917,6 +998,27 @@ func TestCommandedStopAndItsObservationCountOnce(t *testing.T) {
 	l.run(time.Minute)
 	if st := l.st.Protect.Stops; !reflect.DeepEqual(st, []time.Time{seen}) {
 		t.Fatalf("seen on the tick of the request: stops %v, want the one stop, counted once at %s", st, seen.Format(time.RFC3339))
+	}
+}
+
+// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found running at the
+// core's first decision is commanded at no more than its floor on it, by its
+// report as by its draw: reporting running and drawing 1400 W fresh, under a
+// 7400 W forced run on ample fresh surplus, its first command is its floor;
+// the forced run raises it from the next decision on.
+// OBL-SAFETY-001.C7
+func TestFoundRunningIsAtItsFloorOnTheFirstDecisionByReportOrDraw(t *testing.T) {
+	for _, report := range []protect.Found{protect.Running, protect.Unknown} {
+		l := newLoop(t, cfg)
+		l.in.RunState, l.selfW, l.surplusW = report, 1400, 9000
+		l.in.Request = core.Request{Kind: core.RequestForced, W: 7400}
+		if d := l.tick(); d.Command.W > cfg.Load.FloorW {
+			t.Fatalf("run state reported %v: first decision %+v, above the %v W floor", report, d, cfg.Load.FloorW)
+		}
+		l.run(time.Minute)
+		if l.d.Command.W != 7400 {
+			t.Fatalf("run state reported %v: a minute on, %+v, want raised to the 7400 W set power", report, l.d)
+		}
 	}
 }
 

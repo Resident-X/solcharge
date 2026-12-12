@@ -265,6 +265,10 @@ func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd 
 	var out []string
 	on := cmd.W > 0
 	stop := !on && (!r.known || r.running && prevOn)
+	// Unavailable and not seen running: it has left its running state by
+	// itself, not been stopped by the system, because unavailable means it
+	// cannot take power (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING); so no
+	// third exception to its protections, and the stop counts.
 	if stop && !in.Available && obs != protect.Running {
 		r.stops = append(r.stops, now)
 		r.known, r.running, r.stoppedAt = true, false, now

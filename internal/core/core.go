@@ -413,7 +413,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	if o := in.Observed.StepW; o > ctl.StepW && o > stepW {
 		stepW = o // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: kept thereafter
 	}
-	ctl.StepW = math.Max(ctl.StepW, stepW)
+	ctl.AppliedStepW = stepW // only ever lowers a command (continuous.Config.Applied)
 	siteFresh := cfg.Site.Fresh(in.Site, now)
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
 	next := State{Command: prev.Command, Run: site.NextRun(cfg.Site, prev.Run, in.Site, now), StaleSince: prev.StaleSince,
@@ -435,19 +435,21 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// restrictive where it is not known.
 	seen := cfg.observed(in, drawFresh)
 	cmdW := prev.Command.W
-	foundRunning := false // found running at the first decision, not yet commanded
+	// foundRunning: found running at the first decision, not yet commanded,
+	// by its report or by its draw alike, so at no more than its floor on
+	// that decision (OBL-SAFETY-001.C7); raises follow from the next.
+	foundRunning := false
 	if prev.Protect.Begun.IsZero() {
 		found := seen
 		if cmdW > 0 && !prev.Command.Keep {
 			found = protect.Running
 		}
 		next.Protect = protect.Begin(now, found, seen)
-		switch {
-		case found != protect.Running || cmdW > 0:
-		case in.RunState == protect.Running:
-			cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
-		default:
-			foundRunning = true // drawing on its own, not commanded
+		if found == protect.Running && !(cmdW > 0) {
+			foundRunning = true
+			if in.RunState == protect.Running {
+				cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
+			}
 		}
 	} else {
 		next.Protect = prev.Protect.Observe(cfg.Load.Protections, seen, now)
@@ -610,11 +612,11 @@ type rule struct {
 // recognises a cycling house load, is kept only where the cut gives the
 // command.
 //
-// A load found running at the core's first decision by its report is taken
-// over at its floor, cmdW. One found drawing above the tolerance on its own,
-// which the core has not commanded, runs too (foundRunning): it is started at
-// no more than its floor, and stopping it is a stop like any other. That
-// floor is named as the take-over's is: the change is unconfirmed.
+// A load found running at the core's first decision, which the core has not
+// commanded, runs (foundRunning), whether found by its report, then taken
+// over at its floor, cmdW, or by drawing above the tolerance on its own: on
+// that decision it is commanded at no more than its floor, by the one rule,
+// named as an unconfirmed change, and stopping it is a stop like any other.
 func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next *State,
 	siteFresh, drawFresh bool, now time.Time) (Decision, continuous.State) {
 	c := next.Control
@@ -644,10 +646,9 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	cutRule.w, cutRule.on, cut = ctl.Cut(cin, cmdW, c, now)
 	capRule.binding, cutRule.binding, holdRule.binding = BindingImportCap, BindingImportCut, BindingNoSustainedSurplus
 	staleRule := rule{on: !fresh, w: base.w, binding: BindingStale}
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found running by its draw
-	// alone runs at no more than its floor until next raised, as one taken
-	// over by its report does until its change is confirmed: one path, one
-	// name.
+	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2, OBL-SAFETY-001.C7: a load found
+	// running at the first decision, by its report or by its draw alike, is
+	// commanded at no more than its floor on it: one rule, one name.
 	foundRule := rule{on: foundRunning, w: cfg.Load.FloorW, binding: BindingUnconfirmed}
 	ordered := []rule{capRule, cutRule, staleRule, foundRule, holdRule}
 	w := base.w
@@ -657,19 +658,12 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 		}
 	}
 	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a request sets the command: a
-	// stop at once, a forced run held at its level rather than risen above it.
-	// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: at a resolution coarser than
-	// configured, only whole steps of it, rounded down, and never below the
-	// floor of a load that runs.
-	snap := func(w float64) float64 {
-		if st := ctl.StepW; w > 0 && st > cfg.Control.StepW {
-			return math.Max(cfg.Load.FloorW, math.Floor(w/st+1e-9)*st)
-		}
-		return w
-	}
+	// stop at once, a forced run held at its level rather than risen above it:
+	// its set power rounded up at the configured step, then down to a coarser
+	// resolution observed (continuous.Config.GuaranteedLevel).
 	reqRule := rule{on: req.Kind != RequestNone, binding: BindingRequest}
 	if req.Kind == RequestForced {
-		reqRule.w = snap(ctl.GuaranteedLevel(allowanceW))
+		reqRule.w = ctl.GuaranteedLevel(allowanceW)
 	}
 	if reqRule.on {
 		w = math.Min(w, reqRule.w)
@@ -677,7 +671,10 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	if !(w > 0) { // off, or a non-numeric value
 		w = 0
 	}
-	w = snap(w)
+	// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: at a resolution coarser than
+	// configured, only whole steps of it, rounded down, and never below the
+	// floor of a load that runs.
+	w = ctl.Applied(w)
 	d := Decision{Command: Command{W: w}, Binding: base.binding}
 	for _, r := range ordered {
 		if r.on && r.w == w {

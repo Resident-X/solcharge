@@ -34,6 +34,12 @@ type Config struct {
 	// FloorW and MaxW bound the load's command when it runs; StepW is the
 	// resolution it is commanded in. Every level is a whole number of steps.
 	FloorW, MaxW, StepW float64
+	// AppliedStepW is a coarser resolution the load has been seen to apply
+	// its commands at, zero for none (REQ-OBSERVED-ONLY-TIGHTENS-001.C1). It
+	// only ever lowers a command: levels rounded down round at it, and a
+	// level rounded up (a guaranteed draw, the excess a reduction removes)
+	// rounds at StepW and is then brought down to it ([Config.Applied]).
+	AppliedStepW float64
 	// ResponseTime is the device type's declared response time: how long
 	// after a change the load's draw may take to follow it.
 	ResponseTime time.Duration
@@ -101,7 +107,17 @@ func (c Config) GuaranteedLevel(g float64) float64 {
 	if g > l {
 		l = c.stepUp(g)
 	}
-	return math.Min(l, math.Max(c.MaxW, c.FloorW))
+	return c.Applied(math.Min(l, math.Max(c.MaxW, c.FloorW)))
+}
+
+// Applied brings a running level w down to a whole number of the coarser
+// resolution the load has been seen to apply (AppliedStepW), never below the
+// floor; off, or any level where none is coarser than StepW, is unchanged.
+func (c Config) Applied(w float64) float64 {
+	if st := c.AppliedStepW; w > 0 && st > c.StepW {
+		return math.Max(c.FloorW, math.Floor(w/st+1e-9)*st)
+	}
+	return w
 }
 
 // Limit names what set a decision of the controller. The decision step
@@ -713,7 +729,7 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 		w = 0
 	}
 	s.CutAt = now
-	return w, true, s
+	return cfg.Applied(w), true, s
 }
 
 // FloorHold bounds a spell at the floor that surplus, with the grid draw the
@@ -915,16 +931,18 @@ func (cfg Config) recentMean(w site.Window) (float64, bool) {
 	return sum / float64(n), true
 }
 
-// step rounds w down to a whole number of steps.
+// step rounds w down to a whole number of steps, of the coarser of StepW
+// and AppliedStepW.
 func (cfg Config) step(w float64) float64 {
-	st := cfg.StepW
+	st := math.Max(cfg.StepW, cfg.AppliedStepW)
 	if !(st > 0) {
 		st = 1
 	}
 	return math.Floor(w/st+1e-9) * st
 }
 
-// stepUp rounds w up to a whole number of steps.
+// stepUp rounds w up to a whole number of the configured steps, StepW: an
+// observed coarser resolution never rounds anything up.
 func (cfg Config) stepUp(w float64) float64 {
 	st := cfg.StepW
 	if !(st > 0) {
