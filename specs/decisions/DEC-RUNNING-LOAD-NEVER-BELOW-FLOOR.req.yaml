@@ -1,0 +1,35 @@
+id: DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR
+type: decision
+category: tactical
+title: A running load is commanded at no less than its current floor, and lifting it to a risen floor is not a raise
+status: active
+version: 1
+text: |
+  A load the core keeps running is commanded at no less than its floor as the floor stands at that decision. When the floor rises under a held command (for example a floor declared in current, converted to power at a higher measured voltage), the command is lifted to the new floor. That lift is not a raise of the load's draw: a running load cannot draw less than its floor, so it was already drawing at least that much. The independent safety check therefore treats a running load's previous draw as at least its current floor when it judges a raise, and still refuses any command above that on stale, missing or unconfirmed data.
+rationale: |
+  ## Context
+  The core works in power while a device may declare its floor in current, so the floor in power moves with the measured voltage. A command held below a floor that has since risen is one the device cannot apply: converted at the new voltage it asks for less than the device's minimum current. The predecessor commanded in current and simply held its minimum across the change.
+
+  ## Trade-offs
+  Treating a lift to the floor as no raise widens what the safety check admits on unconfirmed data, but only up to the least the running load can draw, which it was already drawing.
+
+  ## Reversibility
+  Reversible: if the core ever commands in a device's own unit, the floor no longer moves under a held command and the lift is never taken.
+
+  ## Consequences
+  A running load is never commanded between off and its floor. A command above the current floor on uncertain data is still refused.
+options_considered:
+  - option: Lift a held command to a floor that has risen, and judge raises against the higher of the previous command and the current floor
+    reason_rejected: ""
+  - option: Convert the core's power to current at the voltage the command was made at, in the parity harness only
+    reason_rejected: hides the same defect in the real system, where a driver converting at the present voltage would ask for less than the device's minimum
+  - option: List a divergence that the core holds its power across a voltage change
+    reason_rejected: keeps a command the running device cannot apply, below its minimum
+chosen: Lift a held command to a floor that has risen, and judge raises against the higher of the previous command and the current floor
+links:
+  - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5
+    type: addresses
+  - target: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4
+    type: addresses
+  - target: DEF-FLOOR
+    type: uses-term
