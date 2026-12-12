@@ -17,20 +17,20 @@ rationale: |
   Local to the site layer's sample construction; replaceable without changing requirements.
 
   ## Consequences
-  With several loads, a site measurement becomes evidence once every controlled load's draw has been measured at or after it, or is counted at zero. A load whose meter reports much less often than the site meter slows every decision that depends on it.
+  With several loads, a site measurement becomes evidence once every controlled load's draw has been measured at or after it, or is counted at the lowest it can plausibly be. A load whose meter reports much less often than the site meter slows every decision that depends on it.
 options_considered:
   - option: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at the lowest it can plausibly be where it has no fresh measurement before
     reason_rejected: ""
   - option: Pair the latest site measurement with the latest measurement of each load's draw (the predecessor)
-    reason_rejected: ""
+    reason_rejected: Overstates surplus when a load starts drawing on its own between the two measurements, which starts or raises another load into import.
   - option: Act only when the load's latest measurement is newer than the latest site measurement
-    reason_rejected: ""
+    reason_rejected: Never acts when the load's meter reports just before the site meter at the same rate, so a load can be held back for a whole day; the owner sees only that it is waiting.
   - option: Pair a load measurement with the next site measurement after it
-    reason_rejected: ""
+    reason_rejected: Stalls in the same way as requiring the load measurement to be newer, mirrored; and still overstates when the load changes after its measurement.
   - option: Let a site measurement taken while a load's own draw is not freshly measured end the evidence
-    reason_rejected: ""
+    reason_rejected: A charger that reports only during a session could never start at once when plugged in after a sunny spell (REQ-START-SUSTAINED-001.C2), though counting its draw at zero can never overstate surplus.
   - option: Count a load at zero only when its device type declares it draws nothing while unavailable
-    reason_rejected: ""
+    reason_rejected: Needs a device-specific guarantee for what the lowest-possible-draw bound already makes safe for every load.
 chosen: Use a site measurement once each load's draw has been measured at or after it, counting each load's draw at the lower of its measurements just before and just after, and at the lowest it can plausibly be where it has no fresh measurement before
 links:
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
