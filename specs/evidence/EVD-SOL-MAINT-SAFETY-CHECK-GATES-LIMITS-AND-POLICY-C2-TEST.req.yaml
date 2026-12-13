@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T04:52:12.865711Z"
+artifact:
+  kind: external
+  reference: internal/core/safetycheck/safetycheck_test.go::TestRiseBeyondCapHeadroomFails
+  artifact_version: 8f5cc118ac163a609b7ded281d475cabd4d49318
+attested_by: crun-55ae56bd7c33b938
+links:
+  - target: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY.C2
+    type: satisfies
