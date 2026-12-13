@@ -1,0 +1,13 @@
+id: TSK-MULTI-LOAD-CONTROL.C3
+type: criterion
+title: An on/off load's declared protections hold under flickering surplus and restarts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  On the benchmark's multi-load scenarios, and on a scenario in which surplus repeatedly crosses an on/off load's start threshold while the system is restarted, the on/off load is never started within its declared minimum off time, never stopped within its declared minimum on time, and never stopped beyond its declared limit on stops, except where a hard limit or a fault requires the stop.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL
+    type: criterion-of

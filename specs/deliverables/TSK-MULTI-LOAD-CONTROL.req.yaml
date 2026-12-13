@@ -4,9 +4,16 @@ category: task
 title: Demands across loads are served in priority order and meet their deadlines
 status: active
 level: task
-version: 4
+version: 5
 text: |
-  Decide, across several loads and their demands, who gets the surplus and when the grid must step in to meet a deadline, so needs are met without daily attention and import stays as low as the policy allows. This covers on/off loads, demands and their windows, predicting time to target and the latest start, one-off requests and targets, and sharing surplus by priority. It is judged on the benchmark's multi-load scenarios. It also runs live at the site with the simulated charger and water heater, so the release's purpose is shown on real solar.
+  Decide, across several loads and their demands, who gets the surplus and when the grid must step in to meet a deadline, so needs are met without daily attention and import stays as low as the policy allows. This covers on/off loads, demands and their windows, predicting time to target and the latest start, one-off requests and targets, and sharing surplus by priority. Every load kind's commands pass through the shared device-protection gate, so an on/off load's declared protections hold as a continuous load's do. It is judged on the benchmark's multi-load scenarios. It also runs live at the site with the simulated charger and water heater, so the release's purpose is shown on real solar.
+rationale: |
+  OBL-SAFETY-001.C6 (device protections hold under every input sequence and across restarts) applies to every load, whatever its kind. This task brings the first on/off load, so it targets that obligation beside TSK-REQUIREMENT-SCENARIOS, which proves it for the continuous load. With both targeting it, the obligation cannot be attested until on/off loads have proven it too, rather than closing once the single-load proof lands.
+
+  On/off protections (C3).
+  Intent: an on/off appliance driven by solar surplus must not be worn out by it. Surplus that flickers around a load's start threshold on a cloudy day would otherwise start and stop the appliance every few minutes. For a heat pump water heater that short-cycles its compressor, that is the failure the owner cares about. The appliance's limits come from its device type's declaration (minimum on and off times and a limit on stops; ten minutes each way is typical for such a compressor), carried by its device profile and only tightened by the installation. The system's own holds (sustained-surplus start time, hysteresis, the minimum-off tuning hold) damp everyday flicker, but they give way to requests and faults, so they are not this protection.
+
+  Why it is a criterion here: the protection gate is built and proven only for the one continuous load (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS). DEC-CORE-PER-KIND-CONTROLLER keeps that gate shared by every load kind, but nothing yet proves an on/off load's commands pass through it. Without this criterion the on/off controller could bypass it and every planned check would still pass. The repeated-restart and flickering-surplus scenario is the input sequence OBL-SAFETY-001.C6 names; the exception for a hard limit or fault is the precedence OBL-SAFETY-001.C15 sets.
 links:
   - target: DEL-MULTI-LOAD.C1
     type: derives-from
@@ -126,3 +133,5 @@ links:
     type: targets
   - target: DEC-CORE-PER-KIND-CONTROLLER
     type: justified-by
+  - target: OBL-SAFETY-001.C6
+    type: targets
