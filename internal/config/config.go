@@ -99,7 +99,15 @@ type Installation struct {
 	Site   Site
 	Loads  []Load
 	Tuning Tuning
+	// accepted is set only by [Parse] on a configuration with no problem, so
+	// an installation built by hand is never taken for one the validate
+	// command accepted (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+	accepted bool
 }
+
+// Accepted reports whether the validate command's own reading accepted this
+// installation: true only for one [Parse] gave, never for one built by hand.
+func (in *Installation) Accepted() bool { return in != nil && in.accepted }
 
 // The keys each section knows.
 var (
@@ -159,6 +167,7 @@ func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
 	if rep := r.sorted(); len(rep) > 0 {
 		return nil, rep
 	}
+	in.accepted = true
 	return in, nil
 }
 

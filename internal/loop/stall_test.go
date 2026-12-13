@@ -230,17 +230,17 @@ func TestStallLinesInPlainWords(t *testing.T) {
 	}
 }
 
-// slowReport is a driver whose report, once armed, takes the given time on the
-// virtual clock to read: time spent inside the gate's pass, after the loop
-// checked the decision's age.
-type slowReport struct {
+// slowSend is a driver whose send, once armed, takes the given time on the
+// virtual clock before it reaches the device: time spent inside the gate's
+// pass, after the loop checked the decision's age.
+type slowSend struct {
 	*loadtest.Memory
 	clock *simsite.Virtual
 	mu    sync.Mutex
 	slow  time.Duration
 }
 
-func (d *slowReport) Report() load.Report {
+func (d *slowSend) Send(p load.Passed) error {
 	d.mu.Lock()
 	slow := d.slow
 	d.slow = 0
@@ -248,7 +248,7 @@ func (d *slowReport) Report() load.Report {
 	if slow > 0 {
 		d.clock.Skip(slow)
 	}
-	return d.Memory.Report()
+	return d.Memory.Send(p)
 }
 
 // OBL-SAFETY-001.C4, REQ-DECISION-TIMING-001.C3: no command is sent from a
@@ -257,9 +257,9 @@ func (d *slowReport) Report() load.Report {
 // decision is dropped, the core's state is not written back, so the next
 // decision starts from the same state, and a stall begins.
 func TestLateSendInsideThePassIsDropped(t *testing.T) {
-	var slow *slowReport
+	var slow *slowSend
 	r := newRigWith(t, nil, func(m *loadtest.Memory) load.Driver {
-		slow = &slowReport{Memory: m}
+		slow = &slowSend{Memory: m}
 		return slow
 	})
 	slow.clock = r.clock
@@ -269,8 +269,9 @@ func TestLateSendInsideThePassIsDropped(t *testing.T) {
 	if s := r.loop.Stall(); s.Active || before == 0 {
 		t.Fatalf("setup: stall %+v, %d commands sent", s, before)
 	}
-	// The loop reads the report once before deciding: arm the slow read from
-	// the decision step, so only the gate's own read inside the pass is slow.
+	// Arm the slow send from the decision step, so the loop's own check of
+	// the decision's age passes and only the send inside the pass runs late:
+	// the driver refuses the command as past its deadline.
 	r.rec.mu.Lock()
 	r.rec.arm = func() { slow.mu.Lock(); slow.slow = 2 * bound; slow.mu.Unlock() }
 	r.rec.mu.Unlock()

@@ -103,9 +103,29 @@ func gate(t *testing.T, in *config.Installation, mems ...*loadtest.Memory) load.
 
 var covered = map[string]bool{"car": true, "van": true}
 
-// deadline is a send deadline the gate's clock, which stays at t0, never
-// passes in these tests.
-var deadline = t0.Add(time.Hour)
+// clockAt sets the gate's virtual clock to now, the time the next snapshot is read
+// and the next pass judged at: the gate judges by its own clock, never a time
+// its caller supplies.
+func clockAt(t *testing.T, f load.Paths, now time.Time) {
+	t.Helper()
+	v, ok := load.ClockOf(f).(*simsite.Virtual)
+	if !ok {
+		t.Fatal("the gate's clock is not virtual")
+	}
+	if now.Before(v.Now()) {
+		t.Fatalf("a pass at %v is before the gate's clock, %v", now, v.Now())
+	}
+	v.Skip(now.Sub(v.Now()))
+}
+
+// passAt passes issued by the path on a snapshot read at now, by the gate's
+// own clock set to now.
+func passAt(t *testing.T, f load.Paths, h *load.Path, issued []load.Issued, s load.Site, passes map[string]bool,
+	now time.Time) []load.Passed {
+	t.Helper()
+	clockAt(t, f, now)
+	return h.Pass(issued, h.Snapshot(), s, passes)
+}
 
 // caller picks one path's handle of the interface: the path is known by the
 // handle it was given, never by what it declares.
@@ -121,7 +141,7 @@ func passOne(t *testing.T, f load.Paths, m *loadtest.Memory, by caller, cmd load
 	now time.Time) load.Passed {
 	t.Helper()
 	before := len(m.Sent())
-	ps := by(f).Pass([]load.Issued{{Load: "car", Command: cmd}}, s, passes, now, now.Add(time.Minute))
+	ps := passAt(t, f, by(f), []load.Issued{{Load: "car", Command: cmd}}, s, passes, now)
 	if len(ps) != 1 {
 		t.Fatalf("%d commands passed for one issued", len(ps))
 	}
@@ -205,13 +225,13 @@ func TestGateSharesHeadroomAndSiteLimit(t *testing.T) {
 			for _, alone := range []string{"car", "van"} {
 				car, van := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
 				f := gate(t, two(c.siteA, c.limitW), car, van)
-				ps := f.Control.Pass([]load.Issued{{Load: alone, Command: level(c.raiseW)}}, grid(c.gridW, t0), covered, t0, deadline)
+				ps := passAt(t, f, f.Control, []load.Issued{{Load: alone, Command: level(c.raiseW)}}, grid(c.gridW, t0), covered, t0)
 				want(t, ps[0], c.raiseW, "")
 			}
 			car, van := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
 			f := gate(t, two(c.siteA, c.limitW), car, van)
-			ps := f.Control.Pass([]load.Issued{{Load: "car", Command: level(c.raiseW)}, {Load: "van", Command: level(c.raiseW)}},
-				grid(c.gridW, t0), covered, t0, deadline)
+			ps := passAt(t, f, f.Control, []load.Issued{{Load: "car", Command: level(c.raiseW)}, {Load: "van", Command: level(c.raiseW)}},
+				grid(c.gridW, t0), covered, t0)
 			want(t, ps[0], c.raiseW, "")
 			want(t, ps[1], 0, c.reason)
 			if s := van.Sent(); len(s) != 1 || s[0].Command().W != 0 {

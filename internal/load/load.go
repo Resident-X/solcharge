@@ -150,14 +150,25 @@ func (b *Binding) Bound() *Binding { return b }
 // did not pass.
 var ErrNotPassed = errors.New("the command did not pass this load's gate")
 
+// ErrExpired is the error for a command whose deadline has passed by the
+// clock of the interface that passed it: the decision it came from is older
+// than the decision bound, so it is never sent or re-sent (OBL-SAFETY-001.C4).
+var ErrExpired = errors.New("the command's decision is older than the decision bound")
+
 // Accepts is nil for a command the gate of the interface the driver is bound
-// to passed, and [ErrNotPassed] for any other: one made outside the gate, or
-// passed by another interface's gate.
+// to passed and whose deadline has not passed by that interface's clock;
+// [ErrNotPassed] for any other command, one made outside the gate or passed
+// by another interface's gate; and [ErrExpired] for one past its deadline, so
+// a driver never replays an old command.
 func (b *Binding) Accepts(p Passed) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.to == nil || p.by != b.to {
+	to := b.to
+	b.mu.Unlock()
+	if to == nil || p.by != to {
 		return ErrNotPassed
+	}
+	if to.clock.Now().After(p.deadline) {
+		return ErrExpired
 	}
 	return nil
 }
@@ -213,18 +224,19 @@ type Paths struct {
 	Commissioning *Path
 }
 
-// New is the one load interface for an accepted installation configuration,
-// with a driver for each of its loads by name, each bound to it, and clk the
-// clock a command's send is judged against its deadline on. A configuration
-// the validate command refused gives no installation, so it builds no
-// interface and commands no load; a driver already bound to an interface is
+// New is the one load interface for an installation configuration the
+// validate command accepted ([config.Installation.Accepted]), with a driver
+// for each of its loads by name, each bound to it, and clk the one clock the
+// gate judges by. A configuration the validate command refused gives no
+// installation, and one built by hand is not accepted, so neither builds an
+// interface or commands a load; a driver already bound to an interface is
 // refused, so an installation has one interface.
 func New(inst *config.Installation, clk clock.Clock, drivers map[string]Driver) (Paths, error) {
-	if inst == nil {
-		return Paths{}, errors.New("no accepted installation configuration, so no load can be commanded")
+	if !inst.Accepted() {
+		return Paths{}, errors.New("no installation configuration the validate command accepted, so no load can be commanded")
 	}
 	if clk == nil {
-		return Paths{}, errors.New("no clock to judge a command's deadline by")
+		return Paths{}, errors.New("no clock for the gate to judge by")
 	}
 	f := &Interface{inst: inst, clock: clk, byKey: map[string]int{}}
 	for i, l := range inst.Loads {
@@ -256,19 +268,48 @@ func New(inst *config.Installation, clk clock.Clock, drivers map[string]Driver) 
 // Names are the loads in the configuration's order.
 func (f *Interface) Names() []string { return append([]string(nil), f.names...) }
 
-// Report is the named load's report.
-func (f *Interface) Report(name string) (Report, bool) {
-	i, ok := f.byKey[name]
+// Snapshot is every load's report read once for one decision, with the time
+// of the interface's clock it was read at. The decision core and the gate
+// judge the same snapshot, so they never decide on different data, and only
+// the interface makes one: a path cannot hand the gate reports or a time of
+// its own (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+type Snapshot struct {
+	by   *Interface
+	at   time.Time
+	reps []Report
+}
+
+// Snapshot reads every load's report once, at the time of the interface's
+// clock, taken before the reports so the snapshot is never younger than they.
+func (f *Interface) Snapshot() Snapshot {
+	s := Snapshot{by: f, at: f.clock.Now(), reps: make([]Report, len(f.drv))}
+	for i, d := range f.drv {
+		s.reps[i] = d.Report()
+	}
+	return s
+}
+
+// Time is when the snapshot was read, by the interface's clock: the decision's
+// time.
+func (s Snapshot) Time() time.Time { return s.at }
+
+// Report is the named load's report in the snapshot.
+func (s Snapshot) Report(name string) (Report, bool) {
+	if s.by == nil {
+		return Report{}, false
+	}
+	i, ok := s.by.byKey[name]
 	if !ok {
 		return Report{}, false
 	}
-	return f.drv[i].Report(), true
+	return s.reps[i], true
 }
 
-// Config is the decision core's configuration for the named load at now, at
-// the voltage its report gives.
-func (f *Interface) Config(name string, r Report, now time.Time) core.Config {
-	return f.inst.CoreConfig(f.byKey[name], r.Voltage, now)
+// Config is the decision core's configuration for the named load at the
+// snapshot's time, at the voltage its report in the snapshot gives.
+func (s Snapshot) Config(name string) core.Config {
+	i := s.by.byKey[name]
+	return s.by.inst.CoreConfig(i, s.reps[i].Voltage, s.at)
 }
 
 // Zone is the site's local time zone.

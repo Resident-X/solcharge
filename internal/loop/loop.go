@@ -179,12 +179,16 @@ func (l *Loop) decide() {
 	if l.stopped {
 		return
 	}
-	now := l.o.Clock.Now()
+	// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: every load's report is read
+	// once, into the one snapshot the core and the gate both judge; the
+	// decision's time is the time the interface's clock read it at.
+	snap := l.o.Loads.Snapshot()
+	now := snap.Time()
 	var ps []pending
 	var issued []load.Issued
 	for _, n := range l.o.Loads.Names() {
-		rep, _ := l.o.Loads.Report(n)
-		p := pending{name: n, cfg: l.o.Loads.Config(n, rep, now), in: rep.Inputs(l.grid), prev: l.states[n]}
+		rep, _ := snap.Report(n)
+		p := pending{name: n, cfg: snap.Config(n), in: rep.Inputs(l.grid), prev: l.states[n]}
 		// The core runs on surplus alone here: the inputs carry no demand,
 		// no standing policy and no request.
 		p.d, _ = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
@@ -201,13 +205,14 @@ func (l *Loop) decide() {
 		l.stalled(done)
 		return
 	}
-	// The gate judges the bound again immediately before each send, so time
-	// spent passing and sending is covered too; a command it held back as too
-	// late was not sent, so the load's state is left as it was.
-	passed := l.o.Loads.Pass(issued, load.Site{Grid: l.grid}, l.o.Passes, now, now.Add(l.o.Bound))
+	// The gate judges the snapshot's age and its own deadline again, at its
+	// own clock, immediately before each send, so time spent passing and
+	// sending is covered too; a command it held back was not sent, so the
+	// load's state is left as it was.
+	passed := l.o.Loads.Pass(issued, snap, load.Site{Grid: l.grid}, l.o.Passes)
 	late := false
 	for i, p := range ps {
-		if passed[i].Reason() == load.ReasonLate {
+		if passed[i].Held() {
 			late = true
 			l.steps[p.name].Dropped()
 			continue

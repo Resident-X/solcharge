@@ -266,9 +266,8 @@ func TestWholeLoopThroughOneGate(t *testing.T) {
 	r.clock.Advance(5 * time.Minute)
 	// A second caller, the commissioning check, commands through the same
 	// gate, and is still held to its rules.
-	now := r.clock.Now()
 	ps := r.loads.Commissioning.Pass([]load.Issued{{Load: "car", Command: load.Command{Kind: load.Level, W: 9000}}},
-		load.Site{Grid: r.site.Reading()}, nil, now, now.Add(bound))
+		r.loads.Commissioning.Snapshot(), load.Site{Grid: r.site.Reading()}, nil)
 	if ps[0].Command().W != 0 || ps[0].Reason() != load.ReasonHardLimit {
 		t.Errorf("the second caller's 9000 W passed as %+v (%q)", ps[0].Command(), ps[0].Reason())
 	}

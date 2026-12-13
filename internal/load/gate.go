@@ -1,6 +1,7 @@
 package load
 
 import (
+	"errors"
 	"math"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 	ReasonDrawStale     Reason = "draw-reading-stale"
 	ReasonNotDelivered  Reason = "not-delivered"
 	ReasonLate          Reason = "decision-too-old"
+	ReasonForeign       Reason = "not-this-gates-snapshot"
 	ReasonUnknownLoad   Reason = "unknown-load"
 )
 
@@ -50,6 +52,7 @@ type Passed struct {
 	issued, command Command
 	reason          Reason
 	by              *Interface
+	deadline        time.Time
 }
 
 // Load is the load it is for.
@@ -63,6 +66,16 @@ func (p Passed) Issued() Command { return p.issued }
 
 // Reason is why it was lowered; empty where it passed as issued.
 func (p Passed) Reason() Reason { return p.reason }
+
+// Deadline is the latest time, by the gate's clock, the command may be sent:
+// its decision's time plus the configured decision bound, worked out by the
+// gate. A driver refuses it after that ([Binding.Accepts]).
+func (p Passed) Deadline() time.Time { return p.deadline }
+
+// Held reports whether the gate held the command back unsent, because its
+// decision was too old or its snapshot not this gate's, leaving the command in
+// force as it was.
+func (p Passed) Held() bool { return p.reason == ReasonLate || p.reason == ReasonForeign }
 
 // gateState is the gate's record of one load: the command in force at it, as
 // the gate last delivered it whichever path issued it; the one record of whether it runs, kept by the core's own run-state step
@@ -101,35 +114,62 @@ type pass struct {
 
 // Pass passes one decision's commands for every load together, in the order
 // given, and hands each passed command to its load's driver
-// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). It only ever lowers: it passes
-// the command issued or a lower one, never a higher one, and never keeps
-// running or restarts a load a command has cut or stopped. A raise (from off
-// a start; for a running load measured from the higher of the command in
-// force and its current floor) is refused, by passing the command in force,
-// where it would break the load's hard limit or the site's, start against a
-// declared protection's bar on starts, rest on a stale site reading, exceed
-// the headroom the latest fresh site reading leaves under the lowest import
-// cap in force, or, for the control mode, has no covering commissioning pass
-// in passes. Each passed raise is deducted from the shared headroom and the
-// site's hard limit. A load whose fail-safe is not confirmed armed for its
-// current link, or whose own draw reading is stale, gets no more than its
-// floor. Every rule is the decision core's own. A load runs, for the gate,
-// only while the one record the core's run-state step keeps holds it running
-// ([core.Record.Held]); any command to run a load it does not hold running is
-// a start. A refused start leaves the load off, or, where its run state is
-// unknown, as it is at no more than its floor. A command is handed to its
-// load only while the clock has not passed deadline, the decision's time plus
-// the decision bound, judged immediately before each send (OBL-SAFETY-001.C4).
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). It judges on the snapshot the
+// decision was taken on ([Interface.Snapshot]) at the time of its own clock,
+// never at a time or on reports its caller supplies, and works out each
+// command's deadline itself: the snapshot's time plus the configured decision
+// bound. A snapshot another interface read, or one older than the bound by the
+// gate's clock, passes nothing: every command is held back unsent, the
+// command in force left as it was, with [ReasonForeign] or [ReasonLate].
+//
+// It only ever lowers: it passes the command issued or a lower one, never a
+// higher one, and never keeps running or restarts a load a command has cut or
+// stopped. A raise (from off a start; for a running load measured from the
+// higher of the command in force and its current floor) is refused, by
+// passing the command in force, where it would break the load's hard limit,
+// start against a declared protection's bar on starts, rest on a stale site
+// reading, exceed the headroom the latest fresh site reading leaves under the
+// lowest import cap in force, or, for the control mode, has no covering
+// commissioning pass in passes. The site's hard limit applies to every
+// command passed, a lift to a risen floor and a kept command included
+// (OBL-SAFETY-001.C8). Each passed raise is deducted from the shared headroom,
+// and each passed command from the site's hard limit. A load whose fail-safe
+// is not confirmed armed for its current link, or whose own draw reading is
+// stale, gets no more than its floor. Every rule is the decision core's own. A
+// load runs, for the gate, only while the one record the core's run-state step
+// keeps holds it running ([core.Record.Held]); any command to run a load it
+// does not hold running is a start. A refused start leaves the load off, or,
+// where its run state is unknown, as it is at no more than its floor. A
+// command is handed to its load only while the gate's clock has not passed
+// its deadline, judged immediately before each send (OBL-SAFETY-001.C4).
 // It returns each command passed with the reason it was lowered, which the
 // caller writes back into the core's state as the command in force
-// ([core.Received]); one sent too late is the command in force, with
-// [ReasonLate].
-func (h *Path) Pass(issued []Issued, s Site, passes map[string]bool, now, deadline time.Time) []Passed {
+// ([core.Received]); one held back ([Passed.Held]) is the command in force.
+func (h *Path) Pass(issued []Issued, snap Snapshot, s Site, passes map[string]bool) []Passed {
 	f := h.Interface
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	p := f.view(s, now)
+	now := f.clock.Now()
+	deadline := snap.at.Add(f.inst.Tuning.DecisionBound)
+	held := Reason("")
+	switch {
+	case snap.by != f || snap.at.After(now):
+		held = ReasonForeign
+	case now.After(deadline):
+		held = ReasonLate
+	}
 	out := make([]Passed, 0, len(issued))
+	if held != "" {
+		for _, is := range issued {
+			cmd := Command{Kind: None}
+			if i, ok := f.byKey[is.Load]; ok {
+				cmd = f.gate[i].inForce
+			}
+			out = append(out, Passed{load: is.Load, issued: is.Command, command: cmd, reason: held})
+		}
+		return out
+	}
+	p := f.view(snap, s, now)
 	for _, is := range issued {
 		i, ok := f.byKey[is.Load]
 		if !ok {
@@ -137,13 +177,13 @@ func (h *Path) Pass(issued []Issued, s Site, passes map[string]bool, now, deadli
 			continue
 		}
 		cmd, reason, running := p.judge(i, is.Command, h.commissioning, passes[is.Load])
-		out = append(out, f.deliver(i, Passed{load: is.Load, issued: is.Command, command: cmd, reason: reason, by: f}, running,
-			now, deadline))
+		out = append(out, f.deliver(i, Passed{load: is.Load, issued: is.Command, command: cmd, reason: reason, by: f,
+			deadline: deadline}, running, now))
 	}
 	return out
 }
 
-// view reads every load for one pass, and brings the record the gate keeps for
+// view takes every load as the snapshot read it for one pass, and brings the record the gate keeps for
 // each up to what it shows by the core's own run-state step
 // ([core.Config.Track]): from [protect.Begin] the first time the gate sees it,
 // so a restarted gate assumes its run state the most restrictive way, as the
@@ -151,10 +191,10 @@ func (h *Path) Pass(issued []Issued, s Site, passes map[string]bool, now, deadli
 // rule is commanded by its device fail-safe, not the gate, so its command in
 // force is off from then (DEC-DEVICES-OWN-THEIR-FAIL-SAFE); it stays counted
 // against the site's hard limit at the command it had until it has returned.
-func (f *Interface) view(s Site, now time.Time) *pass {
+func (f *Interface) view(snap Snapshot, s Site, now time.Time) *pass {
 	p := &pass{f: f, s: s, now: now, loads: make([]view, len(f.drv))}
-	for i, d := range f.drv {
-		v := view{rep: d.Report()}
+	for i := range f.drv {
+		v := view{rep: snap.reps[i]}
 		v.cfg = f.inst.CoreConfig(i, v.rep.Voltage, now)
 		if i == 0 {
 			p.siteFresh = v.cfg.SiteFresh(s.Grid, now)
@@ -225,9 +265,16 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 		// It starts nothing: a load that may run is held at no more than
 		// the higher of the level it runs at and its floor.
 		lower(math.Max(base, floor), ReasonKept)
-		return issued.at(w), reason, running
 	}
-	if !(w > base) {
+	// OBL-SAFETY-001.C8: the site's hard limit applies to every command
+	// passed, not only to raises: a lift to a risen floor or a kept command
+	// above the command in force that would break it is lowered to the
+	// command in force, which the site is already counted at.
+	if w > in.draw() && p.siteBreach(i, w) {
+		lower(in.draw(), ReasonSiteHardLimit)
+	}
+	if issued.Kind == Keep || !(w > base) {
+		p.count(i, w)
 		return issued.at(w), reason, running
 	}
 	if r := p.refuse(i, w, exempt, covered, running); r != "" {
@@ -262,11 +309,10 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 	v, st := p.loads[i], p.f.gate[i]
 	cfg := v.cfg
-	const epsA = 1e-9
 	switch {
 	case w > cfg.MaxW(): // DEF-HARD-LIMIT
 		return ReasonHardLimit
-	case p.totalA-v.countedA+p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.inst.Site.HardLimitA+epsA:
+	case p.siteBreach(i, w):
 		return ReasonSiteHardLimit
 	case !running && !cfg.Load.Protections.MayStart(st.rec.Protect, p.now): // OBL-SAFETY-001.C6
 		return ReasonProtection
@@ -285,32 +331,53 @@ func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 	return ""
 }
 
+// siteBreach reports whether load i counted at w, with every other load as
+// the pass counts it, would break the site's hard limit.
+func (p *pass) siteBreach(i int, w float64) bool {
+	const epsA = 1e-9
+	v := p.loads[i]
+	return p.totalA-v.countedA+p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.inst.Site.HardLimitA+epsA
+}
+
 // take deducts a passed raise of load i to w from the shared headroom and the
 // site's hard limit: the import it adds, from the load counted at no more
 // than it can draw, and the current it is counted at.
 func (p *pass) take(i int, w float64) {
+	p.usedW += w - math.Min(p.f.gate[i].inForce.draw(), p.loads[i].drawW)
+	p.count(i, w)
+}
+
+// count counts load i at w, where that is more than it is counted at, against
+// the site's hard limit for the rest of the pass: every passed command, not
+// only a raise, so a later load in the pass sees it.
+func (p *pass) count(i int, w float64) {
 	v := &p.loads[i]
-	p.usedW += w - math.Min(p.f.gate[i].inForce.draw(), v.drawW)
-	a := p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now)
-	p.totalA += a - v.countedA
-	v.countedA = a
+	if a := p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now); a > v.countedA {
+		p.totalA += a - v.countedA
+		v.countedA = a
+	}
 }
 
 // deliver hands a passed command to load i's driver and keeps the gate's
 // record of it: the command in force, when it was sent and the protection
 // state, so a stop by one path counts against a start by another. A command
-// is sent only while the clock has not passed deadline, judged immediately
-// before the send (OBL-SAFETY-001.C4); one too late, or one the driver could
-// not send, leaves the command in force as it was, which is what is reported
-// passed.
-func (f *Interface) deliver(i int, p Passed, running bool, now, deadline time.Time) Passed {
+// is sent only while the gate's clock has not passed its deadline, judged
+// immediately before the send (OBL-SAFETY-001.C4); one too late, or one the
+// driver could not send, leaves the command in force as it was, which is what
+// is reported passed.
+func (f *Interface) deliver(i int, p Passed, running bool, now time.Time) Passed {
 	st := &f.gate[i]
-	if f.clock.Now().After(deadline) {
+	if f.clock.Now().After(p.deadline) {
 		p.command, p.reason = st.inForce, ReasonLate
 		return p
 	}
 	if err := f.drv[i].Send(p); err != nil {
+		// A driver that refused the command as past its deadline, time spent
+		// inside the send included, sent nothing: held back as too late.
 		p.command, p.reason = st.inForce, ReasonNotDelivered
+		if errors.Is(err, ErrExpired) {
+			p.reason = ReasonLate
+		}
 		return p
 	}
 	cmd := p.command

@@ -162,8 +162,8 @@ func TestDriverAcceptsOnlyItsOwnGatesCommands(t *testing.T) {
 	// Another interface, over its own driver, passes a command; the first
 	// interface's driver refuses it.
 	other := loadtest.New(report(0, t0))
-	ps := gate(t, in, other).Commissioning.Pass([]load.Issued{{Load: "car", Command: level(floorW)}}, grid(-4000, t0), nil,
-		t0, deadline)
+	of := gate(t, in, other)
+	ps := passAt(t, of, of.Commissioning, []load.Issued{{Load: "car", Command: level(floorW)}}, grid(-4000, t0), nil, t0)
 	if err := m.Send(ps[0]); err == nil {
 		t.Error("a driver accepted a command another interface's gate passed")
 	}
@@ -230,13 +230,16 @@ func TestLateSendIsHeldBack(t *testing.T) {
 	in.Loads = append(in.Loads, van)
 	car, vm := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
 	dl := t0.Add(5 * time.Second)
-	clk := &steppingClock{times: []time.Time{t0, dl.Add(time.Millisecond)}}
+	// The clock reads t0 for the snapshot, the pass's judgement, the car's
+	// send and its driver's check of the deadline; the van's send is judged
+	// just past the deadline, the snapshot's time plus the 5 s decision bound.
+	clk := &steppingClock{times: []time.Time{t0, t0, t0, t0, dl.Add(time.Millisecond)}}
 	f, err := load.New(in, clk, map[string]load.Driver{"car": car, "van": vm})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ps := f.Control.Pass([]load.Issued{{Load: "car", Command: level(floorW)}, {Load: "van", Command: level(floorW)}},
-		grid(-8000, t0), covered, t0, dl)
+		f.Control.Snapshot(), grid(-8000, t0), covered)
 	want(t, ps[0], floorW, "")
 	if ps[1].Command() != (load.Command{Kind: load.Level}) || ps[1].Reason() != load.ReasonLate {
 		t.Errorf("a send past the deadline passed %+v (%q), want the command in force, off (%q)", ps[1].Command(), ps[1].Reason(),
