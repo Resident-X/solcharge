@@ -12,6 +12,7 @@ text: |
 
   Settled for the build:
   - The test lives beside the existing comment guard in the citecheck package and reuses its comment walk and module walk. Its ID pattern for living nodes is disjoint from the delivery-chain pattern, so no citation is reported twice.
+  - Graph node files are the *.req.yaml files under specs/; the _document.yaml files are not nodes and are skipped. A cited ID with or without a criterion suffix is matched against its node file (a whole requirement ID is checked as itself).
   - The test reads the graph files under specs/ itself, in process. It does not call the engine binary (absent in CI) or the local index (git-ignored, stale after a pull), and reading the files directly is what lets the toolchain's test cache re-run it when the graph changes. A graph file with no id or no status fails with a named message, and a read that finds no active node fails as vacuous.
   - A cited ID is in force when its node file exists with status active. A criterion is in force only when its own node and its parent are both active. Shorthand such as ".C2" after a full ID in the same comment is checked against that preceding ID.
   - The replacement is found by inverting the graph's own encoding: an active node holding a supersedes link to the cited ID. With none, the failure says no replacement is recorded.
