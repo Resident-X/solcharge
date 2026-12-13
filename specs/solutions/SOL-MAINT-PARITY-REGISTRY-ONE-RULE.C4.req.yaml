@@ -1,0 +1,12 @@
+id: SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C4
+type: criterion
+title: An attribution entry that matches no difference fails the check
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A full replay reports each attribution entry that matched no difference, an unused entry fails the check, and the entries' hold names are taken from the predecessor's own values rather than typed as strings.
+links:
+  - target: SOL-MAINT-PARITY-REGISTRY-ONE-RULE
+    type: criterion-of

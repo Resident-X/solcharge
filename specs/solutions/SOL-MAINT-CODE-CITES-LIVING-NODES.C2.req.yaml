@@ -1,0 +1,12 @@
+id: SOL-MAINT-CODE-CITES-LIVING-NODES.C2
+type: criterion
+title: A fast test refuses a delivery-chain ID in a comment
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A fast test fails when a delivery-chain ID is added to a Go comment and passes when the same ID appears in string data the code reads.
+links:
+  - target: SOL-MAINT-CODE-CITES-LIVING-NODES
+    type: criterion-of
