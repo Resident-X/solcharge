@@ -74,3 +74,5 @@ links:
     type: targets
   - target: OBL-SAFETY-001.C14
     type: targets
+  - target: REQ-CONFIG-REFUSED-001.C4
+    type: targets

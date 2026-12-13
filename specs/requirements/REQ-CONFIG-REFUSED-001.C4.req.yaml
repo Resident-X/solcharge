@@ -1,0 +1,12 @@
+id: REQ-CONFIG-REFUSED-001.C4
+type: criterion
+title: A value with which a load could never run is refused
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load setting with which the load could never be started or never confirmed (for example a zero bound on how long its loss is tolerated, a zero allowed measurement age, a zero power step, or a fail-safe the load can never be seen to leave) is refused and named; a configuration with every such value usable is not refused on this account.
+links:
+  - target: REQ-CONFIG-REFUSED-001
+    type: criterion-of

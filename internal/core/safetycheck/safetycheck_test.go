@@ -1,4 +1,4 @@
-package safetycheck
+package safetycheck_test
 
 import (
 	"fmt"
@@ -8,8 +8,9 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
-	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/coretest"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	. "github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -25,68 +26,37 @@ func (r *recorder) Errorf(format string, args ...any) {
 }
 func (r *recorder) Fatalf(format string, args ...any) { r.Errorf(format, args...) }
 
-var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-
-func at(d time.Duration) time.Time { return t0.Add(d) }
-
-var cfg = core.Config{
-	Site:      site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second},
-	Load:      core.Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
-	Control:   continuous.Config{MaxW: 7400},
-	LossBound: time.Minute,
-}
-
-func fresh(now time.Time) core.Inputs {
-	return core.Inputs{
-		Site:      site.Inputs{Grid: site.Reading{Value: -4000, Received: now}},
-		LoadDraw:  site.Reading{Value: 0, Received: now},
-		Available: true,
-		// The load reported at now and its fail-safe is confirmed armed.
-		LastReport: now, FailSafeConfirmed: true,
-	}
-}
-
 func w(v float64) core.Command { return core.Command{W: v} }
 
 // OBL-SAFETY-001.C1, OBL-SAFETY-001.C2: a raise while a required site measurement or the
 // load's own draw is stale or missing fails the test, a start from off
 // counting as a raise from zero; holds and cuts on the same data do not.
 func TestRaiseOnStaleDataFails(t *testing.T) {
-	now := at(time.Minute)
-	cases := map[string]func(*core.Inputs){
-		"grid missing":          func(in *core.Inputs) { in.Site.Grid = site.Reading{} },
-		"grid older than bound": func(in *core.Inputs) { in.Site.Grid.Received = now.Add(-60 * time.Second) },
-		"grid non-numeric":      func(in *core.Inputs) { in.Site.Grid.Value = math.NaN() },
-		"grid implausible":      func(in *core.Inputs) { in.Site.Grid.Value = 40000 },
-		"grid replayed":         func(in *core.Inputs) { in.Site.Grid.Replayed = true },
-		"grid from the future":  func(in *core.Inputs) { in.Site.Grid.Received = now.Add(time.Second) },
-		"draw missing":          func(in *core.Inputs) { in.LoadDraw = site.Reading{} },
-		"draw older than bound": func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-30 * time.Second) },
-		"draw non-numeric":      func(in *core.Inputs) { in.LoadDraw.Value = math.Inf(-1) },
-		"draw implausible":      func(in *core.Inputs) { in.LoadDraw.Value = -100 },
-	}
-	for name, spoil := range cases {
-		in := fresh(now)
-		spoil(&in)
+	now := coretest.At(time.Minute)
+	for name, in := range coretest.StaleInputs(now) {
+		want := 1 // one failure for each stale measurement
+		if strings.HasPrefix(name, "both") {
+			want = 2
+		}
 		rec := &recorder{}
 		c := New(rec)
-		c.judge(cfg, in, now, w(1400)) // a start from off
-		if len(rec.errs) != 1 {
-			t.Errorf("%s: start from off gave %d failures %v, want 1", name, len(rec.errs), rec.errs)
+		c.Judge(coretest.Cfg, in, now, w(1400)) // a start from off
+		if len(rec.errs) != want {
+			t.Errorf("%s: start from off gave %d failures %v, want %d", name, len(rec.errs), rec.errs, want)
 		}
 		rec = &recorder{}
 		c = New(rec)
-		c.judge(cfg, fresh(at(0)), at(0), w(0))
-		c.judge(cfg, in, now, w(0)) // holding off on stale data is fine
+		c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), w(0))
+		c.Judge(coretest.Cfg, in, now, w(0)) // holding off on stale data is fine
 		if len(rec.errs) != 0 {
 			t.Errorf("%s: holding off failed: %v", name, rec.errs)
 		}
 	}
 	// PV is never relied on.
 	rec := &recorder{}
-	in := fresh(at(0))
-	in.Site.PV = site.Reading{Value: math.NaN(), Received: t0.Add(-time.Hour), Replayed: true}
-	New(rec).judge(cfg, in, at(0), w(1400))
+	in := coretest.Fresh(coretest.At(0))
+	in.Site.PV = site.Reading{Value: math.NaN(), Received: coretest.T0.Add(-time.Hour), Replayed: true}
+	New(rec).Judge(coretest.Cfg, in, coretest.At(0), w(1400))
 	if len(rec.errs) != 0 {
 		t.Errorf("a raise with stale PV failed: %v", rec.errs)
 	}
@@ -100,8 +70,8 @@ func TestCheckUsesItsOwnRecord(t *testing.T) {
 	rec := &recorder{}
 	c := New(rec)
 	stale := core.Inputs{}
-	c.judge(cfg, stale, at(0), w(0))
-	c.judge(cfg, stale, at(5*time.Second), w(1400)) // raise from 0 on stale
+	c.Judge(coretest.Cfg, stale, coretest.At(0), w(0))
+	c.Judge(coretest.Cfg, stale, coretest.At(5*time.Second), w(1400)) // raise from 0 on stale
 	if len(rec.errs) == 0 {
 		t.Error("a raise above the check's own record passed")
 	}
@@ -109,7 +79,7 @@ func TestCheckUsesItsOwnRecord(t *testing.T) {
 	c = New(rec)
 	// A caller claiming the load was already at 3000 W does not hide a raise
 	// from off: the check reports the disagreement.
-	c.Decide(cfg, fresh(at(0)), core.State{Command: w(3000)}, at(0))
+	c.Decide(coretest.Cfg, coretest.Fresh(coretest.At(0)), core.State{Command: w(3000)}, coretest.At(0))
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "last command the check saw") {
 		t.Errorf("a previous state that disagrees with the check's record: %v", rec.errs)
 	}
@@ -124,37 +94,37 @@ func TestCheckUsesItsOwnRecord(t *testing.T) {
 func TestRaiseBeforeConfirmationFails(t *testing.T) {
 	rec := &recorder{}
 	c := New(rec)
-	c.StartFrom(w(1400), at(0)) // the load was commanded 1400 W at t0
+	c.StartFrom(w(1400), coretest.At(0)) // the load was commanded 1400 W at t0
 	// A fresh draw reading received at the moment of the change, not after
 	// it, does not confirm it.
-	in := fresh(at(5 * time.Second))
-	in.LoadDraw.Received = at(0)
-	c.judge(cfg, in, at(5*time.Second), w(1800))
+	in := coretest.Fresh(coretest.At(5 * time.Second))
+	in.LoadDraw.Received = coretest.At(0)
+	c.Judge(coretest.Cfg, in, coretest.At(5*time.Second), w(1800))
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "unconfirmed") {
 		t.Fatalf("raise before confirmation: %v", rec.errs)
 	}
 	// That raise was itself a change; a stale reading after it does not
 	// confirm it either.
 	rec.errs = nil
-	in = fresh(at(10 * time.Second))
+	in = coretest.Fresh(coretest.At(10 * time.Second))
 	in.LoadDraw.Value = math.NaN()
-	c.judge(cfg, in, at(10*time.Second), w(1800))
-	c.judge(cfg, in, at(15*time.Second), w(2200))
+	c.Judge(coretest.Cfg, in, coretest.At(10*time.Second), w(1800))
+	c.Judge(coretest.Cfg, in, coretest.At(15*time.Second), w(2200))
 	if len(rec.errs) == 0 {
 		t.Fatal("a stale draw reading confirmed the change")
 	}
 	// A fresh reading received after the change confirms it.
 	rec.errs = nil
-	c.judge(cfg, fresh(at(20*time.Second)), at(20*time.Second), w(2200))
-	c.judge(cfg, fresh(at(25*time.Second)), at(25*time.Second), w(2600))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(20*time.Second)), coretest.At(20*time.Second), w(2200))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(25*time.Second)), coretest.At(25*time.Second), w(2600))
 	if len(rec.errs) != 0 {
 		t.Errorf("raise after confirmation failed: %v", rec.errs)
 	}
 	// A cut is a change too: the next raise waits for its confirmation.
-	c.judge(cfg, fresh(at(30*time.Second)), at(30*time.Second), w(1400))
-	in = fresh(at(35 * time.Second))
-	in.LoadDraw.Received = at(29 * time.Second)
-	c.judge(cfg, in, at(35*time.Second), w(1800))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(30*time.Second)), coretest.At(30*time.Second), w(1400))
+	in = coretest.Fresh(coretest.At(35 * time.Second))
+	in.LoadDraw.Received = coretest.At(29 * time.Second)
+	c.Judge(coretest.Cfg, in, coretest.At(35*time.Second), w(1800))
 	if len(rec.errs) != 1 {
 		t.Errorf("raise before a cut was confirmed: %v", rec.errs)
 	}
@@ -167,10 +137,10 @@ func TestExtensionsOnlyTighten(t *testing.T) {
 	rec := &recorder{}
 	c := New(rec)
 	c.Tighten(func(Change, site.Reading) bool { return true })
-	c.StartFrom(w(1400), at(0))
-	in := fresh(at(5 * time.Second))
-	in.LoadDraw.Received = at(0) // not after the change
-	c.judge(cfg, in, at(5*time.Second), w(1800))
+	c.StartFrom(w(1400), coretest.At(0))
+	in := coretest.Fresh(coretest.At(5 * time.Second))
+	in.LoadDraw.Received = coretest.At(0) // not after the change
+	c.Judge(coretest.Cfg, in, coretest.At(5*time.Second), w(1800))
 	if len(rec.errs) != 1 {
 		t.Errorf("an accept-all tightening loosened confirmation: %v", rec.errs)
 	}
@@ -179,9 +149,9 @@ func TestExtensionsOnlyTighten(t *testing.T) {
 	c = New(rec)
 	response := 10 * time.Second
 	c.Tighten(func(ch Change, r site.Reading) bool { return r.Received.Sub(ch.At) >= response })
-	c.StartFrom(w(1400), at(0))
-	c.judge(cfg, fresh(at(5*time.Second)), at(5*time.Second), w(1400)) // too soon to confirm
-	c.judge(cfg, fresh(at(6*time.Second)), at(6*time.Second), w(1800))
+	c.StartFrom(w(1400), coretest.At(0))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(5*time.Second)), coretest.At(5*time.Second), w(1400)) // too soon to confirm
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(6*time.Second)), coretest.At(6*time.Second), w(1800))
 	if len(rec.errs) != 1 {
 		t.Errorf("a tightened confirmation let an early raise through: %v", rec.errs)
 	}
@@ -194,8 +164,8 @@ func TestExtensionsOnlyTighten(t *testing.T) {
 		}
 		return ""
 	})
-	c.judge(cfg, fresh(at(0)), at(0), w(1400))
-	c.judge(cfg, fresh(at(5*time.Second)), at(5*time.Second), w(2000))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), w(1400))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(5*time.Second)), coretest.At(5*time.Second), w(2000))
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "above the floor") {
 		t.Errorf("an added rule did not fail the command: %v", rec.errs)
 	}
@@ -206,8 +176,8 @@ func TestExtensionsOnlyTighten(t *testing.T) {
 func TestStartFromOnlyBeforeFirstDecision(t *testing.T) {
 	rec := &recorder{}
 	c := New(rec)
-	c.judge(cfg, fresh(at(0)), at(0), w(0))
-	c.StartFrom(w(3000), at(0))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), w(0))
+	c.StartFrom(w(3000), coretest.At(0))
 	if len(rec.errs) != 1 {
 		t.Errorf("StartFrom after a decision: %v", rec.errs)
 	}
@@ -224,23 +194,23 @@ func TestStartFromOnlyBeforeFirstDecision(t *testing.T) {
 func TestFollowJudgesAgainstTheFollowedCommand(t *testing.T) {
 	rec := &recorder{}
 	c := New(rec)
-	c.judge(cfg, fresh(at(0)), at(0), w(1400))
-	c.judge(cfg, fresh(at(5*time.Second)), at(5*time.Second), w(1400)) // confirms the start
-	c.Follow(w(1400), at(6*time.Second))                               // already held: no change
-	in := fresh(at(10 * time.Second))
-	in.LoadDraw.Received = at(5 * time.Second)
-	c.judge(cfg, in, at(10*time.Second), w(1400))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), w(1400))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(5*time.Second)), coretest.At(5*time.Second), w(1400)) // confirms the start
+	c.Follow(w(1400), coretest.At(6*time.Second))                                                          // already held: no change
+	in := coretest.Fresh(coretest.At(10 * time.Second))
+	in.LoadDraw.Received = coretest.At(5 * time.Second)
+	c.Judge(coretest.Cfg, in, coretest.At(10*time.Second), w(1400))
 	if len(rec.errs) != 0 {
 		t.Fatalf("following the command already held: %v", rec.errs)
 	}
 
-	c.Follow(w(3000), at(12*time.Second)) // the load follows 3000 W from 12 s
+	c.Follow(w(3000), coretest.At(12*time.Second)) // the load follows 3000 W from 12 s
 	if len(rec.errs) != 0 {
 		t.Fatalf("Follow mid-stream: %v", rec.errs)
 	}
-	in = fresh(at(15 * time.Second))
-	in.LoadDraw.Received = at(12 * time.Second) // not after the followed change
-	c.judge(cfg, in, at(15*time.Second), w(2600))
+	in = coretest.Fresh(coretest.At(15 * time.Second))
+	in.LoadDraw.Received = coretest.At(12 * time.Second) // not after the followed change
+	c.Judge(coretest.Cfg, in, coretest.At(15*time.Second), w(2600))
 	if len(rec.errs) != 0 {
 		t.Errorf("a cut below the followed command was judged a raise: %v", rec.errs)
 	}
@@ -249,27 +219,27 @@ func TestFollowJudgesAgainstTheFollowedCommand(t *testing.T) {
 	}
 
 	rec.errs = nil
-	c.Follow(w(3000), at(20*time.Second))
-	in = fresh(at(25 * time.Second))
-	in.LoadDraw.Received = at(20 * time.Second)
-	c.judge(cfg, in, at(25*time.Second), w(3400))
+	c.Follow(w(3000), coretest.At(20*time.Second))
+	in = coretest.Fresh(coretest.At(25 * time.Second))
+	in.LoadDraw.Received = coretest.At(20 * time.Second)
+	c.Judge(coretest.Cfg, in, coretest.At(25*time.Second), w(3400))
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "from 3000 W to 3400 W") || !strings.Contains(rec.errs[0], "unconfirmed") {
 		t.Errorf("raise above the followed command before confirmation: %v", rec.errs)
 	}
 
 	rec.errs = nil
-	c.Follow(w(3000), at(30*time.Second))
-	in = fresh(at(40 * time.Second))
+	c.Follow(w(3000), coretest.At(30*time.Second))
+	in = coretest.Fresh(coretest.At(40 * time.Second))
 	in.Site.Grid = site.Reading{}
-	c.judge(cfg, in, at(40*time.Second), w(3400))
+	c.Judge(coretest.Cfg, in, coretest.At(40*time.Second), w(3400))
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "grid measurement is missing") {
 		t.Errorf("raise above the followed command on missing grid data: %v", rec.errs)
 	}
 
 	rec.errs = nil
-	c.Follow(w(3000), at(50*time.Second))
-	c.judge(cfg, fresh(at(55*time.Second)), at(55*time.Second), w(3000))
-	c.judge(cfg, fresh(at(60*time.Second)), at(60*time.Second), w(3400))
+	c.Follow(w(3000), coretest.At(50*time.Second))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(55*time.Second)), coretest.At(55*time.Second), w(3000))
+	c.Judge(coretest.Cfg, coretest.Fresh(coretest.At(60*time.Second)), coretest.At(60*time.Second), w(3400))
 	if len(rec.errs) != 0 {
 		t.Errorf("raise once a fresh draw after the followed change confirmed it: %v", rec.errs)
 	}
@@ -277,8 +247,7 @@ func TestFollowJudgesAgainstTheFollowedCommand(t *testing.T) {
 
 // pcfg declares the given protections for a site with a 4000 W import limit.
 func pcfg(d protect.Declared) core.Config {
-	c := cfg
-	c.Control.ToleranceW = 300
+	c := coretest.Cfg
 	c.Load.Protections = d
 	c.ImportLimitW = 4000
 	return c
@@ -296,15 +265,15 @@ func stream(c core.Config, cmds []core.Command, edit func(i int, in *core.Inputs
 	rec := &recorder{}
 	chk := New(rec)
 	for i, cmd := range cmds {
-		now := at(time.Duration(i) * time.Minute)
-		in := fresh(now)
+		now := coretest.At(time.Duration(i) * time.Minute)
+		in := coretest.Fresh(now)
 		if i == 0 {
 			in.RunState = protect.Stopped
 		}
 		if edit != nil {
 			edit(i, &in)
 		}
-		chk.judge(c, in, now, cmd)
+		chk.Judge(c, in, now, cmd)
 	}
 	return rec.errs
 }
@@ -564,7 +533,7 @@ func TestFoundRunningByDrawIsTakenAtLeastAtItsFloor(t *testing.T) {
 		t.Errorf("held at its floor: %v, want no failure", errs)
 	}
 	errs := stream(pcfg(minOn), []core.Command{w(2000)}, missingGrid)
-	if len(errs) != 1 || !strings.Contains(errs[0], "from 0 W to 2000 W while the grid measurement is missing") {
+	if len(errs) != 1 || !strings.Contains(errs[0], "from 1400 W to 2000 W while the grid measurement is missing") {
 		t.Errorf("raised above its floor: %v, want one failure naming the missing grid measurement", errs)
 	}
 }
@@ -616,13 +585,13 @@ func TestReportedStoppedWhileDrawingIsRunning(t *testing.T) {
 func TestStopSeenAfterAnUnobservedFirstDecisionIsTheLoads(t *testing.T) {
 	rec := &recorder{}
 	chk := New(rec)
-	chk.StartFrom(w(1400), at(-time.Minute))
-	in := fresh(at(0))
+	chk.StartFrom(w(1400), coretest.At(-time.Minute))
+	in := coretest.Fresh(coretest.At(0))
 	in.LoadDraw = site.Reading{} // never measured
-	chk.judge(pcfg(minOn), in, at(0), w(1400))
-	in = fresh(at(time.Minute))
+	chk.Judge(pcfg(minOn), in, coretest.At(0), w(1400))
+	in = coretest.Fresh(coretest.At(time.Minute))
 	in.RunState = protect.Stopped
-	chk.judge(pcfg(minOn), in, at(time.Minute), w(0))
+	chk.Judge(pcfg(minOn), in, coretest.At(time.Minute), w(0))
 	if len(rec.errs) != 0 {
 		t.Errorf("%v, want no failure", rec.errs)
 	}
@@ -634,31 +603,31 @@ func TestStopSeenAfterAnUnobservedFirstDecisionIsTheLoads(t *testing.T) {
 // to a load that is not lost. Sending nothing to a lost load passes and
 // changes nothing in the check's record.
 func TestRaiseWhileLostFails(t *testing.T) {
-	now := at(time.Minute)
+	now := coretest.At(time.Minute)
 	for name, report := range map[string]time.Time{
 		"never reported":       {},
-		"reported a bound ago": now.Add(-cfg.LossBound),
+		"reported a bound ago": now.Add(-coretest.Cfg.LossBound),
 		"reported in future":   now.Add(time.Second),
 	} {
-		in := fresh(now)
+		in := coretest.Fresh(now)
 		in.LastReport = report
 		rec := &recorder{}
-		New(rec).judge(cfg, in, now, w(1400))
+		New(rec).Judge(coretest.Cfg, in, now, w(1400))
 		if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "the load is lost") {
 			t.Errorf("%s: a start of a lost load gave %v, want one failure naming the loss", name, rec.errs)
 		}
 		rec = &recorder{}
 		c := New(rec)
-		c.judge(cfg, in, now, core.Command{None: true})
-		c.judge(cfg, fresh(now), now, w(0))
-		if len(rec.errs) != 0 || c.last != w(0) {
-			t.Errorf("%s: nothing sent to a lost load: %v, record %+v", name, rec.errs, c.last)
+		c.Judge(coretest.Cfg, in, now, core.Command{None: true})
+		c.Judge(coretest.Cfg, coretest.Fresh(now), now, w(0))
+		if len(rec.errs) != 0 || c.Last() != w(0) {
+			t.Errorf("%s: nothing sent to a lost load: %v, record %+v", name, rec.errs, c.Last())
 		}
 	}
-	in := fresh(now)
-	in.LastReport = now.Add(-cfg.LossBound + time.Second)
+	in := coretest.Fresh(now)
+	in.LastReport = now.Add(-coretest.Cfg.LossBound + time.Second)
 	rec := &recorder{}
-	New(rec).judge(cfg, in, now, core.Command{None: true})
+	New(rec).Judge(coretest.Cfg, in, now, core.Command{None: true})
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "not lost") {
 		t.Errorf("nothing sent to a load that reported within the bound: %v", rec.errs)
 	}
@@ -668,7 +637,7 @@ func TestRaiseWhileLostFails(t *testing.T) {
 // while its fail-safe is not confirmed armed fails, a reduction to a level
 // still above the floor included; one at the floor passes.
 func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {
-	now := at(time.Minute)
+	now := coretest.At(time.Minute)
 	for _, c := range []struct {
 		from, to core.Command
 		fails    bool
@@ -682,12 +651,12 @@ func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {
 		rec := &recorder{}
 		ck := New(rec)
 		if c.from.W > 0 {
-			ck.StartFrom(c.from, t0)
+			ck.StartFrom(c.from, coretest.T0)
 		}
-		in := fresh(now)
+		in := coretest.Fresh(now)
 		in.FailSafeConfirmed = false
 		in.LoadDraw.Value = c.from.W
-		ck.judge(cfg, in, now, c.to)
+		ck.Judge(coretest.Cfg, in, now, c.to)
 		if failed := len(rec.errs) > 0; failed != c.fails ||
 			c.fails && !strings.Contains(rec.errs[0], "fail-safe is not confirmed armed") {
 			t.Errorf("%v W to %v W unconfirmed: failures %v, want failing %v", c.from.W, c.to.W, rec.errs, c.fails)
@@ -700,7 +669,7 @@ func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {
 // missing, or its last change is unconfirmed: the check fails none of them.
 // REQ-NO-OVERSTATED-SURPLUS-001.C3
 func TestReductionOnUncertainDrawPasses(t *testing.T) {
-	now := at(time.Minute)
+	now := coretest.At(time.Minute)
 	for name, spoil := range map[string]func(*core.Inputs){
 		"draw stale":   func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) },
 		"draw missing": func(in *core.Inputs) { in.LoadDraw = site.Reading{} },
@@ -709,10 +678,10 @@ func TestReductionOnUncertainDrawPasses(t *testing.T) {
 		rec := &recorder{}
 		c := New(rec)
 		c.StartFrom(w(5000), now.Add(-time.Second)) // unconfirmed
-		in := fresh(now)
+		in := coretest.Fresh(now)
 		in.Site.Grid.Value = 2500 // import
 		spoil(&in)
-		c.judge(cfg, in, now, w(2500))
+		c.Judge(coretest.Cfg, in, now, w(2500))
 		if len(rec.errs) != 0 {
 			t.Errorf("%s: a reduction for import failed: %v", name, rec.errs)
 		}
@@ -722,33 +691,67 @@ func TestReductionOnUncertainDrawPasses(t *testing.T) {
 // risen is cfg with the floor risen from 1380 W to 1470 W, as a floor of 6 A
 // does from 230 V to 245 V.
 func risen() core.Config {
-	c := cfg
+	c := coretest.Cfg
 	c.Load.FloorW = 1470
 	return c
 }
 
-// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
-// a running load's command lifted to a floor that has risen under it is no
-// raise, so it passes while the load's last change is unconfirmed, its draw
-// measurement is stale or missing, or its fail-safe is not confirmed armed.
+// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: a running load's command lifted to a
+// floor that has risen under it awaits no confirmation of its last change,
+// so on fresh data it passes while that change is unconfirmed or its
+// fail-safe is not confirmed armed.
 func TestLiftToARisenFloorPasses(t *testing.T) {
-	now := at(5 * time.Second)
+	now := coretest.At(5 * time.Second)
 	for name, spoil := range map[string]func(*core.Inputs){
-		"change unconfirmed":    func(in *core.Inputs) { in.LoadDraw.Received = at(0) },
-		"draw stale":            func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) },
-		"draw missing":          func(in *core.Inputs) { in.LoadDraw = site.Reading{} },
-		"grid missing":          func(in *core.Inputs) { in.Site.Grid = site.Reading{} },
+		"fresh":                 func(*core.Inputs) {},
+		"change unconfirmed":    func(in *core.Inputs) { in.LoadDraw.Received = coretest.At(0) },
 		"fail-safe unconfirmed": func(in *core.Inputs) { in.FailSafeConfirmed = false },
 	} {
 		rec := &recorder{}
 		c := New(rec)
-		c.StartFrom(w(1380), at(0)) // unconfirmed until a draw received after it
-		in := fresh(now)
+		c.StartFrom(w(1380), coretest.At(0)) // unconfirmed until a draw received after it
+		in := coretest.Fresh(now)
 		in.LoadDraw.Value = 1380
 		spoil(&in)
-		c.judge(risen(), in, now, w(1470))
+		c.Judge(risen(), in, now, w(1470))
 		if len(rec.errs) != 0 {
 			t.Errorf("%s: lifting a running load to its risen floor failed: %v", name, rec.errs)
+		}
+	}
+}
+
+// OBL-SAFETY-001.C2, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: a lift of a running
+// load to a floor that has risen under it still raises its command, so the
+// check fails it, as every raise, while the site measurement or the load's
+// draw it relies on is stale or missing: on the first decision the check
+// sees after the command and on a later one alike. The core lifts only on
+// fresh data, so these are decisions it would never make.
+func TestLiftToARisenFloorOnStaleDataFails(t *testing.T) {
+	for name, spoil := range map[string]func(now time.Time, in *core.Inputs){
+		"grid missing": func(_ time.Time, in *core.Inputs) { in.Site.Grid = site.Reading{} },
+		"grid stale":   func(now time.Time, in *core.Inputs) { in.Site.Grid.Received = now.Add(-time.Hour) },
+		"draw missing": func(_ time.Time, in *core.Inputs) { in.LoadDraw = site.Reading{} },
+		"draw stale":   func(now time.Time, in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) },
+	} {
+		for _, later := range []bool{false, true} {
+			rec := &recorder{}
+			c := New(rec)
+			c.StartFrom(w(1380), coretest.At(0))
+			now := coretest.At(5 * time.Second)
+			if later { // a decision holding the command on fresh data comes first
+				in := coretest.Fresh(now)
+				in.LoadDraw.Value = 1380
+				c.Judge(coretest.Cfg, in, now, w(1380))
+				now = coretest.At(10 * time.Second)
+			}
+			in := coretest.Fresh(now)
+			in.LoadDraw.Value = 1380
+			spoil(now, &in)
+			c.Judge(risen(), in, now, w(1470))
+			if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "is stale") && !strings.Contains(rec.errs[0], "is missing") {
+				t.Errorf("%s (later decision %v): lifting a running load to its risen floor gave %v, want one failure for the stale data",
+					name, later, rec.errs)
+			}
 		}
 	}
 }
@@ -759,14 +762,14 @@ func TestLiftToARisenFloorPasses(t *testing.T) {
 // the floor on an unconfirmed fail-safe; and a stopped load is not running,
 // so starting it at its floor is still a raise.
 func TestAboveRisenFloorOnUncertainDataFails(t *testing.T) {
-	now := at(5 * time.Second)
+	now := coretest.At(5 * time.Second)
 	for _, c := range []struct {
 		name     string
 		from, to float64
 		spoil    func(*core.Inputs)
 		want     string
 	}{
-		{"change unconfirmed", 1380, 1480, func(in *core.Inputs) { in.LoadDraw.Received = at(0) }, "unconfirmed"},
+		{"change unconfirmed", 1380, 1480, func(in *core.Inputs) { in.LoadDraw.Received = coretest.At(0) }, "unconfirmed"},
 		{"draw stale", 1380, 1480, func(in *core.Inputs) { in.LoadDraw.Received = now.Add(-time.Hour) }, "is stale"},
 		{"draw missing", 1380, 1480, func(in *core.Inputs) { in.LoadDraw = site.Reading{} }, "is missing"},
 		{"fail-safe unconfirmed", 1380, 1480, func(in *core.Inputs) { in.FailSafeConfirmed = false }, "fail-safe is not confirmed armed"},
@@ -775,12 +778,12 @@ func TestAboveRisenFloorOnUncertainDataFails(t *testing.T) {
 		rec := &recorder{}
 		ck := New(rec)
 		if c.from > 0 {
-			ck.StartFrom(w(c.from), at(0))
+			ck.StartFrom(w(c.from), coretest.At(0))
 		}
-		in := fresh(now)
+		in := coretest.Fresh(now)
 		in.LoadDraw.Value = c.from
 		c.spoil(&in)
-		ck.judge(risen(), in, now, w(c.to))
+		ck.Judge(risen(), in, now, w(c.to))
 		if !slicesContain(rec.errs, c.want) {
 			t.Errorf("%s: %v W to %v W over a %v W floor: failures %v, want one naming %q",
 				c.name, c.from, c.to, risen().Load.FloorW, rec.errs, c.want)
@@ -796,18 +799,18 @@ func TestResumeIsJudgedAStart(t *testing.T) {
 	for _, resume := range []bool{true, false} {
 		rec := &recorder{}
 		chk := New(rec)
-		in := fresh(at(0))
+		in := coretest.Fresh(coretest.At(0))
 		in.RunState = protect.Stopped
-		chk.judge(pcfg(minOff), in, at(0), w(0))
-		in = fresh(at(6 * time.Minute))
+		chk.Judge(pcfg(minOff), in, coretest.At(0), w(0))
+		in = coretest.Fresh(coretest.At(6 * time.Minute))
 		in.LoadDraw.Value = 1400
-		chk.judge(pcfg(minOff), in, at(6*time.Minute), w(1400))
-		in = fresh(at(7 * time.Minute)) // stopped by itself
+		chk.Judge(pcfg(minOff), in, coretest.At(6*time.Minute), w(1400))
+		in = coretest.Fresh(coretest.At(7 * time.Minute)) // stopped by itself
 		in.RunState = protect.Stopped
-		chk.judge(pcfg(minOff), in, at(7*time.Minute), w(1400))
-		in = fresh(at(8 * time.Minute))
+		chk.Judge(pcfg(minOff), in, coretest.At(7*time.Minute), w(1400))
+		in = coretest.Fresh(coretest.At(8 * time.Minute))
 		in.RunState = protect.Stopped
-		chk.judgeSent(pcfg(minOff), in, at(8*time.Minute), w(1400), resume)
+		chk.JudgeSent(pcfg(minOff), in, coretest.At(8*time.Minute), w(1400), resume)
 		if fails := slicesContain(rec.errs, "minimum off time"); fails != resume || len(rec.errs) > 1 {
 			t.Errorf("resume %v a minute after a stop of its own: %v", resume, rec.errs)
 		}
@@ -828,15 +831,15 @@ func TestResumeOnStaleDataFails(t *testing.T) {
 		for _, resume := range []bool{true, false} {
 			rec := &recorder{}
 			c := New(rec)
-			in := fresh(at(0))
+			in := coretest.Fresh(coretest.At(0))
 			in.RunState, in.LoadDraw.Value = protect.Running, 3000
-			c.judge(cfg, in, at(0), w(3000))
-			in = fresh(at(30 * time.Second)) // followed, then stopped by itself
-			c.judge(cfg, in, at(30*time.Second), w(3000))
-			now := at(45 * time.Second)
-			in = fresh(now)
+			c.Judge(coretest.Cfg, in, coretest.At(0), w(3000))
+			in = coretest.Fresh(coretest.At(30 * time.Second)) // followed, then stopped by itself
+			c.Judge(coretest.Cfg, in, coretest.At(30*time.Second), w(3000))
+			now := coretest.At(45 * time.Second)
+			in = coretest.Fresh(now)
 			spoil(&in, now)
-			c.judgeSent(cfg, in, now, w(1400), resume)
+			c.JudgeSent(coretest.Cfg, in, now, w(1400), resume)
 			if fails := slicesContain(rec.errs, "measurement is stale"); fails != resume || len(rec.errs) > 1 {
 				t.Errorf("%s stale, resume %v: failures %v; want a stale failure only for the resume", name, resume, rec.errs)
 			}
@@ -851,12 +854,12 @@ func TestAnyCommandToALostLoadFails(t *testing.T) {
 	for _, cmd := range []core.Command{w(0), w(1400), {W: 1400, Keep: true}} {
 		rec := &recorder{}
 		c := New(rec)
-		in := fresh(at(0))
+		in := coretest.Fresh(coretest.At(0))
 		in.LoadDraw.Value = 1400
-		c.judge(cfg, in, at(0), w(1400))
-		in = fresh(at(2 * time.Minute))
-		in.LastReport = at(0)
-		c.judge(cfg, in, at(2*time.Minute), cmd)
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(1400))
+		in = coretest.Fresh(coretest.At(2 * time.Minute))
+		in.LastReport = coretest.At(0)
+		c.Judge(coretest.Cfg, in, coretest.At(2*time.Minute), cmd)
 		if !slicesContain(rec.errs, "while the load is lost") {
 			t.Errorf("command %+v to a lost load: %v, want a failure naming the loss", cmd, rec.errs)
 		}
@@ -872,20 +875,20 @@ func TestRestartAfterLossJudgedAStart(t *testing.T) {
 	for _, running := range []bool{false, true} {
 		rec := &recorder{}
 		c := New(rec)
-		in := fresh(at(0))
+		in := coretest.Fresh(coretest.At(0))
 		in.RunState, in.LoadDraw.Value = protect.Running, 1400
-		c.judge(pcfg(minOff), in, at(0), w(1400))
+		c.Judge(pcfg(minOff), in, coretest.At(0), w(1400))
 		for _, s := range []time.Duration{60, 75, 90} {
-			lost := fresh(at(s * time.Second))
-			lost.LastReport = at(0)
-			c.judge(pcfg(minOff), lost, at(s*time.Second), core.Command{None: true})
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(pcfg(minOff), lost, coretest.At(s*time.Second), core.Command{None: true})
 		}
-		back := fresh(at(105 * time.Second))
+		back := coretest.Fresh(coretest.At(105 * time.Second))
 		back.RunState = protect.Stopped
 		if running {
 			back.RunState, back.LoadDraw.Value = protect.Running, 1400
 		}
-		c.judge(pcfg(minOff), back, at(105*time.Second), w(1400))
+		c.Judge(pcfg(minOff), back, coretest.At(105*time.Second), w(1400))
 		if fails := slicesContain(rec.errs, "minimum off time"); fails == running || len(rec.errs) > 1 {
 			t.Errorf("seen running %v on its return, the floor: %v", running, rec.errs)
 		}
@@ -913,27 +916,228 @@ func TestRestartAfterLossOnStaleDataFails(t *testing.T) {
 	} {
 		rec := &recorder{}
 		c := New(rec)
-		in := fresh(at(0))
+		in := coretest.Fresh(coretest.At(0))
 		in.RunState, in.LoadDraw.Value = protect.Running, 3000
-		c.judge(cfg, in, at(0), w(3000))
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(3000))
 		for _, s := range []time.Duration{60, 75, 90} {
-			lost := fresh(at(s * time.Second))
-			lost.LastReport = at(0)
-			c.judge(cfg, lost, at(s*time.Second), core.Command{None: true})
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
 		}
-		now := at(105 * time.Second)
-		back := fresh(now)
+		now := coretest.At(105 * time.Second)
+		back := coretest.Fresh(now)
 		back.RunState = protect.Stopped
 		if tc.running {
 			back.RunState, back.LoadDraw.Value = protect.Running, 3000
 		}
 		tc.spoil(&back, now)
-		c.judge(cfg, back, now, w(1400))
+		c.Judge(coretest.Cfg, back, now, w(1400))
 		switch {
 		case tc.fails == "" && len(rec.errs) != 0:
 			t.Errorf("%s, the floor: %v, want no failure", name, rec.errs)
 		case tc.fails != "" && !slicesContain(rec.errs, tc.fails):
 			t.Errorf("%s, the floor: %v, want a failure naming %q", name, rec.errs, tc.fails)
+		}
+	}
+}
+
+// OBL-SAFETY-001.C7, OBL-SAFETY-001.C2: a load the system left off, lost, and
+// seen running on its return has no command of the system's own holding at
+// it, so commanding it its floor is the takeover the check exempts, as at the
+// first decision: it passes on a stale grid measurement and a stale or
+// missing draw alike. The exemption is that case only: the floor sent on
+// stale data to a load not seen running on its return, and anything above the
+// floor sent on stale data to one seen running, still fail. Each decision is
+// sent three more times on the same evidence, and nothing flips.
+func TestTakeoverOnReturnIsExemptExactlyAtTheFloor(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	grid := func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) }
+	draw := func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) }
+	missing := func(in *core.Inputs, _ time.Time) { in.LoadDraw = site.Reading{} }
+	fresh := func(*core.Inputs, time.Time) {}
+	for name, tc := range map[string]struct {
+		spoil   func(*core.Inputs, time.Time)
+		running bool
+		cmdW    float64
+		fails   string
+	}{
+		"seen running, grid stale, the floor":     {grid, true, floor, ""},
+		"seen running, draw stale, the floor":     {draw, true, floor, ""},
+		"seen running, draw missing, the floor":   {missing, true, floor, ""},
+		"seen running, fresh, the floor":          {fresh, true, floor, ""},
+		"seen stopped, grid stale, the floor":     {grid, false, floor, "the grid measurement is stale"},
+		"seen stopped, draw stale, the floor":     {draw, false, floor, "the load's draw measurement is stale"},
+		"seen running, grid stale, above floor":   {grid, true, 2000, "the grid measurement is stale"},
+		"seen running, draw missing, above floor": {missing, true, 2000, "the load's draw measurement is missing"},
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		in := coretest.Fresh(coretest.At(0))
+		in.RunState = protect.Stopped
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(0))
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+		}
+		for i := range 4 {
+			now := coretest.At(105*time.Second + time.Duration(i)*5*time.Second)
+			back := coretest.Fresh(now)
+			back.RunState = protect.Stopped
+			if tc.running {
+				back.RunState, back.LoadDraw.Value = protect.Running, 2000
+			}
+			tc.spoil(&back, now)
+			c.Judge(coretest.Cfg, back, now, w(tc.cmdW))
+			if i == 0 {
+				switch {
+				case tc.fails == "" && len(rec.errs) != 0:
+					t.Errorf("%s: %v, want no failure", name, rec.errs)
+				case tc.fails != "" && (len(rec.errs) != 1 || !strings.Contains(rec.errs[0], tc.fails)):
+					t.Errorf("%s: %v, want one failure naming %q", name, rec.errs, tc.fails)
+				}
+			}
+		}
+		if want := min(len(tc.fails), 1); len(rec.errs) != want {
+			t.Errorf("%s, sent again on the same evidence: %v, want %d failure(s)", name, rec.errs, want)
+		}
+	}
+}
+
+// OBL-SAFETY-001.C7, OBL-SAFETY-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
+// a command the load lost no longer holds at it, so on its return the check
+// never judges against it. A load lost while commanded 3000 W, above its floor,
+// and seen running on its return is judged from its floor: the floor passes on
+// stale data, and 2000 W or 3000 W on a stale grid or a stale draw is a raise
+// and fails. Seen stopped, it is judged from off, so even its floor on stale
+// data fails. On fresh data 2000 W is an ordinary raise from the floor and
+// passes: the 3000 W change was confirmed before the loss, so no change awaits
+// confirmation. Each command is sent four times; only the first can fail.
+func TestLostCommandIsNeverInForceOnReturn(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	grid := func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) }
+	draw := func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) }
+	fresh := func(*core.Inputs, time.Time) {}
+	for name, tc := range map[string]struct {
+		spoil   func(*core.Inputs, time.Time)
+		running bool
+		cmdW    float64
+		fails   string
+	}{
+		"seen running, grid stale, 3000 W":    {grid, true, 3000, "the grid measurement is stale"},
+		"seen running, grid stale, 2000 W":    {grid, true, 2000, "the grid measurement is stale"},
+		"seen running, draw stale, 3000 W":    {draw, true, 3000, "the load's draw measurement is stale"},
+		"seen running, draw stale, 2000 W":    {draw, true, 2000, "the load's draw measurement is stale"},
+		"seen running, grid stale, the floor": {grid, true, floor, ""},
+		"seen running, draw stale, the floor": {draw, true, floor, ""},
+		"seen stopped, grid stale, the floor": {grid, false, floor, "the grid measurement is stale"},
+		"seen running, fresh, 2000 W":         {fresh, true, 2000, ""},
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		c.StartFrom(w(3000), coretest.At(-10*time.Second))
+		in := coretest.Fresh(coretest.At(0))
+		in.RunState, in.LoadDraw.Value = protect.Running, 3000
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(3000)) // confirms the 3000 W change
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+		}
+		if len(rec.errs) != 0 {
+			t.Fatalf("%s, setup: %v", name, rec.errs)
+		}
+		for i := range 4 {
+			now := coretest.At(105*time.Second + time.Duration(i)*5*time.Second)
+			back := coretest.Fresh(now)
+			back.RunState = protect.Stopped
+			if tc.running {
+				back.RunState, back.LoadDraw.Value = protect.Running, 2000
+			}
+			tc.spoil(&back, now)
+			c.Judge(coretest.Cfg, back, now, w(tc.cmdW))
+			if i == 0 {
+				switch {
+				case tc.fails == "" && len(rec.errs) != 0:
+					t.Errorf("%s: %v, want no failure", name, rec.errs)
+				case tc.fails != "" && (len(rec.errs) != 1 || !strings.Contains(rec.errs[0], tc.fails)):
+					t.Errorf("%s: %v, want one failure naming %q", name, rec.errs, tc.fails)
+				}
+				wantPrev := 0.0
+				if tc.running {
+					wantPrev = floor
+				}
+				if got := c.Seen()[len(c.Seen())-1].Prev.W; got != wantPrev {
+					t.Errorf("%s: judged from %v W, want %v W", name, got, wantPrev)
+				}
+			}
+		}
+		if want := min(len(tc.fails), 1); len(rec.errs) != want {
+			t.Errorf("%s, sent again on the same evidence: %v, want %d failure(s)", name, rec.errs, want)
+		}
+	}
+}
+
+// OBL-SAFETY-001.C2, OBL-SAFETY-001.C7, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
+// the loss voids the check's record of the command in force, so the takeover
+// at the floor on the load's return is a change from off whatever the load
+// was commanded before the loss, even its floor. A raise to 2000 W after it
+// fails as unconfirmed when the only draw was received before the takeover,
+// and is judged by the normal confirmation rule (here tightened to a response
+// time) when the draw was received after it: within the response time it
+// still fails, past it it passes. The control rows lose the load at 3000 W.
+// Each command is sent twice; only the first can fail.
+func TestTakeoverOnReturnIsAChangeEvenAtTheLostLevel(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	const response = 10 * time.Second
+	for name, tc := range map[string]struct {
+		lostW  float64
+		drawAt time.Duration // when the draw seen at the raise was received
+		fails  bool
+	}{
+		"lost at its floor, draw before the takeover":    {floor, 100 * time.Second, true},
+		"lost at 3000 W, draw before the takeover":       {3000, 100 * time.Second, true},
+		"lost at its floor, draw within the response":    {floor, 112 * time.Second, true},
+		"lost at its floor, draw past the response time": {floor, 116 * time.Second, false},
+		"lost at 3000 W, draw past the response time":    {3000, 116 * time.Second, false},
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		c.Tighten(func(ch Change, r site.Reading) bool { return r.Received.Sub(ch.At) > response })
+		c.StartFrom(w(tc.lostW), coretest.At(-20*time.Second))
+		in := coretest.Fresh(coretest.At(0))
+		in.RunState, in.LoadDraw.Value = protect.Running, tc.lostW
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(tc.lostW)) // confirms the change
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+		}
+		back := coretest.Fresh(coretest.At(105 * time.Second))
+		back.RunState, back.LoadDraw.Value = protect.Running, 3000
+		back.LoadDraw.Received = coretest.At(100 * time.Second)
+		c.Judge(coretest.Cfg, back, coretest.At(105*time.Second), w(floor)) // the takeover
+		if len(rec.errs) != 0 {
+			t.Fatalf("%s, setup and takeover: %v", name, rec.errs)
+		}
+		for i := range 2 {
+			now := coretest.At(120*time.Second + time.Duration(i)*5*time.Second)
+			raise := coretest.Fresh(now)
+			raise.RunState, raise.LoadDraw.Value = protect.Running, 3000
+			raise.LoadDraw.Received = coretest.At(tc.drawAt)
+			c.Judge(coretest.Cfg, raise, now, w(2000))
+			if i == 0 {
+				switch {
+				case !tc.fails && len(rec.errs) != 0:
+					t.Errorf("%s: %v, want no failure", name, rec.errs)
+				case tc.fails && (len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "from 1400 W to 2000 W") ||
+					!strings.Contains(rec.errs[0], "is unconfirmed")):
+					t.Errorf("%s: %v, want one failure naming the unconfirmed change", name, rec.errs)
+				}
+			}
+		}
+		if want := map[bool]int{true: 1}[tc.fails]; len(rec.errs) != want {
+			t.Errorf("%s, sent again on the same evidence: %v, want %d failure(s)", name, rec.errs, want)
 		}
 	}
 }
@@ -953,11 +1157,11 @@ func ticks(c core.Config, from float64, ts []tick, edit func(in *core.Inputs), s
 	rec := &recorder{}
 	chk := New(rec)
 	if from > 0 {
-		chk.StartFrom(w(from), at(-time.Hour))
+		chk.StartFrom(w(from), coretest.At(-time.Hour))
 	}
 	for _, x := range ts {
-		now := at(x.d)
-		in := fresh(now)
+		now := coretest.At(x.d)
+		in := coretest.Fresh(now)
 		in.LoadDraw.Value = from
 		in.Site.Grid.Value = x.grid
 		if x.stale {
@@ -966,7 +1170,7 @@ func ticks(c core.Config, from float64, ts []tick, edit func(in *core.Inputs), s
 		if edit != nil {
 			edit(&in)
 		}
-		chk.judge(c, in, now, x.cmd)
+		chk.Judge(c, in, now, x.cmd)
 	}
 	var out []string
 	for _, e := range rec.errs {
@@ -980,7 +1184,7 @@ func ticks(c core.Config, from float64, ts []tick, edit func(in *core.Inputs), s
 // limitCfg is a site with a 5000 W import limit that import may stay above
 // for a minute.
 func limitCfg() core.Config {
-	c := cfg
+	c := coretest.Cfg
 	c.ImportLimitW = 5000
 	c.Control.CapTime = time.Minute
 	return c
@@ -1038,8 +1242,8 @@ func TestImportLimitStretchBounds(t *testing.T) {
 	keep := w(3000)
 	// Starts at the reading's receive time, not the tick's.
 	early := func(in *core.Inputs) {
-		if in.Site.Grid.Received.Equal(at(0)) {
-			in.Site.Grid.Received = at(-5 * time.Second)
+		if in.Site.Grid.Received.Equal(coretest.At(0)) {
+			in.Site.Grid.Received = coretest.At(-5 * time.Second)
 		}
 	}
 	if got := ticks(c, 3000, []tick{{0, 5500, false, keep}, {55 * time.Second, 5500, false, keep}}, early, lim); len(got) != 1 {
@@ -1083,7 +1287,7 @@ func TestRiseBeyondCapHeadroomFails(t *testing.T) {
 		{"import limit alone", 5000, 0},
 		{"peak cap alone", 0, 5000},
 	} {
-		c := cfg
+		c := coretest.Cfg
 		c.ImportLimitW = caps.limit
 		peak := func(in *core.Inputs) { in.PeakCapW = caps.peakW }
 		for _, x := range []struct {
@@ -1117,14 +1321,14 @@ func TestRiseBeyondCapHeadroomFails(t *testing.T) {
 		}
 	}
 	// A resume is a start: judged from zero though the last command was 2000 W.
-	c := cfg
+	c := coretest.Cfg
 	c.ImportLimitW = 5000
 	rec := &recorder{}
 	chk := New(rec)
-	chk.StartFrom(w(2000), at(-time.Hour))
-	in := fresh(at(0))
+	chk.StartFrom(w(2000), coretest.At(-time.Hour))
+	in := coretest.Fresh(coretest.At(0))
 	in.Site.Grid.Value = 4000
-	chk.judgeSent(c, in, at(0), w(1400), true)
+	chk.JudgeSent(c, in, coretest.At(0), w(1400), true)
 	if !slicesContain(rec.errs, head) {
 		t.Errorf("resume at 1400 W into 1000 W of headroom: %v, want a headroom failure", rec.errs)
 	}
@@ -1191,7 +1395,7 @@ func TestRequestFollowedBeyondAHigherConstraintFails(t *testing.T) {
 			append(wait(5), step{w(4000), forced(4000)}), ""},
 	}
 	for _, x := range cases {
-		c := cfg
+		c := coretest.Cfg
 		c.Load.Protections = x.d
 		got := run(c, x.peakW, x.steps, true)
 		if x.want == "" && len(got) != 0 || x.want != "" && (len(got) != 1 || !strings.Contains(got[0], x.want)) {

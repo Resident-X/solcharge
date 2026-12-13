@@ -1,7 +1,7 @@
 id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C4
 type: criterion
 title: The core names a configuration that would leave a load unable ever to run
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
     type: criterion-of
+attributes:
+  deprecation_reason: No requirement criterion stood behind the core reporting an unusable configuration; the need is now REQ-CONFIG-REFUSED-001.C4, built with configuration refusal under TSK-RUNNING-SYSTEM.

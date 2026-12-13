@@ -24,7 +24,7 @@ var layers = map[string]int{
 
 // notCore are packages under internal/core that are test helpers, not layers
 // of the decision core.
-var notCore = map[string]bool{"internal/core/safetycheck": true}
+var notCore = map[string]bool{"internal/core/safetycheck": true, "internal/core/coretest": true}
 
 // forbiddenImports give a package a clock, file, network or process facility,
 // or other input or output.

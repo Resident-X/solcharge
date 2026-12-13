@@ -1,4 +1,4 @@
-package safetycheck
+package safetycheck_test
 
 import (
 	"errors"

@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-CORE-STATE-AND-BOUNDARIES-C5-INSPECTION
+type: evidence
+title: inspection evidence for SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C5
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-13"
+artifact:
+  kind: external
+  reference: internal/core/coretest/coretest.go
+  artifact_version: 4c653a8d8501f53a26e7f9810f6a9feba0824a2c
+  verifier: claude-opus-5-5 (independent reviewer, WF-REVIEW run crun-25c4261fd5719e5a)
+rationale: |-
+  The shared start time, freshness helpers (R, Sourced, Fresh), base configuration (Cfg), stale-input cases (StaleInputs) and the closed-loop harness (Loop) are defined once in internal/core/coretest; a grep over every core test file finds no time.Date start time and no redefinition of cfg, fresh, staleInputs or the loop, and no non-test file imports coretest. Inspected by the independent WF-REVIEW reviewer and by the final cold review at this version.
+links:
+  - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C5
+    type: satisfies

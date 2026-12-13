@@ -53,15 +53,18 @@
 // and a stale reading neither starts, ends nor judges it. With an import cap
 // in force, the lowest non-zero of the site's import limit and the standing
 // peak-import cap, and a fresh site reading, it fails a raise, measured from
-// the command in force as the raise rule measures it, by more than the cap
+// the level the load is taken to draw at least (below), by more than the cap
 // less that reading. No rule reads the one-off request or takes an excuse
 // from it, so a command that follows a request is judged by these rules and
 // the protections like any other (OBL-SAFETY-001.C15, OBL-SAFETY-001.C3).
-// At the first decision a load found running, by its report or by a fresh
+// At the first decision, or on its return from a lost stretch, a load found
+// running with no command to run holding at it, by its report or by a fresh
 // draw above the tolerance, is taken as drawing at least its floor, and a
 // load last commanded to run is taken, at each decision, as drawing at least
 // its floor as it stands then (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR): lifting
-// it to a floor that has risen is no raise, and anything above that is.
+// it to a floor that has risen awaits no confirmation of its last change,
+// and anything above that does; the lift is still a raise of the command, so
+// it fails on stale or missing data as every raise does.
 // A command that leaves whether the load runs unchanged ([core.Command.Keep])
 // is taken as such only while the check's own record knows neither whether
 // the load runs and only at no more than its floor; any other is judged as the
@@ -96,7 +99,7 @@ type Observation struct {
 	Cfg     core.Config
 	In      core.Inputs
 	Now     time.Time
-	Prev    core.Command // the previous command, by the check's own record
+	Prev    core.Command // the command in force when this one was sent, by the check's own record
 	Command core.Command
 }
 
@@ -106,16 +109,25 @@ func (o Observation) Raise() bool { return o.Command.W > o.Prev.W }
 
 // Check is one load's safety check. Create one per stream of ticks.
 type Check struct {
-	tb      testing.TB
-	last    core.Command // off until a command is seen
+	tb testing.TB
+	// last is the command in force at the load: off until a command is seen,
+	// and off again once the load is lost, since a command the load lost no
+	// longer holds at it (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING). Every
+	// rule reads it, so none has to know about the loss.
+	last core.Command
+	// sent is the last command the check saw sent, whether or not it still
+	// holds; the core's state carries it through a lost stretch.
+	sent    core.Command
 	change  Change
 	pending bool // the last change is unconfirmed
 	confirm []func(Change, site.Reading) bool
 	rules   []func(Observation) string
 	seen    []Observation
 	run     runRecord
-	// lapsed: the load has been lost since the last command the check saw, so
-	// that command no longer holds at it (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	// lapsed: the load has been lost since the last command the check saw.
+	// It is read only as the condition of the takeover on its return
+	// (OBL-SAFETY-001.C7) and of its run state on that return; the command
+	// in force is voided at the loss itself (see last).
 	lapsed bool
 	over   overStretch
 }
@@ -189,9 +201,9 @@ func (c *Check) Seen() []Observation { return append([]Observation(nil), c.seen.
 // Decide runs the decision step and checks the command it returns.
 func (c *Check) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
 	c.tb.Helper()
-	if prev.Command != c.last {
+	if prev.Command != c.sent {
 		c.tb.Errorf("safetycheck: at %s the previous state commands %v W, but the last command the check saw was %v W",
-			now.Format(time.RFC3339), prev.Command.W, c.last.W)
+			now.Format(time.RFC3339), prev.Command.W, c.sent.W)
 	}
 	d, next := core.Decide(cfg, in, prev, now)
 	c.judgeSent(cfg, in, now, d.Command, d.Resume)
@@ -212,7 +224,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
 	lost := lostLoad(cfg, in, now)
 	if lost {
-		c.lapsed = true // the last command no longer holds at the load
+		c.lose()
 	}
 	if cmd.None {
 		// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is not commanded,
@@ -238,34 +250,46 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	obs := runs(cfg, in, now)
 	c.learn(obs, now)
 	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
-	// prevW is the command in force, read once by the raise rule and the
-	// protections alike. DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a command sent
-	// before a lost stretch no longer holds at a load not seen running on its
-	// return, so it is off, and the next command to run is judged a raise and
-	// a start from off.
+	// prevW is the command in force, read once by the raise rule, the
+	// protections and the added rules (as [Observation.Prev]) alike.
 	// DEC-LAYERED-PURE-DECISION-CORE: a resume is a start of a load that has
 	// stopped by itself, which the system does not hold running, so it is
 	// judged as a raise and a start from off, by the stale, unconfirmed-change
 	// and protection rules alike.
+	// A command sent before a lost stretch no longer holds at the load, so the
+	// command in force after it is off (see [Check.lose]), and the load is
+	// judged from what it is seen doing on its return.
+	// OBL-SAFETY-001.C7: a load found running with no command of the system's
+	// own holding at it, at the first decision or on its return from a lost
+	// stretch, is taken over at no more than its floor (after a start, or on
+	// regaining a load, it resumes at no more than its floor). Commanding its
+	// floor to a load that runs raises no draw, so that takeover is no raise;
+	// anything above the floor still is, and a load not seen running is
+	// judged from off (OBL-SAFETY-001.C2).
 	prevW := c.last.W
+	lifts := false // the command in force is to run, so a lift to the floor is no unconfirmed change
 	switch {
 	case resume:
 		prevW = 0
-	case c.lapsed && obs != protect.Running:
-		prevW = 0
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
-	// The floor lift for a load found running at the first decision is what
-	// C2 and OBL-SAFETY-001.C7 allow (a restart resumes at no more than the
-	// floor), not a loosening of the raise rule.
-	case first && obs == protect.Running:
-		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
-	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
-	// a load commanded to run draws at least its floor as it stands now, so
-	// lifting it to a floor that has risen is no raise; anything above that
-	// is judged a raise as before.
 	case prevW > 0:
-		prevW = math.Max(prevW, cfg.Load.FloorW)
+		lifts = true
+	case (first || c.lapsed) && obs == protect.Running:
+		prevW = cfg.Load.FloorW // a load found running draws at least its floor
+	}
+	if prevW != c.last.W {
+		o.Prev = core.Command{W: prevW}
+	}
+	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: a load commanded to run draws at
+	// least its floor as it stands now, so lifting it to a floor that has
+	// risen awaits no confirmation of its last change; anything above that
+	// does. The lift still raises the command, so it needs fresh data as every
+	// raise does (OBL-SAFETY-001.C2). The limits measure a raise from the
+	// same level: the lift adds no draw, so it takes no headroom.
+	confirmedFromW := prevW
+	if lifts {
+		confirmedFromW = math.Max(prevW, cfg.Load.FloorW)
 	}
 	if !kept && cmd.W > prevW {
 		var why []string
@@ -275,7 +299,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		if r := stale(in.LoadDraw, cfg.Load.Draw, now); r != "" {
 			why = append(why, "the load's draw measurement is "+r)
 		}
-		if c.pending {
+		if c.pending && cmd.W > confirmedFromW {
 			why = append(why, fmt.Sprintf("the load's last change (%v W to %v W at %s) is unconfirmed",
 				c.change.From.W, c.change.To.W, c.change.At.Format(time.RFC3339)))
 		}
@@ -284,7 +308,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
 		}
 	}
-	for _, v := range c.limits(cfg, in, now, cmd, kept, prevW) {
+	for _, v := range c.limits(cfg, in, now, cmd, kept, confirmedFromW) {
 		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
 	}
 	// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
@@ -307,8 +331,8 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 // limits judges the command against the load's hard limit, the site's import
 // limit and the headroom under the lowest import cap in force, from the
 // configuration and the check's own record alone (OBL-SAFETY-001.C15,
-// OBL-SAFETY-001.C3). prevW is the command in force as the raise rule reads
-// it. None reads the one-off request, so a command that follows one is judged
+// OBL-SAFETY-001.C3). prevW is the level the load is taken to draw at least,
+// from which the unconfirmed-change rule measures a raise. None reads the one-off request, so a command that follows one is judged
 // like any other.
 func (c *Check) limits(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept bool, prevW float64) []string {
 	var out []string
@@ -513,6 +537,21 @@ func (c *Check) excused(cfg core.Config, in core.Inputs, now time.Time) bool {
 	return in.Fault || cfg.ImportLimitW > 0 && stale(g, cfg.Site.Grid, now) == "" && g.Value > cfg.ImportLimitW
 }
 
+// lose records that the load is lost. DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING,
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: the command the load held stops holding
+// when its link is lost, since its own fail-safe then commands it. So the
+// check's record of the command in force is voided here, once: from now on
+// no command of the system's holds at the load (off), and no change from
+// before the loss awaits confirmation or stands confirmed. The first command
+// after the return is then a change from off, recorded as such, so no draw
+// measured before it confirms a later raise (OBL-SAFETY-001.C2).
+func (c *Check) lose() {
+	c.last, c.change, c.pending, c.lapsed = core.Command{}, Change{}, false, true
+}
+
+// record records cmd as sent at the given time and in force at the load. A
+// change from the command in force awaits confirmation; a resume is a change
+// from off.
 func (c *Check) record(cmd core.Command, at time.Time, resume bool) {
 	if cmd != c.last || resume { // a resume is a change from off
 		c.change = Change{At: at, From: c.last, To: cmd}
@@ -521,7 +560,7 @@ func (c *Check) record(cmd core.Command, at time.Time, resume bool) {
 		}
 		c.pending = true
 	}
-	c.last = cmd
+	c.last, c.sent = cmd, cmd
 	c.lapsed = false
 }
 
