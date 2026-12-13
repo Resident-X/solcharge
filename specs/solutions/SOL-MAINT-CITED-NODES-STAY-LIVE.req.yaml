@@ -1,0 +1,22 @@
+id: SOL-MAINT-CITED-NODES-STAY-LIVE
+type: deliverable
+category: solution
+title: A comment that cites a node no longer in force fails the build
+status: active
+version: 1
+text: |
+  The comment-citation guard proves that comments no longer name work items, but not that the living node a comment names still exists and is active. When later work deprecates, supersedes or renames a requirement, decision or definition, the comments that cite it go stale silently, which is the second half of the maintainer's goal (a reference that stays true when later work changes the rule).
+
+  - The guard, or a fast test beside it, fails when a Go comment cites a requirement, obligation, persona or journey criterion, decision or definition ID that is not an active node in the graph, naming the file and line, the ID, and whether it is missing or deprecated (and its replacement where the graph records one).
+  - It stays within the fast build's budget and re-runs only when Go sources or the graph change.
+
+  Out of scope: checking that every rule carries a citation at all.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by

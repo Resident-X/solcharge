@@ -43,6 +43,20 @@
 // (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING) is not stopped by a command to
 // off, and that stop counts toward its limit on stops, so it is no exception
 // to them.
+// It fails any command above the load's configured maximum draw, the one hard
+// limit it can see for a load (DEF-HARD-LIMIT). Once fresh site readings have
+// shown import above the site's import limit for at least the configured cap
+// time, and the latest fresh reading is still above it, it fails any command
+// that is neither off nor strictly below the command in force when that
+// stretch began; the stretch starts at the receive time of the first fresh
+// reading above the limit and ends at the first fresh reading at or below it,
+// and a stale reading neither starts, ends nor judges it. With an import cap
+// in force, the lowest non-zero of the site's import limit and the standing
+// peak-import cap, and a fresh site reading, it fails a raise, measured from
+// the command in force as the raise rule measures it, by more than the cap
+// less that reading. No rule reads the one-off request or takes an excuse
+// from it, so a command that follows a request is judged by these rules and
+// the protections like any other (OBL-SAFETY-001.C15, OBL-SAFETY-001.C3).
 // At the first decision a load found running, by its report or by a fresh
 // draw above the tolerance, is taken as drawing at least its floor, and a
 // load last commanded to run is taken, at each decision, as drawing at least
@@ -103,6 +117,14 @@ type Check struct {
 	// lapsed: the load has been lost since the last command the check saw, so
 	// that command no longer holds at it (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	lapsed bool
+	over   overStretch
+}
+
+// overStretch is the check's own record of a stretch of fresh site readings
+// above the site's import limit.
+type overStretch struct {
+	since time.Time // receive time of its first reading; zero for none
+	fromW float64   // the command in force when it began
 }
 
 // runRecord is the check's own record of whether the load runs, for the
@@ -193,8 +215,9 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		c.lapsed = true // the last command no longer holds at the load
 	}
 	if cmd.None {
-		// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a lost load is not commanded,
+		// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is not commanded,
 		// so nothing is sent, and nothing changes the check's record.
+		c.overLimit(cfg, in, now, 0) // a lost load's command no longer holds: off
 		if !lost {
 			c.tb.Errorf("safetycheck: at %s nothing is sent to a load that is not lost (last report %s, loss bound %s)",
 				now.Format(time.RFC3339), in.LastReport.Format(time.RFC3339), cfg.LossBound)
@@ -202,7 +225,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		c.seen = append(c.seen, o)
 		return
 	}
-	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, .C5: and nothing but nothing is
+	// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: and nothing but nothing is
 	// sent to a lost load: a stop, a hold or a raise alike fails.
 	if lost {
 		c.tb.Errorf("safetycheck: at %s command %v W is sent while the load is lost (last report %s, loss bound %s)",
@@ -237,7 +260,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	// floor), not a loosening of the raise rule.
 	case first && obs == protect.Running:
 		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
-	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
 	// a load commanded to run draws at least its floor as it stands now, so
 	// lifting it to a floor that has risen is no raise; anything above that
 	// is judged a raise as before.
@@ -261,7 +284,10 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
 		}
 	}
-	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
+	for _, v := range c.limits(cfg, in, now, cmd, kept, prevW) {
+		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
+	}
+	// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
 	if !in.FailSafeConfirmed && cmd.W > cfg.Load.FloorW {
 		c.tb.Errorf("safetycheck: at %s the command takes the load to %v W, above its %v W floor, while its fail-safe is not confirmed armed",
 			now.Format(time.RFC3339), cmd.W, cfg.Load.FloorW)
@@ -276,6 +302,69 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	}
 	c.seen = append(c.seen, o)
 	c.record(cmd, now, resume)
+}
+
+// limits judges the command against the load's hard limit, the site's import
+// limit and the headroom under the lowest import cap in force, from the
+// configuration and the check's own record alone (OBL-SAFETY-001.C15,
+// OBL-SAFETY-001.C3). prevW is the command in force as the raise rule reads
+// it. None reads the one-off request, so a command that follows one is judged
+// like any other.
+func (c *Check) limits(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept bool, prevW float64) []string {
+	var out []string
+	// DEF-HARD-LIMIT: the load's configured maximum draw.
+	if cmd.W > cfg.Control.MaxW {
+		out = append(out, fmt.Sprintf("is above the load's configured maximum draw of %v W", cfg.Control.MaxW))
+	}
+	g := in.Site.Grid
+	gridFresh := stale(g, cfg.Site.Grid, now) == ""
+	// REQ-CAP-REDUCTION-001.C1: import may stay above the site's import limit
+	// for no longer than the configured time.
+	if since, fromW, due := c.overLimit(cfg, in, now, prevW); due && cmd.W > 0 && !(cmd.W < fromW) {
+		out = append(out, fmt.Sprintf("is neither off nor below the %v W in force when import went above the %v W import limit at %s, %s ago (cap time %s, import now %v W)",
+			fromW, cfg.ImportLimitW, since.Format(time.RFC3339), now.Sub(since), cfg.Control.CapTime, g.Value))
+	}
+	// REQ-RAISE-UNDER-CAP-001.C1, .C2: no rise or start into more than the
+	// headroom the lowest import cap in force leaves.
+	if capW := lowestCap(cfg.ImportLimitW, in.PeakCapW); capW > 0 && gridFresh && !kept && cmd.W > prevW {
+		if room := capW - g.Value; cmd.W-prevW > room {
+			out = append(out, fmt.Sprintf("raises the load from %v W by %v W, beyond the %v W headroom under the %v W import cap (import %v W)",
+				prevW, cmd.W-prevW, room, capW, g.Value))
+		}
+	}
+	return out
+}
+
+// overLimit brings the check's record of the stretch above the site's import
+// limit up to the tick, fromW being the command in force, and reports when it
+// began, the command in force then, and whether a command is now judged by
+// it: the latest reading is fresh and still above the limit, and the stretch
+// has lasted at least the configured cap time. A stale reading changes
+// nothing and judges nothing.
+func (c *Check) overLimit(cfg core.Config, in core.Inputs, now time.Time, fromW float64) (time.Time, float64, bool) {
+	g := in.Site.Grid
+	if !(cfg.ImportLimitW > 0) || stale(g, cfg.Site.Grid, now) != "" {
+		return c.over.since, c.over.fromW, false
+	}
+	if !(g.Value > cfg.ImportLimitW) {
+		c.over = overStretch{}
+		return time.Time{}, 0, false
+	}
+	if c.over.since.IsZero() {
+		c.over = overStretch{since: g.Received, fromW: fromW}
+	}
+	return c.over.since, c.over.fromW, now.Sub(c.over.since) >= cfg.Control.CapTime
+}
+
+// lowestCap is the lowest non-zero of the caps, zero for none.
+func lowestCap(caps ...float64) float64 {
+	low := 0.0
+	for _, w := range caps {
+		if w > 0 && (low == 0 || w < low) {
+			low = w
+		}
+	}
+	return low
 }
 
 // lostLoad is the check's own reading of a lost load: it has never reported,

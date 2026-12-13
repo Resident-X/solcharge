@@ -175,7 +175,7 @@ func (pl *plant) command(now time.Time, a Action) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1, .C2: every recorded day is replayed tick by
+// DEC-PREDECESSOR-DIVERGENCES, OBL-SAFETY-001: every recorded day is replayed tick by
 // tick through the predecessor engine and the new core, fed the same inputs,
 // with the predecessor in its solar mode on its daemon defaults, a car plugged
 // in all day and never full, stepped every five seconds; the plant follows
@@ -189,7 +189,7 @@ func (pl *plant) command(now time.Time, a Action) {
 // all five parts of its key. A location that is set but holds no feed file, or
 // a feed file the reader does not read, fails.
 // PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
-// (SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C4): once every day the location holds
+// (DEC-PREDECESSOR-DIVERGENCES): once every day the location holds
 // has been replayed in the run, each attribution entry that matched no
 // differing tick fails the test by name; a filtered or partial run reports
 // nothing on unused entries.
@@ -268,7 +268,7 @@ func syntheticReplay() (*parity.Harness, []realdays.Day) {
 }
 
 // PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C4: once a replay has run every day it
+// DEC-PREDECESSOR-DIVERGENCES: once a replay has run every day it
 // was given to its end, an attribution entry that matched no differing tick
 // fails the replay, naming the entry and the divergence it cites; checked
 // with synthetic days, so it runs without recorded data.
@@ -291,7 +291,7 @@ func TestFullReplayFailsAnUnusedAttributionEntry(t *testing.T) {
 }
 
 // PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C4: a replay that leaves a day out
+// DEC-PREDECESSOR-DIVERGENCES: a replay that leaves a day out
 // reports nothing on unused attribution entries, though an entry is unused:
 // the day left out might have used it.
 func TestPartialReplayReportsNoUnusedAttributionEntry(t *testing.T) {
@@ -307,7 +307,7 @@ func TestPartialReplayReportsNoUnusedAttributionEntry(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: the predecessor's run of surplus evidence
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the predecessor's run of surplus evidence
 // spans its own latest change where its measured samples supporting a level
 // above its current reach back past that change, the samples it set aside
 // while the change took effect bridged over; a run that starts after the
@@ -344,7 +344,7 @@ func TestEvidenceSpansChange(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: the predecessor's measured run met its
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the predecessor's measured run met its
 // need where, from its first to its latest measured site sample, it already
 // lasted clamp(Δ × EvidenceSPerA, EvidenceMin, ProvenWindow) for the level it
 // rose to, without time counted on to the decision; a shorter run, a run

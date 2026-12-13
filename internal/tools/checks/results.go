@@ -32,6 +32,10 @@ type Results struct {
 	Output map[string]string
 	// Packages is how many packages reported a result.
 	Packages int
+	// Cached is how many of them took their results from the test cache,
+	// read from go test's own per-package marker, the package's output line
+	// "ok  \t<pkg>\t(cached)" (PER-MAINTAINER-001.C5).
+	Cached int
 	// Suite is the sum of the times the top-level tests reported, passing,
 	// failing or skipped; a subtest's time is already in its parent's. A
 	// cached result replays its test's original time, so the sum is the same
@@ -92,6 +96,9 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 				out[name] = &strings.Builder{}
 			}
 			out[name].WriteString(e.Output)
+			if e.Test == "" && cachedLine(e.Output) {
+				res.Cached++
+			}
 		case "fail":
 			if e.Test == "" {
 				res.Packages++
@@ -120,6 +127,15 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 	}
 	sort.Strings(res.OverBudget)
 	return res, sc.Err()
+}
+
+// cachedLine reports whether a package's output line is go test's marker
+// for results taken from the test cache: "ok", the package, then a field
+// that starts with "(cached)", tab-separated ("(cached) [no tests to run]" for
+// a package with no test to run).
+func cachedLine(line string) bool {
+	f := strings.Split(strings.TrimRight(line, "\n"), "\t")
+	return len(f) >= 3 && strings.TrimSpace(f[0]) == "ok" && strings.HasPrefix(strings.TrimSpace(f[2]), "(cached)")
 }
 
 func hasPrefix(list []string, prefix string) bool {

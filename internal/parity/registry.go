@@ -221,7 +221,7 @@ var Registry = map[string]Entry{
 	// and caps or confirms on it: a draw above the core's command beyond the
 	// tolerance has not followed it, so the core holds its command, naming
 	// the unconfirmed change, for as long as the predecessor draws so
-	// (SOL-CORE-RAISE-AND-START.C3).
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	"TestCarLimitedTracksCar":              excluded(rise),
 	"TestSolarStartDelayRampAndReason":     excluded(rise),
 	"TestStartDelayNeedsContinuousSurplus": excluded(rise),

@@ -2,11 +2,11 @@ id: SOL-MAINT-DAILY-RUN-FIRES.C2
 type: criterion
 title: A pull request opened after the merge restores main's saved test cache
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
-text: |-
-  After the cached build checks merge and a check round has run on main, the first check round of the next pull request restores the cache main saved for each platform and reuses its test results. Proven by that run's log showing the restore from main's key prefix and the cached test results. If it does not, the cause is found and fixed in this solution. Out of scope: the cache key scheme, which the cached build checks solution sets.
+text: |
+  After the cached build checks merge and a check round has run on main, the first check round of the next pull request restores the cache main saved for each platform and reuses its test results. The round's log states how many packages took their test results from the cache, read from go test's own per-package cache marker, next to how many were tested. Proven by that run's log showing the restore from main's key prefix and a cached-package count above zero. If it does not, the cause is found and fixed in this solution. Out of scope: the cache key scheme, which the cached build checks solution sets.
 links:
   - target: SOL-MAINT-DAILY-RUN-FIRES
     type: criterion-of

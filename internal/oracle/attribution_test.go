@@ -139,7 +139,7 @@ var recordedDays = &parity.Harness{
 // attribution map the recorded-day replay judges by cites a divergence
 // DEC-PREDECESSOR-DIVERGENCES lists, keyed by a binding constraint the core
 // names, a direction and a hold reason of the predecessor's, so the map is
-// checked without recorded days (SOL-CORE-RECORDED-DAY-PARITY.C1).
+// checked without recorded days (DEC-PREDECESSOR-DIVERGENCES).
 func TestAttributionCitesListedDivergences(t *testing.T) {
 	listed, err := parity.ListedDivergences()
 	if err != nil {
@@ -161,7 +161,7 @@ func TestAttributionCitesListedDivergences(t *testing.T) {
 // PER-MAINTAINER-001.C2, DEC-REBUILD-WITH-PREDECESSOR-PARITY: the attribution
 // map's hold reasons are taken from the predecessor's own Hold values, not
 // typed as strings: every entry's Hold is the conversion of a Hold constant
-// the predecessor's code declares (SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C4).
+// the predecessor's code declares (DEC-PREDECESSOR-DIVERGENCES).
 func TestAttributionHoldsAreThePredecessorsOwn(t *testing.T) {
 	fset := token.NewFileSet()
 	holds := map[string]bool{} // the Hold constants the predecessor declares
@@ -225,7 +225,7 @@ func TestAttributionHoldsAreThePredecessorsOwn(t *testing.T) {
 // on an evidence, gap or hysteresis hold require a short run, the pairing
 // and run-break entries a run that met its need, and every other entry, those
 // whose hold means the predecessor did not rise among them, declares it a
-// don't-care (SOL-CORE-RECORDED-DAY-PARITY.C1).
+// don't-care (DEC-PREDECESSOR-DIVERGENCES).
 func TestAttributionDeclaresMeasuredRun(t *testing.T) {
 	rises := map[string]bool{string(HoldEvidence): true, string(HoldGap): true, string(HoldHyst): true}
 	for d, key := range attribution {

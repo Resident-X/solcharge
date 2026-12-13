@@ -137,10 +137,10 @@ func moduleFiles(t *testing.T) (root string, files []string) {
 	return root, files
 }
 
-// SOL-CORE-FOUNDATION.C3, SOL-CORE-FOUNDATION.C7: no file anywhere in the
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY, DEC-LAYERED-PURE-DECISION-CORE: no file anywhere in the
 // module reaches the predecessor's decision step other than through
 // parityStep, so every oracle test that calls it runs through the harness.
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C3: no non-test file outside the parity
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: no non-test file outside the parity
 // and oracle packages imports the parity harness.
 func TestDecisionStepOnlyThroughParityStep(t *testing.T) {
 	root, files := moduleFiles(t)
@@ -163,11 +163,11 @@ func TestDecisionStepOnlyThroughParityStep(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3, SOL-CORE-FOUNDATION.C7: the guard catches each way
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY, DEC-LAYERED-PURE-DECISION-CORE: the guard catches each way
 // a file could reach the predecessor's decision step other than through
 // parityStep, so it cannot pass vacuously; inside parityStep, Step may only
 // be called, never held as a value.
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C3: the guard fails on a non-test import
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the guard fails on a non-test import
 // of the parity harness from outside the parity and oracle packages, under
 // any import name, and allows it from any test file.
 func TestDecisionStepGuardCatchesBypasses(t *testing.T) {

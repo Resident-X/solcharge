@@ -14,10 +14,10 @@ const mod = "example.com/m"
 
 func jsonl(lines ...string) *strings.Reader { return strings.NewReader(strings.Join(lines, "\n")) }
 
-// SOL-CORE-FOUNDATION.C1: a fast test over the per-test budget fails the
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast test over the per-test budget fails the
 // checks, naming its package, its name and its time; subtests and tests
 // within budget do not, and failing tests are named by package and test.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C2: the suite's time is the sum of its
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the suite's time is the sum of its
 // top-level tests' reported times, failing and skipped ones included,
 // subtests and package times not.
 // PER-MAINTAINER-001.C5
@@ -81,12 +81,12 @@ func tests(seconds ...float64) *strings.Reader {
 	return jsonl(ev...)
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C2: a check round fails when the fast suite's
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a check round fails when the fast suite's
 // top-level tests together take longer than the suite budget, naming the total
 // and the slowest tests, still fails on one test over the per-test budget and
 // on checks over the build budget, and passes within all three, at each
 // budget exactly included.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C7: every budget failure is reported through
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: every budget failure is reported through
 // the round's marker lines and its final failing line, in their current form.
 // PER-MAINTAINER-001.C5
 func TestRoundFailsOverItsBudgets(t *testing.T) {
@@ -140,7 +140,7 @@ func TestRoundFailsOverItsBudgets(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C4: the checks tool has no tuning values of
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the checks tool has no tuning values of
 // its own: it refuses to run, before any check starts, when a budget or the
 // full run's workflow file is not given, or a budget is not above zero.
 // PER-MAINTAINER-001.C5
@@ -175,12 +175,12 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C8: the full run's test invocation forces
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full run's test invocation forces
 // every test, slow ones included, to re-run (-count=1, no -short), so no cached
 // result is reused even where a cache was restored; the check round's runs the
 // whole fast suite with no -count, so the test cache reuses what has not
 // changed.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C1: the round runs the whole fast suite, never
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the round runs the whole fast suite, never
 // a selection of packages.
 // PER-MAINTAINER-001.C5
 func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
@@ -197,7 +197,7 @@ func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C2: each failure is named with its platform on a
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: each failure is named with its platform on a
 // marker line and in the run summary, and the daily verdict reads exactly
 // those lines back from a run's log.
 func TestFailuresAreNamedByPlatform(t *testing.T) {
@@ -240,11 +240,11 @@ func (f *fakeGh) run(args ...string) (string, error) {
 	return f.log, f.logErr
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C3: the daily verdict is the latest completed
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the daily verdict is the latest completed
 // full run on main, started by the schedule or by hand, so a run started by
 // hand after a fix clears a red verdict; a run of another branch, or started
 // by any other event, never counts.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C7: the first line is exactly one word, green,
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the first line is exactly one word, green,
 // red, none or unknown; on red it gives the run's link and one line per
 // failing test naming its platform, package and test name.
 // PER-MAINTAINER-001.C5
@@ -267,27 +267,27 @@ func TestDailyVerdict(t *testing.T) {
 		{"unreadable answer", fakeGh{list: "<html>"}, []string{"unknown"}},
 		{"no run yet", fakeGh{list: "[]"}, []string{"none"}},
 		{"only cancelled runs", fakeGh{list: list(run("3", "cancelled", "schedule", "main"))}, []string{"none"}},
-		{"scheduled green", fakeGh{list: `[{"databaseId":7,"conclusion":"success","url":"` + url + `7","event":"schedule","headBranch":"main"}]`}, []string{"green", url + "7"}},
-		{"started by hand, green", fakeGh{list: list(run("7", "success", "workflow_dispatch", "main"))}, []string{"green", "u7"}},
+		{"scheduled green", fakeGh{list: `[{"databaseId":7,"conclusion":"success","url":"` + url + `7","event":"schedule","headBranch":"main"}]`}, []string{"green", url + "7 (scheduled)"}},
+		{"started by hand, green", fakeGh{list: list(run("7", "success", "workflow_dispatch", "main"))}, []string{"green", "u7 (started by hand)"}},
 		{"started by hand after a scheduled red clears it", fakeGh{list: list(run("10", "success", "workflow_dispatch", "main"), run("9", "failure", "schedule", "main"))},
-			[]string{"green", "u10"}},
+			[]string{"green", "u10 (started by hand)"}},
 		{"started by hand and red after a scheduled green", fakeGh{list: list(run("10", "failure", "workflow_dispatch", "main"), run("9", "success", "schedule", "main")), log: failLog},
-			[]string{"red", "u10", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
+			[]string{"red", "u10 (started by hand)", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
 		{"another branch never counts", fakeGh{list: list(run("11", "success", "workflow_dispatch", "fix"), run("9", "failure", "schedule", "main")), log: failLog},
-			[]string{"red", "u9"}},
+			[]string{"red", "u9 (scheduled)"}},
 		{"another event never counts", fakeGh{list: list(run("12", "success", "push", "main"), run("9", "failure", "schedule", "main")), log: failLog},
-			[]string{"red", "u9"}},
+			[]string{"red", "u9 (scheduled)"}},
 		{"only other branches", fakeGh{list: list(run("11", "success", "workflow_dispatch", "fix"))}, []string{"none"}},
 		{"cancelled latest, green before", fakeGh{list: list(run("8", "cancelled", "workflow_dispatch", "main"), run("7", "success", "schedule", "main"))},
-			[]string{"green", "u7"}},
+			[]string{"green", "u7 (scheduled)"}},
 		{"red", fakeGh{list: list(run("9", "failure", "schedule", "main")), log: failLog},
-			[]string{"red", "u9", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
+			[]string{"red", "u9 (scheduled)", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
 		{"timed out", fakeGh{list: list(run("9", "timed_out", "schedule", "main")), log: failLog},
-			[]string{"red", "u9", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
+			[]string{"red", "u9 (scheduled)", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
 		{"red, log unreadable", fakeGh{list: list(run("9", "failure", "schedule", "main")), logErr: errors.New("HTTP 410")},
-			[]string{"red", "u9", "cannot read the failing tests: HTTP 410"}},
+			[]string{"red", "u9 (scheduled)", "cannot read the failing tests: HTTP 410"}},
 		{"red, no test named", fakeGh{list: list(run("9", "failure", "schedule", "main")), log: "setup failed\n"},
-			[]string{"red", "u9"}},
+			[]string{"red", "u9 (scheduled)"}},
 	}
 	for _, c := range cases {
 		got := Daily(c.gh.run, "daily.yml")
@@ -318,5 +318,72 @@ func TestDailyVerdict(t *testing.T) {
 	}
 	if first := lines(stdout.String())[0]; first != "green" {
 		t.Errorf("first output line %q, want green", first)
+	}
+}
+
+// The round counts the packages whose results
+// came from the test cache, read from go test's own per-package marker line,
+// next to the packages tested; a fresh run, a test's own output that looks
+// like the marker, and a failing or skipped package are not counted.
+// PER-MAINTAINER-001.C5
+func TestResultsCountCachedPackages(t *testing.T) {
+	res, err := ParseResults(jsonl(
+		`{"Action":"start","Package":"example.com/m/internal/a"}`,
+		`{"Action":"output","Package":"example.com/m/internal/a","Output":"ok  \texample.com/m/internal/a\t(cached)\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/a","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/internal/b","Output":"ok  \texample.com/m/internal/b\t0.012s\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/b","Elapsed":0.012}`,
+		`{"Action":"output","Package":"example.com/m/internal/c","Test":"TestC","Output":"ok  \texample.com/m/internal/c\t(cached)\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/c","Test":"TestC","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/internal/c","Output":"ok  \texample.com/m/internal/c\t0.003s\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/c","Elapsed":0.003}`,
+		`{"Action":"output","Package":"example.com/m/internal/d","Output":"ok  \texample.com/m/internal/d\t(cached)\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/d","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/internal/e","Output":"FAIL\texample.com/m/internal/e\t0.004s\n"}`,
+		`{"Action":"fail","Package":"example.com/m/internal/e","Elapsed":0.004}`,
+		`{"Action":"output","Package":"example.com/m/internal/f","Output":"?   \texample.com/m/internal/f\t[no test files]\n"}`,
+		`{"Action":"skip","Package":"example.com/m/internal/f","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/internal/g","Output":"ok  \texample.com/m/internal/g\t(cached) [no tests to run]\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/g","Elapsed":0}`,
+	), mod, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Packages != 7 || res.Cached != 3 {
+		t.Errorf("%d packages tested, %d from the test cache; want 7 and 3", res.Packages, res.Cached)
+	}
+	cold, err := ParseResults(jsonl(
+		`{"Action":"output","Package":"example.com/m/internal/b","Output":"ok  \texample.com/m/internal/b\t0.012s\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/b","Elapsed":0.012}`,
+	), mod, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cold.Packages != 1 || cold.Cached != 0 {
+		t.Errorf("cold run: %d packages tested, %d from the test cache; want 1 and 0", cold.Packages, cold.Cached)
+	}
+}
+
+// After a green or a red first word, the
+// verdict's second line names how the run it read was started, scheduled or
+// started by hand; a run started by hand still counts, and the first line is
+// the one word alone.
+// PER-MAINTAINER-001.C5
+func TestDailyVerdictNamesHowTheRunStarted(t *testing.T) {
+	log := "j\ts\t2026-12-12T16:23:00Z " + marker + "linux/amd64 internal/core.TestStaleHolds\n"
+	cases := []struct {
+		event, conclusion string
+		want              []string
+	}{
+		{"schedule", "success", []string{"green", "u7 (scheduled)"}},
+		{"schedule", "failure", []string{"red", "u7 (scheduled)", "linux/amd64 internal/core.TestStaleHolds"}},
+		{"workflow_dispatch", "success", []string{"green", "u7 (started by hand)"}},
+		{"workflow_dispatch", "failure", []string{"red", "u7 (started by hand)", "linux/amd64 internal/core.TestStaleHolds"}},
+	}
+	for _, c := range cases {
+		gh := fakeGh{list: `[{"databaseId":7,"conclusion":"` + c.conclusion + `","url":"u7","event":"` + c.event + `","headBranch":"main"}]`, log: log}
+		if got := Daily(gh.run, "daily.yml"); !slices.Equal(got, c.want) {
+			t.Errorf("%s %s: %q, want %q", c.event, c.conclusion, got, c.want)
+		}
 	}
 }

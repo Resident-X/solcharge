@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-DAILY-RUN-FIRES-C2-DEMO
+type: evidence
+title: A pull request's first check round restores main's cache and reports cached packages
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-13"
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/49069591825
+  artifact_version: d0d1917141c2aac5ca81f19d168cb142dda68ad7
+  verifier: david
+  retrieval_at: "2026-12-13T05:03:15Z"
+text: |
+  A check round of pull request #26, run after the cached build checks merged and after check rounds ran on main, restored main's saved cache by key prefix and reused test results. Its Linux job log shows "Cache restored from key: gocache-Linux-X64-1fd743c01140904757582be374a8e312bfd8c3d1" (main's head when the run started) and "9 packages tested, 3 from the test cache". The pull request's first round, before a rebase, showed the same (run 49068898179: main's key at d4e3238, 3 from the test cache). Pull requests run on Linux only (macOS runs in the daily full run), so Linux is the platform a pull request restores for; main's push rounds save the macOS key too, and pull-request run 49066403607 restored it.
+links:
+  - target: SOL-MAINT-DAILY-RUN-FIRES.C2
+    type: satisfies

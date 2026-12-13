@@ -1,0 +1,12 @@
+id: SOL-MAINT-DAILY-RUN-FIRES.C3
+type: criterion
+title: The daily verdict names whether the run it read was scheduled or started by hand
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The daily verdict's second line, after a green or a red first word, names how the run it read was started: by the schedule or by hand. A run started by hand still counts for the verdict, and the one-word first line is unchanged. Proven by the checks tool's tests driving a scheduled and a hand-started run through the verdict, each with a green and a red result.
+links:
+  - target: SOL-MAINT-DAILY-RUN-FIRES
+    type: criterion-of

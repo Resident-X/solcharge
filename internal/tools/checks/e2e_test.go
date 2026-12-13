@@ -46,7 +46,9 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS="), env...)
+	// A fixture run never writes the real CI run summary: the parent's
+	// GITHUB_STEP_SUMMARY is blanked unless the caller names its own file.
+	cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GITHUB_STEP_SUMMARY="), env...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -57,14 +59,14 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 	return string(out), code
 }
 
-// SOL-CORE-FOUNDATION.C1, .C2: end to end in a throwaway module, round runs
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: end to end in a throwaway module, round runs
 // the fast tests, compiles every test (slow ones included) without running
 // slow ones, fails a fast test over the per-test budget naming it, and fails
 // checks over the build budget; full runs the slow tests too and names each
 // failure with its platform in the log and the run summary.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C2: the round fails a fast suite over the
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the round fails a fast suite over the
 // suite budget, naming its total and its slowest tests.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C4: the tool refuses to run without its
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the tool refuses to run without its
 // tuning flags, and takes no comparison base.
 // Slow: it builds and runs go many times.
 // PER-MAINTAINER-001.C5
@@ -72,6 +74,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs go in a throwaway module")
 	}
+	noSummaryLeak(t)
 	bin := buildChecks(t)
 	dir := t.TempDir()
 	fixture(t, dir, map[string]string{
@@ -93,7 +96,7 @@ func TestChecksEndToEnd(t *testing.T) {
 		t.Fatalf("clean round: exit %d\n%s", code, out)
 	}
 
-	// SOL-MAINT-CACHED-BUILD-CHECKS.C4: a missing tuning flag, or the
+	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a missing tuning flag, or the
 	// comparison base the round no longer takes, refuses to run.
 	for _, args := range [][]string{
 		{"round", "-build-budget", "60s", "-test-budget", "1s"},
@@ -121,7 +124,7 @@ func TestChecksEndToEnd(t *testing.T) {
 		t.Fatalf("test over budget: exit %d\n%s", code, out)
 	}
 
-	// SOL-MAINT-CACHED-BUILD-CHECKS.C2: a fast suite over the suite budget
+	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast suite over the suite budget
 	// fails, naming its total and its slowest tests, slowest first.
 	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s")
 	if code == 0 || !strings.Contains(out, "over the suite budget of 200ms; slowest: b.TestB 3") ||
@@ -156,13 +159,13 @@ func TestChecksEndToEnd(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C1: in a throwaway module with a warm cache,
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: in a throwaway module with a warm cache,
 // the check round runs the whole fast suite and re-runs, and fails where it
 // should, exactly the tests affected by a new package importing a guarded
 // package (the guard walks every Go file), a deleted file a test looks up by
 // pattern, and an edit to a Go file in another package; every other result is
 // reused from the cache.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C8: on that warm cache the full run re-runs
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: on that warm cache the full run re-runs
 // every test.
 //
 // Every fixture test calls a tripwire that fails while a sentinel file
@@ -178,6 +181,7 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs go in a throwaway module")
 	}
+	noSummaryLeak(t)
 	bin := buildChecks(t)
 	dir := t.TempDir()
 	sentinel := filepath.Join(t.TempDir(), "re-run")
@@ -308,10 +312,25 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 	warm("after the edit")
 	expect("warm again: every result reused", nil)
 
-	// SOL-MAINT-CACHED-BUILD-CHECKS.C8: the full run reuses none of the
+	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full run reuses none of the
 	// cached results: every test re-runs.
 	failed, out, code := checksRun("full")
 	if code != 1 || !slices.Equal(failed, all) {
 		t.Errorf("full run on a warm cache: exit %d, re-ran %v, want every test %v\n%s", code, failed, all, out)
 	}
+}
+
+// noSummaryLeak points the test's own GITHUB_STEP_SUMMARY at a file and fails
+// the test if a fixture run wrote to it: on CI that file is the real run
+// summary, where fixture failures read as real ones.
+// PER-MAINTAINER-001.C5
+func noSummaryLeak(t *testing.T) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "parent-summary.md")
+	t.Setenv("GITHUB_STEP_SUMMARY", p)
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+			t.Errorf("a fixture run wrote the parent's run summary:\n%s", b)
+		}
+	})
 }

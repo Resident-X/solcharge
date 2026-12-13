@@ -22,7 +22,7 @@ links:
 `
 
 // PER-MAINTAINER-001.C2, DEC-REBUILD-WITH-PREDECESSOR-PARITY
-// (SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C5): a graph file in a layout the
+// (DEC-REBUILD-WITH-PREDECESSOR-PARITY): a graph file in a layout the
 // parity readers do not recognise is an error naming the file, what in it is
 // not recognised and the layout expected, never an empty or partial result;
 // a file in the recognised layout is read in full.
@@ -71,7 +71,7 @@ func TestGraphFileLayoutRecognised(t *testing.T) {
 }
 
 // PER-MAINTAINER-001.C2, DEC-REBUILD-WITH-PREDECESSOR-PARITY
-// (SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C5): every parity graph-file reader
+// (DEC-REBUILD-WITH-PREDECESSOR-PARITY): every parity graph-file reader
 // fails on a file in an unrecognised layout with an error naming the file and
 // the layout expected, rather than yielding an empty or partial list or a
 // missing node; and every file of the repository's graph today is in the
