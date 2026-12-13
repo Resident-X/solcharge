@@ -1,0 +1,24 @@
+id: SOL-MAINT-STATIC-ANALYSIS-GATE
+type: deliverable
+category: solution
+title: Every build fails on a static-analysis finding that is not a named exception
+status: active
+version: 1
+text: |
+  Adds a static-analysis gate so code quality is held mechanically on every change (PER-MAINTAINER-001.C6), as DEC-STATIC-ANALYSIS-GATE settles.
+
+  - The build checks (`task check:round`) and the scheduled full run (`task check:full`) run golangci-lint over the whole module and fail on any finding that is not a named exception.
+  - A configuration file in the repository enables formatting, the standard correctness analysers (vet, staticcheck, errcheck, unused, ineffassign), and per-function complexity, size and duplication bounds. The thresholds are tuning values set there.
+  - The linter is installed at a pinned version from its prebuilt release, checked against the published checksum, by a task both a maintainer and CI run; it adds nothing to go.mod.
+  - Today's findings (among them the decision step's main function and several long functions found by the 2026-12-13 code review) are listed as named exceptions, each naming the node whose work removes it.
+
+  Out of scope: fixing the excepted findings, which SOL-MAINT-CORE-STATE-AND-BOUNDARIES and the restructure under DEC-CORE-PER-KIND-CONTROLLER own; any check that needs the private staircase engine.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C6
+    type: targets
+  - target: DEC-STATIC-ANALYSIS-GATE
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

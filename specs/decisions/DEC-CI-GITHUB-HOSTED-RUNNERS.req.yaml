@@ -1,32 +1,35 @@
 id: DEC-CI-GITHUB-HOSTED-RUNNERS
 type: decision
 category: tactical
-title: Build checks and the scheduled full run execute on GitHub-hosted Linux and macOS runners
+title: Build checks run on a GitHub-hosted Linux runner with a darwin/arm64 vet and build; the scheduled full run adds a hosted macOS runner
 status: active
-version: 1
+version: 2
 decided_by: david
+decided_on: "2026-12-13"
 text: |
-  The pull-request checks and the scheduled full run execute on GitHub-hosted runners: a Linux amd64 job for the release target and a macOS arm64 job for the second supported platform (DEC-SUPPORTED-PLATFORMS). No self-hosted runner is used, so no repository code runs on the owner's machines and a maintainer with a fresh clone needs no runner registered. CI runs the same task-file tasks a maintainer runs locally, so any CI result can be reproduced with one command; everything a check needs is installed by the workflow from public sources, and no site data or secret is available to it.
+  The pull-request checks execute on a GitHub-hosted Linux amd64 runner, the release target, and also vet every package with its tests and build every package for darwin/arm64, the second supported platform (DEC-SUPPORTED-PLATFORMS). The darwin/arm64 tests run in the scheduled full run, on a GitHub-hosted macOS arm64 runner beside the Linux one. No self-hosted runner is used, so no repository code runs on the owner's machines and a maintainer with a fresh clone needs no runner registered. CI runs the same task-file tasks a maintainer runs locally, so any CI result can be reproduced with one command; everything a check needs is installed by the workflow from public sources, and no site data or secret is available to it.
 rationale: |
   ## Context
-  The repository had no CI and no runner. The staircase repository's self-hosted runner is scoped to that repository and cannot serve this one. The owner chose on 2026-12-11.
+  The repository had no CI and no runner. The staircase repository's self-hosted runner is scoped to that repository and cannot serve this one. The owner chose hosted runners on 2026-12-11, at first running the macOS arm64 job on every pull request. On 2026-12-13 the owner moved the macOS job to the scheduled run only.
 
   ## Trade-offs
-  On a private repository macOS minutes cost about ten times Linux minutes; running only the fast tests of affected packages (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY) keeps that small. Hosted runners are slower to start than a warm local runner.
+  On a private repository macOS minutes cost about ten times Linux minutes, so a macOS job on every pull request roughly doubled to tripled each build's cost for a platform whose failures are rare: the code is pure Go with no C, so a darwin/arm64-only failure needs platform-specific behaviour. Compile errors and vet findings for darwin/arm64 are still caught on every pull request, by a cross-platform vet and build on the Linux runner. A darwin/arm64-only test failure is reported by the next scheduled run instead of on the pull request, which PER-MAINTAINER-001.C5 accepts: a regression in a test no build ran is reported within the configured interval. Hosted runners are slower to start than a warm local runner.
 
   ## Reversibility
-  The runner is a workflow-file setting. Moving a job to a self-hosted runner changes its runs-on line and needs a guard that keeps fork pull-request code off the host.
+  Restoring the macOS job on pull requests is one matrix entry. Moving a job to a self-hosted runner changes its runs-on line and needs a guard that keeps fork pull-request code off the host.
 
   ## Consequences
-  The check tasks must not depend on anything installed only on the owner's machines.
+  The check tasks must not depend on anything installed only on the owner's machines. A darwin/arm64 test failure is fixed through the maintenance lane like any red scheduled run.
 options_considered:
-  - option: GitHub-hosted Linux amd64 and macOS arm64 runners
+  - option: GitHub-hosted Linux amd64 runner for pull requests with a darwin/arm64 vet and build; Linux amd64 and macOS arm64 runners for the scheduled full run
     reason_rejected: ""
+  - option: GitHub-hosted Linux amd64 and macOS arm64 runners on every pull request
+    reason_rejected: Chosen first (2026-12-11); macOS minutes cost about ten times Linux minutes on a private repository, roughly doubling to tripling every build's cost to catch darwin/arm64-only test failures that pure-Go code rarely has, which the scheduled run still catches within a day.
   - option: A self-hosted runner on the owner's Mac for darwin/arm64 plus a hosted Linux job
     reason_rejected: The owner chose not to run repository code on their own machine; a self-hosted runner also needs a fork guard and host hardening, and a fresh maintainer would wait on a runner that is not registered.
   - option: Hosted Linux only, with darwin/arm64 checked locally before push
     reason_rejected: A darwin/arm64 regression in a test no build ran would never be reported by the scheduled run, which PER-MAINTAINER-001.C5 requires.
-chosen: GitHub-hosted Linux amd64 and macOS arm64 runners
+chosen: GitHub-hosted Linux amd64 runner for pull requests with a darwin/arm64 vet and build; Linux amd64 and macOS arm64 runners for the scheduled full run
 links:
   - target: PER-MAINTAINER-001.C5
     type: addresses

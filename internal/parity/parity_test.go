@@ -3,6 +3,7 @@ package parity
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -52,8 +53,21 @@ func tick(i int, oracle OracleCommand, drawW float64) Tick {
 		StaleAfter: 60 * time.Second, MeterInterval: 10 * time.Second, FloorA: 6, MaxA: 32, StepA: 1,
 		StartDelay:     time.Hour,                    // never long enough: the core holds off
 		AdjustInterval: 15 * time.Second, RampUpA: 2, // the predecessor's default creep
-		Oracle: oracle,
+		Oracle: oracle, Fixed: testFixed,
 	}
+}
+
+// testFixed are the fixed values the shim's own tests hand it in place of the
+// predecessor's, which only the oracle's hook passes in.
+var testFixed = Fixed{
+	CarLimitedMarginA: 1.5, CarLimitedAfter: 45 * time.Second, CarHeadroomA: 2,
+	ResumeWatchdog: 5 * time.Minute, Wakes: 1,
+	CeilingHold: 30 * time.Second,
+	CycleCuts:   3, CycleWindow: 10 * time.Minute, CycleTolerance: 0.35, CycleSwingShare: 0.5, SwingSpan: 4 * time.Minute,
+	MeterFreshIntervals: 3,
+	MaxGridW:            30000, MinDrawW: -50, MaxDrawW: 40 * 270,
+	MinV: 180, MaxV: 270, DefaultV: 230,
+	FloorStep: func(x, step float64) float64 { return math.Floor(x/step+1e-9) * step },
 }
 
 var (
@@ -348,7 +362,7 @@ func TestNodeExists(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]bool{
-		"SOL-CORE-RAISE-AND-START": true, "TSK-ENERGY-ACCOUNTING.C2": true, "TSK-MULTI-LOAD-CONTROL.C2": true,
+		"SOL-CORE-RAISE-AND-START": true, OwnerEnergy: true, OwnerSchedule: true,
 		"SOL-CORE-RAISE-AND-STRAT": false, "TSK-ENERGY-ACCOUNTING.C9": false, "": false,
 	} {
 		if got, err := NodeExists(root, id); err != nil || got != want {
@@ -507,6 +521,8 @@ func TestShimCarriesCutCapAndHoldParameters(t *testing.T) {
 	if in := CoreInputs(k); in.AllowanceW != 6*240 || in.PeakCapW != 0 {
 		t.Errorf("min_solar: guaranteed draw %v W, want the %v W floor", in.AllowanceW, 6*240)
 	}
+	// The swing window is the retention span passed in, not one the shim
+	// derives from the proven window and freshness bound (3 minutes here).
 	k.LoadAware, k.ProvenWindow = true, 2*time.Minute
 	got, err = CoreConfig(k)
 	if err != nil {
@@ -514,7 +530,7 @@ func TestShimCarriesCutCapAndHoldParameters(t *testing.T) {
 	}
 	c = got.Control
 	if c.CycleCuts != 3 || c.CycleInterval != 10*time.Minute || c.CycleTolerance != 0.35 || c.CycleSwingShare != 0.5 ||
-		c.CycleWindow != 3*time.Minute {
+		c.CycleWindow != 4*time.Minute {
 		t.Errorf("cycling rule %+v", c)
 	}
 }
@@ -613,7 +629,7 @@ func TestShimCarriesRequestsAndDeviceState(t *testing.T) {
 func TestHarnessKeysASubtest(t *testing.T) {
 	h := &Harness{Registry: map[string]Entry{
 		"TestSeeded":        compared,
-		"TestSeeded/target": pending("TSK-ENERGY-ACCOUNTING.C2"),
+		"TestSeeded/target": pending(OwnerEnergy),
 	}, Listed: listed}
 	differ := []Tick{tick(0, pause, 0), tick(1, charge10, 0)}
 	for _, c := range []struct {
@@ -1049,5 +1065,26 @@ func TestLookupMeasuredRun(t *testing.T) {
 		if _, ok := lookup(m, d); !ok {
 			t.Errorf("state %d against a don't-care entry is not attributed", s)
 		}
+	}
+}
+
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: the shim refuses a Fixed that is not
+// fully passed in. Each field left out in turn, every other one set, is
+// refused by name, so no fixed value can be mapped across as a silent zero.
+func TestCoreConfigRefusesPartialFixed(t *testing.T) {
+	if _, err := CoreConfig(tick(0, charge10, 6*230)); err != nil {
+		t.Fatalf("seed: a fully passed-in Fixed is refused: %v", err)
+	}
+	ft := reflect.TypeOf(testFixed)
+	for i := range ft.NumField() {
+		name := ft.Field(i).Name
+		t.Run(name, func(t *testing.T) {
+			k := tick(0, charge10, 6*230)
+			reflect.ValueOf(&k.Fixed).Elem().Field(i).SetZero()
+			_, err := CoreConfig(k)
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("Fixed without %s: got %v, want a refusal naming it", name, err)
+			}
+		})
 	}
 }

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C5
+type: criterion
+title: An unrecognised graph-file layout fails with a named message
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A graph file in a layout the parity harness's reader does not recognise fails the reading test with a message naming the file and the layout expected, rather than yielding an empty or partial list.
+links:
+  - target: SOL-MAINT-PARITY-REGISTRY-ONE-RULE
+    type: criterion-of

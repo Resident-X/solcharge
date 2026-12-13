@@ -1,7 +1,10 @@
 package oracle
 
 import (
+	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +29,12 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		prevA = st.LimitA
 	}
 	r, next := Step(p, s, in, st, now)
+	pt := predecessorTick(p, s, in, st, now)
+	// The walk caps each level as the predecessor's evidenceLevel does, at
+	// the lower of its effective maximum and its down-rule limit
+	// (engine.go:761, "math.Min(t.effMax, t.downA)"), downA read from the
+	// predecessor's own observation of this step.
+	capA := min(r.EffectiveMax, pt.downA)
 	calibA := 0.0
 	if in.CalibrateA > 0 { // as the predecessor clamps it
 		calibA = math.Max(MinSafeCurrent, math.Min(in.CalibrateA, p.HardMaxCurrent))
@@ -77,11 +86,71 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		PrevChange:     st.LastChange,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
 		Hold:           string(r.Hold),
-		SpansChange:    evidenceSpansChange(p, st, next, r, now),
-		Measured:       measuredRunMetNeed(p, st, next, r, now),
+		SpansChange:    evidenceSpansChange(p, st, next, r, capA, now),
+		Measured:       measuredRunMetNeed(p, st, next, r, capA, now),
+		Fixed:          predecessorFixed(p),
 	})
+	if msg := evidenceDisagreement(t.Name(), pt, p, st, r, capA, now); msg != "" {
+		t.Error(msg)
+	}
 	return r, next
 }
+
+// predecessorFixed are the predecessor's fixed values and rules the parity
+// shim maps across, taken from the predecessor's own code at every step. A
+// value its code writes only as a literal is named here once, citing the line
+// it comes from; TestProvenance pins those lines, so the values cannot drift.
+func predecessorFixed(p Params) parity.Fixed {
+	return parity.Fixed{
+		CarLimitedMarginA: CarLimitedMarginA,
+		CarLimitedAfter:   CarLimitedAfter,
+		CarHeadroomA:      CarHeadroomA,
+		ResumeWatchdog:    ResumeWatchdog,
+		Wakes:             predecessorWakes,
+		CeilingHold:       CeilingHold,
+		// The predecessor marks a cycling load once cycleRepeats similar
+		// drops have followed the first (engine.go:983): the drop after
+		// cycleRepeats repeats.
+		CycleCuts:       cycleRepeats + 1,
+		CycleWindow:     cycleWindow,
+		CycleTolerance:  predecessorCycleTolerance,
+		CycleSwingShare: predecessorCycleSwingShare,
+		// It keeps the samples it measures the swing over back to its proven
+		// window and grid freshness bound before now (engine.go:211,
+		// "now.Add(-p.ProvenWindow - p.StaleAfter)").
+		SwingSpan:           p.ProvenWindow + p.StaleAfter,
+		FloorStep:           floorStep,
+		MeterFreshIntervals: predecessorMeterFreshIntervals,
+		MaxGridW:            maxPlausibleGW,
+		MinDrawW:            negTolerance,
+		MaxDrawW:            maxPlausibleEVW,
+		MinV:                minPlausibleV,
+		MaxV:                maxPlausibleV,
+		DefaultV:            DefaultVoltage,
+	}
+}
+
+// Values the predecessor writes only as literals, named once here.
+const (
+	// predecessorWakes: it wakes a load that stopped drawing once per
+	// plug-in, the single WakeTried flag (engine.go:1273-1274).
+	predecessorWakes = 1
+	// predecessorCycleTolerance: a drop within this share of the one before
+	// is similar (engine.go:973, "0.35*math.Max(s, st.DropS)").
+	predecessorCycleTolerance = 0.35
+	// predecessorCycleSwingShare: the cycle has stopped once the swing falls
+	// below this share of the step (engine.go:1044, "0.5*st.DropS").
+	predecessorCycleSwingShare = 0.5
+	// predecessorMeterFreshIntervals: the charger's measured power is fresh
+	// while younger than this many of its metering intervals (engine.go:85,
+	// "now.Sub(c.MeterAt) < 3*p.MeterInterval").
+	predecessorMeterFreshIntervals = 3
+	// predecessorGapFloor: a run of measured site samples ends at a gap
+	// longer than twice their median gap, never less than twice this, nor
+	// longer than the grid freshness bound (engine.go:754,
+	// "min(2*max(medianDur(gaps), 5*time.Second), p.StaleAfter)").
+	predecessorGapFloor = 5 * time.Second
+)
 
 // ownHarness is a stream observed by a harness of its own.
 type ownHarness interface{ harness() *parity.Harness }
@@ -94,11 +163,11 @@ type ownHarness interface{ harness() *parity.Harness }
 // one it allows, over which the surplus supported a level above the current
 // it offered before the decision; the change is the latest it made before
 // the decision. No run, or no change, spans nothing.
-func evidenceSpansChange(p Params, st, next State, r Result, now time.Time) bool {
+func evidenceSpansChange(p Params, st, next State, r Result, capA float64, now time.Time) bool {
 	if st.LastChange.IsZero() {
 		return false
 	}
-	start, _ := evidenceRun(p, st.LimitA, 0, next.Proven, r, now)
+	start, _ := evidenceRun(p, st.LimitA, 0, next.Proven, r, capA, now)
 	return !start.IsZero() && start.Before(st.LastChange)
 }
 
@@ -109,12 +178,12 @@ func evidenceSpansChange(p Params, st, next State, r Result, now time.Time) bool
 // level it rose to: clamp(Δ × EvidenceSPerA, EvidenceMin, ProvenWindow) above
 // the current it offered. A rise with no such run counts as short. The
 // post-drop backoff is not applied.
-func measuredRunMetNeed(p Params, st, next State, r Result, now time.Time) parity.MeasuredRun {
+func measuredRunMetNeed(p Params, st, next State, r Result, capA float64, now time.Time) parity.MeasuredRun {
 	target := next.LimitA
 	if !next.Charging || target <= st.LimitA {
 		return parity.RunDidNotRise
 	}
-	start, lastAt := evidenceRun(p, st.LimitA, target, next.Proven, r, now)
+	start, lastAt := evidenceRun(p, st.LimitA, target, next.Proven, r, capA, now)
 	if start.IsZero() {
 		return parity.RunFellShort
 	}
@@ -131,7 +200,35 @@ func measuredRunMetNeed(p Params, st, next State, r Result, now time.Time) parit
 // finds the run, and the time of its latest measured sample; the start is
 // zero where there is no run. With target above zero the run is the one
 // supporting that level, not merely one above base.
-func evidenceRun(p Params, base, target float64, proven []sample, r Result, now time.Time) (start, lastAt time.Time) {
+func evidenceRun(p Params, base, target float64, proven []sample, r Result, capA float64, now time.Time) (start, lastAt time.Time) {
+	runs, lastAt := evidenceRuns(p, proven, r, capA, now)
+	if len(runs) == 0 {
+		return time.Time{}, time.Time{}
+	}
+	for _, run := range runs {
+		if run.level <= base || run.level < target {
+			break
+		}
+		start = run.from
+	}
+	return start, lastAt
+}
+
+// supported is the level the predecessor's measured surplus supported
+// continuously from the sample received at from to its newest sample.
+type supported struct {
+	level float64
+	from  time.Time
+}
+
+// evidenceRuns walks the predecessor's measured site samples back from the
+// newest, as its evidenceLevel walks them: the samples it set aside as
+// bridged do not count and do not break the run; a gap longer than its gap
+// rule allows ends the run, and a newest sample older than that leaves none.
+// It returns, newest first, the level supported continuously from each sample
+// reached to the newest, capped at capA (the cap the predecessor's
+// evidenceLevel applies), and the newest sample's time.
+func evidenceRuns(p Params, proven []sample, r Result, capA float64, now time.Time) (runs []supported, lastAt time.Time) {
 	var ss []sample
 	for _, s := range proven {
 		if !s.Bridged {
@@ -139,19 +236,19 @@ func evidenceRun(p Params, base, target float64, proven []sample, r Result, now 
 		}
 	}
 	if len(ss) == 0 {
-		return time.Time{}, time.Time{}
+		return nil, time.Time{}
 	}
 	var gaps []time.Duration
 	for i := 1; i < len(ss); i++ {
 		gaps = append(gaps, ss[i].At.Sub(ss[i-1].At))
 	}
-	maxGap := min(2*max(medianDur(gaps), 5*time.Second), p.StaleAfter)
+	maxGap := min(2*max(medianDur(gaps), predecessorGapFloor), p.StaleAfter)
 	last := len(ss) - 1
 	if now.Sub(ss[last].At) > maxGap {
-		return time.Time{}, time.Time{}
+		return nil, time.Time{}
 	}
 	level := func(w float64) float64 {
-		return math.Min(floorStep(w/r.VoltageV-p.hyst(), p.StepA), r.EffectiveMax)
+		return math.Min(floorStep(w/r.VoltageV-p.hyst(), p.StepA), capA)
 	}
 	minW := math.Inf(1)
 	for i := last; i >= 0; i-- {
@@ -159,10 +256,164 @@ func evidenceRun(p Params, base, target float64, proven []sample, r Result, now 
 			break
 		}
 		minW = math.Min(minW, -ss[i].W-p.ExportMarginW+r.GridBudgetW)
-		if l := level(minW); l <= base || l < target {
-			break
-		}
-		start = ss[i].At
+		runs = append(runs, supported{level(minW), ss[i].At})
 	}
-	return start, ss[last].At
+	return runs, ss[last].At
+}
+
+// evidenceDisagreement compares, at one decision step, the evidence level the
+// shim's run walk recovers with the one the predecessor's own code computes,
+// and describes the disagreement, naming the test and the step ("" when they
+// agree).
+//
+// What is compared: the level evidenceLevel(base) returns and how long its
+// support had lasted, against the same pair taken from the walk's runs, for
+// the base the shim reads runs above (the current the predecessor offered
+// before the decision). Both are taken after the evidence need and the
+// cycling-load cap, because evidenceLevel exposes its level only after it has
+// applied them. The walk's runs are put through the predecessor's own
+// evidenceNeed and loadCap, called on an independent copy of the same tick in
+// the order evidenceLevel calls them, so a disagreement can come only from the
+// runs the walk recovers: which samples count, where its gap rule ends a run,
+// whether the newest sample is fresh enough, and the level each run supports.
+// Both read the samples the predecessor's evidence rule reads at this step,
+// its state once it has observed the step's inputs.
+func evidenceDisagreement(test string, pt *tick, p Params, st State, r Result, capA float64, now time.Time) string {
+	base := st.LimitA
+	wt := *pt // loadCap updates the state it reads: each side gets its own
+	wantL, wantD := pt.evidenceLevel(base)
+
+	runs, _ := evidenceRuns(p, wt.st.Proven, r, capA, now)
+	gotL, gotD := base, time.Duration(0)
+	for _, run := range runs {
+		if run.level <= gotL {
+			continue
+		}
+		from := run.from // the deepest sample from which the level is still supported
+		for _, q := range runs {
+			if q.level >= run.level && q.from.Before(from) {
+				from = q.from
+			}
+		}
+		d := now.Sub(from)
+		need := wt.evidenceNeed(base, run.level)
+		if c, quick := wt.loadCap(); c > 0 {
+			if run.level > c {
+				continue
+			}
+			if quick {
+				need = wt.p.EvidenceMin
+			}
+		}
+		if d >= need {
+			gotL, gotD = run.level, d
+		}
+	}
+	if gotL == wantL && gotD == wantD {
+		return ""
+	}
+	return fmt.Sprintf("parity: %s, decision step at %s: the shim's run walk recovers evidence level %g A supported for %s, the predecessor's own evidence rule computes %g A supported for %s (above %g A)",
+		test, now.Format(time.RFC3339Nano), gotL, gotD, wantL, wantD, base)
+}
+
+// predecessorTick is the predecessor's own evaluation of a decision step, as
+// Step begins it, once it has observed the step's inputs: its derived inputs,
+// limits and evidence samples. It works on copies of the state's samples, as
+// Step does, so the caller's state is never changed.
+func predecessorTick(p Params, s Settings, in Inputs, st State, now time.Time) *tick {
+	st.Samples = append([]sample(nil), st.Samples...)
+	st.PV = append([]sample(nil), st.PV...)
+	st.Proven = append([]sample(nil), st.Proven...)
+	t := &tick{p: p, s: s, in: sanitizeInputs(in), st: st, now: now, limitBefore: st.LimitA,
+		holdBefore: st.Hold, modeBefore: st.PrevMode, calibBefore: st.CalibHeld}
+	t.observe()
+	return t
+}
+
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: where the predecessor's gap floor
+// alone decides whether a sparse run of measured site samples breaks, the
+// hook's run walk agrees with the predecessor's own evidence level. The
+// samples arrive every 4 s, so the median gap is under the floor and the
+// predecessor allows twice its 5 s floor: a 9 s gap is bridged (a walk floor
+// of 4 s or less would break it) and a 12 s gap ends the run (a walk floor of
+// 6 s or more would bridge it).
+func TestEvidenceWalkGapFloorAgrees(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, sydney)
+	at := func(s int) time.Time { return now.Add(time.Duration(s) * time.Second) }
+	for _, c := range []struct {
+		name    string
+		before  []int // samples before the gap, seconds from now
+		bridged bool  // the predecessor bridges the gap
+	}{
+		{"9 s gap bridged", []int{-37, -33, -29, -25}, true},
+		{"12 s gap ends the run", []int{-40, -36, -32, -28}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := testParams()
+			p.UpHysteresisA, p.EvidenceSPerA, p.EvidenceMin, p.ProvenWindow = 0.5, 5, 10*time.Second, 2*time.Minute
+			s := DefaultSettings(32)
+			s.Mode = ModeSolar
+			in := Inputs{
+				Charger: ChargerState{Connected: true, Status: StatusCharging, TxActive: true, TxID: 1, TxStart: at(-3600),
+					VoltageV: 230, CurrentA: 6, PowerW: 6 * 230, MeterAt: now},
+				Solar: SolarInput{GridAt: now, GridW: -2100 + 6*230, VoltageV: 230},
+			}
+			// 2100 W of site export supports 8 A over the 6 A offered, which
+			// needs the 10 s evidence minimum: both sides of the gap span it.
+			var ss []sample
+			for _, sec := range append(slices.Clone(c.before), -16, -12, -8, -4, 0) {
+				ss = append(ss, sample{At: at(sec), W: -2100})
+			}
+			st := State{Charging: true, LimitA: 6, LastGridAt: now, Samples: ss, Proven: ss}
+
+			wantL, wantD := predecessorTick(p, s, in, st, now).evidenceLevel(st.LimitA)
+			from := at(-16)
+			if c.bridged {
+				from = at(c.before[0])
+			}
+			if wantL != 8 || wantD != now.Sub(from) {
+				t.Fatalf("seed: the predecessor's evidence level is %g A for %s, want 8 A for %s", wantL, wantD, now.Sub(from))
+			}
+			pt := predecessorTick(p, s, in, st, now)
+			if msg := evidenceDisagreement(t.Name(), pt, p, st, pt.r, min(pt.r.EffectiveMax, pt.downA), now); msg != "" {
+				t.Error(msg)
+			}
+		})
+	}
+}
+
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: the evidence-agreement check fires
+// when the walk and the predecessor disagree. The walk is capped at the
+// effective maximum while the predecessor's down-step level is lower, so the
+// walk recovers 8 A where the predecessor's own rule stops at 6 A; the report
+// names the test, the decision step and both levels.
+func TestEvidenceDisagreementReported(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, sydney)
+	at := func(s int) time.Time { return now.Add(time.Duration(s) * time.Second) }
+	p := testParams()
+	p.UpHysteresisA, p.EvidenceSPerA, p.EvidenceMin, p.ProvenWindow = 0.5, 5, 10*time.Second, 2*time.Minute
+	s := DefaultSettings(32)
+	s.Mode = ModeSolar
+	in := Inputs{
+		Charger: ChargerState{Connected: true, Status: StatusCharging, TxActive: true, TxID: 1, TxStart: at(-3600),
+			VoltageV: 230, CurrentA: 6, PowerW: 6 * 230, MeterAt: now},
+		Solar: SolarInput{GridAt: now, GridW: -2100 + 6*230, VoltageV: 230},
+	}
+	var ss []sample
+	for _, sec := range []int{-16, -12, -8, -4} {
+		ss = append(ss, sample{At: at(sec), W: -2100})
+	}
+	st := State{Charging: true, LimitA: 6, LastGridAt: at(-4), Samples: ss, Proven: ss}
+
+	pt := predecessorTick(p, s, in, st, now)
+	pt.downA = 6 // the latest sample supports less than the run: the predecessor caps there
+	msg := evidenceDisagreement("TestSomeDay", pt, p, st, pt.r, pt.r.EffectiveMax, now)
+	if msg == "" {
+		t.Fatal("a walk at 8 A against the predecessor's 6 A was not reported")
+	}
+	for _, want := range []string{"TestSomeDay", now.Format(time.RFC3339Nano), "evidence level 8 A", "computes 6 A"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the report %q does not name %q", msg, want)
+		}
+	}
 }

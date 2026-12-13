@@ -1,0 +1,31 @@
+id: DEC-CODE-CITES-LIVING-NODES
+type: decision
+category: tactical
+title: Code cites the requirements and decisions it implements; work items are traced in version control and evidence
+status: active
+version: 1
+decided_by: david
+text: |
+  Code comments and test comments cite the living nodes a rule implements or a test verifies: requirement, obligation and journey criteria, decisions and definitions. They do not cite delivery-chain nodes (roadmaps, epics, tasks, solutions and their criteria). The link from a change to the work item it delivers lives in version control (commit messages and pull requests cite the criteria they advance) and the link from a criterion to the tests that prove it lives in the graph's evidence nodes. Delivery-chain IDs may appear in code only as data the code itself reads (for example a parity registry naming the solution a comparison waits on). A fast test fails on a delivery-chain ID in a Go comment. Code that implements no requirement, obligation, journey or decision carries no citation, and a rule a maintainer cannot trace to one is a gap to raise in the graph.
+rationale: |
+  ## Context
+  A code review on 2026-12-13 found about 30 solution and task IDs in product-code comments and about 300 in test comments, typically "SOL-X.C2: ...". Solutions close and their criteria freeze once evidenced (they are change records, not kept current); when later work changes a rule, the comment still names the build brief that first wrote it. SOL-MAINT-CUT-SEES-REDUCED-DRAW, for example, changed rules whose comments cite SOL-CORE-CUTS-CAPS-HOLDS. Requirement and decision nodes are kept current: a change to intent supersedes or bumps them.
+
+  ## Practice this follows
+  ISO/IEC/IEEE 29148 asks for bidirectional traceability from requirements to design, implementation and verification, with each requirement uniquely identified. DO-178C traces source code to low-level requirements and tests to the requirements they verify, while change requests and problem reports are tracked under configuration management, not in the code; ECSS-E-ST-40C does the same for space software. In this graph, requirement criteria and decisions play the part of the living requirements and design; solutions play the part of change requests.
+
+  ## What is not lost
+  The detail of the build brief stays reachable: blame a line, read the commit, which cites the solution criterion it advanced. The criterion-to-test link is held by evidence nodes. A rule that can only be explained by citing a solution has no living requirement or decision behind it, which the citation rule now surfaces instead of hiding.
+options_considered:
+  - option: Comments cite requirement, obligation and journey criteria, decisions and definitions; delivery-chain IDs only in commits, pull requests, evidence and code-read data; a fast test enforces it
+    reason_rejected: ""
+  - option: Keep citing the solution criterion that built each rule
+    reason_rejected: Solution criteria freeze once evidenced, so the comment goes stale when later work changes the rule, and a reader must chase a chain of solutions to learn the current intent.
+  - option: Cite both the solution and the requirement
+    reason_rejected: Doubles the noise and keeps the stale half; the solution is already one blame away in the commit message.
+  - option: No requirement citations in code, only in the graph
+    reason_rejected: Breaks traceability from code to intent that 29148 and DO-178C practice expect; a maintainer reading a rule could not find why it exists.
+chosen: Comments cite requirement, obligation and journey criteria, decisions and definitions; delivery-chain IDs only in commits, pull requests, evidence and code-read data; a fast test enforces it
+links:
+  - target: PER-MAINTAINER-001.C7
+    type: addresses

@@ -106,3 +106,130 @@ func NodeExists(root, id string) (bool, error) {
 	}
 	return false, nil
 }
+
+// graphFile holds the fields of a graph file that the delivered rule reads.
+type graphFile struct {
+	id, typ, category, status, result string
+	links                             []graphLink
+}
+
+type graphLink struct{ target, typ string }
+
+// parseGraphFile reads a graph file's top-level id, type, category, status
+// and result, and the target and type of each item of its links list.
+func parseGraphFile(file string) graphFile {
+	var g graphFile
+	inLinks := false
+	for _, line := range strings.Split(file, "\n") {
+		if topLevelKey.MatchString(line) {
+			key, val, _ := strings.Cut(line, ":")
+			val = strings.Trim(strings.TrimSpace(val), `"'`)
+			inLinks = key == "links"
+			switch key {
+			case "id":
+				g.id = val
+			case "type":
+				g.typ = val
+			case "category":
+				g.category = val
+			case "status":
+				g.status = val
+			case "result":
+				g.result = val
+			}
+			continue
+		}
+		if !inLinks {
+			continue
+		}
+		field := strings.TrimSpace(line)
+		if item, ok := strings.CutPrefix(field, "- "); ok {
+			g.links = append(g.links, graphLink{})
+			field = item
+		}
+		if len(g.links) == 0 {
+			continue
+		}
+		key, val, ok := strings.Cut(field, ":")
+		if !ok {
+			continue
+		}
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		switch strings.TrimSpace(key) {
+		case "target":
+			g.links[len(g.links)-1].target = val
+		case "type":
+			g.links[len(g.links)-1].typ = val
+		}
+	}
+	return g
+}
+
+// DeliveredSolutions reads the graph's files under root/specs once and
+// returns a check that resolves an owner to the solution it names and
+// reports whether the graph records that solution as delivered: it is an
+// active solution with at least one active criterion, and every one of its
+// active criteria is satisfied by an active evidence file whose result is
+// pass. An owner that is a criterion node resolves to its parent through
+// that criterion file's own criterion-of link, never through its id. Any
+// other owner, a task or a task criterion among them, names no delivered
+// solution.
+func DeliveredSolutions(root string) (func(owner string) (solution string, delivered bool), error) {
+	files, err := filepath.Glob(filepath.Join(root, "specs", "*", "*.req.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no graph files under %s", filepath.Join(root, "specs"))
+	}
+	solutions := map[string]bool{}
+	parent := map[string]string{}     // criterion -> the node its criterion-of link names, whatever its status
+	criteria := map[string][]string{} // solution -> its active criteria
+	satisfied := map[string]bool{}    // criteria an active, passing evidence file satisfies
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		g := parseGraphFile(string(b))
+		if g.typ == "criterion" {
+			for _, l := range g.links {
+				if l.typ == "criterion-of" {
+					parent[g.id] = l.target
+				}
+			}
+		}
+		if g.status != "active" {
+			continue
+		}
+		switch {
+		case g.typ == "deliverable" && g.category == "solution":
+			solutions[g.id] = true
+		case g.typ == "criterion":
+			if of, ok := parent[g.id]; ok {
+				criteria[of] = append(criteria[of], g.id)
+			}
+		case g.typ == "evidence" && g.result == "pass":
+			for _, l := range g.links {
+				if l.typ == "satisfies" {
+					satisfied[l.target] = true
+				}
+			}
+		}
+	}
+	return func(owner string) (string, bool) {
+		id := owner
+		if of, ok := parent[owner]; ok {
+			id = of
+		}
+		if !solutions[id] || len(criteria[id]) == 0 {
+			return "", false
+		}
+		for _, c := range criteria[id] {
+			if !satisfied[c] {
+				return "", false
+			}
+		}
+		return id, true
+	}, nil
+}

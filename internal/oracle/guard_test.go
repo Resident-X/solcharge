@@ -14,7 +14,13 @@ import (
 	"testing"
 )
 
-const oraclePath = "github.com/Resident-X/solcharge/internal/oracle"
+const (
+	oraclePath = "github.com/Resident-X/solcharge/internal/oracle"
+	parityPath = "github.com/Resident-X/solcharge/internal/parity"
+)
+
+// within reports whether p is the path root or a path under it.
+func within(p, root string) bool { return p == root || strings.HasPrefix(p, root+"/") }
 
 // predecessorStepBypasses reports every place a file of the module reaches the
 // predecessor's decision step other than through parityStep. rel is the
@@ -27,6 +33,10 @@ const oraclePath = "github.com/Resident-X/solcharge/internal/oracle"
 //     function of a call, so neither the oracle's tests nor an added file can
 //     wrap it and parityStep cannot hand it on as a value.
 //
+// It also reports every import of the parity harness, or any package under
+// it, from a non-test file outside the parity and oracle packages: product code
+// never depends on the harness, while any test may.
+//
 // The guard on the core's decision step is in internal/core/safetycheck; this
 // half is removed with the oracle.
 func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string {
@@ -34,6 +44,11 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 	for _, imp := range f.Imports {
 		if p, _ := strconv.Unquote(imp.Path.Value); p == oraclePath {
 			out = append(out, fset.Position(imp.Pos()).String()+": imports the oracle, whose decision step is reached only through parityStep")
+		}
+		if p, _ := strconv.Unquote(imp.Path.Value); within(p, parityPath) && !strings.HasSuffix(rel, "_test.go") {
+			if d := path.Dir(rel); d != "internal/parity" && d != "internal/oracle" {
+				out = append(out, fset.Position(imp.Pos()).String()+": product code imports the parity harness, which only tests and the oracle may use")
+			}
 		}
 	}
 	if path.Dir(rel) != "internal/oracle" || f.Name.Name != "oracle" {
@@ -125,6 +140,8 @@ func moduleFiles(t *testing.T) (root string, files []string) {
 // SOL-CORE-FOUNDATION.C3, SOL-CORE-FOUNDATION.C7: no file anywhere in the
 // module reaches the predecessor's decision step other than through
 // parityStep, so every oracle test that calls it runs through the harness.
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C3: no non-test file outside the parity
+// and oracle packages imports the parity harness.
 func TestDecisionStepOnlyThroughParityStep(t *testing.T) {
 	root, files := moduleFiles(t)
 	seen := map[string]bool{}
@@ -150,6 +167,9 @@ func TestDecisionStepOnlyThroughParityStep(t *testing.T) {
 // a file could reach the predecessor's decision step other than through
 // parityStep, so it cannot pass vacuously; inside parityStep, Step may only
 // be called, never held as a value.
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C3: the guard fails on a non-test import
+// of the parity harness from outside the parity and oracle packages, under
+// any import name, and allows it from any test file.
 func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 	const hook = "func parityStep(p, s, in, st, now int) { Step(p, s, in, st, now) }\n"
 	cases := []struct {
@@ -166,6 +186,16 @@ func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 		{"another package imports the oracle", "internal/x/x.go", "package x\nimport o \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = o.Step", 1},
 		{"raw step stored in a variable inside parityStep", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityStep(p, s, in, st, now int) { stepFn := Step; stepFn(p, s, in, st, now) }\n", 1},
 		{"raw step passed on from inside parityStep", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityStep(p, s, in, st, now int) { keep(Step) }\n", 1},
+		{"product package imports the harness", "internal/x/x.go", "package x\nimport \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = parity.Default", 1},
+		{"the daemon imports the harness under another name", "cmd/solcharge/main.go", "package main\nimport h \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = h.Default", 1},
+		{"blank import of the harness", "internal/core/x.go", "package core\nimport _ \"github.com/Resident-X/solcharge/internal/parity\"", 1},
+		{"product package imports a package below the harness", "internal/x/x.go", "package x\nimport \"github.com/Resident-X/solcharge/internal/parity/sub\"\nvar g = sub.Default", 1},
+		{"a product test imports a package below the harness", "internal/x/x_test.go", "package x\nimport \"github.com/Resident-X/solcharge/internal/parity/sub\"\nvar g = sub.Default", 0},
+		{"a package beside the harness sharing its prefix", "internal/x/x.go", "package x\nimport \"github.com/Resident-X/solcharge/internal/paritylike\"\nvar g = paritylike.Default", 0},
+		{"a package below the harness imports it", "internal/parity/sub/x.go", "package sub\nimport \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = parity.Default", 1},
+		{"a product test imports the harness", "internal/x/x_test.go", "package x\nimport \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = parity.Default", 0},
+		{"an external test package imports the harness", "internal/x/x_test.go", "package x_test\nimport \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = parity.Default", 0},
+		{"an oracle file imports the harness", "internal/oracle/x.go", "package oracle\nimport \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = parity.Default", 0},
 		{"the hook", "internal/oracle/parity_hook_test.go", "package oracle\n" + hook, 0},
 		{"Step's own declaration", "internal/oracle/engine.go", "package oracle\nfunc Step(p, s, in, st, now int) {}", 0},
 		{"other steps and fields", "internal/oracle/x_test.go", "package oracle\nfunc f(s *site) { s.step() }\nfunc g() { r.Step = 1 }", 0},

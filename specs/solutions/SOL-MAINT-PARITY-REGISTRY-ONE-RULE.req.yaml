@@ -3,17 +3,28 @@ type: deliverable
 category: solution
 title: The parity harness keeps one pending rule and takes predecessor values from the predecessor's own code
 status: active
-version: 1
+version: 2
 text: |
   Restores a trustworthy parity verdict against the predecessor (PER-MAINTAINER-001.C2, DEC-REBUILD-WITH-PREDECESSOR-PARITY) against drift a code review on 2026-12-13 found in how the parity harness is kept.
 
-  - Each delivered solution added its own test restating, by hand, which predecessor tests the parity registry compares or excludes and which divergence keys it lists; there are four such tests, and every registry edit is made twice. One generic test replaces them: no registry entry may be pending on a solution the graph records as delivered, read from the graph's files as the registry's existing node checks already are.
-  - The task owners that predecessor tests are deferred to are written in three places; they are defined once and used everywhere.
-  - The parity shim re-types predecessor constants (the car-limited margin and delay, the resume watchdog, the cycling window and tolerance, the import ceiling hold) that the predecessor's own code already defines; the harness takes them from the predecessor's code, so they cannot drift.
+  - Each delivered solution added its own test restating, by hand, which predecessor tests the parity registry compares or excludes and which divergence keys it lists; there are five such tests, and every registry edit is made twice. One generic test replaces them: no registry entry may be pending on a solution the graph records as delivered, read from the graph's files as the registry's existing node checks already are.
+  - The task owners that predecessor tests are deferred to are written in several places; they are defined once and used everywhere.
+  - The parity shim re-types predecessor values (the car-limited margin and delay, the car headroom, the resume watchdog, the default voltage, the cycling window and repeat count, the import ceiling hold, the plausibility bounds) that the predecessor's own code already defines; the harness takes them from the predecessor's code, so they cannot drift.
   - The shim's walk that recovers the predecessor's evidence runs re-derives the predecessor's gap rule; a test checks that it agrees with the predecessor's own evidence level on the predecessor's tests.
   - The isolation guard also refuses a non-test import of the parity harness from product code.
+  - The attribution map of accepted differences from the predecessor (about 40 entries) fails closed on a difference it does not cover, but an entry that matches nothing, or matches more than it was written for, is never detected, and its hold names are untyped strings. A full replay reports every entry that matched no difference, the hold names come from the predecessor's own values, and an unused entry fails the check.
+  - The tests read the graph's files by matching the engine's YAML layout line by line, so a change in how the engine writes YAML would break them in confusing ways. A file in a layout the reader does not recognise fails with a message naming the file and the layout expected.
 
-  Out of scope: a parity harness for several loads, which multi-load control plans; the recorded-day comparison's place in the schedule.
+  Settled for the build:
+
+  - Placement, delivered rule (C1): the graph files carry no delivered field, so the check is computed from them. A solution is delivered when it has at least one criterion file and every one of its criteria is satisfied by an active, passing evidence file. This extends the parity package's existing graph-file reader (the one that checks a registry owner exists) rather than calling the graph tool, which the parity decision keeps out of parity checks. The rule is a function over a registry and a delivered check, so a test can seed a registry entry pending on a delivered solution and see it refused; the registry as it stands must pass. Entries pending on a task criterion are not judged by this rule.
+  - Placement, task owners (C1): the owner identifiers are exported once from the parity registry and every reader, including the registry validity test and the parity package's own fixtures, uses them.
+  - Placement, predecessor values (C2): the predecessor copy stays byte-identical (its provenance test pins it), so nothing is exported from it and the parity package does not import it. The values travel the other way: the predecessor's parity hook, which lives in the predecessor package as a test file, passes them into the shim in a fixed-values structure on each step. Named predecessor values are passed by name. Values the predecessor writes only as literals (the cycling tolerance share, the swing share, the single wake) are named once in the hook beside a citation of the predecessor line they come from; the provenance pin keeps them from drifting. The shim's own unit tests supply their own values.
+  - Agreement check (C2): the hook computes the predecessor's own evidence level for the step from the predecessor's own observation and evidence-level code, using a copy of the state so the caller's state is not aliased, and fails when the shim's run walk does not agree with it. It runs inside the hook, so every predecessor test is covered. A new file in the predecessor package is added to that package's list of files this repository adds.
+  - Placement, isolation (C3): the existing predecessor-bypass guard gains a rule that refuses an import of the parity package from any non-test file outside the parity and predecessor packages, with cases added to the guard's own bypass test.
+  - Existing evidence that cites the removed per-solution tests stays valid: it is pinned to the commits it was observed at, which merge commits keep in main's history.
+
+  Out of scope: a parity harness for several loads, which multi-load control plans; the recorded-day comparison's place in the schedule; values that belong to the new core.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -25,3 +36,7 @@ links:
     type: justified-by
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-ce252d43505c21cd)
+  fingerprint: 3b3012b48d18eb83653ed3a0aa342554f286a4d327231a4dae0ea37aaa26b421
+  gating_profile: ""

@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C7
+type: criterion
+title: Step rounding and command-record pruning each have one implementation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Rounding a power to the load's step is one helper with a named tolerance used by every caller, a zero step is reported by the configuration check rather than defaulted, the command record is pruned by one helper, and the cap check carries no repeated guard; commands on every existing test are unchanged.
+links:
+  - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
+    type: criterion-of

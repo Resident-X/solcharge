@@ -1,6 +1,7 @@
-# The one setup the build checks (ci.yml) and the daily full run (daily.yml) share: a job per supported
-# platform on a GitHub-hosted runner (DEC-CI-GITHUB-HOSTED-RUNNERS, DEC-SUPPORTED-PLATFORMS), the Go and
-# task versions, and the toolchain cache. The caller names the task to run. Everything is installed from
+# The one setup the build checks (ci.yml) and the daily full run (daily.yml) share: a job per platform
+# the caller names, on a GitHub-hosted runner (DEC-CI-GITHUB-HOSTED-RUNNERS, DEC-SUPPORTED-PLATFORMS), the
+# Go and task versions, and the toolchain cache. The caller names the task to run, the platforms, the job
+# time limit, and whether to vet and build for darwin/arm64 without running its tests. Everything is installed from
 # public sources and no secret is used, so the same task run locally gives the same result.
 #
 # The toolchain cache (GOCACHE, which holds the test cache) is restored on every run from the newest one
@@ -22,6 +23,19 @@ on:
         required: false
         type: string
         default: ""
+      platforms:
+        description: JSON list of {platform, runner} to run on
+        required: true
+        type: string
+      cross-vet:
+        description: Also vet and build every package for darwin/arm64
+        required: false
+        type: boolean
+        default: false
+      timeout-minutes:
+        description: The job time limit, in place of GitHub's six-hour default
+        required: true
+        type: number
 
 jobs:
   check:
@@ -29,12 +43,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-          - platform: darwin/arm64
-            runner: macos-15
+        include: ${{ fromJSON(inputs.platforms) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,12 +65,32 @@ jobs:
           path: ${{ steps.gocache.outputs.dir }}
           key: gocache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: gocache-${{ runner.os }}-${{ runner.arch }}-
+      # The pinned task release as a prebuilt binary, checked against its published SHA-256, so a
+      # tampered download fails; seconds instead of compiling task from source on every run.
       - name: Install task
-        run: go install github.com/go-task/task/v3/cmd/task@v3.49.1 && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Download modules
-        run: go mod download
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64)   asset=task_linux_amd64.tar.gz;  sum=4e7d24f1bf38218aec8f244eb7ba671f898830f9f87b3c9b30ff1c09e3135576 ;;
+            macOS-ARM64) asset=task_darwin_arm64.tar.gz; sum=0f556b66df69d53b790c7fd26bfab73543b4a5ce1767df6b2e8499619e2a205b ;;
+            *) echo "no pinned task binary for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/$asset" "https://github.com/go-task/task/releases/download/v3.49.1/$asset"
+          echo "$sum  $RUNNER_TEMP/$asset" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/task-bin"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/task-bin" task
+          echo "$RUNNER_TEMP/task-bin" >> "$GITHUB_PATH"
       - name: Run task ${{ inputs.task }}
         run: task ${{ inputs.task }}
+      # The second supported platform (DEC-SUPPORTED-PLATFORMS): every package and its tests must
+      # type-check and every package build for darwin/arm64; its tests run in the daily full run.
+      - name: Vet and build for darwin/arm64
+        if: inputs.cross-vet
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go vet ./... && go build ./...
       - name: Save the toolchain cache (the check round of a push to main only)
         if: >-
           !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
