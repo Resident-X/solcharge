@@ -4,7 +4,7 @@ category: task
 title: Each load's energy is split by source and loss, and survives restarts
 status: active
 level: task
-version: 1
+version: 2
 text: |
   Let the owner see what each load did and what it cost, and give the benchmark the figures it scores by. Each load's energy is split into solar, intended and unintended import, losses and missed surplus are attributed to the constraint that caused them, and the figures survive restarts. Sessions are recorded with their energy split here; the outcome of a session's target, which depends on requests, comes with multi-load control.
 links:
@@ -45,4 +45,8 @@ links:
   - target: REQ-INTENDED-IMPORT-001.C1
     type: targets
   - target: REQ-INTENDED-IMPORT-001.C4
+    type: targets
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C2
     type: targets

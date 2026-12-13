@@ -50,3 +50,5 @@ links:
     type: targets
   - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
     type: targets
+  - target: OBL-SAFETY-001.C14
+    type: targets

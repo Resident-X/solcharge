@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  The charger opens a WebSocket connection to the system; the driver reads the charger's state and own measured draw and commands it with the 1.6 core and smart-charging messages, one call at a time with a configured timeout, answers an unsupported action as not implemented without dropping the link, and tolerates unknown fields. The WebSocket library is named with why the standard library does not cover it. Out of scope: other OCPP versions and other device types.
+text: |
+  The charger opens a WebSocket connection to the system; the driver reads the charger's state and own measured draw and commands it with the 1.6 core and smart-charging messages, one call at a time with a configured timeout, answers an unsupported action as not implemented without dropping the link, and tolerates unknown fields. The WebSocket library is named with why the standard library does not cover it. On each link establishment the driver reports the charger's identity as the charger gives it, for the commissioning pass to be tied to. Out of scope: other OCPP versions and other device types.
 links:
   - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
     type: criterion-of

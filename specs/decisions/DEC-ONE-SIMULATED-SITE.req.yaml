@@ -6,7 +6,7 @@ status: active
 version: 1
 decided_by: david
 text: |
-  There is one simulated site: a virtual clock, a simulated site meter and the simulated devices. Its grid reading is the configured base house load plus the draw of every simulated device. The same component serves the simulation mode, the control and commissioning tests, the end-to-end proof, the requirement scenarios and the benchmark. It runs on either the virtual or the real clock, and its household state (for example a vehicle connected and its state of charge) can be set from outside.
+  There is one simulated site: a virtual clock, a simulated site meter and the simulated devices. Its grid reading is the configured or scripted house load plus the draw of every simulated device, less the configured or scripted solar generation and any simulated site battery's power, so it can show both import and surplus. The same component serves the simulation mode, the control and commissioning tests, the end-to-end proof, the requirement scenarios and the benchmark. It runs on either the virtual or the real clock, and its household state (for example a vehicle connected and its state of charge) can be set from outside.
 rationale: |
   ## Context
   Commissioning compares a load's reported draw with the site measurement. The end-to-end proof, the requirement scenarios, the benchmark and later live simulation all need simulated devices whose draw shows up in the site's readings. The predecessor built this once, as its simulator package with its virtual clock, and its end-to-end suite reused it.

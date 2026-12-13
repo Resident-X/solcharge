@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Each site measurement the installation configuration names is read from the site's message broker at its configured topic, unit and sign, stamped with its arrival time and handed to the control loop; a payload that is missing, non-numeric or outside the plausible range declared for its source is a stale measurement, never a zero. Out of scope: publishing anything to the home-automation system (TSK-HOME-AUTOMATION) and the charger's own draw, which reaches the loop through its driver.
+text: |
+  Each site measurement the installation configuration names is read from the site's message broker through one value binding (topic, field, unit, scale and sign) written so that device profiles can reuse it, stamped with the source time the message carries or, where it carries none, its arrival time, and handed to the control loop; a payload that is missing, non-numeric or outside the plausible range declared for its source is a stale measurement, never a zero. The MQTT client library is the one new dependency, named with why the standard library does not cover it. Out of scope: publishing anything to the home-automation system (TSK-HOME-AUTOMATION) and the charger's own draw, which reaches the loop through its driver.
 links:
   - target: SOL-RUN-SITE-MEASUREMENT-LINK
     type: criterion-of
