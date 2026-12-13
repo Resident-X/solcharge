@@ -11,6 +11,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
+	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
 // The fixture: a 40 A site with a 5000 W import limit and one charger on a
@@ -87,13 +88,13 @@ func grid(w float64, at time.Time) load.Site {
 }
 
 // gate is the load interface over in-memory loads for the installation.
-func gate(t *testing.T, in *config.Installation, mems ...*loadtest.Memory) *load.Interface {
+func gate(t *testing.T, in *config.Installation, mems ...*loadtest.Memory) load.Paths {
 	t.Helper()
 	ds := map[string]load.Driver{}
 	for i, l := range in.Loads {
 		ds[l.Name] = mems[i]
 	}
-	f, err := load.New(in, ds)
+	f, err := load.New(in, simsite.NewVirtual(t0), ds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,14 +103,25 @@ func gate(t *testing.T, in *config.Installation, mems ...*loadtest.Memory) *load
 
 var covered = map[string]bool{"car": true, "van": true}
 
+// deadline is a send deadline the gate's clock, which stays at t0, never
+// passes in these tests.
+var deadline = t0.Add(time.Hour)
+
+// caller picks one path's handle of the interface: the path is known by the
+// handle it was given, never by what it declares.
+type caller func(load.Paths) *load.Path
+
+func control(p load.Paths) *load.Path       { return p.Control }
+func commissioning(p load.Paths) *load.Path { return p.Commissioning }
+
 // passOne passes one command to the car and returns what passed, checking
 // the gate never passed more than was issued and that the load received
 // exactly what is reported passed.
-func passOne(t *testing.T, f *load.Interface, m *loadtest.Memory, by load.Caller, cmd load.Command, s load.Site, passes map[string]bool,
+func passOne(t *testing.T, f load.Paths, m *loadtest.Memory, by caller, cmd load.Command, s load.Site, passes map[string]bool,
 	now time.Time) load.Passed {
 	t.Helper()
 	before := len(m.Sent())
-	ps := f.Pass(by, []load.Issued{{Load: "car", Command: cmd}}, s, passes, now)
+	ps := by(f).Pass([]load.Issued{{Load: "car", Command: cmd}}, s, passes, now, now.Add(time.Minute))
 	if len(ps) != 1 {
 		t.Fatalf("%d commands passed for one issued", len(ps))
 	}
@@ -161,7 +173,7 @@ func TestGateRefusesEachRaise(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			m := loadtest.New(report(0, t0))
 			f := gate(t, installation(t, c.typ, "40", "5000"), m)
-			p := passOne(t, f, m, load.Control, level(c.issued), grid(c.gridW, t0), covered, t0)
+			p := passOne(t, f, m, control, level(c.issued), grid(c.gridW, t0), covered, t0)
 			want(t, p, c.passed, c.reason)
 		})
 	}
@@ -193,13 +205,13 @@ func TestGateSharesHeadroomAndSiteLimit(t *testing.T) {
 			for _, alone := range []string{"car", "van"} {
 				car, van := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
 				f := gate(t, two(c.siteA, c.limitW), car, van)
-				ps := f.Pass(load.Control, []load.Issued{{Load: alone, Command: level(c.raiseW)}}, grid(c.gridW, t0), covered, t0)
+				ps := f.Control.Pass([]load.Issued{{Load: alone, Command: level(c.raiseW)}}, grid(c.gridW, t0), covered, t0, deadline)
 				want(t, ps[0], c.raiseW, "")
 			}
 			car, van := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
 			f := gate(t, two(c.siteA, c.limitW), car, van)
-			ps := f.Pass(load.Control, []load.Issued{{Load: "car", Command: level(c.raiseW)}, {Load: "van", Command: level(c.raiseW)}},
-				grid(c.gridW, t0), covered, t0)
+			ps := f.Control.Pass([]load.Issued{{Load: "car", Command: level(c.raiseW)}, {Load: "van", Command: level(c.raiseW)}},
+				grid(c.gridW, t0), covered, t0, deadline)
 			want(t, ps[0], c.raiseW, "")
 			want(t, ps[1], 0, c.reason)
 			if s := van.Sent(); len(s) != 1 || s[0].Command().W != 0 {
@@ -220,19 +232,19 @@ func TestGatePassesCutsAndFloorLift(t *testing.T) {
 	f := gate(t, installation(t, "protected-charger", "40", "5000"), m)
 	// Found running at the gate's first pass: it has just started, so its
 	// minimum on time is unmet.
-	p := passOne(t, f, m, load.Control, level(0), grid(5500, t0), covered, t0)
+	p := passOne(t, f, m, control, level(0), grid(5500, t0), covered, t0)
 	want(t, p, 0, "")
 
 	m = loadtest.New(report(floorW, t0))
 	f = gate(t, installation(t, "ocpp-charger", "40", "5000"), m)
-	want(t, passOne(t, f, m, load.Control, level(floorW), grid(-2000, t0), covered, t0), floorW, "")
+	want(t, passOne(t, f, m, control, level(floorW), grid(-2000, t0), covered, t0), floorW, "")
 	// At 240 V the floor is 1440 W and the step 120 W; the site imports at
 	// its import limit, so there is no headroom.
 	at := t0.Add(5 * time.Second)
 	r := report(floorW, at)
 	r.Voltage.Value = 240
 	m.Set(func(x *load.Report) { *x = r })
-	want(t, passOne(t, f, m, load.Control, level(1440), grid(5000, at), covered, at), 1440, "")
+	want(t, passOne(t, f, m, control, level(1440), grid(5000, at), covered, at), 1440, "")
 	m.Set(func(x *load.Report) { *x = r })
-	want(t, passOne(t, f, m, load.Control, level(1560), grid(5000, at), covered, at), 1440, load.ReasonHeadroom)
+	want(t, passOne(t, f, m, control, level(1560), grid(5000, at), covered, at), 1440, load.ReasonHeadroom)
 }

@@ -56,7 +56,7 @@ func TestGateAgreesWithCore(t *testing.T) {
 			}
 			s := load.Site{Grid: cin.Site.Grid}
 			m := loadtest.New(r)
-			p := passOne(t, gate(t, in, m), m, load.Control, load.FromCore(d.Command), s, covered, t0)
+			p := passOne(t, gate(t, in, m), m, control, load.FromCore(d.Command), s, covered, t0)
 			want(t, p, c.coreW, "")
 			check.Passed(cfg, cin, t0, p.Command().Core(), false)
 
@@ -65,7 +65,7 @@ func TestGateAgreesWithCore(t *testing.T) {
 				more = c.forcedW
 			}
 			m = loadtest.New(r)
-			want(t, passOne(t, gate(t, in, m), m, load.Control, level(more), s, covered, t0), 0, c.reason)
+			want(t, passOne(t, gate(t, in, m), m, control, level(more), s, covered, t0), 0, c.reason)
 		})
 	}
 }
@@ -89,7 +89,7 @@ func TestRefusedStartNotReadAsUnresponsive(t *testing.T) {
 		}
 		m := loadtest.New(r)
 		f := gate(t, in, m)
-		p := passOne(t, f, m, load.Control, load.FromCore(d.Command), load.Site{Grid: cin.Site.Grid}, nil, t0)
+		p := passOne(t, f, m, control, load.FromCore(d.Command), load.Site{Grid: cin.Site.Grid}, nil, t0)
 		want(t, p, 0, load.ReasonNoPass)
 		if !writeBack {
 			// The core's own next state, as if the load had received the start.
@@ -153,20 +153,20 @@ func TestStopByOnePathHoldsStartByAnother(t *testing.T) {
 		m.Set(func(r *load.Report) { r.Voltage.Received = now })
 		return now
 	}
-	step := func(by load.Caller, w float64, passes map[string]bool, d time.Duration) load.Passed {
+	step := func(by caller, w float64, passes map[string]bool, d time.Duration) load.Passed {
 		n := at(d)
 		return passOne(t, f, m, by, level(w), grid(-4000, n), passes, n)
 	}
 	// Seen stopped at the gate's first pass; by the minimum off time it may
 	// start, and the commissioning check starts it, then stops it.
-	want(t, step(load.Commissioning, 0, nil, 0), 0, "")
-	want(t, step(load.Commissioning, 2300, nil, 6*time.Minute), 2300, "")
-	want(t, step(load.Commissioning, 0, nil, 17*time.Minute), 0, "")
+	want(t, step(commissioning, 0, nil, 0), 0, "")
+	want(t, step(commissioning, 2300, nil, 6*time.Minute), 2300, "")
+	want(t, step(commissioning, 0, nil, 17*time.Minute), 0, "")
 	// The control mode's start, with a pass, waits out the minimum off time
 	// from that stop.
-	want(t, step(load.Control, 2300, covered, 19*time.Minute), 0, load.ReasonProtection)
-	want(t, step(load.Control, 2300, covered, 21*time.Minute), 0, load.ReasonProtection)
-	want(t, step(load.Control, 2300, covered, 22*time.Minute), 2300, "")
+	want(t, step(control, 2300, covered, 19*time.Minute), 0, load.ReasonProtection)
+	want(t, step(control, 2300, covered, 21*time.Minute), 0, load.ReasonProtection)
+	want(t, step(control, 2300, covered, 22*time.Minute), 2300, "")
 }
 
 // REQ-PROTECTION-STATE-UNKNOWN-001: a gate that starts afresh, as after a
@@ -180,7 +180,7 @@ func TestRestartedGateAssumesUnknownState(t *testing.T) {
 	r.RunState = 0
 	m := loadtest.New(r)
 	f := gate(t, installation(t, "protected-charger", "40", "5000"), m)
-	p := passOne(t, f, m, load.Commissioning, level(2300), grid(-4000, t0), nil, t0)
+	p := passOne(t, f, m, commissioning, level(2300), grid(-4000, t0), nil, t0)
 	if p.Command().Kind != load.Keep || p.Command().W > floorW || p.Reason() == "" {
 		t.Errorf("a start of a load of unknown state passed as %+v (%q), want it left as it is at no more than its floor",
 			p.Command(), p.Reason())

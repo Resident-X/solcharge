@@ -708,32 +708,15 @@ func (t *tick) protection() {
 	// commanded it: it has started, and a command to off is a stop the
 	// protections hold (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	found := t.seen
-	if prev.Protect.Begun.IsZero() {
-		if t.cmdW > 0 && !prev.Command.Keep {
-			found = protect.Running
-		}
-		next.Protect = protect.Begin(now, found, t.seen)
-	} else {
-		next.Protect = prev.Protect.Observe(cfg.Load.Protections, t.seen, now)
+	if prev.Protect.Begun.IsZero() && t.cmdW > 0 && !prev.Command.Keep {
+		found = protect.Running
 	}
+	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, now)
 	if (prev.Protect.Begun.IsZero() || t.lapsed) && found == protect.Running && !(t.cmdW > 0) {
 		t.foundRunning = true
 		if in.RunState == protect.Running {
 			t.cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
 		}
-	}
-	// REQ-PROTECTION-STATE-UNKNOWN-001: where its run state is unknown on its
-	// return from a lost stretch, it is taken as having both just started and
-	// just stopped.
-	if t.lapsed && t.seen == protect.Unknown {
-		next.Protect = next.Protect.Unknown(now)
-	}
-	if !in.Available && t.seen == protect.Stopped || in.Fault {
-		// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the load has left its
-		// running state by itself; its protections do not hold the command.
-		// A faulted load has, whether or not it still draws
-		// (OBL-SAFETY-001.C13).
-		next.Protect = next.Protect.Left(cfg.Load.Protections, now)
 	}
 	if prev.Command.Keep && !next.Protect.Running {
 		t.cmdW = 0 // left off: a load that runs is at no more than the kept level
@@ -980,9 +963,15 @@ func (cfg Config) propose(ctl continuous.Config, in Inputs, cmdW float64, foundR
 // one sent before a lost stretch does not, and the restart that ends it is
 // judged from when it is sent ([State.SentAt]).
 func (cfg Config) left(ctl continuous.Config, in Inputs, prev State, drawFresh bool) bool {
-	return prev.LostSince.IsZero() && in.Available && !in.Fault && !prev.Command.Keep &&
-		prev.Command.W >= cfg.Load.FloorW && drawFresh && !ctl.Drawing(in.LoadDraw.Value) &&
-		ctl.Responded(prev.SentAt, in.LoadDraw.Received)
+	return prev.LostSince.IsZero() && cfg.leftCommand(ctl, in, prev.Command, prev.SentAt, drawFresh)
+}
+
+// leftCommand is [Config.left] for the command in force cmd, sent at sentAt,
+// still holding at the load: the one measured-draw rule both the decision
+// step and [Config.Track] read.
+func (cfg Config) leftCommand(ctl continuous.Config, in Inputs, cmd Command, sentAt time.Time, drawFresh bool) bool {
+	return in.Available && !in.Fault && !cmd.Keep && cmd.W >= cfg.Load.FloorW && drawFresh &&
+		!ctl.Drawing(in.LoadDraw.Value) && ctl.Responded(sentAt, in.LoadDraw.Received)
 }
 
 // spaced reports whether a resume may be sent at now: none has been sent in

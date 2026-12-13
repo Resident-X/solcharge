@@ -153,7 +153,7 @@ func TestRunControlsThroughDrivers(t *testing.T) {
 		t.Fatal("the control loop sent the load nothing")
 	}
 	for _, p := range sent {
-		if !p.Valid() || p.Command().W > 0 {
+		if p.Command().W > 0 {
 			t.Errorf("the control mode, with no commissioning pass and no site reading, passed %+v", p.Command())
 		}
 	}

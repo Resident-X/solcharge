@@ -52,7 +52,8 @@ func (Core) Dropped() {}
 // Options are what a loop runs on.
 type Options struct {
 	Clock clock.Clock
-	Loads *load.Interface
+	// Loads is the control mode's own handle on the one load interface.
+	Loads *load.Path
 	// Bound is the decision bound: a decision follows each new site
 	// measurement, and each time-dependent condition falling due, within it.
 	Bound time.Duration
@@ -200,11 +201,24 @@ func (l *Loop) decide() {
 		l.stalled(done)
 		return
 	}
-	passed := l.o.Loads.Pass(load.Control, issued, load.Site{Grid: l.grid}, l.o.Passes, now)
+	// The gate judges the bound again immediately before each send, so time
+	// spent passing and sending is covered too; a command it held back as too
+	// late was not sent, so the load's state is left as it was.
+	passed := l.o.Loads.Pass(issued, load.Site{Grid: l.grid}, l.o.Passes, now, now.Add(l.o.Bound))
+	late := false
 	for i, p := range ps {
+		if passed[i].Reason() == load.ReasonLate {
+			late = true
+			l.steps[p.name].Dropped()
+			continue
+		}
 		cmd := passed[i].Command().Core()
 		l.states[p.name] = core.Received(p.cfg, p.in, p.prev, now, cmd)
 		l.steps[p.name].Passed(p.cfg, p.in, now, cmd, p.d.Resume && cmd == p.d.Command)
+	}
+	if late {
+		l.stalled(l.o.Clock.Now())
+		return
 	}
 	l.current(now)
 }

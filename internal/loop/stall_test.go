@@ -119,11 +119,11 @@ func rigOn(t *testing.T, c clock.Clock, b time.Duration, w interface{ Write([]by
 		t.Fatal(rep.Error())
 	}
 	car := loadtest.Following(c.Now, t0.Add(-time.Hour))
-	loads, err := load.New(inst, map[string]load.Driver{"car": car})
+	loads, err := load.New(inst, c, map[string]load.Driver{"car": car})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return loop.New(loop.Options{Clock: c, Loads: loads, Bound: b, Log: w, Steps: func(string) loop.Step { return rec }})
+	return loop.New(loop.Options{Clock: c, Loads: loads.Control, Bound: b, Log: w, Steps: func(string) loop.Step { return rec }})
 }
 
 // REQ-DECISION-TIMING-001.C3: reporting never makes deciding wait: with the

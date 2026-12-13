@@ -100,12 +100,12 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		}
 		ds[l.Name] = d
 	}
-	loads, err := load.New(inst, ds)
+	loads, err := load.New(inst, clock.Real{}, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads, Bound: inst.Tuning.DecisionBound, Log: stderr})
+	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Bound: inst.Tuning.DecisionBound, Log: stderr})
 	l.Start()
 	stopped()
 	l.Stop()

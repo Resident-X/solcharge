@@ -1,13 +1,16 @@
 package load_test
 
 import (
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
+	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
 // REQ-RAISE-UNDER-CAP-001.C2: a load still moving toward an earlier command
@@ -16,14 +19,14 @@ import (
 func TestGateCountsMovingLoadAtItsCommand(t *testing.T) {
 	m := loadtest.New(report(3000, t0))
 	f := gate(t, installation(t, "ocpp-charger", "40", "5000"), m)
-	want(t, passOne(t, f, m, load.Control, level(floorW), grid(-3000, t0), covered, t0), floorW, "")
+	want(t, passOne(t, f, m, control, level(floorW), grid(-3000, t0), covered, t0), floorW, "")
 	at := t0.Add(2 * time.Second)
 	m.Set(func(r *load.Report) { *r = report(3000, at) })
 	// 5000 W limit, 4500 W import: counted at 1380 W the load may draw 1880 W
 	// in all; counted at the 3000 W it still draws it could draw 3500 W.
-	want(t, passOne(t, f, m, load.Control, level(2300), grid(4500, at), covered, at), floorW, load.ReasonHeadroom)
+	want(t, passOne(t, f, m, control, level(2300), grid(4500, at), covered, at), floorW, load.ReasonHeadroom)
 	m.Set(func(r *load.Report) { *r = report(3000, at) })
-	want(t, passOne(t, f, m, load.Control, level(1840), grid(4500, at), covered, at), 1840, "")
+	want(t, passOne(t, f, m, control, level(1840), grid(4500, at), covered, at), 1840, "")
 }
 
 // DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: the gate is built only from a
@@ -35,8 +38,8 @@ func TestRefusedConfigurationBuildsNoGate(t *testing.T) {
 		t.Fatal("the broken file was accepted")
 	}
 	m := loadtest.New(report(0, t0))
-	f, err := load.New(in, map[string]load.Driver{"car": m})
-	if err == nil || f != nil {
+	f, err := load.New(in, simsite.NewVirtual(t0), map[string]load.Driver{"car": m})
+	if err == nil || f.Control != nil || f.Commissioning != nil {
 		t.Fatalf("a refused configuration built a load interface (%v)", err)
 	}
 	if len(m.Sent()) != 0 {
@@ -45,10 +48,10 @@ func TestRefusedConfigurationBuildsNoGate(t *testing.T) {
 	// An accepted one with a driver missing, or one for a load it does not
 	// describe, builds none either.
 	ok := installation(t, "ocpp-charger", "40", "5000")
-	if _, err := load.New(ok, map[string]load.Driver{}); err == nil {
+	if _, err := load.New(ok, simsite.NewVirtual(t0), map[string]load.Driver{}); err == nil {
 		t.Error("a load with no driver was accepted")
 	}
-	if _, err := load.New(ok, map[string]load.Driver{"car": m, "boat": m}); err == nil {
+	if _, err := load.New(ok, simsite.NewVirtual(t0), map[string]load.Driver{"car": m, "boat": m}); err == nil {
 		t.Error("a driver for a load the configuration does not describe was accepted")
 	}
 }
@@ -69,27 +72,27 @@ func TestGateHoldsUncertainLoadsBack(t *testing.T) {
 		r.FailSafeArmed = r.Link.Add(-time.Hour) // armed on an earlier link only
 		m := loadtest.New(r)
 		f := gate(t, in, m)
-		want(t, passOne(t, f, m, load.Control, level(3000), grid(-4000, t0), covered, t0), floorW, load.ReasonFailSafe)
+		want(t, passOne(t, f, m, control, level(3000), grid(-4000, t0), covered, t0), floorW, load.ReasonFailSafe)
 	})
 	t.Run("site reading stale: no start", func(t *testing.T) {
 		m := loadtest.New(report(0, t0))
 		f := gate(t, in, m)
-		want(t, passOne(t, f, m, load.Control, level(floorW), staleGrid, covered, t0), 0, load.ReasonSiteStale)
+		want(t, passOne(t, f, m, control, level(floorW), staleGrid, covered, t0), 0, load.ReasonSiteStale)
 	})
 	t.Run("site reading stale: no raise, running draw continues", func(t *testing.T) {
 		m := loadtest.New(report(3000, t0))
 		f := gate(t, in, m)
-		want(t, passOne(t, f, m, load.Control, level(3000), grid(-1000, t0), covered, t0), 3000, "")
+		want(t, passOne(t, f, m, control, level(3000), grid(-1000, t0), covered, t0), 3000, "")
 		at := t0.Add(5 * time.Second)
 		m.Set(func(r *load.Report) { *r = report(3000, at) })
-		want(t, passOne(t, f, m, load.Control, level(3450), staleGrid, covered, at), 3000, load.ReasonSiteStale)
+		want(t, passOne(t, f, m, control, level(3450), staleGrid, covered, at), 3000, load.ReasonSiteStale)
 		m.Set(func(r *load.Report) { *r = report(3000, at) })
-		want(t, passOne(t, f, m, load.Control, level(3000), staleGrid, covered, at), 3000, "")
+		want(t, passOne(t, f, m, control, level(3000), staleGrid, covered, at), 3000, "")
 	})
 	t.Run("own draw reading stale", func(t *testing.T) {
 		m := loadtest.New(report(0, t0.Add(-30*time.Second)))
 		f := gate(t, in, m)
-		want(t, passOne(t, f, m, load.Control, level(3000), grid(-4000, t0), covered, t0), floorW, load.ReasonDrawStale)
+		want(t, passOne(t, f, m, control, level(3000), grid(-4000, t0), covered, t0), floorW, load.ReasonDrawStale)
 	})
 }
 
@@ -106,7 +109,7 @@ func TestGateIgnoresSourceClocks(t *testing.T) {
 			g := grid(-4000, t0.Add(-age))
 			g.Grid.SourceTime = g.Grid.Received.Add(skew)
 			m := loadtest.New(r)
-			got = append(got, passOne(t, gate(t, in, m), m, load.Control, level(3000), g, covered, t0))
+			got = append(got, passOne(t, gate(t, in, m), m, control, level(3000), g, covered, t0))
 		}
 		for _, p := range got[1:] {
 			if p.Command() != got[0].Command() || p.Reason() != got[0].Reason() {
@@ -123,32 +126,51 @@ func TestGateIgnoresSourceClocks(t *testing.T) {
 // hold only and still meets every other rule of the gate.
 func TestCommissioningPassCoversControlOnly(t *testing.T) {
 	in := installation(t, "ocpp-charger", "40", "5000")
-	run := func(by load.Caller, w float64, passes map[string]bool) load.Passed {
+	run := func(by caller, w float64, passes map[string]bool) load.Passed {
 		m := loadtest.New(report(0, t0))
 		return passOne(t, gate(t, in, m), m, by, level(w), grid(-4000, t0), passes, t0)
 	}
-	want(t, run(load.Control, 2300, nil), 0, load.ReasonNoPass)
-	want(t, run(load.Control, 2300, map[string]bool{"car": false}), 0, load.ReasonNoPass)
-	want(t, run(load.Control, 2300, covered), 2300, "")
-	want(t, run(load.Commissioning, 2300, nil), 2300, "")
-	want(t, run(load.Commissioning, maxW+stepW, nil), 0, load.ReasonHardLimit)
+	want(t, run(control, 2300, nil), 0, load.ReasonNoPass)
+	want(t, run(control, 2300, map[string]bool{"car": false}), 0, load.ReasonNoPass)
+	want(t, run(control, 2300, covered), 2300, "")
+	want(t, run(commissioning, 2300, nil), 2300, "")
+	want(t, run(commissioning, maxW+stepW, nil), 0, load.ReasonHardLimit)
 }
 
-// DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND: a driver accepts only a command
-// the gate passed; a command made any other way is refused.
-func TestDriverAcceptsOnlyPassedCommands(t *testing.T) {
+// DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND,
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: each driver is bound to the one
+// load interface of its installation and accepts only a command that
+// interface's gate passed: a command made any other way, or passed by a
+// second interface's gate, is refused, and a second interface over a bound
+// driver is never built.
+func TestDriverAcceptsOnlyItsOwnGatesCommands(t *testing.T) {
+	in := installation(t, "ocpp-charger", "40", "5000")
 	m := loadtest.New(report(0, t0))
 	if err := m.Send(load.Passed{}); err == nil {
 		t.Error("an in-memory load accepted a command the gate did not pass")
 	}
+	f := gate(t, in, m)
+	if err := m.Send(load.Passed{}); err == nil {
+		t.Error("a bound in-memory load accepted a command the gate did not pass")
+	}
 	if len(m.Sent()) != 0 {
 		t.Error("a command the gate did not pass reached the load")
 	}
-	p := passOne(t, gate(t, installation(t, "ocpp-charger", "40", "5000"), m), m, load.Commissioning, level(floorW),
-		grid(-4000, t0), nil, t0)
-	if !p.Valid() {
-		t.Error("the gate's own command is not valid")
+	if _, err := load.New(in, simsite.NewVirtual(t0), map[string]load.Driver{"car": m}); err == nil {
+		t.Error("a second load interface was built over a driver already bound")
 	}
+	// Another interface, over its own driver, passes a command; the first
+	// interface's driver refuses it.
+	other := loadtest.New(report(0, t0))
+	ps := gate(t, in, other).Commissioning.Pass([]load.Issued{{Load: "car", Command: level(floorW)}}, grid(-4000, t0), nil,
+		t0, deadline)
+	if err := m.Send(ps[0]); err == nil {
+		t.Error("a driver accepted a command another interface's gate passed")
+	}
+	if len(m.Sent()) != 0 {
+		t.Error("another interface's command reached the load")
+	}
+	want(t, passOne(t, f, m, commissioning, level(floorW), grid(-4000, t0), nil, t0), floorW, "")
 }
 
 // DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND: the interface carries a command
@@ -166,7 +188,7 @@ func TestCommandKinds(t *testing.T) {
 		{load.Command{Kind: load.None}, 0},
 	} {
 		m := loadtest.New(report(0, t0))
-		p := passOne(t, gate(t, in, m), m, load.Control, c.cmd, grid(-4000, t0), covered, t0)
+		p := passOne(t, gate(t, in, m), m, control, c.cmd, grid(-4000, t0), covered, t0)
 		if p.Command().Kind != c.cmd.Kind || p.Command().W != c.want {
 			t.Errorf("issued %+v: passed %+v", c.cmd, p.Command())
 		}
@@ -175,5 +197,65 @@ func TestCommandKinds(t *testing.T) {
 				t.Errorf("%+v does not map onto the core's command and back: %+v", c.cmd, back)
 			}
 		}
+	}
+}
+
+// steppingClock reads each of its times in turn, then the last for ever.
+type steppingClock struct {
+	mu    sync.Mutex
+	times []time.Time
+}
+
+func (c *steppingClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.times[0]
+	if len(c.times) > 1 {
+		c.times = c.times[1:]
+	}
+	return t
+}
+
+func (*steppingClock) AfterFunc(time.Duration, func()) clock.Timer { panic("the gate sets no timer") }
+
+// OBL-SAFETY-001.C4, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a command is
+// handed to its load only while its decision is within the bound, judged
+// immediately before each send: time spent passing and sending earlier loads'
+// commands counts, so a load whose send falls past the deadline receives
+// nothing and its command in force is unchanged.
+func TestLateSendIsHeldBack(t *testing.T) {
+	in := installation(t, "ocpp-charger", "40", "5000")
+	van := in.Loads[0]
+	van.Name = "van"
+	in.Loads = append(in.Loads, van)
+	car, vm := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
+	dl := t0.Add(5 * time.Second)
+	clk := &steppingClock{times: []time.Time{t0, dl.Add(time.Millisecond)}}
+	f, err := load.New(in, clk, map[string]load.Driver{"car": car, "van": vm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := f.Control.Pass([]load.Issued{{Load: "car", Command: level(floorW)}, {Load: "van", Command: level(floorW)}},
+		grid(-8000, t0), covered, t0, dl)
+	want(t, ps[0], floorW, "")
+	if ps[1].Command() != (load.Command{Kind: load.Level}) || ps[1].Reason() != load.ReasonLate {
+		t.Errorf("a send past the deadline passed %+v (%q), want the command in force, off (%q)", ps[1].Command(), ps[1].Reason(),
+			load.ReasonLate)
+	}
+	if len(car.Sent()) != 1 || len(vm.Sent()) != 0 {
+		t.Errorf("sent %v to the car and %v to the van, want only the car's", car.Sent(), vm.Sent())
+	}
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a kept command above the level
+// a running load runs at is lowered to that level with its own reason, not a
+// device protection's.
+func TestKeepLoweredToRunningLevel(t *testing.T) {
+	m := loadtest.New(report(2300, t0))
+	f := gate(t, installation(t, "ocpp-charger", "40", "5000"), m)
+	want(t, passOne(t, f, m, control, level(2300), grid(-4000, t0), covered, t0), 2300, "")
+	p := passOne(t, f, m, control, load.Command{Kind: load.Keep, W: 3000}, grid(-4000, t0), covered, t0)
+	if p.Command() != (load.Command{Kind: load.Keep, W: 2300}) || p.Reason() != load.ReasonKept {
+		t.Errorf("passed %+v (%q), want kept at 2300 W (%q)", p.Command(), p.Reason(), load.ReasonKept)
 	}
 }

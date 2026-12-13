@@ -5,7 +5,6 @@
 package loadtest
 
 import (
-	"errors"
 	"sync"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 
 // Memory is one in-memory load.
 type Memory struct {
+	load.Binding
 	mu     sync.Mutex
 	report load.Report
 	now    func() time.Time
@@ -35,13 +35,10 @@ func Following(now func() time.Time, link time.Time) *Memory {
 		RunState: protect.Stopped, Device: "in-memory"}}
 }
 
-// ErrNotPassed is the error for a command the gate did not pass.
-var ErrNotPassed = errors.New("the command did not pass the gate")
-
-// Send keeps a command the gate passed and refuses any other.
+// Send keeps a command its own interface's gate passed and refuses any other.
 func (m *Memory) Send(p load.Passed) error {
-	if !p.Valid() {
-		return ErrNotPassed
+	if err := m.Accepts(p); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

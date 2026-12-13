@@ -5,7 +5,7 @@
 // configuration the validate command accepts, and the one gate every command
 // to any load passes, whichever path issued it, so no path guards itself
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). A driver accepts only a
-// command the gate passed, a value only the gate can make.
+// command its own interface's gate passed, a value only that gate can make.
 package load
 
 import (
@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
@@ -121,18 +122,69 @@ func (r Report) Inputs(grid site.Reading) core.Inputs {
 	}
 }
 
-// Driver drives one load of the registry. It accepts only a command the gate
-// passed ([Passed.Valid]) and forwards it to the device; it never originates
-// a command above the load's floor.
+// Driver drives one load of the registry. It is bound to one load interface
+// when that interface is built ([New]), through the [Binding] it embeds, and
+// accepts only a command its own interface's gate passed
+// ([Binding.Accepts]), which it forwards to the device; it never originates a
+// command above the load's floor. Send and Report never wait on the device:
+// the driver queues the command and reports from its latest reading.
 type Driver interface {
 	Send(Passed) error
 	Report() Report
+	// Bound is the driver's binding, which it embeds ([Binding]).
+	Bound() *Binding
+}
+
+// Binding binds a driver to the one load interface of its installation. A
+// driver embeds it; only [New] binds it, so a driver accepts only what that
+// interface's gate passed ([Binding.Accepts]).
+type Binding struct {
+	mu sync.Mutex
+	to *Interface
+}
+
+// Bound is the binding itself, so a driver that embeds it is a [Driver].
+func (b *Binding) Bound() *Binding { return b }
+
+// ErrNotPassed is the error for a command the driver's own interface's gate
+// did not pass.
+var ErrNotPassed = errors.New("the command did not pass this load's gate")
+
+// Accepts is nil for a command the gate of the interface the driver is bound
+// to passed, and [ErrNotPassed] for any other: one made outside the gate, or
+// passed by another interface's gate.
+func (b *Binding) Accepts(p Passed) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.to == nil || p.by != b.to {
+		return ErrNotPassed
+	}
+	return nil
+}
+
+// bind binds the driver to f, refusing one already bound to an interface.
+func (b *Binding) bind(f *Interface) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.to != nil {
+		return false
+	}
+	b.to = f
+	return true
+}
+
+func (b *Binding) unbind() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.to = nil
 }
 
 // Interface is the one load interface: the registry of loads, each with its
-// driver, and the gate every command to them passes.
+// driver, and the gate every command to them passes. It reads the loads; it
+// passes commands only through a path's handle ([Path]).
 type Interface struct {
 	inst  *config.Installation
+	clock clock.Clock
 	names []string
 	byKey map[string]int
 	drv   []Driver
@@ -141,19 +193,44 @@ type Interface struct {
 	gate []gateState
 }
 
-// New is the load interface for an accepted installation configuration, with
-// a driver for each of its loads by name. A configuration the validate
-// command refused gives no installation, so it builds no interface and
-// commands no load.
-func New(inst *config.Installation, drivers map[string]Driver) (*Interface, error) {
+// Path is one path's handle on the gate: the only way to pass a command.
+// A path is known by the handle it was given when the interface was built,
+// never by what it declares (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+type Path struct {
+	*Interface
+	// commissioning is whether it is the commissioning check's handle, the
+	// one exempt from the commissioning hold.
+	commissioning bool
+}
+
+// Paths are the handles of the one load interface, one per path; the wiring
+// hands each path only its own.
+type Paths struct {
+	// Control is the control mode's.
+	Control *Path
+	// Commissioning is the commissioning check's, which runs before a
+	// commissioning pass exists.
+	Commissioning *Path
+}
+
+// New is the one load interface for an accepted installation configuration,
+// with a driver for each of its loads by name, each bound to it, and clk the
+// clock a command's send is judged against its deadline on. A configuration
+// the validate command refused gives no installation, so it builds no
+// interface and commands no load; a driver already bound to an interface is
+// refused, so an installation has one interface.
+func New(inst *config.Installation, clk clock.Clock, drivers map[string]Driver) (Paths, error) {
 	if inst == nil {
-		return nil, errors.New("no accepted installation configuration, so no load can be commanded")
+		return Paths{}, errors.New("no accepted installation configuration, so no load can be commanded")
 	}
-	f := &Interface{inst: inst, byKey: map[string]int{}}
+	if clk == nil {
+		return Paths{}, errors.New("no clock to judge a command's deadline by")
+	}
+	f := &Interface{inst: inst, clock: clk, byKey: map[string]int{}}
 	for i, l := range inst.Loads {
 		d, ok := drivers[l.Name]
 		if !ok || d == nil {
-			return nil, fmt.Errorf("load %s has no driver", l.Name)
+			return Paths{}, fmt.Errorf("load %s has no driver", l.Name)
 		}
 		f.byKey[l.Name] = i
 		f.names = append(f.names, l.Name)
@@ -161,11 +238,19 @@ func New(inst *config.Installation, drivers map[string]Driver) (*Interface, erro
 	}
 	for name := range drivers {
 		if _, ok := f.byKey[name]; !ok {
-			return nil, fmt.Errorf("a driver is given for %s, which the configuration does not describe", name)
+			return Paths{}, fmt.Errorf("a driver is given for %s, which the configuration does not describe", name)
+		}
+	}
+	for i, d := range f.drv {
+		if !d.Bound().bind(f) {
+			for _, b := range f.drv[:i] {
+				b.Bound().unbind()
+			}
+			return Paths{}, fmt.Errorf("the driver of load %s is already bound to a load interface", f.names[i])
 		}
 	}
 	f.gate = make([]gateState, len(inst.Loads))
-	return f, nil
+	return Paths{Control: &Path{Interface: f}, Commissioning: &Path{Interface: f, commissioning: true}}, nil
 }
 
 // Names are the loads in the configuration's order.

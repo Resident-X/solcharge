@@ -100,7 +100,7 @@ type rig struct {
 	clock *simsite.Virtual
 	site  *simsite.Site
 	car   *loadtest.Memory
-	loads *load.Interface
+	loads load.Paths
 	rec   *recorder
 	loop  *loop.Loop
 	log   *bytes.Buffer
@@ -119,7 +119,7 @@ func newRig(t *testing.T, passes map[string]bool) *rig {
 	s := simsite.New(c)
 	car := loadtest.Following(c.Now, t0.Add(-time.Hour))
 	s.Register(car)
-	loads, err := load.New(inst, map[string]load.Driver{"car": car})
+	loads, err := load.New(inst, c, map[string]load.Driver{"car": car})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func newRig(t *testing.T, passes map[string]bool) *rig {
 	check.Gated()
 	rec := &recorder{check: check, clock: c}
 	r := &rig{clock: c, site: s, car: car, loads: loads, rec: rec, log: &bytes.Buffer{}}
-	r.loop = loop.New(loop.Options{Clock: c, Loads: loads, Bound: inst.Tuning.DecisionBound, Log: r.log,
+	r.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Bound: inst.Tuning.DecisionBound, Log: r.log,
 		Steps: func(string) loop.Step { return rec }, Passes: passes})
 	return r
 }
@@ -250,8 +250,8 @@ func TestWholeLoopThroughOneGate(t *testing.T) {
 	// A second caller, the commissioning check, commands through the same
 	// gate, and is still held to its rules.
 	now := r.clock.Now()
-	ps := r.loads.Pass(load.Commissioning, []load.Issued{{Load: "car", Command: load.Command{Kind: load.Level, W: 9000}}},
-		load.Site{Grid: r.site.Reading()}, nil, now)
+	ps := r.loads.Commissioning.Pass([]load.Issued{{Load: "car", Command: load.Command{Kind: load.Level, W: 9000}}},
+		load.Site{Grid: r.site.Reading()}, nil, now, now.Add(bound))
 	if ps[0].Command().W != 0 || ps[0].Reason() != load.ReasonHardLimit {
 		t.Errorf("the second caller's 9000 W passed as %+v (%q)", ps[0].Command(), ps[0].Reason())
 	}
@@ -262,9 +262,6 @@ func TestWholeLoopThroughOneGate(t *testing.T) {
 		t.Fatalf("the load received %d commands in 6 minutes", len(sent))
 	}
 	for _, p := range sent {
-		if !p.Valid() {
-			t.Fatal("the load received a command the gate did not pass")
-		}
 		if p.Command().W > 0 {
 			t.Errorf("with no commissioning pass the load received %+v", p.Command())
 		}
