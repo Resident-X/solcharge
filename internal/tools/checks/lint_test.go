@@ -248,10 +248,11 @@ func TestLintFunctionFindingsMustNameTheirDeclaration(t *testing.T) {
 }
 
 // PER-MAINTAINER-001.C6: compared with the main branch's list, an exception
-// main lacks, or one recording a higher value than main's, fails; dropping or
-// lowering one passes; with no list on main the first list lands as the
-// baseline.
-// DEC-STATIC-ANALYSIS-GATE
+// main lacks, or one recording a higher value than main's, fails (positive:
+// raised by one); keeping every value unchanged passes (boundary); dropping or
+// lowering one passes (near-miss); with no list on main the first list lands
+// as the baseline.
+// DEC-STATIC-ANALYSIS-GATE, DEC-VERIFICATION-LEVELS
 func TestLintExceptionsOnlyShrinkAgainstMain(t *testing.T) {
 	const list = "lint-exceptions.json"
 	onMain := []Exception{
@@ -280,6 +281,16 @@ func TestLintExceptionsOnlyShrinkAgainstMain(t *testing.T) {
 	// The same list with no list on main is the baseline: nothing to compare.
 	if got := Judge(findings, grown, nil, false, list); len(got) != 0 {
 		t.Errorf("baseline: %q", got)
+	}
+	// The list unchanged from main's, each value-bearing entry at the value
+	// main records, passes.
+	same := []Finding{
+		found("a.go", 1, "F", "gocyclo", "cyclomatic complexity 40 of func `F` is high (> 30)"),
+		found("a.go", 9, "G", "errcheck", "Error return value is not checked"),
+		found("b.go", 4, "H", "funlen", "Function 'H' is too long (150 > 100)"),
+	}
+	if got := Judge(same, onMain, onMain, true, list); len(got) != 0 {
+		t.Errorf("unchanged list: %q", got)
 	}
 	// Dropping an entry and lowering another passes.
 	shrunk := []Exception{exc("a.go", "F", "gocyclo", 39, "DEC-X")}
