@@ -390,16 +390,26 @@ var w = 2 //lineup is not one either
 		"a/.hidden/deep/h.go":  "package h\n",
 		"a/b_c/ok.go":          "package ok\n",
 		"a/testdata/data.txt":  "not go\n",
+		"a/vendor/w/w.go":      "package w\n",
+		"vendor/modules.txt":   "# no Go file, no failure\n",
+		".tools/golangci-lint": "binary\n",
+		".git/x/g.go":          "package g //nolint\n",
 	})
 	got, err := ScanModule(dir)
 	unlinted := suppressionRules["unlinted"]
 	want = []string{
+		"lint .tools/x/go.mod:1 (file): module: " + suppressionRules["module"],
+		"lint .tools/x/t.go:1 (file): unlinted: " + unlinted,
+		"lint .tools/x/t.go:1 (file): nolint: " + nolint,
 		"lint _x/x.go:1 (file): unlinted: " + unlinted,
 		"lint a/.hidden/deep/h.go:1 (file): unlinted: " + unlinted,
 		"lint a/testdata/t.go:1 (file): unlinted: " + unlinted,
+		"lint a/vendor/w/w.go:1 (file): unlinted: " + vendoredCode,
 		"lint a.go:3 A: nolint: " + nolint,
 		"lint deep/inner/b_test.go:3 b: nolint: " + nolint,
 		"lint deep/inner/go.mod:1 (file): module: " + suppressionRules["module"],
+		"lint vendor/v/v.go:1 (file): unlinted: " + vendoredCode,
+		"lint vendor/v/v.go:1 (file): nolint: " + nolint,
 	}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("module scan: %q, %v\nwant %q", got, err, want)

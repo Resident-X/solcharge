@@ -564,9 +564,11 @@ func MainFileAt(names []string, configured string) (bool, error) {
 	return false, fmt.Errorf("the checks read %s but %s holds it at %s: keep it where the main branch has it, so it is compared with main's", configured, mainRef, strings.Join(elsewhere, ", "))
 }
 
-// skippedDirs are the directories the module scan does not enter:
-// git's own store, the repo-local tools and vendored code.
-var skippedDirs = map[string]bool{".git": true, ".tools": true, "vendor": true}
+// skippedDir is the one directory the module scan does not enter: git's own
+// store. Every other directory is scanned, the repo-local tools directory and
+// any vendor directory included, since a Go file there builds but is never
+// linted.
+const skippedDir = ".git"
 
 // nolintDirective is a comment the linter reads as a suppression directive,
 // once the comment markers and leading space are trimmed; generatedHeader is
@@ -584,8 +586,9 @@ var (
 // code from the gate: in a Go file, a nolint directive, a generated-code
 // header (this module holds no generated code) or a line directive, which
 // moves the linter's findings to another file and line; a Go file in a
-// directory the ./... pattern skips (testdata, or a name starting with _ or
-// .), which a linted package can import and build but the linter never reads;
+// directory the ./... pattern skips (testdata, vendor, or a name starting
+// with _ or ., the repo-local tools directory included), which a linted
+// package can import and build but the linter never reads;
 // and a go.mod below root, which makes a second module that the module's
 // checks neither lint nor test. None can be excepted: an exception is an owned entry in the list,
 // never a comment in the code (PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE).
@@ -596,7 +599,7 @@ func ScanModule(root string) ([]string, error) {
 			return err
 		}
 		if d.IsDir() {
-			if p != root && skippedDirs[d.Name()] {
+			if p != root && d.Name() == skippedDir {
 				return filepath.SkipDir
 			}
 			return nil
@@ -610,8 +613,8 @@ func ScanModule(root string) ([]string, error) {
 		case d.Name() == "go.mod" && rel != "go.mod":
 			failed = append(failed, fmt.Sprintf("lint %s:1 %s: module: %s", rel, fileDeclaration, suppressionRules["module"]))
 		case strings.HasSuffix(d.Name(), ".go"):
-			if unlintedDir(rel) {
-				failed = append(failed, fmt.Sprintf("lint %s:1 %s: unlinted: %s", rel, fileDeclaration, suppressionRules["unlinted"]))
+			if why := unlintedDir(rel); why != "" {
+				failed = append(failed, fmt.Sprintf("lint %s:1 %s: unlinted: %s", rel, fileDeclaration, why))
 			}
 			src, err := os.ReadFile(p)
 			if err != nil {
@@ -624,18 +627,28 @@ func ScanModule(root string) ([]string, error) {
 	return failed, err
 }
 
-// unlintedDir reports whether the slash-separated path rel lies in a
-// directory the go tool's ./... pattern skips: one named testdata, or one
-// whose name starts with _ or ..
-func unlintedDir(rel string) bool {
+// unlintedDir returns why the slash-separated path rel lies in a directory
+// the go tool's ./... pattern skips, or "" when it does not: one named vendor
+// (the project takes no vendored code), one named testdata, or one whose name
+// starts with _ or . (the repo-local tools directory among them).
+func unlintedDir(rel string) string {
 	dirs := strings.Split(rel, "/")
 	for _, d := range dirs[:len(dirs)-1] {
-		if d == "testdata" || strings.HasPrefix(d, "_") || strings.HasPrefix(d, ".") {
-			return true
+		if d == "vendor" {
+			return vendoredCode
 		}
 	}
-	return false
+	for _, d := range dirs[:len(dirs)-1] {
+		if d == "testdata" || strings.HasPrefix(d, "_") || strings.HasPrefix(d, ".") {
+			return suppressionRules["unlinted"]
+		}
+	}
+	return ""
 }
+
+// vendoredCode is the unlinted rule's message for a Go file in a vendor
+// directory.
+const vendoredCode = "a Go file in a vendor directory is never linted, and the project takes no vendored code (remove it: depend on the module through go.mod, or move the code to a linted directory)"
 
 // suppressionRules name each kind of suppression and what to do about it.
 var suppressionRules = map[string]string{
