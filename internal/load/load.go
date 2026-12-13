@@ -113,8 +113,10 @@ type ConditionKind string
 // The conditions a driver reports.
 const (
 	// Unreadable: the load's state or own draw cannot be read, so no command
-	// is sent to it (REQ-LINK-ESTABLISHMENT-001.C1). It ends when a fresh
-	// reading arrives.
+	// is sent to it (REQ-LINK-ESTABLISHMENT-001.C1). It ends when the first
+	// reading of each arrives on its current link; a later stale draw is the
+	// core's freshness rule, which holds the floor
+	// (DEC-CHARGER-ADMISSION-AND-PAUSE).
 	Unreadable ConditionKind = "unreadable"
 	// MissingCapability: the device lacks a capability its declaration relies
 	// on, so no command is sent to it (REQ-LINK-ESTABLISHMENT-001.C1). It
@@ -216,6 +218,26 @@ func (b *Binding) Accepts(p Passed) error {
 	}
 	if to.clock.Now().After(p.deadline) {
 		return ErrExpired
+	}
+	return nil
+}
+
+// ErrStaleLink is the error for a command the gate judged against a link
+// establishment that is no longer the load's current one: it is never sent,
+// since the confirmation it was judged on does not hold for the link it would
+// reach (DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2).
+var ErrStaleLink = errors.New("the command was judged against an earlier link establishment of the load")
+
+// AcceptsOn is [Binding.Accepts] for a load whose current link was
+// established at link, and [ErrStaleLink] for a command the gate judged
+// against any other ([Passed.Link]). A driver checks it each time it would
+// send, re-sends included, against the link the send would go out on.
+func (b *Binding) AcceptsOn(p Passed, link time.Time) error {
+	if err := b.Accepts(p); err != nil {
+		return err
+	}
+	if !p.link.Equal(link) {
+		return ErrStaleLink
 	}
 	return nil
 }

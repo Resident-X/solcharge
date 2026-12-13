@@ -46,6 +46,9 @@ type Driver struct {
 	// reported unconfirmed.
 	failSafeAfter, skew, confirmTime time.Duration
 
+	// amu makes one link establishment replace another at a time.
+	amu sync.Mutex
+
 	mu  sync.Mutex
 	cur *link
 	// The identity the charger gives, kept across links: it is neither
@@ -65,10 +68,10 @@ func newDriver(c *Central, l config.Load) *Driver {
 	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password, floorA: l.Declaration.Min,
 		failSafeA: math.Min(l.Declaration.FailSafe.MaxLevel, l.Declaration.Min), failSafeAfter: l.FailSafeAfter,
 		confirmTime: l.FailSafeConfirmTime}
-	// The tolerated skew is a fifth of the fail-safe time, so a command sent
-	// to lapse that much before the time lapses within it even on a charger
-	// whose clock is that far behind.
-	d.skew = d.failSafeAfter / 5
+	// The tolerated skew is the configured share of the fail-safe time, so a
+	// command sent to lapse that much before the time lapses within it even on
+	// a charger whose clock is that far behind (DEC-CHARGER-ADMISSION-AND-PAUSE).
+	d.skew = time.Duration(float64(d.failSafeAfter) * c.tuning.ClockSkewShare)
 	d.nextTx = int(c.clk.Now().Unix()%1_000_000) + 1
 	return d
 }
@@ -85,15 +88,29 @@ func (d *Driver) refresh() time.Duration { return d.lapse() / 2 }
 
 // attach makes ws the charger's current link: a new establishment, whatever
 // came before it. A link it replaces is closed and is never read or commanded
-// again (REQ-LINK-ESTABLISHMENT-001.C3).
+// again (REQ-LINK-ESTABLISHMENT-001.C3): it is marked replaced and cancelled,
+// and any frame it is part way through writing is finished, before the new
+// link becomes current, so no frame goes out on it afterwards.
 func (d *Driver) attach(ws *websocket.Conn) *link {
 	l := newLink(d, ws)
+	d.amu.Lock()
+	defer d.amu.Unlock()
 	d.mu.Lock()
 	old := d.cur
+	if old != nil {
+		old.replaced = true
+	}
+	d.mu.Unlock()
+	if old != nil {
+		old.cancel()
+		old.wmu.Lock()
+	}
+	d.mu.Lock()
 	d.cur = l
 	l.at = d.nextLinkLocked()
 	d.mu.Unlock()
 	if old != nil {
+		old.wmu.Unlock()
 		d.c.say("charger %s (load %s): a new connection replaces the one before it", d.id, d.name)
 		old.close()
 	}
@@ -115,9 +132,11 @@ func (d *Driver) nextLinkLocked() time.Time {
 
 // Send queues a command the load interface's gate passed and returns at once;
 // the link sends it in turn. It refuses a command the gate did not pass, or
-// one past its deadline ([load.Binding.Accepts]), and sends nothing to a
-// charger that is not connected, cannot be read, or lacks a capability its
-// declaration relies on (REQ-LINK-ESTABLISHMENT-001.C1).
+// one past its deadline ([load.Binding.Accepts]), or one the gate judged
+// against a link establishment other than the current one
+// ([load.ErrStaleLink], DEC-CHARGER-ADMISSION-AND-PAUSE), and sends nothing
+// to a charger that is not connected, cannot be read, or lacks a capability
+// its declaration relies on (REQ-LINK-ESTABLISHMENT-001.C1).
 func (d *Driver) Send(p load.Passed) error {
 	if err := d.Accepts(p); err != nil {
 		return err
@@ -126,8 +145,10 @@ func (d *Driver) Send(p load.Passed) error {
 	l := d.cur
 	var err error
 	switch {
-	case l == nil:
+	case l == nil, l.replaced:
 		err = errNotConnected
+	case !p.Link().Equal(l.at):
+		err = load.ErrStaleLink
 	case l.missing != "":
 		err = errMissing
 	case !l.readable():

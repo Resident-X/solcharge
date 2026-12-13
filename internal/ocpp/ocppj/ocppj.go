@@ -206,6 +206,7 @@ const (
 	StopTransaction        = "StopTransaction"
 	MeterValues            = "MeterValues"
 	ChangeConfiguration    = "ChangeConfiguration"
+	GetConfiguration       = "GetConfiguration"
 	TriggerMessage         = "TriggerMessage"
 	SetChargingProfile     = "SetChargingProfile"
 	ClearChargingProfile   = "ClearChargingProfile"
@@ -361,6 +362,29 @@ type ClearChargingProfileReq struct {
 	ID                     *int   `json:"id,omitempty"`
 	ConnectorID            *int   `json:"connectorId,omitempty"`
 	ChargingProfilePurpose string `json:"chargingProfilePurpose,omitempty"`
+	StackLevel             *int   `json:"stackLevel,omitempty"`
+}
+
+// MaxStackLevel is the configuration key giving the highest stack level a
+// charger accepts a charging profile at.
+const MaxStackLevel = "ChargingProfileMaxStackLevel"
+
+// GetConfigurationReq asks for the values of the configuration keys it names.
+type GetConfigurationReq struct {
+	Key []string `json:"key,omitempty"`
+}
+
+// KeyValue is one configuration key's value.
+type KeyValue struct {
+	Key      string  `json:"key"`
+	Readonly bool    `json:"readonly"`
+	Value    *string `json:"value,omitempty"`
+}
+
+// GetConfigurationConf answers it: the keys it knows, and those it does not.
+type GetConfigurationConf struct {
+	ConfigurationKey []KeyValue `json:"configurationKey,omitempty"`
+	UnknownKey       []string   `json:"unknownKey,omitempty"`
 }
 
 // RemoteStartTransactionReq starts a transaction.

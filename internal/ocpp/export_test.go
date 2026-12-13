@@ -11,3 +11,20 @@ func (d *Driver) Traffic() (in, out, busy int, queued bool) {
 	}
 	return d.in, d.out, d.busy, queued
 }
+
+// HoldWrite holds the current link's write lock, as a frame part way through
+// its write holds it, until the returned func is called.
+func (d *Driver) HoldWrite() func() {
+	d.mu.Lock()
+	l := d.cur
+	d.mu.Unlock()
+	l.wmu.Lock()
+	return l.wmu.Unlock
+}
+
+// Replacing reports whether a new link is replacing the current one.
+func (d *Driver) Replacing() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cur != nil && d.cur.replaced
+}

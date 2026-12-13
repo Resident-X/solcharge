@@ -174,3 +174,7 @@ loads:
 #   # How long a charger's connection may stay silent before it is dropped,
 #   # so the charger connects again.
 #   link_timeout: 90s
+#   # How far a charger's clock may be from the system's, as a share of its
+#   # fail-safe time: each limit is set to end that much early, and a charger
+#   # whose clock is further off is held at its floor.
+#   clock_skew_share: 0.2

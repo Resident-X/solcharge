@@ -35,13 +35,14 @@ func Following(now func() time.Time, link time.Time) *Memory {
 		RunState: protect.Stopped, Device: "in-memory"}}
 }
 
-// Send keeps a command its own interface's gate passed and refuses any other.
+// Send keeps a command its own interface's gate passed on the link it
+// reports, and refuses any other ([load.Binding.AcceptsOn]).
 func (m *Memory) Send(p load.Passed) error {
-	if err := m.Accepts(p); err != nil {
-		return err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.AcceptsOn(p, m.report.Link); err != nil {
+		return err
+	}
 	if m.fail != nil {
 		return m.fail
 	}

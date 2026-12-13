@@ -20,10 +20,11 @@ func has(r load.Report, kind load.ConditionKind) bool {
 	return false
 }
 
-// REQ-LINK-ESTABLISHMENT-001.C1: a charger whose own draw cannot be read is
-// reported and sent no command; the control mode's log names the load and the
-// cause; the report clears, and commands flow, once a fresh reading arrives on
-// the same link.
+// REQ-LINK-ESTABLISHMENT-001.C1, DEC-CHARGER-ADMISSION-AND-PAUSE: a charger
+// whose own draw cannot be read is reported and sent no command; the control
+// mode's log names the load and the cause; the report clears, and commands
+// flow, once its first reading arrives on the same link. A later stale draw
+// is the core's freshness rule, which holds the floor, not this condition.
 func TestUnreadableChargerReportedAndNotCommanded(t *testing.T) {
 	r := newRig(t)
 	if rep := r.d.Report(); !has(rep, load.Unreadable) {

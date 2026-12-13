@@ -60,6 +60,9 @@ type Passed struct {
 	// floor, at floor in the device's unit ([Passed.HoldAtFloor]).
 	hold  bool
 	floor float64
+	// link is the link establishment of the load the gate judged the command
+	// against: the snapshot's report of it ([Report.Link]).
+	link time.Time
 }
 
 // Load is the load it is for.
@@ -93,6 +96,13 @@ func (p Passed) Level() float64 { return p.level }
 // gate reports the floor as the command in force, so the core's record
 // matches what the load received.
 func (p Passed) HoldAtFloor() (float64, bool) { return p.floor, p.hold }
+
+// Link is the link establishment the gate judged the command against: the
+// load's current link in the snapshot it was passed on, zero where it had
+// none. A driver delivers it only on that link ([Binding.AcceptsOn]), so a
+// confirmation from one link never carries a command onto another
+// (DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2).
+func (p Passed) Link() time.Time { return p.link }
 
 // Deadline is the latest time, by the gate's clock, the command may be sent:
 // its decision's time plus the configured decision bound, worked out by the
@@ -207,7 +217,7 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes map[string]bool) []Pa
 		}
 		cmd, reason, running := p.judge(i, is.Command, h.commissioning, passes[is.Load])
 		pd := Passed{load: is.Load, issued: is.Command, command: cmd, binding: is.Binding, reason: reason, by: f,
-			deadline: deadline}
+			deadline: deadline, link: p.loads[i].rep.Link}
 		p.holdAtFloor(i, &pd, running)
 		out = append(out, f.deliver(i, pd, running, now, p.loads[i]))
 	}

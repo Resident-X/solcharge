@@ -136,3 +136,36 @@ func TestHoldAtFloorOnlyWhereItApplies(t *testing.T) {
 		})
 	}
 }
+
+// DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2: a passed
+// command carries the link establishment the gate judged it against, and a
+// driver whose load has since linked anew refuses it, so a raise judged on one
+// link's confirmed fail-safe never reaches another link. The gate reports it
+// not delivered and leaves the command in force as it was.
+func TestPassedCarriesItsLinkAndIsRefusedOnAnother(t *testing.T) {
+	inst := installation(t, "ocpp-charger", "40", "0")
+	m := loadtest.New(report(3000, t0))
+	f := gate(t, inst, m)
+	p := passOne(t, f, m, control, level(3450), grid(-6000, t0), covered, t0)
+	if r, _ := f.Control.Snapshot().Report("car"); !p.Link().Equal(r.Link) || p.Link().IsZero() {
+		t.Fatalf("the passed command carries link %v, want the snapshot's %v", p.Link(), r.Link)
+	}
+	if err := m.AcceptsOn(p, p.Link().Add(time.Second)); err != load.ErrStaleLink {
+		t.Errorf("a command judged on one link is accepted on another: %v", err)
+	}
+	// The load links anew between the snapshot and the send: the new link's
+	// fail-safe is not confirmed.
+	at := t0.Add(time.Second)
+	clockAt(t, f, at)
+	measure(t, f, grid(-6000, at))
+	snap := f.Control.Snapshot()
+	m.Set(func(r *load.Report) { r.Link, r.FailSafeArmed = at, time.Time{} })
+	before := len(m.Sent())
+	ps := f.Control.Pass([]load.Issued{{Load: "car", Command: level(3680)}}, snap, covered)
+	if len(m.Sent()) != before {
+		t.Fatalf("a command judged on the earlier link reached the new one: %+v", m.Sent()[before:])
+	}
+	if ps[0].Reason() != load.ReasonNotDelivered || ps[0].Command() != p.Command() {
+		t.Errorf("passed %+v (%s), want the command in force %+v, not delivered", ps[0].Command(), ps[0].Reason(), p.Command())
+	}
+}

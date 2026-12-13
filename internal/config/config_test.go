@@ -639,20 +639,22 @@ func TestWattOnlyLoadCountedAtLowestVoltage(t *testing.T) {
 // admits it, and where the system listens for it, have no default and must be
 // set; its password is off unless set; it pauses by a zero-amp limit unless
 // set to hold at its floor; an unknown, unusable or repeated value refuses the
-// file. Its call and link timeouts are tuning values with built-in defaults.
+// file. Its call and link timeouts and its tolerated clock skew are tuning
+// values with built-in defaults; a skew of the whole fail-safe time or more is
+// refused.
 func TestChargerSettingsReadStrictly(t *testing.T) {
 	in := accepted(t, validFile)
 	l := in.Loads()[0]
 	if l.ChargePointID != "cp-1" || l.Password != "" || l.PauseMethod != PauseZeroLimit || in.OCPP().Listen != ":8887" {
 		t.Errorf("read %q, password %q, pause %q, listen %q", l.ChargePointID, l.Password, l.PauseMethod, in.OCPP().Listen)
 	}
-	if tu := in.Tuning(); tu.CallTimeout != 10*time.Second || tu.LinkTimeout != 90*time.Second {
-		t.Errorf("timeouts %s and %s, want the built-in 10s and 90s", tu.CallTimeout, tu.LinkTimeout)
+	if tu := in.Tuning(); tu.CallTimeout != 10*time.Second || tu.LinkTimeout != 90*time.Second || tu.ClockSkewShare != 0.2 {
+		t.Errorf("timeouts %s and %s, skew share %v, want the built-in 10s, 90s and 0.2", tu.CallTimeout, tu.LinkTimeout, tu.ClockSkewShare)
 	}
 	set := accepted(t, edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    password: pw\n    pause_method: hold-floor\n",
-		"  export_margin_w: 150\n", "  export_margin_w: 150\n  call_timeout: 4s\n  link_timeout: 2m\n"))
+		"  export_margin_w: 150\n", "  export_margin_w: 150\n  call_timeout: 4s\n  link_timeout: 2m\n  clock_skew_share: 0.1\n"))
 	if l := set.Loads()[0]; l.Password != "pw" || l.PauseMethod != PauseHoldFloor || set.Tuning().CallTimeout != 4*time.Second ||
-		set.Tuning().LinkTimeout != 2*time.Minute {
+		set.Tuning().LinkTimeout != 2*time.Minute || set.Tuning().ClockSkewShare != 0.1 {
 		t.Errorf("set values not read: %+v, %+v", l, set.Tuning())
 	}
 	for _, c := range []struct {
@@ -670,6 +672,8 @@ func TestChargerSettingsReadStrictly(t *testing.T) {
 		{"an unknown ocpp key", edit(t, "  listen: \":8887\"\n", "  listen: \":8887\"\n  port: 1\n"), [2]string{"ocpp.port", "unknown"}},
 		{"a zero call timeout", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  call_timeout: 0s\n"), [2]string{"tuning.call_timeout", "out of range"}},
 		{"a zero link timeout", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  link_timeout: 0s\n"), [2]string{"tuning.link_timeout", "out of range"}},
+		{"a zero clock skew", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  clock_skew_share: 0\n"), [2]string{"tuning.clock_skew_share", "out of range"}},
+		{"a skew of the whole fail-safe time", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  clock_skew_share: 1\n"), [2]string{"tuning.clock_skew_share", "below 1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) { refused(t, c.file, c.want) })
 	}

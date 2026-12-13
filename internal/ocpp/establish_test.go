@@ -20,6 +20,22 @@ func actions(cp *simcp.ChargePoint, k int) []string {
 	return out
 }
 
+// clearsFirst is the index of the first SetChargingProfile among got, where
+// every call before it clears kept profiles or reads the charger's highest
+// stack level, and the first clears; -1 where they do not.
+func clearsFirst(got []string) int {
+	for i, a := range got {
+		switch {
+		case a == ocppj.SetChargingProfile && i > 0:
+			return i
+		case a == ocppj.ClearChargingProfile, a == ocppj.GetConfiguration && i > 0:
+		default:
+			return -1
+		}
+	}
+	return -1
+}
+
 // REQ-LINK-ESTABLISHMENT-001.C2, DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM: on
 // a new connection the driver first clears any profile the charger kept,
 // then installs the charger's own default limit, at no more than its floor,
@@ -29,12 +45,12 @@ func TestFailSafeInstalledFirst(t *testing.T) {
 	r := newRig(t)
 	r.connect(r.cp)
 	calls := r.cp.Calls()
-	if len(calls) < 3 || calls[0].Action != ocppj.ClearChargingProfile || calls[1].Action != ocppj.ClearChargingProfile ||
-		calls[2].Action != ocppj.SetChargingProfile {
+	i := clearsFirst(actions(r.cp, 0))
+	if i < 0 {
 		t.Fatalf("the first calls: %v, want the kept profiles cleared, then the fail-safe", actions(r.cp, 0))
 	}
-	fs := profileOf(t, calls[2]).CsChargingProfiles
-	if fs.ChargingProfilePurpose != ocppj.TxDefaultProfile || fs.StackLevel != 0 || firstLimit(t, calls[2]) > floorA ||
+	fs := profileOf(t, calls[i]).CsChargingProfiles
+	if fs.ChargingProfilePurpose != ocppj.TxDefaultProfile || fs.StackLevel != 0 || firstLimit(t, calls[i]) > floorA ||
 		len(fs.ChargingSchedule.ChargingSchedulePeriod) != 1 || fs.ChargingSchedule.Duration != nil {
 		t.Errorf("the fail-safe installed: %+v, want a lasting default limit at no more than the %v A floor", fs, floorA)
 	}
@@ -183,7 +199,7 @@ func TestReconnectIsNewEstablishment(t *testing.T) {
 	}
 	k := len(r.cp.Calls())
 	r.connect(r.cp)
-	if got := actions(r.cp, k); len(got) < 2 || got[0] != ocppj.ClearChargingProfile || got[1] != ocppj.ClearChargingProfile {
+	if got := actions(r.cp, k); clearsFirst(got) < 0 {
 		t.Fatalf("the first calls on the new link: %v, want the kept profiles cleared first", got)
 	}
 	if r.cp.LimitA() > floorA {
@@ -210,7 +226,7 @@ func TestRebootIsNewEstablishment(t *testing.T) {
 	if !after.Link.After(before.Link) || !after.FailSafeConfirmed() {
 		t.Errorf("after a boot on the same link: %+v, before %+v", after, before)
 	}
-	if got := actions(r.cp, k); len(got) < 3 || got[0] != ocppj.ClearChargingProfile || got[2] != ocppj.SetChargingProfile {
+	if got := actions(r.cp, k); clearsFirst(got) < 0 {
 		t.Errorf("calls after the boot: %v, want the establishment again", got)
 	}
 }

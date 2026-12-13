@@ -40,6 +40,10 @@ type Options struct {
 	VoltageV, MaxA, MinA float64
 	// Vendor, Model and Serial are the identity it gives.
 	Vendor, Model, Serial string
+	// MaxStackLevel is the highest stack level it takes a charging profile
+	// at (8 where zero), which it reports as its configuration; below zero, it
+	// takes any and reports none.
+	MaxStackLevel int
 }
 
 // Implausible is how the charge point's draw reports are wrong.
@@ -55,10 +59,12 @@ const (
 	NonNumeric
 )
 
-// profile is one charging profile installed on it, with when it was received.
+// profile is one charging profile installed on it, on a connector, with when
+// it was received.
 type profile struct {
 	ocppj.ChargingProfile
-	received time.Time
+	connector int
+	received  time.Time
 }
 
 // ChargePoint is one simulated charge point.
@@ -116,6 +122,9 @@ func New(o Options) *ChargePoint {
 	}
 	if o.MinA == 0 {
 		o.MinA = 6
+	}
+	if o.MaxStackLevel == 0 {
+		o.MaxStackLevel = 8
 	}
 	if o.Vendor == "" {
 		o.Vendor, o.Model = "solcharge", "simulated charge point"
@@ -226,6 +235,39 @@ func (cp *ChargePoint) SetFault(on bool) {
 	defer cp.mu.Unlock()
 	cp.fault = on
 	cp.reconcileLocked(false)
+}
+
+// Install installs a charging profile on connector as someone other than the
+// central system would, a vendor's cloud for example: it replaces any with the
+// same id, or the same connector, purpose and stack level, and is kept across
+// links.
+func (cp *ChargePoint) Install(connector int, p ocppj.ChargingProfile) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.installLocked(connector, p)
+}
+
+// installLocked installs p on connector: a profile with the same id, or the
+// same connector, purpose and stack level, is replaced, as OCPP 1.6 has it.
+func (cp *ChargePoint) installLocked(connector int, p ocppj.ChargingProfile) {
+	for id, q := range cp.profiles {
+		if q.connector == connector && q.ChargingProfilePurpose == p.ChargingProfilePurpose && q.StackLevel == p.StackLevel {
+			delete(cp.profiles, id)
+		}
+	}
+	cp.profiles[p.ChargingProfileID] = profile{ChargingProfile: p, connector: connector, received: cp.now()}
+}
+
+// Profiles are the ids of the charging profiles installed on it, in order.
+func (cp *ChargePoint) Profiles() []int {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	ids := make([]int, 0, len(cp.profiles))
+	for id := range cp.profiles {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	return ids
 }
 
 // RefuseProfiles makes it reject every charging profile sent to it.
@@ -613,6 +655,20 @@ func (cp *ChargePoint) answerLocked(m ocppj.Message) ([]byte, func()) {
 			return status(m, "Accepted"), nil
 		}
 		return status(m, "NotSupported"), nil
+	case ocppj.GetConfiguration:
+		var req ocppj.GetConfigurationReq
+		_ = ocppj.Decode(m.Payload, &req)
+		var conf ocppj.GetConfigurationConf
+		for _, k := range req.Key {
+			if k != ocppj.MaxStackLevel || cp.o.MaxStackLevel < 0 {
+				conf.UnknownKey = append(conf.UnknownKey, k)
+				continue
+			}
+			v := strconv.Itoa(cp.o.MaxStackLevel)
+			conf.ConfigurationKey = append(conf.ConfigurationKey, ocppj.KeyValue{Key: k, Readonly: true, Value: &v})
+		}
+		b, _ := ocppj.EncodeResult(m.ID, conf)
+		return b, nil
 	case ocppj.TriggerMessage:
 		return cp.triggerLocked(m)
 	case ocppj.RemoteStartTransaction, ocppj.RemoteStopTransaction:
@@ -635,18 +691,19 @@ func (cp *ChargePoint) profileLocked(m ocppj.Message) ([]byte, func()) {
 	}
 	if m.Action == ocppj.SetChargingProfile {
 		var req ocppj.SetChargingProfileReq
-		if ocppj.Decode(m.Payload, &req) != nil || cp.refuse {
+		if ocppj.Decode(m.Payload, &req) != nil || cp.refuse ||
+			cp.o.MaxStackLevel >= 0 && req.CsChargingProfiles.StackLevel > cp.o.MaxStackLevel {
 			return status(m, "Rejected"), nil
 		}
-		cp.profiles[req.CsChargingProfiles.ChargingProfileID] = profile{ChargingProfile: req.CsChargingProfiles,
-			received: cp.now()}
+		cp.installLocked(req.ConnectorID, req.CsChargingProfiles)
 		return status(m, "Accepted"), func() { cp.reconcileLocked(false) }
 	}
 	var req ocppj.ClearChargingProfileReq
 	_ = ocppj.Decode(m.Payload, &req)
 	cleared := false
 	for id, p := range cp.profiles {
-		if req.ID != nil && *req.ID != id || req.ChargingProfilePurpose != "" && req.ChargingProfilePurpose != p.ChargingProfilePurpose {
+		if req.ID != nil && *req.ID != id || req.ChargingProfilePurpose != "" && req.ChargingProfilePurpose != p.ChargingProfilePurpose ||
+			req.ConnectorID != nil && *req.ConnectorID != p.connector || req.StackLevel != nil && *req.StackLevel != p.StackLevel {
 			continue
 		}
 		delete(cp.profiles, id)

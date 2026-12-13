@@ -276,7 +276,7 @@ func TestShippedDocsNameRealCommandsAndSettings(t *testing.T) {
 	}
 	ex := string(b)
 	for _, want := range []string{"solcharge simulate <your file>", "differs\n# from a real one only in where each device is reached",
-		"charge_point_id:", "password:", "pause_method:", "listen:", "call_timeout:", "link_timeout:"} {
+		"charge_point_id:", "password:", "pause_method:", "listen:", "call_timeout:", "link_timeout:", "clock_skew_share:"} {
 		if !strings.Contains(ex, want) {
 			t.Errorf("the example does not say %q", want)
 		}

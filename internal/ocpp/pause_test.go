@@ -64,8 +64,10 @@ func TestPauseByZeroLimit(t *testing.T) {
 }
 
 // DEC-CHARGER-ADMISSION-AND-PAUSE: where the charger does not honour the zero
-// limit its transaction is stopped instead; a resume after it is a start the
-// gate judges like any other, and starts the transaction again.
+// limit, which is its refusing or erroring it, its transaction is stopped
+// instead; a resume after it is a start the gate judges like any other, and
+// starts the transaction again. A charger that accepts the zero limit but
+// keeps drawing is left to the core's measured-draw judgement, not stopped.
 func TestPauseFallsBackToStop(t *testing.T) {
 	r := newRig(t)
 	r.running(16)
