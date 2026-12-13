@@ -379,6 +379,9 @@ func TestNeverRunnableRefused(t *testing.T) {
 		{"site limit below the floor", edit(t, "  hard_limit_a: 40\n", "  hard_limit_a: 5.5\n"), "site.hard_limit_a", "can never run"},
 		{"draw range above zero", edit(t, "        min_w: -40\n", "        min_w: 10\n"), "loads[0].draw.plausible.min_w", "can never run"},
 		{"draw range below the floor", edit(t, "        max_w: 9000\n", "        max_w: 1000\n"), "loads[0].draw.plausible.max_w", "can never run"},
+		// Covers the 6 A floor at 180 V (1080 W) but not at 230 V or 270 V.
+		{"draw range covers the floor only at the lowest voltage", edit(t, "        max_w: 9000\n", "        max_w: 1200\n"), "loads[0].draw.plausible.max_w", "highest voltage"},
+		{"draw range short of the floor at the highest voltage", edit(t, "        max_w: 9000\n", "        max_w: 1619\n"), "loads[0].draw.plausible.max_w", "highest voltage"},
 	} {
 		t.Run(c.name, func(t *testing.T) { refused(t, c.file, [2]string{c.path, c.msg}) })
 	}
@@ -387,7 +390,7 @@ func TestNeverRunnableRefused(t *testing.T) {
 		"    hard_limit_a: 20\n", "    hard_limit_a: 6\n    step_a: 1\n    fail_safe_after: 21s\n",
 		"  hard_limit_a: 40\n", "  hard_limit_a: 6\n",
 		"        min_w: -40\n", "        min_w: 0\n",
-		"        max_w: 9000\n", "        max_w: 1080\n")+"  loss_bound: 11s\n")
+		"        max_w: 9000\n", "        max_w: 1620\n")+"  loss_bound: 11s\n") // the floor at the highest voltage, 6 A at 270 V
 	if c := in.CoreConfig(0, nominal, t0); c.Control.StepW != 230 || c.LossBound != 11*time.Second || c.Load.FailSafeTime != 21*time.Second {
 		t.Errorf("usable values not carried: step %g W, loss bound %s, fail-safe %s", c.Control.StepW, c.LossBound, c.Load.FailSafeTime)
 	}

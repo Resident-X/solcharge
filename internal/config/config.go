@@ -475,8 +475,16 @@ func (f *file) checkRunnable(s *section, l Load) {
 		if b.MinW > 0 {
 			neverAt(s, "draw.plausible.min_w", s.vals["draw"], "%v W is above zero, so a stopped load's reading is never plausible and it can never be started", b.MinW)
 		}
-		if floorW := floorA * v.MinV; v.MinV > 0 && b.MaxW < floorW {
-			neverAt(s, "draw.plausible.max_w", s.vals["draw"], "%v W is below the load's draw at its floor (%.4g W), so a reading of it running is never plausible", b.MaxW, floorW)
+		// The floor draw must be plausible at every voltage the variant
+		// allows, so it is judged where it is greatest: the highest voltage
+		// for a load commanded in amps; a load commanded in watts draws its
+		// floor in watts at any voltage.
+		floorW := d.Min
+		if d.Unit != device.Watts {
+			floorW = d.Min * v.MaxV
+		}
+		if v.MaxV > 0 && b.MaxW < floorW {
+			neverAt(s, "draw.plausible.max_w", s.vals["draw"], "%v W is below the load's draw at its floor at the variant's highest voltage (%.4g W), so a reading of it running is not plausible at every voltage", b.MaxW, floorW)
 		}
 	}
 	t := in.Tuning
