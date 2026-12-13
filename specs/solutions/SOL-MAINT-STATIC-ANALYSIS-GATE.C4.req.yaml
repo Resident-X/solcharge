@@ -1,0 +1,12 @@
+id: SOL-MAINT-STATIC-ANALYSIS-GATE.C4
+type: criterion
+title: A change cannot loosen the gate by editing what the gate reads
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The checks fail when a change loosens the gate through anything it reads: a nolint, generated-code or line directive in any Go file; a Go file in a directory the module pattern leaves out or in a vendor directory; a second module; a tracked or altered linter binary (the checks run the linter only when its checksum is the pinned one for the platform, and never run an unverified file); a duplicate or differently cased key in the configuration or exceptions file; and, compared with the main branch's configuration, a dropped linter, an added exclusion or a raised threshold. The configuration path, the exceptions file name, the main branch reference and the linter location are fixed in the checks, not settings a change can supply.
+links:
+  - target: SOL-MAINT-STATIC-ANALYSIS-GATE
+    type: criterion-of

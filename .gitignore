@@ -15,6 +15,8 @@ specs/.staircase-apply.lock
 !/.claude/skills/stage0-build/
 # staircase binary, installed repo-locally by `task sc:install`
 /engine/
+# golangci-lint, installed repo-locally at its pinned release by `task lint:install`
+/.tools/
 .DS_Store
 # machine-specific agent context (paths, site); never tracked
 CLAUDE.local.md

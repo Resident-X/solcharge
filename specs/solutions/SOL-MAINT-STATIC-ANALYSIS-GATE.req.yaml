@@ -3,16 +3,19 @@ type: deliverable
 category: solution
 title: Every build fails on a static-analysis finding that is not a named exception
 status: active
-version: 1
+version: 5
 text: |
   Adds a static-analysis gate so code quality is held mechanically on every change (PER-MAINTAINER-001.C6), as DEC-STATIC-ANALYSIS-GATE settles.
 
-  - The build checks (`task check:round`) and the scheduled full run (`task check:full`) run golangci-lint over the whole module and fail on any finding that is not a named exception.
-  - A configuration file in the repository enables formatting, the standard correctness analysers (vet, staticcheck, errcheck, unused, ineffassign), and per-function complexity, size and duplication bounds. The thresholds are tuning values set there.
-  - The linter is installed at a pinned version from its prebuilt release, checked against the published checksum, by a task both a maintainer and CI run; it adds nothing to go.mod.
-  - Today's findings (among them the decision step's main function and several long functions found by the 2026-12-13 code review) are listed as named exceptions, each naming the node whose work removes it.
+  - The build checks (`task check:round`) and the scheduled full run (`task check:full`) run golangci-lint over the whole module and fail on any finding that is not a named exception. The lint step belongs to the checks tool beside the vet step and counts toward the round's wall-clock budget, not the test budgets.
+  - A configuration file in the repository enables formatting, the standard correctness analysers (vet, staticcheck, errcheck, unused, ineffassign), and per-function complexity, size and duplication bounds. The thresholds are tuning values set there. The configuration reports every finding on a line (the linter's default keeps one per line and would hide findings) and caps none.
+  - The linter is installed at a pinned version from its prebuilt release, checked against the published checksum for each supported platform (darwin/arm64 and linux/amd64), by one task that both a maintainer and CI run (the check tasks depend on it, so CI needs no extra step). It installs into a git-ignored repo-local directory and does nothing when the pinned version is already there; it adds nothing to go.mod. The pinned release must be built with the module's Go version or later.
+  - The linter has no exception list that names an owner, and an owning node cannot be written in a Go comment. So the checks tool reads the linter's JSON output and matches each finding to its enclosing function. The exceptions live in one data file in the repository, a JSON list with one entry per file, declaration (the enclosing function, or the file or package-level declaration for a finding outside any function) and linter, each naming the owning node. Comparing the list with the main branch's, a change that adds an entry or raises a recorded value fails (PER-MAINTAINER-001.C6: exceptions are only ever removed); the first list lands as the baseline. A finding with no matching entry fails; an entry that matches no finding (stale) fails, so the list only shrinks. A new kind of finding inside an excepted function still fails, and an exception for a size or complexity bound records the measured value so the finding can only shrink. Failure lines name the file, function, linter and message, and a stale entry's line names the entry and its owner.
+  - Today's findings are handled in three ways: findings in the checks tool, the realdays reader and similar code no node owns are fixed in this change; findings in the copied predecessor oracle stay excepted, owned by the decision that deletes the oracle once parity holds; findings in the core, parity and safety-check code (among them the decision step's main function and several long functions found by the 2026-12-13 code review) are excepted, each naming the node whose work removes it; the first list records the findings as they stand when the gate lands.
 
-  Out of scope: fixing the excepted findings, which SOL-MAINT-CORE-STATE-AND-BOUNDARIES and the restructure under DEC-CORE-PER-KIND-CONTROLLER own; any check that needs the private staircase engine.
+  Out of scope: fixing the excepted findings, which the restructure under DEC-CORE-PER-KIND-CONTROLLER (core and safety check) and the oracle's removal under DEC-REBUILD-WITH-PREDECESSOR-PARITY own; any check that needs the private staircase engine.
+
+  Proof: fast unit tests of the pure matching and staleness logic on synthetic linter output; one slow-marked end-to-end test seeding each enabled finding class in a throwaway module; for the install, a demonstration that a wrong checksum fails the install and leaves go.mod unchanged.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -22,3 +25,7 @@ links:
     type: justified-by
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-421e3fde0257e77c)
+  fingerprint: af5f2bd81837028efd99c814d425b1799d4b9842d152f1de09b9234af3b8edea
+  gating_profile: ""

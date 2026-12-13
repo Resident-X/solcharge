@@ -143,8 +143,13 @@ func TestRoundFailsOverItsBudgets(t *testing.T) {
 // DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the checks tool has no tuning values of
 // its own: it refuses to run, before any check starts, when a budget or the
 // full run's workflow file is not given, or a budget is not above zero.
-// PER-MAINTAINER-001.C5
+// DEC-STATIC-ANALYSIS-GATE: the gate's inputs are not flags, so neither round
+// nor full takes one that names a linter, a configuration, an exceptions list
+// or a main ref, and full takes no flag or argument at all.
+// PER-MAINTAINER-001.C5, PER-MAINTAINER-001.C6
 func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
+	budgets := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}
+	with := func(args ...string) []string { return append(slices.Clone(budgets), args...) }
 	cases := []struct {
 		args []string
 		want string
@@ -154,7 +159,14 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 		{[]string{"round", "-build-budget", "60s", "-suite-budget", "30s"}, "missing required flag -test-budget"},
 		{[]string{"round"}, "missing required flag -build-budget, -suite-budget, -test-budget"},
 		{[]string{"round", "-build-budget", "60s", "-suite-budget", "0s", "-test-budget", "1s"}, "-suite-budget must be above zero"},
-		{[]string{"round", "-base", "main", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}, "flag provided but not defined: -base"},
+		{with("-base", "main"), "flag provided but not defined: -base"},
+		{with("-lint-config", "lax.json"), "flag provided but not defined: -lint-config"},
+		{with("-lint-exceptions", "other/lint-exceptions.json"), "flag provided but not defined: -lint-exceptions"},
+		{with("-lint-main-ref", "HEAD"), "flag provided but not defined: -lint-main-ref"},
+		{with("-lint", "/bin/true"), "flag provided but not defined: -lint"},
+		{with("extra"), `unexpected argument "extra"`},
+		{[]string{"full", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
+		{[]string{"full", "extra"}, `unexpected argument "extra"`},
 		{[]string{"daily"}, "missing required flag -workflow"},
 		{[]string{"daily", "-workflow", ""}, "-workflow must name a workflow file"},
 	}
@@ -165,10 +177,11 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit 2 and %q", c.args, code, stdout.String(), stderr.String(), c.want)
 		}
 	}
-	for _, args := range [][]string{{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}} {
-		if _, err := roundFlags(args[1:], &bytes.Buffer{}); err != nil {
-			t.Errorf("%q refused: %v", args, err)
-		}
+	if b, err := roundFlags(budgets[1:], &bytes.Buffer{}); err != nil || b != (Budgets{time.Minute, 30 * time.Second, time.Second}) {
+		t.Errorf("%q: %+v, %v", budgets, b, err)
+	}
+	if err := fullFlags(nil, &bytes.Buffer{}); err != nil {
+		t.Errorf("full: %v", err)
 	}
 	if w, err := dailyFlags([]string{"-workflow", "daily.yml"}, &bytes.Buffer{}); err != nil || w != "daily.yml" {
 		t.Errorf("daily -workflow daily.yml: %q, %v", w, err)

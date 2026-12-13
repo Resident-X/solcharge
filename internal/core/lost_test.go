@@ -138,13 +138,13 @@ func TestUnconfirmedFailSafeHoldsAtFloor(t *testing.T) {
 		return in
 	}
 	c := safetycheck.New(t)
-	d, st := c.Decide(coretest.Cfg, forced(coretest.Fresh(coretest.T0)), core.State{}, coretest.T0)
+	d, _ := c.Decide(coretest.Cfg, forced(coretest.Fresh(coretest.T0)), core.State{}, coretest.T0)
 	if d.Command.W != floor || d.Binding != core.BindingFailSafe || !d.Conditions.FailSafeUnconfirmed {
 		t.Errorf("forced run from off: %+v, want the %v W floor naming %s", d, floor, core.BindingFailSafe)
 	}
 
-	c, st = running(t, 5000)
-	d, st = c.Decide(coretest.Cfg, forced(drawing(coretest.At(15*time.Second), 5000)), st, coretest.At(15*time.Second))
+	c, st := running(t, 5000)
+	d, _ = c.Decide(coretest.Cfg, forced(drawing(coretest.At(15*time.Second), 5000)), st, coretest.At(15*time.Second))
 	if d.Command.W != floor || d.Binding != core.BindingFailSafe {
 		t.Errorf("forced run at 5000 W: %+v, want the floor naming %s", d, core.BindingFailSafe)
 	}

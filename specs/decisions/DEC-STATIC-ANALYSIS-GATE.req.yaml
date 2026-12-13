@@ -3,11 +3,12 @@ type: decision
 category: tactical
 title: Code quality is gated by a pinned golangci-lint run in every build's checks, with shrink-only named exceptions
 status: active
-version: 1
+version: 3
 decided_by: david
-text: |
-  Code quality is checked by golangci-lint, run over the whole module in every build's checks and in the scheduled full run, with its linters and thresholds set in its configuration file in the repository. The linter is installed at a pinned version as the project's prebuilt release, verified against its published checksum, the same way locally and in CI; it is a development tool and adds nothing to the module's dependencies. Findings that exist when the gate starts are listed as named exceptions (file and function), each naming the node whose work removes it, and the check fails when an exception no longer matches a finding, so the list only shrinks.
-rationale: |
+text: |+
+  Code quality is checked by golangci-lint, run over the whole module in every build's checks and in the scheduled full run, with its linters and thresholds set in its configuration file in the repository. The linter is installed at a pinned version as the project's prebuilt release, verified against its published checksum, the same way locally and in CI; it is a development tool and adds nothing to the module's dependencies. Findings that exist when the gate starts are listed as named exceptions (file and function), each naming the node whose work removes it, and the check fails when an exception no longer matches a finding, and when a change adds an exception or raises its recorded value, so the list only shrinks.
+
+rationale: |-
   ## Context
   A code review on 2026-12-13 ran linters by hand and found what nothing in the build checks: the decision step's main function at cyclomatic complexity 74 (three times a common ceiling of 30) after growing from 99 to 1,179 lines over six solutions; several functions over 40 statements; unchecked errors in the checks tool. The build checks ran go vet only, which flags none of these. A complexity or size problem that grows a little in each slice is not seen by any single review, so it needs a mechanical bound.
 
@@ -15,7 +16,11 @@ rationale: |
   golangci-lint bundles the standard correctness analysers (vet, staticcheck, errcheck, unused, ineffassign) with complexity, size and duplication bounds in one pinned tool and one configuration file, and runs over this module in seconds. It is a third-party tool, but it is a development tool pinned by version and checksum, not a product dependency, so the static binary and its go.mod are unaffected (minimal-dependencies rule). Thresholds are tuning values in the configuration file, not nodes.
 
   ## Consequences
-  The gate starts with today's findings as named exceptions, so it can land before the restructure (DEC-CORE-PER-KIND-CONTROLLER) and the core hardening (SOL-MAINT-CORE-STATE-AND-BOUNDARIES) remove them; those solutions delete their exceptions as they go. A new finding fails the build unless it is fixed or added as a named exception in the same reviewed change.
+  The gate starts with today's findings as named exceptions, so it can land before the restructure (DEC-CORE-PER-KIND-CONTROLLER) and the core hardening (SOL-MAINT-CORE-STATE-AND-BOUNDARIES) remove them; those solutions delete their exceptions as they go. A new finding fails the build and must be fixed: the exception list never gains an entry or a higher recorded value, as PER-MAINTAINER-001.C6 requires.
+
+
+  ## Guard inputs are the gate's, not the change's
+  A change must not be able to loosen the gate by editing what the gate reads. Three kinds of input, one rule each. (1) Scope and location (the configuration path, the exceptions file's name, the main ref the lists are compared with, the module scope) are fixed in the checks tool, not Taskfile values a change can set; the tool also fails on a second module. (2) Suppression (nolint directives, generated-code headers, exclusion rules, a dropped linter) is refused or compared with main: the enabled linters may only grow, exclusions may only shrink beyond a fixed test-file bound, and thresholds may only move down, judged by the same main comparison as the exception list. (3) The configuration is held in a form the standard library parses, so the comparison needs no new dependency. This is the common cause behind the review rounds that each found one more free input; any further such finding is a member of this class.
 options_considered:
   - option: golangci-lint at a pinned, checksum-verified release, configured in the repository, run by the build checks and the scheduled run, with today's findings as named shrink-only exceptions
     reason_rejected: ""

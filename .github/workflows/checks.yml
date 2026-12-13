@@ -47,9 +47,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
+      # Every branch is fetched, so the static-analysis gate can read main's exceptions list (origin/main)
+      # and fail a change that adds an exception or raises one (DEC-STATIC-ANALYSIS-GATE); no credential
+      # is kept for the checks to fetch it themselves.
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:

@@ -1,0 +1,36 @@
+id: EVD-SOL-MAINT-STATIC-ANALYSIS-GATE-C2-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-STATIC-ANALYSIS-GATE.C2
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-13T09:19:10.335837Z"
+artifact:
+  kind: inline
+  artifact_version: bc0130dbac961cef839dc46f43fdb5c81d93301c
+attested_by: crun-98ca73d5cc0dd157
+text: |-
+  Demonstration of SOL-MAINT-STATIC-ANALYSIS-GATE.C2, run 2026-12-13 on darwin/arm64 at the committed Taskfile (branch req/SOL-MAINT-STATIC-ANALYSIS-GATE/static-analysis-gate, commit 7947ca3). Not a blind demonstration: performed and observed by the implementer.
+
+  Pinned values (Taskfile.yml vars): GOLANGCI_LINT_VERSION 2.15.0; GOLANGCI_LINT_SHA256_DARWIN_ARM64 d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5; GOLANGCI_LINT_SHA256_LINUX_AMD64 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea. Both copied from https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-checksums.txt and re-computed with shasum -a 256 over the downloaded assets (identical). The release binary reports 'version 2.15.0 built with go1.27.0', at or above the module's go 1.26.1.
+
+  One task, lint:install, installs it; check:round and check:full list it under deps, so a maintainer's `task check:round` and CI's (checks.yml runs `task <check task>`) both run it. Each run below installs into a scratch LINT_BIN so the repo's .tools/ is untouched. (Since commit c16d480 the checks read the linter only at .tools/golangci-lint, a constant of the checks tool; LINT_BIN remains the install task's destination, overridden here only to try the install elsewhere. The install task itself is unchanged by that commit.)
+
+  Runs:
+  | # | platform branch | checksum given | result |
+  | 1 | darwin/arm64 (native) | all zeros | shasum 'FAILED', 'does not match its pinned SHA-256 ...: nothing installed', task exit 201, no LINT_BIN directory created |
+  | 2 | darwin/arm64 (native) | pinned | shasum 'OK', 'golangci-lint has version 2.15.0 built with go1.27.0', exit 0 |
+  | 3 | darwin/arm64 rerun | pinned | 'task: Task "lint:install" is up to date' (status check on the version: nothing done) |
+  | 4 | linux/amd64 (uname shimmed to Linux/x86_64 on PATH, so the task takes its linux branch and downloads golangci-lint-2.15.0-linux-amd64.tar.gz) | all zeros | shasum 'FAILED', 'nothing installed', exit 201, no LINT_BIN directory |
+  | 5 | linux/amd64 (same shim) | pinned | shasum 'OK'; binary installed is 'ELF 64-bit LSB executable, x86-64, statically linked'; the task's final version call then fails with 'exec format error' only because the host is darwin |
+  | 6 | go.mod | - | `git diff --exit-code origin/main -- go.mod go.sum` clean; no go.sum exists; `go list -m all` lists only github.com/Resident-X/solcharge |
+
+  Left to the pull request's own CI log: the native linux/amd64 install by check:round on ubuntu-24.04 (shasum OK line and version line), and darwin/arm64 by the daily full run.
+
+  Addendum at commit b564f98: lint:install's status no longer runs the installed file; it compares its SHA-256 (shasum -a 256) with the pin the checks tool prints (`go run ./internal/tools/checks lint-pin`), and the install checks the extracted binary against that pin before moving it into place. Run on darwin/arm64: a stand-in script at a scratch LINT_BIN that would touch a marker file and print 'has version 2.15.0' was replaced by the verified release (archive OK, extracted binary OK, then `version` printed 2.15.0) and the marker was never created; a second run reported 'Task "lint:install" is up to date'; `task lint:install` on the repo's .tools reported up to date.
+
+  Re-validation at commit bc0130d (2026-12-13, darwin/arm64; after the merge of origin/main and the exceptions update, neither of which touches Taskfile.yml lint:install or the pins: `git log b564f98..HEAD -- Taskfile.yml internal/tools/checks/lint.go` is empty). The C2 text now also says the install does nothing when the verified binary is already there and that the pinned release is built with the module's Go version or later; both are covered by runs 2-3 and the b564f98 addendum above. The pinned SHA-256 of each extracted binary is a constant in internal/tools/checks/lint.go (lintBinSHA256DarwinARM64 71b89744ef6dd92dad9026b70489d1ad660da79ef90dfb5aabe995d916bec8a9, lintBinSHA256LinuxAMD64 d9af4564c05beb2f5e130119aec45e5e89d28e5017d558d3ca382659f2427894), printed by `go run ./internal/tools/checks lint-pin` (darwin: 71b897...a8ca, identical to `shasum -a 256 .tools/golangci-lint`). One install attempt, into a scratch LINT_BIN: `task lint:install LINT_BIN=<scratch>/bin/golangci-lint GOLANGCI_LINT_SHA256_DARWIN_ARM64=<64 zeros>` printed 'golangci-lint-2.15.0-darwin-arm64.tar.gz: FAILED', 'does not match its pinned SHA-256 0000...: nothing installed', task exit 201; the scratch directory stayed empty (no bin/ created). Then `git diff --exit-code origin/main -- go.mod` clean, no go.sum, `go list -m all` lists only github.com/Resident-X/solcharge.
+links:
+  - target: SOL-MAINT-STATIC-ANALYSIS-GATE.C2
+    type: satisfies

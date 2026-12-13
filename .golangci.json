@@ -1,0 +1,40 @@
+{
+  "version": "2",
+  "run": {
+    "tests": true
+  },
+  "linters": {
+    "default": "none",
+    "enable": ["govet", "staticcheck", "errcheck", "unused", "ineffassign", "gocyclo", "funlen", "dupl"],
+    "settings": {
+      "staticcheck": {
+        "checks": ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-QF*"]
+      },
+      "gocyclo": {
+        "min-complexity": 30
+      },
+      "funlen": {
+        "lines": 100,
+        "statements": -1,
+        "ignore-comments": true
+      },
+      "dupl": {
+        "threshold": 150
+      }
+    },
+    "exclusions": {
+      "generated": "disable",
+      "rules": [
+        {"path": "_test\\.go$", "linters": ["funlen", "gocyclo", "dupl"]}
+      ]
+    }
+  },
+  "formatters": {
+    "enable": ["gofmt"]
+  },
+  "issues": {
+    "uniq-by-line": false,
+    "max-issues-per-linter": 0,
+    "max-same-issues": 0
+  }
+}

@@ -87,6 +87,7 @@ func TestChecksEndToEnd(t *testing.T) {
 		"c/c.go":      "package c\n",
 		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {\n\tif !testing.Short() {\n\t\tt.Fatal(\"slow part ran\")\n\t}\n}\n",
 	})
+	noLint(t, dir)
 	round := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}
 	p := platform()
 
@@ -119,21 +120,21 @@ func TestChecksEndToEnd(t *testing.T) {
 
 	// A fast test over the per-test budget fails, named with its time.
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n"})
-	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms")
+	out, code = checks(t, bin, dir, nil, []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms"}...)
 	if code == 0 || !strings.Contains(out, "over budget: b TestB took") || !strings.Contains(out, "over the per-test budget of 100ms") {
 		t.Fatalf("test over budget: exit %d\n%s", code, out)
 	}
 
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast suite over the suite budget
 	// fails, naming its total and its slowest tests, slowest first.
-	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s")
+	out, code = checks(t, bin, dir, nil, []string{"round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s"}...)
 	if code == 0 || !strings.Contains(out, "over the suite budget of 200ms; slowest: b.TestB 3") ||
 		!strings.Contains(out, marker+p+" (the fast suite took ") || !strings.Contains(out, "Build checks: 1 failing on "+p) {
 		t.Fatalf("suite over budget: exit %d\n%s", code, out)
 	}
 
 	// Checks over the build budget fail.
-	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "1ms", "-suite-budget", "30s", "-test-budget", "1s")
+	out, code = checks(t, bin, dir, nil, []string{"round", "-build-budget", "1ms", "-suite-budget", "30s", "-test-budget", "1s"}...)
 	if code == 0 || !strings.Contains(out, "over the build budget of 1ms") {
 		t.Fatalf("build budget: exit %d\n%s", code, out)
 	}
@@ -260,6 +261,7 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 		slices.Sort(failed)
 		return failed, out, code
 	}
+	noLint(t, dir)
 	round := []string{"round", "-build-budget", "10m", "-suite-budget", "10m", "-test-budget", "1m"}
 	// warm runs the round with no sentinel, so every test passes and its
 	// result is cached, then sets the sentinel.
@@ -317,6 +319,60 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 	failed, out, code := checksRun("full")
 	if code != 1 || !slices.Equal(failed, all) {
 		t.Errorf("full run on a warm cache: exit %d, re-ran %v, want every test %v\n%s", code, failed, all, out)
+	}
+}
+
+// noLint gives a fixture module, for the tests of the checks' other steps, the
+// pinned linter where the gate looks for it (the gate runs nothing else), a
+// configuration that enables only ineffassign, which none of those fixtures
+// trips, an empty exceptions list, and a git repository whose origin/main
+// holds neither, so the lint step passes and the other steps are what is
+// tested. It skips when the linter is not installed.
+func noLint(t *testing.T, dir string) {
+	t.Helper()
+	linter := pinnedLinter(t)
+	config := `{"version": "2", "run": {"tests": true}, "linters": {"default": "none", "enable": ["ineffassign"], "exclusions": {"generated": "disable"}},` +
+		` "issues": {"uniq-by-line": false, "max-issues-per-linter": 0, "max-same-issues": 0}}` + "\n"
+	fixture(t, dir, map[string]string{lintConfig: config, exceptionsFile: "[]\n", ".gitignore": "/.tools/\n"})
+	installLinter(t, dir, func(bin string) error { return os.Symlink(linter, bin) })
+	withOrigin(t, dir)
+}
+
+// installLinter puts a linter where the gate looks for it in dir.
+func installLinter(t *testing.T, dir string, put func(bin string) error) {
+	t.Helper()
+	bin := filepath.Join(dir, filepath.FromSlash(lintBin))
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := put(bin); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// withOrigin makes dir a git repository whose main commits paths (none:
+// nothing) and is pushed to a bare origin beside it, so the gate's
+// origin/main is a real remote branch, never the change itself.
+func withOrigin(t *testing.T, dir string, paths ...string) {
+	t.Helper()
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	gitIn(t, dir, "init", "-q", "--bare", origin)
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "remote", "add", "origin", origin)
+	if len(paths) > 0 {
+		gitIn(t, dir, append([]string{"add"}, paths...)...)
+	}
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "main")
+	gitIn(t, dir, "push", "-q", "origin", "main")
+}
+
+// gitIn runs git in dir as a throwaway identity.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=checks", "-c", "user.email=checks@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 }
 
