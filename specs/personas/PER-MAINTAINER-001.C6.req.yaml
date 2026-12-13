@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C6
+type: criterion
+title: Every change keeps the code within the configured quality bounds
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every change that reaches the main branch leaves the code formatted to the language's standard form, free of every defect class the configured static analysis detects, and with every function within the configured complexity and size bounds, apart from named exceptions, each recorded with the work that removes it, that are only ever removed.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of
