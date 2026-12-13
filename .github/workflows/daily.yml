@@ -1,8 +1,8 @@
 # The daily full run: every test, slow ones included, against main, through `task check:full`, which
 # reuses no cached test result; it saves no cache. Each failing test is named by platform, package and
 # test in the run summary and the log, where `task check:daily` reads it. It runs on the schedule and can
-# be started by hand; either counts for the verdict. The schedule is a tuning value: daily at 16:00 UTC
-# (03:00 AEDT). The platforms, tool versions and cache are in the shared checks.yml.
+# be started by hand; either counts for the verdict. The schedule is a tuning value, set by the cron below.
+# The platforms, tool versions and cache are in the shared checks.yml.
 name: daily
 
 on:
