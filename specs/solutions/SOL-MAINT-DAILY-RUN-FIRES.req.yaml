@@ -29,6 +29,6 @@ links:
   - target: SOL-MAINT-CACHED-BUILD-CHECKS
     type: depends-on
 brief_confirmation:
-  confirmer: claude-opus-5-5 brief reviewer (crun-82624f31c566dcb1)
-  fingerprint: 8d8fe8e966b5fd13d5a57181610ead9464a80d736d7162b435567e36ca5d5155
+  confirmer: claude-opus-5-5 brief reviewer (crun-5bf11f317223e108)
+  fingerprint: f15e4ba9e379fab3c2f85a7c7dad901a94c4c911112034921979d0b9c9cf1c73
   gating_profile: ""
