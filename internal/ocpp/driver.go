@@ -1,0 +1,223 @@
+package ocpp
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
+)
+
+// The errors Send gives for a command it does not send.
+var (
+	errNotConnected = errors.New("the charger is not connected")
+	errUnreadable   = errors.New("the charger cannot be read, so it is not commanded")
+	errMissing      = errors.New("the charger lacks a capability its device type relies on, so it is not commanded")
+)
+
+// The charging profiles the driver installs: the fail-safe, the charger's own
+// default limit at the lowest stack level, and the command, above it.
+const (
+	failSafeProfileID = 1
+	commandProfileID  = 2
+)
+
+// Driver drives one charger load: the charger that connects with the load's
+// charge point id. It is a driver of the one load interface ([load.Driver]).
+type Driver struct {
+	load.Binding
+	c        *Central
+	name, id string
+	password string
+	// floorA is the load's floor and failSafeA the limit its fail-safe
+	// installs, at no more than the floor, both in amps.
+	floorA, failSafeA float64
+	// failSafeAfter is how soon its fail-safe must engage once the system
+	// stops refreshing it; skew is the clock skew tolerated within it;
+	// confirmTime how long the fail-safe has to be confirmed before it is
+	// reported unconfirmed.
+	failSafeAfter, skew, confirmTime time.Duration
+
+	mu  sync.Mutex
+	cur *link
+	// The identity the charger gives, kept across links: it is neither
+	// confirmation nor surplus evidence (REQ-LINK-ESTABLISHMENT-001.C4).
+	vendor, model, serial string
+	// lastFrame is when the system last received a frame from the charger,
+	// by its own clock (REQ-FRESHNESS-001.C1); lastLink the latest link
+	// establishment.
+	lastFrame, lastLink time.Time
+	nextTx              int
+	// in and out count the frames received and sent, busy the calls under
+	// way and those queued, for tests that wait for the link to settle.
+	in, out, busy int
+}
+
+func newDriver(c *Central, l config.Load) *Driver {
+	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password, floorA: l.Declaration.Min,
+		failSafeA: math.Min(l.Declaration.FailSafe.MaxLevel, l.Declaration.Min), failSafeAfter: l.FailSafeAfter,
+		confirmTime: l.FailSafeConfirmTime}
+	// The tolerated skew is a fifth of the fail-safe time, so a command sent
+	// to lapse that much before the time lapses within it even on a charger
+	// whose clock is that far behind.
+	d.skew = d.failSafeAfter / 5
+	d.nextTx = int(c.clk.Now().Unix()%1_000_000) + 1
+	return d
+}
+
+// lapse is how long after it is sent a command lapses to the fail-safe, by
+// the charger's clock: the fail-safe time less the tolerated skew, so it
+// lapses within the fail-safe time by the system's clock
+// (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
+func (d *Driver) lapse() time.Duration { return d.failSafeAfter - d.skew }
+
+// refresh is how old a command may be before it is sent again: half its
+// lapse, so a command refreshed by a running system never lapses.
+func (d *Driver) refresh() time.Duration { return d.lapse() / 2 }
+
+// attach makes ws the charger's current link: a new establishment, whatever
+// came before it. A link it replaces is closed and is never read or commanded
+// again (REQ-LINK-ESTABLISHMENT-001.C3).
+func (d *Driver) attach(ws *websocket.Conn) *link {
+	l := newLink(d, ws)
+	d.mu.Lock()
+	old := d.cur
+	d.cur = l
+	l.at = d.nextLinkLocked()
+	d.mu.Unlock()
+	if old != nil {
+		d.c.say("charger %s (load %s): a new connection replaces the one before it", d.id, d.name)
+		old.close()
+	}
+	go l.work()
+	return l
+}
+
+// nextLinkLocked is the time of a new link establishment: now, made later
+// than the last one where the clock has not moved, so no two links share a
+// time and a confirmation from one never counts for another.
+func (d *Driver) nextLinkLocked() time.Time {
+	t := d.c.clk.Now()
+	if !t.After(d.lastLink) {
+		t = d.lastLink.Add(time.Nanosecond)
+	}
+	d.lastLink = t
+	return t
+}
+
+// Send queues a command the load interface's gate passed and returns at once;
+// the link sends it in turn. It refuses a command the gate did not pass, or
+// one past its deadline ([load.Binding.Accepts]), and sends nothing to a
+// charger that is not connected, cannot be read, or lacks a capability its
+// declaration relies on (REQ-LINK-ESTABLISHMENT-001.C1).
+func (d *Driver) Send(p load.Passed) error {
+	if err := d.Accepts(p); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	l := d.cur
+	var err error
+	switch {
+	case l == nil:
+		err = errNotConnected
+	case l.missing != "":
+		err = errMissing
+	case !l.readable():
+		err = errUnreadable
+	default:
+		l.want, l.wanted = p, true
+	}
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	l.kick()
+	return nil
+}
+
+// Report is the load's report from the latest readings on its current link,
+// stamped by the system's clock on receipt.
+func (d *Driver) Report() load.Report {
+	now := d.c.clk.Now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	r := load.Report{Device: d.identityLocked(), LastReport: d.lastFrame, RunState: protect.Unknown}
+	l := d.cur
+	if l == nil {
+		r.Conditions = []load.Condition{{Kind: load.Unreadable, Cause: "the charger is not connected"}}
+		return r
+	}
+	r.Link = l.at
+	if l.confirmed() {
+		r.FailSafeArmed = l.at
+	}
+	r.Draw, r.Voltage, r.Energy = l.draw, l.voltage, l.energy
+	if l.statusSeen {
+		r.Available = plugged(l.status)
+		r.RunState = protect.Stopped
+		if l.status == "Charging" {
+			r.RunState = protect.Running
+		}
+	}
+	r.Fault = l.status == "Faulted" || l.fault0 || l.errorCode != "" && l.errorCode != "NoError"
+	r.Refused = l.refused
+	if l.missing != "" {
+		r.Conditions = append(r.Conditions, load.Condition{Kind: load.MissingCapability, Cause: l.missing})
+	}
+	if !l.readable() {
+		var what []string
+		if !l.statusSeen {
+			what = append(what, "its state")
+		}
+		if !l.drawSeen {
+			what = append(what, "its own draw")
+		}
+		r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable,
+			Cause: "no reading of " + strings.Join(what, " or ") + " has arrived on its current connection"})
+	}
+	// REQ-LINK-ESTABLISHMENT-001.C2: reported once the configured time to
+	// confirm it has passed on this link without confirmation.
+	if !l.confirmed() && now.Sub(l.at) >= d.confirmTime {
+		r.Conditions = append(r.Conditions, load.Condition{Kind: load.FailSafeUnconfirmed,
+			Cause: fmt.Sprintf("%s after its connection at %s: %s", d.confirmTime, l.at.Format(time.RFC3339), l.unconfirmedWhy())})
+	}
+	return r
+}
+
+// identityLocked is the charger's identity as it gives it, with the charge
+// point id it connects with.
+func (d *Driver) identityLocked() string {
+	var parts []string
+	for _, s := range []string{d.vendor, d.model} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	if d.serial != "" {
+		parts = append(parts, "serial "+d.serial)
+	}
+	parts = append(parts, "charge point "+d.id)
+	return strings.Join(parts, ", ")
+}
+
+// plugged reports whether a connector status says a vehicle is connected.
+func plugged(status string) bool {
+	switch status {
+	case "Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing":
+		return true
+	}
+	return false
+}
+
+// reading is a measurement received at now, by the system's clock.
+func reading(v float64, now time.Time) site.Reading {
+	return site.Reading{Value: v, Received: now}
+}

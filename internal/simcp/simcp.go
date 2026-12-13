@@ -1,0 +1,704 @@
+// Package simcp is the simulated OCPP charge point: an OCPP-J 1.6 client
+// that connects to the system over WebSocket as a real charger does, runs on
+// the injected clock, and draws its current from the one simulated site
+// (DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE, DEC-ONE-SIMULATED-SITE). It keeps
+// its charging profiles across a reconnect as a real charge point does, and
+// can be set to the deviations the system guards against: link loss,
+// implausible reports, refused commands, state changes it makes by itself and
+// faults (REQ-DEVICE-SIMULATOR-001.C2).
+package simcp
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/ocpp/ocppj"
+)
+
+// Options are what a simulated charge point is.
+type Options struct {
+	// URL is the central system's address, to which its charge point id is
+	// appended (for example ws://127.0.0.1:8887/ocpp).
+	URL string
+	// ID and Password are what it connects with; no password for none.
+	ID, Password string
+	Clock        clock.Clock
+	// VoltageV is the voltage it runs at (230 V where zero); MaxA the most
+	// current it and the vehicle draw (32 A where zero); MinA the lowest
+	// limit at which the vehicle charges (6 A where zero).
+	VoltageV, MaxA, MinA float64
+	// Vendor, Model and Serial are the identity it gives.
+	Vendor, Model, Serial string
+}
+
+// Implausible is how the charge point's draw reports are wrong.
+type Implausible int
+
+// The ways a report is implausible.
+const (
+	// Plausible: reports are true.
+	Plausible Implausible = iota
+	// OutOfRange: the power it reports is far outside any plausible range.
+	OutOfRange
+	// NonNumeric: the power and current it report are not numbers.
+	NonNumeric
+)
+
+// profile is one charging profile installed on it, with when it was received.
+type profile struct {
+	ocppj.ChargingProfile
+	received time.Time
+}
+
+// ChargePoint is one simulated charge point.
+type ChargePoint struct {
+	o Options
+
+	mu  sync.Mutex
+	ws  *websocket.Conn
+	ctx context.Context
+	end context.CancelFunc
+	// profiles are kept across links, as a real charge point keeps them.
+	profiles map[int]profile
+	plugged  bool
+	// tx is the running transaction's id, zero for none; txStart when it began.
+	tx         int
+	txStart    time.Time
+	txPending  bool
+	stopped    bool // stopped remotely: it does not start again by itself
+	suspended  bool // the vehicle stopped taking power by itself
+	fault      bool
+	refuse     bool
+	noSmart    bool
+	implaus    Implausible
+	skew       time.Duration
+	offset     time.Duration // its clock less the injected one, as last set
+	status     string
+	energyWh   float64
+	energyAt   time.Time
+	meterEvery time.Duration
+	meterT     clock.Timer
+	beatEvery  time.Duration
+	beatT      clock.Timer
+	seq        int
+	replies    map[string]func(ocppj.Message)
+	// sentN and recvN count frames, for tests that wait for the link to
+	// settle; calls records each call the central system made, by action.
+	sentN, recvN int
+	calls        []Call
+}
+
+// Call is one call the central system made to the charge point.
+type Call struct {
+	Action  string
+	Payload json.RawMessage
+	At      time.Time
+}
+
+// New is a simulated charge point, not yet connected and with no vehicle.
+func New(o Options) *ChargePoint {
+	if o.VoltageV == 0 {
+		o.VoltageV = 230
+	}
+	if o.MaxA == 0 {
+		o.MaxA = 32
+	}
+	if o.MinA == 0 {
+		o.MinA = 6
+	}
+	if o.Vendor == "" {
+		o.Vendor, o.Model = "solcharge", "simulated charge point"
+	}
+	return &ChargePoint{o: o, profiles: map[int]profile{}, status: "Available", meterEvery: 10 * time.Second,
+		replies: map[string]func(ocppj.Message){}}
+}
+
+// now is the charge point's own clock: the injected one, offset as the
+// central system last set it, or by the skew it is set to keep.
+func (cp *ChargePoint) now() time.Time { return cp.o.Clock.Now().Add(cp.offset) }
+
+// Connect opens its link to the central system and boots on it. A refused
+// connection is an error.
+func (cp *ChargePoint) Connect(ctx context.Context) error {
+	h := http.Header{}
+	if cp.o.Password != "" {
+		h.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(cp.o.ID+":"+cp.o.Password)))
+	}
+	ws, _, err := websocket.Dial(ctx, cp.o.URL+"/"+cp.o.ID, &websocket.DialOptions{
+		Subprotocols: []string{ocppj.Subprotocol}, HTTPHeader: h})
+	if err != nil {
+		return err
+	}
+	lctx, end := context.WithCancel(context.Background())
+	cp.mu.Lock()
+	cp.ws, cp.ctx, cp.end = ws, lctx, end
+	cp.mu.Unlock()
+	go cp.read(ws, lctx)
+	cp.send(ocppj.BootNotification, ocppj.BootNotificationReq{ChargePointVendor: cp.o.Vendor,
+		ChargePointModel: cp.o.Model, ChargePointSerialNumber: cp.o.Serial}, func(m ocppj.Message) {
+		var conf ocppj.BootNotificationConf
+		if ocppj.Decode(m.Payload, &conf) == nil {
+			cp.setClock(conf.CurrentTime)
+			if conf.Interval > 0 {
+				cp.mu.Lock()
+				cp.beatEvery = time.Duration(conf.Interval) * time.Second
+				cp.mu.Unlock()
+				cp.heartbeat()
+			}
+		}
+	})
+	cp.mu.Lock()
+	cp.reconcileLocked(true)
+	cp.mu.Unlock()
+	cp.meterTick()
+	return nil
+}
+
+// DropLink is the link lost: its socket is closed at once. Its profiles, its
+// vehicle and its transaction are kept.
+func (cp *ChargePoint) DropLink() {
+	cp.mu.Lock()
+	ws, end := cp.ws, cp.end
+	cp.ws = nil
+	cp.stopTimersLocked()
+	cp.mu.Unlock()
+	if end != nil {
+		end()
+	}
+	if ws != nil {
+		_ = ws.CloseNow()
+	}
+}
+
+// Reboot makes it boot again on the same link, as a charger that restarted
+// without its connection being seen to drop.
+func (cp *ChargePoint) Reboot() {
+	cp.send(ocppj.BootNotification, ocppj.BootNotificationReq{ChargePointVendor: cp.o.Vendor,
+		ChargePointModel: cp.o.Model, ChargePointSerialNumber: cp.o.Serial}, nil)
+}
+
+// Close drops its link.
+func (cp *ChargePoint) Close() { cp.DropLink() }
+
+func (cp *ChargePoint) stopTimersLocked() {
+	if cp.meterT != nil {
+		cp.meterT.Stop()
+	}
+	if cp.beatT != nil {
+		cp.beatT.Stop()
+	}
+}
+
+// Plug connects or disconnects the vehicle: a state change it makes by
+// itself.
+func (cp *ChargePoint) Plug(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.plugged = on
+	if !on {
+		cp.stopped = false
+	}
+	cp.reconcileLocked(false)
+}
+
+// Suspend makes the vehicle stop, or start again, taking power by itself.
+func (cp *ChargePoint) Suspend(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.suspended = on
+	cp.reconcileLocked(false)
+}
+
+// SetFault makes it report a fault, or clear it.
+func (cp *ChargePoint) SetFault(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.fault = on
+	cp.reconcileLocked(false)
+}
+
+// RefuseProfiles makes it reject every charging profile sent to it.
+func (cp *ChargePoint) RefuseProfiles(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.refuse = on
+}
+
+// NoSmartCharging makes it a charger without smart charging: it answers the
+// charging-profile actions as not implemented.
+func (cp *ChargePoint) NoSmartCharging(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.noSmart = on
+}
+
+// SetImplausible makes its draw reports implausible in the given way.
+func (cp *ChargePoint) SetImplausible(i Implausible) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.implaus = i
+}
+
+// SetClockSkew makes its clock run skew from the injected one and keep that
+// skew whatever time the central system sets.
+func (cp *ChargePoint) SetClockSkew(skew time.Duration) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.skew, cp.offset = skew, skew
+}
+
+// Calls are the calls the central system has made to it, in order.
+func (cp *ChargePoint) Calls() []Call {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return append([]Call(nil), cp.calls...)
+}
+
+// Frames are the frames it has sent and received.
+func (cp *ChargePoint) Frames() (sent, received int) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.sentN, cp.recvN
+}
+
+// Connected reports whether its link is up.
+func (cp *ChargePoint) Connected() bool {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.ws != nil
+}
+
+// Status is the status its connector last reported.
+func (cp *ChargePoint) Status() string {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.status
+}
+
+// Transaction is the running transaction's id, zero for none.
+func (cp *ChargePoint) Transaction() int {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.tx
+}
+
+// LimitA is the limit in force now, in amps, by its own clock: the highest
+// stack level of its default profiles whose schedule has begun, at the
+// period in force; MaxA where none is.
+func (cp *ChargePoint) LimitA() float64 {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.limitLocked(cp.now())
+}
+
+func (cp *ChargePoint) limitLocked(at time.Time) float64 {
+	ids := make([]int, 0, len(cp.profiles))
+	for id := range cp.profiles {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := cp.profiles[ids[i]], cp.profiles[ids[j]]
+		pa, pb := a.ChargingProfilePurpose == ocppj.TxProfile, b.ChargingProfilePurpose == ocppj.TxProfile
+		if pa != pb {
+			return pa // a transaction's own profile overrides a default one
+		}
+		return a.StackLevel > b.StackLevel
+	})
+	for _, id := range ids {
+		p := cp.profiles[id]
+		if p.ChargingProfilePurpose == ocppj.TxProfile && cp.tx == 0 {
+			continue
+		}
+		start := p.received
+		switch p.ChargingProfileKind {
+		case ocppj.Absolute:
+			t, ok := ocppj.ParseTime(p.ChargingSchedule.StartSchedule)
+			if ok {
+				start = t
+			}
+		case ocppj.Relative:
+			if cp.tx != 0 {
+				start = cp.txStart
+			}
+		}
+		el := at.Sub(start)
+		if el < 0 {
+			continue
+		}
+		if d := p.ChargingSchedule.Duration; d != nil && el >= time.Duration(*d)*time.Second {
+			continue
+		}
+		limit, found := 0.0, false
+		for _, per := range p.ChargingSchedule.ChargingSchedulePeriod {
+			if el >= time.Duration(per.StartPeriod)*time.Second {
+				limit, found = per.Limit, true
+			}
+		}
+		if found {
+			return limit
+		}
+	}
+	return cp.o.MaxA
+}
+
+// drawingA is the current it draws at its own time at: through a running,
+// unsuspended transaction, its limit if that lets the vehicle charge.
+func (cp *ChargePoint) drawingA(at time.Time) float64 {
+	if !cp.plugged || cp.tx == 0 || cp.suspended || cp.fault {
+		return 0
+	}
+	a := math.Min(cp.limitLocked(at), cp.o.MaxA)
+	if a < cp.o.MinA {
+		return 0
+	}
+	return a
+}
+
+// DrawW is its draw now, in watts, as the simulated site's meter counts it: a
+// simulated device of the one simulated site (DEC-ONE-SIMULATED-SITE).
+func (cp *ChargePoint) DrawW(time.Time) float64 {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.drawingA(cp.now()) * cp.o.VoltageV
+}
+
+// reconcileLocked brings its transaction and its status up to its state and
+// reports a changed status; force reports it whatever it was.
+func (cp *ChargePoint) reconcileLocked(force bool) {
+	at := cp.now()
+	cp.accrueLocked(at)
+	if cp.plugged && cp.tx == 0 && !cp.txPending && !cp.stopped && !cp.fault && cp.ws != nil {
+		cp.startTxLocked()
+	}
+	if !cp.plugged && cp.tx != 0 {
+		cp.stopTxLocked("EVDisconnected")
+	}
+	status := "Available"
+	switch {
+	case cp.fault:
+		status = "Faulted"
+	case !cp.plugged:
+	case cp.tx == 0:
+		status = "Preparing"
+	case cp.suspended:
+		status = "SuspendedEV"
+	case cp.drawingA(at) == 0:
+		status = "SuspendedEVSE"
+	default:
+		status = "Charging"
+	}
+	if status == cp.status && !force {
+		return
+	}
+	cp.status = status
+	code := "NoError"
+	if cp.fault {
+		code = "OtherError"
+	}
+	cp.sendLocked(ocppj.StatusNotification, ocppj.StatusNotificationReq{ConnectorID: 1, ErrorCode: code, Status: status,
+		Timestamp: ocppj.Time(at)}, nil)
+}
+
+// accrueLocked adds the energy drawn since it was last counted.
+func (cp *ChargePoint) accrueLocked(at time.Time) {
+	if !cp.energyAt.IsZero() && at.After(cp.energyAt) {
+		cp.energyWh += cp.drawingA(cp.energyAt) * cp.o.VoltageV * at.Sub(cp.energyAt).Hours()
+	}
+	cp.energyAt = at
+}
+
+func (cp *ChargePoint) startTxLocked() {
+	cp.txPending = true
+	cp.sendLocked(ocppj.StartTransaction, ocppj.StartTransactionReq{ConnectorID: 1, IDTag: "simulated",
+		MeterStart: ocppj.Num(cp.energyWh), Timestamp: ocppj.Time(cp.now())}, func(m ocppj.Message) {
+		var conf ocppj.StartTransactionConf
+		cp.mu.Lock()
+		defer cp.mu.Unlock()
+		cp.txPending = false
+		if ocppj.Decode(m.Payload, &conf) == nil && conf.TransactionID > 0 && cp.plugged {
+			cp.tx, cp.txStart = conf.TransactionID, cp.now()
+			cp.reconcileLocked(false)
+		}
+	})
+}
+
+func (cp *ChargePoint) stopTxLocked(reason string) {
+	tx := cp.tx
+	cp.tx = 0
+	cp.sendLocked(ocppj.StopTransaction, ocppj.StopTransactionReq{TransactionID: ocppj.Num(tx),
+		MeterStop: ocppj.Num(cp.energyWh), Timestamp: ocppj.Time(cp.now()), Reason: reason}, nil)
+}
+
+// meterTick sends its sampled values now and every interval after.
+func (cp *ChargePoint) meterTick() {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	if cp.ws == nil {
+		return
+	}
+	cp.meterLocked()
+	if cp.meterT != nil {
+		cp.meterT.Stop()
+	}
+	cp.meterT = cp.o.Clock.AfterFunc(cp.meterEvery, cp.meterTick)
+}
+
+// meterLocked sends its sampled values: power, current, voltage and energy.
+func (cp *ChargePoint) meterLocked() {
+	at := cp.now()
+	cp.reconcileLocked(false)
+	a := cp.drawingA(at)
+	power, current := ocppj.V(a*cp.o.VoltageV), ocppj.V(a)
+	switch cp.implaus {
+	case OutOfRange:
+		power = ocppj.V(1e6)
+	case NonNumeric:
+		power, current = ocppj.Value{V: math.NaN()}, ocppj.Value{V: math.NaN()}
+	}
+	req := ocppj.MeterValuesReq{ConnectorID: 1, MeterValue: []ocppj.MeterValue{{Timestamp: ocppj.Time(at),
+		SampledValue: []ocppj.SampledValue{
+			{Value: power, Measurand: ocppj.Power, Unit: "W"},
+			{Value: current, Measurand: ocppj.Current, Unit: "A"},
+			{Value: ocppj.V(cp.o.VoltageV), Measurand: ocppj.Voltage, Unit: "V"},
+			{Value: ocppj.V(math.Round(cp.energyWh)), Measurand: ocppj.Energy, Unit: "Wh"},
+		}}}}
+	if cp.tx != 0 {
+		n := ocppj.Num(cp.tx)
+		req.TransactionID = &n
+	}
+	cp.sendLocked(ocppj.MeterValues, req, nil)
+}
+
+// heartbeat sends a heartbeat every interval the central system set.
+func (cp *ChargePoint) heartbeat() {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	if cp.ws == nil || cp.beatEvery <= 0 {
+		return
+	}
+	if cp.beatT != nil {
+		cp.beatT.Stop()
+	}
+	cp.beatT = cp.o.Clock.AfterFunc(cp.beatEvery, func() {
+		cp.send(ocppj.Heartbeat, struct{}{}, func(m ocppj.Message) {
+			var conf ocppj.HeartbeatConf
+			if ocppj.Decode(m.Payload, &conf) == nil {
+				cp.setClock(conf.CurrentTime)
+			}
+		})
+		cp.heartbeat()
+	})
+}
+
+// setClock takes the time the central system gives, unless it keeps a skew.
+func (cp *ChargePoint) setClock(s string) {
+	t, ok := ocppj.ParseTime(s)
+	if !ok {
+		return
+	}
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	if cp.skew == 0 {
+		cp.offset = t.Sub(cp.o.Clock.Now()).Truncate(time.Second)
+		if cp.offset < time.Second && cp.offset > -time.Second {
+			cp.offset = 0
+		}
+	}
+}
+
+func (cp *ChargePoint) send(action string, req any, reply func(ocppj.Message)) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.sendLocked(action, req, reply)
+}
+
+// sendLocked sends one call, its reply handled by reply where given.
+func (cp *ChargePoint) sendLocked(action string, req any, reply func(ocppj.Message)) {
+	if cp.ws == nil {
+		return
+	}
+	cp.seq++
+	id := "cp" + strconv.Itoa(cp.seq)
+	b, err := ocppj.EncodeCall(id, action, req)
+	if err != nil {
+		return
+	}
+	if reply != nil {
+		cp.replies[id] = reply
+	}
+	cp.writeLocked(b)
+}
+
+func (cp *ChargePoint) writeLocked(b []byte) {
+	ws, ctx := cp.ws, cp.ctx
+	if ws == nil {
+		return
+	}
+	cp.sentN++
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_ = ws.Write(wctx, websocket.MessageText, b)
+}
+
+// read reads the central system's frames until the link ends.
+func (cp *ChargePoint) read(ws *websocket.Conn, ctx context.Context) {
+	defer func() {
+		cp.mu.Lock()
+		if cp.ws == ws {
+			cp.ws = nil
+			cp.stopTimersLocked()
+		}
+		cp.mu.Unlock()
+	}()
+	for {
+		_, data, err := ws.Read(ctx)
+		if err != nil {
+			return
+		}
+		m, err := ocppj.Parse(data)
+		cp.mu.Lock()
+		cp.recvN++
+		if err != nil {
+			cp.mu.Unlock()
+			continue
+		}
+		if m.Type != ocppj.Call {
+			reply := cp.replies[m.ID]
+			delete(cp.replies, m.ID)
+			cp.mu.Unlock()
+			if reply != nil {
+				reply(m)
+			}
+			continue
+		}
+		cp.calls = append(cp.calls, Call{Action: m.Action, Payload: m.Payload, At: cp.o.Clock.Now()})
+		answer, after := cp.answerLocked(m)
+		cp.writeLocked(answer)
+		if after != nil {
+			after()
+		}
+		cp.mu.Unlock()
+	}
+}
+
+var errNotImplemented = errors.New("not implemented")
+
+// answerLocked answers one call from the central system, and gives what it
+// does next, run once the answer is sent.
+func (cp *ChargePoint) answerLocked(m ocppj.Message) ([]byte, func()) {
+	switch m.Action {
+	case ocppj.SetChargingProfile, ocppj.ClearChargingProfile:
+		return cp.profileLocked(m)
+	case ocppj.ChangeConfiguration:
+		var req ocppj.ChangeConfigurationReq
+		_ = ocppj.Decode(m.Payload, &req)
+		switch req.Key {
+		case "MeterValueSampleInterval":
+			if n, err := strconv.Atoi(req.Value); err == nil && n > 0 {
+				cp.meterEvery = time.Duration(n) * time.Second
+			}
+			return status(m, "Accepted"), nil
+		case "MeterValuesSampledData":
+			return status(m, "Accepted"), nil
+		}
+		return status(m, "NotSupported"), nil
+	case ocppj.TriggerMessage:
+		return cp.triggerLocked(m)
+	case ocppj.RemoteStartTransaction, ocppj.RemoteStopTransaction:
+		return cp.remoteLocked(m)
+	}
+	return ocppj.EncodeError(m.ID, ocppj.NotImplemented, errNotImplemented.Error()), nil
+}
+
+// status is the answer to m carrying only a status.
+func status(m ocppj.Message, s string) []byte {
+	b, _ := ocppj.EncodeResult(m.ID, ocppj.StatusConf{Status: s})
+	return b
+}
+
+// profileLocked answers a call that sets or clears a charging profile; a
+// charge point without smart charging answers it as not implemented.
+func (cp *ChargePoint) profileLocked(m ocppj.Message) ([]byte, func()) {
+	if cp.noSmart {
+		return ocppj.EncodeError(m.ID, ocppj.NotImplemented, errNotImplemented.Error()), nil
+	}
+	if m.Action == ocppj.SetChargingProfile {
+		var req ocppj.SetChargingProfileReq
+		if ocppj.Decode(m.Payload, &req) != nil || cp.refuse {
+			return status(m, "Rejected"), nil
+		}
+		cp.profiles[req.CsChargingProfiles.ChargingProfileID] = profile{ChargingProfile: req.CsChargingProfiles,
+			received: cp.now()}
+		return status(m, "Accepted"), func() { cp.reconcileLocked(false) }
+	}
+	var req ocppj.ClearChargingProfileReq
+	_ = ocppj.Decode(m.Payload, &req)
+	cleared := false
+	for id, p := range cp.profiles {
+		if req.ID != nil && *req.ID != id || req.ChargingProfilePurpose != "" && req.ChargingProfilePurpose != p.ChargingProfilePurpose {
+			continue
+		}
+		delete(cp.profiles, id)
+		cleared = true
+	}
+	if !cleared {
+		return status(m, "Unknown"), nil
+	}
+	return status(m, "Accepted"), func() { cp.reconcileLocked(false) }
+}
+
+// triggerLocked answers a request to send a message now, and sends it once
+// the answer is sent.
+func (cp *ChargePoint) triggerLocked(m ocppj.Message) ([]byte, func()) {
+	var req ocppj.TriggerMessageReq
+	_ = ocppj.Decode(m.Payload, &req)
+	switch req.RequestedMessage {
+	case ocppj.BootNotification:
+		return status(m, "Accepted"), func() {
+			cp.sendLocked(ocppj.BootNotification, ocppj.BootNotificationReq{ChargePointVendor: cp.o.Vendor,
+				ChargePointModel: cp.o.Model, ChargePointSerialNumber: cp.o.Serial}, func(m ocppj.Message) {
+				var conf ocppj.BootNotificationConf
+				if ocppj.Decode(m.Payload, &conf) == nil {
+					cp.setClock(conf.CurrentTime)
+				}
+			})
+		}
+	case ocppj.StatusNotification:
+		return status(m, "Accepted"), func() { cp.reconcileLocked(true) }
+	case ocppj.MeterValues:
+		return status(m, "Accepted"), cp.meterLocked
+	}
+	return status(m, "NotImplemented"), nil
+}
+
+// remoteLocked answers a remote start or stop of a transaction.
+func (cp *ChargePoint) remoteLocked(m ocppj.Message) ([]byte, func()) {
+	if m.Action == ocppj.RemoteStartTransaction {
+		if !cp.plugged || cp.tx != 0 || cp.fault {
+			return status(m, "Rejected"), nil
+		}
+		cp.stopped = false
+		return status(m, "Accepted"), func() { cp.reconcileLocked(false) }
+	}
+	var req ocppj.RemoteStopTransactionReq
+	_ = ocppj.Decode(m.Payload, &req)
+	if cp.tx == 0 || req.TransactionID != cp.tx {
+		return status(m, "Rejected"), nil
+	}
+	cp.stopped = true
+	return status(m, "Accepted"), func() {
+		cp.stopTxLocked("Remote")
+		cp.reconcileLocked(false)
+	}
+}

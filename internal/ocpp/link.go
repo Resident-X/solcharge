@@ -1,0 +1,707 @@
+package ocpp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/ocpp/ocppj"
+)
+
+// errTimeout is a call the charger did not answer within the call timeout;
+// errClosed one cut short by the link closing.
+var (
+	errTimeout = errors.New("the charger did not answer in time")
+	errClosed  = errors.New("the link closed")
+)
+
+// callError is a call the charger answered with an error.
+type callError struct{ code, desc string }
+
+func (e *callError) Error() string { return fmt.Sprintf("the charger answered %s: %s", e.code, e.desc) }
+
+// unsupported reports whether err is the charger saying it does not have the
+// action at all.
+func unsupported(err error) bool {
+	var ce *callError
+	return errors.As(err, &ce) && (ce.code == ocppj.NotImplemented || ce.code == ocppj.NotSupported)
+}
+
+// link is one connection from the charger: one link establishment. Its state
+// is read and written under its driver's mutex; nothing of it is carried to
+// the next link (REQ-LINK-ESTABLISHMENT-001.C4).
+type link struct {
+	d      *Driver
+	ws     *websocket.Conn
+	ctx    context.Context
+	cancel context.CancelFunc
+	kicks  chan struct{}
+
+	// at is when it was established, by the system's clock, renewed when
+	// the charger boots again on it.
+	at time.Time
+	// gen counts its establishments; an establishment's outcome counts only
+	// for the one it was made for.
+	gen int
+
+	// booted: a boot notification has arrived on it; bootAsked: one has been
+	// asked for, so the next is no new boot.
+	booted, bootAsked bool
+	// clockSet: the charger's clock was set from the system's on it;
+	// skewSeen: a timestamp within the tolerated skew has arrived;
+	// skewed: the latest timestamp was outside it.
+	clockSet, skewSeen, skewed bool
+	// established: its establishment has run; armed: the charger accepted
+	// its fail-safe on it; failSafeWhy why not, while not.
+	established, armed bool
+	failSafeWhy        string
+	triedAt            time.Time
+	// missing names a capability the charger lacks, empty for none.
+	missing string
+
+	status, errorCode string
+	statusSeen        bool
+	fault0            bool // the whole charger reports a fault
+	draw, voltage     site.Reading
+	energy            site.Reading
+	drawSeen          bool
+	tx                int
+
+	// The command: the latest passed (want, wanted), the level last sent
+	// (sentA, sentAt, sent), whether the last was refused, and whether the
+	// transaction was stopped as the fallback of a pause.
+	want    load.Passed
+	wanted  bool
+	sentA   float64
+	sentAt  time.Time
+	sent    bool
+	refused bool
+	stopped bool
+
+	pmu     sync.Mutex
+	seq     int
+	pending map[string]chan ocppj.Message
+
+	tmu      sync.Mutex
+	watchdog clock.Timer
+	ended    bool
+}
+
+func newLink(d *Driver, ws *websocket.Conn) *link {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &link{d: d, ws: ws, ctx: ctx, cancel: cancel, kicks: make(chan struct{}, 1),
+		pending: map[string]chan ocppj.Message{}}
+}
+
+// readable reports whether the charger's state and own draw have both been
+// read on this link. The caller holds the driver's mutex.
+func (l *link) readable() bool { return l.statusSeen && l.drawSeen }
+
+// confirmed reports whether the fail-safe is confirmed armed on this link:
+// the charger accepted it here, and its clock, which every command's lapse is
+// reckoned by, is known to within the tolerated skew. The caller holds the
+// driver's mutex.
+func (l *link) confirmed() bool { return l.armed && !l.skewed && (l.clockSet || l.skewSeen) }
+
+// unconfirmedWhy says why the fail-safe is not confirmed. The caller holds
+// the driver's mutex.
+func (l *link) unconfirmedWhy() string {
+	switch {
+	case !l.armed && l.failSafeWhy != "":
+		return l.failSafeWhy
+	case !l.armed:
+		return "the charger has not accepted it"
+	case l.skewed:
+		return fmt.Sprintf("the charger's clock is more than %s from the system's, so when its limits lapse cannot be bounded", l.d.skew)
+	default:
+		return "the charger's clock has not been set, so when its limits lapse cannot be bounded"
+	}
+}
+
+// current reports whether l is still its driver's link. The caller holds the
+// driver's mutex.
+func (l *link) current() bool { return l.d.cur == l }
+
+func (l *link) kick() {
+	select {
+	case l.kicks <- struct{}{}:
+	default:
+	}
+}
+
+// close drops the link at once.
+func (l *link) close() {
+	l.cancel()
+	_ = l.ws.CloseNow()
+}
+
+// end is the link gone: it stops being the driver's link.
+func (l *link) end() {
+	l.close()
+	l.tmu.Lock()
+	l.ended = true
+	if l.watchdog != nil {
+		l.watchdog.Stop()
+	}
+	l.tmu.Unlock()
+	d := l.d
+	d.mu.Lock()
+	was := d.cur == l
+	if was {
+		d.cur = nil
+	}
+	d.mu.Unlock()
+	if was {
+		d.c.say("charger %s (load %s) disconnected", d.id, d.name)
+	}
+}
+
+// touch re-arms the watchdog that drops a link silent for the link timeout,
+// so the charger connects again.
+func (l *link) touch() {
+	l.tmu.Lock()
+	defer l.tmu.Unlock()
+	if l.ended {
+		return
+	}
+	if l.watchdog != nil {
+		l.watchdog.Stop()
+	}
+	l.watchdog = l.d.c.clk.AfterFunc(l.d.c.tuning.LinkTimeout, func() {
+		l.d.c.say("charger %s (load %s) has been silent for %s; its connection is dropped", l.d.id, l.d.name, l.d.c.tuning.LinkTimeout)
+		l.close()
+	})
+}
+
+// read reads the charger's frames until the link ends. A frame that cannot be
+// read is answered, where it is a call, and otherwise ignored; it never ends
+// the link or panics the driver (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
+func (l *link) read() {
+	defer l.end()
+	l.touch()
+	for {
+		_, data, err := l.ws.Read(l.ctx)
+		if err != nil {
+			return
+		}
+		d := l.d
+		d.mu.Lock()
+		if !l.current() {
+			d.mu.Unlock()
+			return // replaced: never read again
+		}
+		d.in++
+		d.lastFrame = d.c.clk.Now()
+		d.mu.Unlock()
+		l.touch()
+		m, perr := ocppj.Parse(data)
+		if perr != nil {
+			if m.Type == ocppj.Call && m.ID != "" {
+				l.write(ocppj.EncodeError(m.ID, ocppj.FormationViolation, perr.Error()))
+			}
+			continue
+		}
+		switch m.Type {
+		case ocppj.Call:
+			l.write(l.answer(m))
+		default:
+			l.pmu.Lock()
+			ch := l.pending[m.ID]
+			delete(l.pending, m.ID)
+			l.pmu.Unlock()
+			if ch != nil {
+				ch <- m
+			}
+		}
+	}
+}
+
+// write sends one frame on the link.
+func (l *link) write(b []byte) {
+	d := l.d
+	d.mu.Lock()
+	ok := l.current()
+	if ok {
+		d.out++
+	}
+	d.mu.Unlock()
+	if !ok {
+		return // a replaced link is never written to
+	}
+	ctx, cancel := context.WithTimeout(l.ctx, 10*time.Second)
+	defer cancel()
+	if err := l.ws.Write(ctx, websocket.MessageText, b); err != nil {
+		l.close()
+	}
+}
+
+// call sends one call and waits for its answer, within the configured call
+// timeout. Only the link's worker calls, so there is one call at a time.
+func (l *link) call(action string, req, resp any) error {
+	l.pmu.Lock()
+	l.seq++
+	id := strconv.Itoa(l.seq)
+	ch := make(chan ocppj.Message, 1)
+	l.pending[id] = ch
+	l.pmu.Unlock()
+	defer func() {
+		l.pmu.Lock()
+		delete(l.pending, id)
+		l.pmu.Unlock()
+	}()
+	b, err := ocppj.EncodeCall(id, action, req)
+	if err != nil {
+		return err
+	}
+	timeout := make(chan struct{})
+	t := l.d.c.clk.AfterFunc(l.d.c.tuning.CallTimeout, func() { close(timeout) })
+	defer t.Stop()
+	l.write(b)
+	select {
+	case m := <-ch:
+		if m.Type == ocppj.CallError {
+			return &callError{code: m.Code, desc: m.Description}
+		}
+		if resp != nil {
+			return ocppj.Decode(m.Payload, resp)
+		}
+		return nil
+	case <-timeout:
+		return errTimeout
+	case <-l.ctx.Done():
+		return errClosed
+	}
+}
+
+// answer is the answer to a call from the charger. An action it does not know
+// is answered as not implemented and the link kept; unknown fields are
+// ignored (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
+func (l *link) answer(m ocppj.Message) []byte {
+	d := l.d
+	now := d.c.clk.Now()
+	bad := func(err error) []byte { return ocppj.EncodeError(m.ID, ocppj.FormationViolation, err.Error()) }
+	ok := func(payload any) []byte {
+		b, err := ocppj.EncodeResult(m.ID, payload)
+		if err != nil {
+			return ocppj.EncodeError(m.ID, ocppj.ProtocolError, err.Error())
+		}
+		return b
+	}
+	switch m.Action {
+	case ocppj.BootNotification:
+		var req ocppj.BootNotificationReq
+		if err := ocppj.Decode(m.Payload, &req); err != nil {
+			return bad(err)
+		}
+		d.mu.Lock()
+		d.vendor, d.model, d.serial = req.ChargePointVendor, req.ChargePointModel, req.ChargePointSerialNumber
+		// REQ-LINK-ESTABLISHMENT-001.C3: a boot on a link that has booted
+		// already, unasked, is the charger restarting: a new establishment.
+		if l.booted && !l.bootAsked {
+			l.renewLocked()
+		}
+		l.booted, l.bootAsked, l.clockSet = true, false, true
+		d.mu.Unlock()
+		interval := max(1, int(d.c.tuning.LinkTimeout/3/time.Second))
+		return ok(ocppj.BootNotificationConf{Status: "Accepted", CurrentTime: ocppj.Time(now), Interval: interval})
+	case ocppj.Heartbeat:
+		d.mu.Lock()
+		l.clockSet = true
+		d.mu.Unlock()
+		return ok(ocppj.HeartbeatConf{CurrentTime: ocppj.Time(now)})
+	case ocppj.StatusNotification:
+		var req ocppj.StatusNotificationReq
+		if err := ocppj.Decode(m.Payload, &req); err != nil {
+			return bad(err)
+		}
+		d.mu.Lock()
+		l.stamp(req.Timestamp, now)
+		if req.ConnectorID == 0 {
+			l.fault0 = req.Status == "Faulted"
+		} else {
+			l.status, l.errorCode, l.statusSeen = req.Status, req.ErrorCode, true
+		}
+		d.mu.Unlock()
+		l.kick()
+		return ok(struct{}{})
+	case ocppj.MeterValues:
+		var req ocppj.MeterValuesReq
+		if err := ocppj.Decode(m.Payload, &req); err != nil {
+			return bad(err)
+		}
+		d.mu.Lock()
+		l.meter(req, now)
+		d.mu.Unlock()
+		l.kick()
+		return ok(struct{}{})
+	case ocppj.StartTransaction:
+		var req ocppj.StartTransactionReq
+		if err := ocppj.Decode(m.Payload, &req); err != nil {
+			return bad(err)
+		}
+		d.mu.Lock()
+		l.stamp(req.Timestamp, now)
+		d.nextTx++
+		l.tx = d.nextTx
+		tx := l.tx
+		d.mu.Unlock()
+		return ok(ocppj.StartTransactionConf{IDTagInfo: ocppj.IDTagInfo{Status: "Accepted"}, TransactionID: tx})
+	case ocppj.StopTransaction:
+		var req ocppj.StopTransactionReq
+		if err := ocppj.Decode(m.Payload, &req); err != nil {
+			return bad(err)
+		}
+		d.mu.Lock()
+		l.stamp(req.Timestamp, now)
+		if int(req.TransactionID) == l.tx {
+			l.tx = 0
+		}
+		d.mu.Unlock()
+		return ok(ocppj.AuthorizeConf{IDTagInfo: ocppj.IDTagInfo{Status: "Accepted"}})
+	case ocppj.Authorize:
+		return ok(ocppj.AuthorizeConf{IDTagInfo: ocppj.IDTagInfo{Status: "Accepted"}})
+	case "FirmwareStatusNotification", "DiagnosticsStatusNotification":
+		return ok(struct{}{})
+	}
+	return ocppj.EncodeError(m.ID, ocppj.NotImplemented, "action "+m.Action+" is not implemented")
+}
+
+// renewLocked starts a new establishment on the link: its time is renewed and
+// nothing read or confirmed on it before is kept
+// (REQ-LINK-ESTABLISHMENT-001.C4). The caller holds the driver's mutex.
+func (l *link) renewLocked() {
+	l.gen++
+	l.at = l.d.nextLinkLocked()
+	l.booted, l.bootAsked, l.clockSet, l.skewSeen, l.skewed = false, false, false, false, false
+	l.established, l.armed, l.failSafeWhy, l.triedAt, l.missing = false, false, "", time.Time{}, ""
+	l.status, l.errorCode, l.statusSeen, l.fault0 = "", "", false, false
+	l.draw, l.voltage, l.energy, l.drawSeen, l.tx = site.Reading{}, site.Reading{}, site.Reading{}, false, 0
+	l.want, l.wanted, l.sentA, l.sentAt, l.sent, l.refused, l.stopped = load.Passed{}, false, 0, time.Time{}, false, false, false
+	l.kick()
+}
+
+// stamp judges the charger's clock by a timestamp it sent, against the
+// system's at receipt. The caller holds the driver's mutex.
+func (l *link) stamp(ts string, now time.Time) {
+	t, ok := ocppj.ParseTime(ts)
+	if !ok {
+		return
+	}
+	skew := t.Sub(now)
+	l.skewed = skew > l.d.skew || skew < -l.d.skew
+	l.skewSeen = l.skewSeen || !l.skewed
+}
+
+// meter reads a charger's sampled values, received at now: its own draw
+// (power, or current at the voltage it gives), the voltage and the energy
+// register. A value that is not a finite number is not a reading.
+// The caller holds the driver's mutex.
+func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
+	if req.TransactionID != nil && *req.TransactionID > 0 {
+		l.tx = int(*req.TransactionID)
+	}
+	for _, mv := range req.MeterValue {
+		l.stamp(mv.Timestamp, now)
+		var power, current, volts float64
+		var havePower, haveCurrent, haveVolts bool
+		for _, sv := range mv.SampledValue {
+			if !sv.Value.Valid {
+				continue
+			}
+			v := sv.Value.V
+			switch sv.Measurand {
+			case ocppj.Power:
+				if sv.Unit == "kW" {
+					v *= 1000
+				}
+				power, havePower = v, true
+			case ocppj.Current:
+				current, haveCurrent = v, true
+			case ocppj.Voltage:
+				volts, haveVolts = v, true
+			case ocppj.Energy, "":
+				if sv.Unit == "kWh" {
+					v *= 1000
+				}
+				l.energy = reading(v, now)
+			}
+		}
+		if haveVolts {
+			l.voltage = reading(volts, now)
+		}
+		switch {
+		case havePower:
+			l.draw, l.drawSeen = reading(power, now), true
+		case haveCurrent && haveVolts:
+			l.draw, l.drawSeen = reading(current*volts, now), true
+		}
+	}
+}
+
+// work establishes the link, then sends each command in turn until it ends.
+func (l *link) work() {
+	l.establish()
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case <-l.kicks:
+			l.apply()
+		}
+	}
+}
+
+// begin marks a call under way, for tests that wait for the link to settle;
+// the returned func ends it.
+func (l *link) begin() func() {
+	d := l.d
+	d.mu.Lock()
+	d.busy++
+	d.mu.Unlock()
+	return func() {
+		d.mu.Lock()
+		d.busy--
+		d.mu.Unlock()
+	}
+}
+
+// establish runs one link establishment (REQ-LINK-ESTABLISHMENT-001): first
+// any charging profile the charger kept from before is cleared, so a limit
+// above the floor set on an earlier link never governs it; then its own
+// default limit, at no more than its floor, is installed as its fail-safe,
+// armed only on the charger accepting it on this link; then its clock and
+// identity, where it has not booted on this link, and its readings are asked
+// for. A charger that has no smart charging lacks a capability its
+// declaration relies on and is reported, never commanded.
+func (l *link) establish() {
+	defer l.begin()()
+	d := l.d
+	d.mu.Lock()
+	gen, booted := l.gen, l.booted
+	l.triedAt = d.c.clk.Now()
+	d.mu.Unlock()
+	one := 1
+	for _, req := range []ocppj.ClearChargingProfileReq{
+		{ChargingProfilePurpose: ocppj.TxProfile},
+		{ID: ptr(commandProfileID)},
+	} {
+		var conf ocppj.StatusConf
+		if err := l.call(ocppj.ClearChargingProfile, req, &conf); err != nil {
+			l.failed(gen, "clearing the charging profiles it kept", err)
+			return
+		}
+	}
+	l.installFailSafe(gen)
+	if !booted {
+		d.mu.Lock()
+		l.bootAsked = true
+		d.mu.Unlock()
+		_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.BootNotification}, nil)
+	}
+	interval := strconv.Itoa(max(1, int(d.c.tuning.ReportInterval/time.Second)))
+	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: "MeterValueSampleInterval", Value: interval}, nil)
+	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: "MeterValuesSampledData",
+		Value: ocppj.Power + "," + ocppj.Current + "," + ocppj.Voltage + "," + ocppj.Energy}, nil)
+	_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.StatusNotification, ConnectorID: &one}, nil)
+	_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.MeterValues, ConnectorID: &one}, nil)
+	d.mu.Lock()
+	if l.gen == gen {
+		l.established = true
+	}
+	d.mu.Unlock()
+}
+
+// failed records a call of the establishment that failed: an action the
+// charger does not have is a missing capability, ended only by a new link;
+// any other failure leaves the establishment to be tried again.
+func (l *link) failed(gen int, what string, err error) {
+	d := l.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l.gen != gen {
+		return
+	}
+	if unsupported(err) {
+		l.missing = "it does not support smart charging (" + what + ": " + err.Error() + ")"
+		return
+	}
+	l.failSafeWhy = what + " failed: " + err.Error()
+}
+
+// installFailSafe sends the charger's own default limit, at no more than its
+// floor, as its fail-safe: a default profile at the lowest stack level, with
+// no end and no clock to lapse by. It is armed only on an accepted reply on
+// this link (REQ-LINK-ESTABLISHMENT-001.C2).
+func (l *link) installFailSafe(gen int) {
+	d := l.d
+	var conf ocppj.StatusConf
+	err := l.call(ocppj.SetChargingProfile, ocppj.SetChargingProfileReq{ConnectorID: 0,
+		CsChargingProfiles: ocppj.ChargingProfile{ChargingProfileID: failSafeProfileID, StackLevel: 0,
+			ChargingProfilePurpose: ocppj.TxDefaultProfile, ChargingProfileKind: ocppj.Relative,
+			ChargingSchedule: ocppj.ChargingSchedule{ChargingRateUnit: "A",
+				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: d.failSafeA}}}}}, &conf)
+	if err != nil {
+		l.failed(gen, "installing its fail-safe", err)
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l.gen != gen || !l.current() {
+		return
+	}
+	l.armed = conf.Status == "Accepted"
+	if !l.armed {
+		l.failSafeWhy = fmt.Sprintf("the charger answered %q to its fail-safe", conf.Status)
+	}
+}
+
+// apply sends the latest command the gate passed, if it is still within its
+// deadline: a command is sent once, and repeated only to refresh it before it
+// lapses, never beyond the decision it passed for
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). Nothing is sent before the
+// establishment has run, nor to a charger that cannot be read or lacks a
+// capability.
+func (l *link) apply() {
+	defer l.begin()()
+	d := l.d
+	now := d.c.clk.Now()
+	d.mu.Lock()
+	gen := l.gen
+	established, armed, missing := l.established, l.armed, l.missing
+	retry := now.Sub(l.triedAt) >= d.c.tuning.CallTimeout
+	d.mu.Unlock()
+	if missing != "" {
+		return
+	}
+	if !established {
+		if retry {
+			l.establish()
+		}
+		return
+	}
+	if !armed && retry {
+		d.mu.Lock()
+		l.triedAt = now
+		d.mu.Unlock()
+		l.installFailSafe(gen)
+	}
+	d.mu.Lock()
+	p, wanted, readable := l.want, l.wanted, l.readable()
+	d.mu.Unlock()
+	if !wanted || !readable || d.Accepts(p) != nil {
+		return
+	}
+	cmd := p.Command()
+	if floorA, hold := p.HoldAtFloor(); hold {
+		// DEC-CHARGER-ADMISSION-AND-PAUSE: the one case the driver applies
+		// other than as passed: a pause for want of surplus, held at the floor.
+		l.limit(gen, floorA, false)
+		return
+	}
+	switch cmd.Kind {
+	case load.None:
+		// Nothing is sent: the fail-safe governs once the last limit lapses.
+	case load.Keep:
+		l.limit(gen, p.Level(), false)
+	default:
+		if !(cmd.W > 0) {
+			l.pause(gen)
+			return
+		}
+		l.start(gen)
+		l.limit(gen, p.Level(), false)
+	}
+}
+
+// limit sends a limit of a amps where it differs from the last sent, or the
+// last is due a refresh; force sends it regardless. Every limit lapses to the
+// fail-safe within the declared fail-safe time unless refreshed. It reports
+// whether the charger accepted it.
+func (l *link) limit(gen int, a float64, force bool) bool {
+	d := l.d
+	now := d.c.clk.Now()
+	d.mu.Lock()
+	due := force || !l.sent || l.sentA != a || now.Sub(l.sentAt) >= d.refresh()
+	accepted := !l.refused
+	d.mu.Unlock()
+	if !due {
+		return accepted
+	}
+	lapse := int(d.lapse() / time.Second)
+	var conf ocppj.StatusConf
+	err := l.call(ocppj.SetChargingProfile, ocppj.SetChargingProfileReq{ConnectorID: 0,
+		CsChargingProfiles: ocppj.ChargingProfile{ChargingProfileID: commandProfileID, StackLevel: 1,
+			ChargingProfilePurpose: ocppj.TxDefaultProfile, ChargingProfileKind: ocppj.Absolute,
+			ChargingSchedule: ocppj.ChargingSchedule{StartSchedule: ocppj.Time(now), ChargingRateUnit: "A",
+				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: a},
+					{StartPeriod: lapse, Limit: d.failSafeA}}}}}, &conf)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l.gen != gen {
+		return false
+	}
+	if unsupported(err) {
+		l.missing = "it does not support smart charging (setting a limit: " + err.Error() + ")"
+		return false
+	}
+	l.sent, l.sentA, l.sentAt = true, a, now
+	l.refused = err != nil || conf.Status != "Accepted"
+	return !l.refused
+}
+
+// pause pauses the charger by a zero-amp limit and, only where it does not
+// honour that, by stopping its transaction (DEC-CHARGER-ADMISSION-AND-PAUSE).
+func (l *link) pause(gen int) {
+	if l.limit(gen, 0, false) {
+		return
+	}
+	d := l.d
+	d.mu.Lock()
+	tx, stopped := l.tx, l.stopped
+	d.mu.Unlock()
+	if tx == 0 || stopped {
+		return
+	}
+	var conf ocppj.StatusConf
+	if err := l.call(ocppj.RemoteStopTransaction, ocppj.RemoteStopTransactionReq{TransactionID: tx}, &conf); err != nil {
+		return
+	}
+	d.mu.Lock()
+	if l.gen == gen && conf.Status == "Accepted" {
+		l.stopped = true
+	}
+	d.mu.Unlock()
+}
+
+// start starts a transaction again after the fallback of a pause stopped it:
+// the command to run that asks for it is a start the core and the gate
+// judged like any other.
+func (l *link) start(gen int) {
+	d := l.d
+	d.mu.Lock()
+	stopped := l.stopped
+	d.mu.Unlock()
+	if !stopped {
+		return
+	}
+	var conf ocppj.StatusConf
+	one := 1
+	if err := l.call(ocppj.RemoteStartTransaction, ocppj.RemoteStartTransactionReq{ConnectorID: &one, IDTag: "solcharge"}, &conf); err != nil {
+		return
+	}
+	d.mu.Lock()
+	if l.gen == gen && conf.Status == "Accepted" {
+		l.stopped = false
+	}
+	d.mu.Unlock()
+}
+
+func ptr[T any](v T) *T { return &v }

@@ -18,8 +18,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,6 +94,33 @@ type Load struct {
 	// Protections are the declared device protections as the file tightens
 	// them.
 	Protections protect.Declared
+	// ChargePointID is the id a charger connects with, the one id its
+	// central system admits for the load; Password, empty for none, is the
+	// password it must give (DEC-CHARGER-ADMISSION-AND-PAUSE). Chargers only.
+	ChargePointID, Password string
+	// PauseMethod is how the load pauses (chargers only).
+	PauseMethod PauseMethod
+}
+
+// PauseMethod is how a charger load pauses (DEC-CHARGER-ADMISSION-AND-PAUSE).
+type PauseMethod string
+
+// The pause methods.
+const (
+	// PauseZeroLimit pauses by a zero-amp limit, with a stop of the
+	// transaction only where the charger does not honour it. The default.
+	PauseZeroLimit PauseMethod = "zero-limit"
+	// PauseHoldFloor holds the load at its floor where the core pauses it
+	// for want of sustained surplus, for a vehicle that will not wake after a
+	// pause; every other stop still pauses it by a zero-amp limit.
+	PauseHoldFloor PauseMethod = "hold-floor"
+)
+
+// OCPP is where the system's OCPP central system listens for chargers.
+type OCPP struct {
+	// Listen is the address and port it listens on, as host:port; an empty
+	// host listens on every address of the host.
+	Listen string
 }
 
 // Installation is a configuration that passed every check. Nothing of a
@@ -102,6 +131,7 @@ type Load struct {
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 type Installation struct {
 	site   Site
+	ocpp   OCPP
 	loads  []Load
 	tuning Tuning
 	// accepted is set only by [Parse] on a configuration with no problem, so
@@ -116,6 +146,9 @@ func (in *Installation) Accepted() bool { return in != nil && in.accepted }
 
 // Site is a copy of the site's part of the installation.
 func (in *Installation) Site() Site { return in.site }
+
+// OCPP is where the OCPP central system listens for the chargers.
+func (in *Installation) OCPP() OCPP { return in.ocpp }
 
 // Tuning is a copy of the control tuning.
 func (in *Installation) Tuning() Tuning { return in.tuning }
@@ -165,11 +198,13 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys        = []string{"site", "loads", "tuning"}
-	siteKeys       = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
-	bindingKeys    = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
-	plausibleKeys  = []string{"min_w", "max_w"}
-	loadKeys       = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections"}
+	topKeys       = []string{"site", "ocpp", "loads", "tuning"}
+	ocppKeys      = []string{"listen"}
+	siteKeys      = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
+	bindingKeys   = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
+	plausibleKeys = []string{"min_w", "max_w"}
+	loadKeys      = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
+		"charge_point_id", "password", "pause_method"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
 
@@ -218,6 +253,7 @@ func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
 	in := &Installation{site: readSite(f.site), tuning: readTuning(f.tuning)}
 	f.in = in
 	in.loads = f.readLoads(top, reg)
+	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)
 	if rep := r.sorted(); len(rep) > 0 {
 		return nil, rep
 	}
@@ -352,12 +388,21 @@ func (f *file) readLoads(top *section, reg *device.Registry) []Load {
 		top.r.add(n, "loads", "the list is empty; the file must describe its controlled load")
 	}
 	var loads []Load
+	ids := map[string]bool{}
 	for i, item := range n.Content {
 		if i == 1 {
 			top.r.add(item, "loads[1]", "more than one controlled load is not supported yet: this version cannot share surplus between loads; describe one load")
 		}
 		s := top.r.section(item, item, fmt.Sprintf("loads[%d]", i), loadKeys)
-		loads = append(loads, f.readLoad(s, reg))
+		l := f.readLoad(s, reg)
+		// DEC-CHARGER-ADMISSION-AND-PAUSE: an id admits one charger load only.
+		if id := l.ChargePointID; id != "" {
+			if ids[id] {
+				s.r.add(s.vals["charge_point_id"], join(s.path, "charge_point_id"), "%q is the charge point id of another load; each charger connects with its own", id)
+			}
+			ids[id] = true
+		}
+		loads = append(loads, l)
 	}
 	return loads
 }
@@ -387,6 +432,9 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 		s.duration("fail_safe_after", false)
 		s.atLeast("step_a", 0, false)
 		readProtections(s.sub("protections", protectionKeys), &protect.Declared{})
+		s.text("charge_point_id")
+		s.text("password")
+		s.oneOf("pause_method", string(PauseZeroLimit), string(PauseHoldFloor))
 		return l
 	}
 	if v, ok := s.text("variant"); ok {
@@ -408,6 +456,7 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 		}
 	}
 	l.Protections = readProtections(s.sub("protections", protectionKeys), decl.Protections)
+	readCharger(s, &l)
 	f.checkLooser(s, l)
 	f.checkRunnable(s, l)
 	return l
@@ -657,4 +706,61 @@ func (f *file) stepPlace(s *section, l Load) string {
 		return fmt.Sprintf("its step of %v A (device type %s's resolution; %s not set)", l.StepA, d.Type, join(s.path, "step_a"))
 	}
 	return place(s, "step_a", "its step", l.StepA)
+}
+
+// readCharger reads a charger load's connection settings: the charge point id
+// it connects with, which admits it and so has no default; an optional
+// password, off unless set; and how it pauses, by default a zero-amp limit
+// (DEC-CHARGER-ADMISSION-AND-PAUSE). A load of a device type not reached over
+// OCPP may not set them.
+func readCharger(s *section, l *Load) {
+	keys := []string{"charge_point_id", "password", "pause_method"}
+	if l.Declaration.Protocol != device.OCPP16 {
+		for _, k := range keys {
+			if s.has(k) {
+				s.r.add(s.vals[k], join(s.path, k), "applies only to a charger reached over OCPP, which device type %s is not", l.Declaration.Type)
+			}
+		}
+		return
+	}
+	if id, ok := s.text("charge_point_id"); ok {
+		switch {
+		case id == "":
+			s.r.add(s.vals["charge_point_id"], join(s.path, "charge_point_id"), "is empty; give the charge point id the charger connects with")
+		case strings.ContainsAny(id, "/?#%\\ \t"):
+			s.r.add(s.vals["charge_point_id"], join(s.path, "charge_point_id"), "%q cannot be the last part of the address a charger dials: it may not hold a space, /, ?, #, %% or \\", id)
+		default:
+			l.ChargePointID = id
+		}
+	} else if !s.has("charge_point_id") {
+		s.missing("charge_point_id", "the charge point id the charger connects with; only a charger connecting with it is admitted, so it has no default and must be set")
+	}
+	l.Password, _ = s.text("password")
+	l.PauseMethod = PauseZeroLimit
+	if m, ok := s.oneOf("pause_method", string(PauseZeroLimit), string(PauseHoldFloor)); ok {
+		l.PauseMethod = PauseMethod(m)
+	}
+}
+
+// readOCPP reads where the OCPP central system listens. It must be set where
+// the file describes a charger, which connects to it; it has no default.
+func readOCPP(s *section, loads []Load) OCPP {
+	var o OCPP
+	charger := slices.ContainsFunc(loads, func(l Load) bool { return l.Declaration.Protocol == device.OCPP16 })
+	addr, ok := s.text("listen")
+	switch {
+	case !ok:
+		if charger && !s.has("listen") {
+			s.missing("listen", "the address and port the system listens on for chargers (such as \":8887\"); a charger is set to dial it, so it has no default and must be set")
+		}
+	default:
+		_, port, err := net.SplitHostPort(addr)
+		n, perr := strconv.Atoi(port)
+		if err != nil || perr != nil || n < 1 || n > 65535 {
+			s.r.add(s.vals["listen"], join(s.path, "listen"), "%q is not an address and port to listen on; write it as host:port, or :port for every address of the host, such as \":8887\"", addr)
+			break
+		}
+		o.Listen = addr
+	}
+	return o
 }

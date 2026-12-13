@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 )
@@ -27,12 +28,18 @@ const (
 	ReasonLate          Reason = "decision-too-old"
 	ReasonForeign       Reason = "not-this-gates-snapshot"
 	ReasonUnknownLoad   Reason = "unknown-load"
+	// ReasonHeldAtFloor: a pause the core issued for want of sustained
+	// surplus was applied by holding the load at its floor, as its pause
+	// method is configured (DEC-CHARGER-ADMISSION-AND-PAUSE).
+	ReasonHeldAtFloor Reason = "held-at-floor"
 )
 
-// Issued is one command a path issues to the named load.
+// Issued is one command a path issues to the named load, with the binding
+// constraint that set it, empty where the path names none.
 type Issued struct {
 	Load    string
 	Command Command
+	Binding core.Binding
 }
 
 // Passed is a command the gate passed: the command actually sent to the load,
@@ -42,9 +49,17 @@ type Issued struct {
 type Passed struct {
 	load            string
 	issued, command Command
+	binding         core.Binding
 	reason          Reason
 	by              *Interface
 	deadline        time.Time
+	// level is the command's level in the unit the load's device type is
+	// commanded in, rounded down to a whole step.
+	level float64
+	// hold is set where the zero passed may be applied as a hold at the
+	// floor, at floor in the device's unit ([Passed.HoldAtFloor]).
+	hold  bool
+	floor float64
 }
 
 // Load is the load it is for.
@@ -58,6 +73,26 @@ func (p Passed) Issued() Command { return p.issued }
 
 // Reason is why it was lowered; empty where it passed as issued.
 func (p Passed) Reason() Reason { return p.reason }
+
+// Binding is the binding constraint the issuing path named for the command.
+func (p Passed) Binding() core.Binding { return p.binding }
+
+// Level is the command's level in the unit the load's device type is
+// commanded in (amps for a charger), rounded down to a whole step, so a
+// driver that sends it never rounds a command upward; zero for off or for
+// nothing sent.
+func (p Passed) Level() float64 { return p.level }
+
+// HoldAtFloor reports whether the command is a pause the driver applies by
+// holding the load at its floor, and that floor in the device's unit. It is
+// set only on a zero the gate passed as issued under the core's
+// no-sustained-surplus binding, to a load the gate holds running at no less
+// than its floor on a confirmed fail-safe and a fresh draw, whose pause
+// method is configured to hold at the floor; every other stop is sent as a
+// stop (DEC-CHARGER-ADMISSION-AND-PAUSE). Once the driver has taken it, the
+// gate reports the floor as the command in force, so the core's record
+// matches what the load received.
+func (p Passed) HoldAtFloor() (float64, bool) { return p.floor, p.hold }
 
 // Deadline is the latest time, by the gate's clock, the command may be sent:
 // its decision's time plus the configured decision bound, worked out by the
@@ -171,8 +206,10 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes map[string]bool) []Pa
 			continue
 		}
 		cmd, reason, running := p.judge(i, is.Command, h.commissioning, passes[is.Load])
-		out = append(out, f.deliver(i, Passed{load: is.Load, issued: is.Command, command: cmd, reason: reason, by: f,
-			deadline: deadline}, running, now))
+		pd := Passed{load: is.Load, issued: is.Command, command: cmd, binding: is.Binding, reason: reason, by: f,
+			deadline: deadline}
+		p.holdAtFloor(i, &pd, running)
+		out = append(out, f.deliver(i, pd, running, now, p.loads[i]))
 	}
 	return out
 }
@@ -299,6 +336,25 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 	return issued.at(w), reason, running
 }
 
+// holdAtFloor marks a passed zero to load i as one its driver applies by
+// holding the load at its floor, where its pause method says so and it is a
+// pause for want of sustained surplus, passed as issued, of a load the gate
+// holds running at no less than its floor on a confirmed fail-safe and a
+// fresh draw, within the site's hard limit at the floor
+// (DEC-CHARGER-ADMISSION-AND-PAUSE). Every other stop is a stop.
+func (p *pass) holdAtFloor(i int, pd *Passed, running bool) {
+	v, st := p.loads[i], p.f.gate[i]
+	floorW := v.cfg.Load.FloorW
+	c := pd.command
+	if p.f.inst.Load(i).PauseMethod != config.PauseHoldFloor || pd.binding != core.BindingNoSustainedSurplus ||
+		pd.reason != "" || c.Kind != Level || c.W != 0 || pd.issued != c || !running || st.inForce.draw() < floorW ||
+		!v.rep.FailSafeConfirmed() || !v.drawFresh || p.siteBreach(i, floorW) {
+		return
+	}
+	pd.hold, pd.floor = true, p.f.inst.DeviceLevel(i, floorW, v.rep.Voltage, p.now)
+	p.count(i, floorW)
+}
+
 // refuse is the reason a raise of load i to w is refused, empty where it may
 // go ahead.
 func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
@@ -360,20 +416,26 @@ func (p *pass) count(i int, w float64) {
 // immediately before the send (OBL-SAFETY-001.C4); one too late, or one the
 // driver could not send, leaves the command in force as it was, which is what
 // is reported passed.
-func (f *Interface) deliver(i int, p Passed, running bool, now time.Time) Passed {
+func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view) Passed {
 	st := &f.gate[i]
 	if f.clock.Now().After(p.deadline) {
-		p.command, p.reason = st.inForce, ReasonLate
+		p.command, p.reason, p.hold = st.inForce, ReasonLate, false
 		return p
 	}
+	p.level = f.inst.DeviceLevel(i, p.command.draw(), v.rep.Voltage, now)
 	if err := f.drv[i].Send(p); err != nil {
 		// A driver that refused the command as past its deadline, time spent
 		// inside the send included, sent nothing: held back as too late.
-		p.command, p.reason = st.inForce, ReasonNotDelivered
+		p.command, p.reason, p.hold = st.inForce, ReasonNotDelivered, false
 		if errors.Is(err, ErrExpired) {
 			p.reason = ReasonLate
 		}
 		return p
+	}
+	if p.hold {
+		// The driver held the load at its floor: that is the command in
+		// force, and the one the core is told it received.
+		p.command, p.reason, p.level = Command{Kind: Level, W: v.cfg.Load.FloorW}, ReasonHeldAtFloor, p.floor
 	}
 	cmd := p.command
 	decl := f.inst.Load(i).Protections

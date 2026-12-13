@@ -131,3 +131,23 @@ func (in *Installation) AmpsAt(i int, w float64, reported site.Reading, now time
 	}
 	return w / in.Voltage(i, reported, now)
 }
+
+// DeviceLevel is a command of w watts to load i, at a decision at now, in the
+// unit its device type is commanded in, rounded down to a whole step: for a
+// load commanded in amps, at the voltage [Installation.Voltage] chooses from
+// the reported one, which the decision core's watts were reckoned at, in steps
+// of its configured step; for one commanded in watts, in steps of its
+// resolution. It is never above w, so a driver that sends it never raises a
+// command (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE); only a rounding error
+// of the conversion itself, far below any step, is forgiven.
+func (in *Installation) DeviceLevel(i int, w float64, reported site.Reading, now time.Time) float64 {
+	if !(w > 0) {
+		return 0
+	}
+	l := in.loads[i]
+	const ulp = 1e-9
+	if l.Declaration.Unit == device.Watts {
+		return stepDown(w*(1+ulp), l.Declaration.Resolution)
+	}
+	return stepDown(w/in.Voltage(i, reported, now)*(1+ulp), l.StepA)
+}

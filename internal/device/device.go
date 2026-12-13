@@ -31,6 +31,16 @@ const (
 	Discrete Shape = "discrete"
 )
 
+// Protocol is the protocol a compiled driver reaches a device type over.
+type Protocol string
+
+// The protocols.
+const (
+	// OCPP16: OCPP-J 1.6, with the device as the charge point and the system
+	// as its central system (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
+	OCPP16 Protocol = "OCPP-J 1.6"
+)
+
 // Unit is the unit a device type is commanded in.
 type Unit string
 
@@ -99,8 +109,11 @@ type Declaration struct {
 	// Type is the name an installation configuration selects it by.
 	Type   string
 	Source Source
-	Shape  Shape
-	Unit   Unit
+	// Protocol is the protocol its compiled driver speaks; empty for a type
+	// served through a device profile.
+	Protocol Protocol
+	Shape    Shape
+	Unit     Unit
 	// Min and Max are its commandable range and Resolution the step it is
 	// commanded in, in Unit. Min is its floor (DEF-FLOOR).
 	Min, Max, Resolution float64

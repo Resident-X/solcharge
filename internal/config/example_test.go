@@ -139,9 +139,10 @@ func TestReportInPlainWords(t *testing.T) {
 	}
 }
 
-// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the YAML library is the module's
-// one dependency, named in go.mod with why the standard library lacks it; no
-// production package imports the parity harness or the oracle.
+// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the module's dependencies are the
+// YAML library and the WebSocket library, each named in go.mod with why the
+// standard library lacks it; no production package imports the parity
+// harness or the oracle.
 func TestDependenciesAndImports(t *testing.T) {
 	mod, err := os.ReadFile("../../go.mod")
 	if err != nil {
@@ -162,11 +163,20 @@ func TestDependenciesAndImports(t *testing.T) {
 			reqs = append(reqs, strings.Fields(l)[1])
 		}
 	}
-	if !slices.Equal(reqs, []string{"go.yaml.in/yaml/v3"}) {
-		t.Errorf("the module requires %q, want only go.yaml.in/yaml/v3", reqs)
+	if !slices.Equal(reqs, []string{"github.com/coder/websocket", "go.yaml.in/yaml/v3"}) {
+		t.Errorf("the module requires %q, want only github.com/coder/websocket and go.yaml.in/yaml/v3", reqs)
 	}
-	if !strings.Contains(string(mod), "standard\n// library has no YAML reader") {
-		t.Error("go.mod does not say why the standard library does not cover YAML")
+	// Comments read as one text, however they wrap.
+	var text strings.Builder
+	for _, l := range strings.Split(string(mod), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "//") {
+			text.WriteString(strings.TrimSpace(strings.TrimPrefix(l, "//")) + " ")
+		}
+	}
+	for _, why := range []string{"the Go standard library has no YAML reader", "the Go standard library has no WebSocket implementation"} {
+		if !strings.Contains(text.String(), why) {
+			t.Errorf("go.mod does not say %q", why)
+		}
 	}
 	for _, dir := range []string{".", "../device", "../../cmd/solcharge"} {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))

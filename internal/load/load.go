@@ -100,6 +100,38 @@ type Report struct {
 	Link, FailSafeArmed time.Time
 	// LastReport is when it last reported; zero for never.
 	LastReport time.Time
+	// Conditions are the conditions its driver reports of it: that it cannot
+	// be read, lacks a capability its declaration relies on, or has a device
+	// fail-safe not confirmed armed in the configured time; none while it is
+	// well (REQ-LINK-ESTABLISHMENT-001).
+	Conditions []Condition
+}
+
+// ConditionKind is a kind of condition a driver reports of its load.
+type ConditionKind string
+
+// The conditions a driver reports.
+const (
+	// Unreadable: the load's state or own draw cannot be read, so no command
+	// is sent to it (REQ-LINK-ESTABLISHMENT-001.C1). It ends when a fresh
+	// reading arrives.
+	Unreadable ConditionKind = "unreadable"
+	// MissingCapability: the device lacks a capability its declaration relies
+	// on, so no command is sent to it (REQ-LINK-ESTABLISHMENT-001.C1). It
+	// ends only with a new link establishment.
+	MissingCapability ConditionKind = "missing-capability"
+	// FailSafeUnconfirmed: the device fail-safe is not confirmed armed on the
+	// current link once the configured time to confirm it has passed, so the
+	// load is held at no more than its floor
+	// (DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR).
+	FailSafeUnconfirmed ConditionKind = "fail-safe-unconfirmed"
+)
+
+// Condition is one condition a driver reports of its load, with its cause in
+// plain words.
+type Condition struct {
+	Kind  ConditionKind
+	Cause string
 }
 
 // FailSafeConfirmed reports whether the load's device fail-safe is confirmed
@@ -121,6 +153,7 @@ func (r Report) Inputs(grid site.Reading, peakCapW float64) core.Inputs {
 		Satisfied:         r.Satisfied,
 		Refused:           r.Refused,
 		FailSafeConfirmed: r.FailSafeConfirmed(),
+		Link:              r.Link,
 	}
 }
 
@@ -215,8 +248,32 @@ type Interface struct {
 	byKey map[string]int
 	drv   []Driver
 
+	// unreported are, by load, the states its declaration says it cannot
+	// report (REQ-DEVICE-DECLARATION-001.C2).
+	unreported []unreported
+
 	mu   sync.Mutex // one pass at a time: every path's commands pass in turn
 	gate []gateState
+}
+
+// unreported are the relied-on states a load's declaration says it cannot
+// report.
+type unreported struct {
+	runState, failSafe bool
+}
+
+// confirmed is the report with every state its declaration says it cannot
+// report taken as unconfirmed, whatever its driver gives: its run state as
+// unknown and its device fail-safe as not confirmed armed
+// (REQ-DEVICE-DECLARATION-001.C2).
+func (u unreported) confirmed(r Report) Report {
+	if u.runState {
+		r.RunState = protect.Unknown
+	}
+	if u.failSafe {
+		r.FailSafeArmed = time.Time{}
+	}
+	return r
 }
 
 // Path is one path's handle on the gate: the only way to pass a command.
@@ -270,6 +327,8 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 		f.byKey[l.Name] = i
 		f.names = append(f.names, l.Name)
 		f.drv = append(f.drv, d)
+		f.unreported = append(f.unreported, unreported{runState: !l.Declaration.Reports("run state"),
+			failSafe: !l.Declaration.Reports("fail-safe armed")})
 	}
 	for name := range drivers {
 		if _, ok := f.byKey[name]; !ok {
@@ -307,11 +366,13 @@ type Snapshot struct {
 
 // Snapshot reads every load's report and the site's measurements once, at the
 // time of the interface's clock, taken before them so the snapshot is never
-// younger than what it holds.
+// younger than what it holds. A state a load's declaration says it cannot
+// report is taken as unconfirmed, whatever its driver gives
+// (REQ-DEVICE-DECLARATION-001.C2).
 func (f *Interface) Snapshot() Snapshot {
 	s := Snapshot{by: f, at: f.clock.Now(), reps: make([]Report, len(f.drv))}
 	for i, d := range f.drv {
-		s.reps[i] = d.Report()
+		s.reps[i] = f.unreported[i].confirmed(d.Report())
 	}
 	s.grid, s.peakCapW = f.site.Grid(), f.site.PeakCapW()
 	return s

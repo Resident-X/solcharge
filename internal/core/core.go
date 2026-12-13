@@ -422,6 +422,9 @@ type Inputs struct {
 	// FailSafeConfirmed is whether the load's device fail-safe is confirmed
 	// armed; until it is, the load is held at no more than its floor.
 	FailSafeConfirmed bool
+	// Link is when the load's current link was established, zero while it
+	// has none or where its driver does not say.
+	Link time.Time
 }
 
 // Report is a run-time observation that would loosen how the load is
@@ -458,8 +461,10 @@ const (
 // A lost tick sets afresh only LostSince and Protect (where the stretch
 // begins, with a stop of a running load pending), Restart (the resume at no
 // more than the floor), Control (its usual excess forgotten) and
-// LostCountedW (the draw it is counted at). Every other field
-// is changed only where its rule fires.
+// LostCountedW (the draw it is counted at). A connected tick on which the
+// load reports a link sets Link to it; a tick on a link established anew
+// ([Relinked]) is a lost tick that also sets Link and clears Run and Window.
+// Every other field is changed only where its rule fires.
 type State struct {
 	Command Command
 	Run     site.Run
@@ -515,6 +520,9 @@ type State struct {
 	// DrawSeen whether there has been one.
 	DrawW    float64
 	DrawSeen bool
+	// Link is the latest link establishment the core has seen the load on;
+	// zero before the first.
+	Link time.Time
 }
 
 // Conditions are the typed conditions of a load a decision reports, for
@@ -591,6 +599,17 @@ func Received(cfg Config, in Inputs, prev State, now time.Time, passed Command) 
 // decide is the decision step, with passed, where it is set, the command the
 // load gate passed for it in place of the decided one ([Received]).
 func (cfg Config) decide(in Inputs, prev State, now time.Time, passed *Command) (Decision, State) {
+	if Relinked(prev.Link, in.Link) {
+		// REQ-LINK-ESTABLISHMENT-001.C3: a link established anew, however
+		// brief the break and whether or not it was seen as lost, is fed to
+		// the loss rule as one lost decision, so the load resumes at no more
+		// than its floor on its return. REQ-LINK-ESTABLISHMENT-001.C4: the
+		// run of site measurements and the surplus samples from before the
+		// break are not used after it.
+		d, next := cfg.decideLost(prev, now)
+		next.Link, next.Run, next.Window = in.Link, site.Run{}, site.Window{}
+		return d, next
+	}
 	if cfg.lost(in, now) {
 		return cfg.decideLost(prev, now) // REQ-LOST-LOAD-001
 	}
@@ -640,8 +659,11 @@ func (cfg Config) observe(in Inputs, prev State, now time.Time) *tick {
 	next.StepW = stepW
 	next.CommandedAt = now        // the core commands the load at this decision
 	next.Available = in.Available // its availability as reported now
-	next.LostSince = time.Time{}  // it has reported within the loss bound: no lost stretch
-	next.LostCountedW = 0         // counted against the hard limit as connected, below
+	if !in.Link.IsZero() {
+		next.Link = in.Link // the link it reports on now
+	}
+	next.LostSince = time.Time{} // it has reported within the loss bound: no lost stretch
+	next.LostCountedW = 0        // counted against the hard limit as connected, below
 	// REQ-LOST-LOAD-001.C3, DEF-SESSION: a session is the period since the
 	// load last became available; a load declared always available has none.
 	if in.Available && !cfg.Load.AlwaysAvailable && (!prev.Available || prev.SessionStart.IsZero()) {

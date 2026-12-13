@@ -40,6 +40,11 @@ type Tuning struct {
 	// time-dependent condition falling due, a decision is taken; a longer gap
 	// in deciding is a stall (REQ-DECISION-TIMING-001).
 	DecisionBound time.Duration
+
+	// CallTimeout is how long a charger has to answer each call sent to it,
+	// and LinkTimeout how long its link may stay silent before it is
+	// dropped, so the charger reconnects (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
+	CallTimeout, LinkTimeout time.Duration
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
@@ -59,7 +64,8 @@ type tuningEntry struct {
 // default. The defaults are the predecessor's own defaults, mapped as the
 // parity comparison maps them (DEC-REBUILD-WITH-PREDECESSOR-PARITY); the loss
 // bound, the retry interval and the retry count are the core's own; the
-// decision bound is the predecessor's decision interval. A test
+// decision bound is the predecessor's decision interval; the charger's call
+// and link timeouts are the predecessor's. A test
 // keeps the commented example in step with this table.
 var tuningRecord = []tuningEntry{
 	{"smooth_window", 30 * time.Second, false, func(t *Tuning) any { return &t.SmoothWindow }},
@@ -87,6 +93,8 @@ var tuningRecord = []tuningEntry{
 	{"retry_count", 1, true, func(t *Tuning) any { return &t.RetryCount }},
 	{"report_interval", 10 * time.Second, false, func(t *Tuning) any { return &t.ReportInterval }},
 	{"decision_bound", 5 * time.Second, false, func(t *Tuning) any { return &t.DecisionBound }},
+	{"call_timeout", 10 * time.Second, false, func(t *Tuning) any { return &t.CallTimeout }},
+	{"link_timeout", 90 * time.Second, false, func(t *Tuning) any { return &t.LinkTimeout }},
 }
 
 // TuningKeys are the keys of every tuning value, in the record's order.

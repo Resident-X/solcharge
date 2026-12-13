@@ -89,6 +89,7 @@ type Loop struct {
 
 	mu      sync.Mutex // one decision at a time
 	states  map[string]core.State
+	conds   map[string]map[load.ConditionKind]string // each load's conditions as last reported
 	steps   map[string]Step
 	tick    clock.Timer
 	stopped bool
@@ -102,7 +103,8 @@ type Loop struct {
 
 // New is a loop on the given options; it decides nothing until started.
 func New(o Options) *Loop {
-	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{}, log: newReporter(o.Log)}
+	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
+		conds: map[string]map[load.ConditionKind]string{}, log: newReporter(o.Log)}
 	for _, n := range o.Loads.Names() {
 		var s Step = Core{}
 		if o.Steps != nil {
@@ -194,7 +196,10 @@ func (l *Loop) decide() {
 		// site's measurements alone.
 		p.d, _ = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
 		ps = append(ps, p)
-		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command)})
+		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command), Binding: p.d.Binding})
+		if r, ok := snap.Report(n); ok {
+			l.conditions(n, r.Conditions)
+		}
 	}
 	l.arm()
 	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
@@ -227,6 +232,51 @@ func (l *Loop) decide() {
 		return
 	}
 	l.current(now)
+}
+
+// conditions reports, in the control mode's log, each condition the load's
+// driver reports as it appears and as it clears: a load that cannot be read
+// or lacks a capability its device type relies on, so no command is sent to
+// it, and a device fail-safe not confirmed armed in the configured time, so
+// it is held at no more than its floor (REQ-LINK-ESTABLISHMENT-001.C1,
+// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR). The caller holds mu.
+func (l *Loop) conditions(name string, now []load.Condition) {
+	was := l.conds[name]
+	is := map[load.ConditionKind]string{}
+	for _, c := range now {
+		is[c.Kind] = c.Cause
+	}
+	for _, c := range now {
+		if cause, ok := was[c.Kind]; ok && cause == c.Cause {
+			continue
+		}
+		switch c.Kind {
+		case load.Unreadable:
+			l.log.say("load %s cannot be read: %s; no command is sent to it until it can", name, c.Cause)
+		case load.MissingCapability:
+			l.log.say("load %s lacks a capability its device type relies on: %s; no command is sent to it until its link is established again", name, c.Cause)
+		case load.FailSafeUnconfirmed:
+			l.log.say("load %s: its device fail-safe is not confirmed armed: %s; it is held at no more than its floor until it is", name, c.Cause)
+		default:
+			l.log.say("load %s: %s: %s", name, c.Kind, c.Cause)
+		}
+	}
+	for k := range was {
+		if _, ok := is[k]; ok {
+			continue
+		}
+		switch k {
+		case load.Unreadable:
+			l.log.say("load %s can be read again", name)
+		case load.MissingCapability:
+			l.log.say("load %s no longer lacks a capability: its link was established again", name)
+		case load.FailSafeUnconfirmed:
+			l.log.say("load %s: its device fail-safe is confirmed armed", name)
+		default:
+			l.log.say("load %s: %s has cleared", name, k)
+		}
+	}
+	l.conds[name] = is
 }
 
 // arm sets the timer for the next decision with no inputs arriving.

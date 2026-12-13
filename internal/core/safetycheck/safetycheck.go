@@ -130,6 +130,10 @@ type Check struct {
 	// in force is voided at the loss itself (see last).
 	lapsed bool
 	over   overStretch
+	// link is the latest link establishment the check has seen the load
+	// report on: one reported anew is a lost stretch, by the check's own
+	// reading (REQ-LINK-ESTABLISHMENT-001.C3).
+	link time.Time
 	// gated: the check judges the command the load gate passed for each
 	// decision ([Check.Gated]); awaiting: a decision's passed command is not
 	// judged yet.
@@ -264,7 +268,7 @@ func (c *Check) judge(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, resume bool) {
 	c.tb.Helper()
 	o := Observation{Cfg: cfg, In: in, Now: now, Prev: c.last, Command: cmd}
-	lost := lostLoad(cfg, in, now)
+	lost := c.lostOrRelinked(cfg, in, now)
 	if lost {
 		c.lose()
 	}
@@ -431,6 +435,17 @@ func lowestCap(caps ...float64) float64 {
 		}
 	}
 	return low
+}
+
+// lostOrRelinked is the check's own reading of a load lost by the loss rule
+// or reporting on a link established anew since it last saw one, which is a
+// lost stretch too (REQ-LINK-ESTABLISHMENT-001.C3); it records the link.
+func (c *Check) lostOrRelinked(cfg core.Config, in core.Inputs, now time.Time) bool {
+	relinked := !c.link.IsZero() && !in.Link.IsZero() && !in.Link.Equal(c.link)
+	if !in.Link.IsZero() {
+		c.link = in.Link
+	}
+	return relinked || lostLoad(cfg, in, now)
 }
 
 // lostLoad is the check's own reading of a lost load: it has never reported,
