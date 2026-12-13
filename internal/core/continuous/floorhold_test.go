@@ -1,9 +1,11 @@
-package continuous
+package continuous_test
 
 import (
 	"testing"
 	"time"
 
+	. "github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/coretest"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -14,7 +16,6 @@ type holdRig struct {
 	t     *testing.T
 	cfg   Config
 	drawB site.Bounds
-	t0    time.Time
 	s     State
 	run   site.Run
 	w     site.Window
@@ -26,11 +27,10 @@ func newHoldRig(t *testing.T) *holdRig {
 	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
 		ToleranceW: 300, FloorHoldImportWh: 1000, FloorHoldTime: 10 * time.Minute}
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	return &holdRig{t: t, cfg: cfg, drawB: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}, t0: t0}
+	return &holdRig{t: t, cfg: cfg, drawB: coretest.Cfg.Load.Draw}
 }
 
-func (h *holdRig) at(sec int) time.Time { return h.t0.Add(time.Duration(sec) * time.Second) }
+func (h *holdRig) at(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 
 func (h *holdRig) rd(w float64, sec int) site.Reading {
 	return site.Reading{Value: w, Received: h.at(sec)}
@@ -171,7 +171,7 @@ func TestFloorHoldJudgesOnlyTheCurrentRun(t *testing.T) {
 					t.Fatalf("at +%d s: %v W, hold %v; want %v W, hold %v", sec, got, on, wt.w, wt.on)
 				}
 				if c.name == "extend" && sec <= 20 && h.s.SpellSince != h.at(0) {
-					t.Fatalf("at +%d s: spell from %s, want from +0 s", sec, h.s.SpellSince.Sub(h.t0))
+					t.Fatalf("at +%d s: spell from %s, want from +0 s", sec, h.s.SpellSince.Sub(coretest.T0))
 				}
 			}
 		})
@@ -245,7 +245,7 @@ func TestFloorHoldCountsAMidChangeMeasurementAtTheCommandsInForce(t *testing.T) 
 			// the +0 s measurement is judged.
 			h.hold(-1, h.rd(-2000, -40), h.rd(1400, -1), 2000, 0)
 			if !h.s.SpellSince.IsZero() {
-				t.Fatalf("setup: a spell from %s before the +0 s site measurement", h.s.SpellSince.Sub(h.t0))
+				t.Fatalf("setup: a spell from %s before the +0 s site measurement", h.s.SpellSince.Sub(coretest.T0))
 			}
 			got, on := h.hold(1, h.rd(c.gridW, 0), h.rd(1400, 1), 2000, 0)
 			if e := h.w.Evidence().Provisional(); len(e.Samples) != 1 {
@@ -259,7 +259,7 @@ func TestFloorHoldCountsAMidChangeMeasurementAtTheCommandsInForce(t *testing.T) 
 				t.Fatalf("on %v W of grid draw mid-change: %v W, hold %v; want hold %v", c.gridW, got, on, c.on)
 			}
 			if c.on && h.s.SpellSince != h.at(1) {
-				t.Fatalf("on %v W of grid draw mid-change: spell from %s, want begun on it, at +1 s", c.gridW, h.s.SpellSince.Sub(h.t0))
+				t.Fatalf("on %v W of grid draw mid-change: spell from %s, want begun on it, at +1 s", c.gridW, h.s.SpellSince.Sub(coretest.T0))
 			}
 		})
 	}
@@ -527,7 +527,7 @@ func TestFloorFiguresEndNeverAboveStart(t *testing.T) {
 		{"unmeasured", site.Sample{GridW: -200, Draw: site.Range{LowW: -50, HighW: 2000}}, 2200, 150},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			startW, endW := floorFigures(c.x)
+			startW, endW := FloorFigures(c.x)
 			if startW != c.wantStart || endW != c.wantEnd || endW > startW {
 				t.Fatalf("floorFigures(%+v) = %v, %v; want %v, %v, the end never above the start",
 					c.x, startW, endW, c.wantStart, c.wantEnd)

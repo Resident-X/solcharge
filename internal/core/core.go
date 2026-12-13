@@ -97,7 +97,7 @@
 //     maximum.
 //
 //   - [BindingUnconfirmed] ("unconfirmed-change"): the load's last change is
-//     not yet confirmed by a measurement of its own draw taken at least its
+//     not yet confirmed by a measurement of its own draw taken more than its
 //     declared response time after the change and within the configured
 //     tolerance of its command; or the newest site measurement the decision
 //     can use was taken mid-change. The command is held.
@@ -210,9 +210,9 @@
 //
 // A load that reports itself satisfied is idle: it raises no alert and is not
 // commanded to resume. A load has left its commanded state when a fresh
-// measurement of its draw, taken at least its declared response time after a
-// command at or above its floor, is below the configured tolerance, whatever
-// run state it reports. Where it has, is not satisfied, and the core commands
+// measurement of its draw, taken more than its declared response time after a
+// command at or above its floor, is at or below the configured tolerance,
+// whatever run state it reports. Where it has, is not satisfied, and the core commands
 // it at or above its floor, it is sent a resume ([Decision.Resume]), distinct
 // from the routine refresh of its command, no more often than the configured
 // retry interval and no more than the configured number of times. A load
@@ -444,6 +444,22 @@ const (
 // State is the decision step's memory between ticks. The zero value is the
 // first tick's state: the load is off, there is no run of fresh site
 // measurements and no surplus sample, and the load has never been commanded.
+//
+// Each tick carries the state forward whole: a field keeps its value unless
+// the tick changes it on purpose, by a rule that names its reason, so a field
+// added later persists without being listed. The fields a connected tick sets
+// afresh, from its inputs or the clock, are Command (the decision's command),
+// Run and Window (the site measurements to now), Control and Protect (each
+// brought up to now by its own package's step), LimitCap (the import limit's
+// stretch as this tick judged it), StepW (the coarsest resolution seen so
+// far), CommandedAt (now), Available (as reported now), LostSince and
+// LostCountedW (cleared: the load has reported) and SentAt (now, whenever a
+// command is sent as a change, a resume or the first after a lost stretch).
+// A lost tick sets afresh only LostSince and Protect (where the stretch
+// begins, with a stop of a running load pending), Restart (the resume at no
+// more than the floor), Control (its usual excess forgotten) and
+// LostCountedW (the draw it is counted at). Every other field
+// is changed only where its rule fires.
 type State struct {
 	Command Command
 	Run     site.Run
@@ -567,11 +583,16 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	ctl.AppliedStepW = stepW // only ever lowers a command (continuous.Config.Applied)
 	siteFresh := cfg.Site.Fresh(in.Site, now)
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
-	next := State{Command: prev.Command, Run: site.NextRun(cfg.Site, prev.Run, in.Site, now), StaleSince: prev.StaleSince,
-		LimitCap: prev.LimitCap, AutoStoppedAt: prev.AutoStoppedAt, StepW: stepW, ReducedAt: prev.ReducedAt,
-		Alternative: prev.Alternative, CommandedAt: now, Restart: prev.Restart, Available: in.Available,
-		SessionStart: prev.SessionStart, SentAt: prev.SentAt, Retries: prev.Retries, RetriedAt: prev.RetriedAt,
-		NotResponding: prev.NotResponding, DrawW: prev.DrawW, DrawSeen: prev.DrawSeen}
+	// The next state is the previous one carried forward: every field is kept
+	// unless this tick changes it on purpose ([State]). The fields a connected
+	// tick sets afresh are set here or where their rule runs below.
+	next := prev
+	next.Run = site.NextRun(cfg.Site, prev.Run, in.Site, now)
+	next.StepW = stepW
+	next.CommandedAt = now        // the core commands the load at this decision
+	next.Available = in.Available // its availability as reported now
+	next.LostSince = time.Time{}  // it has reported within the loss bound: no lost stretch
+	next.LostCountedW = 0         // counted against the hard limit as connected, below
 	// REQ-LOST-LOAD-001.C3, DEF-SESSION: a session is the period since the
 	// load last became available; a load declared always available has none.
 	if in.Available && !cfg.Load.AlwaysAvailable && (!prev.Available || prev.SessionStart.IsZero()) {
@@ -776,7 +797,6 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	if lapsed {
 		bound = prev.LostCountedW
 	}
-	next.LostCountedW = 0
 	d.CountedW = math.Max(bound, d.Command.W)
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
@@ -805,6 +825,9 @@ func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
 	next := prev
 	if next.LostSince.IsZero() {
 		next.LostSince = now
+		// REQ-PROTECTION-STATE-UNKNOWN-001.C3: its fail-safe may stop it, and
+		// that stop counts, once, however its return shows it.
+		next.Protect = next.Protect.Lost()
 	}
 	next.Restart = BindingLost
 	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: its usual excess over its command
@@ -864,15 +887,16 @@ func (cfg Config) propose(ctl continuous.Config, in Inputs, cmdW float64, foundR
 
 // left reports whether the load has left its commanded state
 // (SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3): a fresh measurement of its draw,
-// taken at least its declared response time after the command in force was
-// sent at or above its floor, is below the configured tolerance, whatever run
-// state it reports. Only a command that still holds at the load can be left:
+// taken more than its declared response time after the command in force was
+// sent at or above its floor ([continuous.Config.Responded]), shows it not
+// drawing, at or below the configured tolerance ([continuous.Config.Drawing]),
+// whatever run state it reports. Only a command that still holds at the load can be left:
 // one sent before a lost stretch does not, and the restart that ends it is
 // judged from when it is sent ([State.SentAt]).
 func (cfg Config) left(ctl continuous.Config, in Inputs, prev State, drawFresh bool) bool {
 	return prev.LostSince.IsZero() && in.Available && !in.Fault && !prev.Command.Keep &&
-		prev.Command.W >= cfg.Load.FloorW && drawFresh && in.LoadDraw.Value < ctl.ToleranceW &&
-		!in.LoadDraw.Received.Before(prev.SentAt.Add(ctl.ResponseTime))
+		prev.Command.W >= cfg.Load.FloorW && drawFresh && !ctl.Drawing(in.LoadDraw.Value) &&
+		ctl.Responded(prev.SentAt, in.LoadDraw.Received)
 }
 
 // spaced reports whether a resume may be sent at now: none has been sent in
@@ -891,7 +915,7 @@ func (cfg Config) spaced(retriedAt, now time.Time) bool {
 // again also restarts the count.
 func (cfg Config) retry(ctl continuous.Config, in Inputs, d *Decision, next *State, left, resumed, drawFresh bool,
 	now time.Time) {
-	following := drawFresh && in.LoadDraw.Value > ctl.ToleranceW
+	following := drawFresh && ctl.Drawing(in.LoadDraw.Value)
 	entitled := !d.Command.Keep && d.Command.W >= cfg.Load.FloorW
 	switch {
 	case !in.Available, in.Satisfied:
@@ -916,7 +940,7 @@ func (cfg Config) retry(ctl continuous.Config, in Inputs, d *Decision, next *Sta
 // only when neither holds and it reports stopped, a fresh measurement of its
 // draw is below the tolerance, or it is unavailable; otherwise unknown.
 func (cfg Config) observed(in Inputs, drawFresh bool) protect.Found {
-	drawing := drawFresh && in.LoadDraw.Value > cfg.Control.ToleranceW
+	drawing := drawFresh && cfg.Control.Drawing(in.LoadDraw.Value)
 	switch {
 	case in.RunState == protect.Running || drawing:
 		return protect.Running
@@ -1133,11 +1157,11 @@ func (cfg Config) pursue(ctl continuous.Config, in Inputs, cmdW, w float64, draw
 		return
 	}
 	if cfg.Load.Alternative && !next.ReducedAt.IsZero() && !next.Alternative {
-		notFollowing := drawFresh && in.LoadDraw.Received.After(next.ReducedAt.Add(ctl.ResponseTime)) &&
-			in.LoadDraw.Value > cmdW+ctl.ToleranceW
+		notFollowing := drawFresh && ctl.Responded(next.ReducedAt, in.LoadDraw.Received) &&
+			ctl.Band(in.LoadDraw.Value, cmdW) > 0
 		next.Alternative = in.Refused || notFollowing
 	}
-	if drawFresh && in.LoadDraw.Value <= cmdW+ctl.ToleranceW {
+	if drawFresh && ctl.Band(in.LoadDraw.Value, cmdW) <= 0 {
 		next.ReducedAt = time.Time{}
 	}
 	if w < cmdW && next.ReducedAt.IsZero() {

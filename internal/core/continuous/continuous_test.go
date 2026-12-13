@@ -1,4 +1,4 @@
-package continuous
+package continuous_test
 
 import (
 	"math"
@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	. "github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/coretest"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -20,7 +22,6 @@ import (
 // while it would fail the floor test a paired one must pass.
 // REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-NO-OVERSTATED-SURPLUS-001.C5, REQ-RAISE-BOUND-001.C1
 func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
 		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100, HysteresisW: 50,
 		StartTime: time.Minute, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
@@ -28,17 +29,17 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 	window := func(samples int, ceilW ...float64) site.Window {
 		var w site.Window
 		for i := range samples {
-			w.Samples = append(w.Samples, site.Sample{At: t0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
+			w.Samples = append(w.Samples, site.Sample{At: coretest.T0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
 		}
 		for i, c := range ceilW {
-			at := t0.Add(time.Duration(samples+i) * 5 * time.Second)
+			at := coretest.T0.Add(time.Duration(samples+i) * 5 * time.Second)
 			x := site.Sample{At: at, W: c, Mean: c}
 			w.Awaiting = append(w.Awaiting, site.Awaiting{Sample: x})
 		}
 		return w
 	}
-	draw := site.Reading{Value: 0, Received: t0.Add(time.Minute)}
-	running := State{Commands: []Commanded{{At: t0.Add(-time.Minute), W: 2000}}}
+	draw := site.Reading{Value: 0, Received: coretest.T0.Add(time.Minute)}
+	running := State{Commands: []Commanded{{At: coretest.T0.Add(-time.Minute), W: 2000}}}
 	for _, c := range []struct {
 		name   string
 		cmdW   float64
@@ -75,16 +76,15 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 // waiting measurement set, not the wait.
 // REQ-NO-OVERSTATED-SURPLUS-001.C4, REQ-RAISE-BOUND-001.C1
 func TestAwaitingBoundsAStartAtTheLoadsDrawBefore(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
 		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100, HysteresisW: 50,
 		StartTime: time.Minute, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
 		ToleranceW: 300}
 	var w site.Window
 	for i := range 13 { // 60 s of paired samples at 6000 W
-		w.Samples = append(w.Samples, site.Sample{At: t0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
+		w.Samples = append(w.Samples, site.Sample{At: coretest.T0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
 	}
-	at := t0.Add(65 * time.Second)
+	at := coretest.T0.Add(65 * time.Second)
 	for _, c := range []struct {
 		name       string
 		mostW      float64
@@ -116,10 +116,9 @@ func TestAwaitingBoundsAStartAtTheLoadsDrawBefore(t *testing.T) {
 // divergence underdraw-cap-within-headroom (DEC-PREDECESSOR-DIVERGENCES).
 // REQ-UNDERDRAW-HEADROOM-001.C1
 func TestUnderdrawCapStaysWithinTheHeadroom(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{FloorW: 6 * 230, MaxW: 32 * 230, StepW: 230, HeadroomW: 2 * 230, ToleranceW: 345, ResponseTime: 10 * time.Second}
-	s := State{Commands: []Commanded{{At: t0.Add(-time.Minute), W: 24 * 230}}, Capped: true}
-	in := Inputs{Draw: site.Reading{Value: 16.3 * 230, Received: t0}}
+	s := State{Commands: []Commanded{{At: coretest.T0.Add(-time.Minute), W: 24 * 230}}, Capped: true}
+	in := Inputs{Draw: site.Reading{Value: 16.3 * 230, Received: coretest.T0}}
 	got, why, _ := Command(cfg, in, 24*230, s)
 	if want := 18.0 * 230; math.Abs(got-want) > 1e-6 || why != Headroom {
 		t.Fatalf("capped at %v W naming %d, want %v W (18 A) naming %d", got, why, want, Headroom)
@@ -136,12 +135,11 @@ func TestUnderdrawCapStaysWithinTheHeadroom(t *testing.T) {
 // load start at its floor on a measurement showing 2000 W of import.
 // REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C1
 func TestZeroStartTimeNeverStartsOnImport(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
 		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100, HysteresisW: 50,
 		StartTime: 0, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
 		ToleranceW: 300}
-	draw := site.Reading{Value: 0, Received: t0.Add(time.Second)}
+	draw := site.Reading{Value: 0, Received: coretest.T0.Add(time.Second)}
 	for _, c := range []struct {
 		name  string
 		w, m  float64
@@ -151,7 +149,7 @@ func TestZeroStartTimeNeverStartsOnImport(t *testing.T) {
 		{"one sample just short of the floor", 1400, 1400, 0},
 		{"one sample covering the floor: starts at the floor, a rise above it needs its evidence time", 3000, 3000, 1400},
 	} {
-		w := site.Window{Samples: []site.Sample{{At: t0, W: c.w, Mean: c.m}}}
+		w := site.Window{Samples: []site.Sample{{At: coretest.T0, W: c.w, Mean: c.m}}}
 		if got, why, _ := Command(cfg, Inputs{Draw: draw, Window: w}, 0, State{}); got != c.wantW {
 			t.Errorf("%s: %v W naming %d, want %v W", c.name, got, why, c.wantW)
 		}
@@ -164,9 +162,8 @@ func TestZeroStartTimeNeverStartsOnImport(t *testing.T) {
 // load has responded since, a later site measurement is not mid-change. A
 // load never commanded has no change to be in the middle of.
 func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{ResponseTime: 10 * time.Second}
-	changed := State{}.Changed(cfg, t0, 0, 1400)
+	changed := State{}.Changed(cfg, coretest.T0, 0, 1400)
 	for _, c := range []struct {
 		name string
 		s    State
@@ -180,7 +177,7 @@ func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 		{"just after it, no response measured", changed, 10*time.Second + time.Millisecond, false},
 		{"10 min after it, the meter silent throughout", changed, 10 * time.Minute, false},
 	} {
-		if got := c.s.MidChange(cfg, t0.Add(c.at)); got != c.want {
+		if got := c.s.MidChange(cfg, coretest.T0.Add(c.at)); got != c.want {
 			t.Errorf("%s: mid-change %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -194,10 +191,9 @@ func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 // time the same reading is the import it shows.
 // REQ-IMPORT-CUT-001.C3
 func TestCutNotRepeatedForTheSameImport(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
-	s := State{}.Changed(cfg, t0, 6000, 3000)
+	s := State{}.Changed(cfg, coretest.T0, 6000, 3000)
 	for _, c := range []struct {
 		name  string
 		at    time.Duration
@@ -209,7 +205,7 @@ func TestCutNotRepeatedForTheSameImport(t *testing.T) {
 		{"within the response time, 1000 W more", 5 * time.Second, 3900, true, 2000},
 		{"after the response time", 15 * time.Second, 2900, true, 1400},
 	} {
-		at := t0.Add(c.at)
+		at := coretest.T0.Add(c.at)
 		g, draw := site.Reading{Value: c.gridW, Received: at}, site.Reading{Value: 3000, Received: at}
 		in := Inputs{Grid: g, GridFresh: true, Draw: draw, DrawFresh: true,
 			Window: cutWindow(t, cfg, s, at.Add(-time.Second), at, site.Reading{Value: 3000, Received: at.Add(-time.Second)}, g, draw)}
@@ -241,7 +237,7 @@ type tick struct {
 // site measurement g.
 func pairedWindow(t *testing.T, cfg Config, s State, g site.Reading, ticks ...tick) site.Window {
 	t.Helper()
-	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	drawB := coretest.Cfg.Load.Draw
 	var run site.Run
 	var w site.Window
 	for _, k := range ticks {
@@ -278,10 +274,9 @@ func pairedWindow(t *testing.T, cfg Config, s State, g site.Reading, ticks ...ti
 //
 // REQ-IMPORT-CUT-001.C3
 func TestCutCountsTheLoadAtTheMostItCanHaveDrawn(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	cut := func(s State, cmdW float64, w site.Window, g, draw site.Reading) (float64, bool) {
 		in := Inputs{Grid: g, GridFresh: true, Draw: draw, DrawFresh: true, Window: w}
@@ -334,10 +329,9 @@ func TestCutCountsTheLoadAtTheMostItCanHaveDrawn(t *testing.T) {
 // 15 s before.
 // REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
 func TestCutForgetsACommandOnceTheResponseTimeHasPassed(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	s := State{}.Changed(cfg, at(0), 6000, 3800).Changed(cfg, at(10), 3800, 3000)
 	g := rd(2100, 15)
@@ -364,11 +358,10 @@ func TestCutForgetsACommandOnceTheResponseTimeHasPassed(t *testing.T) {
 // with the command it left, changes nothing.
 // REQ-IMPORT-CUT-001.C3
 func TestCutFollowsThePairedCountOfItsSiteMeasurement(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
 		CycleCuts: 3, CycleInterval: 10 * time.Minute, CycleTolerance: 0.35, CycleWindow: 3 * time.Minute, CycleSwingShare: 0.5}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	for _, c := range []struct {
 		name          string
@@ -426,11 +419,10 @@ func TestCutFollowsThePairedCountOfItsSiteMeasurement(t *testing.T) {
 // deepening to 2300 W, 600 W below the margin level.
 // REQ-IMPORT-CUT-001.C3, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
 func TestCutIsNotDeepenedByTheLoadFollowingIt(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
 		ToleranceW: 300}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	s := State{}.Changed(cfg, at(0), 2000, 3500)
 	g := rd(500, 11)
@@ -462,10 +454,9 @@ func TestCutIsNotDeepenedByTheLoadFollowingIt(t *testing.T) {
 // command (3000 W), or any earlier command (6000 W).
 func chainedChange(t *testing.T) (Config, State, Inputs) {
 	t.Helper()
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	s := State{}.Changed(cfg, at(0), 6000, 3800).Changed(cfg, at(10), 3800, 3000)
 	g := rd(1500, 15)
@@ -518,17 +509,16 @@ func TestCapReductionReadsTheLowEndOfTheRange(t *testing.T) {
 // the headroom gone, it holds the command, still naming it.
 // REQ-RAISE-UNDER-CAP-001.C1
 func TestRiseLimitedByTheCapHeadroom(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute}, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
 		FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100, HysteresisW: 50,
 		StartTime: time.Minute, EvidencePerW: 20 * time.Millisecond, EvidenceMin: 10 * time.Second, EvidenceFull: time.Minute,
 		ToleranceW: 300}
 	var w site.Window
 	for i := range 13 {
-		w.Samples = append(w.Samples, site.Sample{At: t0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
+		w.Samples = append(w.Samples, site.Sample{At: coretest.T0.Add(time.Duration(i) * 5 * time.Second), W: 6000, Mean: 6000})
 	}
-	now := t0.Add(time.Minute)
-	running := State{Commands: []Commanded{{At: t0.Add(-time.Minute), W: 2000}}}
+	now := coretest.T0.Add(time.Minute)
+	running := State{Commands: []Commanded{{At: coretest.T0.Add(-time.Minute), W: 2000}}}
 	for _, c := range []struct {
 		name        string
 		capW, gridW float64
@@ -566,10 +556,9 @@ func capCfg() Config {
 // REQ-RAISE-UNDER-CAP-001.C1, OBL-SAFETY-001.C9
 func TestCapHeadroomCountsALaggingGridReadingAtTheDrawItSaw(t *testing.T) {
 	cfg := capCfg()
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	gridAt := t0.Add(8 * time.Second)
-	raised := State{}.Changed(cfg, t0, 1500, 2000)
-	draw := site.Reading{Value: 2000, Received: t0.Add(9 * time.Second)}
+	gridAt := coretest.T0.Add(8 * time.Second)
+	raised := State{}.Changed(cfg, coretest.T0, 1500, 2000)
+	draw := site.Reading{Value: 2000, Received: coretest.T0.Add(9 * time.Second)}
 	grid := site.Reading{Value: 2500, Received: gridAt}
 	const houseW = 2500 - 1500 // import the grid reading shows less the load's draw then
 	for _, c := range []struct {
@@ -596,9 +585,8 @@ func TestCapHeadroomCountsALaggingGridReadingAtTheDrawItSaw(t *testing.T) {
 // REQ-RAISE-UNDER-CAP-001.C1, OBL-SAFETY-001.C9
 func TestCapHeadroomCountsADrawOffItsCommand(t *testing.T) {
 	cfg := capCfg()
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	now := t0.Add(time.Minute)
-	running := State{Commands: []Commanded{{At: t0, W: 2000}}}
+	now := coretest.T0.Add(time.Minute)
+	running := State{Commands: []Commanded{{At: coretest.T0, W: 2000}}}
 	for _, c := range []struct {
 		name         string
 		drawW, wantW float64
@@ -628,7 +616,7 @@ func TestCapHeadroomCountsADrawOffItsCommand(t *testing.T) {
 // REQ-RAISE-UNDER-CAP-001.C2, OBL-SAFETY-001.C9
 func TestCapReductionCountsTheLoadAtItsMeasuredDraw(t *testing.T) {
 	cfg := capCfg()
-	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	now := coretest.T0
 	const gridW, drawW, cmdW = 3500, 2000, 3000
 	w := site.Window{Samples: []site.Sample{{At: now, W: drawW - gridW, Mean: drawW - gridW}}}
 	for _, c := range []struct {
@@ -665,12 +653,11 @@ func TestCapReductionCountsTheLoadAtItsMeasuredDraw(t *testing.T) {
 // past the 1 Wh bound, and the load is stopped in that decision.
 // REQ-FLOOR-HOLD-BOUND-001.C1
 func TestFloorHoldCountsTheImportAtTheHighEndOfTheRange(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
 		FloorHoldImportWh: 1, FloorHoldTime: 10 * time.Minute}
-	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	drawB := coretest.Cfg.Load.Draw
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	s := State{}.Changed(cfg, at(-300), 0, cfg.FloorW)
 	var run site.Run
@@ -693,7 +680,7 @@ func TestFloorHoldCountsTheImportAtTheHighEndOfTheRange(t *testing.T) {
 		}
 	}
 	if s.SpellSince != at(0) || s.SpellImportWh != 0 {
-		t.Fatalf("setup: spell from %s with %v Wh, want from +0 s with none", s.SpellSince.Sub(t0), s.SpellImportWh)
+		t.Fatalf("setup: spell from %s with %v Wh, want from +0 s with none", s.SpellSince.Sub(coretest.T0), s.SpellImportWh)
 	}
 	got, on := hold(20, rd(1000, 20), rd(0, 19))
 	if want := 1000 * 5.0 / 3600; math.Abs(s.SpellImportWh-want) > 1e-9 {
@@ -712,9 +699,8 @@ func TestFloorHoldCountsTheImportAtTheHighEndOfTheRange(t *testing.T) {
 // REQ-RAISE-UNDER-CAP-001.C1, OBL-SAFETY-001.C9
 func TestCapHeadroomCountsADrawAboveItsCommandAsPaired(t *testing.T) {
 	cfg := capCfg()
-	cfg.Site.Grid = site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	cfg.Site.Grid = coretest.Cfg.Site.Grid
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	running := State{}.Changed(cfg, at(-60), 0, 2000)
 	g := rd(2500, 60)
@@ -740,14 +726,13 @@ func TestCapHeadroomCountsADrawAboveItsCommandAsPaired(t *testing.T) {
 // SOL-CORE-CUTS-CAPS-HOLDS.C4: the floor hold reads the same entry.
 // REQ-IMPORT-CUT-001.C3, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
 func TestCutDeepensOnPairingPastTheGapBound(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
 		ToleranceW: 300, CycleCuts: 3, CycleInterval: 10 * time.Minute, CycleTolerance: 0.35, CycleWindow: 3 * time.Minute,
 		CycleSwingShare: 0.5}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
-	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	drawB := coretest.Cfg.Load.Draw
 	s := State{}.Changed(cfg, at(-60), 0, 3500)
 	g := rd(500, 6)
 	var run site.Run
@@ -796,12 +781,11 @@ func TestCutDeepensOnPairingPastTheGapBound(t *testing.T) {
 // the hold is kept; covered with a 400 W swing it ends, and covered with a
 // 600 W swing it is kept.
 func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
 		CycleCuts: 3, CycleInterval: 10 * time.Minute, CycleTolerance: 0.35, CycleWindow: 3 * time.Minute, CycleSwingShare: 0.5}
-	now := t0.Add(10 * time.Minute)
-	held := State{Cycling: true, Similar: 3, CutAt: t0, CutW: 1000, PreStepW: 4000}
+	now := coretest.T0.Add(10 * time.Minute)
+	held := State{Cycling: true, Similar: 3, CutAt: coretest.T0, CutW: 1000, PreStepW: 4000}
 	// samples every 5 s from span before now to now, swinging between 2000 W
 	// and 2000 W + swing.
 	samples := func(span time.Duration, swingW float64, edit func(i int, x *site.Sample)) site.Window {
@@ -865,9 +849,8 @@ func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
 // cap does not apply.
 // REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
 func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	cfg := Config{ResponseTime: 10 * time.Second, ToleranceW: 300}
-	sec := func(s float64) time.Time { return t0.Add(time.Duration(s * float64(time.Second))) }
+	sec := func(s float64) time.Time { return coretest.T0.Add(time.Duration(s * float64(time.Second))) }
 	reading := func(w float64, at time.Time) site.Reading { return site.Reading{Value: w, Received: at} }
 	// Started at -60 s, measured outside any change at -5 s, cut at 0 s.
 	running := State{}.Changed(cfg, sec(-60), 0, 4485)
@@ -931,12 +914,11 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 // stops it at +20 s.
 // REQ-FLOOR-HOLD-BOUND-001.C1
 func TestFloorHoldTallyCountsTheCappedDraw(t *testing.T) {
-	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
 		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
 		ToleranceW: 300, FloorHoldImportWh: 16, FloorHoldTime: 10 * time.Minute}
-	drawB := site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
-	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	drawB := coretest.Cfg.Load.Draw
+	at := func(sec int) time.Time { return coretest.T0.Add(time.Duration(sec) * time.Second) }
 	rd := func(w float64, sec int) site.Reading { return site.Reading{Value: w, Received: at(sec)} }
 	perTick := func(w float64) float64 { return w * 5 / 3600 }
 	for _, c := range []struct {
@@ -990,11 +972,43 @@ func TestFloorHoldTallyCountsTheCappedDraw(t *testing.T) {
 				}
 			}
 			if s.SpellSince != at(-10) {
-				t.Fatalf("setup: spell from %s, want from -10 s", s.SpellSince.Sub(t0))
+				t.Fatalf("setup: spell from %s, want from -10 s", s.SpellSince.Sub(coretest.T0))
 			}
 			if !done || stopped != c.stopAt {
 				t.Fatalf("stopped at +%d s with %v Wh, want +%d s, the tick the 16 Wh bound is reached", stopped, s.SpellImportWh, c.stopAt)
 			}
 		})
+	}
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: every level is a whole number of steps,
+// by the one rounding: down, or up, a level already a whole number of steps
+// staying where it is despite floating-point error, and a step that is not
+// positive rounding at one watt. The controller's rounding down at the coarser
+// observed resolution and up at the configured step are that rounding.
+func TestStepRoundingIsOneRule(t *testing.T) {
+	for _, c := range []struct {
+		w, st    float64
+		up       bool
+		want     float64
+		describe string
+	}{
+		{1450, 100, false, 1400, "down"},
+		{1450, 100, true, 1500, "up"},
+		{0.1 * 3, 0.1, false, 0.1 * 3, "a whole number of steps, down"},
+		{0.1 * 3, 0.1, true, 0.1 * 3, "a whole number of steps, up"},
+		{1400.4, 0, false, 1400, "no step, down at one watt"},
+		{1400.4, -5, true, 1401, "a negative step, up at one watt"},
+	} {
+		if got := RoundStep(c.w, c.st, c.up); math.Abs(got-c.want) > 1e-12 {
+			t.Errorf("%s: %v W at %v W steps gives %v, want %v", c.describe, c.w, c.st, got, c.want)
+		}
+	}
+	cfg := Config{FloorW: 1380, MaxW: 7360, StepW: 230, AppliedStepW: 460}
+	if got, want := cfg.Applied(3000), RoundStep(3000, 460, false); got != want {
+		t.Errorf("applied at the observed resolution: %v, want %v", got, want)
+	}
+	if got, want := cfg.GuaranteedLevel(2000), RoundStep(RoundStep(2000, 230, true), 460, false); got != want {
+		t.Errorf("a guaranteed draw, up at the configured step then down at the observed one: %v, want %v", got, want)
 	}
 }

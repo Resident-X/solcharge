@@ -115,10 +115,39 @@ func (c Config) GuaranteedLevel(g float64) float64 {
 // floor; off, or any level where none is coarser than StepW, is unchanged.
 func (c Config) Applied(w float64) float64 {
 	if st := c.AppliedStepW; w > 0 && st > c.StepW {
-		return math.Max(c.FloorW, math.Floor(w/st+1e-9)*st)
+		return math.Max(c.FloorW, roundStep(w, st, false))
 	}
 	return w
 }
+
+// Responded reports whether a measurement received at the given time was
+// taken once a change made at change has had its response time: strictly more
+// than the declared response time after it. A measurement taken at or before
+// then can still show the draw from before the change, so it never shows the
+// load's response to it (REQ-CHANGE-CONFIRMATION-001.C1). It is the one test
+// of the response-time boundary every rule reads.
+func (c Config) Responded(change, at time.Time) bool {
+	return at.After(change.Add(c.ResponseTime))
+}
+
+// Band places a draw of w against the configured tolerance around target:
+// -1 below the band, 0 within it, edges included, so at the target, and +1
+// above it. A draw that is no number is below every band. It is the one test
+// of the tolerance boundary every rule reads, whether the load is drawing
+// included ([Config.Drawing]).
+func (c Config) Band(w, target float64) int {
+	switch {
+	case !(w >= target-c.ToleranceW):
+		return -1
+	case w > target+c.ToleranceW:
+		return 1
+	}
+	return 0
+}
+
+// Drawing reports whether a draw of w shows the load drawing: strictly above
+// the configured tolerance. A draw within it, the edge included, is no draw.
+func (c Config) Drawing(w float64) bool { return c.Band(w, 0) > 0 }
 
 // Limit names what set a decision of the controller. The decision step
 // documents each as a binding constraint.
@@ -296,18 +325,18 @@ type cutRun struct {
 // stop, and on a lost link ([State.LinkLost]).
 func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh, holds bool, now time.Time) State {
 	change := s.changedAt()
-	after := fresh && draw.Received.After(change.Add(cfg.ResponseTime))
+	after := fresh && cfg.Responded(change, draw.Received)
 	switch {
-	case fresh && draw.Value <= cfg.ToleranceW:
+	case fresh && !cfg.Drawing(draw.Value):
 		s.ExcessW, s.ExcessKnown = 0, false
-	case holds && cmdW > 0 && after && draw.Value >= cmdW-cfg.ToleranceW:
+	case holds && cmdW > 0 && after && cfg.Band(draw.Value, cmdW) >= 0:
 		s.ExcessW, s.ExcessKnown = math.Max(draw.Value-cmdW, 0), true
 	}
 	switch {
 	case !(cmdW > 0):
 		s.UnderSince, s.Capped = time.Time{}, false
 	case !after: // no measurement since the change took effect: keep
-	case draw.Value >= cmdW-cfg.ToleranceW:
+	case cfg.Band(draw.Value, cmdW) >= 0:
 		s.UnderSince, s.Capped = time.Time{}, false
 	default:
 		if s.UnderSince.IsZero() {
@@ -341,7 +370,7 @@ func (s State) MidChange(cfg Config, at time.Time) bool {
 	if change.IsZero() || !at.After(change) {
 		return false
 	}
-	return !at.After(change.Add(cfg.ResponseTime))
+	return !cfg.Responded(change, at)
 }
 
 // changedAt is when the command last changed, from the command record; zero
@@ -381,17 +410,16 @@ func (s State) changedAt() time.Time {
 // when the measurement is read again.
 func (s State) Commanded(cfg Config, at time.Time) site.Commands {
 	c := site.Commands{MidChange: s.MidChange(cfg, at), ToleranceW: cfg.ToleranceW}
-	from := at.Add(-cfg.ResponseTime)
 	var settled time.Time // the latest end of a change's response time before the site measurement
 	for i, e := range s.Commands {
 		if !e.At.IsZero() && !e.At.Before(at) {
 			c.Later = append(c.Later, site.Command{At: e.At, W: e.W})
 			continue
 		}
-		if end := e.At.Add(cfg.ResponseTime); !e.At.IsZero() && at.After(end) {
-			settled = end
+		if !e.At.IsZero() && cfg.Responded(e.At, at) {
+			settled = e.At.Add(cfg.ResponseTime)
 		}
-		if i+1 < len(s.Commands) && s.Commands[i+1].At.Before(from) {
+		if !s.inForce(cfg, i, at) {
 			continue
 		}
 		c.HighW = math.Max(c.HighW, e.W)
@@ -427,13 +455,22 @@ func (s State) Changed(cfg Config, now time.Time, fromW, toW float64) State {
 		rec = append(rec, Commanded{W: fromW})
 	}
 	for i, e := range s.Commands {
-		if i+1 < len(s.Commands) && s.Commands[i+1].At.Before(now.Add(-cfg.ResponseTime)) {
-			continue
+		if s.inForce(cfg, i, now) {
+			rec = append(rec, e)
 		}
-		rec = append(rec, e)
 	}
 	s.Commands = append(rec, Commanded{At: now, W: toW})
 	return s
+}
+
+// inForce reports whether the record's command i can still be drawn at t:
+// it is the command in force, or the one after it was given no more than the
+// response time before t, so the load may not yet have followed that
+// ([Config.Responded]). One that stopped being in force earlier is forgotten
+// at t. It is the one rule both the pruning of the record ([State.Changed])
+// and the pairing's reading of it ([State.Commanded]) apply.
+func (s State) inForce(cfg Config, i int, t time.Time) bool {
+	return i+1 >= len(s.Commands) || !cfg.Responded(s.Commands[i+1].At, t)
 }
 
 // Stopped ends any spell at the floor: the load has stopped.
@@ -464,13 +501,13 @@ func (s State) LinkLost() State {
 // wait out. Which site measurements a start or rise may rest on is the site
 // window's pairing.
 func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
-	if change := s.changedAt(); !change.IsZero() && !draw.Received.After(change.Add(cfg.ResponseTime)) {
+	if change := s.changedAt(); !change.IsZero() && !cfg.Responded(change, draw.Received) {
 		return false
 	}
-	if cmdW > 0 && draw.Value > cmdW+cfg.ToleranceW {
+	if cmdW > 0 && cfg.Band(draw.Value, cmdW) > 0 {
 		return false
 	}
-	return draw.Value >= cmdW-cfg.ToleranceW
+	return cfg.Band(draw.Value, cmdW) >= 0
 }
 
 // Command decides the start or rise of an available load for one tick, from
@@ -584,13 +621,11 @@ func (cfg Config) ceiling(in Inputs, cmdW float64, s State) (float64, Limit) {
 // than the cap allows: it errs low, under-estimating the
 // headroom a start or rise may take and over-estimating the excess a
 // reduction must remove
-// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). ok is false
-// with no cap in force, the site measurement stale, or no measurement of the
-// load's draw paired or awaiting: then there is no level to take.
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Its callers
+// ask it only under a cap in force on a fresh site measurement. ok is false
+// with no measurement of the load's draw paired or awaiting: then there is
+// no level to take.
 func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
-	if !(in.CapW > 0) || !in.GridFresh {
-		return 0, false
-	}
 	newestW, ok := in.Window.Ceiling()
 	if latest, has := in.Window.Latest(); has {
 		if !ok || latest.W < newestW {
@@ -1090,19 +1125,30 @@ func (cfg Config) floorJudge(w site.Window, covers func(surplusW float64) bool) 
 // step rounds w down to a whole number of steps, of the coarser of StepW
 // and AppliedStepW.
 func (cfg Config) step(w float64) float64 {
-	st := math.Max(cfg.StepW, cfg.AppliedStepW)
-	if !(st > 0) {
-		st = 1
-	}
-	return math.Floor(w/st+1e-9) * st
+	return roundStep(w, math.Max(cfg.StepW, cfg.AppliedStepW), false)
 }
 
 // stepUp rounds w up to a whole number of the configured steps, StepW: an
 // observed coarser resolution never rounds anything up.
 func (cfg Config) stepUp(w float64) float64 {
-	st := cfg.StepW
+	return roundStep(w, cfg.StepW, true)
+}
+
+// stepTolerance is how far, in steps, a level may sit from a whole number of
+// steps and still count as that whole number: it absorbs the error of
+// floating-point division, so a level already a whole number of steps rounds
+// to itself either way.
+const stepTolerance = 1e-9
+
+// roundStep is the one rounding of a power w to a whole number of steps of
+// st: down, or up where up is set. A step that is not positive rounds at one
+// watt; refusing such a step is the configuration's to do.
+func roundStep(w, st float64, up bool) float64 {
 	if !(st > 0) {
 		st = 1
 	}
-	return math.Ceil(w/st-1e-9) * st
+	if up {
+		return math.Ceil(w/st-stepTolerance) * st
+	}
+	return math.Floor(w/st+stepTolerance) * st
 }

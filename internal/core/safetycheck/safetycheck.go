@@ -47,7 +47,9 @@
 // draw above the tolerance, is taken as drawing at least its floor, and a
 // load last commanded to run is taken, at each decision, as drawing at least
 // its floor as it stands then (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR): lifting
-// it to a floor that has risen is no raise, and anything above that is.
+// it to a floor that has risen awaits no confirmation of its last change,
+// and anything above that does; the lift is still a raise of the command, so
+// it fails on stale or missing data as every raise does.
 // A command that leaves whether the load runs unchanged ([core.Command.Keep])
 // is taken as such only while the check's own record knows neither whether
 // the load runs and only at no more than its floor; any other is judged as the
@@ -225,6 +227,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	// judged as a raise and a start from off, by the stale, unconfirmed-change
 	// and protection rules alike.
 	prevW := c.last.W
+	lifts := false // the command in force is to run, so a lift to the floor is no unconfirmed change
 	switch {
 	case resume:
 		prevW = 0
@@ -232,17 +235,23 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		prevW = 0
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
-	// The floor lift for a load found running at the first decision is what
-	// C2 and OBL-SAFETY-001.C7 allow (a restart resumes at no more than the
-	// floor), not a loosening of the raise rule.
-	case first && obs == protect.Running:
-		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
-	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
-	// a load commanded to run draws at least its floor as it stands now, so
-	// lifting it to a floor that has risen is no raise; anything above that
-	// is judged a raise as before.
 	case prevW > 0:
-		prevW = math.Max(prevW, cfg.Load.FloorW)
+		lifts = true
+	// The floor lift for a load found running at the first decision, which
+	// the core has not commanded, is what C2 and OBL-SAFETY-001.C7 allow (a
+	// restart resumes at no more than the floor), not a loosening of the
+	// raise rule.
+	case first && obs == protect.Running:
+		prevW = cfg.Load.FloorW // a load found running draws at least its floor
+	}
+	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: a load commanded to run draws at
+	// least its floor as it stands now, so lifting it to a floor that has
+	// risen awaits no confirmation of its last change; anything above that
+	// does. The lift still raises the command, so it needs fresh data as every
+	// raise does (OBL-SAFETY-001.C2).
+	confirmedFromW := prevW
+	if lifts {
+		confirmedFromW = math.Max(prevW, cfg.Load.FloorW)
 	}
 	if !kept && cmd.W > prevW {
 		var why []string
@@ -252,7 +261,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		if r := stale(in.LoadDraw, cfg.Load.Draw, now); r != "" {
 			why = append(why, "the load's draw measurement is "+r)
 		}
-		if c.pending {
+		if c.pending && cmd.W > confirmedFromW {
 			why = append(why, fmt.Sprintf("the load's last change (%v W to %v W at %s) is unconfirmed",
 				c.change.From.W, c.change.To.W, c.change.At.Format(time.RFC3339)))
 		}

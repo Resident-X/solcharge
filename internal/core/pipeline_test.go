@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/coretest"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 )
@@ -16,11 +17,11 @@ import (
 // 5 min minimum on time, naming the device protection.
 // DEC-LAYERED-PURE-DECISION-CORE, REQ-PROTECTION-STATE-UNKNOWN-001.C1
 func TestFirstDecisionReportedStoppedButDrawingIsRunning(t *testing.T) {
-	in := fresh(t0)
+	in := coretest.Fresh(coretest.T0)
 	in.RunState, in.LoadDraw.Value = protect.Stopped, 2500
 	in.Request = core.Request{Kind: core.RequestStop}
-	d, st := safetycheck.New(t).Decide(protected(protect.Declared{MinOn: 5 * time.Minute}), in, core.State{}, t0)
-	if d.Command != (core.Command{W: cfg.Load.FloorW}) || d.Binding != core.BindingProtection || st.Protect.StartedAt != t0 {
+	d, st := safetycheck.New(t).Decide(protected(protect.Declared{MinOn: 5 * time.Minute}), in, core.State{}, coretest.T0)
+	if d.Command != (core.Command{W: coretest.Cfg.Load.FloorW}) || d.Binding != core.BindingProtection || st.Protect.StartedAt != coretest.T0 {
 		t.Fatalf("%+v, started at %s; want the floor naming %s, started at the first decision", d,
 			st.Protect.StartedAt.Format(time.RFC3339), core.BindingProtection)
 	}
@@ -32,17 +33,17 @@ func TestFirstDecisionReportedStoppedButDrawingIsRunning(t *testing.T) {
 // its floor by its 5 min minimum on time, naming the device protection.
 // DEC-LAYERED-PURE-DECISION-CORE, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
 func TestReportedStopWhileDrawingIsNoStopOfItsOwn(t *testing.T) {
-	l := steady(t, protected(protect.Declared{MinOn: 5 * time.Minute}))
-	for l.now.Add(5 * time.Second).Before(startedAt(l).Add(2 * time.Minute)) {
-		l.tick()
+	l := coretest.Steady(t, protected(protect.Declared{MinOn: 5 * time.Minute}))
+	for l.Now.Add(5 * time.Second).Before(startedAt(l).Add(2 * time.Minute)) {
+		l.Tick()
 	}
-	l.in.RunState = protect.Stopped
-	l.in.Request = core.Request{Kind: core.RequestStop}
-	if d := l.tick(); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection || l.in.LoadDraw.Value != 2000 {
+	l.In.RunState = protect.Stopped
+	l.In.Request = core.Request{Kind: core.RequestStop}
+	if d := l.Tick(); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != core.BindingProtection || l.In.LoadDraw.Value != 2000 {
 		t.Fatalf("a stop request with the load reporting stopped at %v W: %+v, want the floor naming %s",
-			l.in.LoadDraw.Value, d, core.BindingProtection)
+			l.In.LoadDraw.Value, d, core.BindingProtection)
 	}
-	if p := l.st.Protect; !p.Running || len(p.Stops) != 0 {
+	if p := l.St.Protect; !p.Running || len(p.Stops) != 0 {
 		t.Fatalf("protection state %+v, want it running, no stop counted", p)
 	}
 }
@@ -53,10 +54,10 @@ func TestReportedStopWhileDrawingIsNoStopOfItsOwn(t *testing.T) {
 func unavailableDrawing(t *testing.T, gridW float64) core.Decision {
 	c := protected(protect.Declared{MinOn: 30 * time.Minute})
 	c.ImportLimitW = 3000
-	l := steady(t, c)
-	l.available, l.meterOff, l.surplusW = false, true, -gridW // an unavailable load draws nothing in the loop's grid
-	l.in.LoadDraw = r(2000, l.now.Add(5*time.Second))
-	return l.tick()
+	l := coretest.Steady(t, c)
+	l.Available, l.MeterOff, l.SurplusW = false, true, -gridW // an unavailable load draws nothing in the loop's grid
+	l.In.LoadDraw = coretest.R(2000, l.Now.Add(5*time.Second))
+	return l.Tick()
 }
 
 // SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a load that becomes unavailable
@@ -78,12 +79,12 @@ func TestUnavailableStillDrawingIsReducedForTheImportLimit(t *testing.T) {
 func TestStopSeenAfterAnUnobservedFirstDecisionCounts(t *testing.T) {
 	c := protected(protect.Declared{MaxStops: 3, StopPeriod: time.Minute})
 	chk := safetycheck.New(t)
-	chk.StartFrom(core.Command{W: 2000}, t0.Add(-time.Minute))
-	in := fresh(t0)
-	in.LoadDraw = r(0, time.Time{}) // never measured
-	_, st := chk.Decide(c, in, core.State{Command: core.Command{W: 2000}}, t0)
-	now := t0.Add(5 * time.Second)
-	in = fresh(now)
+	chk.StartFrom(core.Command{W: 2000}, coretest.T0.Add(-time.Minute))
+	in := coretest.Fresh(coretest.T0)
+	in.LoadDraw = coretest.R(0, time.Time{}) // never measured
+	_, st := chk.Decide(c, in, core.State{Command: core.Command{W: 2000}}, coretest.T0)
+	now := coretest.T0.Add(5 * time.Second)
+	in = coretest.Fresh(now)
 	in.RunState = protect.Stopped
 	_, st = chk.Decide(c, in, st, now)
 	if p := st.Protect; p.Running || !reflect.DeepEqual(p.Stops, []time.Time{now}) {
@@ -102,17 +103,17 @@ func TestEveryPathIsGatedAndReducedForTheImportLimit(t *testing.T) {
 	c := protected(protect.Declared{MinOn: 30 * time.Minute})
 	c.ImportLimitW = 3000
 	first := func(t *testing.T, gridW float64, edit func(*core.Inputs)) core.Decision {
-		in := fresh(t0)
+		in := coretest.Fresh(coretest.T0)
 		in.Site.Grid.Value = gridW
 		edit(&in)
-		d, _ := safetycheck.New(t).Decide(c, in, core.State{}, t0)
+		d, _ := safetycheck.New(t).Decide(c, in, core.State{}, coretest.T0)
 		return d
 	}
-	steadyAt := func(t *testing.T, gridW float64, edit func(*loop)) core.Decision {
-		l := steady(t, c)
+	steadyAt := func(t *testing.T, gridW float64, edit func(*coretest.Loop)) core.Decision {
+		l := coretest.Steady(t, c)
 		edit(l)
-		l.surplusW = 2000 - gridW // the load draws 2000 W
-		return l.tick()
+		l.SurplusW = 2000 - gridW // the load draws 2000 W
+		return l.Tick()
 	}
 	for _, x := range []struct {
 		name           string
@@ -121,7 +122,7 @@ func TestEveryPathIsGatedAndReducedForTheImportLimit(t *testing.T) {
 	}{
 		{"unavailable, still drawing", unavailableDrawing, core.BindingProtection, core.BindingImportCap},
 		{"run state unknown", func(t *testing.T, gridW float64) core.Decision {
-			return first(t, gridW, func(in *core.Inputs) { in.LoadDraw = r(0, time.Time{}) })
+			return first(t, gridW, func(in *core.Inputs) { in.LoadDraw = coretest.R(0, time.Time{}) })
 		}, core.BindingStale, core.BindingImportCap},
 		{"found running, stop request", func(t *testing.T, gridW float64) core.Decision {
 			return first(t, gridW, func(in *core.Inputs) {
@@ -129,29 +130,29 @@ func TestEveryPathIsGatedAndReducedForTheImportLimit(t *testing.T) {
 			})
 		}, core.BindingProtection, core.BindingImportCap},
 		{"stop request", func(t *testing.T, gridW float64) core.Decision {
-			return steadyAt(t, gridW, func(l *loop) { l.in.Request = core.Request{Kind: core.RequestStop} })
+			return steadyAt(t, gridW, func(l *coretest.Loop) { l.In.Request = core.Request{Kind: core.RequestStop} })
 		}, core.BindingProtection, core.BindingImportCap},
 		{"forced run cut by the peak cap", func(t *testing.T, gridW float64) core.Decision {
-			return steadyAt(t, gridW, func(l *loop) {
-				l.in.Request, l.in.PeakCapW = core.Request{Kind: core.RequestForced, W: 2000}, 500
+			return steadyAt(t, gridW, func(l *coretest.Loop) {
+				l.In.Request, l.In.PeakCapW = core.Request{Kind: core.RequestForced, W: 2000}, 500
 			})
 		}, core.BindingProtection, core.BindingImportCap},
 		{"alternative engaged", func(t *testing.T, gridW float64) core.Decision {
 			ac := c
 			ac.Load.Alternative = true
-			a := &alternativeLoop{loop: steady(t, ac)}
-			a.in.Request, a.refusing = core.Request{Kind: core.RequestStop}, true
-			for a.tick(); a.d.Binding != core.BindingAlternative; a.tick() {
-				if a.now.Sub(t0) > 10*time.Minute {
-					t.Fatalf("setup: the alternative never engaged: %+v", a.d)
+			a := &alternativeLoop{Loop: coretest.Steady(t, ac)}
+			a.In.Request, a.refusing = core.Request{Kind: core.RequestStop}, true
+			for a.tick(); a.D.Binding != core.BindingAlternative; a.tick() {
+				if a.Now.Sub(coretest.T0) > 10*time.Minute {
+					t.Fatalf("setup: the alternative never engaged: %+v", a.D)
 				}
 			}
-			a.surplusW = a.drawing() - gridW
+			a.SurplusW = a.Drawing() - gridW
 			return a.tick()
 		}, core.BindingAlternative, core.BindingAlternative},
 	} {
 		t.Run(x.name, func(t *testing.T) {
-			if d := x.decide(t, 2500); d.Command.W != cfg.Load.FloorW || d.Binding != x.held {
+			if d := x.decide(t, 2500); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != x.held {
 				t.Errorf("under the import limit: %+v, want held at the floor naming %s", d, x.held)
 			}
 			if d := x.decide(t, 6000); d.Command != (core.Command{}) || d.Binding != x.overBind {
@@ -169,11 +170,11 @@ func TestEveryPathIsGatedAndReducedForTheImportLimit(t *testing.T) {
 // DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, DEC-LAYERED-PURE-DECISION-CORE
 func TestUnavailableLoadCommandedBeforeTheCoreBeganIsNotHeld(t *testing.T) {
 	chk := safetycheck.New(t)
-	chk.StartFrom(core.Command{W: 2000}, t0.Add(-time.Minute))
-	in := fresh(t0)
+	chk.StartFrom(core.Command{W: 2000}, coretest.T0.Add(-time.Minute))
+	in := coretest.Fresh(coretest.T0)
 	in.Available = false
-	d, st := chk.Decide(protected(protect.Declared{MinOn: 30 * time.Minute}), in, core.State{Command: core.Command{W: 2000}}, t0)
-	if d.Command != (core.Command{}) || d.Binding != core.BindingUnavailable || !reflect.DeepEqual(st.Protect.Stops, []time.Time{t0}) {
+	d, st := chk.Decide(protected(protect.Declared{MinOn: 30 * time.Minute}), in, core.State{Command: core.Command{W: 2000}}, coretest.T0)
+	if d.Command != (core.Command{}) || d.Binding != core.BindingUnavailable || !reflect.DeepEqual(st.Protect.Stops, []time.Time{coretest.T0}) {
 		t.Fatalf("%+v, stops %v; want off naming %s, the stop counted once", d, st.Protect.Stops, core.BindingUnavailable)
 	}
 }

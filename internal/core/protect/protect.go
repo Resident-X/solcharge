@@ -86,10 +86,11 @@ func Begin(now time.Time, f, seen Found) State {
 // once it is observed; its start and stop stay where Begin assumed them.
 // After that, a change of the observed run state is a transition the load
 // made:
-//   - running to stopped is a stop. Where the core's stop is pending, it is
-//     that stop, counted once; where the load was running by the core's
+//   - running to stopped is a stop. Where the load was running by the core's
 //     record, it stopped by itself: it is off from now and the stop counts
-//     at once (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+//     at once, a stop pending from a lost link included ([State.Lost])
+//     (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING); where the core's stop is
+//     pending, it is that stop, counted once.
 //   - stopped to running is a start: where the load was off by the core's
 //     record, it started by itself now, a stop still pending counted first.
 //
@@ -115,10 +116,10 @@ func (s State) Observe(d Declared, f Found, now time.Time) State {
 		}
 	}
 	switch {
-	case was == Running && f == Stopped && s.StopPending:
-		s = s.TookEffect(d, now)
 	case was == Running && f == Stopped && s.Running:
 		s = s.Stopped(now).TookEffect(d, now)
+	case was == Running && f == Stopped && s.StopPending:
+		s = s.TookEffect(d, now)
 	case was == Stopped && f == Running && !s.Running:
 		s = s.Started(d, now)
 	}
@@ -136,6 +137,20 @@ func (s State) Left(d Declared, now time.Time) State {
 		s = s.Stopped(now)
 	}
 	return s.TookEffect(d, now)
+}
+
+// Lost records that the load's link is lost at now while its record holds it
+// running: its device fail-safe, not the core, now commands it and may stop
+// it, so a stop is pending from now. Like a stop the core commands, it counts
+// once, when the load is seen stopped or next started, whatever is known of
+// it on its return (REQ-PROTECTION-STATE-UNKNOWN-001.C3); a load seen running
+// on its return has made no stop yet, and the pending stop is the next one it
+// makes. The record keeps it running until it is seen otherwise.
+func (s State) Lost() State {
+	if s.Known && s.Running {
+		s.StopPending = true
+	}
+	return s
 }
 
 // Unknown records that whether the load runs is no longer known at now, for

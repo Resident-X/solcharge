@@ -1,17 +1,14 @@
-package site
+package site_test
 
 import (
 	"fmt"
 	"math"
 	"testing"
 	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/coretest"
+	. "github.com/Resident-X/solcharge/internal/core/site"
 )
-
-var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-
-var grid = Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}
-
-func at(d time.Duration) time.Time { return t0.Add(d) }
 
 func reading(w float64, received time.Time) Reading {
 	return Reading{Value: w, Received: received, SourceTime: received, SourceAvailable: true}
@@ -27,27 +24,27 @@ func TestFreshnessIgnoresSourceClock(t *testing.T) {
 	moments := []time.Duration{-time.Second, 0, time.Second, 59 * time.Second, 60*time.Second - 1, 60 * time.Second, 61 * time.Second, time.Hour}
 	for _, off := range offsets {
 		for _, m := range moments {
-			right := reading(-2000, t0)
+			right := reading(-2000, coretest.T0)
 			wrong := right
-			wrong.SourceTime = t0.Add(off)
-			if got, want := grid.Fresh(wrong, at(m)), grid.Fresh(right, at(m)); got != want {
+			wrong.SourceTime = coretest.T0.Add(off)
+			if got, want := coretest.Cfg.Site.Grid.Fresh(wrong, coretest.At(m)), coretest.Cfg.Site.Grid.Fresh(right, coretest.At(m)); got != want {
 				t.Errorf("offset %s at +%s: verdict %v, correct clock gives %v", off, m, got, want)
 			}
 		}
-		zero := reading(-2000, t0)
+		zero := reading(-2000, coretest.T0)
 		zero.SourceTime = time.Time{}
-		if !grid.Fresh(zero, t0) {
+		if !coretest.Cfg.Site.Grid.Fresh(zero, coretest.T0) {
 			t.Error("a reading with no source time is judged by its receive time")
 		}
 	}
 	// Over a sequence of ticks the run and surplus see no difference either.
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
 	var rightRun, wrongRun Run
 	for i := range 40 {
-		now := at(time.Duration(i) * 5 * time.Second)
+		now := coretest.At(time.Duration(i) * 5 * time.Second)
 		received := now
 		if i >= 20 && i < 30 {
-			received = at(19 * 5 * time.Second) // silent for a while
+			received = coretest.At(19 * 5 * time.Second) // silent for a while
 		}
 		right := Inputs{Grid: reading(-1500, received)}
 		wrong := right
@@ -57,7 +54,7 @@ func TestFreshnessIgnoresSourceClock(t *testing.T) {
 			t.Fatalf("tick %d: run %+v with a wrong source clock, %+v with a right one", i, wrongRun, rightRun)
 		}
 		draw := reading(800, now)
-		if a, b := netSurplus(cfg, wrong, draw, grid, now), netSurplus(cfg, right, draw, grid, now); a != b {
+		if a, b := netSurplus(cfg, wrong, draw, coretest.Cfg.Site.Grid, now), netSurplus(cfg, right, draw, coretest.Cfg.Site.Grid, now); a != b {
 			t.Fatalf("tick %d: surplus %+v with a wrong source clock, %+v with a right one", i, a, b)
 		}
 	}
@@ -69,33 +66,33 @@ func TestFreshnessIgnoresSourceClock(t *testing.T) {
 // REQ-FRESHNESS-001.C2
 func TestReplayedReadingNeverFresh(t *testing.T) {
 	for _, d := range []time.Duration{0, time.Nanosecond, time.Second, 59 * time.Second} {
-		r := reading(-2000, t0)
+		r := reading(-2000, coretest.T0)
 		r.Replayed = true
-		if grid.Fresh(r, at(d)) {
+		if coretest.Cfg.Site.Grid.Fresh(r, coretest.At(d)) {
 			t.Errorf("replayed reading fresh %s after arrival", d)
 		}
-		r.SourceTime = at(d) // claims to be current
-		if grid.Fresh(r, at(d)) {
+		r.SourceTime = coretest.At(d) // claims to be current
+		if coretest.Cfg.Site.Grid.Fresh(r, coretest.At(d)) {
 			t.Errorf("replayed reading with a current source time fresh %s after arrival", d)
 		}
 	}
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second}
-	in := Inputs{Grid: reading(-2000, t0)}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	in := Inputs{Grid: reading(-2000, coretest.T0)}
 	in.Grid.Replayed = true
-	if s := netSurplus(cfg, in, reading(500, t0), grid, t0); s.Valid || s.GridFresh {
+	if s := netSurplus(cfg, in, reading(500, coretest.T0), coretest.Cfg.Site.Grid, coretest.T0); s.Valid || s.GridFresh {
 		t.Errorf("replayed grid reading gives surplus %+v", s)
 	}
-	if r := NextRun(cfg, Run{}, in, t0); r.Active() {
+	if r := NextRun(cfg, Run{}, in, coretest.T0); r.Active() {
 		t.Errorf("replayed grid reading starts a run %+v", r)
 	}
-	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-2000, t0)}, t0)
-	in.Grid.Received = at(5 * time.Second)
-	if r := NextRun(cfg, run, in, at(5*time.Second)); r.Active() {
+	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-2000, coretest.T0)}, coretest.T0)
+	in.Grid.Received = coretest.At(5 * time.Second)
+	if r := NextRun(cfg, run, in, coretest.At(5*time.Second)); r.Active() {
 		t.Errorf("replayed grid reading extends the run: %+v", r)
 	}
-	draw := reading(500, t0)
+	draw := reading(500, coretest.T0)
 	draw.Replayed = true
-	if s := netSurplus(cfg, Inputs{Grid: reading(-2000, t0)}, draw, grid, t0); s.Valid || s.DrawFresh {
+	if s := netSurplus(cfg, Inputs{Grid: reading(-2000, coretest.T0)}, draw, coretest.Cfg.Site.Grid, coretest.T0); s.Valid || s.DrawFresh {
 		t.Errorf("replayed draw reading gives surplus %+v", s)
 	}
 }
@@ -105,22 +102,22 @@ func TestReplayedReadingNeverFresh(t *testing.T) {
 // reading, and staleness ends at the first fresh reading.
 // REQ-FRESHNESS-001.C3
 func TestSilentSourceGoesStale(t *testing.T) {
-	r := reading(-2000, t0)
+	r := reading(-2000, coretest.T0)
 	r.SourceAvailable = true
-	if !grid.Fresh(r, at(60*time.Second-1)) {
+	if !coretest.Cfg.Site.Grid.Fresh(r, coretest.At(60*time.Second-1)) {
 		t.Error("stale before the bound has passed")
 	}
 	for _, d := range []time.Duration{60 * time.Second, 61 * time.Second, time.Hour} {
-		if grid.Fresh(r, at(d)) {
+		if coretest.Cfg.Site.Grid.Fresh(r, coretest.At(d)) {
 			t.Errorf("a silent source that reports itself available is fresh %s after its last reading", d)
 		}
 	}
 	never := Reading{SourceAvailable: true}
-	if grid.Fresh(never, t0) {
+	if coretest.Cfg.Site.Grid.Fresh(never, coretest.T0) {
 		t.Error("an available source that has sent nothing is fresh")
 	}
-	next := reading(-1900, at(2*time.Minute))
-	if !grid.Fresh(next, at(2*time.Minute)) {
+	next := reading(-1900, coretest.At(2*time.Minute))
+	if !coretest.Cfg.Site.Grid.Fresh(next, coretest.At(2*time.Minute)) {
 		t.Error("staleness did not end at the first fresh reading")
 	}
 }
@@ -135,24 +132,24 @@ func TestImplausibleReadingsAreStale(t *testing.T) {
 		now   time.Time
 		fresh bool
 	}{
-		{"plausible", reading(-2000, t0), t0, true},
-		{"at the lower bound", reading(-30000, t0), t0, true},
-		{"at the upper bound", reading(30000, t0), t0, true},
-		{"missing", Reading{}, t0, false},
-		{"missing with a value", Reading{Value: -2000}, t0, false},
-		{"NaN", reading(math.NaN(), t0), t0, false},
-		{"+Inf", reading(math.Inf(1), t0), t0, false},
-		{"-Inf", reading(math.Inf(-1), t0), t0, false},
-		{"below the range", reading(-30000.5, t0), t0, false},
-		{"above the range", reading(30001, t0), t0, false},
-		{"received after the tick", reading(-2000, at(time.Second)), t0, false},
+		{"plausible", reading(-2000, coretest.T0), coretest.T0, true},
+		{"at the lower bound", reading(-30000, coretest.T0), coretest.T0, true},
+		{"at the upper bound", reading(30000, coretest.T0), coretest.T0, true},
+		{"missing", Reading{}, coretest.T0, false},
+		{"missing with a value", Reading{Value: -2000}, coretest.T0, false},
+		{"NaN", reading(math.NaN(), coretest.T0), coretest.T0, false},
+		{"+Inf", reading(math.Inf(1), coretest.T0), coretest.T0, false},
+		{"-Inf", reading(math.Inf(-1), coretest.T0), coretest.T0, false},
+		{"below the range", reading(-30000.5, coretest.T0), coretest.T0, false},
+		{"above the range", reading(30001, coretest.T0), coretest.T0, false},
+		{"received after the tick", reading(-2000, coretest.At(time.Second)), coretest.T0, false},
 	}
 	for _, c := range cases {
-		if got := grid.Fresh(c.r, c.now); got != c.fresh {
+		if got := coretest.Cfg.Site.Grid.Fresh(c.r, c.now); got != c.fresh {
 			t.Errorf("%s: fresh %v, want %v", c.name, got, c.fresh)
 		}
 	}
-	if (Bounds{Min: -1, Max: 1}).Fresh(reading(0, t0), t0) {
+	if (Bounds{Min: -1, Max: 1}).Fresh(reading(0, coretest.T0), coretest.T0) {
 		t.Error("a zero freshness bound leaves a reading fresh")
 	}
 }
@@ -161,8 +158,8 @@ func TestImplausibleReadingsAreStale(t *testing.T) {
 // fresh measured draw taken out, positive grid meaning import, whatever the
 // load was commanded.
 func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
-	cfg := Config{Grid: grid}
-	draw := Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid}
+	draw := coretest.Cfg.Load.Draw
 	cases := []struct{ gridW, drawW, want float64 }{
 		{-2000, 0, 2000},    // exporting, load off
 		{-2000, 1500, 3500}, // exporting with the load drawing
@@ -170,7 +167,7 @@ func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
 		{3000, 1000, -2000}, // importing beyond the load's draw
 	}
 	for _, c := range cases {
-		s := netSurplus(cfg, Inputs{Grid: reading(c.gridW, t0)}, reading(c.drawW, t0), draw, t0)
+		s := netSurplus(cfg, Inputs{Grid: reading(c.gridW, coretest.T0)}, reading(c.drawW, coretest.T0), draw, coretest.T0)
 		if !s.Valid || s.W != c.want || s.GridW != c.gridW {
 			t.Errorf("grid %v W, draw %v W: surplus %+v, want %v W valid", c.gridW, c.drawW, s, c.want)
 		}
@@ -181,12 +178,12 @@ func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
 // load's own draw is stale; while only the draw is unknown the fresh grid
 // reading stays available beside it.
 func TestSurplusValidity(t *testing.T) {
-	cfg := Config{Grid: grid}
-	drawB := Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
-	now := at(40 * time.Second)
+	cfg := Config{Grid: coretest.Cfg.Site.Grid}
+	drawB := coretest.Cfg.Load.Draw
+	now := coretest.At(40 * time.Second)
 	freshGrid := Inputs{Grid: reading(-2000, now)}
-	staleGrid := Inputs{Grid: reading(-2000, t0.Add(-30*time.Second))}
-	freshDraw, staleDraw := reading(1000, now), reading(1000, t0) // 40 s old against a 30 s bound
+	staleGrid := Inputs{Grid: reading(-2000, coretest.T0.Add(-30*time.Second))}
+	freshDraw, staleDraw := reading(1000, now), reading(1000, coretest.T0) // 40 s old against a 30 s bound
 
 	s := netSurplus(cfg, freshGrid, staleDraw, drawB, now)
 	if s.Valid || !s.GridFresh || s.DrawFresh || s.GridW != -2000 {
@@ -210,25 +207,25 @@ func TestSurplusValidity(t *testing.T) {
 // PV, never makes surplus invalid or zero, or breaks the run, by being stale,
 // absent or implausible.
 func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second}
-	drawB := Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	drawB := coretest.Cfg.Load.Draw
 	pvs := []Reading{
-		reading(4000, t0),                 // fresh
-		{},                                // absent
-		reading(4000, t0.Add(-time.Hour)), // stale
-		reading(math.NaN(), t0),           // non-numeric
-		{Value: 4000, Received: t0, Replayed: true},
+		reading(4000, coretest.T0), // fresh
+		{},                         // absent
+		reading(4000, coretest.T0.Add(-time.Hour)), // stale
+		reading(math.NaN(), coretest.T0),           // non-numeric
+		{Value: 4000, Received: coretest.T0, Replayed: true},
 	}
 	var base surplus
 	var baseRun Run
 	for i, pv := range pvs {
 		var run Run
 		for k := range 10 {
-			now := at(time.Duration(k) * 5 * time.Second)
+			now := coretest.At(time.Duration(k) * 5 * time.Second)
 			in := Inputs{Grid: reading(-2500, now), PV: pv}
 			run = NextRun(cfg, run, in, now)
 		}
-		now := at(45 * time.Second)
+		now := coretest.At(45 * time.Second)
 		s := netSurplus(cfg, Inputs{Grid: reading(-2500, now), PV: pv}, reading(500, now), drawB, now)
 		if i == 0 {
 			base, baseRun = s, run
@@ -248,13 +245,13 @@ func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
 // first fresh measurement after the staleness.
 // REQ-SUSTAINED-SURPLUS-001.C1
 func TestStalenessRestartsTheRun(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
 	var run Run
 	for k := range 13 { // fresh every 5 s for a minute
-		now := at(time.Duration(k) * 5 * time.Second)
+		now := coretest.At(time.Duration(k) * 5 * time.Second)
 		run = NextRun(cfg, run, Inputs{Grid: reading(-3000, now)}, now)
 	}
-	if !run.Active() || run.Start != t0 || run.Duration() != time.Minute {
+	if !run.Active() || run.Start != coretest.T0 || run.Duration() != time.Minute {
 		t.Fatalf("run after a minute of fresh readings: %+v", run)
 	}
 	for _, stale := range []struct {
@@ -270,25 +267,25 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 		}},
 		{"a missing reading", func(time.Time) Inputs { return Inputs{} }},
 	} {
-		r := NextRun(cfg, run, stale.in(at(65*time.Second)), at(65*time.Second))
+		r := NextRun(cfg, run, stale.in(coretest.At(65*time.Second)), coretest.At(65*time.Second))
 		if r.Active() || r.Duration() != 0 {
 			t.Errorf("%s: run continues %+v", stale.name, r)
 		}
-		r = NextRun(cfg, r, Inputs{Grid: reading(-3000, at(70*time.Second))}, at(70*time.Second))
-		if !r.Active() || r.Start != at(70*time.Second) || r.Duration() != 0 {
+		r = NextRun(cfg, r, Inputs{Grid: reading(-3000, coretest.At(70*time.Second))}, coretest.At(70*time.Second))
+		if !r.Active() || r.Start != coretest.At(70*time.Second) || r.Duration() != 0 {
 			t.Errorf("after %s: run %+v, want a new run from the first fresh reading", stale.name, r)
 		}
 	}
 	// Staleness by age, with a gap bound wider than the freshness bound: the
 	// run ends when the last reading goes stale, and a new one starts only at
 	// the next fresh reading.
-	wide := Config{Grid: grid, MaxGap: 2 * time.Minute}
-	r := NextRun(wide, run, Inputs{Grid: reading(-3000, at(time.Minute))}, at(2*time.Minute))
+	wide := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 2 * time.Minute}
+	r := NextRun(wide, run, Inputs{Grid: reading(-3000, coretest.At(time.Minute))}, coretest.At(2*time.Minute))
 	if r.Active() {
 		t.Errorf("run survives a stale grid reading: %+v", r)
 	}
-	r = NextRun(wide, r, Inputs{Grid: reading(-3000, at(2*time.Minute+time.Second))}, at(2*time.Minute+time.Second))
-	if r.Start != at(2*time.Minute+time.Second) {
+	r = NextRun(wide, r, Inputs{Grid: reading(-3000, coretest.At(2*time.Minute+time.Second))}, coretest.At(2*time.Minute+time.Second))
+	if r.Start != coretest.At(2*time.Minute+time.Second) {
 		t.Errorf("run after staleness by age starts at %s, want the first fresh reading", r.Start)
 	}
 }
@@ -298,14 +295,14 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 // does not, and an unchanged reading does not extend it.
 // REQ-SUSTAINED-SURPLUS-001.C2
 func TestGapEndsTheRun(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
 	step := func(run Run, received, now time.Duration) Run {
-		return NextRun(cfg, run, Inputs{Grid: reading(-3000, at(received))}, at(now))
+		return NextRun(cfg, run, Inputs{Grid: reading(-3000, coretest.At(received))}, coretest.At(now))
 	}
 	run := step(Run{}, 0, 0)
 	run = step(run, 5*time.Second, 5*time.Second)
 	run = step(run, 17*time.Second, 17*time.Second) // a gap of exactly the bound
-	if run.Start != t0 || run.Last != at(17*time.Second) {
+	if run.Start != coretest.T0 || run.Last != coretest.At(17*time.Second) {
 		t.Fatalf("a gap of exactly the bound ended the run: %+v", run)
 	}
 	same := step(run, 17*time.Second, 25*time.Second) // no new reading, 8 s on
@@ -320,13 +317,13 @@ func TestGapEndsTheRun(t *testing.T) {
 		t.Errorf("the reading before the gap restarted the run: %+v", again)
 	}
 	restarted := step(ended, 31*time.Second, 31*time.Second)
-	if restarted.Start != at(31*time.Second) || restarted.Duration() != 0 {
+	if restarted.Start != coretest.At(31*time.Second) || restarted.Duration() != 0 {
 		t.Errorf("run after the gap %+v, want a new run from the next fresh reading", restarted)
 	}
 	// The gap is judged by the readings themselves, even when no tick fell
 	// inside it.
 	jumped := step(run, 30*time.Second, 30*time.Second)
-	if jumped.Start != at(30*time.Second) {
+	if jumped.Start != coretest.At(30*time.Second) {
 		t.Errorf("a 13 s gap seen only on arrival kept the run: %+v", jumped)
 	}
 }
@@ -336,17 +333,17 @@ func TestGapEndsTheRun(t *testing.T) {
 // stale, even when no tick fell inside that window.
 // REQ-SUSTAINED-SURPLUS-001.C2
 func TestGapBoundNeverExceedsFreshness(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
-	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
+	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, coretest.T0)}, coretest.T0)
 	// The next reading arrives 90 s later and is sampled only at its own
 	// tick: the run must restart there, not carry on from t0.
-	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, at(90*time.Second))}, at(90*time.Second))
-	if run.Start != at(90*time.Second) || run.Duration() != 0 {
+	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, coretest.At(90*time.Second))}, coretest.At(90*time.Second))
+	if run.Start != coretest.At(90*time.Second) || run.Duration() != 0 {
 		t.Errorf("run across a 90 s gap with a 60 s freshness bound: %+v, want a new run from the second reading", run)
 	}
 	// Within the freshness bound the wider gap bound still holds the run.
-	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, at(140*time.Second))}, at(140*time.Second))
-	if run.Start != at(90*time.Second) {
+	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, coretest.At(140*time.Second))}, coretest.At(140*time.Second))
+	if run.Start != coretest.At(90*time.Second) {
 		t.Errorf("a 50 s gap within both bounds ended the run: %+v", run)
 	}
 }
@@ -356,40 +353,37 @@ func TestGapBoundNeverExceedsFreshness(t *testing.T) {
 // exactly MaxGap, below the freshness bound, is survived.
 // REQ-SUSTAINED-SURPLUS-001.C2
 func TestGapOfExactlyFreshnessBoundRestartsRun(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
-	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
-	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, at(time.Minute))}, at(time.Minute))
-	if run.Start != at(time.Minute) || run.Duration() != 0 {
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
+	run := NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, coretest.T0)}, coretest.T0)
+	run = NextRun(cfg, run, Inputs{Grid: reading(-3000, coretest.At(time.Minute))}, coretest.At(time.Minute))
+	if run.Start != coretest.At(time.Minute) || run.Duration() != 0 {
 		t.Errorf("run across a gap of exactly MaxAge: %+v, want a new run from the second reading", run)
 	}
 	// With no new reading, the tick exactly MaxAge after the last one ends
 	// the run (the reading is also stale there, so either test ends it).
-	run = NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
-	if run = NextRun(cfg, run, Inputs{Grid: reading(-3000, t0)}, at(time.Minute)); run.Active() {
+	run = NextRun(cfg, Run{}, Inputs{Grid: reading(-3000, coretest.T0)}, coretest.T0)
+	if run = NextRun(cfg, run, Inputs{Grid: reading(-3000, coretest.T0)}, coretest.At(time.Minute)); run.Active() {
 		t.Errorf("tick exactly MaxAge after the last reading: %+v, want no run", run)
 	}
-	inclusive := Config{Grid: grid, MaxGap: 12 * time.Second}
-	run = NextRun(inclusive, Run{}, Inputs{Grid: reading(-3000, t0)}, t0)
-	run = NextRun(inclusive, run, Inputs{Grid: reading(-3000, at(12*time.Second))}, at(12*time.Second))
-	if run.Start != t0 || run.Duration() != 12*time.Second {
+	inclusive := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	run = NextRun(inclusive, Run{}, Inputs{Grid: reading(-3000, coretest.T0)}, coretest.T0)
+	run = NextRun(inclusive, run, Inputs{Grid: reading(-3000, coretest.At(12*time.Second))}, coretest.At(12*time.Second))
+	if run.Start != coretest.T0 || run.Duration() != 12*time.Second {
 		t.Errorf("a gap of exactly MaxGap ended the run: %+v", run)
 	}
 }
 
-// drawB bounds the load's draw measurement in the window tests.
-var drawB = Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}
-
 // lowW is where an unmeasured load draw counts: the lowest plausible draw,
-// the lower bound of drawB's range.
+// the lower bound of the base configuration's draw range.
 const lowW = -50.0
 
 // windowStep feeds one tick to the run and the window: a grid reading
 // received at received with the load's draw of 0 W measured at now, giving
 // the surplus surplusW.
 func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now time.Duration, mid bool, keep time.Duration) Window {
-	in := Inputs{Grid: reading(-surplusW, at(received))}
-	*run = NextRun(cfg, *run, in, at(now))
-	return NextWindow(cfg, w, *run, in, reading(0, at(now)), drawB, midChange(mid), keep, at(now))
+	in := Inputs{Grid: reading(-surplusW, coretest.At(received))}
+	*run = NextRun(cfg, *run, in, coretest.At(now))
+	return NextWindow(cfg, w, *run, in, reading(0, coretest.At(now)), coretest.Cfg.Load.Draw, midChange(mid), keep, coretest.At(now))
 }
 
 // SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window answers how long surplus
@@ -399,7 +393,7 @@ func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now 
 // shows; and time passing with no new sample adds nothing.
 // REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C2
 func TestWindowSustainedFor(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
 	var w Window
 	var run Run
 	values := []float64{3000, 3000, 900, 3000, 3000, 3000, 3000, 3000}
@@ -458,7 +452,7 @@ var gaps = []time.Duration{12 * time.Second, 30 * time.Second, 60 * time.Second}
 func TestMidChangeSampleEndsTheStretch(t *testing.T) {
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
 	for _, maxGap := range gaps {
-		cfg := Config{Grid: grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+		cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: maxGap, Smooth: 30 * time.Second}
 		for _, c := range []struct {
 			name    string
 			midW    float64 // what the mid-change samples show
@@ -497,10 +491,10 @@ func TestMidChangeSampleEndsTheStretch(t *testing.T) {
 // reading gridW received at received, with the load's draw last measured at
 // drawAt drawing drawW.
 func unmeasuredStep(cfg Config, run *Run, w Window, gridW, drawW float64, received, drawAt, now time.Duration) Window {
-	in := Inputs{Grid: reading(gridW, at(received))}
-	*run = NextRun(cfg, *run, in, at(now))
-	return NextWindow(cfg, w, *run, in, reading(drawW, at(drawAt)), drawB, midChange(false),
-		5*time.Minute, at(now))
+	in := Inputs{Grid: reading(gridW, coretest.At(received))}
+	*run = NextRun(cfg, *run, in, coretest.At(now))
+	return NextWindow(cfg, w, *run, in, reading(drawW, coretest.At(drawAt)), coretest.Cfg.Load.Draw, midChange(false),
+		5*time.Minute, coretest.At(now))
 }
 
 // SOL-CORE-RAISE-AND-START.C3: a site measurement taken while the load's own
@@ -516,7 +510,7 @@ func TestUnmeasuredDrawCountsAtItsLowest(t *testing.T) {
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
 	for _, maxGap := range gaps {
 		t.Run(fmt.Sprintf("gap bound %s", maxGap), func(t *testing.T) {
-			cfg := Config{Grid: grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+			cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: maxGap, Smooth: 30 * time.Second}
 			var w Window
 			var run Run
 			for i := range 5 { // 0..20 s: the load draws 1000 W, measured, on 3000 W of surplus
@@ -536,7 +530,7 @@ func TestUnmeasuredDrawCountsAtItsLowest(t *testing.T) {
 				gridW, wantW float64
 			}{{50 * time.Second, -2000, 2000 + lowW}, {55 * time.Second, 1000, -1000 + lowW}} {
 				w = unmeasuredStep(cfg, &run, w, c.gridW, 1000, c.d, 20*time.Second, c.d)
-				if n := len(w.Samples); n == 0 || w.Samples[n-1].At != at(c.d) || w.Samples[n-1].W != c.wantW || len(w.Awaiting) != 0 {
+				if n := len(w.Samples); n == 0 || w.Samples[n-1].At != coretest.At(c.d) || w.Samples[n-1].W != c.wantW || len(w.Awaiting) != 0 {
 					t.Fatalf("at %s with the draw unmeasured: %+v, awaiting %+v; want a sample at once of %v W, the draw at its lowest",
 						c.d, w.Samples, w.Awaiting, c.wantW)
 				}
@@ -578,7 +572,7 @@ func TestUnmeasuredSiteMeasurementIsASampleAtOnce(t *testing.T) {
 			{"empty window", false, 0, -time.Minute},
 		} {
 			t.Run(fmt.Sprintf("%s/gap bound %s", c.name, maxGap), func(t *testing.T) {
-				cfg := Config{Grid: grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+				cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: maxGap, Smooth: 30 * time.Second}
 				var w Window
 				var run Run
 				for i := range 5 {
@@ -591,7 +585,7 @@ func TestUnmeasuredSiteMeasurementIsASampleAtOnce(t *testing.T) {
 				u := c.unmeasured
 				w = unmeasuredStep(cfg, &run, w, -2000, 1000, u, c.drawBefore, u)
 				n := len(w.Samples)
-				if n == 0 || w.Samples[n-1].At != at(u) || w.Samples[n-1].W != 2000+lowW || len(w.Awaiting) != 0 {
+				if n == 0 || w.Samples[n-1].At != coretest.At(u) || w.Samples[n-1].W != 2000+lowW || len(w.Awaiting) != 0 {
 					t.Fatalf("setup: %+v, awaiting %+v; want a sample at %s of %v W", w.Samples, w.Awaiting, u, 2000+lowW)
 				}
 				// The draw is measured again 5 s on; the unmeasured site
@@ -625,21 +619,21 @@ type pairer struct {
 }
 
 func newPairer(t *testing.T) *pairer {
-	return &pairer{t: t, cfg: Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
+	return &pairer{t: t, cfg: Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
 		mid: midChange(false)}
 }
 
 // tick advances to now with the latest grid and draw readings.
 func (p *pairer) tick(now time.Duration) {
 	in := Inputs{Grid: p.grid}
-	p.run = NextRun(p.cfg, p.run, in, at(now))
-	p.w = NextWindow(p.cfg, p.w, p.run, in, p.draw, drawB, p.mid, 5*time.Minute, at(now))
+	p.run = NextRun(p.cfg, p.run, in, coretest.At(now))
+	p.w = NextWindow(p.cfg, p.w, p.run, in, p.draw, coretest.Cfg.Load.Draw, p.mid, 5*time.Minute, coretest.At(now))
 }
 
 // sample returns the sample whose site measurement was received at d.
 func (p *pairer) sample(d time.Duration) (Sample, bool) {
 	for _, s := range p.w.Samples {
-		if s.At.Equal(at(d)) {
+		if s.At.Equal(coretest.At(d)) {
 			return s, true
 		}
 	}
@@ -659,7 +653,7 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	p := newPairer(t)
 	// The site exports 3000 W at 10 s; the load was last measured at 5 s
 	// drawing 3000 W.
-	p.draw, p.grid = reading(3000, at(5*time.Second)), reading(-3000, at(10*time.Second))
+	p.draw, p.grid = reading(3000, coretest.At(5*time.Second)), reading(-3000, coretest.At(10*time.Second))
 	p.tick(10 * time.Second)
 	if c, ok := p.w.Ceiling(); len(p.w.Samples) != 0 || !ok || c != 6000 {
 		t.Fatalf("at 10 s, the load last measured before the site: samples %+v, ceiling %v %v; want none, awaiting at 6000 W",
@@ -667,7 +661,7 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	}
 	// It stopped on its own just after its reading: its reading at 15 s
 	// shows 0 W, so the site's 3000 W of export was all the surplus.
-	p.draw = reading(0, at(15*time.Second))
+	p.draw = reading(0, coretest.At(15*time.Second))
 	p.tick(15 * time.Second)
 	if s, ok := p.sample(10 * time.Second); !ok || s.W != 3000 || len(p.w.Awaiting) != 0 {
 		t.Fatalf("the load stopped between its reading and the site's: %+v, awaiting %+v; want 3000 W", p.w.Samples, p.w.Awaiting)
@@ -675,22 +669,22 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	// It starts drawing 3000 W on its own just after the site measurement at
 	// 20 s: net of that later reading the site's export would look like
 	// 6000 W of surplus, where there are 3000 W.
-	p.grid = reading(-3000, at(20*time.Second))
+	p.grid = reading(-3000, coretest.At(20*time.Second))
 	p.tick(20 * time.Second)
-	p.draw = reading(3000, at(25*time.Second))
+	p.draw = reading(3000, coretest.At(25*time.Second))
 	p.tick(25 * time.Second)
 	if s, ok := p.sample(20 * time.Second); !ok || s.W != 3000 {
 		t.Fatalf("the load started between the site's reading and its own: %+v; want 3000 W", p.w.Samples)
 	}
 	// Measured at the same instant, they pair at once.
-	p.grid, p.draw = reading(-1000, at(30*time.Second)), reading(3000, at(30*time.Second))
+	p.grid, p.draw = reading(-1000, coretest.At(30*time.Second)), reading(3000, coretest.At(30*time.Second))
 	p.tick(30 * time.Second)
 	if s, ok := p.sample(30 * time.Second); !ok || s.W != 4000 {
 		t.Fatalf("measured together: %+v; want 4000 W at once", p.w.Samples)
 	}
 	// The load's reading arrives after the site's but before the tick: the
 	// draw just before is the one an earlier tick saw, 3000 W at 30 s.
-	p.grid, p.draw = reading(-1000, at(40*time.Second)), reading(500, at(42*time.Second))
+	p.grid, p.draw = reading(-1000, coretest.At(40*time.Second)), reading(500, coretest.At(42*time.Second))
 	p.tick(45 * time.Second)
 	if s, ok := p.sample(40 * time.Second); !ok || s.W != 1500 {
 		t.Fatalf("the load's reading newer than the site's at the tick: %+v; want 1500 W, net of the lower 500 W", p.w.Samples)
@@ -699,13 +693,13 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	// measured at 42 and then at 63 s. They wait, past the 12 s gap bound
 	// since the last sample, and its reading at 63 s pairs them all.
 	for _, d := range []time.Duration{50, 55, 60} {
-		p.grid = reading(-1000, at(d*time.Second))
+		p.grid = reading(-1000, coretest.At(d*time.Second))
 		p.tick(d * time.Second)
 	}
 	if len(p.w.Awaiting) != 3 || len(p.w.Samples) == 0 {
 		t.Fatalf("a slow load meter: %d awaiting, %d samples; want 3 awaiting, earlier samples kept", len(p.w.Awaiting), len(p.w.Samples))
 	}
-	p.draw = reading(2000, at(63*time.Second))
+	p.draw = reading(2000, coretest.At(63*time.Second))
 	p.tick(65 * time.Second)
 	for _, d := range []time.Duration{50, 55, 60} {
 		if s, ok := p.sample(d * time.Second); !ok || s.W != 1500 {
@@ -727,9 +721,9 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 // REQ-NO-OVERSTATED-SURPLUS-001.C4
 func TestSiteMeasurementPairedOnTheTickOfAHigherLoadReading(t *testing.T) {
 	p := newPairer(t)
-	p.grid, p.draw = reading(0, at(30*time.Second)), reading(0, at(30*time.Second))
+	p.grid, p.draw = reading(0, coretest.At(30*time.Second)), reading(0, coretest.At(30*time.Second))
 	p.tick(30 * time.Second)
-	p.grid, p.draw = reading(-1000, at(40*time.Second)), reading(3000, at(42*time.Second))
+	p.grid, p.draw = reading(-1000, coretest.At(40*time.Second)), reading(3000, coretest.At(42*time.Second))
 	p.tick(45 * time.Second)
 	if s, ok := p.sample(40 * time.Second); !ok || s.W != 1000 || len(p.w.Awaiting) != 0 {
 		t.Fatalf("the load started between the site's reading and its own, both seen at the tick: %+v, awaiting %+v; "+
@@ -750,10 +744,10 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	p := newPairer(t)
 	p.cfg.MaxGap = time.Minute
 	for d := time.Duration(0); d <= 20; d += 5 {
-		p.grid, p.draw = reading(-3000, at(d*time.Second)), reading(1000, at(d*time.Second))
+		p.grid, p.draw = reading(-3000, coretest.At(d*time.Second)), reading(1000, coretest.At(d*time.Second))
 		p.tick(d * time.Second)
 	}
-	p.grid = reading(-3000, at(25*time.Second)) // the load's meter falls silent
+	p.grid = reading(-3000, coretest.At(25*time.Second)) // the load's meter falls silent
 	p.tick(25 * time.Second)
 	if c, ok := p.w.Ceiling(); len(p.w.Awaiting) != 1 || len(p.w.Samples) != 5 || !ok || c != 4000 {
 		t.Fatalf("setup: %d awaiting (ceiling %v), %d samples", len(p.w.Awaiting), c, len(p.w.Samples))
@@ -763,7 +757,7 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 		t.Fatalf("the draw stale while a site measurement awaited it: %+v, awaiting %+v; want it a sample of %v W, the draw at its lowest",
 			p.w.Samples, p.w.Awaiting, 3000+lowW)
 	}
-	p.draw = reading(1000, at(55*time.Second))
+	p.draw = reading(1000, coretest.At(55*time.Second))
 	p.tick(55 * time.Second)
 	if s, _ := p.sample(25 * time.Second); s.W != 3000+lowW || len(p.w.Samples) != 6 {
 		t.Fatalf("the draw measured again: %+v; want the site measurement at 25 s unchanged", p.w.Samples)
@@ -772,7 +766,7 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	// The load's first reading ever arrives after the site measurement, and
 	// the first tick sees both.
 	p = newPairer(t)
-	p.grid, p.draw = reading(-3000, at(0)), reading(1000, at(3*time.Second))
+	p.grid, p.draw = reading(-3000, coretest.At(0)), reading(1000, coretest.At(3*time.Second))
 	p.tick(5 * time.Second)
 	if s, ok := p.sample(0); !ok || s.W != 3000+lowW || len(p.w.Awaiting) != 0 {
 		t.Fatalf("no load reading before the site measurement: %+v, awaiting %+v; want a sample of %v W", p.w.Samples, p.w.Awaiting, 3000+lowW)
@@ -781,9 +775,9 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	// though a tick saw it fresh and the reading after it is fresh. The site
 	// measurement before, at 25 s, is paired at the lower of its readings.
 	p = newPairer(t)
-	p.draw, p.grid = reading(1000, at(0)), reading(-3000, at(25*time.Second))
+	p.draw, p.grid = reading(1000, coretest.At(0)), reading(-3000, coretest.At(25*time.Second))
 	p.tick(25 * time.Second)
-	p.grid, p.draw = reading(-3000, at(32*time.Second)), reading(2000, at(33*time.Second))
+	p.grid, p.draw = reading(-3000, coretest.At(32*time.Second)), reading(2000, coretest.At(33*time.Second))
 	p.tick(35 * time.Second)
 	s25, ok25 := p.sample(25 * time.Second)
 	s32, ok32 := p.sample(32 * time.Second)
@@ -793,11 +787,11 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 
 	// First seen mid-change, paired once the load has responded.
 	p = newPairer(t)
-	p.draw, p.grid = reading(0, at(5*time.Second)), reading(-3000, at(10*time.Second))
+	p.draw, p.grid = reading(0, coretest.At(5*time.Second)), reading(-3000, coretest.At(10*time.Second))
 	p.mid = midChange(true)
 	p.tick(10 * time.Second)
 	p.mid = midChange(false)
-	p.draw = reading(0, at(15*time.Second))
+	p.draw = reading(0, coretest.At(15*time.Second))
 	p.tick(15 * time.Second)
 	if s, ok := p.sample(10 * time.Second); !ok || !s.MidChange || s.Mean != s.W {
 		t.Errorf("paired after the load responded: %+v; want it mid-change", p.w.Samples)
@@ -815,7 +809,7 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 // is still fresh, the window still holds its entry, the load's draw at it.
 // REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
 func TestWindowFollowsTheRun(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
 	var w Window
 	var run Run
 	for i := range 4 {
@@ -836,7 +830,7 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	}
 	r := at15
 	gap := windowStep(cfg, &r, w, 3000, 28*time.Second, 28*time.Second, false, time.Minute) // 13 s after the last
-	if ev := gap.Evidence(); len(ev.Samples) != 1 || ev.Samples[0].At != at(28*time.Second) {
+	if ev := gap.Evidence(); len(ev.Samples) != 1 || ev.Samples[0].At != coretest.At(28*time.Second) {
 		t.Errorf("after a 13 s gap: evidence %+v, want only the new sample", ev.Samples)
 	}
 	r = at15
@@ -844,7 +838,7 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	if quiet = windowStep(cfg, &r, quiet, 3000, 15*time.Second, 30*time.Second, false, time.Minute); len(quiet.Evidence().Samples) != 0 {
 		t.Errorf("13 s with no new reading kept %d samples as evidence, or the old reading came back", len(quiet.Evidence().Samples))
 	}
-	if x, ok := quiet.At(at(15 * time.Second)); !ok || x.W != 3000 || len(quiet.Samples) != 4 {
+	if x, ok := quiet.At(coretest.At(15 * time.Second)); !ok || x.W != 3000 || len(quiet.Samples) != 4 {
 		t.Errorf("13 s with no new reading, the 15 s site measurement still fresh: entry %+v (found %v), %d samples; want it held",
 			x, ok, len(quiet.Samples))
 	}
@@ -852,9 +846,9 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	// the draw counted at its lowest, and the earlier ones stay
 	// (SOL-CORE-RAISE-AND-START.C3).
 	r = at15
-	in := Inputs{Grid: reading(-3000, at(20*time.Second))}
-	r = NextRun(cfg, r, in, at(20*time.Second))
-	unmeasured := NextWindow(cfg, w, r, in, Reading{}, drawB, midChange(false), time.Minute, at(20*time.Second))
+	in := Inputs{Grid: reading(-3000, coretest.At(20*time.Second))}
+	r = NextRun(cfg, r, in, coretest.At(20*time.Second))
+	unmeasured := NextWindow(cfg, w, r, in, Reading{}, coretest.Cfg.Load.Draw, midChange(false), time.Minute, coretest.At(20*time.Second))
 	if n := len(unmeasured.Samples); n != 5 || unmeasured.Samples[n-1].W != 3000+lowW || !r.Active() {
 		t.Errorf("a site measurement with the draw unmeasured: %+v (run %+v), want 5 samples, the last of %v W", unmeasured.Samples, r, 3000+lowW)
 	}
@@ -864,8 +858,8 @@ func TestWindowFollowsTheRun(t *testing.T) {
 		d := time.Duration(i) * 5 * time.Second
 		long = windowStep(cfg, &run, long, 3000, d, d, false, time.Minute)
 	}
-	if first := long.Samples[0].At; first != at(135*time.Second) || len(long.Samples) != 13 {
-		t.Errorf("keep 1 min at 195 s: %d samples from %s, want 13 from 135 s", len(long.Samples), first.Sub(t0))
+	if first := long.Samples[0].At; first != coretest.At(135*time.Second) || len(long.Samples) != 13 {
+		t.Errorf("keep 1 min at 195 s: %d samples from %s, want 13 from 135 s", len(long.Samples), first.Sub(coretest.T0))
 	}
 	next := windowStep(cfg, &run, long, 1000, 200*time.Second, 200*time.Second, false, time.Minute)
 	if long.Samples[len(long.Samples)-1].At == next.Samples[len(next.Samples)-1].At ||
@@ -880,15 +874,15 @@ func TestWindowFollowsTheRun(t *testing.T) {
 // configuration makes an unmeasured load add to surplus.
 // REQ-NO-OVERSTATED-SURPLUS-001.C4
 func TestUnmeasuredDrawNeverCountsAboveZero(t *testing.T) {
-	cfg := Config{Grid: grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
 	for _, c := range []struct {
 		min, wantW float64
 	}{{-50, 2950}, {-200, 2800}, {0, 3000}, {100, 3000}, {math.NaN(), 3000}} {
-		b := drawB
+		b := coretest.Cfg.Load.Draw
 		b.Min = c.min
-		in := Inputs{Grid: reading(-3000, at(0))}
-		run := NextRun(cfg, Run{}, in, at(0))
-		w := NextWindow(cfg, Window{}, run, in, Reading{}, b, midChange(false), time.Minute, at(0))
+		in := Inputs{Grid: reading(-3000, coretest.At(0))}
+		run := NextRun(cfg, Run{}, in, coretest.At(0))
+		w := NextWindow(cfg, Window{}, run, in, Reading{}, b, midChange(false), time.Minute, coretest.At(0))
 		if len(w.Samples) != 1 || w.Samples[0].W != c.wantW {
 			t.Errorf("draw range from %v W: %+v, want one sample of %v W", c.min, w.Samples, c.wantW)
 		}
@@ -983,12 +977,12 @@ func TestRangeSpansTheMeasurementsAndTheCommands(t *testing.T) {
 	} {
 		p := newPairer(t)
 		p.mid = func(time.Time) Commands { return c.cmd }
-		p.grid, p.draw = reading(-1000, at(10*time.Second)), reading(1700, at(5*time.Second))
+		p.grid, p.draw = reading(-1000, coretest.At(10*time.Second)), reading(1700, coretest.At(5*time.Second))
 		p.tick(10 * time.Second)
-		if a, ok := p.w.At(at(10 * time.Second)); !ok || a.Draw != (Range{LowW: 1700, HighW: c.awaitW}) || a.W != 2700 {
+		if a, ok := p.w.At(coretest.At(10 * time.Second)); !ok || a.Draw != (Range{LowW: 1700, HighW: c.awaitW}) || a.W != 2700 {
 			t.Errorf("%s, awaiting: %+v, ok %v; want %v W to %v W, 2700 W", c.name, a, ok, 1700, c.awaitW)
 		}
-		p.draw = reading(1700, at(15*time.Second))
+		p.draw = reading(1700, coretest.At(15*time.Second))
 		p.tick(15 * time.Second)
 		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != c.want || s.W != 2700 {
 			t.Errorf("%s, paired: %+v, ok %v; want %+v, 2700 W", c.name, s, ok, c.want)
@@ -997,9 +991,9 @@ func TestRangeSpansTheMeasurementsAndTheCommands(t *testing.T) {
 	t.Run("no measurement after it", func(t *testing.T) {
 		p := newPairer(t)
 		p.mid = func(time.Time) Commands { return Commands{HighW: 2000} }
-		p.draw = reading(1700, at(5*time.Second))
+		p.draw = reading(1700, coretest.At(5*time.Second))
 		for _, d := range []time.Duration{10 * time.Second, 20 * time.Second, 30 * time.Second, 35 * time.Second} {
-			p.grid = reading(-1000, at(d))
+			p.grid = reading(-1000, coretest.At(d))
 			p.tick(d)
 		}
 		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != (Range{LowW: lowW, HighW: 2000}) {
@@ -1023,19 +1017,19 @@ func TestMeasurementAfterAReductionNarrowsOnlyBelowIt(t *testing.T) {
 		drawW float64
 		want  Range
 	}{
-		{"at the 2900 W reduced command", []Command{{at(12 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 3500}},
-		{"within the tolerance below it", []Command{{at(12 * time.Second), 2900}}, 2700, Range{LowW: 2700, HighW: 3500}},
-		{"below it by more than the tolerance", []Command{{at(12 * time.Second), 2900}}, 2500, Range{LowW: 2500, HighW: 2800}},
-		{"taken before the reduction", []Command{{at(16 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 2900}},
-		{"after a raise", []Command{{at(12 * time.Second), 4000}}, 3000, Range{LowW: 2800, HighW: 3000}},
-		{"after a raise, then a reduction", []Command{{at(11 * time.Second), 4000}, {at(12 * time.Second), 3000}}, 3000,
+		{"at the 2900 W reduced command", []Command{{coretest.At(12 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 3500}},
+		{"within the tolerance below it", []Command{{coretest.At(12 * time.Second), 2900}}, 2700, Range{LowW: 2700, HighW: 3500}},
+		{"below it by more than the tolerance", []Command{{coretest.At(12 * time.Second), 2900}}, 2500, Range{LowW: 2500, HighW: 2800}},
+		{"taken before the reduction", []Command{{coretest.At(16 * time.Second), 2900}}, 2900, Range{LowW: 2800, HighW: 2900}},
+		{"after a raise", []Command{{coretest.At(12 * time.Second), 4000}}, 3000, Range{LowW: 2800, HighW: 3000}},
+		{"after a raise, then a reduction", []Command{{coretest.At(11 * time.Second), 4000}, {coretest.At(12 * time.Second), 3000}}, 3000,
 			Range{LowW: 2800, HighW: 3500}},
 	} {
 		p := newPairer(t)
 		p.mid = func(time.Time) Commands { return Commands{HighW: 3500, Later: c.later, ToleranceW: 300} }
-		p.grid, p.draw = reading(500, at(10*time.Second)), reading(2800, at(5*time.Second))
+		p.grid, p.draw = reading(500, coretest.At(10*time.Second)), reading(2800, coretest.At(5*time.Second))
 		p.tick(10 * time.Second)
-		p.draw = reading(c.drawW, at(15*time.Second))
+		p.draw = reading(c.drawW, coretest.At(15*time.Second))
 		p.tick(15 * time.Second)
 		if s, ok := p.sample(10 * time.Second); !ok || s.Draw != c.want || s.GridW != 500 {
 			t.Errorf("%s: %+v, ok %v; want %+v from the 500 W grid reading", c.name, s, ok, c.want)
@@ -1060,7 +1054,7 @@ func TestMeasurementAfterAReductionNarrowsOnlyBelowIt(t *testing.T) {
 // DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
 func TestPreChangeMeasurementCappedOnceTheResponseTimeHasPassed(t *testing.T) {
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
-	cut := Commands{HighW: 3335, Settled: at(10 * time.Second), CapW: 3335}
+	cut := Commands{HighW: 3335, Settled: coretest.At(10 * time.Second), CapW: 3335}
 	for _, c := range []struct {
 		name            string
 		cmd             Commands
@@ -1078,22 +1072,22 @@ func TestPreChangeMeasurementCappedOnceTheResponseTimeHasPassed(t *testing.T) {
 		{"read at the end of the response time", cut, 4485, 10 * time.Second, Range{LowW: 4485, HighW: 3335}, 3335, Range{LowW: 3335, HighW: 3335}, false},
 		{"read after the response time", cut, 4485, ms(10500), Range{LowW: 4485, HighW: 4485}, 3335, Range{LowW: 3335, HighW: 4485}, false},
 		{"excess not known", Commands{HighW: 3335}, 4485, 5 * time.Second, Range{LowW: 4485, HighW: 4485}, 3335, Range{LowW: 3335, HighW: 4485}, false},
-		{"a usual 200 W excess", Commands{HighW: 3335, Settled: at(10 * time.Second), CapW: 3535}, 4485, 5 * time.Second,
+		{"a usual 200 W excess", Commands{HighW: 3335, Settled: coretest.At(10 * time.Second), CapW: 3535}, 4485, 5 * time.Second,
 			Range{LowW: 4485, HighW: 3535}, 3535, Range{LowW: 3535, HighW: 3535}, false},
-		{"a rise taking effect", Commands{HighW: 3000, Settled: at(10 * time.Second), CapW: 3000}, 2000, 5 * time.Second,
+		{"a rise taking effect", Commands{HighW: 3000, Settled: coretest.At(10 * time.Second), CapW: 3000}, 2000, 5 * time.Second,
 			Range{LowW: 2000, HighW: 3000}, 3000, Range{LowW: 2000, HighW: 3000}, false},
 	} {
 		p := newPairer(t)
 		p.mid = func(time.Time) Commands { return c.cmd }
-		p.grid, p.draw = reading(1000, at(ms(10800))), reading(c.beforeW, at(c.beforeAt))
+		p.grid, p.draw = reading(1000, coretest.At(ms(10800))), reading(c.beforeW, coretest.At(c.beforeAt))
 		p.tick(ms(10800))
-		if a, ok := p.w.At(at(ms(10800))); !ok || a.Draw != c.await || a.W != c.beforeW-1000 {
+		if a, ok := p.w.At(coretest.At(ms(10800))); !ok || a.Draw != c.await || a.W != c.beforeW-1000 {
 			t.Errorf("%s, awaiting: %+v, ok %v; want %+v, %v W", c.name, a, ok, c.await, c.beforeW-1000)
 		}
 		if math.IsNaN(c.afterW) {
 			p.tick(40 * time.Second)
 		} else {
-			p.draw = reading(c.afterW, at(15*time.Second))
+			p.draw = reading(c.afterW, coretest.At(15*time.Second))
 			p.tick(15 * time.Second)
 		}
 		want := c.paired
@@ -1107,9 +1101,9 @@ func TestPreChangeMeasurementCappedOnceTheResponseTimeHasPassed(t *testing.T) {
 	t.Run("paired on the tick it is first seen", func(t *testing.T) {
 		p := newPairer(t)
 		p.mid = func(time.Time) Commands { return cut }
-		p.grid, p.draw = reading(-500, at(5*time.Second)), reading(4485, at(5*time.Second))
+		p.grid, p.draw = reading(-500, coretest.At(5*time.Second)), reading(4485, coretest.At(5*time.Second))
 		p.tick(5 * time.Second)
-		p.grid, p.draw = reading(1000, at(ms(10800))), reading(3335, at(12*time.Second))
+		p.grid, p.draw = reading(1000, coretest.At(ms(10800))), reading(3335, coretest.At(12*time.Second))
 		p.tick(12 * time.Second)
 		if s, ok := p.sample(ms(10800)); !ok || s.Draw != (Range{LowW: 3335, HighW: 3335}) {
 			t.Errorf("%+v, ok %v; want 3335 W at both ends", s, ok)
