@@ -655,8 +655,10 @@ func TestCapReductionCountsTheLoadAtItsMeasuredDraw(t *testing.T) {
 // load at the high end of the range the window holds for the grid reading,
 // never at a draw reading paired with it any other way. A load commanded at
 // its 1400 W floor has paused, drawing 0 W, while the site balances at 0 W,
-// so surplus does not sustain the floor and a spell runs from +5 s with no
-// import. It resumes just after its reading at +19 s; the site measurement
+// so surplus does not sustain the floor and a spell runs from +0 s with no
+// import: the +0 s site measurement, still awaiting the load's next reading,
+// counts the load at its 1400 W command, the high end of its range, 1300 W
+// with the export margin taken off. It resumes just after its reading at +19 s; the site measurement
 // at +20 s shows 1000 W of import. Its latest reading, 0 W, is still fresh,
 // but the range for that site measurement reaches its 1400 W command, so the
 // spell counts the 1000 W the load can have caused: 1.39 Wh over the 5 s,
@@ -686,12 +688,12 @@ func TestFloorHoldCountsTheImportAtTheHighEndOfTheRange(t *testing.T) {
 		return got, on
 	}
 	for sec := 0; sec <= 15; sec += 5 {
-		if got, on := hold(sec, rd(0, sec), rd(0, sec-1)); got != cfg.FloorW || (sec > 0) != on {
-			t.Fatalf("at +%d s, paused at 0 W with the site at 0 W: %v W, hold %v; want the floor, held from +5 s", sec, got, on)
+		if got, on := hold(sec, rd(0, sec), rd(0, sec-1)); got != cfg.FloorW || !on {
+			t.Fatalf("at +%d s, paused at 0 W with the site at 0 W: %v W, hold %v; want the floor, held from +0 s", sec, got, on)
 		}
 	}
-	if s.SpellSince != at(5) || s.SpellImportWh != 0 {
-		t.Fatalf("setup: spell from %s with %v Wh, want from +5 s with none", s.SpellSince.Sub(t0), s.SpellImportWh)
+	if s.SpellSince != at(0) || s.SpellImportWh != 0 {
+		t.Fatalf("setup: spell from %s with %v Wh, want from +0 s with none", s.SpellSince.Sub(t0), s.SpellImportWh)
 	}
 	got, on := hold(20, rd(1000, 20), rd(0, 19))
 	if want := 1000 * 5.0 / 3600; math.Abs(s.SpellImportWh-want) > 1e-9 {

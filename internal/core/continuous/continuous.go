@@ -177,8 +177,10 @@ type Inputs struct {
 	// CapW is the lowest import cap in force; zero for none.
 	CapW float64
 	// Window is the site window, this tick's measurements included. A start
-	// or rise reads its evidence (site.Window.Evidence); the cut, the cap
-	// headroom and reductions and the floor hold read the whole of it.
+	// or rise reads its evidence (site.Window.Evidence), and the floor hold's
+	// judgement its evidence with the awaiting site measurements; the cut,
+	// the cap headroom and reductions and the floor hold's import tally read
+	// the whole of it.
 	Window site.Window
 }
 
@@ -814,14 +816,25 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 }
 
 // FloorHold bounds a spell at the floor that surplus, with the grid draw the
-// load's guaranteed draw entitles, does not sustain: the mean of the window's
-// samples over the smoothing span up to the newest, with the guaranteed draw
-// and less the export margin, falls short of the floor. Samples taken
-// mid-change count: they may justify holding or reducing draw, and the
-// floor hold does nothing else. It applies to a running load whose guaranteed
-// draw is below its floor, none included. Through the spell the load is held
-// at most at its floor, and it is stopped once the spell's unintended import
-// reaches the configured amount or the spell the configured time. The spell
+// load's guaranteed draw entitles, does not sustain: the mean surplus of the
+// current run over the smoothing span up to its newest site measurement
+// (see Config.recentMean), with the guaranteed draw and less the export
+// margin, falls short of the floor. Each site measurement counts the load at
+// the high end of its range, the end that keeps the judgement from its own
+// failure, holding a load whose floor surplus in fact sustains; import is
+// guarded by the cut and the spell's own bound
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). So a load
+// with no measurement of its own draw before a site measurement is never held
+// at its floor on the lowest plausible count alone. Site measurements still
+// awaiting the load's next measurement count, at their range as it stands,
+// and so do those taken mid-change, at the commands in force: the wait binds
+// a start or rise only. Site measurements from before a gap or stale data
+// that ended the run never start or extend a spell, and a tick whose run
+// holds no site measurement makes no judgement. It applies to a running load
+// whose guaranteed draw is below its floor, none included. Through the spell
+// the load is held at most at its floor, and it is stopped once the spell's
+// unintended import reaches the configured amount or the spell the
+// configured time. The spell
 // begins and ends only on fresh measurements: stale ones neither end nor
 // restart it, and its time runs on through them, but import accrues only
 // between ticks whose site and load measurements are both fresh. The import
@@ -998,17 +1011,24 @@ func (cfg Config) need(riseW float64) time.Duration {
 	return min(max(d, cfg.EvidenceMin), max(cfg.EvidenceFull, cfg.EvidenceMin))
 }
 
-// recentMean is the mean surplus of the window's samples received no more
-// than the smoothing span before the newest; ok is false with none.
+// recentMean is the surplus the floor hold judges on: the mean, over the
+// site measurements of the window's current run (its evidence, those still
+// awaiting the load's next measurement included) received no more than the
+// smoothing span before the newest of them, of each one's grid reading net
+// of the load's draw at the high end of its range. Mid-change ones count, at
+// the commands in force their range holds. ok is false when the run holds
+// none.
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
 func (cfg Config) recentMean(w site.Window) (float64, bool) {
-	latest, ok := w.Latest()
+	e := w.Evidence().Provisional()
+	latest, ok := e.Latest()
 	if !ok {
 		return 0, false
 	}
 	sum, n := 0.0, 0
-	for _, x := range w.Samples {
+	for _, x := range e.Samples {
 		if !x.At.Before(latest.At.Add(-cfg.Site.Smooth)) {
-			sum += x.W
+			sum += x.Draw.HighW - x.GridW
 			n++
 		}
 	}

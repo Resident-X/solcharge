@@ -1,0 +1,234 @@
+package continuous
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/site"
+)
+
+// holdRig drives the floor hold tick by tick through the site layer's run and
+// window, as the core does: each tick's grid and load readings advance the
+// run and the window, then the floor hold decides on them.
+type holdRig struct {
+	t     *testing.T
+	cfg   Config
+	drawB site.Bounds
+	t0    time.Time
+	s     State
+	run   site.Run
+	w     site.Window
+}
+
+func newHoldRig(t *testing.T) *holdRig {
+	cfg := Config{Site: site.Config{Grid: site.Bounds{MaxAge: time.Minute, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+		Smooth: 30 * time.Second}, FloorW: 1400, MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ExportMarginW: 100,
+		ToleranceW: 300, FloorHoldImportWh: 1000, FloorHoldTime: 10 * time.Minute}
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	return &holdRig{t: t, cfg: cfg, drawB: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}, t0: t0}
+}
+
+func (h *holdRig) at(sec int) time.Time { return h.t0.Add(time.Duration(sec) * time.Second) }
+
+func (h *holdRig) rd(w float64, sec int) site.Reading {
+	return site.Reading{Value: w, Received: h.at(sec)}
+}
+
+// hold is one tick at sec, with the latest grid and load readings, the
+// load's command and its guaranteed draw; it returns the floor hold's
+// command and whether the hold is in force.
+func (h *holdRig) hold(sec int, grid, draw site.Reading, cmdW, allowanceW float64) (float64, bool) {
+	h.t.Helper()
+	now := h.at(sec)
+	sin := site.Inputs{Grid: grid}
+	h.run = site.NextRun(h.cfg.Site, h.run, sin, now)
+	h.w = site.NextWindow(h.cfg.Site, h.w, h.run, sin, draw, h.drawB,
+		func(x time.Time) site.Commands { return h.s.Commanded(h.cfg, x) }, h.cfg.Keep(), now)
+	in := Inputs{Grid: grid, GridFresh: true, Draw: draw, DrawFresh: h.drawB.Fresh(draw, now), AllowanceW: allowanceW,
+		Window: h.w}
+	got, on, s := h.cfg.FloorHold(in, cmdW, h.s, now)
+	h.s = s
+	return got, on
+}
+
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a running load with no measurement
+// of its own draw before a site measurement is never held at its floor on
+// the lowest plausible count alone. A load commanded at 2000 W on 2200 W of
+// surplus has its first site measurement, at +0 s, with no load reading
+// before it: its meter reports 1 s after each site measurement, and each
+// decision comes with that reading. The low end counts the load at -50 W, the
+// bottom of its plausible range, 150 W of surplus; the high end at its 2000 W
+// reading after, 2200 W. Surplus sustains the floor at the high end on every
+// tick, so no spell begins, where a judgement on the low end held the load at
+// its floor from the first decision.
+// REQ-FLOOR-HOLD-BOUND-001.C3, OBL-OBJECTIVE-001.C3
+func TestFloorHoldCountsAnUnmeasuredLoadAtItsHighest(t *testing.T) {
+	h := newHoldRig(t)
+	h.s = State{}.Changed(h.cfg, h.at(-300), 0, 2000)
+	for sec := 0; sec <= 30; sec += 5 {
+		got, on := h.hold(sec+1, h.rd(2000-2200, sec), h.rd(2000, sec+1), 2000, 0)
+		if sec == 0 {
+			if x, _ := h.w.At(h.at(0)); x.Draw.LowW != -50 || x.Draw.HighW != 2000 {
+				t.Fatalf("setup: the +0 s site measurement counts the load from %v W to %v W, want -50 W to 2000 W",
+					x.Draw.LowW, x.Draw.HighW)
+			}
+		}
+		if on || got != 2000 || !h.s.SpellSince.IsZero() {
+			t.Fatalf("at +%d s, 2200 W of surplus under a load at 2000 W: %v W, hold %v, spell from %v; want no hold",
+				sec, got, on, h.s.SpellSince)
+		}
+	}
+}
+
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: site measurements from before a
+// gap that broke the run never start or extend a spell, and a tick whose
+// current run holds no site measurement makes no judgement. The site meter
+// reports at +0 s and +5 s with 500 W of surplus under a load at its 1400 W
+// floor, then falls silent: from +20 s the 15 s gap has ended the run. When
+// it reports again, at +25 s, surplus is 2200 W.
+//   - start: at +0 s and +5 s a guaranteed draw of the floor holds the load
+//     there, so no spell applies; it ends before +20 s. Neither the empty run
+//     at +20 s nor the +25 s measurement, the only one of the new run, starts
+//     a spell, where the recent mean over the whole window, 500 W at +20 s and
+//     1066 W at +25 s, would have.
+//   - extend: with no guaranteed draw a spell begins at +0 s; it carries on
+//     through the empty run at +20 s, and ends at +25 s on the new run's
+//     2200 W, where the mean across the gap would have kept it going.
+//   - time runs on: with a 20 s time bound, the spell that began at +0 s
+//     stops the load at +20 s, on the empty run's tick: no judgement then
+//     neither ends nor restarts it.
+//
+// REQ-FLOOR-HOLD-BOUND-001.C3, REQ-SUSTAINED-SURPLUS-001.C2
+func TestFloorHoldJudgesOnlyTheCurrentRun(t *testing.T) {
+	type want struct {
+		w  float64
+		on bool
+	}
+	for _, c := range []struct {
+		name      string
+		holdTime  time.Duration
+		allowance func(sec int) float64
+		want      map[int]want // by tick; ticks past the last are not run
+	}{
+		{"start", 0, func(sec int) float64 {
+			if sec < 20 {
+				return 1400
+			}
+			return 0
+		}, map[int]want{0: {1400, false}, 5: {1400, false}, 10: {1400, false}, 15: {1400, false}, 20: {1400, false}, 25: {1400, false}}},
+		{"extend", 0, func(int) float64 { return 0 },
+			map[int]want{0: {1400, true}, 5: {1400, true}, 10: {1400, true}, 15: {1400, true}, 20: {1400, true}, 25: {1400, false}}},
+		{"time runs on", 20 * time.Second, func(int) float64 { return 0 },
+			map[int]want{0: {1400, true}, 5: {1400, true}, 10: {1400, true}, 15: {1400, true}, 20: {0, true}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHoldRig(t)
+			if c.holdTime > 0 {
+				h.cfg.FloorHoldTime = c.holdTime
+			}
+			h.s = State{}.Changed(h.cfg, h.at(-300), 0, h.cfg.FloorW)
+			grid := h.rd(1400-500, 0)
+			for sec := 0; sec <= 25; sec += 5 {
+				wt, ok := c.want[sec]
+				if !ok {
+					break
+				}
+				switch sec {
+				case 5:
+					grid = h.rd(1400-500, 5)
+				case 25:
+					grid = h.rd(1400-2200, 25)
+				}
+				got, on := h.hold(sec, grid, h.rd(1400, sec), h.cfg.FloorW, c.allowance(sec))
+				if sec == 20 && h.run.Active() {
+					t.Fatalf("setup: the run survives the 15 s gap at +20 s")
+				}
+				if got != wt.w || on != wt.on {
+					t.Fatalf("at +%d s: %v W, hold %v; want %v W, hold %v", sec, got, on, wt.w, wt.on)
+				}
+				if c.name == "extend" && sec <= 20 && h.s.SpellSince != h.at(0) {
+					t.Fatalf("at +%d s: spell from %s, want from +0 s", sec, h.s.SpellSince.Sub(h.t0))
+				}
+			}
+		})
+	}
+}
+
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: site measurements still waiting for
+// the load's next measurement count in the judgement, at their range as it
+// stands at the decision. The site meter reports every 20 s, longer than the
+// 12 s gap a run survives, and the load's meter 1 s before each site
+// measurement, so every site measurement waits for the load's next reading
+// until its run has ended, and the run never holds a paired one. With 500 W
+// of surplus under a load at 2000 W, the spell still begins at the first
+// site measurement, counting the load at its 2000 W reading before it, and
+// the load is stopped at the 1 min time bound, where a judgement on paired
+// site measurements alone would leave it at its floor, importing, with no
+// spell to bound it.
+// REQ-FLOOR-HOLD-BOUND-001.C3, REQ-FLOOR-HOLD-BOUND-001.C1
+func TestFloorHoldJudgesSiteMeasurementsAwaitingTheLoad(t *testing.T) {
+	h := newHoldRig(t)
+	h.cfg.FloorHoldTime = time.Minute
+	h.s = State{}.Changed(h.cfg, h.at(-300), 0, 2000)
+	var grid, draw site.Reading
+	for sec := 0; sec <= 60; sec += 5 {
+		if sec%20 == 0 {
+			grid, draw = h.rd(2000-500, sec), h.rd(2000, sec-1)
+		}
+		got, on := h.hold(sec, grid, draw, 2000, 0)
+		if n := len(h.w.Evidence().Samples); n != 0 {
+			t.Fatalf("setup: at +%d s the run holds %d paired site measurements, want none", sec, n)
+		}
+		wantW := 1400.0
+		if sec == 60 {
+			wantW = 0
+		}
+		if !on || got != wantW || h.s.SpellSince != h.at(0) {
+			t.Fatalf("at +%d s, 500 W of surplus under a load at 2000 W: %v W, hold %v, spell from %v; want %v W held from +0 s",
+				sec, got, on, h.s.SpellSince, wantW)
+		}
+	}
+}
+
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: site measurements taken while a
+// change was taking effect count in the judgement, at the commands in force.
+// A load at its 1400 W floor is raised to 2000 W at -2 s; the +0 s site
+// measurement, inside the 10 s response time, shows 2200 W of import with the
+// load still read at 1400 W just before and after it. The commands in force
+// count it at 2000 W, 2000 W less 2200 W of import: no surplus at all. A spell
+// begins on it, as one would on the low end, so the mid-change measurement is
+// neither left out (no judgement, no spell) nor counted by its readings
+// alone. A second load, with surplus of 1600 W at its 2000 W command but
+// 1000 W at its 1400 W readings, is not held: the commands in force carry
+// it, where its readings alone would hold it at its floor.
+// REQ-FLOOR-HOLD-BOUND-001.C3, OBL-OBJECTIVE-001.C3
+func TestFloorHoldCountsAMidChangeMeasurementAtTheCommandsInForce(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		gridW float64
+		on    bool
+	}{
+		{"import", 2200, true},
+		{"surplus at the commands in force", 400, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHoldRig(t)
+			h.s = State{}.Changed(h.cfg, h.at(-300), 0, h.cfg.FloorW)
+			h.s = h.s.Changed(h.cfg, h.at(-2), h.cfg.FloorW, 2000)
+			// The load's reading at -1 s, seen with a site measurement 40 s
+			// old, which a run started at +0 s leaves out.
+			h.hold(-1, h.rd(0, -40), h.rd(1400, -1), 2000, 0)
+			got, on := h.hold(1, h.rd(c.gridW, 0), h.rd(1400, 1), 2000, 0)
+			if e := h.w.Evidence().Provisional(); len(e.Samples) != 1 {
+				t.Fatalf("setup: the run holds %d site measurements, want the +0 s one alone", len(e.Samples))
+			}
+			x, ok := h.w.At(h.at(0))
+			if !ok || !x.MidChange || x.Draw.HighW != 2000 || x.Draw.LowW != 1400 {
+				t.Fatalf("setup: the +0 s site measurement %+v (found %v), want mid-change, from 1400 W to 2000 W", x, ok)
+			}
+			if on != c.on {
+				t.Fatalf("on %v W of grid draw mid-change: %v W, hold %v; want hold %v", c.gridW, got, on, c.on)
+			}
+		})
+	}
+}
