@@ -3,9 +3,30 @@ type: deliverable
 category: solution
 title: The installation configuration is read strictly and refused whole when it is incomplete, ambiguous or unusable, and the charger's device type is declared in full
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Reads the installer's one YAML installation configuration strictly into the decision core's configuration, refuses a file with any unrecognised, repeated, out-of-range, missing-hard-limit, unsupported-type, unmeasured-load or never-runnable item while naming every problem in one report, declares the charger device type completely, and gives the artefact a command that validates a file without controlling anything.
+
+  Settled before build:
+  - Defaults: every safety-bounding value (hard limits, the site's import limit and how long import may stay above it, measurement freshness bounds and plausible ranges, fallback grace, fail-safe confirmation time) must be set in the file; a control tuning value left out takes its built-in default from the tuning record.
+  - Units: every hard limit, the site's and each load's, is written in amps. An amp limit is enforced on commanded current, and a load known only in watts is counted at the lowest plausible voltage. The import limit is in watts. The installation value holds amps and gives the core a watt configuration for a given voltage on each decision; it does not hold one fixed core configuration. The voltage used is the load's fresh reported voltage, otherwise the nominal voltage its declared variant states; voltage is an optional measurement and never makes surplus stale. Each declared variant states a nominal voltage and a plausible voltage range; a reported voltage outside that range is ignored in favour of the nominal one, and the range's low end is the lowest plausible voltage used for watt-only loads.
+  - Defaults table: one table in the configuration package is the tuning record. Its values are the predecessor's defaults, mapped as the parity harness maps them. The loss bound and the command retry interval and count are tuning values with defaults.
+  - The tolerances and plausible ranges commissioning applies are added to this reader by the commissioning slice, not here.
+  - Out of range means structural rules only: finite numbers of the right type and sign, positive durations, values inside the declaration's commandable range, and cross-field checks that the load could ever run. A value that would loosen a declared protection is refused. The predecessor's judgement ranges are not carried over.
+  - The charger declares one variant now (single phase, as the predecessor ran); three phase is a later variant.
+  - The site measurement binding's keys (topic, field, unit, scale, sign, plausible range, freshness bound) are defined here so the measurement-link slice only consumes them.
+
+  - A load's own draw source is met by its declaration listing a reported draw measurement, or else by a broker binding; a load with neither is refused.
+  - Site hard limit in a one-load build: the load's maximum given to the core is the lower of its own hard limit and the site's, so the total commanded draw never exceeds the site limit.
+  - Import limit: it must be written in the file; 0 means the site has no import limit, as in the predecessor and the core, and the example says so.
+  - Loss bound default: 60 s (the predecessor's control timeout value, well above its 10 s meter interval), not the parity harness's one-second shim value. A file whose loss bound does not exceed the load's reporting interval is refused as never runnable.
+  - YAML library: the maintained successor of the predecessor's library (go.yaml.in/yaml/v3). Duplicate and unknown keys are reported together by walking the parsed node tree.
+  - Production code imports neither the parity harness nor the oracle; a test may use the parity harness to check the defaults table against the predecessor.
+  Placement (new seams; nothing to reuse):
+  - internal/config: strict read, then one validation returning every problem with its place in the file, then an installation value that embeds the core's configuration plus the items the core does not hold (site hard limit, measurement bindings, device type and variant, fail-safe confirmation time). The core's types are not changed. Validation is a library function that the command, the run mode and the command gate all call. Later slices add their own sections to this one reader rather than starting a second.
+  - internal/device: the device-type declaration, one registry and one completeness check that serves compiled drivers now and device profiles later, with the charger's declaration entered.
+  - cmd/solcharge: the validate subcommand.
+  - Rejected: copying the predecessor's config package (it defaults hard limits and uses judgement ranges); generalising the parity harness's mapping (test-only, maps the predecessor's units).
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
@@ -45,6 +66,10 @@ links:
     type: targets
   - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 brief reviewer (independent executor)
+  fingerprint: 8d8542dce6b943c874607677667aabf5483d7498603d0850f696149bd49b5c86
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-INSTALLATION-CONFIG.C4
     class: whole-set

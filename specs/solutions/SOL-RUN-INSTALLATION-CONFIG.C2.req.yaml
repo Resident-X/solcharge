@@ -1,12 +1,12 @@
 id: SOL-RUN-INSTALLATION-CONFIG.C2
 type: criterion
-title: No hard limit has a default
+title: No safety-bounding value has a default
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A file in which the site, or any controlled load, has no explicitly set hard limit is refused and the missing limit named; no hard limit is ever filled from a default, and a value the file sets to tighten a device type's declared protection is accepted while one that would loosen it is refused and named. Out of scope: limits set at run time, which this slice does not accept from any source.
+text: |
+  A file that leaves out any value that bounds safety (the site's and each controlled load's hard limit, the site's import limit and how long import may stay above it, each measurement's freshness bound and plausible range, the fallback grace, the fail-safe confirmation time) is refused and every missing value named; no such value is ever filled from a default, and an import limit the file sets to 0 means no import limit while an omitted one is refused. A value the file sets to tighten a device type's declared protection is accepted while one that would loosen it is refused and named. Out of scope: limits set at run time, which this slice does not accept from any source, and the tolerances commissioning applies (the commissioning slice).
 links:
   - target: SOL-RUN-INSTALLATION-CONFIG
     type: criterion-of

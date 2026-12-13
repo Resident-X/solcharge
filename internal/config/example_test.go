@@ -1,0 +1,198 @@
+package config
+
+import (
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/Resident-X/solcharge/internal/device"
+)
+
+const examplePath = "../../examples/ocpp-charger.yaml"
+
+func readExample(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(examplePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// DEC-INSTALLATION-CONFIG-STRICT-YAML: the commented example for the charger
+// device type passes validation, sets the charger's type, and sets an import
+// limit of 0, which the example explains means none.
+func TestExampleValidates(t *testing.T) {
+	ex := readExample(t)
+	in, err := ReadFile(examplePath, device.Compiled())
+	if err != nil {
+		t.Fatalf("the shipped example is refused:\n%v", err)
+	}
+	if len(in.Loads) != 1 || in.Loads[0].Declaration.Type != device.Charger.Type {
+		t.Errorf("the example does not describe one %s load", device.Charger.Type)
+	}
+	if !strings.Contains(ex, "0 means the site has no import limit") {
+		t.Error("the example does not say that an import limit of 0 means none")
+	}
+}
+
+// DEC-INSTALLATION-CONFIG-STRICT-YAML: every value the example sets has a
+// short explanation in a comment directly above it, or above the section it
+// opens.
+func TestExampleExplainsEveryValue(t *testing.T) {
+	lines := strings.Split(readExample(t), "\n")
+	key := regexp.MustCompile(`^(\s*)(- )?([a-z_]+):`)
+	for i, l := range lines {
+		m := key.FindStringSubmatch(l)
+		if m == nil || strings.HasPrefix(strings.TrimSpace(l), "#") {
+			continue
+		}
+		prev := ""
+		if i > 0 {
+			prev = strings.TrimSpace(lines[i-1])
+		}
+		explained := strings.HasPrefix(prev, "#") || prev == "-" ||
+			strings.HasPrefix(prev, "- #") || strings.HasSuffix(prev, ":") || m[3] == "site" || m[3] == "max_w"
+		if !explained {
+			t.Errorf("line %d (%s) has no explanation above it", i+1, strings.TrimSpace(l))
+		}
+	}
+}
+
+// DEC-INSTALLATION-CONFIG-STRICT-YAML: the example lists every tuning value
+// once, as a commented-out line at its built-in default; uncommented, they
+// read back as exactly the built-in tuning record, so they cannot drift.
+func TestExampleTuningDefaultsMatchBuiltIn(t *testing.T) {
+	ex := readExample(t)
+	i := strings.Index(ex, "\n# tuning:\n")
+	if i < 0 {
+		t.Fatal("the example has no commented-out tuning section")
+	}
+	var keys []string
+	var block strings.Builder
+	block.WriteString("tuning:\n")
+	value := regexp.MustCompile(`^#   ([a-z_]+): (.+)$`)
+	explained := false
+	for _, l := range strings.Split(ex[i+len("\n# tuning:\n"):], "\n") {
+		if strings.HasPrefix(l, "#   # ") {
+			explained = true
+			continue
+		}
+		m := value.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		if !explained {
+			t.Errorf("tuning value %s has no explanation above it", m[1])
+		}
+		explained = false
+		keys = append(keys, m[1])
+		block.WriteString("  " + m[1] + ": " + m[2] + "\n")
+	}
+	if !slices.Equal(keys, TuningKeys()) {
+		t.Errorf("the example lists tuning values %q, want every one of %q once, in that order", keys, TuningKeys())
+	}
+	// Read the uncommented block as a file's tuning section would be.
+	r := &reader{}
+	var doc = mustNode(t, block.String())
+	got := readTuning(r.section(doc, doc, "", topKeys).sub("tuning", TuningKeys()))
+	if len(r.problems) > 0 {
+		t.Fatalf("the commented tuning lines do not read:\n%s", r.problems.Error())
+	}
+	if got != DefaultTuning() {
+		t.Errorf("the example's commented defaults\n%+v\ndiffer from the built-in ones\n%+v", got, DefaultTuning())
+	}
+	// And the check is real: one changed default is caught.
+	r2 := &reader{}
+	changed := mustNode(t, strings.Replace(block.String(), "export_margin_w: 100", "export_margin_w: 101", 1))
+	if readTuning(r2.section(changed, changed, "", topKeys).sub("tuning", TuningKeys())) == DefaultTuning() {
+		t.Error("a changed commented default reads back equal to the built-in one")
+	}
+}
+
+// DEC-INSTALLATION-CONFIG-STRICT-YAML: each report line gives a place in the
+// file and plain words, with no source path or internal identifier.
+func TestReportInPlainWords(t *testing.T) {
+	rep := refused(t, edit(t, "  hard_limit_a: 40\n", "  hard_limt_a: 40\n", "type: ocpp-charger", "type: nope",
+		"    freshness: 50s\n", "    freshness: 0s\n")+"  loss_bound: 1s\n  retry_count: x\n")
+	place := regexp.MustCompile(`^line \d+, column \d+: [a-z_\[\]0-9.]+: \S`)
+	internal := regexp.MustCompile(`\.go\b|internal/|config\.|device\.|core\.|yaml\.|[A-Z][a-z]+[A-Z]\w*|\bnil\b|\bstruct\b|%!`)
+	for _, p := range rep {
+		s := p.String()
+		if strings.Contains(s, "\n") || !place.MatchString(s) {
+			t.Errorf("not one line giving its place in the file: %q", s)
+		}
+		if m := internal.FindString(s); m != "" {
+			t.Errorf("%q names %q, which an installer cannot act on", s, m)
+		}
+	}
+	if n := strings.Count(Report(rep).Error(), "\n") + 1; n != len(rep) {
+		t.Errorf("the report has %d lines for %d problems", n, len(rep))
+	}
+}
+
+// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the YAML library is the module's
+// one dependency, named in go.mod with why the standard library lacks it; no
+// production package imports the parity harness or the oracle.
+func TestDependenciesAndImports(t *testing.T) {
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reqs []string
+	inBlock := false
+	for _, l := range strings.Split(string(mod), "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(l, "require ("):
+			inBlock = true
+		case inBlock && l == ")":
+			inBlock = false
+		case inBlock && l != "" && !strings.HasPrefix(l, "//"):
+			reqs = append(reqs, strings.Fields(l)[0])
+		case strings.HasPrefix(l, "require "):
+			reqs = append(reqs, strings.Fields(l)[1])
+		}
+	}
+	if !slices.Equal(reqs, []string{"go.yaml.in/yaml/v3"}) {
+		t.Errorf("the module requires %q, want only go.yaml.in/yaml/v3", reqs)
+	}
+	if !strings.Contains(string(mod), "standard\n// library has no YAML reader") {
+		t.Error("go.mod does not say why the standard library does not cover YAML")
+	}
+	for _, dir := range []string{".", "../device", "../../cmd/solcharge"} {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		for _, f := range files {
+			if strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, im := range af.Imports {
+				path, _ := strconv.Unquote(im.Path.Value)
+				if strings.HasSuffix(path, "internal/parity") || strings.HasSuffix(path, "internal/oracle") {
+					t.Errorf("%s imports %s", f, path)
+				}
+			}
+		}
+	}
+}
+
+func mustNode(t *testing.T, s string) *yaml.Node {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(s), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Content[0]
+}

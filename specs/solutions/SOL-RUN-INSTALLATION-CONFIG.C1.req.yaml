@@ -2,11 +2,11 @@ id: SOL-RUN-INSTALLATION-CONFIG.C1
 type: criterion
 title: A misspelt, repeated or out-of-range item refuses the whole file and every problem is named in one report
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Given one installation configuration file, every unknown key, every repeated key and every value outside its allowed range is found in a single read and named in one report by its place in the file, and the whole file is refused: no part of a refused file reaches the decision core. A file with none of these problems is read into the decision core's configuration for every load it describes, with each value it gives and nothing invented. Out of scope: run-time changes to the standing policy and one-off requests, which are never read from this file, and device profiles for message-broker devices (TSK-DEVICE-ONBOARDING).
+text: |
+  Given one installation configuration file, every problem of every kind these criteria name (an unknown key, a repeated key, a value outside its allowed range, a missing safety-bounding value, a loosened protection, an unsupported device type or variant, a load without its own measurement, a never-runnable setting, more than one load, an incomplete measurement binding) is found in a single read and named in one report by its place in the file, and the whole file is refused: no part of a refused file reaches the decision core. A file with none of these problems is read into the decision core's configuration for every load it describes, with each value it gives; a control tuning value it leaves out takes its built-in default, and no safety-bounding value is ever filled in. Out of scope: run-time changes to the standing policy and one-off requests, which are never read from this file, and device profiles for message-broker devices (TSK-DEVICE-ONBOARDING).
 links:
   - target: SOL-RUN-INSTALLATION-CONFIG
     type: criterion-of

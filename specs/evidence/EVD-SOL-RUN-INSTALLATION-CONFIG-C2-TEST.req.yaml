@@ -1,0 +1,16 @@
+id: EVD-SOL-RUN-INSTALLATION-CONFIG-C2-TEST
+type: evidence
+title: test evidence for SOL-RUN-INSTALLATION-CONFIG.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T12:39:20.991399Z"
+artifact:
+  kind: external
+  reference: internal/config/config_test.go::TestSafetyValuesHaveNoDefault,TestProtectionsTightenNeverLoosen,TestLoadLimitNoLooserThanDevice
+  artifact_version: 788791bd16f9230c5490bdfe91b0c53e6947f1a8
+attested_by: crun-3f310f14cd7abca4
+links:
+  - target: SOL-RUN-INSTALLATION-CONFIG.C2
+    type: satisfies

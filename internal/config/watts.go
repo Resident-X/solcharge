@@ -1,0 +1,120 @@
+package config
+
+import (
+	"math"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/device"
+)
+
+// Voltage is the voltage load i is reckoned at for a decision at now: its
+// reported voltage when that is fresh, by the freshness bound of its own draw
+// reading it arrives with, and inside its variant's plausible range (edges
+// included), otherwise its variant's nominal voltage. A voltage is an
+// optional measurement: a stale or missing one never makes surplus stale
+// (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+func (in *Installation) Voltage(i int, reported site.Reading, now time.Time) float64 {
+	l := in.Loads[i]
+	b := site.Bounds{MaxAge: l.Draw.Freshness, Min: l.Variant.MinV, Max: l.Variant.MaxV}
+	if b.Fresh(reported, now) {
+		return reported.Value
+	}
+	return l.Variant.NominalV
+}
+
+// CoreConfig is the decision core's configuration for load i at a decision at
+// now, in watts at the voltage [Installation.Voltage] chooses from the
+// reported one. Hard limits are held in amps (DEF-HARD-LIMIT); the load's
+// maximum handed to the core is the lower of its own hard limit and the
+// site's, and of its declared maximum, in whole steps, so its commanded
+// current never exceeds either limit at that voltage. A load commanded only
+// in watts is counted against those limits at the low end of its variant's
+// plausible voltage range, so its current is never undercounted. Tuning
+// values written in amps are turned into watts at the same voltage.
+func (in *Installation) CoreConfig(i int, reported site.Reading, now time.Time) core.Config {
+	return in.coreAt(i, in.Voltage(i, reported, now))
+}
+
+// coreAt is the decision core's configuration for load i at voltage v. It is
+// the one place a load's limits, step and voltage are combined, so the guard
+// against a load that could never run judges what it builds.
+func (in *Installation) coreAt(i int, v float64) core.Config {
+	l, t := in.Loads[i], in.Tuning
+	d := l.Declaration
+	limitA := math.Min(l.HardLimitA, in.Site.HardLimitA)
+
+	var floorW, maxW, stepW, failSafeW float64
+	switch d.Unit {
+	case device.Watts:
+		stepW = d.Resolution
+		floorW = d.Min
+		maxW = stepDown(math.Min(d.Max, limitA*l.Variant.MinV), stepW)
+		failSafeW = d.FailSafe.MaxLevel
+	default:
+		maxA := stepDown(math.Min(d.Max, limitA), l.StepA)
+		floorW, maxW, stepW = d.Min*v, maxA*v, l.StepA*v
+		failSafeW = d.FailSafe.MaxLevel * v
+	}
+
+	sc := site.Config{
+		Grid:   site.Bounds{MaxAge: in.Site.Grid.Freshness, Min: in.Site.Grid.MinW, Max: in.Site.Grid.MaxW},
+		MaxGap: t.MaxGap,
+		Smooth: t.SmoothWindow,
+	}
+	return core.Config{
+		Site: sc,
+		Load: core.Load{
+			FloorW:          floorW,
+			Draw:            site.Bounds{MaxAge: l.Draw.Freshness, Min: l.Draw.MinW, Max: l.Draw.MaxW},
+			Protections:     l.Protections,
+			Alternative:     d.Alternative,
+			FailSafeTime:    l.FailSafeAfter,
+			FailSafeW:       failSafeW,
+			AlwaysAvailable: d.AlwaysAvailable,
+		},
+		Control: continuous.Config{
+			MaxW:          maxW,
+			StepW:         stepW,
+			ResponseTime:  d.ResponseTime,
+			ExportMarginW: t.ExportMarginW,
+			HysteresisW:   t.HysteresisA * v,
+			StartTime:     t.StartTime,
+			EvidencePerW:  time.Duration(float64(t.EvidencePerA) / v),
+			EvidenceMin:   t.EvidenceMin,
+			EvidenceFull:  t.EvidenceFull,
+			ToleranceW:    t.ToleranceA * v,
+			UnderdrawTime: t.UnderdrawTime,
+			HeadroomW:     t.HeadroomA * v,
+
+			CycleCuts:       t.CycleCuts,
+			CycleInterval:   t.CycleInterval,
+			CycleTolerance:  t.CycleTolerance,
+			CycleWindow:     t.CycleWindow,
+			CycleSwingShare: t.CycleSwingShare,
+
+			CapTime:     in.Site.ImportLimitTime,
+			CapInterval: t.CapInterval,
+
+			FloorHoldImportWh: t.FloorHoldImportWh,
+			FloorHoldTime:     t.FloorHoldTime,
+		},
+		ImportLimitW:  in.Site.ImportLimitW,
+		StaleGrace:    in.Site.FallbackGrace,
+		MinOffHold:    t.MinOffHold,
+		LossBound:     t.LossBound,
+		RetryInterval: t.RetryInterval,
+		RetryCount:    t.RetryCount,
+	}
+}
+
+// stepDown is x rounded down to a whole number of steps, never above x.
+func stepDown(x, step float64) float64 {
+	n := math.Floor(x / step)
+	if (n+1)*step <= x {
+		n++ // x/step fell just short of a whole number it equals
+	}
+	return n * step
+}

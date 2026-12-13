@@ -1,0 +1,136 @@
+package config
+
+import "time"
+
+// Tuning is the control tuning: values that shape automatic behaviour and
+// bound no safety, so a file may leave any of them out
+// (DEC-INSTALLATION-CONFIG-STRICT-YAML). Values written in amps are turned
+// into watts at the voltage of each decision, as the hard limits are.
+type Tuning struct {
+	SmoothWindow, MaxGap time.Duration
+
+	ExportMarginW float64
+	HysteresisA   float64
+	StartTime     time.Duration
+
+	EvidencePerA, EvidenceMin, EvidenceFull time.Duration
+
+	ToleranceA    float64
+	UnderdrawTime time.Duration
+	HeadroomA     float64
+
+	CycleCuts       int
+	CycleInterval   time.Duration
+	CycleTolerance  float64
+	CycleWindow     time.Duration
+	CycleSwingShare float64
+
+	CapInterval time.Duration
+
+	FloorHoldImportWh float64
+	FloorHoldTime     time.Duration
+
+	MinOffHold     time.Duration
+	LossBound      time.Duration
+	RetryInterval  time.Duration
+	RetryCount     int
+	ReportInterval time.Duration
+}
+
+// tuningEntry is one row of the tuning record: the key a file sets it by, its
+// built-in default, and the field it fills. Every value, whatever its kind, is
+// at least zero and must be above zero unless zeroOK: a row that refuses zero
+// is one where zero would leave the load never started or never confirmed, or
+// the rule it tunes unable to act (REQ-CONFIG-REFUSED-001.C4). A row allows
+// zero only where zero has a meaning, such as no margin or never.
+type tuningEntry struct {
+	key    string
+	def    any // time.Duration, float64 or int, the field's type
+	zeroOK bool
+	field  func(*Tuning) any
+}
+
+// tuningRecord is the tuning record: every tuning value with its built-in
+// default. The defaults are the predecessor's own defaults, mapped as the
+// parity comparison maps them (DEC-REBUILD-WITH-PREDECESSOR-PARITY); the loss
+// bound, the retry interval and the retry count are the core's own. A test
+// keeps the commented example in step with this table.
+var tuningRecord = []tuningEntry{
+	{"smooth_window", 30 * time.Second, false, func(t *Tuning) any { return &t.SmoothWindow }},
+	{"max_gap", 60 * time.Second, false, func(t *Tuning) any { return &t.MaxGap }},
+	{"export_margin_w", 100.0, true, func(t *Tuning) any { return &t.ExportMarginW }},
+	{"hysteresis_a", 0.4, true, func(t *Tuning) any { return &t.HysteresisA }},
+	{"start_time", 2 * time.Minute, false, func(t *Tuning) any { return &t.StartTime }},
+	{"evidence_per_a", 2 * time.Second, false, func(t *Tuning) any { return &t.EvidencePerA }},
+	{"evidence_min", 10 * time.Second, false, func(t *Tuning) any { return &t.EvidenceMin }},
+	{"evidence_full", 2 * time.Minute, false, func(t *Tuning) any { return &t.EvidenceFull }},
+	{"tolerance_a", 1.5, false, func(t *Tuning) any { return &t.ToleranceA }},
+	{"underdraw_time", 45 * time.Second, false, func(t *Tuning) any { return &t.UnderdrawTime }},
+	{"headroom_a", 2.0, true, func(t *Tuning) any { return &t.HeadroomA }},
+	{"cycle_cuts", 3, true, func(t *Tuning) any { return &t.CycleCuts }},
+	{"cycle_interval", 10 * time.Minute, false, func(t *Tuning) any { return &t.CycleInterval }},
+	{"cycle_tolerance", 0.35, true, func(t *Tuning) any { return &t.CycleTolerance }},
+	{"cycle_window", 3 * time.Minute, false, func(t *Tuning) any { return &t.CycleWindow }},
+	{"cycle_swing_share", 0.5, true, func(t *Tuning) any { return &t.CycleSwingShare }},
+	{"cap_interval", 30 * time.Second, false, func(t *Tuning) any { return &t.CapInterval }},
+	{"floor_hold_import_wh", 20.0, true, func(t *Tuning) any { return &t.FloorHoldImportWh }},
+	{"floor_hold_time", 10 * time.Minute, false, func(t *Tuning) any { return &t.FloorHoldTime }},
+	{"min_off_hold", 5 * time.Minute, true, func(t *Tuning) any { return &t.MinOffHold }},
+	{"loss_bound", time.Minute, false, func(t *Tuning) any { return &t.LossBound }},
+	{"retry_interval", 5 * time.Minute, false, func(t *Tuning) any { return &t.RetryInterval }},
+	{"retry_count", 1, true, func(t *Tuning) any { return &t.RetryCount }},
+	{"report_interval", 10 * time.Second, false, func(t *Tuning) any { return &t.ReportInterval }},
+}
+
+// TuningKeys are the keys of every tuning value, in the record's order.
+func TuningKeys() []string {
+	keys := make([]string, len(tuningRecord))
+	for i, e := range tuningRecord {
+		keys[i] = e.key
+	}
+	return keys
+}
+
+// DefaultTuning is every tuning value at its built-in default.
+func DefaultTuning() Tuning {
+	var t Tuning
+	for _, e := range tuningRecord {
+		set(e.field(&t), e.def)
+	}
+	return t
+}
+
+func set(field, v any) {
+	switch f := field.(type) {
+	case *time.Duration:
+		*f = v.(time.Duration)
+	case *float64:
+		*f = v.(float64)
+	case *int:
+		*f = v.(int)
+	}
+}
+
+// readTuning reads the tuning section over the defaults.
+func readTuning(s *section) Tuning {
+	t := DefaultTuning()
+	for _, e := range tuningRecord {
+		if !s.has(e.key) {
+			continue
+		}
+		var v any
+		var ok bool
+		switch e.def.(type) {
+		case time.Duration:
+			v, ok = s.duration(e.key, e.zeroOK)
+		case float64:
+			v, ok = s.atLeast(e.key, 0, !e.zeroOK)
+		case int:
+			v, ok = s.count(e.key, e.zeroOK)
+		}
+		if ok {
+			set(e.field(&t), v)
+		}
+	}
+	return t
+}

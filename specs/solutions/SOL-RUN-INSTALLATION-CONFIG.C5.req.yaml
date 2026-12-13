@@ -2,11 +2,11 @@ id: SOL-RUN-INSTALLATION-CONFIG.C5
 type: criterion
 title: The artefact validates a configuration without controlling anything, and the shipped example passes
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The artefact has a validate command that reads a configuration file, prints the report of criterion 1 in plain words an installer can act on without the source tree, and exits with failure on a refused file and success otherwise. A commented example configuration for the charger device type, explaining each hard limit, is validated by a test. The YAML library is the module's one new dependency, named with why the standard library does not cover it. Out of scope: packaging the example into a release (the release slice).
+  The artefact has a validate command that reads a configuration file, prints the report of criterion 1 one problem per line, each giving its place in the file and the problem in plain words an installer, or an assistant helping one, can act on without the source tree (no source paths or internal identifiers), and exits with failure on a refused file and success otherwise. A commented example configuration for the charger device type gives a short explanation of every value the file must set (including that an import limit of 0 means none) and lists every tuning value as a commented-out line at its built-in default with a short explanation; a test validates the example, and a test checks that each commented default equals the built-in one. The built-in tuning defaults equal the predecessor's defaults, mapped as the parity harness maps them, checked by a test. The YAML library is the module's one new dependency, named with why the standard library does not cover it. Out of scope: packaging the example into a release (the release slice).
 links:
   - target: SOL-RUN-INSTALLATION-CONFIG
     type: criterion-of

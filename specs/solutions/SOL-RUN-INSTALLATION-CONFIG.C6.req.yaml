@@ -1,0 +1,12 @@
+id: SOL-RUN-INSTALLATION-CONFIG.C6
+type: criterion
+title: Hard limits are read in amps and the core's watt figure never lets a load exceed them
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Hard limits, the site's and each load's, are read in amps, and the watt configuration the installation gives the decision core for a voltage never lets a load's commanded current exceed its own hard limit or the site's: the load's maximum handed to the core is the lower of the two. The voltage used is the load's fresh reported voltage when it lies inside its declared variant's plausible range, and otherwise that variant's nominal voltage; a load known only in watts is counted against an amp limit at the low end of that range, so its current is never undercounted. Tests cover a reported voltage inside, at the edges of and outside the range, a missing voltage, and a site limit below, equal to and above the load's.
+links:
+  - target: SOL-RUN-INSTALLATION-CONFIG
+    type: criterion-of
