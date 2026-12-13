@@ -130,11 +130,12 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 }
 
 // cachedLine reports whether a package's output line is go test's marker
-// for results taken from the test cache: "ok", the package, then "(cached)"
-// as the field after it, tab-separated.
+// for results taken from the test cache: "ok", the package, then a field
+// that starts with "(cached)", tab-separated ("(cached) [no tests to run]" for
+// a package with no test to run).
 func cachedLine(line string) bool {
 	f := strings.Split(strings.TrimRight(line, "\n"), "\t")
-	return len(f) >= 3 && strings.TrimSpace(f[0]) == "ok" && strings.TrimSpace(f[2]) == "(cached)"
+	return len(f) >= 3 && strings.TrimSpace(f[0]) == "ok" && strings.HasPrefix(strings.TrimSpace(f[2]), "(cached)")
 }
 
 func hasPrefix(list []string, prefix string) bool {

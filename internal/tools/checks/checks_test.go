@@ -343,12 +343,14 @@ func TestResultsCountCachedPackages(t *testing.T) {
 		`{"Action":"fail","Package":"example.com/m/internal/e","Elapsed":0.004}`,
 		`{"Action":"output","Package":"example.com/m/internal/f","Output":"?   \texample.com/m/internal/f\t[no test files]\n"}`,
 		`{"Action":"skip","Package":"example.com/m/internal/f","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/internal/g","Output":"ok  \texample.com/m/internal/g\t(cached) [no tests to run]\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/g","Elapsed":0}`,
 	), mod, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Packages != 6 || res.Cached != 2 {
-		t.Errorf("%d packages tested, %d from the test cache; want 6 and 2", res.Packages, res.Cached)
+	if res.Packages != 7 || res.Cached != 3 {
+		t.Errorf("%d packages tested, %d from the test cache; want 7 and 3", res.Packages, res.Cached)
 	}
 	cold, err := ParseResults(jsonl(
 		`{"Action":"output","Package":"example.com/m/internal/b","Output":"ok  \texample.com/m/internal/b\t0.012s\n"}`,
