@@ -1,0 +1,22 @@
+id: EVD-SOL-RUN-OCPP-CHARGER-AND-SIMULATOR-C5-TEST
+type: evidence
+title: test evidence for SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T17:25:09.103336Z"
+artifact:
+  kind: external
+  references:
+    - internal/ocpp/deviations_test.go::TestSimulatedChargerDrawsFromTheSite,TestDeviationLinkLoss,TestDeviationImplausibleReports,TestDeviationRefusedCommands,TestDeviationSelfMadeStateChanges,TestDeviationFault
+    - internal/ocpp/establish_test.go::TestReconnectIsNewEstablishment
+    - cmd/solcharge/main_test.go::TestSimulateRunsASimulatedChargerAgainstTheSystem,TestControlModeNeverStartsASimulator
+    - internal/ocpp/arm_test.go::TestEstablishmentClearsEveryOtherDefaultProfile,TestEstablishmentNeverLeavesChargerWithoutFloorLimit
+    - internal/ocpp/readings_test.go::TestUnreadableTimestampsLeaveFailSafeUnconfirmed
+    - internal/ocpp/boot_test.go::TestBootAfterUnansweredRequestIsNewEstablishment
+  artifact_version: 7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb
+attested_by: crun-abe2885abc419c56
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C5
+    type: satisfies
