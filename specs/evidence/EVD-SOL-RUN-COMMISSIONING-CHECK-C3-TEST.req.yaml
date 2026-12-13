@@ -1,0 +1,19 @@
+id: EVD-SOL-RUN-COMMISSIONING-CHECK-C3-TEST
+type: evidence
+title: test evidence for SOL-RUN-COMMISSIONING-CHECK.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T23:14:46.415985Z"
+artifact:
+  kind: external
+  references:
+    - internal/load/commissioning_test.go::TestCommissioningCommandsMeetTheGuards
+    - internal/commission/check_test.go::TestSweepStoppedByTheImportLimitStillPasses,TestCheckInterruptedEndsAtTheFloor
+    - cmd/solcharge/commission_test.go::TestCommissionCommandRefusesWhatValidateRefuses
+  artifact_version: a9ccd8c6789fdf8ba0684b4ca5a425958590c26a
+attested_by: crun-7329e5280ea30316
+links:
+  - target: SOL-RUN-COMMISSIONING-CHECK.C3
+    type: satisfies
