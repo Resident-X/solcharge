@@ -9,7 +9,7 @@ observed_at: "2026-12-13T04:59:47.405948Z"
 artifact:
   kind: external
   reference: internal/tools/citecheck/citecheck_test.go::TestCommentCheckRefusesDeliveryIDsOnlyInComments
-  artifact_version: b54a26a639e9c6c815c8a449c92ad9ffea563944
+  artifact_version: 62b6c45e90f479fb62eea90e658e0f7f92f83bad
 attested_by: crun-343fab799fe32682
 links:
   - target: SOL-MAINT-CODE-CITES-LIVING-NODES.C2
