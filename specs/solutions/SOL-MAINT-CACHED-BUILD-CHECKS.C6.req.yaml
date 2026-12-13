@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: inspection
 text: |-
-  The check round runs on every push to main as well as on pull requests; a run on main saves the toolchain cache under a key per platform and commit, and every pull-request run restores the newest cache main saved for its platform by key prefix, without saving its own, so the saved caches stay bounded and a new pull request's first round reuses main's test results. Proven by inspection of the shared workflow; the run log showing a pull request restoring main's cache can exist only after this solution merges, so it is the post-merge solution's to record. Out of scope: the cache's size on disk, which the toolchain trims itself.
+  The check round runs on every push to main as well as on pull requests; only that push round on main saves the toolchain cache, under a key per platform and commit, and every pull-request run restores the newest cache main saved for its platform by key prefix, without saving its own, so the saved caches stay bounded, no two runs save under one key, and a new pull request's first round reuses main's test results. Proven by inspection of the shared workflow; the run log showing a pull request restoring main's cache can exist only after this solution merges, so it is the post-merge solution's to record. Out of scope: the cache's size on disk, which the toolchain trims itself.
 links:
   - target: SOL-MAINT-CACHED-BUILD-CHECKS
     type: criterion-of

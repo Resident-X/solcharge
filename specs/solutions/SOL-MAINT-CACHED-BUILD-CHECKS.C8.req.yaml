@@ -1,0 +1,12 @@
+id: SOL-MAINT-CACHED-BUILD-CHECKS.C8
+type: criterion
+title: The daily full run re-runs every test with no cached result reused
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The full run re-runs every test, fast and slow, and reuses no cached test result even when the shared setup has restored a cache, so anything the cache would hide is caught within a day; the daily run saves no cache. Proven by a test of the checks tool that the full run's test invocation forces re-runs while the check round's does not, and by inspection of the daily workflow. Out of scope: which tests are marked slow.
+links:
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: criterion-of
