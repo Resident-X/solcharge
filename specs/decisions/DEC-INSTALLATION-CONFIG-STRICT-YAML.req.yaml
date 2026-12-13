@@ -1,0 +1,34 @@
+id: DEC-INSTALLATION-CONFIG-STRICT-YAML
+type: decision
+category: tactical
+title: The installation configuration is one strictly read YAML file
+status: active
+version: 1
+decided_by: david
+text: |
+  The installation configuration is one YAML file that the installer edits by hand. It is read strictly: an unknown key, a repeated key or an out-of-range value refuses the whole file, and every problem found is named in one report rather than stopping at the first. The release ships a commented example file for every device type served by a compiled driver.
+rationale: |
+  ## Context
+  The installer sets a site up from the shipped configuration and documentation alone and edits the file by hand. The home-automation tools that installer already uses (Home Assistant, ESPHome, Zigbee2MQTT) and the nearest comparable controller (evcc) are all configured in YAML, and the predecessor was too. The owner chose YAML on 2026-12-13 when offered YAML or JSON.
+
+  ## Trade-offs
+  One parsing dependency beyond the Go standard library, against a format the installer already knows and examples that can explain each limit in comments. Strictness costs nothing: a typo in a safety limit must never be ignored.
+
+  ## Reversibility
+  Moderate: a format change rewrites every site's file and every shipped example.
+
+  ## Consequences
+  The parser rejects unknown and duplicate keys itself; the predecessor's file carries over with edits for the new multi-load shape.
+options_considered:
+  - option: One YAML file, strictly read
+    reason_rejected: ""
+  - option: JSON
+    reason_rejected: Standard library only, but allows no comments, so shipped examples cannot explain each limit, and is not what the installer's other home-automation tools use
+  - option: TOML
+    reason_rejected: Rare among home-automation tools and also needs a dependency
+chosen: One YAML file, strictly read
+links:
+  - target: REQ-CONFIG-REFUSED-001.C1
+    type: addresses
+  - target: PER-INSTALLER-001.C1
+    type: addresses

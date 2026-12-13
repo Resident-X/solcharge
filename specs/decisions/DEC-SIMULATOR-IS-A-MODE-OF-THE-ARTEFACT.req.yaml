@@ -1,0 +1,36 @@
+id: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+type: decision
+category: tactical
+title: Simulated devices run as a separate mode of the one released artefact
+status: active
+version: 1
+decided_by: david
+text: |
+  Simulated devices ship inside the one released artefact and run as a separate mode of it, started explicitly. A simulated device is reached like its real device over the device's own interface, so a site trial's configuration differs from the real one only in where each device is reached. The control mode never starts a simulator, and the simulation mode never controls a real device.
+rationale: |
+  ## Context
+  Site trials run the real system against simulated loads at a real site, and any change can be tried without hardware. The predecessor shipped its simulator as a second binary run as its own service. The owner chose a mode of the one artefact on 2026-12-13.
+
+  ## Trade-offs
+  One file to install and update, and the simulator always matches the controller's version, against simulator code present in the production binary (it never runs unless started).
+
+  ## Reversibility
+  Cheap: the simulator is already its own package, so splitting it into a second binary later is a packaging change.
+
+  ## Consequences
+  The release has one artefact per platform; the simulator mode needs its own setup notes in the shipped documentation.
+options_considered:
+  - option: A mode of the one artefact
+    reason_rejected: ""
+  - option: A second binary
+    reason_rejected: Two files to install and keep in step, so a version mismatch between controller and simulator is possible
+  - option: Test-only simulators
+    reason_rejected: Cannot run a site trial with simulated loads
+chosen: A mode of the one artefact
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+    type: addresses
+  - target: REQ-LIVE-SIMULATION-001.C4
+    type: addresses
+  - target: DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE
+    type: addresses

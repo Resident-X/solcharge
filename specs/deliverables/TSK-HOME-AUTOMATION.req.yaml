@@ -4,7 +4,7 @@ category: task
 title: The site and every load are run from the home-automation system
 status: active
 level: task
-version: 1
+version: 2
 text: |
   Let the site owner and household run the system for their role without knowing how it decides. The home-automation view shows each load's state, progress and reason, answers every request, raises alerts, and presents the standing policy and what it will do today, all in the site's own terms.
 links:
@@ -47,4 +47,6 @@ links:
   - target: OBL-USABILITY-001.C3
     type: targets
   - target: OBL-USABILITY-001.C6
+    type: targets
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
     type: targets

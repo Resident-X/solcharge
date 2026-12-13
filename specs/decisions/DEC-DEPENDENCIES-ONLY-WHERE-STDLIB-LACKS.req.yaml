@@ -1,0 +1,34 @@
+id: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+type: decision
+category: tactical
+title: Third-party libraries are taken only for protocols and formats the standard library lacks
+status: active
+version: 1
+decided_by: david
+text: |
+  The system depends on a third-party library only where the Go standard library has no implementation of a protocol or format the system must speak (WebSocket, MQTT, YAML), and only on a widely used, maintained, pure-Go library that builds with cgo off. Frameworks, and libraries for anything the standard library covers, are not taken.
+rationale: |
+  ## Context
+  The project's rule is "standard library first", and the artefact is one static binary with cgo off. The charger driver needs a WebSocket server, the home-automation and site-measurement links need an MQTT client, and the configuration is YAML; the standard library has none of these. The predecessor used one small library for each.
+
+  ## Trade-offs
+  Hand-writing RFC 6455 and MQTT 3.1.1 would remove three dependencies but add protocol code whose defects are exactly the kind that reach the site; a mature library is better tested against real brokers and clients.
+
+  ## Reversibility
+  Each library sits behind its own package seam, so replacing one touches one package.
+
+  ## Consequences
+  Each added dependency is named in the solution that adds it, with why the standard library does not cover it.
+options_considered:
+  - option: Mature pure-Go libraries where the standard library lacks a protocol
+    reason_rejected: ""
+  - option: Standard library only
+    reason_rejected: Means hand-writing WebSocket, MQTT and YAML, protocol code whose defects reach the site
+  - option: Libraries freely, frameworks allowed
+    reason_rejected: Grows the attack and upgrade surface of a small static daemon
+chosen: Mature pure-Go libraries where the standard library lacks a protocol
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+    type: addresses
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: addresses

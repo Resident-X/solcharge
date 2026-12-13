@@ -1,0 +1,36 @@
+id: DEC-STATE-IN-ONE-ATOMIC-FILE
+type: decision
+category: tactical
+title: Persistent state lives in one atomically written state file, apart from the configuration
+status: active
+version: 1
+decided_by: david
+text: |
+  What the system keeps across restarts (commissioning passes, energy totals and records, what it has learned about each load) lives in one state file in a configured state directory, separate from the installation configuration. Writes replace the file atomically and run off the decision path, so deciding never waits on storage. A missing or unreadable state file starts the system from empty state: every load is unconfirmed and held at its floor or off until commissioned again, and the fault is reported.
+rationale: |
+  ## Context
+  Commissioning passes must survive restarts, and so must energy totals and records (a later task). The predecessor kept all of its state in one atomically written JSON file and fell back to defaults on a corrupt file.
+
+  ## Trade-offs
+  One file is simple and enough at this size; an embedded database would add a dependency and cgo or a large pure-Go engine for no gain. Falling back to empty state loses history but never raises a load on data it cannot trust.
+
+  ## Reversibility
+  Moderate: the file carries a schema version, so a later move to another store is a one-off migration.
+
+  ## Consequences
+  Configuration is never written at run time except by an adopted commissioning proposal. Every writer of persistent state uses the one store.
+options_considered:
+  - option: One atomically written state file
+    reason_rejected: ""
+  - option: An embedded database
+    reason_rejected: Adds a large dependency or cgo for no gain at this size
+  - option: Writing state into the configuration
+    reason_rejected: Mixes what the installer owns with what the system learns, and a crash mid-write could corrupt the safety limits
+chosen: One atomically written state file
+links:
+  - target: REQ-COMMISSIONING-VALIDITY-001.C1
+    type: addresses
+  - target: REQ-RECORDS-PERSIST-001.C1
+    type: addresses
+  - target: OBL-SAFETY-001.C11
+    type: addresses
