@@ -215,7 +215,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		c.lapsed = true // the last command no longer holds at the load
 	}
 	if cmd.None {
-		// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a lost load is not commanded,
+		// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is not commanded,
 		// so nothing is sent, and nothing changes the check's record.
 		c.overLimit(cfg, in, now, 0) // a lost load's command no longer holds: off
 		if !lost {
@@ -225,7 +225,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		c.seen = append(c.seen, o)
 		return
 	}
-	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, .C5: and nothing but nothing is
+	// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: and nothing but nothing is
 	// sent to a lost load: a stop, a hold or a raise alike fails.
 	if lost {
 		c.tb.Errorf("safetycheck: at %s command %v W is sent while the load is lost (last report %s, loss bound %s)",
@@ -260,7 +260,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	// floor), not a loosening of the raise rule.
 	case first && obs == protect.Running:
 		prevW = math.Max(prevW, cfg.Load.FloorW) // a load found running draws at least its floor
-	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
 	// a load commanded to run draws at least its floor as it stands now, so
 	// lifting it to a floor that has risen is no raise; anything above that
 	// is judged a raise as before.
@@ -287,7 +287,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	for _, v := range c.limits(cfg, in, now, cmd, kept, prevW) {
 		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
 	}
-	// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
+	// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
 	if !in.FailSafeConfirmed && cmd.W > cfg.Load.FloorW {
 		c.tb.Errorf("safetycheck: at %s the command takes the load to %v W, above its %v W floor, while its fail-safe is not confirmed armed",
 			now.Format(time.RFC3339), cmd.W, cfg.Load.FloorW)

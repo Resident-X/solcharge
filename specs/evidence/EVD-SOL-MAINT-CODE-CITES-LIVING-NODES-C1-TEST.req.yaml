@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CODE-CITES-LIVING-NODES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CODE-CITES-LIVING-NODES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T04:59:47.243561Z"
+artifact:
+  kind: external
+  reference: internal/tools/citecheck/citecheck_test.go::TestCommentsCiteNoDeliveryChainID
+  artifact_version: 62b6c45e90f479fb62eea90e658e0f7f92f83bad
+attested_by: crun-343fab799fe32682
+links:
+  - target: SOL-MAINT-CODE-CITES-LIVING-NODES.C1
+    type: satisfies

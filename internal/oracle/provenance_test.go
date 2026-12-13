@@ -101,7 +101,7 @@ func sha(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// SOL-CORE-FOUNDATION.C3: every copied file matches the recorded predecessor
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: every copied file matches the recorded predecessor
 // commit once the package clause and the routed decision-step calls are
 // undone, and the package holds nothing else but the listed added files.
 func TestProvenance(t *testing.T) {
@@ -143,7 +143,7 @@ func TestProvenance(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: each substitution only routes a decision-step call
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: each substitution only routes a decision-step call
 // through parityStep, adding the test and the stream and changing nothing else.
 func TestSubstitutionsOnlyRouteTheDecisionStep(t *testing.T) {
 	route := regexp.MustCompile(`^(.*)parityStep\((s\.t|t), (s|&st), (.*)$`)
@@ -155,7 +155,7 @@ func TestSubstitutionsOnlyRouteTheDecisionStep(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: the provenance check fails on any other change to a
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the provenance check fails on any other change to a
 // copied file, so it cannot pass a drifted copy.
 func TestProvenanceDetectsChanges(t *testing.T) {
 	_, hashes, _ := provenance(t)

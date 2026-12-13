@@ -14,10 +14,10 @@ const mod = "example.com/m"
 
 func jsonl(lines ...string) *strings.Reader { return strings.NewReader(strings.Join(lines, "\n")) }
 
-// SOL-CORE-FOUNDATION.C1: a fast test over the per-test budget fails the
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast test over the per-test budget fails the
 // checks, naming its package, its name and its time; subtests and tests
 // within budget do not, and failing tests are named by package and test.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C2: the suite's time is the sum of its
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the suite's time is the sum of its
 // top-level tests' reported times, failing and skipped ones included,
 // subtests and package times not.
 // PER-MAINTAINER-001.C5
@@ -81,12 +81,12 @@ func tests(seconds ...float64) *strings.Reader {
 	return jsonl(ev...)
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C2: a check round fails when the fast suite's
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a check round fails when the fast suite's
 // top-level tests together take longer than the suite budget, naming the total
 // and the slowest tests, still fails on one test over the per-test budget and
 // on checks over the build budget, and passes within all three, at each
 // budget exactly included.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C7: every budget failure is reported through
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: every budget failure is reported through
 // the round's marker lines and its final failing line, in their current form.
 // PER-MAINTAINER-001.C5
 func TestRoundFailsOverItsBudgets(t *testing.T) {
@@ -140,7 +140,7 @@ func TestRoundFailsOverItsBudgets(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C4: the checks tool has no tuning values of
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the checks tool has no tuning values of
 // its own: it refuses to run, before any check starts, when a budget or the
 // full run's workflow file is not given, or a budget is not above zero.
 // PER-MAINTAINER-001.C5
@@ -175,12 +175,12 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C8: the full run's test invocation forces
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full run's test invocation forces
 // every test, slow ones included, to re-run (-count=1, no -short), so no cached
 // result is reused even where a cache was restored; the check round's runs the
 // whole fast suite with no -count, so the test cache reuses what has not
 // changed.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C1: the round runs the whole fast suite, never
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the round runs the whole fast suite, never
 // a selection of packages.
 // PER-MAINTAINER-001.C5
 func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
@@ -197,7 +197,7 @@ func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C2: each failure is named with its platform on a
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: each failure is named with its platform on a
 // marker line and in the run summary, and the daily verdict reads exactly
 // those lines back from a run's log.
 func TestFailuresAreNamedByPlatform(t *testing.T) {
@@ -240,11 +240,11 @@ func (f *fakeGh) run(args ...string) (string, error) {
 	return f.log, f.logErr
 }
 
-// SOL-MAINT-CACHED-BUILD-CHECKS.C3: the daily verdict is the latest completed
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the daily verdict is the latest completed
 // full run on main, started by the schedule or by hand, so a run started by
 // hand after a fix clears a red verdict; a run of another branch, or started
 // by any other event, never counts.
-// SOL-MAINT-CACHED-BUILD-CHECKS.C7: the first line is exactly one word, green,
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the first line is exactly one word, green,
 // red, none or unknown; on red it gives the run's link and one line per
 // failing test naming its platform, package and test name.
 // PER-MAINTAINER-001.C5

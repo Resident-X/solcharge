@@ -70,9 +70,9 @@ func predecessorTests(t *testing.T) map[string]bool {
 	return out
 }
 
-// SOL-CORE-FOUNDATION.C3: every predecessor test has exactly one registry
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: every predecessor test has exactly one registry
 // entry, and every entry names a predecessor test.
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: an entry keyed "Test/subtest" names
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: an entry keyed "Test/subtest" names
 // a subtest of a predecessor test, which has its own entry too.
 func TestRegistryCoversEveryPredecessorTest(t *testing.T) {
 	tests := predecessorTests(t)
@@ -101,13 +101,13 @@ func TestRegistryCoversEveryPredecessorTest(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: each entry is in a valid state for the test it
+// DEC-PREDECESSOR-DIVERGENCES: each entry is in a valid state for the test it
 // names: an exclusion cites a key DEC-PREDECESSOR-DIVERGENCES lists, a pending
 // owner exists in the graph, a test that calls the decision step is compared,
 // excluded or pending, and a test that never calls it is pending only on the
 // task criterion that owns energy accounting, sessions or schedules, or else
 // is not a command test.
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: an entry keyed to a subtest is held
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: an entry keyed to a subtest is held
 // to the same rules, as its test calls the decision step or not.
 func TestRegistryEntriesAreValid(t *testing.T) {
 	listed, err := parity.ListedDivergences()
@@ -162,7 +162,7 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 				t.Errorf("%s is registered as not a command test, but it calls the decision step", name)
 			}
 		case parity.Attributed:
-			// SOL-CORE-RECORDED-DAY-PARITY.C1: only the recorded-day replay is
+			// DEC-REBUILD-WITH-PREDECESSOR-PARITY: only the recorded-day replay is
 			// judged tick by tick, through its own harness.
 			t.Errorf("%s is judged tick by tick, which only the recorded-day replay is (parity.RecordedDays)", name)
 		default:

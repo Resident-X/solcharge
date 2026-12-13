@@ -95,7 +95,7 @@ func purityViolations(fset *token.FileSet, pkg string, f *ast.File) []string {
 	return out
 }
 
-// SOL-CORE-FOUNDATION.C6: no core package uses a clock, file, network or
+// DEC-LAYERED-PURE-DECISION-CORE: no core package uses a clock, file, network or
 // process facility or reads the wall clock, and no layer imports one above it.
 func TestCoreIsPureAndLayered(t *testing.T) {
 	fset := token.NewFileSet()
@@ -134,7 +134,7 @@ func TestCoreIsPureAndLayered(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C6: the purity check catches each kind of violation and
+// DEC-LAYERED-PURE-DECISION-CORE: the purity check catches each kind of violation and
 // allows the time package's types, so it can neither pass vacuously nor
 // forbid the injected time.
 func TestPurityCheckCatchesViolations(t *testing.T) {
