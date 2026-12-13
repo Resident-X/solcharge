@@ -94,3 +94,6 @@ direction: a lower `hard_limit_a`, a shorter `fail_safe_after`, tighter
 protections. Any other change withdraws the pass until the check is run again.
 A sweep a limit stopped short of the top of the range still passes; `unreached`
 and each step's `held_back_by` say what was not checked.
+
+Passes are read once as `run` starts: a pass earned while `run` is running takes
+effect when `run` next starts.

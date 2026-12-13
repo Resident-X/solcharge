@@ -53,7 +53,9 @@ func (c *Coverage) Covers(name string, rep load.Report) (bool, string) {
 
 // Read reads the commissioning section from the state file in dir. A missing,
 // unreadable or newer-versioned file, or an unreadable section, gives an
-// empty section and the reason as the error, which the caller reports once:
+// empty section and the reason as the error, which the caller reports once.
+// Where only the commissioning section is unreadable the file returned still
+// holds every other section, so a rewrite keeps them:
 // the system then starts with no passes, so no load is started or raised
 // (DEC-STATE-IN-ONE-ATOMIC-FILE).
 func Read(dir string) (Section, state.File, error) {
@@ -63,7 +65,7 @@ func Read(dir string) (Section, state.File, error) {
 	}
 	var s Section
 	if _, err := f.Get(SectionName, &s); err != nil {
-		return Section{Loads: map[string]Record{}}, state.Empty(), err
+		return Section{Loads: map[string]Record{}}, f, err
 	}
 	if s.Loads == nil {
 		s.Loads = map[string]Record{}

@@ -141,6 +141,9 @@ func TestRunReportsAnUnreadableStateFileOnce(t *testing.T) {
 			if n := strings.Count(errOut.String(), "starting with no commissioning passes"); n != 1 {
 				t.Errorf("the state file's fault is reported %d times, want once:\n%s", n, errOut.String())
 			}
+			if !strings.Contains(errOut.String(), "uncommissioned") {
+				t.Errorf("the uncovered load is not logged as uncommissioned:\n%s", errOut.String())
+			}
 			for _, p := range m.Sent() {
 				if p.Command().W > 0 {
 					t.Errorf("a load with no pass was sent %+v", p.Command())
