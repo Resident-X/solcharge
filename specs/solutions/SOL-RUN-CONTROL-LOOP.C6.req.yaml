@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  The control loop's tests and every later test above the core drive one simulated site: a virtual clock with ordered timers, a simulated site meter whose grid reading is house load plus each simulated device's draw less solar generation and any site battery's power (each configured or scripted over time), and a place where simulated devices register. Its household state (for example a vehicle connected and its state of charge) can be set from outside, and it runs unchanged on the real clock. A test shows the grid reading follows each input, shows both import and surplus, and that a scripted day runs identically twice. Out of scope: simulated devices themselves (the charger slice) and adding simulated draw to real site readings (TSK-SITE-TRIAL).
+  The control loop's tests and every later test above the core drive one simulated site: a virtual clock with ordered timers, a simulated site meter whose grid reading is house load plus each simulated device's draw less solar generation and any site battery's discharge (a charging battery adds to import) (each configured or scripted over time), and a place where simulated devices register. Its household state (for example a vehicle connected and its state of charge) can be set from outside, and it runs unchanged on the real clock. A test shows the grid reading follows each input, shows both import and surplus, and that a scripted day runs identically twice. Out of scope: simulated devices themselves (the charger slice) and adding simulated draw to real site readings (TSK-SITE-TRIAL).
 links:
   - target: SOL-RUN-CONTROL-LOOP
     type: criterion-of

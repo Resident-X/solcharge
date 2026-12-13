@@ -46,3 +46,15 @@ links:
     type: targets
   - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
     type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C1
+    type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C2
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C1
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C3
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C4
+    type: targets
