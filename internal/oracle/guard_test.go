@@ -19,6 +19,9 @@ const (
 	parityPath = "github.com/Resident-X/solcharge/internal/parity"
 )
 
+// within reports whether p is the path root or a path under it.
+func within(p, root string) bool { return p == root || strings.HasPrefix(p, root+"/") }
+
 // predecessorStepBypasses reports every place a file of the module reaches the
 // predecessor's decision step other than through parityStep. rel is the
 // file's path relative to the module root. The rules, which hold for every
@@ -36,9 +39,6 @@ const (
 //
 // The guard on the core's decision step is in internal/core/safetycheck; this
 // half is removed with the oracle.
-// within reports whether p is the path root or a path under it.
-func within(p, root string) bool { return p == root || strings.HasPrefix(p, root+"/") }
-
 func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string {
 	var out []string
 	for _, imp := range f.Imports {
