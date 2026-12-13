@@ -25,3 +25,7 @@ links:
     type: justified-by
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-0dc2799e8704d30f)
+  fingerprint: 07830089e20112aefeda2126d03d7d1134d972e8ff415f1bb08c19de1b71619e
+  gating_profile: ""
