@@ -1,7 +1,7 @@
 id: SOL-MAINT-DAILY-RUN-FIRES
 type: deliverable
 category: solution
-title: The daily full run on main fires on its schedule and its verdict is read
+title: After the cached build checks merge, the daily run fires on schedule and pull requests restore main's cache
 status: active
 version: 1
 text: |
