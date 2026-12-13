@@ -321,7 +321,7 @@ func TestDailyVerdict(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-DAILY-RUN-FIRES.C2: the round counts the packages whose results
+// The round counts the packages whose results
 // came from the test cache, read from go test's own per-package marker line,
 // next to the packages tested; a fresh run, a test's own output that looks
 // like the marker, and a failing or skipped package are not counted.
@@ -364,7 +364,7 @@ func TestResultsCountCachedPackages(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-DAILY-RUN-FIRES.C3: after a green or a red first word, the
+// After a green or a red first word, the
 // verdict's second line names how the run it read was started, scheduled or
 // started by hand; a run started by hand still counts, and the first line is
 // the one word alone.
