@@ -3,6 +3,7 @@ package parity
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1064,5 +1065,26 @@ func TestLookupMeasuredRun(t *testing.T) {
 		if _, ok := lookup(m, d); !ok {
 			t.Errorf("state %d against a don't-care entry is not attributed", s)
 		}
+	}
+}
+
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: the shim refuses a Fixed that is not
+// fully passed in. Each field left out in turn, every other one set, is
+// refused by name, so no fixed value can be mapped across as a silent zero.
+func TestCoreConfigRefusesPartialFixed(t *testing.T) {
+	if _, err := CoreConfig(tick(0, charge10, 6*230)); err != nil {
+		t.Fatalf("seed: a fully passed-in Fixed is refused: %v", err)
+	}
+	ft := reflect.TypeOf(testFixed)
+	for i := range ft.NumField() {
+		name := ft.Field(i).Name
+		t.Run(name, func(t *testing.T) {
+			k := tick(0, charge10, 6*230)
+			reflect.ValueOf(&k.Fixed).Elem().Field(i).SetZero()
+			_, err := CoreConfig(k)
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("Fixed without %s: got %v, want a refusal naming it", name, err)
+			}
+		})
 	}
 }

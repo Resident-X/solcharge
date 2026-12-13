@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,8 +90,8 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		Measured:       measuredRunMetNeed(p, st, next, r, capA, now),
 		Fixed:          predecessorFixed(p),
 	})
-	if msg := evidenceDisagreement(pt, p, st, r, capA, now); msg != "" {
-		t.Errorf("parity: %s, decision step at %s: %s", t.Name(), now.Format(time.RFC3339Nano), msg)
+	if msg := evidenceDisagreement(t.Name(), pt, p, st, r, capA, now); msg != "" {
+		t.Error(msg)
 	}
 	return r, next
 }
@@ -262,7 +263,8 @@ func evidenceRuns(p Params, proven []sample, r Result, capA float64, now time.Ti
 
 // evidenceDisagreement compares, at one decision step, the evidence level the
 // shim's run walk recovers with the one the predecessor's own code computes,
-// and describes the disagreement ("" when they agree).
+// and describes the disagreement, naming the test and the step ("" when they
+// agree).
 //
 // What is compared: the level evidenceLevel(base) returns and how long its
 // support had lasted, against the same pair taken from the walk's runs, for
@@ -276,7 +278,7 @@ func evidenceRuns(p Params, proven []sample, r Result, capA float64, now time.Ti
 // whether the newest sample is fresh enough, and the level each run supports.
 // Both read the samples the predecessor's evidence rule reads at this step,
 // its state once it has observed the step's inputs.
-func evidenceDisagreement(pt *tick, p Params, st State, r Result, capA float64, now time.Time) string {
+func evidenceDisagreement(test string, pt *tick, p Params, st State, r Result, capA float64, now time.Time) string {
 	base := st.LimitA
 	wt := *pt // loadCap updates the state it reads: each side gets its own
 	wantL, wantD := pt.evidenceLevel(base)
@@ -310,8 +312,8 @@ func evidenceDisagreement(pt *tick, p Params, st State, r Result, capA float64, 
 	if gotL == wantL && gotD == wantD {
 		return ""
 	}
-	return fmt.Sprintf("the shim's run walk recovers evidence level %g A supported for %s, the predecessor's own evidence rule computes %g A supported for %s (above %g A)",
-		gotL, gotD, wantL, wantD, base)
+	return fmt.Sprintf("parity: %s, decision step at %s: the shim's run walk recovers evidence level %g A supported for %s, the predecessor's own evidence rule computes %g A supported for %s (above %g A)",
+		test, now.Format(time.RFC3339Nano), gotL, gotD, wantL, wantD, base)
 }
 
 // predecessorTick is the predecessor's own evaluation of a decision step, as
@@ -373,9 +375,45 @@ func TestEvidenceWalkGapFloorAgrees(t *testing.T) {
 				t.Fatalf("seed: the predecessor's evidence level is %g A for %s, want 8 A for %s", wantL, wantD, now.Sub(from))
 			}
 			pt := predecessorTick(p, s, in, st, now)
-			if msg := evidenceDisagreement(pt, p, st, pt.r, min(pt.r.EffectiveMax, pt.downA), now); msg != "" {
+			if msg := evidenceDisagreement(t.Name(), pt, p, st, pt.r, min(pt.r.EffectiveMax, pt.downA), now); msg != "" {
 				t.Error(msg)
 			}
 		})
+	}
+}
+
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: the evidence-agreement check fires
+// when the walk and the predecessor disagree. The walk is capped at the
+// effective maximum while the predecessor's down-step level is lower, so the
+// walk recovers 8 A where the predecessor's own rule stops at 6 A; the report
+// names the test, the decision step and both levels.
+func TestEvidenceDisagreementReported(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, sydney)
+	at := func(s int) time.Time { return now.Add(time.Duration(s) * time.Second) }
+	p := testParams()
+	p.UpHysteresisA, p.EvidenceSPerA, p.EvidenceMin, p.ProvenWindow = 0.5, 5, 10*time.Second, 2*time.Minute
+	s := DefaultSettings(32)
+	s.Mode = ModeSolar
+	in := Inputs{
+		Charger: ChargerState{Connected: true, Status: StatusCharging, TxActive: true, TxID: 1, TxStart: at(-3600),
+			VoltageV: 230, CurrentA: 6, PowerW: 6 * 230, MeterAt: now},
+		Solar: SolarInput{GridAt: now, GridW: -2100 + 6*230, VoltageV: 230},
+	}
+	var ss []sample
+	for _, sec := range []int{-16, -12, -8, -4} {
+		ss = append(ss, sample{At: at(sec), W: -2100})
+	}
+	st := State{Charging: true, LimitA: 6, LastGridAt: at(-4), Samples: ss, Proven: ss}
+
+	pt := predecessorTick(p, s, in, st, now)
+	pt.downA = 6 // the latest sample supports less than the run: the predecessor caps there
+	msg := evidenceDisagreement("TestSomeDay", pt, p, st, pt.r, pt.r.EffectiveMax, now)
+	if msg == "" {
+		t.Fatal("a walk at 8 A against the predecessor's 6 A was not reported")
+	}
+	for _, want := range []string{"TestSomeDay", now.Format(time.RFC3339Nano), "evidence level 8 A", "computes 6 A"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the report %q does not name %q", msg, want)
+		}
 	}
 }

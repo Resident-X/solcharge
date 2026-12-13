@@ -10,6 +10,7 @@ package parity
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -171,6 +172,21 @@ type Fixed struct {
 	DefaultV           float64
 }
 
+// missing names each fixed value that was not passed in. Every one is
+// required: the predecessor defines none of them as zero, so a zero (or nil)
+// field can only mean it was left out, and the shim would otherwise map a
+// silent zero across.
+func (f Fixed) missing() []string {
+	v := reflect.ValueOf(f)
+	var names []string
+	for i := range v.NumField() {
+		if v.Field(i).IsZero() {
+			names = append(names, v.Type().Field(i).Name)
+		}
+	}
+	return names
+}
+
 // lossBound is the shim's loss bound, shorter than one tick, so the core
 // treats the charger as lost on the first tick the predecessor sees it
 // offline. It belongs to the core's configuration, not the predecessor's.
@@ -232,11 +248,11 @@ func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
 // offline; its fail-safe draws the floor, at once, as the predecessor's
 // charger fell to its fail-safe limit when offline; it has sessions; and it is
 // resumed once, a resume watchdog after the last, as the predecessor woke it.
-// It is an error when Evidence is, and when the predecessor's fixed values
-// were not passed in.
+// It is an error when Evidence is, and when any of the predecessor's fixed
+// values was not passed in.
 func CoreConfig(k Tick) (core.Config, error) {
-	if k.Fixed.FloorStep == nil {
-		return core.Config{}, fmt.Errorf("the predecessor's fixed values were not passed in")
+	if m := k.Fixed.missing(); len(m) > 0 {
+		return core.Config{}, fmt.Errorf("the predecessor's fixed values were not all passed in: %s unset", strings.Join(m, ", "))
 	}
 	v := k.volts()
 	perW, minT, full, err := Evidence(k)
