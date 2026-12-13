@@ -13,10 +13,10 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
-// SOL-CORE-FOUNDATION.C8: while a measurement the command relies on is
+// OBL-SAFETY-001, DEF-BINDING-CONSTRAINT: while a measurement the command relies on is
 // stale, the decision names stale measurements and holds or lowers the
 // command, to at most the lower of the previous command and the floor.
-// SOL-CORE-CUTS-CAPS-HOLDS.C6: within the stale grace, for a load whose
+// OBL-SAFETY-001.C12: within the stale grace, for a load whose
 // demand entitles no grid draw.
 func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 	for _, prevW := range []float64{0, 700, 1400, 3000, 7400} {
@@ -36,7 +36,7 @@ func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C8: on the first tick, with no previous state, the
+// OBL-SAFETY-001, DEF-BINDING-CONSTRAINT: on the first tick, with no previous state, the
 // previous command is off: a stale first tick stays off, and a fresh one
 // holds off naming a lack of sustained surplus.
 func TestFirstTickPreviousCommandIsOff(t *testing.T) {
@@ -51,12 +51,12 @@ func TestFirstTickPreviousCommandIsOff(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C8: when every measurement the command relies on is
+// DEF-BINDING-CONSTRAINT: when every measurement the command relies on is
 // fresh but surplus has not yet been sustained long enough for any start or
 // rise, the decision holds the previous command and names a lack of sustained
 // surplus, however much surplus there is. A stale PV reading is not one the
 // command relies on.
-// SOL-CORE-RAISE-AND-START.C1, .C2: the hold lasts until the evidence a
+// REQ-RAISE-BOUND-001, REQ-START-SUSTAINED-001: the hold lasts until the evidence a
 // rise or start needs has persisted.
 func TestFreshHoldsNamingNoSustainedSurplus(t *testing.T) {
 	for _, prevW := range []float64{0, 1400, 4600} {
@@ -84,7 +84,7 @@ func TestFreshHoldsNamingNoSustainedSurplus(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C8: every decision names exactly one binding constraint
+// DEF-BINDING-CONSTRAINT: every decision names exactly one binding constraint
 // from the documented set, across fresh, stale and mixed inputs.
 func TestEveryDecisionNamesOneDocumentedBinding(t *testing.T) {
 	set := core.Bindings()
@@ -116,7 +116,7 @@ func TestEveryDecisionNamesOneDocumentedBinding(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C6: the decision step is a function of its arguments
+// DEC-LAYERED-PURE-DECISION-CORE: the decision step is a function of its arguments
 // alone: the same configuration, inputs, state and time give the same
 // decision and next state, whenever and however often it is called, and it
 // does not change what it is given.
@@ -144,7 +144,7 @@ func TestDecideIsDeterministic(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C6: the step decides one tick at a time: a reading that
+// DEC-LAYERED-PURE-DECISION-CORE: the step decides one tick at a time: a reading that
 // arrives between ticks is used at the next tick, and a reading stamped after
 // the tick's time is not used until a tick at or after it.
 func TestReadingBetweenTicksUsedAtNextTick(t *testing.T) {
@@ -166,7 +166,7 @@ func TestReadingBetweenTicksUsedAtNextTick(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: the decision step carries the run of fresh site
+// REQ-SUSTAINED-SURPLUS-001: the decision step carries the run of fresh site
 // measurements in its state: stale site data ends it, and it restarts with
 // the first fresh measurement after.
 // REQ-SUSTAINED-SURPLUS-001.C1

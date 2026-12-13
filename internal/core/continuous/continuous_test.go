@@ -11,7 +11,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
-// SOL-CORE-RAISE-AND-START.C1, .C3: a start or rise rests only on the
+// REQ-RAISE-BOUND-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a start or rise rests only on the
 // window's samples, the site measurements paired with the load's draw. A site
 // measurement awaiting the load's next measurement is no evidence: with the
 // samples spanning less than the start time it starts nothing, even though
@@ -65,7 +65,7 @@ func TestStartAndRiseRestOnPairedSamplesOnly(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C3: while a site measurement awaits the
+// REQ-RAISE-BOUND-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: while a site measurement awaits the
 // load's next measurement it bounds a start as it bounds a rise, with the
 // load counted at its measurement just before it: what it shows so counted,
 // its value and its recent mean, with the demand's allowance, must pass the
@@ -109,7 +109,7 @@ func TestAwaitingBoundsAStartAtTheLoadsDrawBefore(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C4: a load capped for drawing less than offered is
+// REQ-UNDERDRAW-HEADROOM-001: a load capped for drawing less than offered is
 // offered at most its measured draw plus the headroom, rounded down to its
 // resolution. With a fractional draw (16.3 A at 230 V, headroom 2 A) that is
 // 18 A, where the predecessor rounded the draw up first and offered 19 A:
@@ -128,7 +128,7 @@ func TestUnderdrawCapStaysWithinTheHeadroom(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C2: a configured start time of zero never lets a
+// REQ-START-SUSTAINED-001: a configured start time of zero never lets a
 // load start on a measurement that does not cover its floor: the newest
 // sample must cover it whatever the start time. Found by the engine's review
 // of the build: with a start time of zero the stretch's length alone let a
@@ -156,7 +156,7 @@ func TestZeroStartTimeNeverStartsOnImport(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a site measurement is mid-change only between
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a site measurement is mid-change only between
 // a commanded change and the end of the declared response time, the earliest
 // a measurement of the load's draw can show its response: whether or not the
 // load has responded since, a later site measurement is not mid-change. A
@@ -183,7 +183,7 @@ func TestMidChangeEndsAtTheResponseTime(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load cut from 6000 W to 3000 W on 2900 W of
+// REQ-IMPORT-CUT-001: a load cut from 6000 W to 3000 W on 2900 W of
 // import is not cut again for that import by a site measurement taken within
 // its response time that still shows it, even when its own meter already
 // reads the new 3000 W: there it counts at no less than its 6000 W before the
@@ -252,7 +252,7 @@ func pairedWindow(t *testing.T, cfg Config, s State, g site.Reading, ticks ...ti
 	return w
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a cut counts the load at the most it can have
+// REQ-IMPORT-CUT-001: a cut counts the load at the most it can have
 // drawn when the site measurement was taken, so a measurement taken while the
 // load's draw moved never makes a cut go below the export margin, and errs
 // towards import until the next measurement, which cuts it:
@@ -319,7 +319,7 @@ func TestCutCountsTheLoadAtTheMostItCanHaveDrawn(t *testing.T) {
 	})
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a command is forgotten once it stopped being in
+// REQ-IMPORT-CUT-001: a command is forgotten once it stopped being in
 // force more than the response time before a site measurement. Cut from
 // 6000 W to 3800 W at t0 and to 3000 W 10 s later (a 10 s response time), the
 // load measured at 3000 W either side of a site measurement at +15 s showing
@@ -342,7 +342,7 @@ func TestCutForgetsACommandOnceTheResponseTimeHasPassed(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: the cut follows the count the window holds for
+// REQ-IMPORT-CUT-001: the cut follows the count the window holds for
 // the site measurement that prompted it, as it stands. A load commanded
 // 3500 W is read 1 s before a site measurement showing 500 W of import, so
 // at first sight it is counted at its command and cut to 2900 W. 2 s later
@@ -407,7 +407,7 @@ func TestCutFollowsThePairedCountOfItsSiteMeasurement(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a measurement of the load taken after the cut
+// REQ-IMPORT-CUT-001: a measurement of the load taken after the cut
 // a site measurement prompted, at the cut's command, shows only that cut, so
 // it never narrows the count the cut was made on. Raised from 2000 W to
 // 3500 W at t0, the load reads 2800 W at +8 s while it ramps; a site
@@ -468,7 +468,7 @@ func chainedChange(t *testing.T) (Config, State, Inputs) {
 	return cfg, s, Inputs{Grid: g, GridFresh: true, Draw: rd(2900, 16), DrawFresh: true, Window: w}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a cut counts the load at the high end of the
+// REQ-IMPORT-CUT-001: a cut counts the load at the high end of the
 // range the window holds for the site measurement, and at nothing else:
 // after a chained change within one response time, 1500 W of import counted
 // at 3800 W cuts to the 2200 W margin level. Counted at its newest
@@ -483,7 +483,7 @@ func TestCutReadsTheHighEndOfTheRange(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C3: a cap reduction counts the load at the low end
+// REQ-CAP-REDUCTION-001: a cap reduction counts the load at the low end
 // of the range the window holds for the site measurement, and at no more
 // than its command: after the same chained change, 1500 W of import over a
 // 1000 W cap, counted at 2600 W, is reduced to 2100 W, which brings that
@@ -503,7 +503,7 @@ func TestCapReductionReadsTheLowEndOfTheRange(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C2: a rise of surplus-drawn power that the
+// REQ-RAISE-UNDER-CAP-001: a rise of surplus-drawn power that the
 // evidence supports to 5800 W goes no higher than the headroom between the
 // latest measured import and the cap allows, and names the import cap; with
 // the headroom gone, it holds the command, still naming it.
@@ -546,7 +546,7 @@ func capCfg() Config {
 		ToleranceW: 300}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C2: a raise of guaranteed draw under a 3000 W cap
+// REQ-RAISE-UNDER-CAP-001: a raise of guaranteed draw under a 3000 W cap
 // counts the load as the site measurement saw it. A grid reading of 2500 W
 // taken just after a raise from 1500 to 2000 W, before the load's draw rose,
 // pairs at the 1500 W draw before it: the import with the load at its 2000 W
@@ -577,7 +577,7 @@ func TestCapHeadroomCountsALaggingGridReadingAtTheDrawItSaw(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C2: a load drawing below or above its 2000 W
+// REQ-RAISE-UNDER-CAP-001: a load drawing below or above its 2000 W
 // command within the tolerance is counted as its measurements show it and at
 // no more than its command, so a raise under a 3000 W cap leaves import at or
 // under the cap whether the load then draws its new command (drawing below)
@@ -607,7 +607,7 @@ func TestCapHeadroomCountsADrawOffItsCommand(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C3: a cap reduction of a load drawing 2000 W on a
+// REQ-CAP-REDUCTION-001: a cap reduction of a load drawing 2000 W on a
 // 3000 W command, with import 500 W over a 3000 W cap, is enough to bring that
 // import under the cap with the load counted as its measurements show it:
 // to 1500 W, not the 2500 W that taking the excess off the command would
@@ -639,7 +639,7 @@ func TestCapReductionCountsTheLoadAtItsMeasuredDraw(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: the import a floor hold accrues counts the
+// REQ-FLOOR-HOLD-BOUND-001: the import a floor hold accrues counts the
 // load at the high end of the range the window holds for the grid reading,
 // never at a draw reading paired with it any other way. A load commanded at
 // its 1400 W floor has paused, drawing 0 W, while the site balances at 0 W,
@@ -691,7 +691,7 @@ func TestFloorHoldCountsTheImportAtTheHighEndOfTheRange(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C2: with the window built by the site layer's
+// REQ-RAISE-UNDER-CAP-001: with the window built by the site layer's
 // pairing from the command record, a load drawing 2100 W on its 2000 W
 // command, with 2500 W of import under a 3000 W cap, is counted at no more
 // than its command: a raise of guaranteed draw goes to 2500 W, which leaves
@@ -713,7 +713,7 @@ func TestCapHeadroomCountsADrawAboveItsCommandAsPaired(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: the cut follows its site measurement's count
+// REQ-IMPORT-CUT-001: the cut follows its site measurement's count
 // of the load even where the load's next measurement arrives later than the
 // gap a run of evidence survives, while that site measurement is still
 // fresh. A load commanded 3500 W steadily draws 2500 W; a site measurement
@@ -723,7 +723,7 @@ func TestCapHeadroomCountsADrawAboveItsCommandAsPaired(t *testing.T) {
 // inside the 60 s freshness bound, with no newer site measurement: it
 // narrows the count to 2500 W, and the cut deepens, as the same cut, to the
 // 1900 W margin level.
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: the floor hold reads the same entry.
+// REQ-FLOOR-HOLD-BOUND-001: the floor hold reads the same entry.
 // REQ-IMPORT-CUT-001.C3, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
 func TestCutDeepensOnPairingPastTheGapBound(t *testing.T) {
 	cfg := Config{Site: site.Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second,
@@ -772,7 +772,7 @@ func TestCutDeepensOnPairingPastTheGapBound(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: the hold through a cycling house load ends
+// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: the hold through a cycling house load ends
 // only on positive evidence that the swing has subsided: trusted samples
 // covering the whole 3 min cycle window, the oldest at or before its start,
 // unbroken by a gap a run does not survive or a mid-change sample, swinging
@@ -829,7 +829,7 @@ func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: for a site measurement taken once the
+// REQ-IMPORT-CUT-001.C2: for a site measurement taken once the
 // response time of the last change in force at it has passed, the command
 // record caps a load measurement taken before then at the command in force
 // raised by the load's usual excess over its command: a load cut from 4485 W
@@ -840,7 +840,7 @@ func TestCyclingHoldEndsOnlyOnEvidenceCoveringTheWindow(t *testing.T) {
 // The changes are those given before the site measurement, so a further cut made on it leaves
 // the cap as it was when the measurement is read again; a site measurement
 // taken at the cut is capped by the start before it, in force there.
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the excess is never less than nothing,
+// REQ-IMPORT-CUT-001.C3: the excess is never less than nothing,
 // so a load drawing under its command by no more than the tolerance is capped
 // at the command itself; a measurement under its command by more than the
 // tolerance does not show the load following it, so it teaches nothing and
@@ -874,7 +874,7 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 		again := cut.Changed(cfg, sec(made), 3335, 2185)
 		check("read again after a cut made on it", again, sec(10.8), sec(10), 3450)
 	}
-	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: a second cut at 5 s, inside the
+	// REQ-IMPORT-CUT-001.C2: a second cut at 5 s, inside the
 	// first's response time, leaves the first's as the anchor for a site
 	// measurement taken once it has passed: the cap is the highest command in
 	// force over the response time before it, 3335 W, raised by the excess.
@@ -885,7 +885,7 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 	check("read again after a third cut made on it", twice.Changed(cfg, sec(11), 2185, 1380), sec(10.8), sec(10), 3450)
 	under := running.Observe(cfg, 4485, reading(4300, sec(-4)), true, true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
 	check("a load drawing under its command within the tolerance", under, sec(10.8), sec(10), 3335)
-	// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: drawing 4000 W, 485 W under its
+	// REQ-IMPORT-CUT-001.C3: drawing 4000 W, 485 W under its
 	// command, is not following it: the 115 W excess learned before stands.
 	beyond := running.Observe(cfg, 4485, reading(4000, sec(-4)), true, true, sec(-4)).Changed(cfg, sec(0), 4485, 3335)
 	check("a load drawing under its command by more than the tolerance", beyond, sec(10.8), sec(10), 3450)
@@ -898,7 +898,7 @@ func TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown(t *testing.T) {
 	check("measured again outside any change", measured, sec(12.5), sec(10), 3335)
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C3: the floor hold's tally of a spell's
+// REQ-FLOOR-HOLD-BOUND-001.C1: the floor hold's tally of a spell's
 // unintended import counts the load at the same capped high end as the cut.
 // A load running at 2000 W, measured at its command outside any change, is
 // in a spell with 1000 W of house load over the solar; it is cut to its

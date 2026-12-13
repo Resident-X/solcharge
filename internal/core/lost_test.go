@@ -26,7 +26,7 @@ func drawing(now time.Time, w float64) core.Inputs {
 	return in
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load is lost no later than the
+// REQ-LOST-LOAD-001.C1: a load is lost no later than the
 // configured bound after its last report. While lost it is not commanded,
 // whatever its other inputs say, import included, so it is not cut; it names
 // the lost link and carries the lost condition; it is counted at its last
@@ -36,7 +36,7 @@ func drawing(now time.Time, w float64) core.Inputs {
 // higher of its command and its latest plausible measured draw, fresh or not.
 // A lost load is not cut: the import that cut it while connected cuts it no
 // further once it is lost.
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a lost load is not cut, and no
+// OBL-SAFETY-001: a lost load is not cut, and no
 // command raises it; the safety check judges every decision.
 // Its next report ends the lost state, and it resumes at no more than its
 // floor, with its session unchanged.
@@ -113,7 +113,7 @@ func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load that has never reported is
+// REQ-LOST-LOAD-001.C1: a load that has never reported is
 // lost, so the zero value of the last report is the safe one.
 // REQ-LOST-LOAD-001.C1
 func TestNeverReportedLoadIsLost(t *testing.T) {
@@ -125,7 +125,7 @@ func TestNeverReportedLoadIsLost(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C2: until the load's fail-safe is
+// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR: until the load's fail-safe is
 // confirmed armed it is commanded at no more than its floor, a forced run
 // included, and the decision reports the unconfirmed fail-safe; where that
 // hold sets the command it is named, at its place in the documented order,
@@ -198,7 +198,7 @@ func entitled(now time.Time, w float64) core.Inputs {
 	return in
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: a load that leaves its commanded
+// REQ-SELF-STOPPED-LOAD-001: a load that leaves its commanded
 // state (a fresh draw at or below the tolerance more than its response time
 // after a command at or above its floor, whatever run state it reports) without
 // reporting itself satisfied, while the core still commands it at or above
@@ -268,7 +268,7 @@ func TestSelfStoppedLoadRetriedBoundedThenNotResponding(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: a first start the load never
+// REQ-SELF-STOPPED-LOAD-001: a first start the load never
 // follows is resumed too. A resume is a start: one the declared protections
 // hold back waits and is not counted until it is sent, and once sent it
 // counts as a start, its minimum on time running from it.
@@ -324,7 +324,7 @@ func TestResumeIsAGatedStart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: a load that reports itself
+// REQ-SELF-STOPPED-LOAD-001: a load that reports itself
 // satisfied is idle: it is not resumed and raises no alert, however long it
 // draws nothing; and a load that has no sessions starts its count again once
 // it is seen following a command again.
@@ -364,7 +364,7 @@ func TestSatisfiedLoadIsIdleAndSessionlessCountRestarts(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C6: a load that reports a fault is
+// OBL-SAFETY-001.C13: a load that reports a fault is
 // stopped in the next decision, inside its minimum on time and beyond its
 // limit on stops alike, which would otherwise hold the stop; the stop counts
 // once toward that limit; the fault is reported and named while it lasts,
@@ -431,13 +431,13 @@ func TestFaultStopsDespiteProtectionsAndRestartsAtFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4, .C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
 // a running load on fresh measurements whose floor rises under a held command
 // (1400 W to 1500 W, as a floor declared in current does at a higher voltage)
 // is lifted to the new floor, and no higher, whatever held it: an unconfirmed
 // change on ample surplus, or an unconfirmed fail-safe. On a stale draw the
 // lift is not made: the stale path holds or lowers the command, to at most the
-// lower of the previous command and the floor (SOL-CORE-FOUNDATION.C8), naming
+// lower of the previous command and the floor (OBL-SAFETY-001), naming
 // stale measurements. The safety check judges every decision, so the lift is
 // no raise on that data.
 func TestHeldCommandLiftedToARisenFloor(t *testing.T) {
@@ -451,7 +451,7 @@ func TestHeldCommandLiftedToARisenFloor(t *testing.T) {
 		"change unconfirmed":    {func(in *core.Inputs) { in.LoadDraw.Received = coretest.T0 }, 1500, false},
 		"draw stale":            {func(in *core.Inputs) { in.LoadDraw.Received = coretest.T0.Add(-time.Minute) }, 1400, true},
 		"fail-safe unconfirmed": {func(in *core.Inputs) { in.FailSafeConfirmed = false; in.LoadDraw.Received = coretest.T0 }, 1500, false},
-		// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a stale site measurement alone
+		// OBL-SAFETY-001.C1: a stale site measurement alone
 		// stops the lift as a stale draw does.
 		"site stale": {func(in *core.Inputs) {
 			in.LoadDraw.Received = coretest.T0
@@ -473,7 +473,7 @@ func TestHeldCommandLiftedToARisenFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
 // the lift never starts a load: a load commanded off stays off as its floor
 // rises, on surplus too short to start it and on stale data alike; and a
 // running load that is stopped, by a request or a fault, is stopped, not
@@ -511,7 +511,7 @@ func TestRisingFloorNeverStartsOrHoldsUpALoad(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a decision that starts or raises a
+// REQ-LOST-LOAD-001.C4: a decision that starts or raises a
 // load counts it at no less than the command it sends, not only at the command
 // before it: a forced run from off, then a raise from the floor.
 // REQ-LOST-LOAD-001.C4
@@ -570,7 +570,7 @@ func stoppedOnReturn(now time.Time) core.Inputs {
 	return in
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, .C5, DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
 // the command sent before a lost stretch no longer holds at a load not seen
 // running on its return, so every rule reads it as off: a restart on stale or
 // missing data is no hold of a running load but a start, and is not made,
@@ -578,7 +578,7 @@ func stoppedOnReturn(now time.Time) core.Inputs {
 // with neither sustained surplus nor a guaranteed draw stays off. A load whose
 // run state is unknown on its return, with no protection to keep it as it is,
 // is not started on stale data either. The safety check judges every decision.
-// SOL-CORE-FOUNDATION.C8, REQ-PROTECTION-STATE-UNKNOWN-001.C1
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1
 func TestReturnNotSeenRunningIsJudgedAsAnyStart(t *testing.T) {
 	for name, tc := range map[string]struct {
 		ret  func(now time.Time) core.Inputs
@@ -616,7 +616,7 @@ func TestReturnNotSeenRunningIsJudgedAsAnyStart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1, DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a
 // load seen stopped on its return, on surplus alone, starts once the surplus
 // has been sustained as any start needs, and then at no more than its floor,
 // naming the lost link; a load seen running on its return is taken over at
@@ -658,7 +658,7 @@ func TestReturnStartsOnSustainedSurplusAtTheFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3: the restart that ends a lost stretch
+// REQ-SELF-STOPPED-LOAD-001: the restart that ends a lost stretch
 // is no resume: whether the load has left its commanded state is judged from
 // when the restart is sent, so no resume is spent on it, and the first resume
 // comes its response time after it.
@@ -684,7 +684,7 @@ func TestRestartAfterLossIsNoResume(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: the lost link is named over the
+// OBL-SAFETY-001.C7, DEF-BINDING-CONSTRAINT: the lost link is named over the
 // declared alternative reduction: a load with the alternative engaged before
 // its loss resumes at no more than its floor naming the lost link.
 func TestLostLinkNamedOverTheAlternative(t *testing.T) {
@@ -700,7 +700,7 @@ func TestLostLinkNamedOverTheAlternative(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: while lost the load's fail-safe,
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: while lost the load's fail-safe,
 // not the core's command, commands it, so the resume after a lost stretch to
 // a load seen stopped on its return is a start its declared minimum off time
 // holds, from when it was seen stopped: held off naming the protection until
@@ -736,7 +736,7 @@ func TestRestartAfterLossSeenStoppedIsAGatedStart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load seen running on its return
+// OBL-SAFETY-001.C7: a load seen running on its return
 // resumes at its floor at once, with no start recorded: it never stopped.
 // OBL-SAFETY-001.C7
 func TestRestartAfterLossSeenRunningIsNoStart(t *testing.T) {
@@ -753,7 +753,7 @@ func TestRestartAfterLossSeenRunningIsNoStart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load whose run state is unknown on
+// REQ-PROTECTION-STATE-UNKNOWN-001: a load whose run state is unknown on
 // its return is taken as having both just started and just stopped, so while
 // its minimum off time forbids a start it is left as it is, at its floor
 // ([core.Command.Keep]), never commanded off by a stop its protections have
@@ -773,10 +773,11 @@ func TestRestartAfterLossUnknownKeepsAtFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: guard: a command to run the load
-// stopped under by itself still holds, so a load reporting stopped under a
-// standing floor command, with a minimum off time declared, keeps that
-// command: it is not refused, sent off and started again later.
+// REQ-SELF-STOPPED-LOAD-001, OBL-SAFETY-001.C6, DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
+// a command to run the load stopped under by itself still holds (only a loss
+// ends it), so a load reporting stopped under a standing floor command, with a
+// minimum off time declared, keeps that command: it is not refused, sent off
+// and started again later.
 func TestStandingCommandKeptUnderASelfStop(t *testing.T) {
 	cfg := coretest.Cfg
 	cfg.Load.Protections = protect.Declared{MinOff: 5 * time.Minute}
@@ -792,7 +793,7 @@ func TestStandingCommandKeptUnderASelfStop(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: a load lost with a fail-safe draw
+// REQ-LOST-LOAD-001: a load lost with a fail-safe draw
 // above its pre-loss command is counted on its return, run state unknown, at
 // that draw, not at the command that no longer holds.
 func TestReturnCountedAtTheLostBound(t *testing.T) {
@@ -808,7 +809,7 @@ func TestReturnCountedAtTheLostBound(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C1: the declared alternative reduction
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: the declared alternative reduction
 // engaged before a loss does not hold on a return seen stopped: the minimum
 // off time that holds the restart is named, and the alternative is released.
 func TestReturnDropsThePreLossAlternative(t *testing.T) {
@@ -821,7 +822,7 @@ func TestReturnDropsThePreLossAlternative(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C3, .C5, DEC-LAYERED-PURE-DECISION-CORE:
+// DEC-LAYERED-PURE-DECISION-CORE:
 // a load that has left its commanded state by itself is not held running, so
 // its resume is a start judged on the one path, from off: with the site's
 // measurement stale it is not resumed, whether a guaranteed draw or surplus
@@ -867,7 +868,7 @@ func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a reading received during the loss
+// REQ-IMPORT-CUT-001.C3: a reading received during the loss
 // does not set the usual excess on the tick the link returns, so the cap
 // does not apply until the load is measured outside any change again.
 func TestLostLinkReturnTickDoesNotRelearnTheUsualExcess(t *testing.T) {
@@ -893,7 +894,7 @@ func TestLostLinkReturnTickDoesNotRelearnTheUsualExcess(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a running load measured outside any
+// REQ-IMPORT-CUT-001.C3: a running load measured outside any
 // change has a known usual excess over its command; once its link is lost
 // that excess is forgotten, so no cap on a measurement taken before a
 // change's response time passed rests on it until the load is measured
@@ -940,7 +941,7 @@ func afterStart(t *testing.T, c core.Config, chk *safetycheck.Check, st core.Sta
 	return d
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a resume is a start, so the usual
+// REQ-IMPORT-CUT-001.C3: a resume is a start, so the usual
 // excess learned before the load stopped by itself is forgotten on it, and
 // no reading taken while it was stopped sets it. A load running at a 3100 W
 // command and drawing 3300 W has a 200 W excess known; it stops by itself
@@ -980,7 +981,7 @@ func TestResumeForgetsTheUsualExcess(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a start from a kept command is a
+// REQ-IMPORT-CUT-001.C3: a start from a kept command is a
 // start, so no reading taken under the kept command sets the usual excess
 // and the start forgets any excess known before it. A load whose run state is
 // unknown is kept at its floor. Every way into a kept command already leaves
@@ -1026,7 +1027,7 @@ func TestStartFromAKeptCommandForgetsTheUsualExcess(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a fresh reading of no draw is a stop
+// REQ-IMPORT-CUT-001.C3: a fresh reading of no draw is a stop
 // whatever run state is reported, and forgets the usual excess; a load that
 // stops by itself and restarts by itself learns it afresh. A load running at
 // a 3000 W command and drawing 3200 W has a 200 W excess known; it stops
@@ -1080,7 +1081,7 @@ func TestReadingOfNoDrawForgetsTheUsualExcessAndARestartLearnsItAfresh(t *testin
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: on the tick its link returns the load
+// REQ-IMPORT-CUT-001.C3: on the tick its link returns the load
 // is not following a command of the core's (its device's fail-safe commanded
 // it while lost), so no reading then sets the usual excess, and a site
 // measurement first seen on that tick has no cap on the load's earlier
@@ -1144,7 +1145,7 @@ func TestLostLinkReturnTickSetsNoCap(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: whether a measurement teaches the usual
+// REQ-IMPORT-CUT-001.C3: whether a measurement teaches the usual
 // excess is judged from the measurement alone, never from a floor or a run
 // state. A load at a 1900 W command with a 200 W excess known stops drawing
 // while its floor rises to 1950 W, above its command. On fresh and on stale
@@ -1175,7 +1176,7 @@ func TestStoppedBelowTheFloorForgetsTheUsualExcess(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a load at a 3000 W command, above its
+// REQ-IMPORT-CUT-001.C3: a load at a 3000 W command, above its
 // floor, with no excess known, reports stopped and reads a fresh 0 W, its
 // resumes spent so the command stands. The reading is not at least the
 // command less the tolerance, so it does not teach the excess: it stays not
@@ -1201,7 +1202,7 @@ func TestReportedStoppedAtNoDrawDoesNotLearnTheUsualExcess(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: a load cut to 3000 W, with no excess
+// REQ-IMPORT-CUT-001.C3: a load cut to 3000 W, with no excess
 // known, that then draws a steady 2600 W, under its command by more than the
 // 300 W tolerance, never
 // shows itself following the command, so no reading of it sets the usual

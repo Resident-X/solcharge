@@ -330,7 +330,7 @@ func predecessorTick(p Params, s Settings, in Inputs, st State, now time.Time) *
 	return t
 }
 
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: where the predecessor's gap floor
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: where the predecessor's gap floor
 // alone decides whether a sparse run of measured site samples breaks, the
 // hook's run walk agrees with the predecessor's own evidence level. The
 // samples arrive every 4 s, so the median gap is under the floor and the
@@ -382,7 +382,7 @@ func TestEvidenceWalkGapFloorAgrees(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: the evidence-agreement check fires
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the evidence-agreement check fires
 // when the walk and the predecessor disagree. The walk is capped at the
 // effective maximum while the predecessor's down-step level is lower, so the
 // walk recovers 8 A where the predecessor's own rule stops at 6 A; the report

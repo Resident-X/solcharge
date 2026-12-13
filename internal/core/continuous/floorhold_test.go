@@ -60,7 +60,7 @@ func (h *holdRig) hold(sec int, grid, draw site.Reading, cmdW, allowanceW float6
 // the evidence it rests on: a clone of the rig, ticked at sec+1 with the same
 // readings, so with nothing new measured, neither ends nor starts a spell.
 // hold calls it after every tick.
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
+// REQ-FLOOR-HOLD-BOUND-001.C3
 func (h *holdRig) settles(sec int, grid, draw site.Reading, cmdW, allowanceW float64) {
 	h.t.Helper()
 	c := *h
@@ -75,7 +75,7 @@ func (h *holdRig) settles(sec int, grid, draw site.Reading, cmdW, allowanceW flo
 	}
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a running load with no measurement
+// REQ-FLOOR-HOLD-BOUND-001.C3: a running load with no measurement
 // of its own draw before a site measurement is never held at its floor on
 // the lowest plausible count alone. A load commanded at 2000 W on 2200 W of
 // surplus has its first site measurement, at +0 s, with no load reading
@@ -104,7 +104,7 @@ func TestFloorHoldCountsAnUnmeasuredLoadAtItsHighest(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: site measurements from before a
+// REQ-FLOOR-HOLD-BOUND-001.C3: site measurements from before a
 // gap that broke the run never start or extend a spell, and a tick whose
 // current run holds no site measurement makes no judgement. The site meter
 // reports at +0 s and +5 s with 500 W of surplus under a load at its 1400 W
@@ -178,7 +178,7 @@ func TestFloorHoldJudgesOnlyTheCurrentRun(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: site measurements still waiting for
+// REQ-FLOOR-HOLD-BOUND-001.C3: site measurements still waiting for
 // the load's next measurement count in the judgement, at their range as it
 // stands at the decision. The site meter reports every 20 s, longer than the
 // 12 s gap a run survives, and the load's meter 1 s before each site
@@ -214,7 +214,7 @@ func TestFloorHoldJudgesSiteMeasurementsAwaitingTheLoad(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: site measurements taken while a
+// REQ-FLOOR-HOLD-BOUND-001.C3: site measurements taken while a
 // change was taking effect count in the judgement, at the commands in force.
 // A load at its 1400 W floor is raised to 2000 W at -2 s; the +0 s site
 // measurement, inside the 10 s response time, shows 2200 W of import with the
@@ -273,7 +273,7 @@ func (h *holdRig) spellAt(sec int, want time.Time) {
 	}
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: the hold's own cut never ends its
+// REQ-FLOOR-HOLD-BOUND-001.C3: the hold's own cut never ends its
 // spell. A load commanded and drawing 2000 W, with the site importing 1000 W
 // at +0 s, begins a spell at +1 s, and the hold cuts it to its 1400 W floor
 // then. The +5 s site measurement, inside the cut's 10 s response time, shows
@@ -307,7 +307,7 @@ func TestFloorHoldsOwnCutNeverEndsItsSpell(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a reading from before a reduction
+// REQ-FLOOR-HOLD-BOUND-001.C3: a reading from before a reduction
 // never ends a spell, outside the change as well as inside it. A load
 // commanded and drawing 2000 W, with the site importing 1000 W, begins a spell
 // at +0 s, and the hold cuts it to its 1400 W floor then. Its usual excess is
@@ -346,7 +346,7 @@ func TestFloorHoldReadingBeforeItsCutNeverEndsItsSpell(t *testing.T) {
 	h.spellAt(13, h.at(0))
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: with no site measurement of the
+// REQ-FLOOR-HOLD-BOUND-001.C3: with no site measurement of the
 // current run paired with the load's measurement after it, a spell does not
 // end. A spell begins at +0 s on 1000 W of import under a load at 2000 W, and
 // the hold cuts it to its 1400 W floor then. The site meter falls silent for
@@ -379,7 +379,7 @@ func TestFloorHoldNeverEndsWithNothingPaired(t *testing.T) {
 	h.spellAt(16, h.at(0))
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a site measurement still waiting
+// REQ-FLOOR-HOLD-BOUND-001.C3: a site measurement still waiting
 // for the load blocks a spell's end, and ends it only once paired. A load at
 // its 1400 W floor, with 1000 W of import at +0 s, begins a spell. The +5 s
 // site measurement, 3000 W of export, pairs at +9 s; the +10 s one, 500 W of
@@ -411,7 +411,7 @@ func TestFloorHoldEndBlockedByAWaitingMeasurement(t *testing.T) {
 	h.spellAt(12, time.Time{})
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a spell that ends never starts
+// REQ-FLOOR-HOLD-BOUND-001.C3: a spell that ends never starts
 // again, nor one that starts ends, on a later tick with nothing new measured.
 // A load commanded and drawing 2000 W, its usual excess known at 0 W, has
 // 1000 W of import at +0 s: a spell begins, and the hold cuts the load to its
@@ -464,7 +464,7 @@ func TestFloorHoldEndedSpellNeverRestartsOnNothingNew(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a spell's start and end read the
+// REQ-FLOOR-HOLD-BOUND-001.C3: a spell's start and end read the
 // same site measurements, those of the run within the smoothing span of its
 // newest, waiting ones included. A load at its 1400 W floor, settled, begins a
 // spell at -10 s on 5000 W of import. Its meter reads at +4 s and next at
@@ -510,7 +510,7 @@ func TestFloorHoldStartAndEndReadOneSpan(t *testing.T) {
 	h.spellAt(37, h.at(-10))
 }
 
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: at no site measurement does the
+// REQ-FLOOR-HOLD-BOUND-001.C3: at no site measurement does the
 // end count the load higher than the start does: the start counts it at the
 // high end of its range, the end at the lower of its two ends, which a
 // waiting site measurement's can cross.

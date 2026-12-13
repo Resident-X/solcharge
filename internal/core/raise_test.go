@@ -11,7 +11,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 )
 
-// SOL-CORE-RAISE-AND-START.C1: a rise of a given size needs surplus sustained
+// REQ-RAISE-BOUND-001: a rise of a given size needs surplus sustained
 // for a time that grows with its size, never less than the configured
 // minimum and never more than the full period; surplus sustained for the
 // full period is taken up in one change. Until then the decision names the
@@ -59,7 +59,7 @@ func TestRiseNeedsPersistedSurplus(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1: no raise takes the load above the level the
+// REQ-RAISE-BOUND-001: no raise takes the load above the level the
 // newest site measurement supports with the export margin, however long more
 // surplus was sustained before it, and the decision names the latest
 // measurement when it is what holds the rise back.
@@ -88,7 +88,7 @@ func TestRiseBoundedByLatestMeasurement(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1: a rise rests on every sample of the time it
+// REQ-RAISE-BOUND-001: a rise rests on every sample of the time it
 // needs, not on their average: one dip in that time starts it again, though
 // the mean over it stays above the level.
 // REQ-RAISE-BOUND-001.C2
@@ -105,7 +105,7 @@ func TestRiseNeedsEverySampleOfItsEvidence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1: at its maximum the load is held and the
+// REQ-RAISE-BOUND-001: at its maximum the load is held and the
 // decision names the maximum.
 func TestRiseStopsAtTheMaximum(t *testing.T) {
 	l := coretest.Steady(t, coretest.Cfg)
@@ -116,7 +116,7 @@ func TestRiseStopsAtTheMaximum(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C2: the load starts only once surplus, with its
+// REQ-START-SUSTAINED-001: the load starts only once surplus, with its
 // demand's grid allowance, has sustained its floor over an unbroken run of
 // fresh site measurements covering the start time. One dip below the floor
 // anywhere in that time, or a break in the run, starts the time again; a
@@ -176,7 +176,7 @@ func TestStartNeedsSustainedFloor(t *testing.T) {
 	})
 }
 
-// SOL-CORE-RAISE-AND-START.C2: surplus that sustained the floor before the
+// REQ-START-SUSTAINED-001: surplus that sustained the floor before the
 // load became available counts, so a load that becomes available after
 // surplus has persisted starts at once; while unavailable it is not started
 // and the decision names its unavailability. Surplus is judged on its recent
@@ -221,7 +221,7 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3, JRN-SESSION-TARGET-001.C6: a load running on
+// JRN-SESSION-TARGET-001.C6: a load running on
 // surplus that is unplugged is commanded off, and its site measurements are
 // mid-change only until the end of its response time: it does not respond,
 // its meter silent, so it is treated as not following, but the site
@@ -260,7 +260,7 @@ func TestPlugInAgainAfterRunningStartsAtOnce(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a load measurement taken less than the
+// REQ-CHANGE-CONFIRMATION-001.C1: a load measurement taken less than the
 // declared response time after a change never confirms it, however much
 // sustained surplus a rise has; the decision names the unconfirmed change
 // until the first measurement that confirms it. The site measurements taken
@@ -306,7 +306,7 @@ func TestMeasurementInsideResponseTimeNeverConfirms(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: with a site meter slower than the load's, the
+// REQ-CHANGE-CONFIRMATION-001.C1: with a site meter slower than the load's, the
 // load's own measurements inside the response time still never confirm the
 // change, and once one confirms it the rise waits for a site measurement
 // newer than the one the start was judged on.
@@ -334,7 +334,7 @@ func TestResponseTimeHoldsWithASlowSiteMeter(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1: a rise is judged once on each site
+// REQ-RAISE-BOUND-001: a rise is judged once on each site
 // measurement: time passing with no new site measurement adds no evidence,
 // so every rise comes at a tick with a new one.
 // REQ-RAISE-BOUND-001.C2
@@ -361,7 +361,7 @@ func TestRiseJudgedOncePerSiteMeasurement(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: site measurements taken between a change and
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: site measurements taken between a change and
 // the first load measurement showing its response, or the end of the
 // response time if that comes first, justify no raise: a burst
 // of surplus seen only then is no evidence, where the same burst seen once
@@ -427,7 +427,7 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 	})
 }
 
-// SOL-CORE-RAISE-AND-START.C4: after the load has drawn less than commanded,
+// REQ-UNDERDRAW-HEADROOM-001: after the load has drawn less than commanded,
 // beyond the tolerance, for the configured time, its command is at most its
 // measured draw plus the headroom, and the decision names the headroom cap;
 // before that time, or within the tolerance, it is not capped.
@@ -470,7 +470,7 @@ func TestUnderdrawCapsTheOffer(t *testing.T) {
 	})
 }
 
-// SOL-CORE-RAISE-AND-START.C4, .C3: once the capped load again draws within
+// REQ-UNDERDRAW-HEADROOM-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: once the capped load again draws within
 // the tolerance of its command, raises resume under the normal rules: the
 // cap clears at the first reading of it more than the response time after
 // the cap, and the surplus the next rise rests on is measured afresh from
@@ -506,7 +506,7 @@ func TestRaisesResumeAfterUnderdraw(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C3: a dip seen only in the site measurements
+// REQ-RAISE-BOUND-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a dip seen only in the site measurements
 // taken mid-change is never bridged by the samples from before the change,
 // whatever the gap bound: a mid-change measurement ends the stretch, so the
 // next rise rests only on surplus measured after the load responded.
@@ -554,7 +554,7 @@ func dipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T, cfg core.Config) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C3: a rise waits for nothing but the
+// REQ-RAISE-BOUND-001, REQ-CHANGE-CONFIRMATION-001.C1: a rise waits for nothing but the
 // confirmation of the last change and its own evidence: with a 1 s response
 // time, the first reading after a rise confirms it, and a further rise whose
 // evidence has lasted long enough comes on that same tick, with no other
@@ -580,7 +580,7 @@ func TestRiseFollowsConfirmationWithoutFurtherWait(t *testing.T) {
 // up to the grid's 60 s freshness bound.
 var gapBounds = []time.Duration{12 * time.Second, 30 * time.Second, 60 * time.Second}
 
-// SOL-CORE-RAISE-AND-START.C2, .C3: a dip seen only in the site measurements
+// REQ-START-SUSTAINED-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a dip seen only in the site measurements
 // taken while a switch-off took effect is never bridged by the surplus from
 // before it, whatever the gap bound: the start waits the full start time
 // from the first sample after the load's response.
@@ -617,7 +617,7 @@ func dipSeenOnlyMidChangeBreaksStartEvidence(t *testing.T, cfg core.Config) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C2, .C3: a dip seen only by site measurements
+// REQ-START-SUSTAINED-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a dip seen only by site measurements
 // taken while the load's own draw is not freshly measured is never bridged
 // by the surplus from before it, whatever the gap bound: those measurements
 // are samples counting the draw at its lowest, the dip among them fails the
@@ -655,7 +655,7 @@ func TestDipSeenOnlyWithDrawUnmeasuredBreaksStartEvidence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C2: a start rests on an unbroken run of site
+// REQ-START-SUSTAINED-001: a start rests on an unbroken run of site
 // measurements covering the start time: time passing after the newest one
 // adds no evidence, so with a site meter that reports every 25 s the start
 // comes at the first measurement 60 s after the first, not 60 s after it on
@@ -678,7 +678,7 @@ func TestStartNeedsMeasurementsCoveringTheStartTime(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a load that responds late, keeping its old
+// REQ-CHANGE-CONFIRMATION-001.C1: a load that responds late, keeping its old
 // draw past its declared response time, is not following: no further raise
 // rests on it while its own measurements show the old draw, however much
 // surplus there is. Once it follows, raises resume on the evidence.
@@ -711,7 +711,7 @@ func TestLateResponseHoldsFurtherRaises(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a running load measured drawing above its
+// REQ-CHANGE-CONFIRMATION-001.C1: a running load measured drawing above its
 // command beyond the tolerance has not followed its last change. The load
 // runs at 4300 W; its meter falls silent and the core drops it to its floor,
 // which it ignores, drawing 4300 W still. Once its meter is back, no raise
@@ -720,7 +720,7 @@ func TestLateResponseHoldsFurtherRaises(t *testing.T) {
 // raises resume. (Judged on the low side only, it counted as following and
 // was raised to 4300 W within five minutes.) Pursuing the refused reduction
 // is out of scope.
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: for the smoothing span after the meter is
+// REQ-FLOOR-HOLD-BOUND-001: for the smoothing span after the meter is
 // back, the recent mean still holds the site measurements taken while it was
 // silent, which count the load's draw at its lowest and so show surplus
 // short of the floor: the floor hold holds the floor then, and is named.
@@ -759,7 +759,7 @@ func TestLoadIgnoringAReductionIsUnconfirmed(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C4: a load that never takes a rise it was given
+// REQ-UNDERDRAW-HEADROOM-001: a load that never takes a rise it was given
 // has its offer capped at its measured draw plus the headroom once it has
 // drawn less than commanded for the configured time, and no raise rests on
 // it while it keeps drawing less, however much surplus there is.
@@ -783,7 +783,7 @@ func TestUnderdrawOfALoadThatNeverFollows(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C4: the headroom cap never goes below the load's
+// REQ-UNDERDRAW-HEADROOM-001: the headroom cap never goes below the load's
 // floor: a load drawing 500 W of a 1400 W floor keeps its floor offer, not
 // its 900 W of draw plus headroom, and the decision names the headroom cap.
 // REQ-UNDERDRAW-HEADROOM-001.C1
@@ -801,7 +801,7 @@ func TestUnderdrawCapHoldsTheFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C2, .C3: site measurements first seen while the
+// REQ-START-SUSTAINED-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: site measurements first seen while the
 // load's own draw is not freshly measured count, with its draw at its lowest
 // plausible value, and the load's meter resuming on a tick between two site
 // measurements neither pairs the newest of them again nor restarts the
@@ -848,7 +848,7 @@ func TestMeterResumingBetweenSiteMeasurementsKeepsEvidence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C3: a running load whose meter falls silent
+// REQ-RAISE-BOUND-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a running load whose meter falls silent
 // while the grid shows a dip is not raised on surplus from before the dip.
 // The site measurements taken while its draw is unmeasured count it at its
 // lowest plausible draw, understating surplus by the 1450 W it still draws
@@ -906,7 +906,7 @@ func TestSilentMeterDipHoldsARaise(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: after a restart, the state knows of no change,
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: after a restart, the state knows of no change,
 // and the load's last reading, still fresh, shows it drawing 3000 W on its
 // own thermostat; it has stopped since, and its meter is silent. The site
 // measurements show the 3000 W as export, so surplus net of that reading is
@@ -936,7 +936,7 @@ func TestRestartNeverStartsOnAnOldLoadReading(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C2, .C3: the site meter reports every 10 s and the
+// REQ-START-SUSTAINED-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: the site meter reports every 10 s and the
 // load's 5 s after it. The load, drawing 3000 W on its own, stops just after
 // its reading at 65 s, as a 3000 W house load comes on: the site measurement
 // at 70 s is unchanged, so net of that reading it shows 6000 W where there
@@ -969,7 +969,7 @@ func TestStartNotOverstatedByALoadThatStopsOnItsOwn(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C3: a site measurement waiting for the
+// REQ-RAISE-BOUND-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a site measurement waiting for the
 // load's next reading bounds a start once the paired readings already cover
 // the start time, with the load counted at its reading just before it. Both
 // meters report every tick, the load's 1 s before the grid's. The load, off,
@@ -1019,7 +1019,7 @@ func TestStartBoundedByAWaitingMeasurementOnceTheStartTimeIsCovered(t *testing.T
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: the reverse. The site meter reports every 10 s
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: the reverse. The site meter reports every 10 s
 // and the load's 5 s after it. The load is off and the site exports 6000 W;
 // at 70 s surplus falls to 3000 W, and just after that site measurement the
 // load starts drawing 3000 W on its own (a thermostat, or a charger resuming
@@ -1053,7 +1053,7 @@ func TestStartNotOverstatedByALoadThatStartsOnItsOwn(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: the rise variant. The load runs at 2000 W but
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: the rise variant. The load runs at 2000 W but
 // draws only 1000 W for a while (a car's battery management), not following
 // its command, while the site shows 6200 W of surplus. At 220 s surplus falls
 // to 3000 W; just after that site measurement the load resumes its full
@@ -1088,7 +1088,7 @@ func TestRiseNotOverstatedByALoadThatResumesOnItsOwn(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: the moments at which the site and the load
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: the moments at which the site and the load
 // are measured never stop surplus that has persisted from starting and then
 // raising the load. Whether the load's meter reports just before the grid's
 // on the same period, lags it, or reports less often, the start and the
@@ -1126,7 +1126,7 @@ func TestMeterTimingNeverStallsAStartOrRise(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: whatever the relative timing of the meters, an
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: whatever the relative timing of the meters, an
 // off load measured at 0 W is started on surplus that covers its floor. With
 // the load's meter 1 s before the grid's on the same period a site
 // measurement is always waiting, and it bounds the start with the load at its
@@ -1147,7 +1147,7 @@ func TestAlignedMetersStartAnOffLoadJustAboveTheFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: an off load that draws on its own (a water
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: an off load that draws on its own (a water
 // heater on its thermostat) is started on surplus just above its floor's
 // threshold whatever the relative timing of the meters. Here it draws
 // 1000 W on its own and the site would export 1800 W with it off. With its
@@ -1177,7 +1177,7 @@ func TestOffLoadDrawingOnItsOwnStartsWhateverTheMeterTiming(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a load without a fresh measurement of its own
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a load without a fresh measurement of its own
 // draw taken since a site measurement is never started or raised on it: not
 // one whose meter never reports, and not one whose meter falls silent while
 // it runs, however much surplus there is, while its last reading is still

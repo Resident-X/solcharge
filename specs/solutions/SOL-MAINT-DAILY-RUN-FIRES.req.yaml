@@ -3,11 +3,16 @@ type: deliverable
 category: solution
 title: After the cached build checks merge, the daily run fires on schedule and pull requests restore main's cache
 status: active
-version: 1
+version: 2
 text: |
-  Restores the second half of PER-MAINTAINER-001.C5: a regression in a test the build did not run is reported within the configured interval only if the daily full run actually fires. The daily workflow merged on 2026-12-11 and its run list was still empty on 2026-12-13, with the workflow listed as active, while pull-request checks ran normally. Only one schedule slot had passed by then, so the run may be delayed or dropped rather than broken: GitHub warns that schedules at the top of the hour are often delayed or skipped under load.
+  Restores the second half of PER-MAINTAINER-001.C5: a regression in a test the build did not run is reported within the configured interval only if the daily full run actually fires. The daily workflow merged on 2026-12-11 and its run list was still empty on 2026-12-13, with the workflow listed as active, while pull-request checks ran normally. Only one schedule slot had passed by then (2026-12-12 16:00 UTC), and the workflow on main at that slot was valid, so the run was dropped rather than broken: GitHub warns that schedules at the top of the hour are often delayed or skipped under load.
 
-  Placement. The daily workflow's schedule and the daily verdict task. First read the run list after the next schedule slots once the cached build checks are merged (the verdict then also counts a run started by hand, but only a scheduled run proves this). If no scheduled run appears, find the cause and fix it in this solution; moving the schedule off the top of the hour is a tuning change, not a requirement change. Split out of the cached build checks solution because a schedule fires only from the default branch, so it cannot be shown inside an unmerged pull request.
+  Placement, all in the existing checks tooling (no new seam):
+  - The daily workflow's cron moves off the top of the hour. This is a tuning change, not a requirement change.
+  - The check round reads go test's own per-package cache marker (the package's "ok <pkg> (cached)" output line) and prints how many packages took their results from the test cache next to how many were tested. Today the round's log shows the cache restore but not the reuse, because its suite time replays each cached test's original time. A timing heuristic was rejected as unreliable, and dropping the JSON test output was rejected because the round parses it.
+  - The daily verdict's second line names how the run it read was started (scheduled or by hand), so the output alone shows whether the run was scheduled. The verdict still counts a run started by hand, and its one-word first line is unchanged.
+
+  Evidence and closure. C2's evidence is this solution's own pull-request check round: the first opened after the cached build checks merged and a check round ran on main, so its log shows the restore from main's key prefix and the count of cached packages. C1's evidence is a completed run of the daily full verification on main, on both platforms, read by the verdict; the operator chose a run started by hand (2026-12-13) rather than waiting for the schedule. The schedule firing is not proven by that run: the verdict names a scheduled run once one exists, which is where a still-missing schedule shows.
 
   Out of scope: the time of day, which is a tuning value; the verdict reader's selection of runs, which the cached build checks solution owns.
 links:
@@ -23,3 +28,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-CACHED-BUILD-CHECKS
     type: depends-on
+brief_confirmation:
+  confirmer: claude-opus-5-5 brief reviewer (crun-5bf11f317223e108)
+  fingerprint: f15e4ba9e379fab3c2f85a7c7dad901a94c4c911112034921979d0b9c9cf1c73
+  gating_profile: ""

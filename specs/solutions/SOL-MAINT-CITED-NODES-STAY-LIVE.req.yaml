@@ -1,0 +1,36 @@
+id: SOL-MAINT-CITED-NODES-STAY-LIVE
+type: deliverable
+category: solution
+title: A comment that cites a node no longer in force fails the build
+status: active
+version: 2
+text: |
+  The comment-citation guard proves that comments no longer name work items, but not that the living node a comment names still exists and is active. When later work deprecates, supersedes or renames a requirement, decision or definition, the comments that cite it go stale silently, which is the second half of the maintainer's goal (a reference that stays true when later work changes the rule).
+
+  - The guard, or a fast test beside it, fails when a Go comment (test files included) cites a requirement, obligation, persona or journey criterion, decision or definition ID that is not an active node in the graph, naming the file and line, the ID, and whether it is missing or deprecated (and its replacement where the graph records one).
+  - It stays within the fast build's budget and re-runs only when Go sources or the graph change.
+
+  Settled for the build:
+  - The test lives beside the existing comment guard in the citecheck package and reuses its comment walk and module walk. Its ID pattern for living nodes is disjoint from the delivery-chain pattern, so no citation is reported twice.
+  - Graph node files are the *.req.yaml files under specs/; the _document.yaml files are not nodes and are skipped. A cited ID with or without a criterion suffix is matched against its node file (a whole requirement ID is checked as itself).
+  - The test reads the graph files under specs/ itself, in process. It does not call the engine binary (absent in CI) or the local index (git-ignored, stale after a pull), and reading the files directly is what lets the toolchain's test cache re-run it when the graph changes. A graph file with no id or no status fails with a named message, and a read that finds no active node fails as vacuous.
+  - A cited ID is in force when its node file exists with status active. A criterion is in force only when its own node and its parent (found through the criterion's own criterion-of link, not by stripping its suffix) are both active. Shorthand such as ".C2" after a full ID in the same comment is checked against that preceding ID.
+  - The replacement is found by inverting the graph's own encoding: an active node holding a supersedes link to the cited ID. With none, the failure says no replacement is recorded.
+  - The graph reader is a small reader of its own in the citecheck package, not the parity package's reader: that one is unexported, belongs to the predecessor-parity harness that is deleted once parity holds, and is being rewritten by another maintenance solution, so depending on it would tie a permanent guard to a temporary package. Both read the same top-level id, status and link fields; folding them into one shared reader is a later cleanup once the parity harness is gone.
+  - Each failure reads "file:line: comment cites ID: missing from the graph | deprecated, replaced by ID | deprecated, no replacement recorded", with a short hint to cite the replacement or raise a gap in the graph, in the style of the existing guard.
+  - Proof: a unit test on a seeded temporary graph and in-memory sources (missing, deprecated with and without replacement, deprecated parent, shorthand), and the real-graph run over the module.
+
+  Out of scope: checking that every rule carries a citation at all.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer)
+  fingerprint: fd7fe5db157b3c391cd4f3bba8c780a85619d130a43efc07105b222d3d8691cd
+  gating_profile: ""

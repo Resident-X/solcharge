@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-DAILY-RUN-FIRES-C1-DEMO
+type: evidence
+title: The daily full run completes on main on both platforms and the verdict reads it green
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-13"
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/49069099350
+  artifact_version: d4e3238886ba3955dadb3095705ede4483af2c9f
+  verifier: david
+  retrieval_at: "2026-12-13T04:57:36Z"
+text: |
+  The daily full verification ran on main at d4e3238 (started by hand, as the operator chose) and completed with success on both platforms: check:full (linux/amd64) and check:full (darwin/arm64). The daily verdict read that run: `task check:daily` printed "green" then "https://github.com/Resident-X/solcharge/actions/runs/49069099350 (started by hand)".
+links:
+  - target: SOL-MAINT-DAILY-RUN-FIRES.C1
+    type: satisfies

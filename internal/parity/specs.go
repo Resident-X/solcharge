@@ -75,8 +75,12 @@ func ListedDivergences() (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(filepath.Join(root, DivergencesFile))
+	path := filepath.Join(root, DivergencesFile)
+	b, err := os.ReadFile(path)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := parseGraphFile(path, string(b)); err != nil {
 		return nil, err
 	}
 	keys := ParseDivergences(string(b))
@@ -87,7 +91,8 @@ func ListedDivergences() (map[string]bool, error) {
 }
 
 // NodeExists reports whether the graph holds a node with the given id: a file
-// specs/<kind>/<id>.req.yaml whose id field is that id.
+// specs/<kind>/<id>.req.yaml whose id field is that id. A file in a layout the
+// reader does not recognise is an error naming it, never a missing node.
 func NodeExists(root, id string) (bool, error) {
 	matches, err := filepath.Glob(filepath.Join(root, "specs", "*", id+".req.yaml"))
 	if err != nil {
@@ -98,10 +103,12 @@ func NodeExists(root, id string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		for _, line := range strings.Split(string(b), "\n") {
-			if strings.TrimSpace(line) == "id: "+id {
-				return true, nil
-			}
+		g, err := parseGraphFile(m, string(b))
+		if err != nil {
+			return false, err
+		}
+		if g.id == id {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -115,15 +122,76 @@ type graphFile struct {
 
 type graphLink struct{ target, typ string }
 
-// parseGraphFile reads a graph file's top-level id, type, category, status
-// and result, and the target and type of each item of its links list.
-func parseGraphFile(file string) graphFile {
+// GraphFileLayout is the layout of a graph file the parity readers recognise,
+// as named in the error for a file in any other layout. The parity checks
+// read the graph's files directly, never through the graph tool
+// (DEC-REBUILD-WITH-PREDECESSOR-PARITY), so a change in how the files are
+// written fails by name rather than yielding an empty or partial list
+// (PER-MAINTAINER-001.C2).
+const GraphFileLayout = "a block-style YAML mapping: every non-blank line either a top-level \"key:\" " +
+	"at the start of the line or indented with spaces; a top-level \"id:\" first that equals the file name " +
+	"without .req.yaml; a top-level \"type:\"; a \"links:\" block, where present, that is a block sequence whose " +
+	"items each carry \"target:\" and \"type:\"; a decision's \"text:\" a \"|\" block scalar; " +
+	"no flow style, document separator or tab indentation"
+
+// layoutError names the file, what in it the readers do not recognise, and
+// the layout they expect.
+func layoutError(path string, line int, what string) error {
+	at := path
+	if line > 0 {
+		at = fmt.Sprintf("%s:%d", path, line)
+	}
+	return fmt.Errorf("%s: unrecognised graph-file layout: %s; expected %s", at, what, GraphFileLayout)
+}
+
+// parseGraphFile reads the graph file at path, whose content is file: its
+// top-level id, type, category, status and result, and the target and type
+// of each item of its links list. A file in any layout but [GraphFileLayout]
+// is an error naming the file and that layout.
+func parseGraphFile(path, file string) (graphFile, error) {
 	var g graphFile
-	inLinks := false
-	for _, line := range strings.Split(file, "\n") {
+	stem := strings.TrimSuffix(filepath.Base(path), ".req.yaml")
+	inLinks, sawID, text := false, false, ""
+	// closeLink checks the links item that ends before line n.
+	closeLink := func(n int) error {
+		if l := len(g.links) - 1; inLinks && l >= 0 && (g.links[l].target == "" || g.links[l].typ == "") {
+			return layoutError(path, n, "a links item without both target and type")
+		}
+		return nil
+	}
+	lines := strings.Split(file, "\n")
+	for i, line := range lines {
+		n := i + 1
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case trimmed == "":
+			continue
+		case strings.HasPrefix(line, "---") || strings.HasPrefix(line, "..."):
+			return g, layoutError(path, n, "a document separator")
+		case strings.ContainsRune(line[:len(line)-len(strings.TrimLeft(line, " \t"))], '\t'):
+			return g, layoutError(path, n, "tab indentation")
+		case line[0] != ' ' && !topLevelKey.MatchString(line):
+			return g, layoutError(path, n, fmt.Sprintf("a line %q that is neither a top-level key nor indented", trimmed))
+		}
 		if topLevelKey.MatchString(line) {
-			key, val, _ := strings.Cut(line, ":")
-			val = strings.Trim(strings.TrimSpace(val), `"'`)
+			if err := closeLink(n); err != nil {
+				return g, err
+			}
+			key, raw, _ := strings.Cut(line, ":")
+			raw = strings.TrimSpace(raw)
+			if strings.HasPrefix(raw, "[") || strings.HasPrefix(raw, "{") {
+				return g, layoutError(path, n, fmt.Sprintf("flow style in %q", key))
+			}
+			if key == "links" && raw != "" {
+				return g, layoutError(path, n, "a links value on its own line, not a block sequence")
+			}
+			if key == "id" && !sawID {
+				sawID = true
+				if v := strings.Trim(raw, `"'`); v != stem {
+					return g, layoutError(path, n, fmt.Sprintf("its first id %q is not its file name %q", v, stem))
+				}
+			}
+			val := strings.Trim(raw, `"'`)
 			inLinks = key == "links"
 			switch key {
 			case "id":
@@ -136,25 +204,37 @@ func parseGraphFile(file string) graphFile {
 				g.status = val
 			case "result":
 				g.result = val
+			case "text":
+				text = raw
 			}
 			continue
 		}
 		if !inLinks {
 			continue
 		}
-		field := strings.TrimSpace(line)
+		field := trimmed
 		if item, ok := strings.CutPrefix(field, "- "); ok {
+			if err := closeLink(n); err != nil {
+				return g, err
+			}
+			if strings.HasPrefix(item, "{") || strings.HasPrefix(item, "[") {
+				return g, layoutError(path, n, "flow style in a links item")
+			}
 			g.links = append(g.links, graphLink{})
 			field = item
 		}
 		if len(g.links) == 0 {
-			continue
+			return g, layoutError(path, n, "a links block that is not a block sequence")
 		}
-		key, val, ok := strings.Cut(field, ":")
+		key, raw, ok := strings.Cut(field, ":")
 		if !ok {
-			continue
+			return g, layoutError(path, n, fmt.Sprintf("a links line %q that is not a key", trimmed))
 		}
-		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		raw = strings.TrimSpace(raw)
+		if strings.HasPrefix(raw, "[") || strings.HasPrefix(raw, "{") {
+			return g, layoutError(path, n, "flow style in a links item")
+		}
+		val := strings.Trim(raw, `"'`)
 		switch strings.TrimSpace(key) {
 		case "target":
 			g.links[len(g.links)-1].target = val
@@ -162,7 +242,18 @@ func parseGraphFile(file string) graphFile {
 			g.links[len(g.links)-1].typ = val
 		}
 	}
-	return g
+	if err := closeLink(len(lines)); err != nil {
+		return g, err
+	}
+	switch {
+	case !sawID:
+		return g, layoutError(path, 0, "no top-level id")
+	case g.typ == "":
+		return g, layoutError(path, 0, "no top-level type")
+	case g.typ == "decision" && !strings.HasPrefix(text, "|"):
+		return g, layoutError(path, 0, "a decision whose text is not a \"|\" block scalar")
+	}
+	return g, nil
 }
 
 // DeliveredSolutions reads the graph's files under root/specs once and
@@ -170,10 +261,11 @@ func parseGraphFile(file string) graphFile {
 // reports whether the graph records that solution as delivered: it is an
 // active solution with at least one active criterion, and every one of its
 // active criteria is satisfied by an active evidence file whose result is
-// pass. An owner that is a criterion node resolves to its parent through
-// that criterion file's own criterion-of link, never through its id. Any
-// other owner, a task or a task criterion among them, names no delivered
-// solution.
+// pass. A file in a layout the reader does not recognise is an error naming
+// it, never a node left out. An owner that is a criterion node resolves to
+// its parent through that criterion file's own criterion-of link, never
+// through its id. Any other owner, a task or a task criterion among them,
+// names no delivered solution.
 func DeliveredSolutions(root string) (func(owner string) (solution string, delivered bool), error) {
 	files, err := filepath.Glob(filepath.Join(root, "specs", "*", "*.req.yaml"))
 	if err != nil {
@@ -191,7 +283,10 @@ func DeliveredSolutions(root string) (func(owner string) (solution string, deliv
 		if err != nil {
 			return nil, err
 		}
-		g := parseGraphFile(string(b))
+		g, err := parseGraphFile(f, string(b))
+		if err != nil {
+			return nil, err
+		}
 		if g.typ == "criterion" {
 			for _, l := range g.links {
 				if l.typ == "criterion-of" {

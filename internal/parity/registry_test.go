@@ -47,7 +47,10 @@ func criterionOf(t *testing.T, root, solution string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		g := parseGraphFile(string(b))
+		g, err := parseGraphFile(m, string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, l := range g.links {
 			if g.typ == "criterion" && l.typ == "criterion-of" && l.target == solution {
 				return g.id
@@ -58,7 +61,7 @@ func criterionOf(t *testing.T, root, solution string) string {
 	return ""
 }
 
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C1: no registry entry is pending on a
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: no registry entry is pending on a
 // solution the graph records as delivered.
 func TestNoEntryPendingOnDeliveredSolution(t *testing.T) {
 	delivered, ids, _ := deliveredInGraph(t)
@@ -70,7 +73,7 @@ func TestNoEntryPendingOnDeliveredSolution(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C1: an entry made pending on a delivered
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: an entry made pending on a delivered
 // solution, or on a criterion of one, is refused, naming the predecessor test,
 // the owner as written and the delivered solution; entries pending on an
 // undelivered solution or on a task criterion are not.
@@ -126,7 +129,7 @@ func evidenceFile(id, satisfies, status, result string) string {
 		"\nlinks:\n  - type: satisfies\n    target: " + satisfies + "\n"
 }
 
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C1: a solution counts as delivered when
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a solution counts as delivered when
 // it has at least one active criterion and every active criterion is
 // satisfied by active, passing evidence, read from the graph's files.
 func TestDeliveredSolutions(t *testing.T) {
@@ -154,7 +157,7 @@ func TestDeliveredSolutions(t *testing.T) {
 		// No active criterion.
 		"solutions/SOL-EMPTY.req.yaml":    solutionFile("SOL-EMPTY", "active"),
 		"solutions/SOL-EMPTY.C1.req.yaml": criterionFile("SOL-EMPTY.C1", "SOL-EMPTY", "deprecated"),
-		// A criterion id that only looks like one of SOL-DONE: its own link names SOL-HALF.
+		// A criterion id that only looks like one of the done fixture's: its own link names the half fixture.
 		"solutions/SOL-DONE.C9.req.yaml": criterionFile("SOL-DONE.C9", "SOL-HALF", "deprecated"),
 		// A task, every criterion passing, is not a solution.
 		"deliverables/TSK-T.req.yaml":    "id: TSK-T\ntype: deliverable\ncategory: task\nstatus: active\n",
@@ -183,7 +186,7 @@ func TestDeliveredSolutions(t *testing.T) {
 	if _, err := DeliveredSolutions(t.TempDir()); err == nil {
 		t.Error("DeliveredSolutions read an empty graph without error")
 	}
-	// The rule judges against the check: SOL-DONE refused, the rest not.
+	// The rule judges against the check: the done fixture refused, the rest not.
 	got := PendingOnDelivered(map[string]Entry{
 		"TestA": pending("SOL-DONE"), "TestB": pending("SOL-HALF"), "TestC": compared, "TestD": pending(OwnerSchedule),
 		"TestE": pending("SOL-DONE.C2"), "TestF": pending("SOL-HALF.C1"),

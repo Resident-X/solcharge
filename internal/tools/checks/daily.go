@@ -22,13 +22,23 @@ func (r Run) counts() bool {
 	return r.HeadBranch == "main" && (r.Event == "schedule" || r.Event == "workflow_dispatch")
 }
 
+// started names how a counted run was started: by the schedule or by hand.
+func (r Run) started() string {
+	if r.Event == "schedule" {
+		return "scheduled"
+	}
+	return "started by hand"
+}
+
 // Gh runs a gh command and returns its standard output.
 type Gh func(args ...string) (string, error)
 
 // Daily gives the verdict of the latest completed full run on main, started
 // by the schedule or by hand, one line each: first green, red, none (no run
 // yet) or unknown (the runs cannot be read); on red, the run's link and one
-// line per failing test naming its platform, package and test name. A run
+// line per failing test naming its platform, package and test name. On green
+// and red the second line also names how the run was started, scheduled or
+// started by hand, so the output shows which kind of run it read. A run
 // that was cancelled or skipped has no verdict and is passed over for the one
 // before it, so a run started by hand after a fix clears a red verdict.
 func Daily(gh Gh, workflow string) []string {
@@ -50,9 +60,9 @@ func Daily(gh Gh, workflow string) []string {
 		}
 		switch r.Conclusion {
 		case "success":
-			return []string{"green", r.URL}
+			return []string{"green", r.URL + " (" + r.started() + ")"}
 		case "failure", "timed_out", "startup_failure":
-			lines := []string{"red", r.URL}
+			lines := []string{"red", r.URL + " (" + r.started() + ")"}
 			log, err := gh("run", "view", strconv.FormatInt(r.DatabaseID, 10), "--log-failed")
 			if err != nil {
 				return append(lines, "cannot read the failing tests: "+firstLine(err.Error()))

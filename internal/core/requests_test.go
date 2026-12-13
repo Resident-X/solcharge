@@ -30,7 +30,7 @@ func startedAt(l *coretest.Loop) time.Time {
 	return time.Time{}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a stop request takes effect in the
+// REQ-REQUEST-PROMPTNESS-001.C1: a stop request takes effect in the
 // next decision, naming the request, and holds the load off while it lasts:
 // no hold of the system's own delays it. Without declared protections the
 // floor hold's bound is not waited for either.
@@ -51,7 +51,7 @@ func TestStopRequestActsAtTheNextDecision(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a declared minimum on time defers a
+// OBL-SAFETY-001.C6: a declared minimum on time defers a
 // stop request: the load is held at its floor, naming the device protection,
 // and stopped at the first decision the protection allows, naming the request.
 // A declared limit on stops defers a stop the same way, whatever prompts it:
@@ -94,7 +94,7 @@ func TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed(t *testing.T) {
 		if d := l.Tick(); d.Command.W != 0 || d.Binding != core.BindingRequest {
 			t.Fatalf("a period after the core began: %+v, want off naming %s", d, core.BindingRequest)
 		}
-		// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the stop counts when it takes
+		// REQ-PROTECTION-STATE-UNKNOWN-001.C3: the stop counts when it takes
 		// effect, at the next decision, which sees the load stopped.
 		if st := l.St.Protect.Stops; len(st) != 0 {
 			t.Fatalf("stops counted at the command: %v, want none until the load is seen stopped", st)
@@ -131,7 +131,7 @@ func TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed(t *testing.T) {
 	})
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a forced run starts at once at its
+// REQ-REQUEST-PROMPTNESS-001.C2: a forced run starts at once at its
 // set power, on no surplus at all, without waiting for sustained surplus, and
 // names the request; on ample surplus it holds its set power rather than
 // rising above it. A load above the set power is brought down to it.
@@ -160,7 +160,7 @@ func TestForcedRunStartsAtOnceAndHoldsItsSetPower(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: the system's own minimum off hold
+// REQ-REQUEST-PROMPTNESS-001.C2: the system's own minimum off hold
 // holds an automatic start from surplus alone after the core stopped the load
 // on its own, naming a lack of sustained surplus; it gives way at once to a
 // forced run and to a guaranteed draw.
@@ -198,10 +198,11 @@ func TestMinimumOffHoldGivesWayToARequest(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a forced run neither starts while
-// the site's measurement is stale or missing, nor raises before the load's
-// last change is confirmed, and its start is limited to the headroom under
-// the lowest import cap in force; each is named.
+// REQ-RAISE-UNDER-CAP-001.C3, OBL-SAFETY-001.C2, REQ-RAISE-UNDER-CAP-001.C2:
+// a forced run neither starts while the site's measurement is stale or
+// missing, nor raises before the load's last change is confirmed, and its
+// start is limited to the headroom under the lowest import cap in force; each
+// is named.
 // REQ-RAISE-UNDER-CAP-001.C1, REQ-REQUEST-PROMPTNESS-001.C2
 func TestForcedRunWaitsForFreshDataConfirmationAndCapHeadroom(t *testing.T) {
 	forced := core.Request{Kind: core.RequestForced, W: 5000}
@@ -243,7 +244,7 @@ func TestForcedRunWaitsForFreshDataConfirmationAndCapHeadroom(t *testing.T) {
 	})
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: import above the site's import
+// REQ-CAP-REDUCTION-001.C4: import above the site's import
 // limit reduces the load to off inside its minimum on time, naming the import
 // cap; import above the peak-import cap only reduces it to its floor there,
 // naming the device protection. Stale data stops a load only once its
@@ -291,7 +292,8 @@ func TestImportLimitOverridesProtectionsAndThePeakCapDoesNot(t *testing.T) {
 	})
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: on a tie the import limit is named
+// REQ-CAP-REDUCTION-001.C4, OBL-SAFETY-001.C15, DEF-BINDING-CONSTRAINT: on a
+// tie the import limit is named
 // over a device protection: a site import limit whose reduction lands exactly
 // on the floor a declared minimum on time also holds names the import limit;
 // the protection alone at the floor names the device protection.
@@ -318,7 +320,7 @@ func TestImportLimitIsNamedOnATieWithAProtectionAtTheFloor(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a declared minimum off time refuses
+// OBL-SAFETY-001.C6, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: a declared minimum off time refuses
 // a start, naming the device protection, until it has passed since the stop.
 func TestMinimumOffTimeRefusesAStart(t *testing.T) {
 	const minOff = 4 * time.Minute
@@ -343,7 +345,7 @@ func TestMinimumOffTimeRefusesAStart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: after the core starts, a load that
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1: after the core starts, a load that
 // reports running is taken as having just started: taken over at no more than
 // its floor, and stopped, here by the floor hold's bound, only once its
 // minimum on time has passed since the core started. Restarting the core
@@ -388,7 +390,7 @@ func TestRestartTakesARunningLoadAsJustStarted(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: after the core starts, a load found
+// REQ-PROTECTION-STATE-UNKNOWN-001.C2: after the core starts, a load found
 // stopped, by its report or by a fresh draw at most the tolerance, is taken as
 // having just stopped: on ample surplus it starts only once its minimum off
 // time has passed, naming the device protection meanwhile. Restarting the
@@ -433,7 +435,7 @@ func TestRestartTakesAStoppedLoadAsJustStopped(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found drawing above the
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1: a load found drawing above the
 // tolerance on its own, with no report, is taken as running: where the core
 // would leave it off, its minimum on time keeps it running at its floor,
 // naming the device protection. Its run state is known, so the command is its
@@ -451,7 +453,7 @@ func TestRestartTakesALoadDrawingOnItsOwnAsJustStarted(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found drawing above the
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1: a load found drawing above the
 // tolerance on its own while the grid reading is missing is held at its floor
 // for its minimum on time, and the independent check passes that command: the
 // load found running by its draw is taken as drawing at least its floor, as
@@ -465,7 +467,7 @@ func TestRestartHoldsALoadDrawingOnItsOwnAtItsFloorWithTheGridMissing(t *testing
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a stop the core commands is counted
+// REQ-PROTECTION-STATE-UNKNOWN-001.C3: a stop the core commands is counted
 // no later than the load's next start, even when the load's meter is silent
 // until the tick the core starts it again: the first reading showing it
 // stopped and the start on the same tick count the stop once, so a second
@@ -506,7 +508,7 @@ func TestStopSeenOnTheTickOfTheNextStartCounts(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load whose run state is not
+// REQ-PROTECTION-STATE-UNKNOWN-001: a load whose run state is not
 // reported and whose draw is not measured is held to both its minimum on and
 // off times: every decision leaves whether it runs unchanged, at no more than
 // its floor, however often the core restarts, until its state is known. Once
@@ -546,7 +548,7 @@ func TestUnknownRunStateIsHeldToBoth(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a load whose run state is unknown
+// REQ-PROTECTION-STATE-UNKNOWN-001: a load whose run state is unknown
 // is held to both its minimum on and off times only while they forbid a
 // change. A stop request, or the stop the stale-data rules decide, takes
 // effect at the first decision its minimum on time allows, and the load
@@ -595,7 +597,7 @@ func TestUnknownRunStateStopsOnceAllowedOrForTheImportLimit(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: a load that becomes
+// OBL-SAFETY-001.C5, REQ-PROTECTION-STATE-UNKNOWN-001.C3: a load that becomes
 // unavailable inside its minimum on time has left its running state by
 // itself once no fresh draw shows it still running: it is then commanded off
 // at once, naming unavailability, which the safety check passes, and that
@@ -637,7 +639,7 @@ func TestUnavailableLoadIsNotHeldAndItsStopCounts(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3: once the load is seen to apply its
+// REQ-OBSERVED-ONLY-TIGHTENS-001: once the load is seen to apply its
 // commands at a coarser resolution than configured, here whole 230 W steps
 // for a configured 100 W, it is commanded only at whole steps of it, rounded
 // down, at or below what the configured resolution would give, from then on,
@@ -669,12 +671,12 @@ func TestCoarserResolutionIsCommandedCoarsely(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3: an observed coarser resolution
+// REQ-OBSERVED-ONLY-TIGHTENS-001: an observed coarser resolution
 // only ever lowers a command, a guaranteed draw's included: a forced run of
 // 3500 W, rounded up at the configured 100 W step, is then brought down to
 // whole 1000 W steps, so commanded 3000 W, never 4000 W; a minimum-power
 // allowance of 1500 W is commanded at the 1400 W floor, never 2000 W.
-// REQ-OBSERVED-ONLY-TIGHTENS-001.C1, SOL-CORE-CUTS-CAPS-HOLDS.C6
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1
 func TestCoarserResolutionNeverRaisesAGuaranteedDraw(t *testing.T) {
 	l := coretest.Steady(t, coretest.Cfg)
 	l.In.Observed.StepW = 1000
@@ -701,7 +703,7 @@ func TestCoarserResolutionNeverRaisesAGuaranteedDraw(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C3: an observed maximum above the
+// REQ-OBSERVED-ONLY-TIGHTENS-001: an observed maximum above the
 // configured one, a finer resolution, a faster response and a higher reading
 // of the load's draw are each reported in the decision, with the observed and
 // configured values, and none is applied: the commands are those given with
@@ -773,7 +775,7 @@ func (a *alternativeLoop) tick() core.Decision {
 	return a.Loop.Tick()
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: a stop the load refuses, by its
+// REQ-REFUSED-REDUCTION-001: a stop the load refuses, by its
 // report or by drawing on past its declared response time, is pursued by the
 // declared alternative within the load's response time and one decision: the
 // decision names the alternative, the load's measured draw falls, and the
@@ -813,7 +815,7 @@ func TestRefusedStopIsPursuedByTheAlternativeAndReleased(t *testing.T) {
 					t.Fatalf("reported %v, round %d: while engaged: %+v", reported, round, d)
 				}
 			}
-			// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: the refused stop counts once,
+			// REQ-PROTECTION-STATE-UNKNOWN-001.C3: the refused stop counts once,
 			// when the alternative takes effect, not when it was commanded.
 			if st := a.St.Protect.Stops; a.St.Protect.StoppedAt != stopped || len(st) != 1 || st[0] != engaged {
 				t.Fatalf("reported %v, round %d: stops %v, last stopped at %s; want the refused stop counted once, at %s, when the alternative engaged",
@@ -844,7 +846,7 @@ func TestRefusedStopIsPursuedByTheAlternativeAndReleased(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: a refused reduction, not only a
+// REQ-REFUSED-REDUCTION-001: a refused reduction, not only a
 // refused stop, is pursued by the declared alternative: a load steady at
 // 3800 W keeps drawing 3800 W after an import cut lowers its command; past
 // its declared response time and within one decision more the decision names
@@ -910,7 +912,7 @@ func guaranteedUnderPeakCap(t *testing.T) (*coretest.Loop, core.Config) {
 	return l, c
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: the response-time clock runs from
+// REQ-REFUSED-REDUCTION-001: the response-time clock runs from
 // the first reduction the load has not followed; further reductions while it
 // still has not do not restart it. A load that ignores every reduction, with
 // no refusal reported, under a peak cap 150 W below its import that steps
@@ -941,7 +943,7 @@ func TestUnfollowedReductionsInQuickSuccessionArePursued(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C4: the clock resets when the load
+// REQ-REFUSED-REDUCTION-001: the clock resets when the load
 // follows: a load that follows each 500 W step of a stepped reduction one
 // decision late, inside its response time, never has the alternative named.
 // REQ-REFUSED-REDUCTION-001.C1
@@ -967,7 +969,7 @@ func TestFollowedSteppedReductionNeverEngagesTheAlternative(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: the decision names the binding
+// OBL-SAFETY-001.C15, DEF-BINDING-CONSTRAINT: the decision names the binding
 // constraint in the documented order: a device protection over a request,
 // stale data over both, and the request where it alone sets the command.
 func TestRequestAndProtectionBindingOrder(t *testing.T) {
@@ -1006,7 +1008,7 @@ func selfStop(l *coretest.Loop, d time.Duration) (stopped, restarted time.Time) 
 	return stopped, l.Now
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: the protection state follows
+// OBL-SAFETY-001.C5, OBL-SAFETY-001.C6: the protection state follows
 // what the load does by itself. A load the core started stops by itself,
 // past its minimum on time, and restarts by itself a minute later: the stop
 // counts, and the restart is a start, so a stop request 30 s after it is held
@@ -1029,7 +1031,7 @@ func TestSelfRestartRestartsTheMinimumOnTime(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1, .C2: every stop counts, whatever
+// REQ-PROTECTION-STATE-UNKNOWN-001.C3: every stop counts, whatever
 // caused it. A load limited to two stops in 30 min stops twice by itself,
 // past the first period: each counts once, at the moment it is seen, so a
 // stop request after them is held at the floor by the limit, naming the
@@ -1056,7 +1058,7 @@ func TestSelfStopsCountTowardTheLimitOnStops(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a stop the core commands and the
+// REQ-PROTECTION-STATE-UNKNOWN-001.C3: a stop the core commands and the
 // load's own stop that carries it out are one stop. Where the load keeps
 // drawing for a minute after the stop request, then is seen stopped, the
 // stop counts once, when it is seen; where the load is first seen stopped on
@@ -1103,7 +1105,7 @@ func TestCommandedStopAndItsObservationCountOnce(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a load found running at the
+// OBL-SAFETY-001.C7: a load found running at the
 // core's first decision is commanded at no more than its floor on it, by its
 // report as by its draw: reporting running and drawing 1400 W fresh, under a
 // 7400 W forced run on ample fresh surplus, its first command is its floor;
@@ -1124,7 +1126,7 @@ func TestFoundRunningIsAtItsFloorOnTheFirstDecisionByReportOrDraw(t *testing.T) 
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1: a forced run of 3500 W on a load
+// OBL-SAFETY-001.C2, REQ-REQUEST-PROMPTNESS-001.C2: a forced run of 3500 W on a load
 // found running at the core's first decision is capped at its floor until
 // its change is confirmed, and the decision names that the same way whether
 // the load reports running or is found running by its draw alone.

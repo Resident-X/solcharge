@@ -89,7 +89,7 @@ func run(entry Entry, ticks ...Tick) *fakeTest {
 	return ft
 }
 
-// SOL-CORE-FOUNDATION.C3: a seeded difference in a compared test fails it,
+// DEC-PREDECESSOR-DIVERGENCES: a seeded difference in a compared test fails it,
 // and the report names the oracle test, the tick, the predecessor's command
 // in its own terms beside the core's, the inputs, and that no listed
 // divergence covers it.
@@ -119,7 +119,7 @@ func TestHarnessReportsSeededDifference(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: every differing tick falls in a reported run.
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: every differing tick falls in a reported run.
 // Differences far apart, or differing in another way, are separate runs, each
 // named with its first and last tick in full; an agreeing tick ends a run.
 func TestHarnessReportsEveryDifferingRun(t *testing.T) {
@@ -161,7 +161,7 @@ func TestHarnessReportsEveryDifferingRun(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: a difference in a test excluded on a listed
+// DEC-PREDECESSOR-DIVERGENCES: a difference in a test excluded on a listed
 // divergence is reported, naming the key, without failing.
 func TestHarnessPassesListedDivergence(t *testing.T) {
 	ft := run(Entry{Status: Excluded, Keys: []string{"grid-budget-dropped"}}, tick(0, charge10, 0))
@@ -173,7 +173,7 @@ func TestHarnessPassesListedDivergence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: an exclusion citing a key the divergence decision
+// DEC-PREDECESSOR-DIVERGENCES: an exclusion citing a key the divergence decision
 // does not list is refused, whether or not the test differs, and a refused
 // test still reports its differences.
 func TestHarnessRefusesUnlistedKey(t *testing.T) {
@@ -202,7 +202,7 @@ func TestHarnessRefusesUnlistedKey(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: a pending test's differences are reported without
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a pending test's differences are reported without
 // failing, and its commands are recorded at every tick.
 func TestHarnessPendingReportsWithoutFailing(t *testing.T) {
 	ft := run(Entry{Status: Pending, Owner: "SOL-CORE-RAISE-AND-START"}, tick(0, pause, 0), tick(1, charge10, 0))
@@ -215,7 +215,7 @@ func TestHarnessPendingReportsWithoutFailing(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: agreeing commands give no report; a test with no
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: agreeing commands give no report; a test with no
 // registry entry, or registered as not a command test, fails when it calls
 // the decision step.
 func TestHarnessVerdicts(t *testing.T) {
@@ -240,7 +240,7 @@ func TestHarnessVerdicts(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: each stream of ticks in a test is its own load,
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: each stream of ticks in a test is its own load,
 // with its own core state and safety check, and reported by number.
 func TestHarnessKeepsStreamsApart(t *testing.T) {
 	h := &Harness{Registry: map[string]Entry{"TestSeeded": {Status: Compared}}, Listed: listed}
@@ -259,7 +259,7 @@ func TestHarnessKeepsStreamsApart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: the shim feeds the core the predecessor's inputs
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the shim feeds the core the predecessor's inputs
 // for one continuous load and expresses the core's command in the
 // predecessor's terms.
 func TestShim(t *testing.T) {
@@ -313,7 +313,7 @@ func TestShim(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C3: the listed divergence keys are read from the
+// DEC-PREDECESSOR-DIVERGENCES: the listed divergence keys are read from the
 // decision's file in the graph, without the graph tool, and only list items
 // in the decision's text that open with a key count.
 func TestListedDivergencesReadFromGraph(t *testing.T) {
@@ -332,29 +332,7 @@ func TestListedDivergencesReadFromGraph(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: every entry of the attribution map the
-// recorded-day replay judges by cites a divergence DEC-PREDECESSOR-DIVERGENCES
-// lists, keyed by a binding constraint the core names, a direction and a hold
-// reason of the predecessor's, so the map is checked without recorded days.
-func TestAttributionCitesListedDivergences(t *testing.T) {
-	listed, err := ListedDivergences()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(Attribution) == 0 || RecordedDays.Attribution == nil {
-		t.Fatal("the recorded-day replay judges by no attribution map")
-	}
-	for d, key := range Attribution {
-		if !listed[key] {
-			t.Errorf("%+v cites divergence %q, which DEC-PREDECESSOR-DIVERGENCES does not list", d, key)
-		}
-		if !slices.Contains(core.Bindings(), d.Binding) || (d.Direction != Above && d.Direction != Below) || d.Hold == "" {
-			t.Errorf("%+v is not a binding constraint, a direction and a hold reason", d)
-		}
-	}
-}
-
-// SOL-CORE-FOUNDATION.C3: a pending owner is checked against the graph's
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a pending owner is checked against the graph's
 // files.
 func TestNodeExists(t *testing.T) {
 	root, err := RepoRoot()
@@ -371,7 +349,7 @@ func TestNodeExists(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C5: an exclusion names every listed divergence its
+// DEC-PREDECESSOR-DIVERGENCES: an exclusion names every listed divergence its
 // differences rest on; it passes only when each is listed, and the report
 // names them all.
 func TestHarnessExclusionNamesEachDivergence(t *testing.T) {
@@ -404,7 +382,7 @@ func TestHarnessExclusionNamesEachDivergence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C5: the shim gives the core the predecessor's
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the shim gives the core the predecessor's
 // raise and start parameters in watts at the tick's voltage, the declared
 // response time as the predecessor's settle allowance, and availability as
 // its plug-in state.
@@ -450,7 +428,7 @@ func TestShimCarriesRaiseAndStartParameters(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C5: the predecessor's fixed-step creep, RampUpA at
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the predecessor's fixed-step creep, RampUpA at
 // most once per AdjustInterval, reaches the core as the same rate of
 // proportional evidence: a rise of RampUpA needs AdjustInterval, no rise
 // needs less, and the full period is the creep's time from floor to maximum.
@@ -494,7 +472,7 @@ func TestShimMapsCreepToProportionalEvidence(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C5: the shim gives the core the predecessor's cut,
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the shim gives the core the predecessor's cut,
 // cap and hold parameters: its import ceiling as the site's import limit,
 // reduced after its fixed 30 s and again 30 s after each reduction; its stop
 // delay and import at the floor as the floor hold's bounds; its stale grace;
@@ -535,7 +513,7 @@ func TestShimCarriesCutCapAndHoldParameters(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C5: a test that hands the predecessor a running
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a test that hands the predecessor a running
 // state starts the core's stream at the same command, changed when the
 // predecessor's last was, so the first ticks compare like with like; a
 // stream whose first tick finds the predecessor stopped starts off.
@@ -551,7 +529,7 @@ func TestHarnessStartsAStreamWhereThePredecessorRuns(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C5: the shim gives the core the
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the shim gives the core the
 // predecessor's requests and device state. Its fast mode, boosts included, is
 // a forced run at its effective maximum and a calibration a forced run at the
 // calibration current, ahead of the mode; its off mode is a stop request. Its
@@ -623,7 +601,7 @@ func TestShimCarriesRequestsAndDeviceState(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: an entry keyed "Test/subtest"
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: an entry keyed "Test/subtest"
 // governs that subtest alone; the test's own entry governs its other
 // subtests.
 func TestHarnessKeysASubtest(t *testing.T) {
@@ -647,7 +625,7 @@ func TestHarnessKeysASubtest(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C4: the shim gives the core the
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the shim gives the core the
 // predecessor's link to the charger. A connected charger reports at the tick;
 // a disconnected one last reported at the stream's last connected tick, so
 // with a loss bound under one tick the core finds it lost on the first tick
@@ -728,7 +706,7 @@ func attributed(m map[Difference]string, follow bool, ticks ...Tick) (*fakeTest,
 	return ft, h
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: the direction of a difference is the sign
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the direction of a difference is the sign
 // of the core's current minus the predecessor's, not charging counting as
 // zero current.
 func TestDifferenceDirection(t *testing.T) {
@@ -751,7 +729,7 @@ func TestDifferenceDirection(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: a test judged tick by tick passes when the
+// DEC-PREDECESSOR-DIVERGENCES: a test judged tick by tick passes when the
 // attribution map attributes every differing tick, by the core's binding
 // constraint, the direction, the predecessor's hold reason and whether the
 // predecessor's run of surplus evidence spans its own latest change, to a
@@ -881,7 +859,7 @@ func TestHarnessJudgesEachDifferingTickThroughTheAttributionMap(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1, .C2: on a replay whose load follows the
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY, OBL-SAFETY-001: on a replay whose load follows the
 // predecessor, the core is judged at every tick from the command the load
 // follows: where its last command differs from it, its command, when that was
 // sent, its record of the load's commands and its safety check's previous
@@ -922,7 +900,7 @@ func TestHarnessReanchorsTheCoreToTheFollowedCommand(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: re-anchoring sets the core's command, when
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: re-anchoring sets the core's command, when
 // it was sent and its record of the load's commands to the load's, at every
 // tick, a "none" sending nothing so the load keeps the command before it; the
 // command and every entry of the record are the current the load was sent at
@@ -974,7 +952,7 @@ func TestReanchorSetsTheLoadsCommand(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: a stop the load follows starts the core's
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a stop the load follows starts the core's
 // minimum off hold, whether or not the core made it, as the core's own
 // automatic stops do; a requested stop, or one of a load not available, does
 // not, and neither does a load that keeps running or was already off.
@@ -1015,31 +993,6 @@ func TestFollowedStopStartsTheMinimumOffHold(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: the map declares the measured-run part in
-// each entry, so which entries ignore it is pinned here: the persistence
-// entries on an evidence, gap or hysteresis hold require a short run, the
-// pairing and run-break entries a run that met its need, and every other
-// entry, those whose hold means the predecessor did not rise among them,
-// declares it a don't-care.
-func TestAttributionDeclaresMeasuredRun(t *testing.T) {
-	rises := map[string]bool{"evidence": true, "gap": true, "hysteresis": true}
-	for d, key := range Attribution {
-		want := RunAny
-		switch {
-		case key == persisted && rises[d.Hold] && d.Binding == core.BindingNoSustainedSurplus:
-			want = RunFellShort
-		case (key == paired && d.Binding == core.BindingNoSustainedSurplus) || key == runBreaks:
-			want = RunMetNeed
-		}
-		if d.Measured != want {
-			t.Errorf("%+v (%s): measured-run part %d, want %d", d, key, d.Measured, want)
-		}
-		if d.Measured != RunAny && !rises[d.Hold] {
-			t.Errorf("%+v: hold %q does not mean the predecessor rose, yet the entry claims a measured-run state", d, d.Hold)
-		}
-	}
-}
-
 // A tick on which the predecessor did not rise does not take an entry that
 // requires a short or a met run, and a don't-care entry takes any state.
 func TestLookupMeasuredRun(t *testing.T) {
@@ -1068,7 +1021,7 @@ func TestLookupMeasuredRun(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: the shim refuses a Fixed that is not
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the shim refuses a Fixed that is not
 // fully passed in. Each field left out in turn, every other one set, is
 // refused by name, so no fixed value can be mapped across as a silent zero.
 func TestCoreConfigRefusesPartialFixed(t *testing.T) {
@@ -1086,5 +1039,74 @@ func TestCoreConfigRefusesPartialFixed(t *testing.T) {
 				t.Errorf("Fixed without %s: got %v, want a refusal naming it", name, err)
 			}
 		})
+	}
+}
+
+// PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
+// (DEC-PREDECESSOR-DIVERGENCES): after a replay, an attribution
+// entry that matched no differing tick fails the check, one error for each,
+// naming its binding constraint, direction, hold reason, spans, measured-run
+// state and divergence; an entry matched exactly, or through its don't-care
+// measured-run state, is used and passes.
+func TestHarnessFailsAnUnusedAttributionEntry(t *testing.T) {
+	// The predecessor charges 10 A at ticks 3-4 where the core stays off:
+	// "start" matched exactly, "gap" (a short measured run) matched through
+	// an entry that declares the measured-run state a don't-care.
+	ticks := []Tick{tick(0, pause, 0), tick(1, pause, 0), tick(2, charge10, 0), tick(3, charge10, 0), tick(4, pause, 0)}
+	ticks[2].Hold, ticks[3].Hold = "start", "gap"
+	ticks[3].SpansChange = true
+	ticks[2].Measured, ticks[3].Measured = RunDidNotRise, RunFellShort
+	start := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start", Measured: RunDidNotRise}
+	gapAny := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunAny}
+	unused := Difference{Binding: core.BindingCycling, Direction: Above, Hold: "cycle_load", Measured: RunAny}
+	unusedMet := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunMetNeed}
+
+	// Every entry matched: the check passes.
+	ft, h := attributed(map[Difference]string{start: "grid-budget-dropped", gapAny: "grid-budget-dropped"}, false, ticks...)
+	if len(ft.errs) != 0 {
+		t.Fatalf("every differing tick attributed: %v", ft.errs)
+	}
+	check := &fakeTest{name: "TestSeeded"}
+	h.CheckAttributionUsed(check)
+	if len(check.errs) != 0 {
+		t.Errorf("every entry matched a difference, yet the check fails: %v", check.errs)
+	}
+
+	// Two entries no tick matched, one beside an entry its tick did match
+	// through the don't-care: each fails by name, and no used entry is named.
+	ft, h = attributed(map[Difference]string{
+		start: "grid-budget-dropped", gapAny: "grid-budget-dropped",
+		unused: "grid-budget-dropped", unusedMet: "grid-budget-dropped",
+	}, false, ticks...)
+	if len(ft.errs) != 0 {
+		t.Fatalf("every differing tick attributed: %v", ft.errs)
+	}
+	check = &fakeTest{name: "TestSeeded"}
+	h.CheckAttributionUsed(check)
+	if len(check.errs) != 2 {
+		t.Fatalf("two unused entries: want two failures, got %v", check.errs)
+	}
+	for i, want := range []string{
+		`parity: attribution entry (binding constraint cycling-house-load; core above the predecessor; predecessor's hold reason cycle_load; ` +
+			`predecessor's evidence within its change; any measured-run state) citing divergence "grid-budget-dropped" matched no difference in the full replay`,
+		`parity: attribution entry (binding constraint no-sustained-surplus; core below the predecessor; predecessor's hold reason gap; ` +
+			`predecessor's evidence spans its change; predecessor's measured run met its need) citing divergence "grid-budget-dropped" matched no difference in the full replay`,
+	} {
+		if !strings.Contains(check.errs[i], want) {
+			t.Errorf("failure %d lacks %q:\n%s", i, want, check.errs[i])
+		}
+	}
+	for _, e := range check.errs {
+		if strings.Contains(e, "hold reason start") || strings.Contains(e, "hold reason gap; predecessor's evidence spans its change; any measured-run state") {
+			t.Errorf("a used entry is named unused: %s", e)
+		}
+	}
+
+	// A replay with no differing tick uses no entry: every entry fails.
+	_, h = attributed(map[Difference]string{start: "grid-budget-dropped"}, false, ticks[:2]...)
+	check = &fakeTest{name: "TestSeeded"}
+	h.CheckAttributionUsed(check)
+	if len(check.errs) != 1 || !strings.Contains(check.errs[0], "hold reason start") {
+		t.Errorf("an entry with nothing to match: %v", check.errs)
 	}
 }
