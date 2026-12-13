@@ -8,7 +8,7 @@ version: 1
 text: |
   Prove each requirement the single-load core claims as a requirement, not only as one implementation's unit tests, so its attestation can close (DEC-VERIFICATION-LEVELS). TSK-CORE-PARITY delivered the core and matched it to the predecessor; no requirement-chain criterion was satisfied when it was sealed, because the only proof was solution tests written against the core's internals.
 
-  Scope: the requirement, obligation and journey criteria the single-load core's delivered solutions target. Each is asserted by black-box scenarios driven only through the decision boundary, in virtual time, on synthetic data, with a positive, a near-miss and a boundary case for each clause. The scenarios then guard behaviour while the core is restructured (DEC-CORE-PER-KIND-CONTROLLER). Criteria that also belong to multi-load control are covered here for one load only.
+  Scope: the requirement, obligation and journey criteria of the single-load core that were judged not yet fully met when this task was authored. Each is asserted by black-box scenarios driven only through the decision boundary, in virtual time, on synthetic data, with a positive, a near-miss and a boundary case for each clause. A criterion leaves this task's scope once it is attested: its target link is removed, so no attested criterion waits on the rest of the task. The scenarios then guard behaviour while the core is restructured (DEC-CORE-PER-KIND-CONTROLLER). Criteria that also belong to multi-load control are covered here for one load only.
 links:
   - target: DEL-SINGLE-LOAD.C1
     type: derives-from
@@ -68,8 +68,6 @@ links:
     type: targets
   - target: REQ-RAISE-BOUND-001.C1
     type: targets
-  - target: REQ-RAISE-BOUND-001.C2
-    type: targets
   - target: REQ-RAISE-UNDER-CAP-001.C1
     type: targets
   - target: REQ-RAISE-UNDER-CAP-001.C2
@@ -95,8 +93,6 @@ links:
   - target: REQ-SUSTAINED-SURPLUS-001.C1
     type: targets
   - target: REQ-SUSTAINED-SURPLUS-001.C2
-    type: targets
-  - target: REQ-UNDERDRAW-HEADROOM-001.C1
     type: targets
   - target: REQ-UNDERDRAW-HEADROOM-001.C2
     type: targets

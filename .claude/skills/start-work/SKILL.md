@@ -27,10 +27,15 @@ file holds only the session steps and the operator's pause policy, never a copy 
    does not delay the target question.
 
    Next to the daily result, show one line on closure, read from `./engine/staircase --format json attestation
-   queue`: how many requirement-chain criteria are awaiting attestation, how many of those are re-attestation
-   pending, and how many are open for a reason the graph records (for example scenario cases still to be written
-   under `TSK-REQUIREMENT-SCENARIOS`, per `DEC-VERIFICATION-LEVELS`). Anything a build left unjudged shows up here
-   at the start of the next session; it is not an option in the list unless the operator picks Other.
+   queue`. It gives two counts:
+   - **Re-attestation pending:** the queue entries flagged for re-attestation.
+   - **Awaiting attestation:** the queue entries with no attestation evidence on disk
+     (`specs/evidence/EVD-<CRIT-ID>-ATTEST*`). The queue is local and a manual attest does not clear its entry,
+     so the disk is what counts.
+
+   Builds attest what they complete from the graph (stage0-build Step 5c). This sweep is only the backstop: it
+   catches backlog an earlier build missed and flags that need re-attestation. Anything it finds shows up here at
+   the start of the next session; it is not an option in the list unless the operator picks Other.
 
    Then ask the target question at once. Build its list from one read of the whole delivery chain,
    `./engine/staircase tree --open --depth 2 --format json` from the main checkout, and run nothing else before
