@@ -2,11 +2,11 @@ id: SOL-RUN-INSTALLATION-CONFIG.C4
 type: criterion
 title: The charger's device type carries a complete declaration, checked over every compiled-driver device type
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The charger device type declares its control shape, its commandable range and resolution, its response time, its device protections, its device fail-safe and how soon that engages, the states and measurements it reports (with any state it cannot report declared as such) and the variants an installer may select between; a test over every device type served by a compiled driver fails naming the type and the item when any item is missing. This slice creates the one declaration registry that compiled drivers and, later, device profiles enter, and enters the charger's declaration in it. Out of scope: declarations carried by device profiles (TSK-DEVICE-ONBOARDING) and how a run treats a state declared unreportable (the charger driver slice).
+  The charger device type declares its control shape, its commandable range and resolution, its response time, its device protections, its device fail-safe and how soon that engages, the states and measurements it reports (with any state it cannot report declared as such) and the variants an installer may select between, each variant with its nominal voltage and plausible voltage range; a test over every device type served by a compiled driver fails naming the type and the item when any item is missing. A load that selects a variant its device type does not declare is refused and named. This slice creates the one declaration registry that compiled drivers and, later, device profiles enter, and enters the charger's declaration in it. Out of scope: declarations carried by device profiles (TSK-DEVICE-ONBOARDING) and how a run treats a state declared unreportable (the charger driver slice).
 links:
   - target: SOL-RUN-INSTALLATION-CONFIG
     type: criterion-of
