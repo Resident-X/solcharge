@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"testing"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
@@ -38,7 +39,22 @@ func (h *established) Provides(b byte) bool { return b == mqtt.OnSessionEstablis
 func (h *established) OnSessionEstablished(cl *mqtt.Client, _ packets.Packet) { h.to <- cl.ID }
 
 // Start runs a broker on a free local port until the test ends.
-func Start(tb testing.TB) *Broker {
+func Start(tb testing.TB) *Broker { return StartAt(tb, "127.0.0.1:0") }
+
+// FreeAddress returns a local address nothing listens on now, for a test that
+// starts a broker there later with [StartAt].
+func FreeAddress(tb testing.TB) string {
+	tb.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	return l.Addr().String()
+}
+
+// StartAt runs a broker at addr until the test ends.
+func StartAt(tb testing.TB, addr string) *Broker {
 	tb.Helper()
 	if !testing.Testing() {
 		panic("brokertest: for tests only")
@@ -51,7 +67,7 @@ func Start(tb testing.TB) *Broker {
 	if err := s.AddHook(&established{to: sessions}, nil); err != nil {
 		tb.Fatal(err)
 	}
-	l := listeners.NewTCP(listeners.Config{ID: "test", Address: "127.0.0.1:0"})
+	l := listeners.NewTCP(listeners.Config{ID: "test", Address: addr})
 	if err := s.AddListener(l); err != nil {
 		tb.Fatal(err)
 	}

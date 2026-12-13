@@ -9,12 +9,15 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/clock"
@@ -94,6 +97,21 @@ var connect = func(o broker.Options, handle func(broker.Message)) (closer, error
 	return broker.Connect(o, handle)
 }
 
+// clientID names this run's connection to the broker: a random suffix, so it
+// never collides with another client on the same broker; the session is clean,
+// so a fresh name each start leaves nothing behind.
+func clientID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err) // the system's random source failed: nothing safe to do
+	}
+	return "solcharge-" + hex.EncodeToString(b[:])
+}
+
+// brokerRetry is how long the link waits between attempts to reach the broker;
+// zero for the link's default. A test shortens it.
+var brokerRetry time.Duration
+
 // getenv reads the environment.
 var getenv = os.LookupEnv
 
@@ -133,7 +151,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	src.OnArrival(l.Measured)
 	l.Start()
 	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
-		ClientID: "solcharge", Topics: src.Topics()}, src.Receive)
+		ClientID: clientID(), Topics: src.Topics(), Retry: brokerRetry, Log: stderr}, src.Receive)
 	if err != nil {
 		l.Stop()
 		say(stderr, "%s: %v\n", path, err)

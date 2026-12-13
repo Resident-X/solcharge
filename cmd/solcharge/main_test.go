@@ -7,8 +7,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
@@ -303,5 +305,49 @@ func TestValidateNamesPasswordFileWithOtherProblems(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "no_such_key") || !strings.Contains(out.String(), "broker.password_file") || !strings.Contains(errOut.String(), "2 problem(s)") {
 		t.Errorf("out %q err %q: want both problems named and counted 2", out.String(), errOut.String())
+	}
+}
+
+// REQ-FRESHNESS-001.C2, DEC-SITE-MEASUREMENTS-FROM-THE-BROKER: a broker that
+// cannot be reached at the start does not stop the run: the control loop runs
+// with no site reading, so no load is raised; when the broker appears the
+// readings arrive and the loop acts on them.
+func TestRunStartsWithBrokerUnreachable(t *testing.T) {
+	passwordSet(t)
+	addr := brokertest.FreeAddress(t)
+	path := writeEdited(t, "tcp://broker.example:1883", "tcp://"+addr)
+	m := loadtest.New(load.Report{})
+	drivers["ocpp-charger"] = func(config.Load) (load.Driver, error) { return m, nil }
+	defer delete(drivers, "ocpp-charger")
+	wasRetry, wait := brokerRetry, stopped
+	defer func() { brokerRetry, stopped = wasRetry, wait }()
+	brokerRetry = 20 * time.Millisecond
+	var before, after int
+	stopped = func() {
+		time.Sleep(300 * time.Millisecond) // several failed attempts, loop running
+		for _, p := range m.Sent() {
+			if p.Command().W > 0 {
+				t.Errorf("with no broker, the loop passed %+v", p.Command())
+			}
+		}
+		before = len(m.Sent())
+		b := brokertest.StartAt(t, addr)
+		for end := time.Now().Add(10 * time.Second); len(m.Sent()) == before && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			b.Publish(t, "site/grid", []byte(`{"power": -500}`), false)
+		}
+		after = len(m.Sent())
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", path}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if before == 0 {
+		t.Error("the control loop did not run while the broker was unreachable")
+	}
+	if after == before {
+		t.Error("the loop did not act on readings once the broker appeared")
+	}
+	if !strings.Contains(errOut.String(), "Connect failed") {
+		t.Errorf("failed attempts were not logged: %q", errOut.String())
 	}
 }

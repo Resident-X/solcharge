@@ -9,9 +9,14 @@
 package broker
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -39,6 +44,9 @@ type Options struct {
 	// Retry is how long the link waits between attempts to connect again;
 	// zero for a default.
 	Retry time.Duration
+	// Log is where each failed attempt to connect, each lost connection and
+	// each failed subscription is reported; nil for nowhere.
+	Log io.Writer
 }
 
 // Link is a connection to the broker, kept up until it is closed.
@@ -50,6 +58,33 @@ type Link struct {
 	running int        // handler calls in flight
 	handled func(Message)
 	closed  bool
+
+	subscribed atomic.Bool // the current connection's topics are subscribed
+}
+
+// Subscribed reports whether the link is connected and its topics are
+// subscribed.
+func (l *Link) Subscribed() bool { return l.subscribed.Load() }
+
+// failedAttempts reports the client library's failed attempts to connect,
+// which it records below the level it reports errors at, and every error.
+type failedAttempts struct{ slog.Handler }
+
+func (f failedAttempts) Enabled(_ context.Context, lv slog.Level) bool { return lv >= slog.LevelDebug }
+
+func (f failedAttempts) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn || strings.HasPrefix(r.Message, "Connect failed") || strings.HasPrefix(r.Message, "Reconnect failed") {
+		return f.Handler.Handle(ctx, r)
+	}
+	return nil
+}
+
+func (f failedAttempts) WithAttrs(a []slog.Attr) slog.Handler {
+	return failedAttempts{f.Handler.WithAttrs(a)}
+}
+
+func (f failedAttempts) WithGroup(n string) slog.Handler {
+	return failedAttempts{f.Handler.WithGroup(n)}
 }
 
 // qos is the quality of service subscriptions ask for: at least once, so a
@@ -58,8 +93,10 @@ const qos = 1
 
 // Connect connects to the broker and keeps the connection up, reconnecting
 // when it is lost, until [Link.Close]. Each message on a subscribed topic is
-// handed to handle through the one intake. handle must not call [Link.Close]. It returns once the first
-// connection is made and subscribed, or fails.
+// handed to handle through the one intake. handle must not call [Link.Close].
+// A broker that cannot be reached at the start is treated as one lost later:
+// Connect returns at once and the link keeps trying (REQ-FRESHNESS-001.C2: no
+// reading arrives meanwhile, so each is stale).
 func Connect(o Options, handle func(Message)) (*Link, error) {
 	if handle == nil {
 		return nil, errors.New("no handler for the broker's messages")
@@ -70,7 +107,11 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 	}
 	l := &Link{handled: handle}
 	l.idle = sync.NewCond(&l.mu)
-	subscribed := make(chan error, 1)
+	logw := o.Log
+	if logw == nil {
+		logw = io.Discard
+	}
+	lg := slog.New(failedAttempts{slog.NewTextHandler(logw, &slog.HandlerOptions{Level: slog.LevelDebug})})
 	opts := mqtt.NewClientOptions().
 		AddBroker(o.URL).
 		SetClientID(o.ClientID).
@@ -81,6 +122,12 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 		SetKeepAlive(30 * time.Second).
 		SetConnectTimeout(10 * time.Second).
 		SetAutoReconnect(true).
+		SetConnectRetry(true).
+		SetLogger(lg).
+		SetConnectionLostHandler(func(_ mqtt.Client, err error) {
+			l.subscribed.Store(false)
+			lg.Warn("the broker connection was lost; reconnecting", "error", err)
+		}).
 		SetConnectRetryInterval(retry).
 		SetMaxReconnectInterval(retry).
 		SetOnConnectHandler(func(c mqtt.Client) {
@@ -96,29 +143,30 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 				tok := c.SubscribeMultiple(filters, l.intake)
 				if tok.WaitTimeout(15 * time.Second) {
 					err = tok.Error()
+					// A topic the broker refuses (an access rule, say) is
+					// not an error to the client library: it is a refusal
+					// code in the acknowledgement, named here.
+					if st, ok := tok.(*mqtt.SubscribeToken); err == nil && ok {
+						for t, code := range st.Result() {
+							if code == 0x80 {
+								err = errors.Join(err, fmt.Errorf("the broker refused topic %q", t))
+							}
+						}
+					}
 				} else {
 					err = errors.New("no answer")
 				}
 			}
-			select {
-			case subscribed <- err:
-			default:
+			if err != nil {
+				lg.Warn("cannot subscribe at the broker", "error", err)
+				return
 			}
+			l.subscribed.Store(true)
 		})
 	l.c = mqtt.NewClient(opts)
-	tok := l.c.Connect()
-	if !tok.WaitTimeout(15 * time.Second) {
-		l.c.Disconnect(0)
-		return nil, fmt.Errorf("cannot connect to the broker at %s: no answer", o.URL)
-	}
-	if err := tok.Error(); err != nil {
-		return nil, fmt.Errorf("cannot connect to the broker at %s: %w", o.URL, err)
-	}
-	// The first connection's subscriptions are in place before it returns.
-	if err := <-subscribed; err != nil {
-		l.Close()
-		return nil, fmt.Errorf("cannot subscribe at the broker at %s: %w", o.URL, err)
-	}
+	// With connect-retry the token completes only once connected, so it is not
+	// waited on: the attempts go on, and are reported, in the background.
+	l.c.Connect()
 	return l, nil
 }
 

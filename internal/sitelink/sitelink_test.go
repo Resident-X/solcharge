@@ -99,6 +99,11 @@ func connect(t *testing.T, inst *config.Installation, clk *simsite.Virtual, b *b
 	}
 	l.conn = c
 	t.Cleanup(c.Close)
+	for end := time.Now().Add(5 * time.Second); !c.Subscribed() && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	}
+	if !c.Subscribed() {
+		t.Fatal("the link never connected and subscribed")
+	}
 	return l
 }
 
