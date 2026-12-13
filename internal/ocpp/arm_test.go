@@ -318,6 +318,55 @@ func TestNoMaxStackLevelIsMissingCapability(t *testing.T) {
 	}
 }
 
+// DEC-CHARGER-ADMISSION-AND-PAUSE: a charger reporting a stack-level ceiling or
+// a connector count outside the sane range lacks the smart-charging capability:
+// it is reported with the key named, never commanded, and no clear is looped
+// over the absurd value.
+func TestOutOfRangeReportsAreMissingCapability(t *testing.T) {
+	for _, tc := range []struct {
+		name, key string
+		opt       func(o *simcp.Options)
+	}{
+		{"ceiling 0", ocppj.ChargeProfileMaxStackLevel, func(o *simcp.Options) { o.ReportedStackLevel = "0" }},
+		{"ceiling 10^9", ocppj.ChargeProfileMaxStackLevel, func(o *simcp.Options) { o.ReportedStackLevel = "1000000000" }},
+		{"connectors 10^9", ocppj.NumberOfConnectors, func(o *simcp.Options) { o.ReportedConnectors = "1000000000" }},
+		{"connectors 0", ocppj.NumberOfConnectors, func(o *simcp.Options) { o.ReportedConnectors = "0" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.use(r.newCP("wallbox", "", tc.opt))
+			r.connect(r.cp)
+			r.advance(10*time.Second, 5*time.Second)
+			rep := r.d.Report()
+			if !has(rep, load.MissingCapability) || rep.FailSafeConfirmed() {
+				t.Fatalf("%s: %+v", tc.name, rep)
+			}
+			named := false
+			for _, c := range rep.Conditions {
+				if c.Kind == load.MissingCapability && strings.Contains(c.Cause, tc.key) {
+					named = true
+				}
+			}
+			if !named {
+				t.Errorf("no missing-capability cause names %s: %+v", tc.key, rep.Conditions)
+			}
+			if err := r.d.Send(r.pass(amps(16), core.BindingLatest)); err == nil {
+				t.Error("a command to a charger lacking a capability was accepted for sending")
+			}
+			r.advance(10*time.Second, 5*time.Second)
+			if got := limits(t, r.cp, 0); len(got) != 0 {
+				t.Errorf("sent limits %v", got)
+			}
+			if n := len(clearsFrom(t, r.cp, 0)); n > 100 {
+				t.Errorf("%d clears sent, want no loop over the reported value", n)
+			}
+			if n := len(r.cp.Calls()); n > 200 {
+				t.Errorf("%d frames sent", n)
+			}
+		})
+	}
+}
+
 // DEC-CHARGER-ADMISSION-AND-PAUSE: a start of a transaction is withheld with
 // the command it would carry: after a pause stopped the transaction, a resume
 // above the floor judged while the fail-safe was confirmed, delivered once it

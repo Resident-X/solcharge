@@ -609,18 +609,21 @@ func (l *link) arm(gen int) {
 		l.failed(gen, "reading its configuration", err)
 		return
 	}
-	top, ok := configured(cfg, ocppj.ChargeProfileMaxStackLevel, 0)
-	if !ok {
+	lacking := func(key string) {
 		d.mu.Lock()
 		if l.gen == gen {
-			l.missing = "it does not support smart charging: it reports no valid " + ocppj.ChargeProfileMaxStackLevel
+			l.missing = "it does not support smart charging: it reports no valid " + key
 		}
 		d.mu.Unlock()
+	}
+	top, ok := configured(cfg, ocppj.ChargeProfileMaxStackLevel, minStackLevel, maxStackLevel)
+	if !ok {
+		lacking(ocppj.ChargeProfileMaxStackLevel)
 		return
 	}
-	connectors, ok := configured(cfg, ocppj.NumberOfConnectors, 1)
+	connectors, ok := configured(cfg, ocppj.NumberOfConnectors, minConnectors, maxConnectors)
 	if !ok {
-		l.unconfirmed(gen, "it reports no valid "+ocppj.NumberOfConnectors+", so a profile kept on a connector cannot be cleared")
+		lacking(ocppj.NumberOfConnectors)
 		return
 	}
 	zero := 0
@@ -649,15 +652,25 @@ func (l *link) arm(gen int) {
 	}
 }
 
-// configured is the whole number at least least that cfg gives for key; not
-// ok where it gives none.
-func configured(cfg ocppj.GetConfigurationConf, key string, least int) (int, bool) {
+// The bounds on what a charger may report as its highest stack level and its
+// connector count (DEC-CHARGER-ADMISSION-AND-PAUSE): the clears sent at
+// establishment are one per level and per connector, so a value outside
+// these is not believed, and the charger is treated as lacking smart charging,
+// never looped over.
+const (
+	minStackLevel, maxStackLevel = 1, 32
+	minConnectors, maxConnectors = 1, 16
+)
+
+// configured is the whole number from least to most that cfg gives for key; not
+// ok where it gives none, or one outside that range.
+func configured(cfg ocppj.GetConfigurationConf, key string, least, most int) (int, bool) {
 	for _, kv := range cfg.ConfigurationKey {
 		if kv.Key != key || kv.Value == nil {
 			continue
 		}
 		n, err := strconv.Atoi(strings.TrimSpace(*kv.Value))
-		return n, err == nil && n >= least
+		return n, err == nil && n >= least && n <= most
 	}
 	return 0, false
 }

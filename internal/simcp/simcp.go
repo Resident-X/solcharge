@@ -48,6 +48,11 @@ type Options struct {
 	// reports as its NumberOfConnectors configuration key. The vehicle is on
 	// connector 1.
 	Connectors int
+	// ReportedStackLevel and ReportedConnectors, where not empty, are given
+	// verbatim as the ChargeProfileMaxStackLevel and NumberOfConnectors
+	// configuration values, whatever it actually takes or has: a charger that
+	// reports a value outside any sane range.
+	ReportedStackLevel, ReportedConnectors string
 }
 
 // Reaction is how it treats one call from the central system, for the
@@ -757,6 +762,12 @@ func (cp *ChargePoint) configurationLocked(keys []string) ocppj.GetConfiguration
 	}
 	if cp.o.MaxStackLevel >= 0 {
 		values[ocppj.ChargeProfileMaxStackLevel] = strconv.Itoa(cp.o.MaxStackLevel)
+	}
+	if cp.o.ReportedStackLevel != "" {
+		values[ocppj.ChargeProfileMaxStackLevel] = cp.o.ReportedStackLevel
+	}
+	if cp.o.ReportedConnectors != "" {
+		values[ocppj.NumberOfConnectors] = cp.o.ReportedConnectors
 	}
 	if len(keys) == 0 {
 		for k := range values {
