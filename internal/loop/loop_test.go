@@ -49,6 +49,7 @@ const bound = 5 * time.Second
 type decision struct {
 	at   time.Time
 	in   core.Inputs
+	prev core.State
 	cmd  core.Command
 	sent bool
 }
@@ -63,13 +64,19 @@ type recorder struct {
 	seen  []decision
 	slow  time.Duration
 	block chan struct{}
+	// arm, where set, runs once from the next decision.
+	arm func()
 }
 
 func (r *recorder) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
 	r.mu.Lock()
-	slow, block := r.slow, r.block
-	r.seen = append(r.seen, decision{at: now, in: in})
+	slow, block, arm := r.slow, r.block, r.arm
+	r.arm = nil
+	r.seen = append(r.seen, decision{at: now, in: in, prev: prev})
 	r.mu.Unlock()
+	if arm != nil {
+		arm()
+	}
 	if block != nil {
 		<-block
 	}
@@ -108,6 +115,12 @@ type rig struct {
 
 func newRig(t *testing.T, passes map[string]bool) *rig {
 	t.Helper()
+	return newRigWith(t, passes, nil)
+}
+
+// newRigWith is [newRig] with the car's driver wrapped by wrap, where set.
+func newRigWith(t *testing.T, passes map[string]bool, wrap func(*loadtest.Memory) load.Driver) *rig {
+	t.Helper()
 	inst, rep := config.Parse([]byte(fixture), device.Compiled())
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
@@ -119,7 +132,11 @@ func newRig(t *testing.T, passes map[string]bool) *rig {
 	s := simsite.New(c)
 	car := loadtest.Following(c.Now, t0.Add(-time.Hour))
 	s.Register(car)
-	loads, err := load.New(inst, c, map[string]load.Driver{"car": car})
+	var drv load.Driver = car
+	if wrap != nil {
+		drv = wrap(car)
+	}
+	loads, err := load.New(inst, c, map[string]load.Driver{"car": drv})
 	if err != nil {
 		t.Fatal(err)
 	}

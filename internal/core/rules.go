@@ -54,29 +54,46 @@ func (cfg Config) RunState(in Inputs, now time.Time) protect.Found {
 	return cfg.observed(in, cfg.Load.Draw.Fresh(in.LoadDraw, now))
 }
 
-// advance brings a load's protection record up to the run state seen at now,
-// by the core's one run-state rule (REQ-PROTECTION-STATE-UNKNOWN-001): from
-// [protect.Begin] at the first decision (found taking in a command in force
-// then), by [protect.State.Observe] after it; a load whose run state is
-// unknown on its return from a lost stretch (lapsed) is taken as having both
-// just started and just stopped; and a load that is unavailable and seen
-// stopped, or faulted, has left its running state by itself, so its
-// protections do not hold the command (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING,
-// OBL-SAFETY-001.C13). The decision step and [Config.Track] both advance
-// their record through it.
-func (cfg Config) advance(p protect.State, found, seen protect.Found, lapsed bool, in Inputs, now time.Time) protect.State {
+// advance brings a load's protection record up to the run state judged at
+// now, by the core's one run-state rule (REQ-PROTECTION-STATE-UNKNOWN-001):
+// from [protect.Begin] at the first decision (found taking in a command in
+// force then), then, at the first decision as at every one after it, by
+// [Config.reconcile], level-wise; and a load whose run state is unknown on
+// its return from a lost stretch (lapsed) is taken as having both just started
+// and just stopped. The decision step and [Config.Track] both advance their
+// record through it.
+func (cfg Config) advance(p protect.State, found, seen protect.Found, lapsed bool, in Inputs, drawFresh bool,
+	now time.Time) protect.State {
 	if p.Begun.IsZero() {
 		p = protect.Begin(now, found, seen)
-	} else {
-		p = p.Observe(cfg.Load.Protections, seen, now)
 	}
+	p = cfg.reconcile(p, seen, in, drawFresh, now)
 	if lapsed && seen == protect.Unknown {
 		p = p.Unknown(now)
 	}
-	if !in.Available && seen == protect.Stopped || in.Fault {
-		p = p.Left(cfg.Load.Protections, now)
-	}
 	return p
+}
+
+// reconcile is the one step that brings the protection record to the run
+// state seen at now by the core's one rule ([protect.State.Reconcile]),
+// whoever holds the record (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). A
+// faulted load, and an unavailable one seen stopped, is judged stopped, and
+// at once: its protections do not hold the command
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, OBL-SAFETY-001.C13). Otherwise
+// a load judged stopped while the record holds it running is counted stopped
+// only once the latest evidence of its run state postdates its response time
+// after the start last commanded to it.
+func (cfg Config) reconcile(p protect.State, seen protect.Found, in Inputs, drawFresh bool,
+	now time.Time) protect.State {
+	at := in.LastReport
+	if drawFresh {
+		at = in.LoadDraw.Received
+	}
+	settled := p.StartSent.IsZero() || cfg.Control.Responded(p.StartSent, at)
+	if in.Fault || !in.Available && seen == protect.Stopped {
+		seen, settled = protect.Stopped, true
+	}
+	return p.Reconcile(cfg.Load.Protections, seen, settled, now)
 }
 
 // Record is one record of whether a load runs, kept outside the decision
@@ -96,22 +113,17 @@ type Record struct {
 func (r Record) Held() bool { return !r.Lost && r.Protect.Known && r.Protect.Running }
 
 // Track is the one step that advances a record kept outside the decision step
-// from the load's inputs at now, with cmd the command in force at the load
-// and sentAt when it was sent, by the core's own run-state rules
-// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE):
+// from the load's inputs at now, with cmd the command in force at the load, by
+// the core's own run-state rules (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE):
 //   - a load lost by the core's loss rule ([Config.lost]) has a stop pending
 //     from its fail-safe ([protect.State.Lost]), once per lost stretch;
-//   - otherwise the record follows its run state as the core sees it
-//     ([Config.advance]), as unknown where that is unknown on its return;
-//   - a load the record holds running that has not drawn, by a fresh
-//     measurement taken more than its response time after the command in
-//     force was sent, has left its running state, even while it reports
-//     running (REQ-SELF-STOPPED-LOAD-001): it stopped by itself, so the next
-//     command to run it is a start.
+//   - otherwise the record follows its run state as the core judges it, level-
+//     wise ([Config.advance]), as unknown where that is unknown on its return.
 //
-// Each change fires only on a change in what the inputs show, so tracking the
-// same inputs again changes nothing.
-func (cfg Config) Track(prev Record, in Inputs, cmd Command, sentAt, now time.Time) Record {
+// Whether the load has left its commanded state is the core's control
+// judgement for resumes (REQ-SELF-STOPPED-LOAD-001), never a protection event
+// here. Tracking the same inputs again changes nothing.
+func (cfg Config) Track(prev Record, in Inputs, cmd Command, now time.Time) Record {
 	if cfg.lost(in, now) {
 		if !prev.Lost {
 			prev.Protect, prev.Lost = prev.Protect.Lost(), true
@@ -124,9 +136,5 @@ func (cfg Config) Track(prev Record, in Inputs, cmd Command, sentAt, now time.Ti
 	if prev.Protect.Begun.IsZero() && cmd.W > 0 && !cmd.Keep && !cmd.None {
 		found = protect.Running
 	}
-	next := Record{Protect: cfg.advance(prev.Protect, found, seen, prev.Lost, in, now)}
-	if next.Held() && !prev.Lost && cfg.leftCommand(cfg.Control, in, cmd, sentAt, drawFresh) {
-		next.Protect = next.Protect.Left(cfg.Load.Protections, now)
-	}
-	return next
+	return Record{Protect: cfg.advance(prev.Protect, found, seen, prev.Lost, in, drawFresh, now)}
 }

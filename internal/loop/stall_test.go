@@ -2,6 +2,7 @@ package loop_test
 
 import (
 	"bytes"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -227,4 +228,70 @@ func TestStallLinesInPlainWords(t *testing.T) {
 			t.Errorf("the lines do not say %q: %q", want, lines)
 		}
 	}
+}
+
+// slowReport is a driver whose report, once armed, takes the given time on the
+// virtual clock to read: time spent inside the gate's pass, after the loop
+// checked the decision's age.
+type slowReport struct {
+	*loadtest.Memory
+	clock *simsite.Virtual
+	mu    sync.Mutex
+	slow  time.Duration
+}
+
+func (d *slowReport) Report() load.Report {
+	d.mu.Lock()
+	slow := d.slow
+	d.slow = 0
+	d.mu.Unlock()
+	if slow > 0 {
+		d.clock.Skip(slow)
+	}
+	return d.Memory.Report()
+}
+
+// OBL-SAFETY-001.C4, REQ-DECISION-TIMING-001.C3: no command is sent from a
+// decision older than the bound, time spent passing and sending included. A
+// decision taken in time whose pass runs past the bound sends nothing: the
+// decision is dropped, the core's state is not written back, so the next
+// decision starts from the same state, and a stall begins.
+func TestLateSendInsideThePassIsDropped(t *testing.T) {
+	var slow *slowReport
+	r := newRigWith(t, nil, func(m *loadtest.Memory) load.Driver {
+		slow = &slowReport{Memory: m}
+		return slow
+	})
+	slow.clock = r.clock
+	r.loop.Start()
+	r.clock.Advance(5 * time.Second) // decisions in time
+	before, n := len(r.car.Sent()), len(r.rec.decisions())
+	if s := r.loop.Stall(); s.Active || before == 0 {
+		t.Fatalf("setup: stall %+v, %d commands sent", s, before)
+	}
+	// The loop reads the report once before deciding: arm the slow read from
+	// the decision step, so only the gate's own read inside the pass is slow.
+	r.rec.mu.Lock()
+	r.rec.arm = func() { slow.mu.Lock(); slow.slow = 2 * bound; slow.mu.Unlock() }
+	r.rec.mu.Unlock()
+	r.measure()
+	ds := r.rec.decisions()
+	if len(ds) != n+1 || ds[n].sent {
+		t.Fatalf("the late decision was written back as sent: %+v", ds[n:])
+	}
+	if got := len(r.car.Sent()); got != before {
+		t.Errorf("%d commands sent from a decision whose pass ran past the bound", got-before)
+	}
+	if s := r.loop.Stall(); !s.Active {
+		t.Errorf("the loop holds %+v after a send past the bound, want an active stall", s)
+	}
+	r.clock.Advance(5 * time.Second) // the next decision, in time again
+	ds = r.rec.decisions()
+	if len(ds) < n+2 || !reflect.DeepEqual(ds[n+1].prev, ds[n].prev) {
+		t.Errorf("the next decision starts from %+v, want the state before the dropped one, %+v", ds[n+1].prev, ds[n].prev)
+	}
+	if len(r.car.Sent()) == before {
+		t.Error("no command was sent once deciding was in time again")
+	}
+	r.lines()
 }

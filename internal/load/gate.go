@@ -65,13 +65,11 @@ func (p Passed) Issued() Command { return p.issued }
 func (p Passed) Reason() Reason { return p.reason }
 
 // gateState is the gate's record of one load: the command in force at it, as
-// the gate last delivered it whichever path issued it, and when it was sent;
-// the one record of whether it runs, kept by the core's own run-state step
+// the gate last delivered it whichever path issued it; the one record of whether it runs, kept by the core's own run-state step
 // ([core.Config.Track]); and, while it is lost and on its return, the command
 // it was counted at when its link was lost.
 type gateState struct {
 	inForce Command
-	sentAt  time.Time
 	rec     core.Record
 	lostW   float64
 }
@@ -178,7 +176,7 @@ func (f *Interface) view(s Site, now time.Time) *pass {
 		if !returning {
 			st.lostW = 0
 		}
-		st.rec = v.cfg.Track(st.rec, v.rep.Inputs(s.Grid), st.inForce.Core(), st.sentAt, now)
+		st.rec = v.cfg.Track(st.rec, v.rep.Inputs(s.Grid), st.inForce.Core(), now)
 		if st.rec.Lost && !returning {
 			st.lostW, st.inForce = st.inForce.draw(), Command{Kind: Level}
 		}
@@ -243,9 +241,9 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 		case running:
 			back = back.at(base)
 		case !st.rec.Protect.Known, v.seen != protect.Stopped:
-			// It may run (its run state is unknown, or it reports running
-			// though its measured draw shows it has left its running
-			// state): a command to off would be a stop no rule has judged,
+			// It may run (its run state is unknown, or it is still seen
+			// running, answering a stop it was commanded): a command to off
+			// would be a stop no rule has judged,
 			// so whether it runs is left unchanged, at no more than its
 			// floor, as the core's own protection gate leaves it.
 			back = Command{Kind: Keep, W: floor}
@@ -322,12 +320,8 @@ func (f *Interface) deliver(i int, p Passed, running bool, now, deadline time.Ti
 	case cmd.Kind == None, cmd.Kind == Keep:
 	case cmd.runs() && !running:
 		*pr = pr.Started(decl, now)
-		st.sentAt = now
 	case !cmd.runs() && (running || !pr.Known) && pr.MayRun():
 		*pr = pr.Stopped(now)
-	}
-	if cmd != st.inForce {
-		st.sentAt = now
 	}
 	st.inForce = cmd
 	return p

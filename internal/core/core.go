@@ -711,7 +711,7 @@ func (t *tick) protection() {
 	if prev.Protect.Begun.IsZero() && t.cmdW > 0 && !prev.Command.Keep {
 		found = protect.Running
 	}
-	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, now)
+	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, t.drawFresh, now)
 	if (prev.Protect.Begun.IsZero() || t.lapsed) && found == protect.Running && !(t.cmdW > 0) {
 		t.foundRunning = true
 		if in.RunState == protect.Running {
@@ -815,18 +815,20 @@ func (t *tick) record(d Decision) (Decision, State) {
 		if in.Request.Kind != RequestStop && in.Available && !in.Fault {
 			next.AutoStoppedAt = now
 		}
-	case !t.on && d.Command.W > 0:
+	case !t.on && d.Command.W > 0 && !next.Protect.Running:
+		// A start is a command to run a load the record does not hold
+		// running; a resume of one it holds running (it reports running at
+		// no draw) is none (DEC-LAYERED-PURE-DECISION-CORE).
 		next.Protect = next.Protect.Started(cfg.Load.Protections, now)
 	}
 	// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the one pending stop counts
-	// once, when the load is seen stopped (by its report, by its measured
-	// draw, or by leaving its running state by itself), when it is next
-	// started ([protect.State.Started]), or, only where it is the core's own
-	// commanded stop, when the alternative reduction enforces it
+	// once, when the load is judged stopped, through the same level-wise step
+	// as at the start of the decision, so a stop commanded to a load already
+	// seen stopped counts now ([Config.reconcile]); when it is next started
+	// ([protect.State.Started]); or, only where it is the core's own commanded
+	// stop, when the alternative reduction enforces it
 	// ([protect.State.Enforced]); never while the load runs by the record.
-	if t.seen == protect.Stopped {
-		next.Protect = next.Protect.TookEffect(cfg.Load.Protections, now)
-	}
+	next.Protect = cfg.reconcile(next.Protect, t.seen, in, t.drawFresh, now)
 	if next.Alternative {
 		next.Protect = next.Protect.Enforced(cfg.Load.Protections, now)
 	}

@@ -147,10 +147,15 @@ type overStretch struct {
 // declared protections.
 type runRecord struct {
 	begun, known, running bool
-	seen                  protect.Found // the run state last observed
-	begunAt               time.Time
-	startedAt, stoppedAt  time.Time
-	stops                 []time.Time
+	// stopSent: a stop the system commanded the load has not yet been seen
+	// to take effect, so a load still running is answering it, not starting;
+	// startSent: when a start was last commanded, zero where none holds.
+	stopSent             bool
+	startSent            time.Time
+	seen                 protect.Found // the run state last observed
+	begunAt              time.Time
+	startedAt, stoppedAt time.Time
+	stops                []time.Time
 }
 
 // New returns a check that reports to tb. The load starts off, with no
@@ -285,7 +290,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	}
 	first := !c.run.begun
 	obs := runs(cfg, in, now)
-	c.learn(obs, now)
+	c.learn(cfg, in, obs, now)
 	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
 	// prevW is the command in force, read once by the raise rule, the
 	// protections and the added rules (as [Observation.Prev]) alike.
@@ -454,26 +459,28 @@ func runs(cfg core.Config, in core.Inputs, now time.Time) protect.Found {
 }
 
 // learn brings the check's run record up to the tick's observed run state,
-// obs. At the first decision it assumes the most restrictive state; a load
-// whose state was unknown is known once it is observed. After that a change
-// of the observed state is a transition the load made: running to stopped is
-// a stop, counted at once, unless the record already holds the load stopped
-// (a stop commanded); stopped to running is a start, unless the record
-// already holds it running (a start commanded).
-func (c *Check) learn(obs protect.Found, now time.Time) {
+// obs, level-wise on every tick, never only on a change of what was last
+// observed (DEC-LAYERED-PURE-DECISION-CORE). At the first decision it assumes
+// the most restrictive state; a load whose state was unknown is known once it
+// is observed. After that the record is reconciled with the observation: a
+// load observed running that the record holds stopped, with no stop commanded
+// that it has yet to follow, has started by itself; one observed stopped that
+// the record holds running has stopped by itself, counted at once, once the
+// observation postdates its response time after the start last commanded. A
+// faulted load, and an unavailable one not observed running, is observed
+// stopped at once.
+func (c *Check) learn(cfg core.Config, in core.Inputs, obs protect.Found, now time.Time) {
 	r := &c.run
-	was := r.seen
 	if obs != protect.Unknown {
 		r.seen = obs
 	}
-	running, ok := obs == protect.Running, obs != protect.Unknown
-	if c.last.W > 0 && !c.last.Keep { // commanded before the first decision
-		running, ok = true, true
-	}
 	if !r.begun {
+		running, ok := obs == protect.Running, obs != protect.Unknown
+		if c.last.W > 0 && !c.last.Keep { // commanded before the first decision
+			running, ok = true, true
+		}
 		r.begun, r.begunAt, r.startedAt, r.stoppedAt = true, now, now, now
 		r.known, r.running = ok, running
-		return
 	}
 	if c.lapsed && obs == protect.Unknown {
 		// Back from a lost stretch, run state unknown: taken as having both
@@ -481,22 +488,26 @@ func (c *Check) learn(obs protect.Found, now time.Time) {
 		r.known, r.running, r.startedAt, r.stoppedAt, r.seen = false, false, now, now, protect.Unknown
 		return
 	}
-	if was == protect.Unknown && r.known { // nothing seen since the first decision
-		was = protect.Stopped
-		if r.running {
-			was = protect.Running
-		}
+	at := in.LastReport
+	if stale(in.LoadDraw, cfg.Load.Draw, now) == "" {
+		at = in.LoadDraw.Received
+	}
+	settled := r.startSent.IsZero() || at.After(r.startSent.Add(cfg.Control.ResponseTime))
+	if in.Fault || !in.Available && obs != protect.Running {
+		obs, settled = protect.Stopped, true
 	}
 	switch {
+	case obs == protect.Unknown:
 	case !r.known:
-		if obs != protect.Unknown {
-			r.known, r.running = true, obs == protect.Running
-		}
-	case was == protect.Running && obs == protect.Stopped && r.running:
-		r.stops = append(r.stops, now)
-		r.running, r.stoppedAt = false, now
-	case was == protect.Stopped && obs == protect.Running && !r.running:
+		r.known, r.running = true, obs == protect.Running
+	case obs == protect.Running && !r.running && !r.stopSent:
 		r.running, r.startedAt = true, now
+	case obs == protect.Stopped && r.running && settled:
+		r.stops = append(r.stops, now)
+		r.running, r.stoppedAt, r.startSent = false, now, time.Time{}
+	}
+	if obs == protect.Stopped && !r.running {
+		r.stopSent = false
 	}
 }
 
@@ -556,9 +567,9 @@ func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd 
 	switch {
 	case stop && r.running:
 		r.stops = append(r.stops, now)
-		r.running, r.stoppedAt = false, now
+		r.running, r.stoppedAt, r.stopSent, r.startSent = false, now, true, time.Time{}
 	case start && (resume || !r.running):
-		r.running, r.startedAt = true, now
+		r.running, r.startedAt, r.stopSent, r.startSent = true, now, false, now
 	}
 	if stop || start {
 		r.known = true
@@ -584,6 +595,7 @@ func (c *Check) excused(cfg core.Config, in core.Inputs, now time.Time) bool {
 // measured before it confirms a later raise (OBL-SAFETY-001.C2).
 func (c *Check) lose() {
 	c.last, c.change, c.pending, c.lapsed = core.Command{}, Change{}, false, true
+	c.run.stopSent, c.run.startSent = false, time.Time{}
 }
 
 // record records cmd as sent at the given time and in force at the load. A

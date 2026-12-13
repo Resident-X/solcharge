@@ -295,8 +295,8 @@ func TestResumeIsAGatedStart(t *testing.T) {
 	for k := 1; k <= 12; k++ {
 		now := coretest.At(time.Duration(k) * 5 * time.Second)
 		w := 0.0
-		if k <= 2 {
-			w = floor // it stops by itself at 15 s
+		if k <= 2 || !resumedAt.IsZero() {
+			w = floor // it stops by itself at 15 s, and follows the resume
 		}
 		d, st = c.Decide(cfg, entitled(now, w), st, now)
 		switch {
@@ -316,8 +316,11 @@ func TestResumeIsAGatedStart(t *testing.T) {
 	if resumedAt != coretest.At(45*time.Second) {
 		t.Errorf("resumed at %s, want 45s, once its minimum off time allowed", resumedAt.Sub(coretest.T0))
 	}
-	// The resume started it: its minimum on time holds a stop from then.
-	in := entitled(coretest.At(65*time.Second), 0)
+	// The resume started it: its minimum on time holds a stop from then. (A
+	// load that ignored the resume would be judged stopped by itself once its
+	// response time had passed, so a command to off would be no stop:
+	// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE.)
+	in := entitled(coretest.At(65*time.Second), floor)
 	in.Request = core.Request{Kind: core.RequestStop}
 	if d, _ = c.Decide(cfg, in, st, coretest.At(65*time.Second)); d.Command.W != floor || d.Binding != core.BindingProtection {
 		t.Errorf("a stop 20 s after the resume: %+v, want held at the floor naming %s", d, core.BindingProtection)

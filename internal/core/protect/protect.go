@@ -59,14 +59,26 @@ type State struct {
 	// commanded stop ([State.Stopped]); where the load may run, it is a
 	// possible stop, one its fail-safe may make while lost ([State.Lost]) or
 	// the one assumed when its run state became unknown ([State.Unknown]). It
-	// counts once, when the load is next seen stopped, seen leaving its
-	// running state ([State.Left]) or started ([State.Started]), and, where it
-	// is the core's own commanded stop, when the alternative reduction
-	// enforces it ([State.Enforced]); never while the load runs by the record
+	// counts once, when the load is next judged stopped ([State.Reconcile])
+	// or started ([State.Started]), and, where it is the core's own commanded
+	// stop, when the alternative reduction enforces it ([State.Enforced]);
+	// never while the load runs by the record
 	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	StopPending bool
-	// Seen is the run state last observed, Unknown until one is: a change of
-	// it is a transition the load made ([State.Observe]).
+	// StopSent is whether a stop commanded to the load ([State.Stopped]) has
+	// not yet been seen to take effect: while it has not, a load judged
+	// running is still answering that stop, not starting by itself. It is
+	// apart from StopPending, which the alternative reduction may count
+	// first. A lost link ends it: the device fail-safe, not that command,
+	// then commands the load.
+	StopSent bool
+	// StartSent is when a start was last commanded to the load
+	// ([State.Started]); zero where none holds, as for a load found running
+	// at [Begin], one that started by itself, or one whose link was lost
+	// since. A load judged stopped while the record holds it running is
+	// counted stopped only once that start has had the load's response time.
+	StartSent time.Time
+	// Seen is the run state last judged from the data, Unknown until one is.
 	Seen Found
 }
 
@@ -90,65 +102,6 @@ func Begin(now time.Time, f, seen Found) State {
 	return s
 }
 
-// Observe brings the state up to the run state observed at now, f, on every
-// tick after the first decision. A load whose run state was unknown is known
-// once it is observed; its start and stop stay where Begin assumed them.
-// After that, a change of the observed run state is a transition the load
-// made:
-//   - running to stopped is a stop. Where the load was running by the core's
-//     record, it stopped by itself: it is off from now and the stop counts
-//     at once, a stop pending from a lost link included ([State.Lost])
-//     (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING); where the core's stop is
-//     pending, it is that stop, counted once.
-//   - stopped to running is a start: where the load was off by the core's
-//     record, it started by itself now, a stop still pending counted first.
-//
-// A transition the core's record already holds, a start or stop it decided,
-// is that one, so nothing is recorded twice. An Unknown observation is no
-// transition. Where nothing has been observed since the core began (the
-// state known from a command in force then) or since its link was lost
-// ([State.Lost]), the change is judged against whether the load runs by the
-// core's record.
-func (s State) Observe(d Declared, f Found, now time.Time) State {
-	if f == Unknown {
-		return s
-	}
-	was := s.Seen
-	s.Seen = f
-	if !s.Known {
-		s.Known, s.Running = true, f == Running
-		return s
-	}
-	if was == Unknown {
-		was = Stopped
-		if s.Running {
-			was = Running
-		}
-	}
-	switch {
-	case was == Running && f == Stopped && s.Running:
-		s = s.Stopped(now).TookEffect(d, now)
-	case was == Running && f == Stopped && s.StopPending:
-		s = s.TookEffect(d, now)
-	case was == Stopped && f == Running && !s.Running:
-		s = s.Started(d, now)
-	}
-	return s
-}
-
-// Left records that the load has left its running state by itself at now,
-// for example by becoming unavailable: where it may have run ([State.MayRun]),
-// it stopped by itself then, and that stop, like a stop of the
-// core's still pending, counts at once
-// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING). A command to off is then no
-// stop the protections hold.
-func (s State) Left(d Declared, now time.Time) State {
-	if s.MayRun() {
-		s = s.Stopped(now)
-	}
-	return s.TookEffect(d, now)
-}
-
 // Lost records that the load's link is lost at now while it may run
 // ([State.MayRun]): its device fail-safe, not the core, now commands it and
 // may stop it, so a stop is pending from now. It counts once, when the load
@@ -156,14 +109,16 @@ func (s State) Left(d Declared, now time.Time) State {
 // (REQ-PROTECTION-STATE-UNKNOWN-001.C3); a load seen running on its return
 // has made no stop yet, and the pending stop is the next one it makes. The
 // load is not seen while lost, so its last sighting is forgotten: its return
-// sighting is judged against the record, and a load seen running on its
-// return while the record holds it stopped has started, a commanded stop
+// sighting is judged against the record. The fail-safe, not the core's last
+// command, commands it from now, so a commanded stop it had not yet followed
+// and a start it had not yet answered no longer hold: a load seen running on
+// its return while the record holds it stopped has started, a commanded stop
 // still pending counted then (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 func (s State) Lost() State {
 	if s.MayRun() {
 		s.StopPending = true
 	}
-	s.Seen = Unknown
+	s.Seen, s.StopSent, s.StartSent = Unknown, false, time.Time{}
 	return s
 }
 
@@ -178,7 +133,7 @@ func (s State) Lost() State {
 // counted and when the core began are kept.
 func (s State) Unknown(now time.Time) State {
 	s.Known, s.Running, s.StartedAt, s.StoppedAt, s.Seen = false, false, now, now, Unknown
-	s.StopPending = true
+	s.StopPending, s.StopSent, s.StartSent = true, false, time.Time{}
 	return s
 }
 
@@ -188,20 +143,34 @@ func (s State) Unknown(now time.Time) State {
 // (REQ-PROTECTION-STATE-UNKNOWN-001.C3).
 func (s State) MayRun() bool { return s.Running || !s.Known }
 
-// Started records a start at now. A start implies the last stop took effect,
-// so a stop still pending is counted, at now, before the start is recorded: a
-// pending stop is never dropped uncounted, whichever of the two a tick records
-// first.
+// Started records a start commanded at now. A start implies the last stop
+// took effect, so a stop still pending is counted, at now, before the start is
+// recorded: a pending stop is never dropped uncounted, whichever of the two a
+// tick records first.
 func (s State) Started(d Declared, now time.Time) State {
-	s = s.TookEffect(d, now)
-	s.Known, s.Running, s.StartedAt = true, true, now
+	s = s.startedBy(d, now)
+	s.StartSent = now
 	return s
 }
 
-// Stopped records a stop decided at now: the load is off from now, and the
+// startedBy records a start at now, the pending stop counted first.
+func (s State) startedBy(d Declared, now time.Time) State {
+	s = s.TookEffect(d, now)
+	s.Known, s.Running, s.StartedAt, s.StopSent = true, true, now, false
+	return s
+}
+
+// Stopped records a stop commanded at now: the load is off from now, and the
 // stop is counted once it takes effect ([State.TookEffect]).
 func (s State) Stopped(now time.Time) State {
-	s.Known, s.Running, s.StoppedAt, s.StopPending = true, false, now, true
+	s = s.stoppedBy(now)
+	s.StopSent = true
+	return s
+}
+
+// stoppedBy records a stop at now, pending until it is counted.
+func (s State) stoppedBy(now time.Time) State {
+	s.Known, s.Running, s.StoppedAt, s.StopPending, s.StartSent = true, false, now, true, time.Time{}
 	return s
 }
 
@@ -266,4 +235,45 @@ func (d Declared) MayStop(s State, now time.Time) bool {
 // minimum off time has passed since it stopped.
 func (d Declared) MayStart(s State, now time.Time) bool {
 	return now.Sub(s.StoppedAt) >= d.MinOff
+}
+
+// Reconcile brings the record to the run state f judged from the latest data
+// at now by the core's one run-state rule, level-wise, on every decision and
+// never only on a change of what was last seen
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, DEC-LAYERED-PURE-DECISION-CORE).
+// settled is whether the evidence postdates the response time of the start
+// last commanded ([State.StartSent]), so a commanded start not yet taken
+// effect is not undone; a fault or unavailability is judged stopped and
+// settled at once by the caller (OBL-SAFETY-001.C13).
+//   - Judged running while the record holds the load stopped, with no
+//     commanded stop it has yet to follow: it has started by itself, now, a
+//     stop still pending counted first.
+//   - Judged running with a commanded stop it has yet to follow: nothing; the
+//     stop stays pending, so a load that ignores a stop is no new start.
+//   - Judged stopped, settled, while the record holds it running: it has
+//     stopped by itself, now, and the stop counts at once.
+//   - Judged stopped otherwise: a pending stop has taken effect and counts.
+//
+// A load whose run state was unknown is known from the first judgement; its
+// start and stop stay where they were assumed. An Unknown judgement changes
+// nothing. Each start and each stop is recorded once, when the record and the
+// data first disagree, so reconciling the same judgement again changes nothing
+// (REQ-PROTECTION-STATE-UNKNOWN-001.C3).
+func (s State) Reconcile(d Declared, f Found, settled bool, now time.Time) State {
+	if f == Unknown {
+		return s
+	}
+	s.Seen = f
+	if !s.Known {
+		s.Known, s.Running = true, f == Running
+	} else if f == Running && !s.Running && !s.StopSent {
+		return s.startedBy(d, now)
+	} else if f == Stopped && s.Running && settled {
+		s = s.stoppedBy(now)
+	}
+	if f == Stopped && !s.Running {
+		s.StopSent = false
+		s = s.TookEffect(d, now)
+	}
+	return s
 }
