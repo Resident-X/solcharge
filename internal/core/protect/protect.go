@@ -52,9 +52,18 @@ type State struct {
 	// Stops are the times of the load's stops within the stop period, oldest
 	// first, each counted when it took effect.
 	Stops []time.Time
-	// StopPending is whether the last stop is recorded but has not yet been
-	// seen to take effect, so it is not yet counted. It is counted no later
-	// than the load's next start.
+	// StopPending is whether a stop is pending: the one stop the load may
+	// have made since it was last counted, not yet counted. There is at most
+	// one, whatever caused it, and [State.MayRun] reads which it is: where
+	// the record holds the load stopped (!MayRun), it is the core's own
+	// commanded stop ([State.Stopped]); where the load may run, it is a
+	// possible stop, one its fail-safe may make while lost ([State.Lost]) or
+	// the one assumed when its run state became unknown ([State.Unknown]). It
+	// counts once, when the load is next seen stopped, seen leaving its
+	// running state ([State.Left]) or started ([State.Started]), and, where it
+	// is the core's own commanded stop, when the alternative reduction
+	// enforces it ([State.Enforced]); never while the load runs by the record
+	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	StopPending bool
 	// Seen is the run state last observed, Unknown until one is: a change of
 	// it is a transition the load made ([State.Observe]).
@@ -86,18 +95,20 @@ func Begin(now time.Time, f, seen Found) State {
 // once it is observed; its start and stop stay where Begin assumed them.
 // After that, a change of the observed run state is a transition the load
 // made:
-//   - running to stopped is a stop. Where the core's stop is pending, it is
-//     that stop, counted once; where the load was running by the core's
+//   - running to stopped is a stop. Where the load was running by the core's
 //     record, it stopped by itself: it is off from now and the stop counts
-//     at once (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+//     at once, a stop pending from a lost link included ([State.Lost])
+//     (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING); where the core's stop is
+//     pending, it is that stop, counted once.
 //   - stopped to running is a start: where the load was off by the core's
 //     record, it started by itself now, a stop still pending counted first.
 //
 // A transition the core's record already holds, a start or stop it decided,
 // is that one, so nothing is recorded twice. An Unknown observation is no
-// transition. Where nothing has been observed since the core began but the
-// state is known (from a command in force then), the change is judged
-// against whether the load runs by the core's record.
+// transition. Where nothing has been observed since the core began (the
+// state known from a command in force then) or since its link was lost
+// ([State.Lost]), the change is judged against whether the load runs by the
+// core's record.
 func (s State) Observe(d Declared, f Found, now time.Time) State {
 	if f == Unknown {
 		return s
@@ -115,10 +126,10 @@ func (s State) Observe(d Declared, f Found, now time.Time) State {
 		}
 	}
 	switch {
-	case was == Running && f == Stopped && s.StopPending:
-		s = s.TookEffect(d, now)
 	case was == Running && f == Stopped && s.Running:
 		s = s.Stopped(now).TookEffect(d, now)
+	case was == Running && f == Stopped && s.StopPending:
+		s = s.TookEffect(d, now)
 	case was == Stopped && f == Running && !s.Running:
 		s = s.Started(d, now)
 	}
@@ -126,27 +137,56 @@ func (s State) Observe(d Declared, f Found, now time.Time) State {
 }
 
 // Left records that the load has left its running state by itself at now,
-// for example by becoming unavailable: where the core's record holds it
-// running, it stopped by itself then, and that stop, like a stop of the
+// for example by becoming unavailable: where it may have run ([State.MayRun]),
+// it stopped by itself then, and that stop, like a stop of the
 // core's still pending, counts at once
 // (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING). A command to off is then no
 // stop the protections hold.
 func (s State) Left(d Declared, now time.Time) State {
-	if s.Running || !s.Known {
+	if s.MayRun() {
 		s = s.Stopped(now)
 	}
 	return s.TookEffect(d, now)
 }
 
+// Lost records that the load's link is lost at now while it may run
+// ([State.MayRun]): its device fail-safe, not the core, now commands it and
+// may stop it, so a stop is pending from now. It counts once, when the load
+// is seen stopped, seen leaving its running state or started
+// (REQ-PROTECTION-STATE-UNKNOWN-001.C3); a load seen running on its return
+// has made no stop yet, and the pending stop is the next one it makes. The
+// load is not seen while lost, so its last sighting is forgotten: its return
+// sighting is judged against the record, and a load seen running on its
+// return while the record holds it stopped has started, a commanded stop
+// still pending counted then (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+func (s State) Lost() State {
+	if s.MayRun() {
+		s.StopPending = true
+	}
+	s.Seen = Unknown
+	return s
+}
+
 // Unknown records that whether the load runs is no longer known at now, for
 // example on its return after a lost stretch with its run state neither
 // reported nor measured: as at [Begin], it is taken as having both just
-// started and just stopped (REQ-PROTECTION-STATE-UNKNOWN-001). The stops
-// already counted, a stop still pending and when the core began are kept.
+// started and just stopped (REQ-PROTECTION-STATE-UNKNOWN-001). That assumed
+// stop is a stop, so it is pending and counts once it takes effect
+// ([State.TookEffect]), never at once: until the load is next seen, the
+// assumed stop, a fail-safe stop in a later lost stretch and a stop the core
+// commands are one possible stop, counted once (.C3). The stops already
+// counted and when the core began are kept.
 func (s State) Unknown(now time.Time) State {
 	s.Known, s.Running, s.StartedAt, s.StoppedAt, s.Seen = false, false, now, now, Unknown
+	s.StopPending = true
 	return s
 }
+
+// MayRun reports whether the load may be running: its record holds it
+// running, or its run state is unknown. It is the one test of whether a stop
+// the load makes, or is commanded to make, is a stop that counts
+// (REQ-PROTECTION-STATE-UNKNOWN-001.C3).
+func (s State) MayRun() bool { return s.Running || !s.Known }
 
 // Started records a start at now. A start implies the last stop took effect,
 // so a stop still pending is counted, at now, before the start is recorded: a
@@ -179,6 +219,18 @@ func (s State) TookEffect(d Declared, now time.Time) State {
 	}
 	s.Stops, s.StopPending = append(keep, now), false
 	return s
+}
+
+// Enforced counts, at now, the stop the declared alternative reduction
+// enforces: only the core's own commanded stop, pending while the record
+// holds the load stopped. A possible stop of a load that may run is not
+// the one the alternative enforces, so it is left pending
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+func (s State) Enforced(d Declared, now time.Time) State {
+	if s.MayRun() {
+		return s
+	}
+	return s.TookEffect(d, now)
 }
 
 // StopsIn is the number of stops counted in the stop period up to now. The

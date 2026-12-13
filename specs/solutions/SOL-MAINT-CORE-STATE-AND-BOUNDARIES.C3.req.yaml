@@ -2,11 +2,11 @@ id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C3
 type: criterion
 title: The safety check refuses a lift to the floor made on stale data
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  The independent safety check flags a command that lifts a running load to its floor when the site measurement or the load draw it relies on is stale, as it flags every other raise; a lift on fresh data still passes. Proven by a test that feeds the check a hand-made decision of each kind, including one the core itself would never make. Out of scope: the lift for a load found running at the first decision, which OBL-SAFETY-001.C7 already governs.
+  The independent safety check flags a command that lifts a running load to its floor when the site measurement or the load draw it relies on is stale, as it flags every other raise; a lift on fresh data still passes. Proven by a test that feeds the check a hand-made decision of each kind, including one the core itself would never make. Out of scope: taking over at no more than its floor a load found running with no command of the system's own holding at it, at the first decision or on its return from a lost stretch, which OBL-SAFETY-001.C7 governs; the check exempts exactly that case, judged from its own inputs, and a test drives the core through the check on that return with stale and with fresh data.
 links:
   - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
     type: criterion-of
