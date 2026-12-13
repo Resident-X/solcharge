@@ -2,11 +2,11 @@ id: SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
 type: criterion
 title: A floor-hold spell starts and ends on surplus counted with the load at its highest, in the current run
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Whether surplus sustains a load's floor, which starts, continues and ends a floor-hold spell, is judged with the load counted at the highest of its range at each site measurement, and only from site measurements in the current evidence run; a running load with no measurement of its own draw before a site measurement is therefore never held at its floor on the lowest plausible count alone, and samples from before a gap that broke the run never start or extend a spell. The spell's import accounting and its bounds are unchanged. Out of scope: discrete loads, which come with multi-load control.
+  Whether surplus sustains a load's floor, which starts, continues and ends a floor-hold spell, is judged with the load counted at the highest of its range at each site measurement, and only from site measurements in the current evidence run, including those still waiting for the load's next measurement (counted at their range as it stands at the decision) and those taken while a change was taking effect (counted at the commands in force); a running load with no measurement of its own draw before a site measurement is therefore never held at its floor on the lowest plausible count alone, and samples from before a gap that broke the run never start or extend a spell. A tick whose current run holds no site measurement makes no judgement: the spell neither starts nor ends on it, and its time runs on. The spell's import accounting and its bounds are unchanged. Out of scope: discrete loads, which come with multi-load control.
 links:
   - target: SOL-MAINT-FLOOR-HOLD-READS-HIGH-END
     type: criterion-of

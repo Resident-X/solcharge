@@ -3,9 +3,16 @@ type: deliverable
 category: solution
 title: The floor hold judges sustained surplus with the load at the highest of its range, within the current run
 status: active
-version: 1
+version: 2
 text: |
   Brings the floor hold's judgement of whether surplus still sustains a load's floor onto the shared range rule of DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY. That judgement decides when a running load is held at its floor and a floor-hold spell begins; holding when surplus in fact sustains the load costs capture, while import is already guarded by the import cut and the spell's own import bound. So the judgement counts each load at the highest of its range, and reads only the current evidence run. Found as non-blocking notes in the final reviews of SOL-CORE-CUTS-CAPS-HOLDS: the judgement reads the low end, so a running load with no measurement of its own draw before a site measurement (as on the core's first decisions) is counted at the lowest plausible draw and can be cut to its floor once although surplus sustains it; and its recent mean can reach across a gap that broke the run.
+
+  Settled before build:
+  - Placement: extend the existing seam. The controller's recent-mean helper, whose only caller is the floor hold, reads the site window's current evidence run (including site measurements still waiting for the load's next measurement) and averages the site surplus with the load counted at the high end of its range, over the configured smoothing span back from the newest entry. The site layer already serves the current run and the provisional entries, so no new site interface is added. Rejected: a second stored high-end mean on each site sample (one reader only, and it would copy the low-end mean's exclusion of mid-change samples, which this rule does not want); a special case for the first decisions (leaves the gap defect and bypasses the shared range rule); moving the sample's own draw to the high end (starts and raises need the low end).
+  - Site measurements still waiting for the load's next measurement count, at the high end of their range as it stands at the decision. The rule that a measurement waits for the load's next measurement binds a start or raise only; a floor hold that read only paired measurements could, with a site meter slower than the gap that ends a run, never have anything to judge, and the load would then sit at its floor importing with no spell bound.
+  - Samples taken while a change was taking effect stay in the judgement, at the high end (the commands in force), as the predecessor counted them. After a cut to the floor this can delay a spell's start by up to one smoothing span.
+  - A tick whose current run holds nothing makes no judgement: the spell neither starts, ends nor restarts, and its time runs on, as for stale data.
+  - The spell's import tally and its bounds are unchanged and keep reading the whole window.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
