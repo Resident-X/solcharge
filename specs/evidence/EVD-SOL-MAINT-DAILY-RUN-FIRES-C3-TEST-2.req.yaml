@@ -9,7 +9,7 @@ observed_at: "2026-12-13T04:51:50.916555Z"
 artifact:
   kind: external
   reference: internal/tools/checks/checks_test.go::TestDailyVerdict
-  artifact_version: 8aaf672b8deecff34296232a35bcb11e507106e1
+  artifact_version: 8221821aeece5fdf8269e4146314511b2ccc1963
 attested_by: crun-ba4a264ea7e1d6e8
 links:
   - target: SOL-MAINT-DAILY-RUN-FIRES.C3
