@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A link re-established after any interruption, however brief and whether or not it was observed as lost (a reconnect, a new boot notification, a dropped socket), is treated as a new establishment: the load resumes at no more than its floor, and confirmation and sustained-surplus evidence about the load from before the interruption are not used after it. Out of scope: loss handling inside the decision core, which is already built and only fed here.
+text: |
+  A link re-established after any interruption, however brief and whether or not it was observed as lost (a reconnect, a new boot notification, a dropped socket), is treated as a new establishment: the load resumes at no more than its floor, and confirmation and sustained-surplus evidence about the load from before the interruption are not used after it. A charging profile above the floor that the charger kept from before the break is cleared or overridden before anything else, and a test shows it. Out of scope: loss handling inside the decision core, which is already built and only fed here.
 links:
   - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
     type: criterion-of
