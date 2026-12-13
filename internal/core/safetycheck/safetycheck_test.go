@@ -1077,3 +1077,67 @@ func TestLostCommandIsNeverInForceOnReturn(t *testing.T) {
 		}
 	}
 }
+
+// OBL-SAFETY-001.C2, OBL-SAFETY-001.C7, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
+// the loss voids the check's record of the command in force, so the takeover
+// at the floor on the load's return is a change from off whatever the load
+// was commanded before the loss, even its floor. A raise to 2000 W after it
+// fails as unconfirmed when the only draw was received before the takeover,
+// and is judged by the normal confirmation rule (here tightened to a response
+// time) when the draw was received after it: within the response time it
+// still fails, past it it passes. The control rows lose the load at 3000 W.
+// Each command is sent twice; only the first can fail.
+func TestTakeoverOnReturnIsAChangeEvenAtTheLostLevel(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	const response = 10 * time.Second
+	for name, tc := range map[string]struct {
+		lostW  float64
+		drawAt time.Duration // when the draw seen at the raise was received
+		fails  bool
+	}{
+		"lost at its floor, draw before the takeover":    {floor, 100 * time.Second, true},
+		"lost at 3000 W, draw before the takeover":       {3000, 100 * time.Second, true},
+		"lost at its floor, draw within the response":    {floor, 112 * time.Second, true},
+		"lost at its floor, draw past the response time": {floor, 116 * time.Second, false},
+		"lost at 3000 W, draw past the response time":    {3000, 116 * time.Second, false},
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		c.Tighten(func(ch Change, r site.Reading) bool { return r.Received.Sub(ch.At) > response })
+		c.StartFrom(w(tc.lostW), coretest.At(-20*time.Second))
+		in := coretest.Fresh(coretest.At(0))
+		in.RunState, in.LoadDraw.Value = protect.Running, tc.lostW
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(tc.lostW)) // confirms the change
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+		}
+		back := coretest.Fresh(coretest.At(105 * time.Second))
+		back.RunState, back.LoadDraw.Value = protect.Running, 3000
+		back.LoadDraw.Received = coretest.At(100 * time.Second)
+		c.Judge(coretest.Cfg, back, coretest.At(105*time.Second), w(floor)) // the takeover
+		if len(rec.errs) != 0 {
+			t.Fatalf("%s, setup and takeover: %v", name, rec.errs)
+		}
+		for i := range 2 {
+			now := coretest.At(120*time.Second + time.Duration(i)*5*time.Second)
+			raise := coretest.Fresh(now)
+			raise.RunState, raise.LoadDraw.Value = protect.Running, 3000
+			raise.LoadDraw.Received = coretest.At(tc.drawAt)
+			c.Judge(coretest.Cfg, raise, now, w(2000))
+			if i == 0 {
+				switch {
+				case !tc.fails && len(rec.errs) != 0:
+					t.Errorf("%s: %v, want no failure", name, rec.errs)
+				case tc.fails && (len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "from 1400 W to 2000 W") ||
+					!strings.Contains(rec.errs[0], "is unconfirmed")):
+					t.Errorf("%s: %v, want one failure naming the unconfirmed change", name, rec.errs)
+				}
+			}
+		}
+		if want := map[bool]int{true: 1}[tc.fails]; len(rec.errs) != want {
+			t.Errorf("%s, sent again on the same evidence: %v, want %d failure(s)", name, rec.errs, want)
+		}
+	}
+}
