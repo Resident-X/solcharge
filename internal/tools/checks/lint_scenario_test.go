@@ -23,7 +23,9 @@ import (
 // read from the repository's configuration (DEC-STATIC-ANALYSIS-GATE), never
 // written here. Every synthetic function lives in a non-test file, because the
 // configuration exempts test files from the complexity, size and duplication
-// checks. One linter run serves every case, so the test fits the fast budget.
+// checks. One linter run serves every case. The run is marked slow: on a CI runner it
+// took 1.5 s against the 1 s per-test budget (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY),
+// so it runs on demand for this area and in full daily against the main branch.
 //
 // The exception clauses are proven fast at the exception judgement, by name:
 //   - an exception's recorded value: a finding at or below it passes (boundary
@@ -234,6 +236,9 @@ func scenarios(b scenarioBounds) map[string][]scenario {
 // formatter with no case, or a case for one not enabled, fails. An absent
 // linter skips; a present one that is not the pinned release fails.
 func TestLintScenariosHoldEachClauseAtItsBound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs the pinned linter over a synthetic module")
+	}
 	linter := pinnedLinter(t)
 	config, cfg, bounds := repositoryConfig(t)
 	cases := scenarios(bounds)
