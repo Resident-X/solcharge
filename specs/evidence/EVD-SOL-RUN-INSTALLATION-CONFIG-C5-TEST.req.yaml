@@ -1,0 +1,19 @@
+id: EVD-SOL-RUN-INSTALLATION-CONFIG-C5-TEST
+type: evidence
+title: test evidence for SOL-RUN-INSTALLATION-CONFIG.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T12:39:21.257409Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/main_test.go::TestValidateCommand
+    - internal/config/example_test.go::TestExampleValidates,TestExampleExplainsEveryValue,TestExampleTuningDefaultsMatchBuiltIn,TestReportInPlainWords,TestDependenciesAndImports
+    - internal/oracle/config_defaults_test.go::TestTuningDefaultsMatchPredecessor
+  artifact_version: 788791bd16f9230c5490bdfe91b0c53e6947f1a8
+attested_by: crun-3f310f14cd7abca4
+links:
+  - target: SOL-RUN-INSTALLATION-CONFIG.C5
+    type: satisfies
