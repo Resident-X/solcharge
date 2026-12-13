@@ -1,0 +1,23 @@
+id: SOL-MAINT-BRANCH-PROTECTION-REQUIRES-CHECKS
+type: deliverable
+category: solution
+title: A failing check blocks a merge to the main branch
+status: active
+version: 1
+text: |
+  Sets up branch protection on the main branch so a pull request whose build checks fail cannot merge (PER-MAINTAINER-001.C6), as DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC settles.
+
+  Not to be built until the repository is public and the owner has confirmed the gates work. The repository is private with one maintainer, and the platform does not offer branch protection on it. When the time comes: require the pull-request checks workflow, keep merge commits as the only merge method, and show a deliberately failing pull request refused a merge.
+
+  Changing repository settings is the owner's: confirm with them before applying.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C6
+    type: targets
+  - target: DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-STATIC-ANALYSIS-GATE
+    type: depends-on

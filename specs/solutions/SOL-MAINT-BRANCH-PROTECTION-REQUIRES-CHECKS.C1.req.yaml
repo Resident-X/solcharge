@@ -1,0 +1,12 @@
+id: SOL-MAINT-BRANCH-PROTECTION-REQUIRES-CHECKS.C1
+type: criterion
+title: A failing check blocks a merge to the main branch
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  With branch protection on the main branch, a pull request whose build checks fail cannot be merged, shown by a failing pull request being refused a merge.
+links:
+  - target: SOL-MAINT-BRANCH-PROTECTION-REQUIRES-CHECKS
+    type: criterion-of

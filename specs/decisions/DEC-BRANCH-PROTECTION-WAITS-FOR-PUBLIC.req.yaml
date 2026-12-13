@@ -1,0 +1,22 @@
+id: DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC
+type: decision
+category: tactical
+title: A failing check blocks a merge by branch protection once the repository is public
+status: active
+version: 1
+decided_by: david
+text: |-
+  A failing build check blocks a merge to the main branch through branch protection requiring the checks. The repository is private and has one maintainer, and branch protection is not available on it until it is public, so the protection is set up and shown working once the repository is made public, and the repository is not made public until the owner has confirmed the gates work. Until then the pre-push hook is the only guard.
+rationale: |-
+  ## Context\nPER-MAINTAINER-001.C6 says every change that reaches main meets the quality bounds. The checks run on every pull request, but nothing yet stops a merge when they fail. The platform offers required status checks only on a public repository at the current plan.\n\n## Trade-offs\nWaiting leaves one maintainer relying on the pre-push hook and their own discipline, which is acceptable while the repository is private. Paying to enable it earlier buys little for one maintainer.\n\n## Consequences\nThe branch-protection solution is not built until the repository is public. PER-MAINTAINER-001.C6 stays unattested until it and the scenario solution both land.
+options_considered:
+  - option: Set up branch protection when the repository becomes public, after the owner confirms the gates work
+    reason_rejected: ""
+  - option: Pay for a plan that offers protection on the private repository
+    reason_rejected: ""
+  - option: Rely on the pre-push hook alone
+    reason_rejected: ""
+chosen: Set up branch protection when the repository becomes public, after the owner confirms the gates work
+links:
+  - target: PER-MAINTAINER-001.C6
+    type: addresses

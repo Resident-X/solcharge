@@ -8,8 +8,7 @@ text: |
   Closes the scenario gap that left PER-MAINTAINER-001.C6 unattested when the static-analysis gate landed (SOL-MAINT-STATIC-ANALYSIS-GATE): the gate is proven by solution tests and one slow end-to-end seed, but DEC-VERIFICATION-LEVELS asks every clause of a requirement criterion for a positive, a near-miss and a boundary case, in the fast suite.
 
   - Add fast scenario tests through the checks' own boundary (a synthetic module in, failure lines out): a function at the configured complexity bound and at the size bound passes and one over each fails; a formatted file beside an unformatted one; duplicated code just under and at the duplication bound.
-  - Show that a failing check blocks a merge to the main branch (branch protection requiring the checks), as evidence from the repository's settings.
-  - Then attest PER-MAINTAINER-001.C6.
+  - Then attest what the scenarios prove; that a failing check blocks a merge to the main branch is the separate branch-protection solution, which PER-MAINTAINER-001.C6 also waits on.
 
   Out of scope: any change to the gate itself.
 links:
