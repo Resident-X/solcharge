@@ -2,11 +2,11 @@ id: SOL-MAINT-CACHED-BUILD-CHECKS.C1
 type: criterion
 title: A check round re-runs only the fast tests whose inputs changed, including files they read by path
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  In a throwaway module with a warm cache, the check round runs the whole fast suite and re-runs, and fails where it should, exactly the tests affected by each of: a new package importing a guarded package (a guard that walks every Go file re-runs), a deleted file a test looks up by pattern, and an edit to a Go file in another package; every other test result is reused from the cache. CI persists the toolchain cache between runs. No hand-declared table of packages that read files remains. Out of scope: slow tests, which a check round never runs.
+  In a throwaway module with a warm cache, the check round runs the whole fast suite and re-runs, and fails where it should, exactly the tests affected by each of: a new package importing a guarded package (a guard that walks every Go file re-runs), a deleted file a test looks up by pattern, and an edit to a Go file in another package; every other test result is reused from the cache. Out of scope: slow tests, which a check round never runs; how CI keeps the cache between runs (C6).
 links:
   - target: SOL-MAINT-CACHED-BUILD-CHECKS
     type: criterion-of

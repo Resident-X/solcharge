@@ -1,0 +1,14 @@
+id: SOL-MAINT-DAILY-RUN-FIRES.C1
+type: criterion
+title: The daily full run is shown to fire on its schedule and its verdict is read
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  One run of the daily full verification started by the schedule itself, not by hand, completes on main on both platforms, and the daily verdict reads that run and reports its result. If the schedule has not fired by the time this is checked, the cause is found and fixed first. Proven by the run link and the verdict output. Out of scope: the time of day, which is a tuning value.
+links:
+  - target: SOL-MAINT-DAILY-RUN-FIRES
+    type: criterion-of
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS.C5
+    type: supersedes

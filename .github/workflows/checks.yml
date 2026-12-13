@@ -1,0 +1,71 @@
+# The one setup the build checks (ci.yml) and the daily full run (daily.yml) share: a job per supported
+# platform on a GitHub-hosted runner (DEC-CI-GITHUB-HOSTED-RUNNERS, DEC-SUPPORTED-PLATFORMS), the Go and
+# task versions, and the toolchain cache. The caller names the task to run. Everything is installed from
+# public sources and no secret is used, so the same task run locally gives the same result.
+#
+# The toolchain cache (GOCACHE, which holds the test cache) is restored on every run from the newest one
+# main saved for the platform, by key prefix. Only the check round of a push to main saves it, under a key
+# per platform and commit, so no two runs save under one key (a re-run of a commit that already saved
+# skips the save) and pull requests start from main's test results. A pull request never saves. The daily
+# full run restores it for its builds, reuses no test result (check:full forces re-runs) and saves nothing.
+name: checks
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        description: The task to run, check:round or check:full
+        required: true
+        type: string
+      ref:
+        description: The ref to check out; empty for the event's own
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  check:
+    name: ${{ inputs.task }} (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: darwin/arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false # its cache key never changes, so test results would freeze at the first save
+      - name: Locate the toolchain cache
+        id: gocache
+        run: echo "dir=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - name: Restore main's newest toolchain cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.gocache.outputs.dir }}
+          key: gocache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: gocache-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install task
+        run: go install github.com/go-task/task/v3/cmd/task@v3.49.1 && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Download modules
+        run: go mod download
+      - name: Run task ${{ inputs.task }}
+        run: task ${{ inputs.task }}
+      - name: Save the toolchain cache (the check round of a push to main only)
+        if: >-
+          !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          inputs.task == 'check:round' && steps.restore.outputs.cache-hit != 'true'
+        continue-on-error: true # a key another attempt saved first is not a failure of the checks
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.gocache.outputs.dir }}
+          key: gocache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}

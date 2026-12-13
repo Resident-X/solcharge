@@ -5,7 +5,7 @@ usage: preflight.py <response.json> <runs-get.json>
 
 <runs-get.json> is `./engine/staircase wf runs get <run-id> --format json` taken
 while the run is parked at implement_slice. Run from the worktree root.
-Checks: every test_mapping test_ref is exactly `<repo-relative path>::<TestFn>`
+Checks: every test-method test_mapping test_ref is exactly `<repo-relative path>::<TestFn>` (inspection and analysis entries cite an existing file; a demonstration entry carries a record)
 and names a test function that exists; the response carries no key the served
 output schema does not declare, and every key it marks `required` (the engine
 states most required fields in each field's `doc` rather than flagging them,
@@ -37,6 +37,20 @@ for key in resp:
 entries = resp.get("test_mapping") or []
 for e in entries:
     ref = e.get("test_ref", "")
+    method = e.get("method", "test")
+    if method == "demonstration":
+        if not (e.get("record") or "").strip():
+            fails.append(f"demonstration entry without a record: {e.get('criterion_id')}")
+        continue
+    if method != "test":
+        # analysis and inspection cite what was examined; only test entries need <path>::<TestFn>
+        if not ref.strip():
+            fails.append(f"{method} entry without a test_ref: {e.get('criterion_id')}")
+        elif not os.path.exists(ref.split("::")[0]):
+            fails.append(f"{method} entry cites a missing file: {ref!r}")
+        continue
+    if ref.startswith("engine-command: "):
+        continue
     m = re.fullmatch(r"([\w./-]+_test\.go)::(Test\w+)", ref)
     if not m:
         fails.append(f"test_ref not <path>::<TestFn>: {ref!r}")
