@@ -38,8 +38,11 @@ type Tuning struct {
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
-// built-in default, and the field it fills. A duration must be above zero
-// unless zeroOK; a number or count is at least zero.
+// built-in default, and the field it fills. Every value, whatever its kind, is
+// at least zero and must be above zero unless zeroOK: a row that refuses zero
+// is one where zero would leave the load never started or never confirmed, or
+// the rule it tunes unable to act (REQ-CONFIG-REFUSED-001.C4). A row allows
+// zero only where zero has a meaning, such as no margin or never.
 type tuningEntry struct {
 	key    string
 	def    any // time.Duration, float64 or int, the field's type
@@ -55,27 +58,27 @@ type tuningEntry struct {
 var tuningRecord = []tuningEntry{
 	{"smooth_window", 30 * time.Second, false, func(t *Tuning) any { return &t.SmoothWindow }},
 	{"max_gap", 60 * time.Second, false, func(t *Tuning) any { return &t.MaxGap }},
-	{"export_margin_w", 100.0, false, func(t *Tuning) any { return &t.ExportMarginW }},
-	{"hysteresis_a", 0.4, false, func(t *Tuning) any { return &t.HysteresisA }},
+	{"export_margin_w", 100.0, true, func(t *Tuning) any { return &t.ExportMarginW }},
+	{"hysteresis_a", 0.4, true, func(t *Tuning) any { return &t.HysteresisA }},
 	{"start_time", 2 * time.Minute, false, func(t *Tuning) any { return &t.StartTime }},
 	{"evidence_per_a", 2 * time.Second, false, func(t *Tuning) any { return &t.EvidencePerA }},
 	{"evidence_min", 10 * time.Second, false, func(t *Tuning) any { return &t.EvidenceMin }},
 	{"evidence_full", 2 * time.Minute, false, func(t *Tuning) any { return &t.EvidenceFull }},
 	{"tolerance_a", 1.5, false, func(t *Tuning) any { return &t.ToleranceA }},
 	{"underdraw_time", 45 * time.Second, false, func(t *Tuning) any { return &t.UnderdrawTime }},
-	{"headroom_a", 2.0, false, func(t *Tuning) any { return &t.HeadroomA }},
-	{"cycle_cuts", 3, false, func(t *Tuning) any { return &t.CycleCuts }},
+	{"headroom_a", 2.0, true, func(t *Tuning) any { return &t.HeadroomA }},
+	{"cycle_cuts", 3, true, func(t *Tuning) any { return &t.CycleCuts }},
 	{"cycle_interval", 10 * time.Minute, false, func(t *Tuning) any { return &t.CycleInterval }},
-	{"cycle_tolerance", 0.35, false, func(t *Tuning) any { return &t.CycleTolerance }},
+	{"cycle_tolerance", 0.35, true, func(t *Tuning) any { return &t.CycleTolerance }},
 	{"cycle_window", 3 * time.Minute, false, func(t *Tuning) any { return &t.CycleWindow }},
-	{"cycle_swing_share", 0.5, false, func(t *Tuning) any { return &t.CycleSwingShare }},
+	{"cycle_swing_share", 0.5, true, func(t *Tuning) any { return &t.CycleSwingShare }},
 	{"cap_interval", 30 * time.Second, false, func(t *Tuning) any { return &t.CapInterval }},
-	{"floor_hold_import_wh", 20.0, false, func(t *Tuning) any { return &t.FloorHoldImportWh }},
+	{"floor_hold_import_wh", 20.0, true, func(t *Tuning) any { return &t.FloorHoldImportWh }},
 	{"floor_hold_time", 10 * time.Minute, false, func(t *Tuning) any { return &t.FloorHoldTime }},
 	{"min_off_hold", 5 * time.Minute, true, func(t *Tuning) any { return &t.MinOffHold }},
 	{"loss_bound", time.Minute, false, func(t *Tuning) any { return &t.LossBound }},
 	{"retry_interval", 5 * time.Minute, false, func(t *Tuning) any { return &t.RetryInterval }},
-	{"retry_count", 1, false, func(t *Tuning) any { return &t.RetryCount }},
+	{"retry_count", 1, true, func(t *Tuning) any { return &t.RetryCount }},
 	{"report_interval", 10 * time.Second, false, func(t *Tuning) any { return &t.ReportInterval }},
 }
 
@@ -121,9 +124,9 @@ func readTuning(s *section) Tuning {
 		case time.Duration:
 			v, ok = s.duration(e.key, e.zeroOK)
 		case float64:
-			v, ok = s.atLeast(e.key, 0, false)
+			v, ok = s.atLeast(e.key, 0, !e.zeroOK)
 		case int:
-			v, ok = s.count(e.key)
+			v, ok = s.count(e.key, e.zeroOK)
 		}
 		if ok {
 			set(e.field(&t), v)

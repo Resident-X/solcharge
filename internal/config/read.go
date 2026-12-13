@@ -58,6 +58,19 @@ func (r *reader) add(n *yaml.Node, path, format string, a ...any) {
 	r.problems = append(r.problems, p)
 }
 
+// clean reports whether no problem was found at any of the given paths or
+// beneath them.
+func (r *reader) clean(paths ...string) bool {
+	for _, p := range r.problems {
+		for _, q := range paths {
+			if p.Path == q || strings.HasPrefix(p.Path, q+".") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (r *reader) sorted() Report {
 	sort.SliceStable(r.problems, func(i, j int) bool {
 		a, b := r.problems[i], r.problems[j]
@@ -177,8 +190,8 @@ func (s *section) atLeast(key string, lo float64, strict bool) (float64, bool) {
 	return x, true
 }
 
-// count reads key as a whole number of at least zero.
-func (s *section) count(key string) (int, bool) {
+// count reads key as a whole number above zero, or at least zero when zeroOK.
+func (s *section) count(key string, zeroOK bool) (int, bool) {
 	n := s.vals[key]
 	if n == nil {
 		return 0, false
@@ -188,8 +201,12 @@ func (s *section) count(key string) (int, bool) {
 		return 0, false
 	}
 	x, err := strconv.Atoi(strings.ReplaceAll(n.Value, "_", ""))
-	if err != nil || x < 0 {
-		s.r.add(n, join(s.path, key), "%s is out of range: it must be a whole number of at least 0", n.Value)
+	if err != nil || x < 0 || x == 0 && !zeroOK {
+		lo := "above 0"
+		if zeroOK {
+			lo = "of at least 0"
+		}
+		s.r.add(n, join(s.path, key), "%s is out of range: it must be a whole number %s", n.Value, lo)
 		return 0, false
 	}
 	return x, true

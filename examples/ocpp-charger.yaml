@@ -85,7 +85,8 @@ loads:
 #   evidence_min: 10s
 #   # Surplus lasting this long supports a rise of any size.
 #   evidence_full: 2m
-#   # How far, in amps, a load may draw from its command and still follow it.
+#   # How far, in amps, a load may draw from its command and still follow it
+#   # (above 0: with none, a running load is never seen to follow).
 #   tolerance_a: 1.5
 #   # How long a load must draw less than offered before its offer is capped.
 #   underdraw_time: 45s

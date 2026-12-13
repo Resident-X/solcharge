@@ -101,3 +101,26 @@ func TestRegistryRefusesDuplicate(t *testing.T) {
 		t.Errorf("a duplicate device type: err = %v", err)
 	}
 }
+
+// REQ-DEVICE-DECLARATION-001.C1: a declaration that lacks an item is refused
+// by the one registry every declaration enters, naming the type and the item,
+// whatever its source, so no reader of the registry meets an absent item.
+func TestRegistryRefusesIncomplete(t *testing.T) {
+	for _, src := range []Source{CompiledDriver, DeviceProfile} {
+		d := Charger
+		d.Type, d.Source = "bare", src
+		d.Protections, d.FailSafe = nil, nil
+		_, err := NewRegistry(Charger, d)
+		if err == nil {
+			t.Fatalf("%s: a declaration without protections or fail-safe is registered", src)
+		}
+		for _, want := range []string{`"bare"`, "device protections", "device fail-safe"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: the refusal %q does not name %s", src, err, want)
+			}
+		}
+	}
+	if _, err := NewRegistry(Charger); err != nil {
+		t.Errorf("a complete declaration is refused: %v", err)
+	}
+}

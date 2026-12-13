@@ -131,9 +131,14 @@ func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return nil, Report{syntaxProblem(err)}
 	}
+	// Whatever follows the first document is read too: a second document is a
+	// problem, and so is anything there that is not readable as YAML.
 	var extra yaml.Node
-	if err := dec.Decode(&extra); err == nil {
+	switch err := dec.Decode(&extra); {
+	case err == nil:
 		r.add(&extra, "", "the file holds more than one document; it must hold exactly one")
+	case !errors.Is(err, io.EOF):
+		r.problems = append(r.problems, syntaxProblem(err))
 	}
 	root := &yaml.Node{Kind: yaml.MappingNode, Line: 1, Column: 1}
 	if len(doc.Content) > 0 {
@@ -310,8 +315,31 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 		}
 	}
 	l.Protections = readProtections(s.sub("protections", protectionKeys), decl.Protections)
+	f.checkLooser(s, l)
 	f.checkRunnable(s, l)
 	return l
+}
+
+// checkLooser refuses a load hard limit above the most current its device
+// type declares it can draw: a configuration may set a load's limits only as
+// tight as its device type declares or tighter (JRN-CONFIGURE-SITE-001.C4).
+// For a load known only in watts that is its declared maximum at the low end
+// of its variant's plausible voltage range. The site's hard limit is not a
+// device's and may exceed it.
+func (f *file) checkLooser(s *section, l Load) {
+	d := l.Declaration
+	maxA := d.Max
+	if d.Unit == device.Watts {
+		if l.Variant.MinV <= 0 {
+			return // the variant is refused where it is read
+		}
+		maxA = d.Max / l.Variant.MinV
+	}
+	if l.HardLimitA > maxA {
+		s.r.add(s.vals["hard_limit_a"], join(s.path, "hard_limit_a"),
+			"%v A is looser than device type %s allows: the device can draw at most %.4g A; set the limit to %.4g A or less",
+			l.HardLimitA, d.Type, maxA, maxA)
+	}
 }
 
 func readType(s *section, reg *device.Registry) (device.Declaration, bool) {
@@ -392,7 +420,7 @@ func readProtections(s *section, decl *protect.Declared) protect.Declared {
 			p.MinOff = d
 		}
 	}
-	if n, ok := s.count("max_stops"); ok {
+	if n, ok := s.count("max_stops", true); ok {
 		if decl.MaxStops > 0 && (n == 0 || n > decl.MaxStops) {
 			loosen("max_stops", fmt.Sprintf("%d stops", decl.MaxStops))
 		} else {
@@ -458,4 +486,74 @@ func (f *file) checkRunnable(s *section, l Load) {
 	if see := d.ResponseTime + t.ReportInterval; l.FailSafeAfter > 0 && l.FailSafeAfter <= see {
 		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "the device fail-safe would engage after %s, before the load can be seen to follow a command (its response time %s plus its reporting interval, tuning.report_interval, %s), so it could never be seen to leave its fail-safe", l.FailSafeAfter, d.ResponseTime, t.ReportInterval)
 	}
+	f.checkCore(s, l, who)
+}
+
+// checkCore is the guard against a load that could never run: it judges the
+// decision core's configuration the installation builds for the load
+// ([Installation.CoreConfig]), the one place its hard limits, the site's, its
+// declared commandable range, its step and its voltage meet, at its variant's
+// nominal voltage and at both ends of its plausible range. A configuration
+// that leaves the load no level it may be commanded to, or no tolerance to be
+// seen following its command at, is refused, naming the step and the limits
+// by their place in the file (REQ-CONFIG-REFUSED-001.C4). The checks of
+// single values above give the precise reasons; this one runs once each value
+// it reads was read without a problem, so it catches what only their
+// combination does.
+func (f *file) checkCore(s *section, l Load, who string) {
+	if !s.r.clean("site.hard_limit_a", join(s.path, "hard_limit_a"), join(s.path, "step_a"),
+		join(s.path, "type"), join(s.path, "variant"), "tuning.tolerance_a") {
+		return
+	}
+	if l.HardLimitA <= 0 || f.in.Site.HardLimitA <= 0 {
+		return // a limit left out: named where it is read
+	}
+	one := &Installation{Site: f.in.Site, Tuning: f.in.Tuning, Loads: []Load{l}}
+	vr := l.Variant
+	for _, v := range []float64{vr.NominalV, vr.MinV, vr.MaxV} {
+		c := one.coreAt(0, v)
+		ctl := c.Control
+		var why string
+		switch {
+		case !(ctl.StepW > 0):
+			why = "its step is zero, so it could never be commanded to any level"
+		case !(ctl.MaxW >= c.Load.FloorW) || !(ctl.MaxW > 0):
+			why = fmt.Sprintf("the most it may be commanded to, in whole steps under those limits, is %.4g W, below its lowest running level, %.4g W", ctl.MaxW, c.Load.FloorW)
+		case !(ctl.ToleranceW > 0):
+			why = "it has no tolerance, so it could never be seen to follow its command"
+		default:
+			continue
+		}
+		// Named at the hard limit that binds: the load's own, which is never
+		// above what its device can draw (checkLooser), or the site's.
+		at, path := s.vals["hard_limit_a"], join(s.path, "hard_limit_a")
+		if f.in.Site.HardLimitA < l.HardLimitA {
+			at, path = f.site.vals["hard_limit_a"], "site.hard_limit_a"
+		}
+		s.r.add(at, path, "can never run %s at %g V: with %s, %s and %s, %s",
+			who, v, f.stepPlace(s, l), place(s, "hard_limit_a", "the load's hard limit", l.HardLimitA),
+			place(f.site, "hard_limit_a", "the site's hard limit", f.in.Site.HardLimitA), why)
+		return
+	}
+}
+
+// place names a value the file sets by its value and its place in the file.
+func place(sec *section, key, what string, a float64) string {
+	n := sec.vals[key]
+	if n == nil {
+		return fmt.Sprintf("%s %v A (%s)", what, a, join(sec.path, key))
+	}
+	return fmt.Sprintf("%s %v A (%s, line %d)", what, a, join(sec.path, key), n.Line)
+}
+
+// stepPlace names the step the load is commanded in and where it comes from.
+func (f *file) stepPlace(s *section, l Load) string {
+	d := l.Declaration
+	if d.Unit == device.Watts {
+		return fmt.Sprintf("its step of %v W (device type %s's resolution)", d.Resolution, d.Type)
+	}
+	if s.vals["step_a"] == nil {
+		return fmt.Sprintf("its step of %v A (device type %s's resolution; %s not set)", l.StepA, d.Type, join(s.path, "step_a"))
+	}
+	return place(s, "step_a", "its step", l.StepA)
 }

@@ -338,7 +338,8 @@ func TestLoadNeedsSupportedTypeAndOwnDraw(t *testing.T) {
 	refused(t, edit(t, "    type: ocpp-charger\n", ""), [2]string{"loads[0].type", "missing"})
 
 	reg, _ := device.NewRegistry(wattHeater())
-	heater := edit(t, "type: ocpp-charger", "type: water-heater", "variant: single-phase", "variant: fixed")
+	heater := edit(t, "type: ocpp-charger", "type: water-heater", "variant: single-phase", "variant: fixed",
+		"    hard_limit_a: 20\n", "    hard_limit_a: 10\n")
 	_, rep := Parse([]byte(heater), reg)
 	if !slices.ContainsFunc(rep, func(p Problem) bool {
 		return p.Path == "loads[0].draw.topic" && strings.Contains(p.Message, "no source")
@@ -392,6 +393,97 @@ func TestNeverRunnableRefused(t *testing.T) {
 	}
 }
 
+// REQ-CONFIG-REFUSED-001.C4: values that each read well but together leave
+// the load no level it may be commanded to are refused by the guard on the
+// core configuration the installation builds, named at the hard limit that
+// binds and naming the step and both limits by their place in the file. A
+// step that lands exactly on the floor under the limit is accepted.
+func TestNeverRunnableCombinationRefused(t *testing.T) {
+	for _, c := range []struct {
+		name, loadA, siteA, step, path string
+	}{
+		{"load limit 9 A, step 5 A", "9", "40", "5", "loads[0].hard_limit_a"},
+		{"load limit 7 A, step 4 A", "7", "40", "4", "loads[0].hard_limit_a"},
+		{"site limit 7 A, step 4 A", "20", "7", "4", "site.hard_limit_a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file := edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: "+c.loadA+"\n    step_a: "+c.step+"\n",
+				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n")
+			rep := refused(t, file, [2]string{c.path, "can never run"})
+			for _, p := range rep {
+				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 19") &&
+					strings.Contains(p.Message, "loads[0].hard_limit_a, line 18") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
+					t.Errorf("the refusal does not name the step and both limits by their place: %s", p)
+				}
+			}
+		})
+	}
+	for _, c := range []struct{ name, loadA, siteA, step string }{
+		{"load limit 7 A, step 3 A lands on the 6 A floor", "7", "40", "3"},
+		{"site limit 7 A, step 3 A lands on the 6 A floor", "20", "7", "3"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := accepted(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: "+c.loadA+"\n    step_a: "+c.step+"\n",
+				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n"))
+			if cfg := in.CoreConfig(0, nominal, t0); cfg.Control.MaxW != cfg.Load.FloorW {
+				t.Errorf("maximum %g W, want the floor %g W", cfg.Control.MaxW, cfg.Load.FloorW)
+			}
+		})
+	}
+}
+
+// REQ-CONFIG-REFUSED-001.C4: a tuning value is refused at zero wherever zero
+// would leave the load never started or never confirmed, the tolerance among
+// them: with none, a load drawing 9.9 A against a 10 A command is never seen
+// to follow it. Every row of the tuning record holds to its rule.
+func TestTuningZeroRefusedWhereItNeverRuns(t *testing.T) {
+	refused(t, validFile+"  tolerance_a: 0\n", [2]string{"tuning.tolerance_a", "above 0"})
+	for _, e := range tuningRecord {
+		zero := "0"
+		if _, ok := e.def.(time.Duration); ok {
+			zero = "0s"
+		}
+		file := edit(t, "  export_margin_w: 150\n", "  "+e.key+": "+zero+"\n")
+		if e.zeroOK {
+			if _, rep := parse(t, file); len(rep) > 0 {
+				t.Errorf("%s: 0 has a meaning but is refused:\n%s", e.key, rep.Error())
+			}
+			continue
+		}
+		refused(t, file, [2]string{"tuning." + e.key, "out of range"})
+	}
+}
+
+// JRN-CONFIGURE-SITE-001.C4: a load hard limit above the most current its
+// device type declares it can draw sets the load's limits looser than the
+// device type declares, and is refused, saying the most the device can draw.
+// The site's hard limit is not a device's and may exceed it.
+func TestLoadLimitNoLooserThanDevice(t *testing.T) {
+	refused(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 40\n"),
+		[2]string{"loads[0].hard_limit_a", "can draw at most 32 A; set the limit to 32 A or less"})
+	in := accepted(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 32\n", "  hard_limit_a: 40\n", "  hard_limit_a: 63\n"))
+	if got := in.CoreConfig(0, nominal, t0).Control.MaxW; got != 32*230 {
+		t.Errorf("maximum %g W, want 32 A at 230 V", got)
+	}
+	// A load known only in watts can draw at most its declared maximum at the
+	// low end of its plausible range: 3600 W at 200 V is 18 A.
+	reg, _ := device.NewRegistry(wattHeater())
+	heater := edit(t, "type: ocpp-charger", "type: water-heater", "variant: single-phase", "variant: fixed",
+		"      freshness: 25s\n", "      topic: heater/power\n      unit: W\n      freshness: 25s\n")
+	for _, c := range []struct {
+		limit string
+		ok    bool
+	}{{"18", true}, {"18.5", false}} {
+		_, rep := Parse([]byte(strings.Replace(heater, "    hard_limit_a: 20\n", "    hard_limit_a: "+c.limit+"\n", 1)), reg)
+		named := slices.ContainsFunc(rep, func(p Problem) bool {
+			return p.Path == "loads[0].hard_limit_a" && strings.Contains(p.Message, "can draw at most 18 A")
+		})
+		if named == c.ok || c.ok && len(rep) > 0 {
+			t.Errorf("watt-only load, limit %s A: want accepted %v, got:\n%s", c.limit, c.ok, rep.Error())
+		}
+	}
+}
+
 // REQ-CONFIG-REFUSED-001.C3: a file with more than one controlled load is
 // refused and named, while each load is still read and checked.
 func TestMoreThanOneLoadRefused(t *testing.T) {
@@ -442,6 +534,14 @@ func TestValuesOfTheWrongKindRefused(t *testing.T) {
 	if _, rep := parse(t, "site: {\n"); len(rep) != 1 || !strings.Contains(rep[0].Message, "not readable as YAML") {
 		t.Errorf("a file that is not YAML: %q", rep)
 	}
+	// REQ-CONFIG-REFUSED-001.C1: whatever follows a valid first document is
+	// read too; text there that is not YAML is named with its place.
+	in, rep := parse(t, validFile+"---\nsite: {\n")
+	if in != nil || !slices.ContainsFunc(rep, func(p Problem) bool {
+		return strings.Contains(p.Message, "not readable as YAML") && p.Line > strings.Count(validFile, "\n")
+	}) {
+		t.Errorf("a malformed second document is not named at its place: installation %v, report:\n%s", in != nil, rep.Error())
+	}
 }
 
 // DEF-HARD-LIMIT, DEC-INSTALLATION-CONFIG-STRICT-YAML: hard limits are read in
@@ -468,7 +568,6 @@ func TestHardLimitsInAmpsAtTheChosenVoltage(t *testing.T) {
 		{"site limit below the load's", "16.2", "20", fresh(250), 250, 16},
 		{"site limit equal to the load's", "20", "20", fresh(250), 250, 20},
 		{"site limit above the load's", "63", "20", fresh(250), 250, 20},
-		{"load limit above the declared maximum", "63", "40", fresh(250), 250, 32},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in := accepted(t, edit(t, "  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n", "    hard_limit_a: 20\n", "    hard_limit_a: "+c.loadA+"\n"))

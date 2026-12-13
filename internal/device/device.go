@@ -13,6 +13,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/protect"
@@ -192,11 +193,18 @@ type Registry struct {
 	byType map[string]Declaration
 }
 
-// NewRegistry is a registry holding the given declarations. It is an error
-// when two share a type name.
+// NewRegistry is a registry holding the given declarations. Every
+// declaration, from a compiled driver or a device profile, enters through
+// this one completeness check: it is an error when one lacks an item of its
+// declaration, naming the type and each item, or when two share a type name
+// (REQ-DEVICE-DECLARATION-001.C1). Nothing that reads a registered
+// declaration need guard against an absent item.
 func NewRegistry(ds ...Declaration) (*Registry, error) {
 	r := &Registry{byType: map[string]Declaration{}}
 	for _, d := range ds {
+		if m := d.Missing(); len(m) > 0 {
+			return nil, fmt.Errorf("device type %q: its declaration lacks %s", d.Type, strings.Join(m, ", "))
+		}
 		if _, dup := r.byType[d.Type]; dup {
 			return nil, fmt.Errorf("device type %q is declared twice", d.Type)
 		}
@@ -238,7 +246,7 @@ var compiled = []Declaration{Charger}
 func Compiled() *Registry {
 	r, err := NewRegistry(compiled...)
 	if err != nil {
-		panic(err) // a compiled-in duplicate is a build defect, caught by test
+		panic(err) // an incomplete or duplicate compiled-in declaration is a build defect, caught by test
 	}
 	return r
 }

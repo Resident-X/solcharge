@@ -35,9 +35,15 @@ func (in *Installation) Voltage(i int, reported site.Reading, now time.Time) flo
 // plausible voltage range, so its current is never undercounted. Tuning
 // values written in amps are turned into watts at the same voltage.
 func (in *Installation) CoreConfig(i int, reported site.Reading, now time.Time) core.Config {
+	return in.coreAt(i, in.Voltage(i, reported, now))
+}
+
+// coreAt is the decision core's configuration for load i at voltage v. It is
+// the one place a load's limits, step and voltage are combined, so the guard
+// against a load that could never run judges what it builds.
+func (in *Installation) coreAt(i int, v float64) core.Config {
 	l, t := in.Loads[i], in.Tuning
 	d := l.Declaration
-	v := in.Voltage(i, reported, now)
 	limitA := math.Min(l.HardLimitA, in.Site.HardLimitA)
 
 	var floorW, maxW, stepW, failSafeW float64
