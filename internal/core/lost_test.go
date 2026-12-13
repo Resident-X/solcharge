@@ -1237,3 +1237,55 @@ func TestSteadilyUnderTheCommandNeverSetsTheUsualExcess(t *testing.T) {
 		}
 	}
 }
+
+// OBL-SAFETY-001.C7, OBL-SAFETY-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
+// a load the core left off, lost, and seen running on its return, started by
+// its own fail-safe, has no command of the core's holding at it: the core
+// takes it over at exactly its floor at once, on a stale grid measurement, a
+// stale or missing draw, and fresh data alike, and the safety check, judging
+// from its own inputs, passes that takeover. Three more ticks on the same
+// evidence keep it there on stale data and never take it below its floor.
+func TestTakeoverOnReturnPassesTheCheck(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.LossBound = 30 * time.Second
+	for name, spoil := range map[string]func(*core.Inputs, time.Time){
+		"grid stale":   func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) },
+		"draw stale":   func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) },
+		"draw missing": func(in *core.Inputs, _ time.Time) { in.LoadDraw = site.Reading{} },
+		"fresh":        nil,
+	} {
+		c := safetycheck.New(t)
+		in := drawing(coretest.T0, 0)
+		in.RunState, in.Site.Grid = protect.Stopped, coretest.R(500, coretest.T0) // no surplus: left off
+		d, st := c.Decide(cfg, in, core.State{}, coretest.T0)
+		if d.Command != (core.Command{}) {
+			t.Fatalf("%s, setup: %+v, want off", name, d)
+		}
+		for k := 1; k <= 8; k++ { // its last report, at t0, ages past the loss bound
+			now := coretest.At(time.Duration(k) * 5 * time.Second)
+			lost := drawing(now, 0)
+			lost.LastReport = coretest.T0
+			d, st = c.Decide(cfg, lost, st, now)
+		}
+		if !d.Command.None {
+			t.Fatalf("%s, setup: not lost: %+v", name, d)
+		}
+		for i := range 4 {
+			now := coretest.At(45*time.Second + time.Duration(i)*5*time.Second)
+			back := drawing(now, 2000)
+			back.RunState, back.Site.Grid = protect.Running, coretest.R(-200, now)
+			if spoil != nil {
+				spoil(&back, now)
+			}
+			d, st = c.Decide(cfg, back, st, now)
+			switch {
+			case i == 0 && d.Command != (core.Command{W: cfg.Load.FloorW}):
+				t.Errorf("%s, on its return: %+v, want exactly the %v W floor", name, d, cfg.Load.FloorW)
+			case i > 0 && spoil != nil && d.Command != (core.Command{W: cfg.Load.FloorW}):
+				t.Errorf("%s, tick %d on the same evidence: %+v, want still the floor", name, i, d)
+			case d.Command.W < cfg.Load.FloorW:
+				t.Errorf("%s, tick %d: %+v, below the floor", name, i, d)
+			}
+		}
+	}
+}

@@ -43,7 +43,8 @@
 // (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING) is not stopped by a command to
 // off, and that stop counts toward its limit on stops, so it is no exception
 // to them.
-// At the first decision a load found running, by its report or by a fresh
+// At the first decision, or on its return from a lost stretch, a load found
+// running with no command to run holding at it, by its report or by a fresh
 // draw above the tolerance, is taken as drawing at least its floor, and a
 // load last commanded to run is taken, at each decision, as drawing at least
 // its floor as it stands then (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR): lifting
@@ -237,11 +238,14 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		prevW = 0 // a kept level is drawn only by a load that runs
 	case prevW > 0:
 		lifts = true
-	// The floor lift for a load found running at the first decision, which
-	// the core has not commanded, is what C2 and OBL-SAFETY-001.C7 allow (a
-	// restart resumes at no more than the floor), not a loosening of the
-	// raise rule.
-	case first && obs == protect.Running:
+	// OBL-SAFETY-001.C7: a load found running with no command of the
+	// system's own holding at it, at the first decision or on its return
+	// from a lost stretch, is taken over at no more than its floor (after a
+	// start, or on regaining a load, it resumes at no more than its floor).
+	// Commanding its floor to a load that runs raises no draw, so that
+	// takeover is no raise; a lift of a load not seen running, or anything
+	// above the floor, still is (OBL-SAFETY-001.C2).
+	case (first || c.lapsed) && obs == protect.Running:
 		prevW = cfg.Load.FloorW // a load found running draws at least its floor
 	}
 	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: a load commanded to run draws at

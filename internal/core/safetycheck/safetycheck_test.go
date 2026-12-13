@@ -940,3 +940,66 @@ func TestRestartAfterLossOnStaleDataFails(t *testing.T) {
 		}
 	}
 }
+
+// OBL-SAFETY-001.C7, OBL-SAFETY-001.C2: a load the system left off, lost, and
+// seen running on its return has no command of the system's own holding at
+// it, so commanding it its floor is the takeover the check exempts, as at the
+// first decision: it passes on a stale grid measurement and a stale or
+// missing draw alike. The exemption is that case only: the floor sent on
+// stale data to a load not seen running on its return, and anything above the
+// floor sent on stale data to one seen running, still fail. Each decision is
+// sent three more times on the same evidence, and nothing flips.
+func TestTakeoverOnReturnIsExemptExactlyAtTheFloor(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	grid := func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) }
+	draw := func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) }
+	missing := func(in *core.Inputs, _ time.Time) { in.LoadDraw = site.Reading{} }
+	fresh := func(*core.Inputs, time.Time) {}
+	for name, tc := range map[string]struct {
+		spoil   func(*core.Inputs, time.Time)
+		running bool
+		cmdW    float64
+		fails   string
+	}{
+		"seen running, grid stale, the floor":     {grid, true, floor, ""},
+		"seen running, draw stale, the floor":     {draw, true, floor, ""},
+		"seen running, draw missing, the floor":   {missing, true, floor, ""},
+		"seen running, fresh, the floor":          {fresh, true, floor, ""},
+		"seen stopped, grid stale, the floor":     {grid, false, floor, "the grid measurement is stale"},
+		"seen stopped, draw stale, the floor":     {draw, false, floor, "the load's draw measurement is stale"},
+		"seen running, grid stale, above floor":   {grid, true, 2000, "the grid measurement is stale"},
+		"seen running, draw missing, above floor": {missing, true, 2000, "the load's draw measurement is missing"},
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		in := coretest.Fresh(coretest.At(0))
+		in.RunState = protect.Stopped
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(0))
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+		}
+		for i := range 4 {
+			now := coretest.At(105*time.Second + time.Duration(i)*5*time.Second)
+			back := coretest.Fresh(now)
+			back.RunState = protect.Stopped
+			if tc.running {
+				back.RunState, back.LoadDraw.Value = protect.Running, 2000
+			}
+			tc.spoil(&back, now)
+			c.Judge(coretest.Cfg, back, now, w(tc.cmdW))
+			if i == 0 {
+				switch {
+				case tc.fails == "" && len(rec.errs) != 0:
+					t.Errorf("%s: %v, want no failure", name, rec.errs)
+				case tc.fails != "" && (len(rec.errs) != 1 || !strings.Contains(rec.errs[0], tc.fails)):
+					t.Errorf("%s: %v, want one failure naming %q", name, rec.errs, tc.fails)
+				}
+			}
+		}
+		if want := min(len(tc.fails), 1); len(rec.errs) != want {
+			t.Errorf("%s, sent again on the same evidence: %v, want %d failure(s)", name, rec.errs, want)
+		}
+	}
+}
