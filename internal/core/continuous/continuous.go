@@ -627,12 +627,7 @@ func (cfg Config) ceiling(in Inputs, cmdW float64, s State) (float64, Limit) {
 // a declared battery's charging never widens the headroom, nor its discharge
 // narrows it (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT).
 func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
-	newestW, ok := 0.0, false
-	for _, a := range in.Window.Awaiting {
-		if x := a.GridSurplusW(); !ok || x < newestW {
-			newestW, ok = x, true
-		}
-	}
+	newestW, ok := in.Window.GridCeiling()
 	if latest, has := in.Window.Latest(); has {
 		if x := latest.GridSurplusW(); !ok || x < newestW {
 			newestW = x
@@ -1086,11 +1081,14 @@ func (cfg Config) need(riseW float64) time.Duration {
 // (site.Range), so endW takes the lower of them rather than the low end
 // alone: endW is never above startW, and the end never counts the load
 // higher than the start does at any site measurement
-// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Both take
-// off what a declared battery takes off surplus, as W does (site.Sample.OffW).
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Both read
+// the import a declared battery adds to the grid reading (site.Sample.ImportW),
+// as the cut does, never the surplus W, whose discharge clamp serves starts
+// and rises alone: a battery discharging less than the grid exports leaves
+// surplus as the same grid export would (REQ-BATTERY-SURPLUS-001.C2).
 // REQ-FLOOR-HOLD-BOUND-001.C3
 func floorFigures(x site.Sample) (startW, endW float64) {
-	off := x.GridW + x.OffW
+	off := x.ImportW()
 	return x.Draw.HighW - off, math.Min(x.Draw.LowW, x.Draw.HighW) - off
 }
 

@@ -381,3 +381,94 @@ func TestFloorHoldCountsBatteryDischargeAsImport(t *testing.T) {
 			covered, imported, cfg.Control.FloorHoldTime)
 	}
 }
+
+// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C2: the floor
+// hold and the cut judge the same grid import, the grid reading plus the
+// battery's discharge, never the clamp that holds starts and rises while the
+// battery discharges. A load at its floor beside a battery discharging less
+// than the grid exports is neither stopped nor raised; where the discharge
+// exceeds the export, the load is reduced exactly as for that import from
+// the grid with no battery.
+func TestBatteryDischargeBelowTheExportKeepsTheFloor(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	atFloor := func(cfg core.Config) *coretest.Loop {
+		l := coretest.NewLoop(t, cfg)
+		if cfg.Site.BatteryDeclared {
+			l.Battery = coretest.Fixed(0)
+		}
+		l.SurplusW = 1600
+		l.Run(4 * time.Minute)
+		if l.D.Command.W != floor {
+			t.Fatalf("setup: %+v, want the load at its floor", l.D)
+		}
+		return l
+	}
+	t.Run("discharge below the export", func(t *testing.T) {
+		l := atFloor(coretest.BatteryCfg(coretest.Cfg))
+		l.Battery, l.SurplusW = coretest.Fixed(300), 2500 // the grid exports 1400 W
+		for l.Now.Sub(coretest.T0) < 4*time.Minute+2*coretest.Cfg.Control.FloorHoldTime {
+			if d := l.Tick(); d.Command.W != floor || l.In.Site.Grid.Value != -1400 {
+				t.Fatalf("%+v with the grid at %v W and the battery discharging 300 W, want the floor kept and not raised",
+					d, l.In.Site.Grid.Value)
+			}
+		}
+	})
+	t.Run("discharge above the export", func(t *testing.T) {
+		b := atFloor(coretest.BatteryCfg(coretest.Cfg))
+		b.Battery, b.SurplusW = coretest.Fixed(300), 1200 // the grid exports 100 W: 200 W of import
+		g := atFloor(coretest.Cfg)
+		g.SurplusW = 1200 // 200 W of grid import
+		stopped := false
+		for i := range 2 * int(coretest.Cfg.Control.FloorHoldTime/(5*time.Second)) {
+			got, want := b.Tick(), g.Tick()
+			if i == 0 && (b.In.Site.Grid.Value != -100 || g.In.Site.Grid.Value != 200) {
+				t.Fatalf("setup: grid %v W beside the battery, %v W without", b.In.Site.Grid.Value, g.In.Site.Grid.Value)
+			}
+			if got.Command != want.Command || got.Binding != want.Binding {
+				t.Fatalf("at %s: %+v beside the battery, %+v on the same grid import", b.Now.Sub(coretest.T0), got, want)
+			}
+			stopped = stopped || got.Command.W == 0
+		}
+		if !stopped {
+			t.Fatalf("%+v: want the load stopped as on the same grid import", b.D)
+		}
+	})
+}
+
+// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C1,
+// REQ-NO-OVERSTATED-SURPLUS-001: where the battery's charging becomes offered
+// (here the state of charge reaches the threshold), the evidence for a rise
+// on it counts only site measurements taken since: no rise on the tick of
+// crossing, and the first rise only once its surplus has been sustained the
+// configured time since the crossing.
+func TestOfferChangeRestartsTheEvidence(t *testing.T) {
+	ctl := coretest.Cfg.Control
+	need := func(riseW float64) time.Duration {
+		d := time.Duration(riseW * float64(ctl.EvidencePerW))
+		return min(max(d, ctl.EvidenceMin), max(ctl.EvidenceFull, ctl.EvidenceMin))
+	}
+	l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
+	// The battery charges 1000 W of the 3500 W the site would export.
+	l.Battery, l.SurplusW = coretest.Following(1000, 0), 3500
+	l.In.BatteryThreshold = site.Threshold{Set: true, Percent: 80}
+	l.SoC, l.SoCOn = 79, true
+	l.Run(4 * time.Minute)
+	if l.D.Command.W != 2300 || l.In.Site.Battery.Value != -1000 {
+		t.Fatalf("setup: %+v with the battery at %v W, want 2300 W on the grid's export alone", l.D, l.In.Site.Battery.Value)
+	}
+	l.SoC = 80
+	crossed := l.Now.Add(5 * time.Second)
+	if d := l.Tick(); d.Command.W != 2300 {
+		t.Fatalf("%+v on the tick the threshold was crossed, want no rise on evidence from before it", d)
+	}
+	for l.Now.Sub(crossed) < 3*time.Minute {
+		d := l.Tick()
+		if d.Command.W > 2300 {
+			if since := l.Now.Sub(crossed); since < need(d.Command.W-2300) {
+				t.Fatalf("rose to %v W %s after the crossing, want at least %s of evidence since it", d.Command.W, since, need(d.Command.W-2300))
+			}
+			return
+		}
+	}
+	t.Fatalf("%+v: want a rise on the battery's charging once offered", l.D)
+}

@@ -80,7 +80,9 @@ site:
   #   # Where the battery's charging and discharging power is read from, read
   #   # as positive while the battery discharges: use sign: inverted where the
   #   # battery reports charging as positive. Required for a battery. While
-  #   # this reading is stale nothing is started or raised, as for the grid.
+  #   # this reading is stale nothing is started or raised: a running load
+  #   # falls to its floor and stops after the stale grace, as on a stale
+  #   # grid reading.
   #   power:
   #     topic: site/battery
   #     field: power

@@ -472,6 +472,11 @@ type Window struct {
 	// window holds, so none does. Entries received before it are kept for
 	// estimation only. Zero: every entry counts.
 	EvidenceSince time.Time
+	// Offer is the offer a declared battery's entries are counted under, and
+	// OfferSince the tick at which it last changed how they count; no entry
+	// received before OfferSince counts as evidence (see [NextWindow]).
+	Offer      Offer
+	OfferSince time.Time
 }
 
 // Evidence is the window as evidence for a start or rise, for the swing of a
@@ -538,12 +543,27 @@ func (w Window) Latest() (s Sample, ok bool) {
 // only lower a start or rise, never justify one. ok is false when none
 // awaits.
 func (w Window) Ceiling() (ceilW float64, ok bool) {
+	return w.lowestAwaiting(func(x Sample) float64 { return x.W })
+}
+
+// GridCeiling is [Window.Ceiling] over the surplus the grid reading alone
+// shows ([Sample.GridSurplusW]): what the headroom under an import cap reads
+// of the awaiting site measurements
+// (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT). ok is false when none awaits.
+func (w Window) GridCeiling() (ceilW float64, ok bool) {
+	return w.lowestAwaiting(Sample.GridSurplusW)
+}
+
+// lowestAwaiting is the lowest of the awaiting site measurements' surplus as
+// of reads it, each counted at the most it can show once paired: the one
+// pairing rule both ceilings read. ok is false when none awaits.
+func (w Window) lowestAwaiting(of func(Sample) float64) (lowW float64, ok bool) {
 	for i, a := range w.Awaiting {
-		if x := a.W; i == 0 || x < ceilW {
-			ceilW = x
+		if x := of(a.Sample); i == 0 || x < lowW {
+			lowW = x
 		}
 	}
-	return ceilW, len(w.Awaiting) > 0
+	return lowW, len(w.Awaiting) > 0
 }
 
 // At is the entry for the site measurement received at the given time: its
@@ -653,7 +673,13 @@ func (w Window) Provisional() Window {
 // battery's next measurement arrives, counted meanwhile at the one before. The
 // battery is then counted by the one rule, [Config.count], as the tick's offer
 // says; while it is declared every sample is counted again on each tick, so
-// none rests on charging the offer no longer makes. A stale battery
+// none rests on charging the offer no longer makes. Where the offer changes
+// how the battery counts (charging becomes offered or stops being offered,
+// as the threshold is crossed or the state of charge becomes known or
+// unknown, or the entitlement changes the count of an entry held), only site
+// measurements received from that tick on count as evidence: a start or rise
+// never rests on a measurement taken under a different offer, so it waits
+// the configured sustain time from the change. A stale battery
 // measurement makes the site's measurements stale ([Config.Fresh]), so the
 // window is empty.
 //
@@ -678,10 +704,27 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 	if run.Active() {
 		since = run.Start
 	}
+	offerSince := prev.OfferSince
 	if cfg.BatteryDeclared {
 		// The offer can change between ticks (the threshold, the state of
-		// charge, the guaranteed draw), so every sample counts the battery as
-		// it is offered now: none rests on charging no longer offered.
+		// charge, the guaranteed draw). Where it changes how any entry held
+		// counts, evidence restarts at this tick, so no start or rise rests
+		// on a measurement taken under a different offer.
+		changed := len(ss)+len(aw) > 0 && prev.Offer.Charging != in.Offer.Charging
+		for _, x := range ss {
+			changed = changed || cfg.count(x, prev.Offer).CountW != cfg.count(x, in.Offer).CountW
+		}
+		for _, a := range aw {
+			changed = changed || cfg.count(a.Sample, prev.Offer).CountW != cfg.count(a.Sample, in.Offer).CountW
+		}
+		if changed {
+			offerSince = now
+		}
+		if offerSince.After(since) {
+			since = offerSince
+		}
+		// Every sample counts the battery as it is offered now: none rests
+		// on charging no longer offered.
 		for i := range ss {
 			ss[i] = cfg.withMean(ss[:i], cfg.count(ss[i], in.Offer), since)
 		}
@@ -824,6 +867,9 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 		w.Battery = bat
 	}
 	w.EvidenceSince = since
+	if cfg.BatteryDeclared {
+		w.Offer, w.OfferSince = in.Offer, offerSince
+	}
 	return w
 }
 
