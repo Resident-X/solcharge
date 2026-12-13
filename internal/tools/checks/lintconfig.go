@@ -71,14 +71,25 @@ var thresholds = map[string]map[string]bool{
 }
 
 // ParseConfig reads the linter's configuration, refusing a key the gate does
-// not know.
+// not know, a key spelled other than in plain lowercase, a key repeated in
+// one object, and settings for a linter the configuration does not enable:
+// each would let the linter read the file differently from the gate
+// (DEC-STATIC-ANALYSIS-GATE).
 func ParseConfig(b []byte) (*LintConfig, error) {
+	if err := CheckKeys(b, true); err != nil {
+		return nil, fmt.Errorf("not a configuration the gate can judge: %w", err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	dec.UseNumber()
 	var c LintConfig
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("not a configuration the gate can judge: %w", err)
+	}
+	for _, linter := range sortedKeys(c.Linters.Settings) {
+		if !slices.Contains(c.Linters.Enable, linter) {
+			return nil, fmt.Errorf("not a configuration the gate can judge: linters.settings.%s is for a linter linters.enable does not hold", linter)
+		}
 	}
 	return &c, nil
 }
@@ -88,7 +99,7 @@ func ParseConfig(b []byte) (*LintConfig, error) {
 // testBoundRule; and, when the main branch holds a configuration (main is not
 // nil), a linter or formatter main enables that cfg does not, an exclusion
 // main lacks, a threshold above main's, and any other setting of a linter
-// main enables that differs from main's. Each line names the key and main's
+// both enable that differs from main's. Each line names the key and main's
 // value (PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE).
 func JudgeConfig(cfg, main *LintConfig) []string {
 	var failed []string
@@ -149,6 +160,9 @@ func JudgeConfig(cfg, main *LintConfig) []string {
 		}
 	}
 	for _, linter := range main.Linters.Enable {
+		if !slices.Contains(cfg.Linters.Enable, linter) {
+			continue // reported as dropped; its settings went with it
+		}
 		failed = append(failed, judgeSettings(linter, cfg.Linters.Settings[linter], main.Linters.Settings[linter], show)...)
 	}
 	return failed
@@ -159,19 +173,14 @@ func JudgeConfig(cfg, main *LintConfig) []string {
 // one of enabled entries only grow, and every other setting stays main's.
 func judgeSettings(linter string, got, main map[string]any, show func(any) string) []string {
 	var failed []string
-	keys := map[string]bool{}
+	keys := map[string]any{}
 	for k := range got {
-		keys[k] = true
+		keys[k] = nil
 	}
 	for k := range main {
-		keys[k] = true
+		keys[k] = nil
 	}
-	sorted := make([]string, 0, len(keys))
-	for k := range keys {
-		sorted = append(sorted, k)
-	}
-	sort.Strings(sorted)
-	for _, k := range sorted {
+	for _, k := range sortedKeys(keys) {
 		g, gok := got[k]
 		m, mok := main[k]
 		key := "linters.settings." + linter + "." + k
@@ -194,6 +203,16 @@ func judgeSettings(linter string, got, main map[string]any, show func(any) strin
 		}
 	}
 	return failed
+}
+
+// sortedKeys is m's keys in order.
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // bound reads a threshold, a value of zero or below (the bound off) as the

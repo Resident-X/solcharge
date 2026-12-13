@@ -268,6 +268,7 @@ func TestLintGateEndToEnd(t *testing.T) {
 	exclusions["rules"] = append(exclusions["rules"].([]any), map[string]any{"path": "quiet/", "linters": []any{"errcheck"}})
 	exclusions["paths"] = []any{"gen/"}
 	settings := linters["settings"].(map[string]any)
+	delete(settings, "dupl")
 	settings["errcheck"] = map[string]any{"exclude-functions": []any{"os.Remove"}}
 	settings["gocyclo"].(map[string]any)["min-complexity"] = 40
 	cfg["issues"].(map[string]any)["uniq-by-line"] = true

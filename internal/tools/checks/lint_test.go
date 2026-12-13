@@ -82,7 +82,11 @@ const c = 3
 	if !slices.Equal(findings, want) {
 		t.Errorf("placed %+v,\nwant %+v", findings, want)
 	}
-	for _, bad := range []string{`{"Issues":`, `{"Issues":[{"Text":"no linter","Pos":{"Filename":"a.go","Line":1}}]}`} {
+	for _, bad := range []string{
+		`{"Issues":`,
+		`{"Issues":[{"Text":"no linter","Pos":{"Filename":"a.go","Line":1}}]}`,
+		`{"Issues":[{"FromLinter":"errcheck","Text":"x","Pos":{"Filename":"a.go","Line":1}}],"issues":[]}`,
+	} {
 		if _, err := ParseLint(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
@@ -120,6 +124,10 @@ func TestLintExceptionsAreNamedOwnedAndBounded(t *testing.T) {
 		`[{"file":"a.go","declaration":"F","linter":"errcheck","value":3,"owner":"DEC-X"}]`: "errcheck measures no value",
 		`[{"file":"a.go","declaration":"F","linter":"errcheck","owner":"DEC-X"},` +
 			`{"file":"a.go","declaration":"F","linter":"errcheck","owner":"DEC-Z"}]`: `entry 2 {"file":"a.go","declaration":"F","linter":"errcheck"}: listed twice`,
+		`[{"file":"a.go","declaration":"F","linter":"errcheck","linter":"gofmt","owner":"DEC-X"}]`: `key "linter" at [0].linter repeats "linter"`,
+		`[{"file":"a.go","declaration":"F","linter":"errcheck","Linter":"gofmt","owner":"DEC-X"}]`: `key "Linter" at [0].Linter repeats "linter"`,
+		`[{"file":"a.go","declaration":"F","Linter":"errcheck","owner":"DEC-X"}]`:                  `key "Linter" at [0].Linter is not lowercase`,
+		`[] []`: "more than one JSON value",
 	} {
 		if _, err := ParseExceptions([]byte(in)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", in, err, want)

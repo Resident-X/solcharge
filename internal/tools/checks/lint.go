@@ -68,8 +68,17 @@ type lintReport struct {
 // ParseLint reads the linter's JSON output: each finding's file, line,
 // linter and message, its declaration not yet placed.
 func ParseLint(r io.Reader) ([]Finding, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("reading the linter's JSON output: %w", err)
+	}
+	// The output's keys are Go field names, matched ignoring case; one
+	// repeated would be merged by the decoder, so it is refused.
+	if err := CheckKeys(b, false); err != nil {
+		return nil, fmt.Errorf("reading the linter's JSON output: %w", err)
+	}
 	var rep lintReport
-	if err := json.NewDecoder(r).Decode(&rep); err != nil {
+	if err := json.Unmarshal(b, &rep); err != nil {
 		return nil, fmt.Errorf("reading the linter's JSON output: %w", err)
 	}
 	var out []Finding
@@ -238,6 +247,11 @@ var ownerID = regexp.MustCompile(`^[A-Z]+(-[A-Z0-9]+)+$`)
 // without its measured value, another linter's entry with one, and two
 // entries for one file, declaration and linter.
 func ParseExceptions(b []byte) ([]Exception, error) {
+	// A key repeated or spelled in another case would be read by the decoder
+	// one way and by a reviewer of the diff another (DEC-STATIC-ANALYSIS-GATE).
+	if err := CheckKeys(b, true); err != nil {
+		return nil, fmt.Errorf("not a JSON list of exceptions: %w", err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	var list []Exception

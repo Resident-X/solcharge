@@ -99,7 +99,10 @@ func TestLintConfigOnlyTightensAgainstMain(t *testing.T) {
 		edit func(c map[string]any)
 		want string
 	}{
-		{"linter dropped", func(c map[string]any) { at(c, "linters")["enable"] = []any{"gocyclo", "funlen", "staticcheck"} },
+		{"linter dropped", func(c map[string]any) {
+			at(c, "linters")["enable"] = []any{"gocyclo", "funlen", "staticcheck"}
+			delete(at(c, "linters", "settings"), "errcheck")
+		},
 			pre + `linters.enable: drops errcheck (main: ["errcheck","gocyclo","funlen","staticcheck"]): enabled linters only grow`},
 		{"formatter dropped", func(c map[string]any) { at(c, "formatters")["enable"] = []any{} },
 			pre + `formatters.enable: drops gofmt (main: ["gofmt"]): enabled linters only grow`},
@@ -177,6 +180,24 @@ func TestLintConfigOnlyTightensAgainstMain(t *testing.T) {
 	} {
 		if _, err := ParseConfig([]byte(src)); err == nil {
 			t.Errorf("%s: parsed", src)
+		}
+	}
+
+	// A file the linter would read differently from the gate is refused: a
+	// key repeated (the linter keeps the last), a key in another case (the
+	// linter lowercases it), settings for a linter not enabled, trailing data.
+	body := strings.TrimSuffix(strings.TrimSpace(gateConfig), "}")
+	for src, want := range map[string]string{
+		body + `, "linters": {"default": "none", "enable": []}}`:                                               `key "linters" at linters repeats "linters"`,
+		body + `, "Linters": {"default": "none", "enable": []}}`:                                               `key "Linters" at Linters repeats "linters"`,
+		strings.Replace(gateConfig, `"errcheck": {"exclude-functions"`, `"ErrCheck": {"exclude-functions"`, 1): `key "ErrCheck" at linters.settings.ErrCheck is not lowercase`,
+		strings.Replace(gateConfig, `"version"`, `"Version"`, 1):                                               `key "Version" at Version is not lowercase`,
+		strings.Replace(gateConfig, `"settings": {`, `"settings": {"gocritic": {},`, 1):                        "linters.settings.gocritic is for a linter linters.enable does not hold",
+		strings.Replace(gateConfig, `"run": {"tests": true}`, `"run": {"tests": true, "tests": false}`, 1):     `key "tests" at run.tests repeats "tests"`,
+		gateConfig + ` {}`: "more than one JSON value",
+	} {
+		if _, err := ParseConfig([]byte(src)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s:\n%v, want %q", src, err, want)
 		}
 	}
 }
