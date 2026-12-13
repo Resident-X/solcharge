@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -31,6 +32,7 @@ func at(d time.Duration) time.Time { return t0.Add(d) }
 var cfg = core.Config{
 	Site:      site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second},
 	Load:      core.Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
+	Control:   continuous.Config{MaxW: 7400},
 	LossBound: time.Minute,
 }
 
@@ -932,6 +934,273 @@ func TestRestartAfterLossOnStaleDataFails(t *testing.T) {
 			t.Errorf("%s, the floor: %v, want no failure", name, rec.errs)
 		case tc.fails != "" && !slicesContain(rec.errs, tc.fails):
 			t.Errorf("%s, the floor: %v, want a failure naming %q", name, rec.errs, tc.fails)
+		}
+	}
+}
+
+// tick is one decision of a hand-made stream: the site's import read at it,
+// whether that reading is stale, and the command judged.
+type tick struct {
+	d     time.Duration
+	grid  float64
+	stale bool
+	cmd   core.Command
+}
+
+// ticks judges the stream, the load commanded from before it at from W and
+// its draw measured fresh at every tick, and returns the failures naming sub.
+func ticks(c core.Config, from float64, ts []tick, edit func(in *core.Inputs), sub string) []string {
+	rec := &recorder{}
+	chk := New(rec)
+	if from > 0 {
+		chk.StartFrom(w(from), at(-time.Hour))
+	}
+	for _, x := range ts {
+		now := at(x.d)
+		in := fresh(now)
+		in.LoadDraw.Value = from
+		in.Site.Grid.Value = x.grid
+		if x.stale {
+			in.Site.Grid.Received = now.Add(-2 * time.Minute)
+		}
+		if edit != nil {
+			edit(&in)
+		}
+		chk.judge(c, in, now, x.cmd)
+	}
+	var out []string
+	for _, e := range rec.errs {
+		if strings.Contains(e, sub) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// limitCfg is a site with a 5000 W import limit that import may stay above
+// for a minute.
+func limitCfg() core.Config {
+	c := cfg
+	c.ImportLimitW = 5000
+	c.Control.CapTime = time.Minute
+	return c
+}
+
+// REQ-CAP-REDUCTION-001.C1, OBL-SAFETY-001.C3: once fresh site readings have
+// shown import above the site's import limit for the configured time, and the
+// latest is still above it, the check fails a command that is neither off nor
+// strictly below the command in force when the stretch began, kept or raised,
+// and passes a reduction or a stop; just before the configured time it passes
+// the same command kept.
+func TestImportLimitStretchFails(t *testing.T) {
+	c := limitCfg()
+	const lim = "import limit"
+	over := []tick{{0, 5500, false, w(3000)}, {30 * time.Second, 5500, false, w(3000)}}
+	for _, x := range []struct {
+		name string
+		last tick
+		fail bool
+	}{
+		{"kept just before the cap time", tick{59 * time.Second, 5500, false, w(3000)}, false},
+		{"kept at the cap time", tick{time.Minute, 5500, false, w(3000)}, true},
+		{"raised at the cap time", tick{time.Minute, 5500, false, w(3400)}, true},
+		{"reduced at the cap time", tick{time.Minute, 5500, false, w(2600)}, false},
+		{"stopped at the cap time", tick{time.Minute, 5500, false, w(0)}, false},
+		{"kept at the cap time, import just above the limit", tick{time.Minute, 5001, false, w(3000)}, true},
+		{"kept at the cap time, import back at the limit", tick{time.Minute, 5000, false, w(3000)}, false},
+		{"kept past the cap time on a stale reading", tick{90 * time.Second, 5500, true, w(3000)}, false},
+	} {
+		got := ticks(c, 3000, append(append([]tick(nil), over...), x.last), nil, lim)
+		if x.fail != (len(got) == 1) || len(got) > 1 {
+			t.Errorf("%s: %v, want failed %v", x.name, got, x.fail)
+		}
+	}
+	// A load held at its reduced level between reductions is below the
+	// command in force when the stretch began, so it passes.
+	held := append(append([]tick(nil), over...), tick{time.Minute, 5500, false, w(2600)},
+		tick{90 * time.Second, 5500, false, w(2600)}, tick{2 * time.Minute, 5500, false, w(2600)})
+	if got := ticks(c, 3000, held, nil, lim); len(got) != 0 {
+		t.Errorf("held at the reduced level: %v, want no failure", got)
+	}
+	// A load off when the stretch began must stay off.
+	if got := ticks(c, 0, []tick{{0, 5500, false, w(0)}, {time.Minute, 5500, false, w(1400)}}, nil, lim); len(got) != 1 {
+		t.Errorf("started at the cap time from off: %v, want one failure", got)
+	}
+}
+
+// REQ-CAP-REDUCTION-001.C1: the stretch above the import limit starts at the
+// receive time of the first fresh reading above the limit and ends at the
+// first fresh reading at or below it; a stale reading neither starts nor ends
+// it.
+func TestImportLimitStretchBounds(t *testing.T) {
+	c := limitCfg()
+	const lim = "import limit"
+	keep := w(3000)
+	// Starts at the reading's receive time, not the tick's.
+	early := func(in *core.Inputs) {
+		if in.Site.Grid.Received.Equal(at(0)) {
+			in.Site.Grid.Received = at(-5 * time.Second)
+		}
+	}
+	if got := ticks(c, 3000, []tick{{0, 5500, false, keep}, {55 * time.Second, 5500, false, keep}}, early, lim); len(got) != 1 {
+		t.Errorf("a minute after the first reading's receive time: %v, want one failure", got)
+	}
+	// A fresh reading at the limit ends the stretch; the next starts afresh.
+	if got := ticks(c, 3000, []tick{{0, 5500, false, keep}, {30 * time.Second, 5000, false, keep},
+		{40 * time.Second, 5500, false, keep}, {time.Minute, 5500, false, keep}}, nil, lim); len(got) != 0 {
+		t.Errorf("stretch ended at the limit and begun again: %v, want no failure", got)
+	}
+	// A stale reading at the limit does not end it.
+	if got := ticks(c, 3000, []tick{{0, 5500, false, keep}, {30 * time.Second, 4000, true, keep},
+		{time.Minute, 5500, false, keep}}, nil, lim); len(got) != 1 {
+		t.Errorf("stale reading under the limit mid-stretch: %v, want one failure", got)
+	}
+	// A stale reading above the limit does not start it.
+	if got := ticks(c, 3000, []tick{{0, 5500, true, keep}, {30 * time.Second, 5500, false, keep},
+		{time.Minute, 5500, false, keep}}, nil, lim); len(got) != 0 {
+		t.Errorf("stretch begun on a stale reading: %v, want no failure", got)
+	}
+	// No import limit configured: nothing to judge.
+	c.ImportLimitW = 0
+	if got := ticks(c, 3000, []tick{{0, 5500, false, keep}, {time.Minute, 5500, false, keep}}, nil, lim); len(got) != 0 {
+		t.Errorf("no import limit: %v, want no failure", got)
+	}
+}
+
+// REQ-RAISE-UNDER-CAP-001.C1, REQ-RAISE-UNDER-CAP-001.C2, OBL-SAFETY-001.C15:
+// with a fresh site reading, the check fails a rise, from the command in
+// force, by more than the lowest import cap in force less that reading, and
+// passes one at or under it, whichever of the import limit and the standing
+// peak-import cap is the lower; a start or resume is a rise from zero.
+func TestRiseBeyondCapHeadroomFails(t *testing.T) {
+	const head = "headroom"
+	for _, caps := range []struct {
+		name         string
+		limit, peakW float64
+	}{
+		{"import limit lower", 5000, 6000},
+		{"peak cap lower", 6000, 5000},
+		{"import limit alone", 5000, 0},
+		{"peak cap alone", 0, 5000},
+	} {
+		c := cfg
+		c.ImportLimitW = caps.limit
+		peak := func(in *core.Inputs) { in.PeakCapW = caps.peakW }
+		for _, x := range []struct {
+			name string
+			to   float64
+			fail bool
+		}{
+			{"just under the headroom", 3999, false},
+			{"at the headroom", 4000, false},
+			{"just over the headroom", 4001, true},
+		} {
+			// From 2000 W with import at 3000 W: 2000 W of headroom under the 5000 W cap.
+			got := ticks(c, 2000, []tick{{0, 3000, false, w(x.to)}}, peak, head)
+			if x.fail != (len(got) == 1) || len(got) > 1 {
+				t.Errorf("%s, rise %s: %v, want failed %v", caps.name, x.name, got, x.fail)
+			}
+		}
+		// A start is a rise from zero: a floor of 1400 W against 1400 W of
+		// headroom passes, against 1399 W fails.
+		if got := ticks(c, 0, []tick{{0, 3600, false, w(1400)}}, peak, head); len(got) != 0 {
+			t.Errorf("%s, start at the headroom: %v, want no failure", caps.name, got)
+		}
+		if got := ticks(c, 0, []tick{{0, 3601, false, w(1400)}}, peak, head); len(got) != 1 {
+			t.Errorf("%s, start just over the headroom: %v, want one failure", caps.name, got)
+		}
+		// Keeping or lowering the level is never judged, even with import above the cap.
+		for _, to := range []float64{2000, 1600, 0} {
+			if got := ticks(c, 2000, []tick{{0, 5500, false, w(to)}}, peak, head); len(got) != 0 {
+				t.Errorf("%s, %v W from 2000 W with import above the cap: %v, want no failure", caps.name, to, got)
+			}
+		}
+	}
+	// A resume is a start: judged from zero though the last command was 2000 W.
+	c := cfg
+	c.ImportLimitW = 5000
+	rec := &recorder{}
+	chk := New(rec)
+	chk.StartFrom(w(2000), at(-time.Hour))
+	in := fresh(at(0))
+	in.Site.Grid.Value = 4000
+	chk.judgeSent(c, in, at(0), w(1400), true)
+	if !slicesContain(rec.errs, head) {
+		t.Errorf("resume at 1400 W into 1000 W of headroom: %v, want a headroom failure", rec.errs)
+	}
+	// Lifting a running load to a floor that has risen is no raise.
+	r := risen()
+	r.ImportLimitW = 5000
+	if got := ticks(r, 1400, []tick{{0, 5000, false, w(1470)}}, nil, head); len(got) != 0 {
+		t.Errorf("lift to a risen floor with no headroom: %v, want no failure", got)
+	}
+}
+
+// OBL-SAFETY-001.C15, OBL-SAFETY-001.C3: a command that follows a one-off
+// request is judged like any other, so a forced run or a stop request
+// followed beyond a hard limit (the load's configured maximum draw), a
+// declared device protection or the standing peak-import cap fails, whether
+// or not the request asked for it, and one followed within all three passes.
+func TestRequestFollowedBeyondAHigherConstraintFails(t *testing.T) {
+	forced := func(w float64) core.Request { return core.Request{Kind: core.RequestForced, W: w} }
+	stop := core.Request{Kind: core.RequestStop}
+	type step struct {
+		cmd core.Command
+		req core.Request
+	}
+	run := func(c core.Config, peakW float64, steps []step, withReq bool) []string {
+		cmds := make([]core.Command, len(steps))
+		for i, s := range steps {
+			cmds[i] = s.cmd
+		}
+		return stream(c, cmds, func(i int, in *core.Inputs) {
+			in.Site.Grid.Value = 1000
+			in.PeakCapW = peakW
+			if withReq {
+				in.Request = steps[i].req
+			}
+		})
+	}
+	both := protect.Declared{MinOn: 5 * time.Minute, MinOff: 5 * time.Minute}
+	wait := func(n int) []step { return make([]step, n) } // off, no request
+	cases := []struct {
+		name  string
+		d     protect.Declared
+		peakW float64
+		steps []step
+		want  string
+	}{
+		{"forced run above the maximum draw", protect.Declared{}, 0,
+			[]step{{w(7401), forced(8000)}}, "maximum draw"},
+		{"forced run at the maximum draw", protect.Declared{}, 0,
+			[]step{{w(7400), forced(8000)}}, ""},
+		{"forced run beyond the peak cap's headroom", protect.Declared{}, 5000,
+			[]step{{w(4001), forced(7400)}}, "headroom"},
+		{"forced run at the peak cap's headroom", protect.Declared{}, 5000,
+			[]step{{w(4000), forced(7400)}}, ""},
+		{"forced run inside the minimum off time", both, 0,
+			append(wait(3), step{w(1400), forced(1400)}), "minimum off time"},
+		{"forced run once the minimum off time has passed", both, 0,
+			append(wait(5), step{w(1400), forced(1400)}), ""},
+		{"stop request inside the minimum on time", both, 0,
+			append(wait(5), step{w(1400), forced(1400)}, step{w(1400), forced(1400)}, step{w(0), stop}), "minimum on time"},
+		{"stop request once the minimum on time has passed", both, 0,
+			append(append(wait(5), step{w(1400), forced(1400)}, step{w(1400), forced(1400)}, step{w(1400), forced(1400)},
+				step{w(1400), forced(1400)}, step{w(1400), forced(1400)}), step{w(0), stop}), ""},
+		{"forced run within all three", both, 5000,
+			append(wait(5), step{w(4000), forced(4000)}), ""},
+	}
+	for _, x := range cases {
+		c := cfg
+		c.Load.Protections = x.d
+		got := run(c, x.peakW, x.steps, true)
+		if x.want == "" && len(got) != 0 || x.want != "" && (len(got) != 1 || !strings.Contains(got[0], x.want)) {
+			t.Errorf("%s: %v, want %q", x.name, got, x.want)
+		}
+		// The request excuses nothing: the same commands without it are
+		// judged the same.
+		if without := run(c, x.peakW, x.steps, false); fmt.Sprint(without) != fmt.Sprint(got) {
+			t.Errorf("%s: with the request %v, without it %v; want the same", x.name, got, without)
 		}
 	}
 }
