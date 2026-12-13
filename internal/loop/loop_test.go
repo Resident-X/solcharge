@@ -31,12 +31,15 @@ site:
     unit: W
     freshness: 50s
     plausible: {min_w: -20000, max_w: 20000}
+ocpp:
+  listen: ":8887"
 loads:
   - name: car
     type: ocpp-charger
     variant: single-phase
     hard_limit_a: 20
     fail_safe_confirm_time: 90s
+    charge_point_id: cp-1
     draw:
       freshness: 25s
       plausible: {min_w: -40, max_w: 9000}
@@ -350,13 +353,13 @@ func TestLoopStartsLoadWithPass(t *testing.T) {
 // grid import, starts nothing in an hour. The same site with the battery at
 // rest, exporting 3.5 kW, starts the load.
 func TestLoopNeverStartsOnBatteryChargingBesideGridImport(t *testing.T) {
-	text := strings.Replace(fixture, "loads:\n", `  battery:
+	text := strings.Replace(fixture, "ocpp:\n", `  battery:
     power:
       topic: meter/battery
       unit: W
       freshness: 50s
       plausible: {min_w: -10000, max_w: 10000}
-loads:
+ocpp:
 `, 1)
 	for _, c := range []struct {
 		name     string

@@ -270,13 +270,13 @@ func TestKeepLoweredToRunningLevel(t *testing.T) {
 // whatever the grid's, and a fresh one lets the start pass.
 func TestGateHoldsBackOnAStaleBattery(t *testing.T) {
 	in := installationOf(t, strings.NewReplacer("TYPE", "ocpp-charger", "SITE_A", "40", "LIMIT_W", "5000",
-		"loads:\n", `  battery:
+		"ocpp:\n", `  battery:
     power:
       topic: meter/battery
       unit: W
       freshness: 50s
       plausible: {min_w: -10000, max_w: 10000}
-loads:
+ocpp:
 `).Replace(fixture))
 	for _, c := range []struct {
 		name    string

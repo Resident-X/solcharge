@@ -1,0 +1,18 @@
+id: EVD-SOL-RUN-OCPP-CHARGER-AND-SIMULATOR-C2-TEST
+type: evidence
+title: test evidence for SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T17:25:08.585526Z"
+artifact:
+  kind: external
+  references:
+    - internal/ocpp/conditions_test.go::TestUnreadableChargerReportedAndNotCommanded,TestMissingCapabilityReportedUntilNewLink
+    - internal/load/passed_test.go::TestUnreportedStatesTakenAsUnconfirmed
+  artifact_version: 7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb
+attested_by: crun-abe2885abc419c56
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C2
+    type: satisfies

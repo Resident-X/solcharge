@@ -2,11 +2,11 @@ id: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C5
 type: criterion
 title: A simulated charge point speaks OCPP-J 1.6 on the injected clock and can be set to every guarded deviation
 status: active
-version: 1
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  The artefact's simulation mode, started explicitly, runs a simulated charge point that connects to the system over OCPP-J 1.6 like the real charger, runs on the injected clock, and can be set to every deviation the safety and commissioning criteria guard against (link loss, implausible reports, refused commands, state changes it makes by itself and faults); for each, a test shows the system reports it or falls back as required. The control mode never starts a simulator and the simulation mode never controls a real device. The simulated charge point keeps its charging profiles across a reconnect as a real charge point does, so an above-floor profile left from before a break is visible to the establishment tests. Out of scope: simulated devices for other device types and for message-broker devices.
+  The artefact's simulation mode, started explicitly, runs a simulated charge point that connects to the system over OCPP-J 1.6 like the real charger, runs on the injected clock, draws its current from the one simulated site so that draw appears in the site's grid reading that the simulation mode serves as the site measurement, and can be set to link loss, implausible reports, refused commands, state changes it makes by itself and faults; for each, a test shows the system reports it or falls back as required. The control mode never starts a simulator and the simulation mode never controls a real device. The simulated charge point keeps its charging profiles across a reconnect as a real charge point does, so an above-floor profile left from before a break is visible to the establishment tests. Out of scope: the slow-response, ignored-fail-safe, coarse-resolution and energy-mismatch deviations (the commissioning-check slice adds them), simulated devices for other device types and for message-broker devices.
 links:
   - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
     type: criterion-of

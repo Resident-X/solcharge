@@ -10,6 +10,25 @@
 # problem is listed at once with its line in the file. Lengths of time are
 # written with their unit (30s, 2m, 1h). Hard limits are in amps; power is in
 # watts. Nothing in this file can be changed while the system runs.
+#
+# Run the system with:
+#
+#   solcharge run <your file>
+#
+# Site trial. Before a charger is installed, or to try the system safely, run
+# the simulation mode on the same file:
+#
+#   solcharge simulate <your file>
+#
+# It runs the system with a simulated charger for each charger load, which
+# dials the system over OCPP exactly as a real one does, and a simulated site
+# meter that counts the simulated charger's draw. A site-trial file differs
+# from a real one only in where each device is reached: the simulation mode
+# listens for chargers on this host's loopback address only (127.0.0.1, at
+# the port of ocpp.listen), so no real charger can reach it and it never
+# controls a real device, and the simulated charger dials that address with
+# the load's charge_point_id and password. The run command never starts a
+# simulator.
 
 # The site's message broker, which every site measurement is read from.
 broker:
@@ -107,6 +126,15 @@ site:
   #       min_pct: 0
   #       max_pct: 100
 
+# Where the system listens for chargers. Each charger is set, in its own
+# settings, to dial ws://<this host>:<port>/ocpp/<its charge point id> over
+# OCPP-J 1.6.
+ocpp:
+  # The address and port the system listens on, as host:port; leave the host
+  # out (":8887") to listen on every address of this host. Required when a
+  # charger is described, no default.
+  listen: ":8887"
+
 # The controlled loads. This version controls exactly one.
 loads:
   - # A name for the load, used in reports.
@@ -122,6 +150,21 @@ loads:
     # How long the system allows to confirm the charger's own fail-safe is
     # armed before reporting it. Required, no default.
     fail_safe_confirm_time: 2m
+    # The charge point id the charger connects with: the last part of the
+    # address it is set to dial. Only a charger connecting with a configured
+    # id is accepted; any other is refused and never commanded. Required, no
+    # default.
+    charge_point_id: wallbox
+    # A password the charger must give when it connects (HTTP basic
+    # authentication, with the charge point id as the user name). Off unless
+    # set; remove the leading "# " to set it.
+    # password: change-me
+    # How the load pauses when surplus fades: zero-limit (the default) sets
+    # the charger's limit to 0 A, stopping its transaction only if it does not
+    # honour that; hold-floor holds it at its lowest current instead, for a
+    # car that will not wake after a pause. Every other stop (import above the
+    # limit, a stale reading, a fault) still sets 0 A.
+    pause_method: zero-limit
     # The charger reports its own draw, so its draw has no broker topic here
     # (one is refused); these judge each reading.
     draw:
@@ -199,3 +242,12 @@ loads:
 #   # How soon after a new site reading, or a timer falling due, a decision
 #   # is taken; a longer gap in deciding is reported as a stall.
 #   decision_bound: 5s
+#   # How long a charger has to answer each message the system sends it.
+#   call_timeout: 10s
+#   # How long a charger's connection may stay silent before it is dropped,
+#   # so the charger connects again.
+#   link_timeout: 90s
+#   # How far a charger's clock may be from the system's, as a share of its
+#   # fail-safe time: each limit is set to end that much early, and a charger
+#   # whose clock is further off is held at its floor.
+#   clock_skew_share: 0.2

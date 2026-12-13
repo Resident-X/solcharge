@@ -41,9 +41,12 @@ site:
     freshness: 50s
     plausible: {min_w: -20000, max_w: 20000}
 SOLAR
+ocpp:
+  listen: ":8887"
 loads:
   - name: car
     type: ocpp-charger
+    charge_point_id: car
     variant: single-phase
     hard_limit_a: 20
     fail_safe_confirm_time: 90s

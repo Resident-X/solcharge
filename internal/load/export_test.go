@@ -21,3 +21,11 @@ func ClockOf(p Paths) clock.Clock { return p.Control.clock }
 // SourceOf is the one site source the load interface reads, for tests that
 // set the site's measurements a snapshot reads.
 func SourceOf(p Paths) SiteSource { return p.Control.site }
+
+// BindAnother binds d to the load interface of p as the driver of a load
+// named name that its configuration does not describe, for tests of a command
+// passed for one load reaching another load's driver: the configuration
+// admits one load.
+func BindAnother(p Paths, name string, d Driver) bool {
+	return d.Bound().bind(p.Control.Interface, name)
+}

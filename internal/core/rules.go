@@ -103,7 +103,15 @@ func (cfg Config) reconcile(p protect.State, seen protect.Found, in Inputs, draw
 type Record struct {
 	Protect protect.State
 	Lost    bool
+	// Link is the latest link establishment the record has seen the load on.
+	Link time.Time
 }
+
+// Relinked reports whether a load seen last on the link established at seen
+// now reports on another, at in: its link was established anew, whether or
+// not the break was seen as lost (REQ-LINK-ESTABLISHMENT-001.C3). A load with
+// no link now, or never seen on one, has not been relinked.
+func Relinked(seen, in time.Time) bool { return !seen.IsZero() && !in.IsZero() && !in.Equal(seen) }
 
 // Held reports whether the record holds the load running: its run state is
 // known and it runs. A load the record does not hold running is off, so any
@@ -125,10 +133,17 @@ func (r Record) Held() bool { return !r.Lost && r.Protect.Known && r.Protect.Run
 // judgement for resumes (REQ-SELF-STOPPED-LOAD-001), never a protection event
 // here. Tracking the same inputs again changes nothing.
 func (cfg Config) Track(prev Record, in Inputs, cmd Command, now time.Time) Record {
-	if cfg.lost(in, now) {
+	link := prev.Link
+	if !in.Link.IsZero() {
+		link = in.Link
+	}
+	// REQ-LINK-ESTABLISHMENT-001.C3: a link established anew is a lost
+	// stretch for the record as for the decision step, judged once.
+	if Relinked(prev.Link, in.Link) || cfg.lost(in, now) {
 		if !prev.Lost {
 			prev.Protect, prev.Lost = prev.Protect.Lost(), true
 		}
+		prev.Link = link
 		return prev
 	}
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
@@ -137,5 +152,5 @@ func (cfg Config) Track(prev Record, in Inputs, cmd Command, now time.Time) Reco
 	if prev.Protect.Begun.IsZero() && cmd.W > 0 && !cmd.Keep && !cmd.None {
 		found = protect.Running
 	}
-	return Record{Protect: cfg.advance(prev.Protect, found, seen, prev.Lost, in, drawFresh, now)}
+	return Record{Protect: cfg.advance(prev.Protect, found, seen, prev.Lost, in, drawFresh, now), Link: link}
 }

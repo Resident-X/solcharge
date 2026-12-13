@@ -139,12 +139,13 @@ func TestReportInPlainWords(t *testing.T) {
 	}
 }
 
-// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the module requires only the YAML library,
-// the MQTT client and the MQTT broker run inside tests, each named in go.mod
-// with why the standard library does not cover it. Only the broker link
-// imports the MQTT client; only the in-test broker package imports the broker,
-// and no package but a test imports that, so the broker never reaches the
-// artefact. No production package imports the parity harness or the oracle.
+// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the module requires only the
+// WebSocket library, the MQTT client, the MQTT broker run inside tests and the
+// YAML library, each named in go.mod with why the standard library does not
+// cover it. Only the broker link imports the MQTT client; only the in-test
+// broker package imports the broker, and no package but a test imports that,
+// so the broker never reaches the artefact. No production package imports the
+// parity harness or the oracle.
 func TestDependenciesAndImports(t *testing.T) {
 	mod, err := os.ReadFile("../../go.mod")
 	if err != nil {
@@ -166,12 +167,20 @@ func TestDependenciesAndImports(t *testing.T) {
 		}
 	}
 	const client, server = "github.com/eclipse/paho.mqtt.golang", "github.com/mochi-mqtt/server/v2"
-	if !slices.Equal(reqs, []string{"go.yaml.in/yaml/v3", client, server}) {
-		t.Errorf("the module requires %q, want only the YAML library, the MQTT client and the in-test MQTT broker", reqs)
+	if !slices.Equal(reqs, []string{"github.com/coder/websocket", client, server, "go.yaml.in/yaml/v3"}) {
+		t.Errorf("the module requires %q, want only the WebSocket library, the MQTT client, the in-test MQTT broker and the YAML library", reqs)
 	}
-	for _, why := range []string{"standard\n// library has no YAML reader", "standard library has no MQTT client", "standard library has no\n// MQTT broker"} {
-		if !strings.Contains(string(mod), why) {
-			t.Errorf("go.mod does not say why the standard library does not cover it: %q", why)
+	// Comments read as one text, however they wrap.
+	var text strings.Builder
+	for _, l := range strings.Split(string(mod), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "//") {
+			text.WriteString(strings.TrimSpace(strings.TrimPrefix(l, "//")) + " ")
+		}
+	}
+	for _, why := range []string{"the Go standard library has no YAML reader", "the Go standard library has no WebSocket implementation",
+		"the Go standard library has no MQTT client", "the Go standard library has no MQTT broker"} {
+		if !strings.Contains(text.String(), why) {
+			t.Errorf("go.mod does not say %q", why)
 		}
 	}
 	err = filepath.WalkDir("../..", func(f string, d os.DirEntry, err error) error {

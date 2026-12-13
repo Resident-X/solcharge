@@ -100,6 +100,40 @@ type Report struct {
 	Link, FailSafeArmed time.Time
 	// LastReport is when it last reported; zero for never.
 	LastReport time.Time
+	// Conditions are the conditions its driver reports of it: that it cannot
+	// be read, lacks a capability its declaration relies on, or has a device
+	// fail-safe not confirmed armed in the configured time; none while it is
+	// well (REQ-LINK-ESTABLISHMENT-001).
+	Conditions []Condition
+}
+
+// ConditionKind is a kind of condition a driver reports of its load.
+type ConditionKind string
+
+// The conditions a driver reports.
+const (
+	// Unreadable: the load's state or own draw cannot be read, so no command
+	// is sent to it (REQ-LINK-ESTABLISHMENT-001.C1). It ends when the first
+	// reading of each arrives on its current link; a later stale draw is the
+	// core's freshness rule, which holds the floor
+	// (DEC-CHARGER-ADMISSION-AND-PAUSE).
+	Unreadable ConditionKind = "unreadable"
+	// MissingCapability: the device lacks a capability its declaration relies
+	// on, so no command is sent to it (REQ-LINK-ESTABLISHMENT-001.C1). It
+	// ends only with a new link establishment.
+	MissingCapability ConditionKind = "missing-capability"
+	// FailSafeUnconfirmed: the device fail-safe is not confirmed armed on the
+	// current link once the configured time to confirm it has passed, so the
+	// load is held at no more than its floor
+	// (DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR).
+	FailSafeUnconfirmed ConditionKind = "fail-safe-unconfirmed"
+)
+
+// Condition is one condition a driver reports of its load, with its cause in
+// plain words.
+type Condition struct {
+	Kind  ConditionKind
+	Cause string
 }
 
 // FailSafeConfirmed reports whether the load's device fail-safe is confirmed
@@ -121,6 +155,7 @@ func (r Report) Inputs(grid site.Reading, peakCapW float64) core.Inputs {
 		Satisfied:         r.Satisfied,
 		Refused:           r.Refused,
 		FailSafeConfirmed: r.FailSafeConfirmed(),
+		Link:              r.Link,
 	}
 }
 
@@ -157,7 +192,7 @@ type SiteSource interface {
 // Driver drives one load of the registry. It is bound to one load interface
 // when that interface is built ([New]), through the [Binding] it embeds, and
 // accepts only a command its own interface's gate passed
-// ([Binding.Accepts]), which it forwards to the device; it never originates a
+// ([Binding.AcceptsOn]), which it forwards to the device; it never originates a
 // command above the load's floor. Send and Report never wait on the device:
 // the driver queues the command and reports from its latest reading.
 type Driver interface {
@@ -168,18 +203,23 @@ type Driver interface {
 }
 
 // Binding binds a driver to the one load interface of its installation. A
-// driver embeds it; only [New] binds it, so a driver accepts only what that
-// interface's gate passed ([Binding.Accepts]).
+// driver embeds it; only [New] binds it, to one load of that interface, so a
+// driver accepts only what that interface's gate passed for its own load
+// ([Binding.AcceptsOn]).
 type Binding struct {
-	mu sync.Mutex
-	to *Interface
+	mu   sync.Mutex
+	to   *Interface
+	load string
+	// newest is the decision sequence of the newest command accepted for the
+	// load: an older one is never accepted after it.
+	newest uint64
 }
 
 // Bound is the binding itself, so a driver that embeds it is a [Driver].
 func (b *Binding) Bound() *Binding { return b }
 
 // ErrNotPassed is the error for a command the driver's own interface's gate
-// did not pass.
+// did not pass for the driver's own load.
 var ErrNotPassed = errors.New("the command did not pass this load's gate")
 
 // ErrExpired is the error for a command whose deadline has passed by the
@@ -187,39 +227,61 @@ var ErrNotPassed = errors.New("the command did not pass this load's gate")
 // than the decision bound, so it is never sent or re-sent (OBL-SAFETY-001.C4).
 var ErrExpired = errors.New("the command's decision is older than the decision bound")
 
-// Accepts is nil for a command the gate of the interface the driver is bound
-// to passed and whose deadline has not passed by that interface's clock;
-// [ErrNotPassed] for any other command, one made outside the gate or passed
-// by another interface's gate; and [ErrExpired] for one past its deadline, so
-// a driver never replays an old command.
-func (b *Binding) Accepts(p Passed) error {
+// ErrStaleLink is the error for a command the gate judged against a link
+// establishment that is no longer the load's current one: it is never sent,
+// since the confirmation it was judged on does not hold for the link it would
+// reach (DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2).
+var ErrStaleLink = errors.New("the command was judged against an earlier link establishment of the load")
+
+// ErrSuperseded is the error for a command older than the newest the driver
+// has accepted for its load: a copy of an earlier command is never replayed
+// after a later one, such as a cut (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+var ErrSuperseded = errors.New("a later command for the load has been accepted")
+
+// AcceptsOn is the one judgement of whether a driver may deliver a passed
+// command on a link of its load established at link
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE): nil only for a command the
+// gate of the interface the driver is bound to passed for the driver's own
+// load ([ErrNotPassed] otherwise), within its deadline by that interface's
+// clock ([ErrExpired]), judged against that link ([ErrStaleLink], [Passed.Link])
+// and no older than the newest command accepted for the load
+// ([ErrSuperseded]). A command it accepts becomes the newest. A driver asks
+// it each time it would send, re-sends included, against the link the send
+// would go out on, and judges no part of it itself.
+func (b *Binding) AcceptsOn(p Passed, link time.Time) error {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	to := b.to
-	b.mu.Unlock()
-	if to == nil || p.by != to {
+	switch {
+	case to == nil || p.by != to || p.load != b.load:
 		return ErrNotPassed
-	}
-	if to.clock.Now().After(p.deadline) {
+	case to.clock.Now().After(p.deadline):
 		return ErrExpired
+	case !p.link.Equal(link):
+		return ErrStaleLink
+	case p.seq < b.newest:
+		return ErrSuperseded
 	}
+	b.newest = p.seq
 	return nil
 }
 
-// bind binds the driver to f, refusing one already bound to an interface.
-func (b *Binding) bind(f *Interface) bool {
+// bind binds the driver to load name of f, refusing one already bound to an
+// interface.
+func (b *Binding) bind(f *Interface, name string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.to != nil {
 		return false
 	}
-	b.to = f
+	b.to, b.load, b.newest = f, name, 0
 	return true
 }
 
 func (b *Binding) unbind() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.to = nil
+	b.to, b.load, b.newest = nil, "", 0
 }
 
 // Interface is the one load interface: the registry of loads, each with its
@@ -233,8 +295,32 @@ type Interface struct {
 	byKey map[string]int
 	drv   []Driver
 
+	// unreported are, by load, the states its declaration says it cannot
+	// report (REQ-DEVICE-DECLARATION-001.C2).
+	unreported []unreported
+
 	mu   sync.Mutex // one pass at a time: every path's commands pass in turn
 	gate []gateState
+}
+
+// unreported are the relied-on states a load's declaration says it cannot
+// report.
+type unreported struct {
+	runState, failSafe bool
+}
+
+// confirmed is the report with every state its declaration says it cannot
+// report taken as unconfirmed, whatever its driver gives: its run state as
+// unknown and its device fail-safe as not confirmed armed
+// (REQ-DEVICE-DECLARATION-001.C2).
+func (u unreported) confirmed(r Report) Report {
+	if u.runState {
+		r.RunState = protect.Unknown
+	}
+	if u.failSafe {
+		r.FailSafeArmed = time.Time{}
+	}
+	return r
 }
 
 // Path is one path's handle on the gate: the only way to pass a command.
@@ -288,6 +374,8 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 		f.byKey[l.Name] = i
 		f.names = append(f.names, l.Name)
 		f.drv = append(f.drv, d)
+		f.unreported = append(f.unreported, unreported{runState: !l.Declaration.Reports("run state"),
+			failSafe: !l.Declaration.Reports("fail-safe armed")})
 	}
 	for name := range drivers {
 		if _, ok := f.byKey[name]; !ok {
@@ -295,7 +383,7 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 		}
 	}
 	for i, d := range f.drv {
-		if !d.Bound().bind(f) {
+		if !d.Bound().bind(f, f.names[i]) {
 			for _, b := range f.drv[:i] {
 				b.Bound().unbind()
 			}
@@ -329,11 +417,13 @@ type Snapshot struct {
 
 // Snapshot reads every load's report and the site's measurements once, at the
 // time of the interface's clock, taken before them so the snapshot is never
-// younger than what it holds.
+// younger than what it holds. A state a load's declaration says it cannot
+// report is taken as unconfirmed, whatever its driver gives
+// (REQ-DEVICE-DECLARATION-001.C2).
 func (f *Interface) Snapshot() Snapshot {
 	s := Snapshot{by: f, at: f.clock.Now(), reps: make([]Report, len(f.drv))}
 	for i, d := range f.drv {
-		s.reps[i] = d.Report()
+		s.reps[i] = f.unreported[i].confirmed(d.Report())
 	}
 	s.grid, s.pv, s.peakCapW = f.site.Grid(), f.site.PV(), f.site.PeakCapW()
 	s.battery, s.soc, s.threshold = f.site.Battery(), f.site.SoC(), f.site.BatteryThreshold()

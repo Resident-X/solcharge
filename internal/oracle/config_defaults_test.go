@@ -99,12 +99,15 @@ site:
     freshness: GRID_AGE
     plausible: {min_w: -GRID_MAX, max_w: GRID_MAX}
   zone: UTC
+ocpp:
+  listen: ":8887"
 loads:
   - name: charger
     type: ocpp-charger
     variant: single-phase
     hard_limit_a: 32
     fail_safe_confirm_time: 1m
+    charge_point_id: cp-1
     draw:
       freshness: DRAW_AGE
       plausible: {min_w: DRAW_MIN, max_w: DRAW_MAX}
