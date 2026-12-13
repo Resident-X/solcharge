@@ -2,11 +2,11 @@ id: SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C1
 type: criterion
 title: One test refuses a registry entry pending on a delivered solution
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  A single test reads which solutions the graph records as delivered and fails when any parity registry entry is still pending on one of them; the per-solution tests that restated the registry by hand are removed. The test fails when an entry is made pending on a delivered solution and passes on the registry as it stands. Task owners are defined once and every reader uses that definition. Out of scope: which entries the registry holds.
+  A single test reads which solutions the graph records as delivered and fails when any parity registry entry is still pending on one of them; the per-solution tests that restated the registry by hand are removed. A solution counts as delivered when it has at least one criterion and every one of its criteria is satisfied by active, passing evidence, read from the graph's files. The test fails when an entry is made pending on a delivered solution and passes on the registry as it stands. Task owners are defined once and every reader uses that definition. Out of scope: which entries the registry holds, and entries pending on a task criterion.
 links:
   - target: SOL-MAINT-PARITY-REGISTRY-ONE-RULE
     type: criterion-of
