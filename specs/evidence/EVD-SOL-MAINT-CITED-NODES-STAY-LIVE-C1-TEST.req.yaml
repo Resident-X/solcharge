@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CITED-NODES-STAY-LIVE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CITED-NODES-STAY-LIVE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T05:28:13.464447Z"
+artifact:
+  kind: external
+  reference: internal/tools/citecheck/living_test.go::TestCommentsCiteActiveNodes
+  artifact_version: 42ffe9e2d11d426f5fa79b35af176f6d7fe1bfbe
+attested_by: crun-0f71cbe9c159f281
+links:
+  - target: SOL-MAINT-CITED-NODES-STAY-LIVE.C1
+    type: satisfies

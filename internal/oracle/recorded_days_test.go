@@ -1,10 +1,13 @@
 package oracle
 
 import (
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/parity"
 	"github.com/Resident-X/solcharge/internal/realdays"
 )
@@ -49,7 +52,7 @@ func daemonParams() Params {
 // harness.
 type recordedDay string
 
-func (recordedDay) harness() *parity.Harness { return parity.RecordedDays }
+func (recordedDay) harness() *parity.Harness { return recordedDays }
 
 // replayTick is how often the replay steps the predecessor, as its daemon did.
 const replayTick = 5 * time.Second
@@ -177,14 +180,19 @@ func (pl *plant) command(now time.Time, a Action) {
 // with the predecessor in its solar mode on its daemon defaults, a car plugged
 // in all day and never full, stepped every five seconds; the plant follows
 // the predecessor, and the core is re-anchored at every tick to the command
-// it follows (parity.RecordedDays). Every tick passes the core's safety
+// it follows (recordedDays). Every tick passes the core's safety
 // check, and every tick whose commands differ must be attributed to a listed
-// divergence by parity.Attribution, by the core's binding constraint, the
+// divergence by the attribution map, by the core's binding constraint, the
 // direction of the difference, the predecessor's hold reason and whether the
 // predecessor's run of surplus evidence spans its own latest change; each tick
 // it does not attribute is reported with the day, its time, both commands and
 // all five parts of its key. A location that is set but holds no feed file, or
 // a feed file the reader does not read, fails.
+// PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
+// (DEC-PREDECESSOR-DIVERGENCES): once every day the location holds
+// has been replayed in the run, each attribution entry that matched no
+// differing tick fails the test by name; a filtered or partial run reports
+// nothing on unused entries.
 // Slow: it replays whole days.
 func TestRecordedDayParity(t *testing.T) {
 	if testing.Short() {
@@ -194,22 +202,108 @@ func TestRecordedDayParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	replayDays(t, recordedDays, t, days, replayRecordedDay)
+}
+
+// replayRecordedDay replays one recorded day tick by tick through the
+// predecessor and the core, the plant following the predecessor.
+func replayRecordedDay(t *testing.T, d realdays.Day) {
+	p := daemonParams()
+	s := DefaultSettings(p.HardMaxCurrent)
+	s.Mode = ModeSolar
+	pl := newPlant(p, d.Samples)
+	var st State
+	ticks := 0
+	for now := d.Samples[0].At.In(sydney); !now.After(d.Samples[len(d.Samples)-1].At); now = now.Add(replayTick) {
+		r, next := parityStep(t, recordedDay(d.Name), p, s, pl.inputs(now), st, now)
+		st = next
+		pl.command(now, r.Action)
+		ticks++
+	}
+	t.Logf("%s: %d samples, %d ticks replayed", d.Name, len(d.Samples), ticks)
+}
+
+// replayDays replays each day as a subtest of t with replay and, only once
+// every day has been replayed to its end in this run, reports through report
+// each attribution entry of h that matched no differing tick. A day filtered
+// out by -run, skipped or stopped by a fatal failure leaves the run partial,
+// and a partial run reports nothing on unused entries: an entry may be used by a day it did not
+// replay (PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES).
+func replayDays(t *testing.T, h *parity.Harness, report testing.TB, days []realdays.Day, replay func(*testing.T, realdays.Day)) {
+	t.Helper()
+	replayed := 0 // days replayed to their end in this run
 	for _, d := range days {
 		t.Run(d.Name, func(t *testing.T) {
-			p := daemonParams()
-			s := DefaultSettings(p.HardMaxCurrent)
-			s.Mode = ModeSolar
-			pl := newPlant(p, d.Samples)
-			var st State
-			ticks := 0
-			for now := d.Samples[0].At.In(sydney); !now.After(d.Samples[len(d.Samples)-1].At); now = now.Add(replayTick) {
-				r, next := parityStep(t, recordedDay(d.Name), p, s, pl.inputs(now), st, now)
-				st = next
-				pl.command(now, r.Action)
-				ticks++
-			}
-			t.Logf("%s: %d samples, %d ticks replayed", d.Name, len(d.Samples), ticks)
+			replay(t, d)
+			replayed++
 		})
+	}
+	if replayed == len(days) {
+		h.CheckAttributionUsed(report)
+	}
+}
+
+// errorRecorder records the failures a check reports instead of failing the
+// test that runs it.
+type errorRecorder struct {
+	testing.TB
+	errs []string
+}
+
+func (r *errorRecorder) Helper()           {}
+func (r *errorRecorder) Error(args ...any) { r.errs = append(r.errs, fmt.Sprint(args...)) }
+
+// syntheticReplay is a harness whose one attribution entry no replay matches,
+// and two synthetic days (no recorded data, REQ-RECORDED-DATA-PRIVATE-001.C1).
+func syntheticReplay() (*parity.Harness, []realdays.Day) {
+	h := &parity.Harness{Attribution: map[parity.Difference]string{
+		{Binding: core.BindingCycling, Direction: parity.Above, Hold: string(HoldStart), Measured: parity.RunAny}: paired,
+	}}
+	at := time.Date(2026, 12, 8, 10, 0, 0, 0, sydney)
+	days := []realdays.Day{
+		{Name: "2026-12-07/feed.csv", Samples: []realdays.Sample{{At: at, GridW: 100, SolarW: 0, VoltageV: 230}}},
+		{Name: "2026-12-08/feed.csv", Samples: []realdays.Sample{{At: at.Add(24 * time.Hour), GridW: 100, SolarW: 0, VoltageV: 230}}},
+	}
+	return h, days
+}
+
+// PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
+// DEC-PREDECESSOR-DIVERGENCES: once a replay has run every day it
+// was given to its end, an attribution entry that matched no differing tick
+// fails the replay, naming the entry and the divergence it cites; checked
+// with synthetic days, so it runs without recorded data.
+func TestFullReplayFailsAnUnusedAttributionEntry(t *testing.T) {
+	h, days := syntheticReplay()
+	var ran []string
+	report := &errorRecorder{}
+	replayDays(t, h, report, days, func(_ *testing.T, d realdays.Day) { ran = append(ran, d.Name) })
+	if len(ran) != len(days) {
+		t.Fatalf("replayed %v, want every day of %d", ran, len(days))
+	}
+	if len(report.errs) != 1 {
+		t.Fatalf("one unused entry after a full replay: want one failure, got %v", report.errs)
+	}
+	want := "binding constraint " + string(core.BindingCycling) + "; core above the predecessor; predecessor's hold reason " +
+		string(HoldStart)
+	if !strings.Contains(report.errs[0], want) || !strings.Contains(report.errs[0], `"`+paired+`"`) {
+		t.Errorf("the failure does not name the unused entry (%q, divergence %q):\n%s", want, paired, report.errs[0])
+	}
+}
+
+// PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
+// DEC-PREDECESSOR-DIVERGENCES: a replay that leaves a day out
+// reports nothing on unused attribution entries, though an entry is unused:
+// the day left out might have used it.
+func TestPartialReplayReportsNoUnusedAttributionEntry(t *testing.T) {
+	h, days := syntheticReplay()
+	report := &errorRecorder{}
+	replayDays(t, h, report, days, func(t *testing.T, d realdays.Day) {
+		if d.Name == days[1].Name {
+			t.Skip("left out of this run, as a -run filter leaves a day out")
+		}
+	})
+	if len(report.errs) != 0 {
+		t.Errorf("a partial replay reported unused entries: %v", report.errs)
 	}
 }
 
