@@ -1,0 +1,30 @@
+id: EVD-REQ-LOST-LOAD-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-LOST-LOAD-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:04Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LOST-LOAD-001.C1","synthesised_at":"2026-12-13T00:10:04.054451Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LOST-LOAD-001.C1.
+
+  Final-state intent: a load is treated as lost no later than the configured bound after its last report.
+
+  Composition: SOL-CORE-LOST-LOADS-AND-FULL-PARITY with active C1 evidence.
+
+  Intent fit: TestLostLoadDetectedWithinBoundAndCounted (internal/core/lost_test.go) steps 5 s past a last report against a 30 s bound: connected at 25 s (near-miss), lost at exactly 30 s (boundary) and after, with LostSince at exactly the bound. TestNeverReportedLoadIsLost shows a load that never reported is lost. Independent refute pass: upheld.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest.
+links:
+  - target: REQ-LOST-LOAD-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

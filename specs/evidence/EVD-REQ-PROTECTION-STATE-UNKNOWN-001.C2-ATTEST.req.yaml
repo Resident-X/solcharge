@@ -1,0 +1,30 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C2","synthesised_at":"2026-12-13T00:10:35.017516Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C2.
+
+  Final-state intent: a load found stopped at startup is treated as just stopped, so its minimum off time applies.
+
+  Composition: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS with active C2 evidence.
+
+  Intent fit: TestRestartTakesAStoppedLoadAsJustStopped (internal/core/requests_test.go) holds a load found stopped (by report, or by a fresh draw under the tolerance) off on ample surplus, naming the device protection, until exactly the minimum off time after the first decision, and starts it on the next tick (near-miss and boundary); restarts every three minutes never start it. TestUnknownRunStateIsHeldToBoth holds an unknown state to both minimum times. Independent refute pass: upheld.
+
+  Acknowledged scope boundary: persisting protection state across restarts is not built.
+
+  Decision: attest.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

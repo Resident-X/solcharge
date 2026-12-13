@@ -1,0 +1,30 @@
+id: EVD-REQ-IMPORT-CUT-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-IMPORT-CUT-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:03Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CUT-001.C2","synthesised_at":"2026-12-13T00:10:03.799806Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-CUT-SEES-REDUCED-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-IMPORT-CUT-001.C2.
+
+  Final-state intent: a reduction answers the first site measurement that shows import, with no wait for confirmation of an earlier change.
+
+  Composition: SOL-CORE-CUTS-CAPS-HOLDS and SOL-MAINT-CUT-SEES-REDUCED-DRAW with active C1 evidence.
+
+  Intent fit: TestImportCutOnTheFirstMeasurementShowingIt (internal/core/cuts_test.go) cuts on the same tick import first appears, at exact levels, and asserts no repeat cut after. TestNoCutOnExportInsideTheMarginOrEntitledImport is the near-miss at the threshold (zero balance, export below the margin: no cut). TestHouseStepDuringARiseIsCutWithoutOvershoot, TestCutOnTheFirstSiteMeasurementAfterTheResponseTime and TestCutCapsAReadingFromAnEarlierCutWhoseResponseTimeHasPassed cut on the first qualifying measurement mid-change. Independent refute pass: upheld.
+
+  Acknowledged scope boundary: none. Weak spot: the smallest import tested is 150 W; the clause names no threshold.
+
+  Decision: attest.
+links:
+  - target: REQ-IMPORT-CUT-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,30 @@
+id: EVD-REQ-LOST-LOAD-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-LOST-LOAD-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:04Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LOST-LOAD-001.C3","synthesised_at":"2026-12-13T00:10:04.140046Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LOST-LOAD-001.C3.
+
+  Final-state intent: a session continues through a lost link; loss alone does not make the load unavailable.
+
+  Composition: SOL-CORE-LOST-LOADS-AND-FULL-PARITY.
+
+  Intent fit: TestLostLoadDetectedWithinBoundAndCounted (internal/core/lost_test.go) feeds an unavailable input while the load is lost: availability and SessionStart are unchanged, and after the return the session is the same one. The contrast case, TestSelfStoppedLoadRetriedBoundedThenNotResponding, shows a connected load that genuinely reports unavailable does end its session. No threshold applies. Independent refute pass: upheld.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest.
+links:
+  - target: REQ-LOST-LOAD-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
