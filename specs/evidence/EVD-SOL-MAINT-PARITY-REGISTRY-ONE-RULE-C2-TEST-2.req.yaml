@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PARITY-REGISTRY-ONE-RULE-C2-TEST-2
+type: evidence
+title: test evidence for SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T04:20:18.573685Z"
+artifact:
+  kind: external
+  reference: internal/oracle/recorded_days_test.go::TestRecordedDayParity
+  artifact_version: 67c042b3099864c2869106a326011dd5046e0bad
+attested_by: crun-d70ba0523d88ad3e
+links:
+  - target: SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2
+    type: satisfies
