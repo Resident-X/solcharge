@@ -190,9 +190,10 @@ type Sample struct {
 // the reduced command. Measurements either side outside any
 // change are taken as they are, so a load that steadily draws less than its
 // command is counted at what it draws. A start, a rise, the headroom under an
-// import cap, a reduction for a cap and the end of a floor-hold spell take
-// the lowest (as surplus, a sample's W); a cut, the start of a floor-hold
-// spell and the import the load causes during one take the highest. So a
+// import cap and a reduction for a cap take the lowest (as surplus, a
+// sample's W), and the end of a floor-hold spell the lower of the two ends;
+// a cut, the start of a floor-hold spell and the import the load causes
+// during one take the highest. So a
 // start, a rise or a spell's end never rests on surplus larger than it was,
 // a cut never goes below the export margin, a floor hold never begins on
 // surplus counted smaller than it can have been, and ends no later than its

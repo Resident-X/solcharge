@@ -18,6 +18,8 @@ type holdRig struct {
 	s     State
 	run   site.Run
 	w     site.Window
+	// clone marks a rig cloned by settles, which does not check itself.
+	clone bool
 }
 
 func newHoldRig(t *testing.T) *holdRig {
@@ -48,7 +50,29 @@ func (h *holdRig) hold(sec int, grid, draw site.Reading, cmdW, allowanceW float6
 		Window: h.w}
 	got, on, s := h.cfg.FloorHold(in, cmdW, h.s, now)
 	h.s = s
+	if !h.clone {
+		h.settles(sec, grid, draw, cmdW, allowanceW)
+	}
 	return got, on
+}
+
+// settles asserts that the spell's state after the tick at sec is settled on
+// the evidence it rests on: a clone of the rig, ticked at sec+1 with the same
+// readings, so with nothing new measured, neither ends nor starts a spell.
+// hold calls it after every tick.
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
+func (h *holdRig) settles(sec int, grid, draw site.Reading, cmdW, allowanceW float64) {
+	h.t.Helper()
+	c := *h
+	c.clone = true
+	c.w.Samples = append([]site.Sample(nil), h.w.Samples...)
+	c.w.Awaiting = append([]site.Awaiting(nil), h.w.Awaiting...)
+	c.s.Commands = append([]Commanded(nil), h.s.Commands...)
+	c.hold(sec+1, grid, draw, cmdW, allowanceW)
+	if c.s.SpellSince != h.s.SpellSince {
+		h.t.Fatalf("at +%d s, with nothing new measured: spell from %v, after +%d s from %v; want it settled",
+			sec+1, c.s.SpellSince, sec, h.s.SpellSince)
+	}
 }
 
 // SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a running load with no measurement
@@ -385,4 +409,129 @@ func TestFloorHoldEndBlockedByAWaitingMeasurement(t *testing.T) {
 		t.Fatalf("at +12 s: %v W, hold %v; want 1400 W, no hold", got, on)
 	}
 	h.spellAt(12, time.Time{})
+}
+
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a spell that ends never starts
+// again, nor one that starts ends, on a later tick with nothing new measured.
+// A load commanded and drawing 2000 W, its usual excess known at 0 W, has
+// 1000 W of import at +0 s: a spell begins, and the hold cuts the load to its
+// 1400 W floor then. At +5 s, inside the cut's 10 s response time, the site
+// reads 0 W with the load still at 2000 W: the paired mean, 1500 W, ends the
+// spell, and +6 s, with the same readings, leaves it ended. The +12 s site
+// measurement, 0 W, waits for the load's next reading, its last the +5 s
+// 2000 W one from before the cut took effect: its range is crossed, the
+// uncapped 2000 W reading at its low end and the cut's 1400 W at its high
+// end. Counted at its high end, the mean over the span, 1466 W, falls short
+// and a spell begins at +12 s; the end counts it at the lower of the two,
+// 1400 W, which falls short too, so the spell runs on from +12 s through
+// ticks that measure nothing new, where counting it at its 2000 W low end
+// ended the spell at +13 s and restarted it at +14 s.
+// REQ-FLOOR-HOLD-BOUND-001.C1, REQ-FLOOR-HOLD-BOUND-001.C2
+func TestFloorHoldEndedSpellNeverRestartsOnNothingNew(t *testing.T) {
+	h := newHoldRig(t)
+	h.s = State{}.Changed(h.cfg, h.at(-300), 0, 2000)
+	h.s = h.s.Observe(h.cfg, 2000, h.rd(2000, 0), true, true, h.at(0))
+	if !h.s.ExcessKnown || h.s.ExcessW != 0 {
+		t.Fatalf("setup: usual excess %v W, known %v; want 0 W known", h.s.ExcessW, h.s.ExcessKnown)
+	}
+	h.hold(0, h.rd(1000, 0), h.rd(2000, 0), 2000, 0)
+	h.spellAt(0, h.at(0))
+	h.s = h.s.Changed(h.cfg, h.at(0), 2000, 1400)
+	if c := h.s.Commanded(h.cfg, h.at(12)); c.CapW != 1400 {
+		t.Fatalf("setup: at +12 s the commands cap a reading before the cut at %v W, want 1400 W", c.CapW)
+	}
+	h.hold(5, h.rd(0, 5), h.rd(2000, 5), 1400, 0)
+	h.spellAt(5, time.Time{})
+	h.hold(6, h.rd(0, 5), h.rd(2000, 5), 1400, 0)
+	h.spellAt(6, time.Time{})
+	got, on := h.hold(12, h.rd(0, 12), h.rd(2000, 5), 1400, 0)
+	if len(h.w.Awaiting) != 1 {
+		t.Fatalf("setup: at +12 s %d site measurements await the load, want the +12 s one", len(h.w.Awaiting))
+	}
+	if a := h.w.Awaiting[0]; a.Draw.LowW != 2000 || a.Draw.HighW != 1400 {
+		t.Fatalf("setup: the +12 s site measurement %+v, want crossed, low end 2000 W, high end 1400 W", a.Sample)
+	}
+	if !on || got != 1400 {
+		t.Fatalf("at +12 s: %v W, hold %v; want 1400 W held", got, on)
+	}
+	h.spellAt(12, h.at(12))
+	for sec := 13; sec <= 20; sec++ {
+		got, on := h.hold(sec, h.rd(0, 12), h.rd(2000, 5), 1400, 0)
+		if !on || got != 1400 {
+			t.Fatalf("at +%d s, nothing new measured: %v W, hold %v; want 1400 W held", sec, got, on)
+		}
+		h.spellAt(sec, h.at(12))
+	}
+}
+
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: a spell's start and end read the
+// same site measurements, those of the run within the smoothing span of its
+// newest, waiting ones included. A load at its 1400 W floor, settled, begins a
+// spell at -10 s on 5000 W of import. Its meter reads at +4 s and next at
+// +26 s. The site shows 3500 W of surplus at +0 s, 1400 W from +5 s to +25 s
+// and 1500 W at +30 s and +35 s; the 1400 W ones wait and block an end until
+// the +26 s reading, which the +36 s tick brings with the +35 s measurement,
+// pairs them, leaving +30 s and +35 s waiting. The 30 s span back from +35 s
+// holds the paired +5 s to +25 s ones, whose mean, 1400 W, falls short of the
+// floor and the 100 W export margin: the spell runs on, at +36 s and at +37 s
+// with nothing new. An end over a span anchored on the newest paired one,
+// +25 s, took in the 3500 W at +0 s, ended the spell on a 1750 W mean, and the
+// start's span, 1428 W, began it again a tick later.
+// REQ-FLOOR-HOLD-BOUND-001.C1, REQ-FLOOR-HOLD-BOUND-001.C2, REQ-FLOOR-HOLD-BOUND-001.C3
+func TestFloorHoldStartAndEndReadOneSpan(t *testing.T) {
+	h := newHoldRig(t)
+	h.s = State{}.Changed(h.cfg, h.at(-300), 0, h.cfg.FloorW)
+	h.hold(-10, h.rd(5000, -10), h.rd(1400, -11), 1400, 0)
+	h.spellAt(-10, h.at(-10))
+	grid := func(surplusW float64, sec int) site.Reading { return h.rd(1400-surplusW, sec) }
+	h.hold(0, grid(3500, 0), h.rd(1400, -11), 1400, 0)
+	for sec := 5; sec <= 25; sec += 5 {
+		h.hold(sec, grid(1400, sec), h.rd(1400, 4), 1400, 0)
+		h.spellAt(sec, h.at(-10))
+	}
+	h.hold(31, grid(1500, 30), h.rd(1400, 4), 1400, 0)
+	h.spellAt(31, h.at(-10))
+	got, on := h.hold(36, grid(1500, 35), h.rd(1400, 26), 1400, 0)
+	e := h.w.Evidence()
+	if len(e.Awaiting) != 2 || !e.Awaiting[0].At.Equal(h.at(30)) || !e.Awaiting[1].At.Equal(h.at(35)) {
+		t.Fatalf("setup: at +36 s %d site measurements await the load, want +30 s and +35 s", len(e.Awaiting))
+	}
+	if x, ok := h.w.At(h.at(25)); !ok || x.W != 1400 {
+		t.Fatalf("setup: at +36 s the +25 s site measurement %+v, want paired at 1400 W", x)
+	}
+	if !on || got != 1400 {
+		t.Fatalf("at +36 s: %v W, hold %v; want 1400 W held", got, on)
+	}
+	h.spellAt(36, h.at(-10))
+	got, on = h.hold(37, grid(1500, 35), h.rd(1400, 26), 1400, 0)
+	if !on || got != 1400 {
+		t.Fatalf("at +37 s, nothing new measured: %v W, hold %v; want 1400 W held", got, on)
+	}
+	h.spellAt(37, h.at(-10))
+}
+
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1: at no site measurement does the
+// end count the load higher than the start does: the start counts it at the
+// high end of its range, the end at the lower of its two ends, which a
+// waiting site measurement's can cross.
+func TestFloorFiguresEndNeverAboveStart(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		x                  site.Sample
+		wantStart, wantEnd float64
+	}{
+		{"paired", site.Sample{GridW: 0, Draw: site.Range{LowW: 1400, HighW: 1400}}, 1400, 1400},
+		{"paired across a reduction", site.Sample{GridW: 500, Draw: site.Range{LowW: 1400, HighW: 2000}}, 1500, 900},
+		{"waiting, ends crossed", site.Sample{GridW: 0, Draw: site.Range{LowW: 2000, HighW: 1400}}, 1400, 1400},
+		{"mid-change", site.Sample{GridW: 0, MidChange: true, Draw: site.Range{LowW: 1400, HighW: 2000}}, 2000, 1400},
+		{"unmeasured", site.Sample{GridW: -200, Draw: site.Range{LowW: -50, HighW: 2000}}, 2200, 150},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			startW, endW := floorFigures(c.x)
+			if startW != c.wantStart || endW != c.wantEnd || endW > startW {
+				t.Fatalf("floorFigures(%+v) = %v, %v; want %v, %v, the end never above the start",
+					c.x, startW, endW, c.wantStart, c.wantEnd)
+			}
+		})
+	}
 }
