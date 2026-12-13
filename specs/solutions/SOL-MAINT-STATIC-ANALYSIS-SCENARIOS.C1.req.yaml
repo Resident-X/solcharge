@@ -2,11 +2,11 @@ id: SOL-MAINT-STATIC-ANALYSIS-SCENARIOS.C1
 type: criterion
 title: The gate's bounds are proven by boundary and near-miss scenarios in the fast suite
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Fast tests drive the checks on synthetic modules and show, for the complexity bound and the size bound, a function exactly at the bound passing and one just over failing; and for the formatting and duplication classes, a clean near-miss passing beside a seeded failure.
+text: |
+  Fast tests drive the checks on synthetic modules, with the bounds read from the repository's configuration, and show: for the complexity bound and the size bound, a function exactly at the bound passing and one just over failing; for the duplication bound, a fragment just under it passing and one at it failing; for the formatting class and for every other defect class the configured analysis enables, a clean near-miss passing beside a seeded failure; and, for a named exception, a finding at or below its recorded count passing and one above failing. Each case is named for its clause and kind (positive, near-miss or boundary) and runs within the fast per-test budget.
 links:
   - target: SOL-MAINT-STATIC-ANALYSIS-SCENARIOS
     type: criterion-of

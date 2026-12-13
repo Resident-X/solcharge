@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: The static-analysis gate's bounds are proven by boundary and near-miss scenarios
 status: active
-version: 1
+version: 2
 text: |
   Closes the scenario gap that left PER-MAINTAINER-001.C6 unattested when the static-analysis gate landed (SOL-MAINT-STATIC-ANALYSIS-GATE): the gate is proven by solution tests and one slow end-to-end seed, but DEC-VERIFICATION-LEVELS asks every clause of a requirement criterion for a positive, a near-miss and a boundary case, in the fast suite.
 
-  - Add fast scenario tests through the checks' own boundary (a synthetic module in, failure lines out): a function at the configured complexity bound and at the size bound passes and one over each fails; a formatted file beside an unformatted one; duplicated code just under and at the duplication bound.
+  - Add fast scenario tests through the checks' own boundary (a synthetic module in, failure lines out): a function at the configured complexity bound passes and one just over fails; the same for the size bound; a fragment just under the duplication bound passes and one at it fails (the duplication bound is a minimum clone size, so the bound itself fails); a formatted file beside an unformatted one; and, for each other defect class the configured analysis enables, a seeded finding beside a clean near-miss. The exception-count boundary is already proven fast; the new tests cite it rather than repeat it.
+  - The bounds come from the repository's configuration, never hard-coded in the tests. The synthetic functions live in non-test files, because the configuration exempts test files from the complexity, size and duplication checks. One linter run serves every case so the test fits the fast budget; an absent linter skips as the existing end-to-end test does, and a present but unpinned one fails.
+  - Tests cite PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE and DEC-VERIFICATION-LEVELS and name the clause and case kind, so the attestor can match them without inference. If the run cannot fit the fast budget, the criterion is revisited rather than the test quietly marked slow.
   - Then attest what the scenarios prove; that a failing check blocks a merge to the main branch is the separate branch-protection solution, which PER-MAINTAINER-001.C6 also waits on.
 
   Out of scope: any change to the gate itself.
