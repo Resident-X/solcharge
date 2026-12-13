@@ -44,7 +44,27 @@ type Options struct {
 	// at (8 where zero), which it reports as its ChargeProfileMaxStackLevel
 	// configuration key; below zero, it takes any and reports none.
 	MaxStackLevel int
+	// Connectors is how many connectors it has (1 where zero), which it
+	// reports as its NumberOfConnectors configuration key. The vehicle is on
+	// connector 1.
+	Connectors int
 }
+
+// Reaction is how it treats one call from the central system, for the
+// deviations a test sets ([ChargePoint.React]).
+type Reaction int
+
+// The reactions to a call.
+const (
+	// Answer: it answers as it would.
+	Answer Reaction = iota
+	// Ignore: it never answers, so the call times out.
+	Ignore
+	// Refuse: it answers with an error.
+	Refuse
+	// AnswerThenDrop: it answers as it would, then its link is lost.
+	AnswerThenDrop
+)
 
 // Implausible is how the charge point's draw reports are wrong.
 type Implausible int
@@ -103,6 +123,11 @@ type ChargePoint struct {
 	// settle; calls records each call the central system made, by action.
 	sentN, recvN int
 	calls        []Call
+	// react decides how each call is treated, nil to answer every one.
+	react func(Call) Reaction
+	// seen is the limit in force after each frame it received and each call
+	// it answered or ignored, for tests that check its limit between frames.
+	seen []float64
 }
 
 // Call is one call the central system made to the charge point.
@@ -125,6 +150,9 @@ func New(o Options) *ChargePoint {
 	}
 	if o.MaxStackLevel == 0 {
 		o.MaxStackLevel = 8
+	}
+	if o.Connectors == 0 {
+		o.Connectors = 1
 	}
 	if o.Vendor == "" {
 		o.Vendor, o.Model = "solcharge", "simulated charge point"
@@ -307,6 +335,23 @@ func (cp *ChargePoint) Calls() []Call {
 	return append([]Call(nil), cp.calls...)
 }
 
+// React makes it treat each call from the central system as f says, from
+// now on; nil answers every one. f is called with its lock held, so it must
+// not call the charge point.
+func (cp *ChargePoint) React(f func(Call) Reaction) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.react = f
+}
+
+// LimitsSeen is the limit in force, in amps, after each frame it received and
+// after each call it handled, in order.
+func (cp *ChargePoint) LimitsSeen() []float64 {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return append([]float64(nil), cp.seen...)
+}
+
 // Frames are the frames it has sent and received.
 func (cp *ChargePoint) Frames() (sent, received int) {
 	cp.mu.Lock()
@@ -335,9 +380,11 @@ func (cp *ChargePoint) Transaction() int {
 	return cp.tx
 }
 
-// LimitA is the limit in force now, in amps, by its own clock: the highest
-// stack level of its default profiles whose schedule has begun, at the
-// period in force; MaxA where none is.
+// LimitA is the limit in force now on the vehicle's connector, in amps, by
+// its own clock, as OCPP 1.6 composes it: a transaction profile over a
+// default one, a default profile on the connector over one for the whole
+// charge point, and the highest stack level among those, at the period in
+// force; MaxA, the most it draws, where none is.
 func (cp *ChargePoint) LimitA() float64 {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
@@ -365,6 +412,9 @@ func (cp *ChargePoint) limitLocked(at time.Time) float64 {
 	})
 	for _, id := range ids {
 		p := cp.profiles[id]
+		if p.connector != 0 && p.connector != 1 {
+			continue // another connector's
+		}
 		if p.ChargingProfilePurpose == ocppj.TxProfile && cp.tx == 0 {
 			continue
 		}
@@ -617,6 +667,7 @@ func (cp *ChargePoint) read(ws *websocket.Conn, ctx context.Context) {
 		m, err := ocppj.Parse(data)
 		cp.mu.Lock()
 		cp.recvN++
+		cp.seen = append(cp.seen, cp.limitLocked(cp.now()))
 		if err != nil {
 			cp.mu.Unlock()
 			continue
@@ -630,11 +681,32 @@ func (cp *ChargePoint) read(ws *websocket.Conn, ctx context.Context) {
 			}
 			continue
 		}
-		cp.calls = append(cp.calls, Call{Action: m.Action, Payload: m.Payload, At: cp.o.Clock.Now()})
-		answer, after := cp.answerLocked(m)
-		cp.writeLocked(answer)
-		if after != nil {
-			after()
+		call := Call{Action: m.Action, Payload: m.Payload, At: cp.o.Clock.Now()}
+		cp.calls = append(cp.calls, call)
+		react := Answer
+		if cp.react != nil {
+			react = cp.react(call)
+		}
+		switch react {
+		case Ignore:
+		case Refuse:
+			cp.writeLocked(ocppj.EncodeError(m.ID, ocppj.InternalError, "refused"))
+		default:
+			answer, after := cp.answerLocked(m)
+			cp.writeLocked(answer)
+			if after != nil {
+				after()
+			}
+		}
+		cp.seen = append(cp.seen, cp.limitLocked(cp.now()))
+		if react == AnswerThenDrop && cp.ws == ws {
+			end := cp.end
+			cp.ws = nil
+			cp.stopTimersLocked()
+			cp.mu.Unlock()
+			end()
+			_ = ws.CloseNow()
+			return
 		}
 		cp.mu.Unlock()
 	}
@@ -674,10 +746,6 @@ func (cp *ChargePoint) answerLocked(m ocppj.Message) ([]byte, func()) {
 	return ocppj.EncodeError(m.ID, ocppj.NotImplemented, errNotImplemented.Error()), nil
 }
 
-// maxStackLevelKey is the configuration key OCPP 1.6 gives the highest stack
-// level a charge point takes a charging profile at (§9.4.1 smart charging).
-const maxStackLevelKey = "ChargeProfileMaxStackLevel"
-
 // configurationLocked answers a request for the configuration keys named, or
 // for every key it has where none is named: only keys OCPP 1.6 defines, each
 // other named key reported unknown.
@@ -685,9 +753,10 @@ func (cp *ChargePoint) configurationLocked(keys []string) ocppj.GetConfiguration
 	values := map[string]string{
 		ocppj.MeterValueSampleInterval: strconv.Itoa(int(cp.meterEvery / time.Second)),
 		ocppj.MeterValuesSampledData:   ocppj.Power + "," + ocppj.Current + "," + ocppj.Voltage + "," + ocppj.Energy,
+		ocppj.NumberOfConnectors:       strconv.Itoa(cp.o.Connectors),
 	}
 	if cp.o.MaxStackLevel >= 0 {
-		values[maxStackLevelKey] = strconv.Itoa(cp.o.MaxStackLevel)
+		values[ocppj.ChargeProfileMaxStackLevel] = strconv.Itoa(cp.o.MaxStackLevel)
 	}
 	if len(keys) == 0 {
 		for k := range values {
@@ -702,7 +771,7 @@ func (cp *ChargePoint) configurationLocked(keys []string) ocppj.GetConfiguration
 			conf.UnknownKey = append(conf.UnknownKey, k)
 			continue
 		}
-		conf.ConfigurationKey = append(conf.ConfigurationKey, ocppj.KeyValue{Key: k, Readonly: k == maxStackLevelKey, Value: &v})
+		conf.ConfigurationKey = append(conf.ConfigurationKey, ocppj.KeyValue{Key: k, Readonly: k != ocppj.MeterValueSampleInterval && k != ocppj.MeterValuesSampledData, Value: &v})
 	}
 	return conf
 }
@@ -728,9 +797,9 @@ func (cp *ChargePoint) profileLocked(m ocppj.Message) ([]byte, func()) {
 		cp.installLocked(req.ConnectorID, req.CsChargingProfiles)
 		return status(m, "Accepted"), func() { cp.reconcileLocked(false) }
 	}
-	// A clear matches on every field it names, as OCPP 1.6 has it: one naming
-	// no connector clears on every connector, connector 0 included, and one
-	// naming no stack level clears at every level.
+	// A clear matches exactly on every field it names, as OCPP 1.6 has it:
+	// one naming no connector clears on every connector, connector 0
+	// included, and one naming no stack level clears at every level.
 	var req ocppj.ClearChargingProfileReq
 	_ = ocppj.Decode(m.Payload, &req)
 	cleared := false

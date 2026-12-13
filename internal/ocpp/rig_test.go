@@ -113,10 +113,15 @@ func newRig(t *testing.T, edits ...string) *rig {
 }
 
 // newCP is a simulated charge point with a vehicle plugged in, connecting as
-// id with password, its draw counted by the site's meter.
-func (r *rig) newCP(id, password string) *simcp.ChargePoint {
-	cp := simcp.New(simcp.Options{URL: r.url, ID: id, Password: password, Clock: r.clk, Vendor: "Acme",
-		Model: "Wallbox 7", Serial: "S-1"})
+// id with password, its draw counted by the site's meter; each edit changes
+// its options.
+func (r *rig) newCP(id, password string, edits ...func(*simcp.Options)) *simcp.ChargePoint {
+	o := simcp.Options{URL: r.url, ID: id, Password: password, Clock: r.clk, Vendor: "Acme",
+		Model: "Wallbox 7", Serial: "S-1"}
+	for _, e := range edits {
+		e(&o)
+	}
+	cp := simcp.New(o)
 	cp.Plug(true)
 	r.site.Register(cp)
 	r.t.Cleanup(cp.Close)
@@ -132,6 +137,14 @@ func (r *rig) connect(cp *simcp.ChargePoint) {
 		r.t.Fatalf("connect: %v", err)
 	}
 	r.settle()
+}
+
+// resync counts every frame so far as handled, for a link that dropped with
+// frames in flight.
+func (r *rig) resync() {
+	in, out, _, _ := r.d.Traffic()
+	sent, recv := r.cp.Frames()
+	r.offIn, r.offOut = in-sent, out-recv
 }
 
 // settle waits, in real time, until every frame each end sent has been

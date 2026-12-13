@@ -32,6 +32,7 @@ const (
 	NotSupported       = "NotSupported"
 	FormationViolation = "FormationViolation"
 	ProtocolError      = "ProtocolError"
+	InternalError      = "InternalError"
 )
 
 // Message is one frame.
@@ -369,6 +370,10 @@ type ClearChargingProfileReq struct {
 const (
 	MeterValueSampleInterval = "MeterValueSampleInterval"
 	MeterValuesSampledData   = "MeterValuesSampledData"
+	NumberOfConnectors       = "NumberOfConnectors"
+	// ChargeProfileMaxStackLevel is the highest stack level the charger takes
+	// a charging profile at (§9.4 smart charging profile).
+	ChargeProfileMaxStackLevel = "ChargeProfileMaxStackLevel"
 )
 
 // GetConfigurationReq asks for the values of the configuration keys it names.

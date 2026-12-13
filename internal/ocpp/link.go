@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -504,16 +505,11 @@ func (l *link) begin() func() {
 }
 
 // establish runs one link establishment (REQ-LINK-ESTABLISHMENT-001): first
-// any charging profile the charger kept from before is cleared, so a limit
-// above the floor set on an earlier link never governs it: every transaction
-// profile, then, in one request naming no connector and no stack level, every
-// default profile on every connector, whoever set it
-// (DEC-CHARGER-ADMISSION-AND-PAUSE); then its own default limit, at no more
-// than its floor, is installed as its fail-safe, armed only on the charger
-// accepting it on this link; then its clock and identity, where it has not
-// booted on this link, and its readings are asked for. A charger that has no
-// smart charging lacks a capability its declaration relies on and is
-// reported, never commanded.
+// the fail-safe is armed ([link.arm]), so the charger is never left without a
+// floor-level limit; then its clock and identity, where it has not booted on
+// this link, and its readings are asked for. A charger that has no smart
+// charging lacks a capability its declaration relies on and is reported,
+// never commanded.
 func (l *link) establish() {
 	defer l.begin()()
 	d := l.d
@@ -523,14 +519,7 @@ func (l *link) establish() {
 	d.mu.Unlock()
 	same := func() bool { return l.gen == gen }
 	one := 1
-	for _, purpose := range []string{ocppj.TxProfile, ocppj.TxDefaultProfile} {
-		var conf ocppj.StatusConf
-		if err := l.call(ocppj.ClearChargingProfile, ocppj.ClearChargingProfileReq{ChargingProfilePurpose: purpose}, &conf, same); err != nil {
-			l.failed(gen, "clearing the charging profiles it kept", err)
-			return
-		}
-	}
-	l.installFailSafe(gen)
+	l.arm(gen)
 	if !booted {
 		d.mu.Lock()
 		l.bootAsked = true
@@ -552,7 +541,7 @@ func (l *link) establish() {
 
 // failed records a call of the establishment that failed: an action the
 // charger does not have is a missing capability, ended only by a new link;
-// any other failure leaves the establishment to be tried again.
+// any other failure leaves the fail-safe unconfirmed, to be tried again.
 func (l *link) failed(gen int, what string, err error) {
 	d := l.d
 	d.mu.Lock()
@@ -567,32 +556,110 @@ func (l *link) failed(gen int, what string, err error) {
 	l.failSafeWhy = what + " failed: " + err.Error()
 }
 
-// installFailSafe sends the charger's own default limit, at no more than its
-// floor, as its fail-safe: a default profile at the lowest stack level, with
-// no end and no clock to lapse by. It is armed only on an accepted reply on
-// this link (REQ-LINK-ESTABLISHMENT-001.C2).
-func (l *link) installFailSafe(gen int) {
+// unconfirmed records why the fail-safe is not confirmed on the
+// establishment gen, where that is still the link's.
+func (l *link) unconfirmed(gen int, why string) {
 	d := l.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l.gen == gen {
+		l.failSafeWhy = why
+	}
+}
+
+// arm arms the charger's fail-safe on the establishment gen, in the order
+// DEC-CHARGER-ADMISSION-AND-PAUSE sets, so the charger is never left without
+// a floor-level limit (REQ-LINK-ESTABLISHMENT-001.C2, .C4):
+//
+//  1. its own default limit, at no more than its floor, is installed as its
+//     fail-safe: a default profile at stack level 0 on connector 0, with no
+//     end and no clock to lapse by, replacing whatever sits there;
+//  2. the highest stack level it takes is read from ChargeProfileMaxStackLevel,
+//     and its connectors from NumberOfConnectors; a charger that does not
+//     report the first lacks smart charging and is reported, never commanded;
+//  3. every transaction profile is cleared, then every default profile above
+//     stack level 0 on every connector, a level at a time, and the default
+//     profile at stack level 0 on each connector other than connector 0, so
+//     no request can remove the fail-safe itself.
+//
+// It is armed only when the install was accepted and every clear answered on
+// this link; a refusal, a timeout or the link dropping on the way leaves it
+// unconfirmed, with the fail-safe, or the floor-level limit kept from before,
+// still in place.
+func (l *link) arm(gen int) {
+	d := l.d
+	same := func() bool { return l.gen == gen }
 	var conf ocppj.StatusConf
 	err := l.call(ocppj.SetChargingProfile, ocppj.SetChargingProfileReq{ConnectorID: 0,
 		CsChargingProfiles: ocppj.ChargingProfile{ChargingProfileID: failSafeProfileID, StackLevel: 0,
 			ChargingProfilePurpose: ocppj.TxDefaultProfile, ChargingProfileKind: ocppj.Relative,
 			ChargingSchedule: ocppj.ChargingSchedule{ChargingRateUnit: "A",
-				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: d.failSafeA}}}}}, &conf,
-		func() bool { return l.gen == gen })
+				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: d.failSafeA}}}}}, &conf, same)
 	if err != nil {
 		l.failed(gen, "installing its fail-safe", err)
 		return
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if l.gen != gen || !l.current() {
+	if conf.Status != "Accepted" {
+		l.unconfirmed(gen, fmt.Sprintf("the charger answered %q to its fail-safe", conf.Status))
 		return
 	}
-	l.armed = conf.Status == "Accepted"
-	if !l.armed {
-		l.failSafeWhy = fmt.Sprintf("the charger answered %q to its fail-safe", conf.Status)
+	var cfg ocppj.GetConfigurationConf
+	if err := l.call(ocppj.GetConfiguration, ocppj.GetConfigurationReq{
+		Key: []string{ocppj.ChargeProfileMaxStackLevel, ocppj.NumberOfConnectors}}, &cfg, same); err != nil {
+		l.failed(gen, "reading its configuration", err)
+		return
 	}
+	top, ok := configured(cfg, ocppj.ChargeProfileMaxStackLevel, 0)
+	if !ok {
+		d.mu.Lock()
+		if l.gen == gen {
+			l.missing = "it does not support smart charging: it reports no valid " + ocppj.ChargeProfileMaxStackLevel
+		}
+		d.mu.Unlock()
+		return
+	}
+	connectors, ok := configured(cfg, ocppj.NumberOfConnectors, 1)
+	if !ok {
+		l.unconfirmed(gen, "it reports no valid "+ocppj.NumberOfConnectors+", so a profile kept on a connector cannot be cleared")
+		return
+	}
+	zero := 0
+	clears := []ocppj.ClearChargingProfileReq{{ChargingProfilePurpose: ocppj.TxProfile}}
+	for k := 1; k <= top; k++ {
+		clears = append(clears, ocppj.ClearChargingProfileReq{ChargingProfilePurpose: ocppj.TxDefaultProfile, StackLevel: &k})
+	}
+	for c := 1; c <= connectors; c++ {
+		clears = append(clears, ocppj.ClearChargingProfileReq{ConnectorID: &c, ChargingProfilePurpose: ocppj.TxDefaultProfile, StackLevel: &zero})
+	}
+	for _, req := range clears {
+		var conf ocppj.StatusConf
+		if err := l.call(ocppj.ClearChargingProfile, req, &conf, same); err != nil {
+			l.failed(gen, "clearing the charging profiles it kept", err)
+			return
+		}
+		if conf.Status != "Accepted" && conf.Status != "Unknown" {
+			l.unconfirmed(gen, fmt.Sprintf("the charger answered %q to clearing the charging profiles it kept", conf.Status))
+			return
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l.gen == gen && l.current() {
+		l.armed = true
+	}
+}
+
+// configured is the whole number at least least that cfg gives for key; not
+// ok where it gives none.
+func configured(cfg ocppj.GetConfigurationConf, key string, least int) (int, bool) {
+	for _, kv := range cfg.ConfigurationKey {
+		if kv.Key != key || kv.Value == nil {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(*kv.Value))
+		return n, err == nil && n >= least
+	}
+	return 0, false
 }
 
 // apply sends the latest command the gate passed, if it is still within its
@@ -624,7 +691,7 @@ func (l *link) apply() {
 		d.mu.Lock()
 		l.triedAt = now
 		d.mu.Unlock()
-		l.installFailSafe(gen)
+		l.arm(gen)
 	}
 	d.mu.Lock()
 	p, wanted, readable := l.want, l.wanted, l.readable()
@@ -647,6 +714,18 @@ func (l *link) apply() {
 	default:
 		if !(cmd.W > 0) {
 			l.pause(gen, at)
+			return
+		}
+		// DEC-CHARGER-ADMISSION-AND-PAUSE: a start is withheld with the
+		// command it would carry, so no transaction is started for a level
+		// above the floor while the fail-safe is unconfirmed.
+		d.mu.Lock()
+		withhold := p.Level() > d.floorA && !l.confirmed()
+		if withhold {
+			l.withheldLocked(gen, at)
+		}
+		d.mu.Unlock()
+		if withhold {
 			return
 		}
 		l.start(gen, at)
@@ -709,10 +788,11 @@ func (l *link) limit(gen int, at time.Time, a float64, force bool) bool {
 	return !l.refused
 }
 
-// withheldLocked records a limit not sent on the establishment gen, made at
-// at, where that is still the link's: the command is reported not delivered,
-// so the core never believes a level the charger did not receive. The caller
-// holds the driver's mutex.
+// withheldLocked records a command not sent on the establishment gen, made
+// at at, where that is still the link's: the command is reported not
+// delivered, so the core never believes a level the charger did not receive.
+// The core may read that as a refusal, the conservative reading
+// (DEC-CHARGER-ADMISSION-AND-PAUSE). The caller holds the driver's mutex.
 func (l *link) withheldLocked(gen int, at time.Time) {
 	if l.on(gen, at) {
 		l.refused = true

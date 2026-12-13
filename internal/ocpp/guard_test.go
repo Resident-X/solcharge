@@ -2,15 +2,12 @@ package ocpp_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/load"
-	"github.com/Resident-X/solcharge/internal/ocpp/ocppj"
 )
 
 // relinks are the ways a charger's link is established anew between a
@@ -170,62 +167,5 @@ func TestReplacedLinkWriteFinishesBeforeSwap(t *testing.T) {
 	}
 	if n := len(old.Calls()); n != oldCalls {
 		t.Errorf("the replaced link received %v once it was being replaced", actions(old, oldCalls))
-	}
-}
-
-// DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C4: on
-// establishment one request clears every default charging profile on every
-// connector, whoever set it, and the system's own fail-safe is installed after
-// it: a profile a vendor's cloud left on connector 1 at a higher stack level,
-// which would override every limit set for the whole charger, is cleared with
-// those on connector 0, and after establishment nothing but the fail-safe
-// governs, on a reconnect as on the first link.
-func TestEstablishmentClearsEveryOtherDefaultProfile(t *testing.T) {
-	r := newRig(t)
-	vendor := func(id, stack int) ocppj.ChargingProfile {
-		return ocppj.ChargingProfile{ChargingProfileID: id, StackLevel: stack, ChargingProfilePurpose: ocppj.TxDefaultProfile,
-			ChargingProfileKind: ocppj.Relative, ChargingSchedule: ocppj.ChargingSchedule{ChargingRateUnit: "A",
-				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: 32}}}}
-	}
-	for range 2 { // and again on a reconnect, with the fail-safe kept from before
-		r.cp.Install(1, vendor(91, 3))
-		r.cp.Install(0, vendor(77, 5))
-		r.cp.Install(0, vendor(55, 0))
-		if r.cp.LimitA() != 32 {
-			t.Fatalf("the vendor's profiles give %v A, want 32", r.cp.LimitA())
-		}
-		k := len(r.cp.Calls())
-		r.connect(r.cp)
-		if got := r.cp.Profiles(); !slices.Equal(got, []int{1}) {
-			t.Errorf("profiles after establishment: %v, want only the fail-safe (1)", got)
-		}
-		if r.cp.LimitA() > floorA {
-			t.Errorf("after establishment the charger's limit is %v A, above its floor", r.cp.LimitA())
-		}
-		var clears []ocppj.ClearChargingProfileReq
-		for _, c := range r.cp.Calls()[k:] {
-			if c.Action != ocppj.ClearChargingProfile {
-				continue
-			}
-			var req ocppj.ClearChargingProfileReq
-			if err := json.Unmarshal(c.Payload, &req); err != nil {
-				t.Fatal(err)
-			}
-			clears = append(clears, req)
-		}
-		defaults := 0
-		for _, req := range clears {
-			if req.ChargingProfilePurpose == ocppj.TxDefaultProfile {
-				defaults++
-				if req.ConnectorID != nil || req.StackLevel != nil || req.ID != nil {
-					t.Errorf("the clear of default profiles names %+v, want no connector, stack level or id", req)
-				}
-			}
-		}
-		if defaults != 1 {
-			t.Errorf("clears of default profiles: %d, want one", defaults)
-		}
-		r.cp.DropLink()
-		eventually(t, "the driver sees the link dropped", func() bool { return r.d.Report().Link.IsZero() })
 	}
 }

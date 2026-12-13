@@ -137,8 +137,8 @@ func TestLenientCentralSystem(t *testing.T) {
 			c.calls = append(c.calls, m)
 		}
 	}
-	if len(c.calls) != 1 || c.calls[0].Action != ocppj.ClearChargingProfile {
-		t.Fatalf("calls before any answer: %+v, want only the clearing of kept profiles", c.calls)
+	if len(c.calls) != 1 || c.calls[0].Action != ocppj.SetChargingProfile {
+		t.Fatalf("calls before any answer: %+v, want only the install of the fail-safe", c.calls)
 	}
 	r.clk.Advance(r.inst.Tuning().CallTimeout)
 	if m, ok := c.next(); !ok || m.Type != ocppj.Call {

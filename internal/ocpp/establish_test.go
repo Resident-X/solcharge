@@ -20,36 +20,30 @@ func actions(cp *simcp.ChargePoint, k int) []string {
 	return out
 }
 
-// clearsFirst is the index of the first SetChargingProfile among got, where
-// every call before it clears kept profiles; -1 where they do not.
-func clearsFirst(got []string) int {
-	for i, a := range got {
-		switch {
-		case a == ocppj.SetChargingProfile && i > 0:
-			return i
-		case a == ocppj.ClearChargingProfile:
-		default:
-			return -1
-		}
+// failSafeFirst reports whether got, the calls of an establishment, begin
+// with the fail-safe's install, then the read of the charger's configuration,
+// then clears of the profiles it kept.
+func failSafeFirst(got []string) bool {
+	if len(got) < 3 || got[0] != ocppj.SetChargingProfile || got[1] != ocppj.GetConfiguration {
+		return false
 	}
-	return -1
+	return got[2] == ocppj.ClearChargingProfile
 }
 
-// REQ-LINK-ESTABLISHMENT-001.C2, DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM: on
-// a new connection the driver first clears any profile the charger kept,
-// then installs the charger's own default limit, at no more than its floor,
-// as its fail-safe, before any command; the fail-safe is confirmed only by the
-// charger accepting it.
+// REQ-LINK-ESTABLISHMENT-001.C2, DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM,
+// DEC-CHARGER-ADMISSION-AND-PAUSE: on a new connection the driver first
+// installs the charger's own default limit, at no more than its floor, as its
+// fail-safe, then clears any other profile the charger kept, before any
+// command; the fail-safe is confirmed only by the charger accepting it.
 func TestFailSafeInstalledFirst(t *testing.T) {
 	r := newRig(t)
 	r.connect(r.cp)
 	calls := r.cp.Calls()
-	i := clearsFirst(actions(r.cp, 0))
-	if i < 0 {
-		t.Fatalf("the first calls: %v, want the kept profiles cleared, then the fail-safe", actions(r.cp, 0))
+	if !failSafeFirst(actions(r.cp, 0)) {
+		t.Fatalf("the first calls: %v, want the fail-safe, then the kept profiles cleared", actions(r.cp, 0))
 	}
-	fs := profileOf(t, calls[i]).CsChargingProfiles
-	if fs.ChargingProfilePurpose != ocppj.TxDefaultProfile || fs.StackLevel != 0 || firstLimit(t, calls[i]) > floorA ||
+	fs := profileOf(t, calls[0]).CsChargingProfiles
+	if fs.ChargingProfilePurpose != ocppj.TxDefaultProfile || fs.StackLevel != 0 || firstLimit(t, calls[0]) > floorA ||
 		len(fs.ChargingSchedule.ChargingSchedulePeriod) != 1 || fs.ChargingSchedule.Duration != nil {
 		t.Errorf("the fail-safe installed: %+v, want a lasting default limit at no more than the %v A floor", fs, floorA)
 	}
@@ -181,7 +175,7 @@ func TestSilencedSystemLapsesToFloor(t *testing.T) {
 
 // REQ-LINK-ESTABLISHMENT-001.C3, .C4: a reconnect is a new establishment: a
 // profile above the floor the charger kept from before the break is cleared
-// before anything else, the new link has its own establishment time, and the
+// once the fail-safe is installed, before any command, the new link has its own establishment time, and the
 // fail-safe is confirmed again only by the charger accepting it on the new
 // link. The charger's identity is kept.
 func TestReconnectIsNewEstablishment(t *testing.T) {
@@ -198,8 +192,8 @@ func TestReconnectIsNewEstablishment(t *testing.T) {
 	}
 	k := len(r.cp.Calls())
 	r.connect(r.cp)
-	if got := actions(r.cp, k); clearsFirst(got) < 0 {
-		t.Fatalf("the first calls on the new link: %v, want the kept profiles cleared first", got)
+	if got := actions(r.cp, k); !failSafeFirst(got) {
+		t.Fatalf("the first calls on the new link: %v, want the fail-safe, then the kept profiles cleared", got)
 	}
 	if r.cp.LimitA() > floorA {
 		t.Errorf("after the new establishment the charger's limit is %v A, above its floor", r.cp.LimitA())
@@ -225,7 +219,7 @@ func TestRebootIsNewEstablishment(t *testing.T) {
 	if !after.Link.After(before.Link) || !after.FailSafeConfirmed() {
 		t.Errorf("after a boot on the same link: %+v, before %+v", after, before)
 	}
-	if got := actions(r.cp, k); clearsFirst(got) < 0 {
+	if got := actions(r.cp, k); !failSafeFirst(got) {
 		t.Errorf("calls after the boot: %v, want the establishment again", got)
 	}
 }
