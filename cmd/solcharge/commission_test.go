@@ -159,6 +159,9 @@ func TestRunReportsAnUnreadableStateFileOnce(t *testing.T) {
 // one would be: the control loop raises it, and the site's state file is not
 // written.
 func TestSimulateCommissionsEachSimulatedCharger(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: commissions a simulated charger over a real OCPP link end to end, over 1s on a CI runner; runs in the daily full run and on demand")
+	}
 	passwordSet(t)
 	path, dir := stateSite(t)
 	port := freePort(t)

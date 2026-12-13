@@ -109,6 +109,9 @@ func TestWellBehavedSimulatedChargerPasses(t *testing.T) {
 // against, the simulated charge point fails the check naming that deviation,
 // and the load is still left at no more than its floor.
 func TestEachDeviationFailsNamingIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link for every simulated deviation, over 1s on a CI runner; runs in the daily full run and on demand")
+	}
 	for _, c := range []struct {
 		name string
 		set  func(*simcp.ChargePoint)
