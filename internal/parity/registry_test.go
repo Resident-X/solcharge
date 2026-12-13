@@ -47,7 +47,10 @@ func criterionOf(t *testing.T, root, solution string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		g := parseGraphFile(string(b))
+		g, err := parseGraphFile(m, string(b))
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, l := range g.links {
 			if g.typ == "criterion" && l.typ == "criterion-of" && l.target == solution {
 				return g.id

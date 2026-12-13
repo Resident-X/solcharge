@@ -428,6 +428,7 @@ type Harness struct {
 
 	mu    sync.Mutex
 	tests map[testing.TB]*testStreams
+	used  map[Difference]bool // the Attribution entries that matched a differing tick
 }
 
 // Default is the harness the oracle's hook uses.
@@ -608,11 +609,18 @@ func (h *Harness) finish(tb testing.TB) {
 				refusal = fmt.Sprintf("parity: the attribution map cites divergence key %s, which DEC-PREDECESSOR-DIVERGENCES does not list", quoted(unlisted))
 			}
 			attribute = func(sig signature) string {
-				key, ok := lookup(h.Attribution, sig.difference())
-				switch {
-				case !ok:
+				e, ok := lookup(h.Attribution, sig.difference())
+				if !ok {
 					return ""
-				case err != nil || !listed[key]:
+				}
+				h.mu.Lock() // the harness lock was released above
+				if h.used == nil {
+					h.used = map[Difference]bool{}
+				}
+				h.used[e] = true
+				h.mu.Unlock()
+				key := h.Attribution[e]
+				if err != nil || !listed[key] {
 					return fmt.Sprintf("%q, which DEC-PREDECESSOR-DIVERGENCES does not list", key)
 				}
 				return fmt.Sprintf("%q", key)
@@ -833,11 +841,42 @@ func draw(k Tick) string {
 
 // lookup finds the attribution entry for a tick's difference: one that names
 // its measured-run state, or else one that declares it a don't-care (RunAny).
-func lookup(m map[Difference]string, d Difference) (string, bool) {
-	if k, ok := m[d]; ok {
-		return k, true
+func lookup(m map[Difference]string, d Difference) (Difference, bool) {
+	if _, ok := m[d]; ok {
+		return d, true
 	}
 	d.Measured = RunAny
-	k, ok := m[d]
-	return k, ok
+	_, ok := m[d]
+	return d, ok
+}
+
+// CheckAttributionUsed fails tb once for each entry of the attribution map
+// that matched no differing tick judged by the harness, naming the entry's
+// binding constraint, direction, the predecessor's hold reason, whether its
+// evidence spans its change, its measured-run state and the divergence it
+// cites. An entry the replay never needed is one that may match a difference
+// it was not written for, so it fails rather than staying unnoticed
+// (DEC-PREDECESSOR-DIVERGENCES, PER-MAINTAINER-001.C2). Call it only after a
+// full replay: one that judged every recorded day.
+func (h *Harness) CheckAttributionUsed(tb testing.TB) {
+	tb.Helper()
+	h.mu.Lock()
+	var unused []string
+	for d, key := range h.Attribution {
+		if h.used[d] {
+			continue
+		}
+		state := measured(d.Measured)
+		if d.Measured == RunAny {
+			state = "any measured-run state"
+		}
+		unused = append(unused, fmt.Sprintf("parity: attribution entry (binding constraint %s; core %s the predecessor; "+
+			"predecessor's hold reason %s; %s; %s) citing divergence %q matched no difference in the full replay: remove it, "+
+			"or correct it to the difference it was written for", d.Binding, d.Direction, holdReason(d.Hold), spans(d.SpansChange), state, key))
+	}
+	h.mu.Unlock()
+	slices.Sort(unused)
+	for _, u := range unused {
+		tb.Error(u)
+	}
 }

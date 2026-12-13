@@ -164,7 +164,7 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 		case parity.Attributed:
 			// SOL-CORE-RECORDED-DAY-PARITY.C1: only the recorded-day replay is
 			// judged tick by tick, through its own harness.
-			t.Errorf("%s is judged tick by tick, which only the recorded-day replay is (parity.RecordedDays)", name)
+			t.Errorf("%s is judged tick by tick, which only the recorded-day replay is (recordedDays)", name)
 		default:
 			t.Errorf("%s has no valid registry state (%d)", name, e.Status)
 		}

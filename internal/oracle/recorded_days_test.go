@@ -49,7 +49,7 @@ func daemonParams() Params {
 // harness.
 type recordedDay string
 
-func (recordedDay) harness() *parity.Harness { return parity.RecordedDays }
+func (recordedDay) harness() *parity.Harness { return recordedDays }
 
 // replayTick is how often the replay steps the predecessor, as its daemon did.
 const replayTick = 5 * time.Second
@@ -177,14 +177,19 @@ func (pl *plant) command(now time.Time, a Action) {
 // with the predecessor in its solar mode on its daemon defaults, a car plugged
 // in all day and never full, stepped every five seconds; the plant follows
 // the predecessor, and the core is re-anchored at every tick to the command
-// it follows (parity.RecordedDays). Every tick passes the core's safety
+// it follows (recordedDays). Every tick passes the core's safety
 // check, and every tick whose commands differ must be attributed to a listed
-// divergence by parity.Attribution, by the core's binding constraint, the
+// divergence by the attribution map, by the core's binding constraint, the
 // direction of the difference, the predecessor's hold reason and whether the
 // predecessor's run of surplus evidence spans its own latest change; each tick
 // it does not attribute is reported with the day, its time, both commands and
 // all five parts of its key. A location that is set but holds no feed file, or
 // a feed file the reader does not read, fails.
+// PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
+// (SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C4): once every day the location holds
+// has been replayed in the run, each attribution entry that matched no
+// differing tick fails the test by name; a filtered or partial run reports
+// nothing on unused entries.
 // Slow: it replays whole days.
 func TestRecordedDayParity(t *testing.T) {
 	if testing.Short() {
@@ -194,6 +199,7 @@ func TestRecordedDayParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	replayed := 0 // days replayed to their end in this run
 	for _, d := range days {
 		t.Run(d.Name, func(t *testing.T) {
 			p := daemonParams()
@@ -209,7 +215,11 @@ func TestRecordedDayParity(t *testing.T) {
 				ticks++
 			}
 			t.Logf("%s: %d samples, %d ticks replayed", d.Name, len(d.Samples), ticks)
+			replayed++
 		})
+	}
+	if replayed == len(days) {
+		recordedDays.CheckAttributionUsed(t)
 	}
 }
 
