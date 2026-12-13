@@ -10,6 +10,7 @@ package parity
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -117,59 +118,93 @@ type Tick struct {
 	// to its latest measured site sample, fell short of what its evidence rule
 	// needs (it counted time on to the decision), or met it.
 	Measured MeasuredRun
+
+	// Fixed are the predecessor's fixed values, passed in from its code.
+	Fixed Fixed
 }
 
-// The predecessor's fixed values for a charger that draws less than it is
-// offered (its car-limited rule).
-const (
-	carLimitedMarginA = 1.5
-	carLimitedAfter   = 45 * time.Second
-	carHeadroomA      = 2.0
-)
+// Fixed are the predecessor's fixed values and rules the shim maps across:
+// values its own code defines or derives from its settings as its code does,
+// and the rounding function it uses. The shim defines none of them itself;
+// the oracle's hook passes them in from the predecessor's code on every tick,
+// so they cannot drift from it.
+type Fixed struct {
+	// Its car-limited rule: a charger drawing CarLimitedMarginA below the
+	// offer for CarLimitedAfter is offered CarHeadroomA above its draw.
+	CarLimitedMarginA float64
+	CarLimitedAfter   time.Duration
+	CarHeadroomA      float64
 
-// The predecessor's fixed values for a load that stops drawing: it woke the
-// load once per plug-in, a resume watchdog after the resume.
-const (
-	resumeWatchdog = 5 * time.Minute
-	wakes          = 1
-)
+	// A load that stops drawing is woken Wakes times per plug-in, a
+	// ResumeWatchdog after the resume.
+	ResumeWatchdog time.Duration
+	Wakes          int
+
+	// Its import ceiling: it reduced once import had stayed above the
+	// ceiling for CeilingHold, and again CeilingHold after each reduction.
+	CeilingHold time.Duration
+
+	// Its cycling-load rule: the CycleCuts-th import-prompted drop within
+	// CycleWindow of the one before and within CycleTolerance of its size
+	// marked a cycling load, held until the swing fell below CycleSwingShare
+	// of the step. It measured the swing over twice the cycle's period, but
+	// only over the samples it kept, which span SwingSpan: the shim's swing
+	// window is that span.
+	CycleCuts       int
+	CycleWindow     time.Duration
+	CycleTolerance  float64
+	CycleSwingShare float64
+	SwingSpan       time.Duration
+
+	// FloorStep is its own rounding of a current down to its resolution.
+	FloorStep func(x, step float64) float64
+
+	// A charger's measured power is fresh for MeterFreshIntervals of its
+	// metering interval.
+	MeterFreshIntervals int
+
+	// Its plausibility bounds: the largest grid power either way, the draw
+	// range of the charger and the voltage range it accepts, and the voltage
+	// it assumes outside that range.
+	MaxGridW           float64
+	MinDrawW, MaxDrawW float64
+	MinV, MaxV         float64
+	DefaultV           float64
+}
+
+// missing names each fixed value that was not passed in. Every one is
+// required: the predecessor defines none of them as zero, so a zero (or nil)
+// field can only mean it was left out, and the shim would otherwise map a
+// silent zero across.
+func (f Fixed) missing() []string {
+	v := reflect.ValueOf(f)
+	var names []string
+	for i := range v.NumField() {
+		if v.Field(i).IsZero() {
+			names = append(names, v.Type().Field(i).Name)
+		}
+	}
+	return names
+}
 
 // lossBound is the shim's loss bound, shorter than one tick, so the core
 // treats the charger as lost on the first tick the predecessor sees it
-// offline.
+// offline. It belongs to the core's configuration, not the predecessor's.
 const lossBound = time.Second
 
-// The predecessor's fixed values for its import ceiling and its cycling-load
-// rule. It reduced once import had stayed above the ceiling for ceilingHold
-// and again ceilingHold after each reduction. A third import-prompted drop
-// within cycleWindow of the one before and within cycleTolerance of its size
-// marked a cycling load, held until the swing fell below cycleSwingShare of
-// the step. It measured the swing over twice the cycle's period, but only
-// over the samples it kept, its proven window and its grid freshness bound:
-// the shim's swing window is that span.
-const (
-	ceilingHold     = 30 * time.Second
-	cycleCuts       = 3
-	cycleWindow     = 10 * time.Minute
-	cycleTolerance  = 0.35
-	cycleSwingShare = 0.5
-)
-
-// Plausible ranges the shim configures, matching the predecessor's own
-// plausibility bounds for a single-phase 32 A charger.
-const (
-	maxGridW   = 30000.0
-	minDrawW   = -50.0
-	maxDrawW   = 40 * 270.0
-	defaultV   = 230.0
-	minV, maxV = 180.0, 270.0
-)
-
-func volts(v float64) float64 {
-	if v >= minV && v <= maxV {
+// volts is the tick's voltage as the predecessor uses it: the measured one
+// inside its plausible range, else its default.
+func (k Tick) volts() float64 {
+	if v := k.VoltageV; v >= k.Fixed.MinV && v <= k.Fixed.MaxV {
 		return v
 	}
-	return defaultV
+	return k.Fixed.DefaultV
+}
+
+// drawMaxAge is how long the charger's measured power stays fresh, as the
+// predecessor judges it: MeterFreshIntervals of its metering interval.
+func (k Tick) drawMaxAge() time.Duration {
+	return time.Duration(k.Fixed.MeterFreshIntervals) * k.MeterInterval
 }
 
 // Evidence is the core's proportional evidence for a tick's up rule: the
@@ -181,7 +216,7 @@ func volts(v float64) float64 {
 // creep takes from the floor to the maximum. The core is never given a zero
 // evidence time: settings that would give one are an error.
 func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
-	v := volts(k.VoltageV)
+	v := k.volts()
 	if k.EvidenceSPerA > 0 {
 		perW, minT, full = time.Duration(k.EvidenceSPerA/v*float64(time.Second)), k.EvidenceMin, k.ProvenWindow
 	} else {
@@ -213,22 +248,26 @@ func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
 // offline; its fail-safe draws the floor, at once, as the predecessor's
 // charger fell to its fail-safe limit when offline; it has sessions; and it is
 // resumed once, a resume watchdog after the last, as the predecessor woke it.
-// It is an error when Evidence is.
+// It is an error when Evidence is, and when any of the predecessor's fixed
+// values was not passed in.
 func CoreConfig(k Tick) (core.Config, error) {
-	v := volts(k.VoltageV)
+	if m := k.Fixed.missing(); len(m) > 0 {
+		return core.Config{}, fmt.Errorf("the predecessor's fixed values were not all passed in: %s unset", strings.Join(m, ", "))
+	}
+	v := k.volts()
 	perW, minT, full, err := Evidence(k)
 	if err != nil {
 		return core.Config{}, err
 	}
 	cfg := core.Config{
 		Site: site.Config{
-			Grid:   site.Bounds{MaxAge: k.StaleAfter, Min: -maxGridW, Max: maxGridW},
+			Grid:   site.Bounds{MaxAge: k.StaleAfter, Min: -k.Fixed.MaxGridW, Max: k.Fixed.MaxGridW},
 			MaxGap: k.StaleAfter,
 			Smooth: k.SmoothWindow,
 		},
 		Load: core.Load{
 			FloorW:    k.FloorA * v,
-			Draw:      site.Bounds{MaxAge: 3 * k.MeterInterval, Min: minDrawW, Max: maxDrawW},
+			Draw:      site.Bounds{MaxAge: k.drawMaxAge(), Min: k.Fixed.MinDrawW, Max: k.Fixed.MaxDrawW},
 			FailSafeW: k.FloorA * v,
 		},
 		Control: continuous.Config{
@@ -241,12 +280,12 @@ func CoreConfig(k Tick) (core.Config, error) {
 			EvidencePerW:  perW,
 			EvidenceMin:   minT,
 			EvidenceFull:  full,
-			ToleranceW:    carLimitedMarginA * v,
-			UnderdrawTime: carLimitedAfter,
-			HeadroomW:     carHeadroomA * v,
+			ToleranceW:    k.Fixed.CarLimitedMarginA * v,
+			UnderdrawTime: k.Fixed.CarLimitedAfter,
+			HeadroomW:     k.Fixed.CarHeadroomA * v,
 
-			CapTime:           ceilingHold,
-			CapInterval:       ceilingHold,
+			CapTime:           k.Fixed.CeilingHold,
+			CapInterval:       k.Fixed.CeilingHold,
 			FloorHoldImportWh: k.StopImportWh,
 			FloorHoldTime:     k.StopDelay,
 		},
@@ -254,12 +293,12 @@ func CoreConfig(k Tick) (core.Config, error) {
 		StaleGrace:    k.StaleGrace,
 		MinOffHold:    k.MinOff,
 		LossBound:     lossBound,
-		RetryInterval: resumeWatchdog,
-		RetryCount:    wakes,
+		RetryInterval: k.Fixed.ResumeWatchdog,
+		RetryCount:    k.Fixed.Wakes,
 	}
 	if k.LoadAware {
-		cfg.Control.CycleCuts, cfg.Control.CycleInterval, cfg.Control.CycleTolerance = cycleCuts, cycleWindow, cycleTolerance
-		cfg.Control.CycleWindow, cfg.Control.CycleSwingShare = k.ProvenWindow+k.StaleAfter, cycleSwingShare
+		cfg.Control.CycleCuts, cfg.Control.CycleInterval, cfg.Control.CycleTolerance = k.Fixed.CycleCuts, k.Fixed.CycleWindow, k.Fixed.CycleTolerance
+		cfg.Control.CycleWindow, cfg.Control.CycleSwingShare = k.Fixed.SwingSpan, k.Fixed.CycleSwingShare
 	}
 	return cfg, nil
 }
@@ -284,7 +323,7 @@ func CoreConfig(k Tick) (core.Config, error) {
 // the link re-confirms it. The predecessor had no report of a satisfied load,
 // so the charger never reports one.
 func CoreInputs(k Tick) core.Inputs {
-	v := volts(k.VoltageV)
+	v := k.volts()
 	in := core.Inputs{Site: site.Inputs{
 		Grid: site.Reading{Value: k.GridW, Received: k.GridAt},
 		PV:   site.Reading{Value: k.PVW, Received: k.PVAt},
@@ -315,7 +354,8 @@ func CoreInputs(k Tick) core.Inputs {
 }
 
 // InOracleTerms expresses a core command as the predecessor would: off, a
-// charge current at the tick's voltage, rounded down to its resolution, or,
+// charge current at the tick's voltage, rounded down to its resolution by its
+// own rounding, or,
 // for a command that leaves whether the load runs unchanged or for a lost
 // load, which is sent nothing, none.
 func InOracleTerms(c core.Command, k Tick) OracleCommand {
@@ -325,9 +365,9 @@ func InOracleTerms(c core.Command, k Tick) OracleCommand {
 	if !(c.W > 0) {
 		return OracleCommand{Kind: "off"}
 	}
-	a := c.W / volts(k.VoltageV)
+	a := c.W / k.volts()
 	if k.StepA > 0 {
-		a = math.Floor(a/k.StepA+1e-9) * k.StepA
+		a = k.Fixed.FloorStep(a, k.StepA)
 	}
 	return OracleCommand{Kind: "charge", Amps: a}
 }
@@ -421,7 +461,7 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 		ts.byKey[key] = s
 		ts.order = append(ts.order, s)
 		if k.PrevA > 0 { // a test that hands the predecessor a running state starts the core there too
-			s.state.Command = core.Command{W: k.PrevA * volts(k.VoltageV)}
+			s.state.Command = core.Command{W: k.PrevA * k.volts()}
 			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0, s.state.Command.W)
 			s.state.SentAt = k.PrevChange
 			s.check.StartFrom(s.state.Command, k.PrevChange)
@@ -465,7 +505,7 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 // core's state is its own, apart from when it last stopped on its own, which
 // follow sets.
 func (s *stream) reanchor(k Tick) {
-	v := volts(k.VoltageV)
+	v := k.volts()
 	w := 0.0
 	if s.followed.Kind == "charge" {
 		w = s.followed.Amps * v
@@ -773,8 +813,8 @@ func writeTick(b *strings.Builder, s *stream, i int) {
 	fmt.Fprintf(b, "      new core command:    %s in the predecessor's terms (%g W; binding constraint %s)\n",
 		InOracleTerms(r.core.Command, k), r.core.Command.W, r.core.Binding)
 	fmt.Fprintf(b, "      inputs: grid %s; PV %s; load draw %s; voltage %g V; floor %g A (%g W); grid bound %s, draw bound %s\n",
-		reading(k.GridW, k.GridAt, k.Now), reading(k.PVW, k.PVAt, k.Now), draw(k), volts(k.VoltageV),
-		k.FloorA, k.FloorA*volts(k.VoltageV), k.StaleAfter, 3*k.MeterInterval)
+		reading(k.GridW, k.GridAt, k.Now), reading(k.PVW, k.PVAt, k.Now), draw(k), k.volts(),
+		k.FloorA, k.FloorA*k.volts(), k.StaleAfter, k.drawMaxAge())
 }
 
 func reading(w float64, at, now time.Time) string {
