@@ -214,7 +214,7 @@ func goTest(w io.Writer, module string, budget time.Duration, args []string) (Re
 	if runErr != nil && len(res.Failed) == 0 {
 		res.Failed = append(res.Failed, "(go test failed)")
 	}
-	fmt.Fprintf(w, "%d packages tested\n", res.Packages)
+	fmt.Fprintf(w, "%d packages tested, %d from the test cache\n", res.Packages, res.Cached)
 	return res, nil
 }
 
