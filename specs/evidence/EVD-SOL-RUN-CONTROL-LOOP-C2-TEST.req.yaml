@@ -1,0 +1,18 @@
+id: EVD-SOL-RUN-CONTROL-LOOP-C2-TEST
+type: evidence
+title: test evidence for SOL-RUN-CONTROL-LOOP.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T14:38:36.492595Z"
+artifact:
+  kind: external
+  references:
+    - internal/config/example_test.go::TestExampleTuningDefaultsMatchBuiltIn
+    - internal/loop/loop_test.go::TestTimersActWithNoInputs
+  artifact_version: ee0d0899e47a2d89feb2811cd245d2d28962d888
+attested_by: crun-f6b463ca0bf355ab
+links:
+  - target: SOL-RUN-CONTROL-LOOP.C2
+    type: satisfies
