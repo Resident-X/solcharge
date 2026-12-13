@@ -1,0 +1,31 @@
+id: DEC-CHARGER-ADMISSION-AND-PAUSE
+type: decision
+category: tactical
+title: A charger is admitted only by its configured id, and pauses by a zero-amp limit or holds at its floor as configured
+status: active
+version: 1
+text: |
+  The central system accepts a charger only when its charge point id is one configured for a charger load, with an optional per-load password that is off unless set; a charger that connects with an unconfigured id is refused and never commanded. A charger load offers two ways to pause: by a zero-amp limit, with a stop of the transaction only as a fallback when the zero limit is not honoured, and a configurable hold at the floor for a car that will not wake after a pause. The installer picks the pause method per load; the default is the zero-amp limit.
+rationale: |
+  ## Context
+  Two owner-visible choices the graph left open. A second wallbox or a neighbour's charger on the same network could otherwise connect first and be controlled; and some cars do not wake after a charger pauses them.
+
+  ## Trade-offs
+  Admitting only configured ids means the installer reads each id off the charger, in return a stray device is never commanded. Offering hold-at-floor now costs config surface and tests and keeps a little grid draw at times, in return a car that will not wake still charges. Owner chose both: strict admission and the hold-at-floor option.
+
+  ## Reversibility
+  Per load: the pause method is configuration; admission is a driver check.
+
+  ## Consequences
+  The charger load configuration carries the charge point id, an optional password and a pause method. The simulated charge point is exercised under each pause method.
+options_considered:
+  - option: Configured ids only; zero-amp pause with a hold-at-floor option
+    reason_rejected: ""
+  - option: First charger to connect
+    reason_rejected: any device on the network that connects first is controlled and a second wallbox cannot be told apart
+  - option: Zero-amp pause only
+    reason_rejected: a car that will not wake after a pause could not be served
+chosen: Configured ids only; zero-amp pause with a hold-at-floor option
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001.C1
+    type: addresses
