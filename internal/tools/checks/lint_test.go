@@ -506,3 +506,26 @@ func TestLintBaselineOnlyWhenMainHoldsNoList(t *testing.T) {
 		t.Errorf("git show failing: %v", err)
 	}
 }
+
+// PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE: the gate runs the linter
+// lint:install put in the tools directory, never one the change supplies, so
+// each file git tracks there fails by name and rule, none passes, and a git
+// error fails closed showing the error.
+func TestLintRefusesTrackedTools(t *testing.T) {
+	call := "ls-files -z -- .tools"
+	if got, err := TrackedTools(fakeGit(t, map[string]string{call: ""}, nil)); err != nil || got != nil {
+		t.Errorf("nothing tracked: %q, %v", got, err)
+	}
+	got, err := TrackedTools(fakeGit(t, map[string]string{call: ".tools/golangci-lint\x00.tools/bin/x\x00"}, nil))
+	want := []string{
+		"lint .tools/golangci-lint:1 (file): tracked: " + trackedTool,
+		"lint .tools/bin/x:1 (file): tracked: " + trackedTool,
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("tracked stand-ins: %q, %v\nwant %q", got, err, want)
+	}
+	if _, err := TrackedTools(fakeGit(t, nil, map[string]error{call: errors.New("git: fatal: not a git repository")})); err == nil ||
+		!strings.Contains(err.Error(), "fatal: not a git repository") {
+		t.Errorf("git failing: %v", err)
+	}
+}

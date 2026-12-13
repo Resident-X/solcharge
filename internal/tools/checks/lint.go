@@ -406,8 +406,17 @@ func lint(w io.Writer) []string {
 		return []string{"(lint: scanning the module for suppressions: " + err.Error() + ")"}
 	}
 	failed = append(failed, scanned...)
-	findings, err := runLinter(w)
+	// The linter runs only when the tools directory is known to hold no
+	// tracked file: otherwise the binary at lintBin may be the change's own,
+	// and its report whatever the change wrote.
+	var findings []Finding
+	tracked, err := TrackedTools(git)
+	failed = append(failed, tracked...)
 	if err != nil {
+		failed = append(failed, "(lint: "+err.Error()+")")
+	} else if len(tracked) > 0 {
+		failed = append(failed, "(lint: "+lintBin+" not run: the tools directory holds tracked files)")
+	} else if findings, err = runLinter(w); err != nil {
 		// The configuration's and the scan's failures still stand: they may
 		// be why the linter could not run.
 		failed = append(failed, "(lint: "+err.Error()+")")
@@ -495,6 +504,34 @@ func runLinter(w io.Writer) ([]Finding, error) {
 	defer func() { _ = f.Close() }() // read only
 	return ParseLint(f)
 }
+
+// toolsDir is the repo-local tools directory lint:install fills, which git
+// ignores.
+var toolsDir = path.Dir(lintBin)
+
+// TrackedTools returns a failure line for each file git tracks under the
+// tools directory. The gate runs whatever binary sits at lintBin, so a
+// committed stand-in there would write the gate's report itself; the
+// directory holds only what lint:install puts there at its pinned release,
+// never a file the change supplies. A git error fails closed
+// (PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE).
+func TrackedTools(git gitRunner) ([]string, error) {
+	out, err := git("ls-files", "-z", "--", toolsDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot list the tracked files under %s: %v", toolsDir, err)
+	}
+	var failed []string
+	for _, f := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+		if f != "" {
+			failed = append(failed, fmt.Sprintf("lint %s:1 %s: tracked: %s", f, fileDeclaration, trackedTool))
+		}
+	}
+	return failed, nil
+}
+
+// trackedTool is the tracked rule's message for a file git tracks under the
+// tools directory.
+const trackedTool = "a tracked file in the tools directory could stand in for the pinned linter, whose report the gate trusts (remove it from git: git rm --cached; lint:install puts the linter there)"
 
 // gitRunner runs git with args and returns its standard output, or an error
 // carrying its standard error.

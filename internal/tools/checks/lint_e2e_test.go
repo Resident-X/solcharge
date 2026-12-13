@@ -98,7 +98,8 @@ func lintFailures(out, file, decl, linter string) []string {
 // origin/main, never the change itself, and one loosening of the
 // configuration of each kind (a linter dropped, an exclusion rule, an
 // excluded path, an excluded function, a raised threshold, findings folded)
-// fails naming its key, as does a second module.
+// fails naming its key, as does a second module. A linter committed to the
+// tools directory fails by name and is not run.
 // Slow: it runs the linter and go in a throwaway module several times.
 func TestLintGateEndToEnd(t *testing.T) {
 	if testing.Short() {
@@ -134,6 +135,17 @@ func TestLintGateEndToEnd(t *testing.T) {
 			t.Fatalf("%s on a clean module: exit %d\n%s", args[0], code, out)
 		}
 	}
+
+	// A linter committed to the tools directory could be a stand-in that
+	// writes an empty report: the gate fails naming it and does not run it.
+	gitIn(t, dir, "add", "-f", lintBin)
+	for _, args := range [][]string{round, full} {
+		out, code := checks(t, bin, dir, nil, args...)
+		if code != 1 || len(lintFailures(out, lintBin, fileDeclaration, "tracked")) != 1 || !strings.Contains(out, lintBin+" not run") {
+			t.Errorf("%s with a tracked linter: exit %d\n%s", args[0], code, out)
+		}
+	}
+	gitIn(t, dir, "rm", "-q", "--cached", lintBin)
 
 	files, want := seededFindings()
 	fixture(t, dir, files)
