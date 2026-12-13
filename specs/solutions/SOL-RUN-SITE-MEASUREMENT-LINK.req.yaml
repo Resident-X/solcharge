@@ -54,8 +54,8 @@ links:
   - target: REQ-BATTERY-PRIORITY-001.C4
     type: targets
 brief_confirmation:
-  confirmer: claude-opus-5-5 independent brief reviewer (run crun-c629502ff54d778f)
-  fingerprint: 5715876b18fb5dd057a9f27adb46b48d4e52195d991521354954fa5c470934b5
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-1ffe8d2cf7f58070)
+  fingerprint: bd8fe1ea3ba0a63adbbc4a3548344d5a4d32b2b64cc9e08be4acba84b1e198a0
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-SITE-MEASUREMENT-LINK.C3
