@@ -52,8 +52,20 @@ func tick(i int, oracle OracleCommand, drawW float64) Tick {
 		StaleAfter: 60 * time.Second, MeterInterval: 10 * time.Second, FloorA: 6, MaxA: 32, StepA: 1,
 		StartDelay:     time.Hour,                    // never long enough: the core holds off
 		AdjustInterval: 15 * time.Second, RampUpA: 2, // the predecessor's default creep
-		Oracle: oracle,
+		Oracle: oracle, Fixed: testFixed,
 	}
+}
+
+// testFixed are the fixed values the shim's own tests hand it in place of the
+// predecessor's, which only the oracle's hook passes in.
+var testFixed = Fixed{
+	CarLimitedMarginA: 1.5, CarLimitedAfter: 45 * time.Second, CarHeadroomA: 2,
+	ResumeWatchdog: 5 * time.Minute, Wakes: 1,
+	CeilingHold: 30 * time.Second,
+	CycleCuts:   3, CycleWindow: 10 * time.Minute, CycleTolerance: 0.35, CycleSwingShare: 0.5,
+	MeterFreshIntervals: 3,
+	MaxGridW:            30000, MinDrawW: -50, MaxDrawW: 40 * 270,
+	MinV: 180, MaxV: 270, DefaultV: 230,
 }
 
 var (
@@ -348,7 +360,7 @@ func TestNodeExists(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]bool{
-		"SOL-CORE-RAISE-AND-START": true, "TSK-ENERGY-ACCOUNTING.C2": true, "TSK-MULTI-LOAD-CONTROL.C2": true,
+		"SOL-CORE-RAISE-AND-START": true, OwnerEnergy: true, OwnerSchedule: true,
 		"SOL-CORE-RAISE-AND-STRAT": false, "TSK-ENERGY-ACCOUNTING.C9": false, "": false,
 	} {
 		if got, err := NodeExists(root, id); err != nil || got != want {
@@ -613,7 +625,7 @@ func TestShimCarriesRequestsAndDeviceState(t *testing.T) {
 func TestHarnessKeysASubtest(t *testing.T) {
 	h := &Harness{Registry: map[string]Entry{
 		"TestSeeded":        compared,
-		"TestSeeded/target": pending("TSK-ENERGY-ACCOUNTING.C2"),
+		"TestSeeded/target": pending(OwnerEnergy),
 	}, Listed: listed}
 	differ := []Tick{tick(0, pause, 0), tick(1, charge10, 0)}
 	for _, c := range []struct {

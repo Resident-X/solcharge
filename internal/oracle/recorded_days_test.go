@@ -244,7 +244,7 @@ func TestEvidenceSpansChange(t *testing.T) {
 	} {
 		st := State{LimitA: 10, LastChange: c.change}
 		next := State{LimitA: 12.5, Proven: samples(c.before)}
-		if got := evidenceSpansChange(p, st, next, r, at(26)); got != c.want {
+		if got := evidenceSpansChange(p, st, next, r, r.EffectiveMax, at(26)); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -290,7 +290,7 @@ func TestMeasuredRunMetNeed(t *testing.T) {
 		if len(c.proven) > 0 {
 			now = c.proven[len(c.proven)-1].At.Add(2 * time.Second)
 		}
-		if got := measuredRunMetNeed(p, st, next, r, now); got != c.want {
+		if got := measuredRunMetNeed(p, st, next, r, r.EffectiveMax, now); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}

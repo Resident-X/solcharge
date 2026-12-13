@@ -2,6 +2,7 @@ package parity
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Resident-X/solcharge/internal/core"
@@ -92,11 +93,34 @@ const (
 	runBreaks     = "surplus-run-breaks-at-change"
 )
 
-// Owners of pending predecessor tests.
+// The task criteria that own the predecessor tests of energy accounting,
+// sessions and schedules: the only owners of a pending test that are not
+// solutions. Every reader names them through these.
 const (
-	energy   = "TSK-ENERGY-ACCOUNTING.C2"
-	schedule = "TSK-MULTI-LOAD-CONTROL.C2"
+	OwnerEnergy   = "TSK-ENERGY-ACCOUNTING.C2"
+	OwnerSchedule = "TSK-MULTI-LOAD-CONTROL.C2"
 )
+
+// TaskOwner reports whether id is one of the task criteria that own the
+// predecessor tests of energy accounting, sessions and schedules.
+func TaskOwner(id string) bool { return id == OwnerEnergy || id == OwnerSchedule }
+
+// PendingOnDelivered lists, sorted by test, each registry entry still pending
+// on a solution delivered reports as delivered, naming the predecessor test
+// and the solution. An entry pending on a task criterion is not judged.
+func PendingOnDelivered(reg map[string]Entry, delivered func(id string) bool) []string {
+	var out []string
+	for name, e := range reg {
+		if e.Status != Pending || TaskOwner(e.Owner) || !delivered(e.Owner) {
+			continue
+		}
+		out = append(out, fmt.Sprintf("parity registry entry %s is still pending on %s, which the graph records as delivered "+
+			"(every active criterion has active, passing evidence): compare it, exclude it on the listed divergences "+
+			"its differences rest on, or make it pending on the solution or task criterion that now owns it", name, e.Owner))
+	}
+	sort.Strings(out)
+	return out
+}
 
 func pending(owner string) Entry { return Entry{Status: Pending, Owner: owner} }
 
@@ -479,7 +503,7 @@ var Registry = map[string]Entry{
 	"TestCalibrateOverruledBySafety":         excluded(unplugged),
 	"TestCalibrateOverruledBySafety/offline": compared,
 	"TestCalibrateOverruledBySafety/fault":   compared,
-	"TestCalibrateOverruledBySafety/target":  pending(energy),
+	"TestCalibrateOverruledBySafety/target":  pending(OwnerEnergy),
 	// Non-numeric inputs, and a meter interval the charger accepted, give the
 	// same commands.
 	"TestReviewResultFinite":       compared,
@@ -491,24 +515,24 @@ var Registry = map[string]Entry{
 	"TestVoltageFallback": compared,
 
 	// Energy accounting and sessions.
-	"TestLedgerNightNoGridData":               pending(energy),
-	"TestLedgerCauses":                        pending(energy),
-	"TestLedgerDayRollover":                   pending(energy),
-	"TestLedgerFastSwitchAndTinyEvents":       pending(energy),
-	"TestSessionTarget":                       pending(energy),
-	"TestTargetReachedSurvivesTransactionEnd": pending(energy),
-	"TestNightSessionTarget":                  pending(energy),
-	"TestSolarShare":                          pending(energy),
-	"TestSessionAccounting":                   pending(energy),
-	"TestSessionSurvivesCentralSystemRestart": pending(energy),
+	"TestLedgerNightNoGridData":               pending(OwnerEnergy),
+	"TestLedgerCauses":                        pending(OwnerEnergy),
+	"TestLedgerDayRollover":                   pending(OwnerEnergy),
+	"TestLedgerFastSwitchAndTinyEvents":       pending(OwnerEnergy),
+	"TestSessionTarget":                       pending(OwnerEnergy),
+	"TestTargetReachedSurvivesTransactionEnd": pending(OwnerEnergy),
+	"TestNightSessionTarget":                  pending(OwnerEnergy),
+	"TestSolarShare":                          pending(OwnerEnergy),
+	"TestSessionAccounting":                   pending(OwnerEnergy),
+	"TestSessionSurvivesCentralSystemRestart": pending(OwnerEnergy),
 
 	// Schedules.
-	"TestNightScheduleRuleWithTarget":     pending(schedule),
-	"TestDailyRuleTargetResetsEachWindow": pending(schedule),
-	"TestActiveRule":                      pending(schedule),
-	"TestActiveRuleFirstMatchWins":        pending(schedule),
-	"TestActiveRuleDST":                   pending(schedule),
-	"TestValidateRules":                   pending(schedule),
+	"TestNightScheduleRuleWithTarget":     pending(OwnerSchedule),
+	"TestDailyRuleTargetResetsEachWindow": pending(OwnerSchedule),
+	"TestActiveRule":                      pending(OwnerSchedule),
+	"TestActiveRuleFirstMatchWins":        pending(OwnerSchedule),
+	"TestActiveRuleDST":                   pending(OwnerSchedule),
+	"TestValidateRules":                   pending(OwnerSchedule),
 
 	// Tests that never call the decision step.
 	"TestExpectedCarPowerAfterChange": notCommand,
