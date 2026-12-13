@@ -48,12 +48,11 @@ const eps = 1e-6
 
 // sample is one draw reading, with the energy reading that arrived with it.
 type sample struct {
-	at            time.Time
-	drawW         float64
-	energyWh      float64
-	energyAt      time.Time
-	energyFresh   bool
-	drawFreshHere bool
+	at          time.Time
+	drawW       float64
+	energyWh    float64
+	energyAt    time.Time
+	energyFresh bool
 }
 
 type check struct {

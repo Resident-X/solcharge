@@ -115,7 +115,7 @@ func (r *rig) settle() {
 	sent, recv := r.cp.Frames()
 	deadline := time.Now().Add(200 * time.Millisecond)
 	for stable := 0; stable < 3 && time.Now().Before(deadline); {
-		time.Sleep(time.Millisecond)
+		time.Sleep(50 * time.Microsecond)
 		s, v := r.cp.Frames()
 		if s == sent && v == recv {
 			stable++

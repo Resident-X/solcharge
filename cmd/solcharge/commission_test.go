@@ -175,7 +175,7 @@ func TestSimulateCommissionsEachSimulatedCharger(t *testing.T) {
 		}
 		sent, recv := cp.Frames()
 		for stable, end := 0, time.Now().Add(200*time.Millisecond); stable < 3 && time.Now().Before(end); {
-			time.Sleep(time.Millisecond)
+			time.Sleep(50 * time.Microsecond)
 			if s, r := cp.Frames(); s == sent && r == recv {
 				stable++
 			} else {
