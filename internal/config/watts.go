@@ -17,7 +17,7 @@ import (
 // optional measurement: a stale or missing one never makes surplus stale
 // (DEC-INSTALLATION-CONFIG-STRICT-YAML).
 func (in *Installation) Voltage(i int, reported site.Reading, now time.Time) float64 {
-	l := in.Loads[i]
+	l := in.loads[i]
 	b := site.Bounds{MaxAge: l.Draw.Freshness, Min: l.Variant.MinV, Max: l.Variant.MaxV}
 	if b.Fresh(reported, now) {
 		return reported.Value
@@ -42,9 +42,9 @@ func (in *Installation) CoreConfig(i int, reported site.Reading, now time.Time) 
 // the one place a load's limits, step and voltage are combined, so the guard
 // against a load that could never run judges what it builds.
 func (in *Installation) coreAt(i int, v float64) core.Config {
-	l, t := in.Loads[i], in.Tuning
+	l, t := in.loads[i], in.tuning
 	d := l.Declaration
-	limitA := math.Min(l.HardLimitA, in.Site.HardLimitA)
+	limitA := math.Min(l.HardLimitA, in.site.HardLimitA)
 
 	var floorW, maxW, stepW, failSafeW float64
 	switch d.Unit {
@@ -60,7 +60,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 	}
 
 	sc := site.Config{
-		Grid:   site.Bounds{MaxAge: in.Site.Grid.Freshness, Min: in.Site.Grid.MinW, Max: in.Site.Grid.MaxW},
+		Grid:   site.Bounds{MaxAge: in.site.Grid.Freshness, Min: in.site.Grid.MinW, Max: in.site.Grid.MaxW},
 		MaxGap: t.MaxGap,
 		Smooth: t.SmoothWindow,
 	}
@@ -95,14 +95,14 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 			CycleWindow:     t.CycleWindow,
 			CycleSwingShare: t.CycleSwingShare,
 
-			CapTime:     in.Site.ImportLimitTime,
+			CapTime:     in.site.ImportLimitTime,
 			CapInterval: t.CapInterval,
 
 			FloorHoldImportWh: t.FloorHoldImportWh,
 			FloorHoldTime:     t.FloorHoldTime,
 		},
-		ImportLimitW:  in.Site.ImportLimitW,
-		StaleGrace:    in.Site.FallbackGrace,
+		ImportLimitW:  in.site.ImportLimitW,
+		StaleGrace:    in.site.FallbackGrace,
 		MinOffHold:    t.MinOffHold,
 		LossBound:     t.LossBound,
 		RetryInterval: t.RetryInterval,
@@ -117,4 +117,17 @@ func stepDown(x, step float64) float64 {
 		n++ // x/step fell just short of a whole number it equals
 	}
 	return n * step
+}
+
+// AmpsAt is the current a draw of w watts by load i is counted at against
+// the hard limits at a decision at now: at the voltage [Installation.Voltage]
+// chooses from the reported one, or, for a load commanded only in watts, at
+// the low end of its variant's plausible range, so its current is never
+// undercounted (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+func (in *Installation) AmpsAt(i int, w float64, reported site.Reading, now time.Time) float64 {
+	l := in.loads[i]
+	if l.Declaration.Unit == device.Watts {
+		return w / l.Variant.MinV
+	}
+	return w / in.Voltage(i, reported, now)
 }

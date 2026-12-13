@@ -1,0 +1,12 @@
+id: SOL-RUN-CONTROL-LOOP.C7
+type: criterion
+title: The gate only ever lowers a command
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The gate passes the command issued or a lower one, never a higher one. It refuses a raise (starting from off counts as a raise; a running load's raise is measured from the higher of the command in force and its current floor) that would break a hard limit, start against a device protection's bar on starts, or exceed the headroom the latest fresh site reading leaves under the lowest import cap in force (a load still moving toward an earlier command counting at no more than it can draw), by passing the command in force; it never keeps running or restarts a load a command has cut or stopped. One decision's commands for several loads share the headroom and the site's hard limit, each passed raise deducted in the order given. A test with in-memory loads shows each refusal, two loads' raises that each fit alone but not together, a core cut to off for import going through while a minimum run time is unmet, and a running load lifted to a risen floor passing with no import headroom. Out of scope: cuts for import, which are the decision core's in its own precedence order.
+links:
+  - target: SOL-RUN-CONTROL-LOOP
+    type: criterion-of

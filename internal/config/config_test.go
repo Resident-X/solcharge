@@ -26,6 +26,7 @@ const validFile = `site:
     plausible:
       min_w: -20000
       max_w: 20000
+  zone: Europe/London
 loads:
   - name: car
     type: ocpp-charger
@@ -94,8 +95,8 @@ var nominal = site.Reading{}
 // leaves out takes its built-in default.
 func TestValidFileReadIntoCore(t *testing.T) {
 	in := accepted(t, validFile)
-	if len(in.Loads) != 1 {
-		t.Fatalf("%d loads read, want 1", len(in.Loads))
+	if len(in.Loads()) != 1 {
+		t.Fatalf("%d loads read, want 1", len(in.Loads()))
 	}
 	c := in.CoreConfig(0, nominal, t0)
 	def := DefaultTuning()
@@ -125,8 +126,8 @@ func TestValidFileReadIntoCore(t *testing.T) {
 			t.Errorf("%s: %v, want %v", x.name, x.got, x.want)
 		}
 	}
-	if in.Loads[0].FailSafeConfirmTime != 90*time.Second || in.Site.Grid.Topic != "meter/grid" || in.Site.Grid.Field != "power" {
-		t.Errorf("values not carried: %+v %+v", in.Loads[0], in.Site.Grid)
+	if in.Loads()[0].FailSafeConfirmTime != 90*time.Second || in.Site().Grid.Topic != "meter/grid" || in.Site().Grid.Field != "power" {
+		t.Errorf("values not carried: %+v %+v", in.Loads()[0], in.Site().Grid)
 	}
 }
 
@@ -347,7 +348,7 @@ func TestLoadNeedsSupportedTypeAndOwnDraw(t *testing.T) {
 		t.Errorf("a load with no source for its draw is not named:\n%s", rep.Error())
 	}
 	bound := strings.Replace(heater, "      freshness: 25s\n", "      topic: heater/power\n      unit: W\n      freshness: 25s\n", 1)
-	if in, rep := Parse([]byte(bound), reg); len(rep) > 0 || in.Loads[0].Draw.Topic != "heater/power" {
+	if in, rep := Parse([]byte(bound), reg); len(rep) > 0 || in.Loads()[0].Draw.Topic != "heater/power" {
 		t.Errorf("a load whose draw is bound to a topic is refused:\n%s", rep.Error())
 	}
 	// A device profile type is not supported by this version.
@@ -414,8 +415,8 @@ func TestNeverRunnableCombinationRefused(t *testing.T) {
 				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n")
 			rep := refused(t, file, [2]string{c.path, "can never run"})
 			for _, p := range rep {
-				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 19") &&
-					strings.Contains(p.Message, "loads[0].hard_limit_a, line 18") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
+				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 20") &&
+					strings.Contains(p.Message, "loads[0].hard_limit_a, line 19") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
 					t.Errorf("the refusal does not name the step and both limits by their place: %s", p)
 				}
 			}
@@ -581,9 +582,9 @@ func TestHardLimitsInAmpsAtTheChosenVoltage(t *testing.T) {
 			if got := cfg.Control.MaxW; math.Abs(got-c.wantMA*c.wantV) > 1e-9 {
 				t.Errorf("maximum %g W, want %g A at %g V", got, c.wantMA, c.wantV)
 			}
-			l := in.Loads[0]
-			if a := cfg.Control.MaxW / c.wantV; a > l.HardLimitA || a > in.Site.HardLimitA {
-				t.Errorf("the maximum is %g A at %g V, above the load's %g A or the site's %g A", a, c.wantV, l.HardLimitA, in.Site.HardLimitA)
+			l := in.Loads()[0]
+			if a := cfg.Control.MaxW / c.wantV; a > l.HardLimitA || a > in.Site().HardLimitA {
+				t.Errorf("the maximum is %g A at %g V, above the load's %g A or the site's %g A", a, c.wantV, l.HardLimitA, in.Site().HardLimitA)
 			}
 			if cfg.Load.FloorW != 6*c.wantV || cfg.Control.HysteresisW != DefaultTuning().HysteresisA*c.wantV {
 				t.Errorf("floor %g W, hysteresis %g W not at %g V", cfg.Load.FloorW, cfg.Control.HysteresisW, c.wantV)
@@ -617,7 +618,7 @@ func TestWattOnlyLoadCountedAtLowestVoltage(t *testing.T) {
 		if cfg.Control.MaxW != c.wantW {
 			t.Errorf("%s: maximum %g W, want %g W", c.name, cfg.Control.MaxW, c.wantW)
 		}
-		if a := cfg.Control.MaxW / 200; a > in.Loads[0].HardLimitA || a > in.Site.HardLimitA {
+		if a := cfg.Control.MaxW / 200; a > in.Loads()[0].HardLimitA || a > in.Site().HardLimitA {
 			t.Errorf("%s: %g A at the lowest plausible voltage exceeds a hard limit", c.name, a)
 		}
 	}

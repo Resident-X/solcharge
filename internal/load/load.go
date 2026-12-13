@@ -1,0 +1,357 @@
+// Package load is the one load interface: every component above the drivers
+// commands and reads every load through it, whatever its kind, never through
+// a device's own protocol (DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND). It
+// holds the one registry of loads, built only from an installation
+// configuration the validate command accepts, and the one gate every command
+// to any load passes, whichever path issued it, so no path guards itself
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). A driver accepts only a
+// command its own interface's gate passed, a value only that gate can make.
+package load
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
+)
+
+// Kind is which kind of instruction a command is.
+type Kind int
+
+// The command kinds.
+const (
+	// None: nothing is sent, so the load's own device fail-safe governs it.
+	None Kind = iota
+	// Level: run at a level, in watts; zero is off.
+	Level
+	// OnOff: on, at its on draw, or off at zero.
+	OnOff
+	// Keep: leave whether the load runs unchanged, and a load that runs at no
+	// more than the level.
+	Keep
+)
+
+// Command is one instruction to a load: its kind and its level in watts.
+type Command struct {
+	Kind Kind
+	W    float64
+}
+
+// draw is the most the command lets the load draw: none for nothing sent.
+func (c Command) draw() float64 {
+	if c.Kind == None || !(c.W > 0) {
+		return 0
+	}
+	return c.W
+}
+
+// runs reports whether the command is one to run.
+func (c Command) runs() bool { return (c.Kind == Level || c.Kind == OnOff) && c.W > 0 }
+
+// at is the command of the same kind at a lower level w.
+func (c Command) at(w float64) Command { return Command{Kind: c.Kind, W: w} }
+
+// FromCore is the decision core's command as a command of the interface.
+func FromCore(c core.Command) Command {
+	switch {
+	case c.None:
+		return Command{Kind: None}
+	case c.Keep:
+		return Command{Kind: Keep, W: c.W}
+	}
+	return Command{Kind: Level, W: c.W}
+}
+
+// Core is the command as the decision core holds it.
+func (c Command) Core() core.Command {
+	switch c.Kind {
+	case None:
+		return core.Command{None: true}
+	case Keep:
+		return core.Command{W: c.W, Keep: true}
+	}
+	return core.Command{W: c.W}
+}
+
+// Report is what a load reports of itself.
+type Report struct {
+	// Draw is its own measured draw, Energy its cumulative energy in
+	// watt-hours and Voltage the voltage it reports, each as received.
+	Draw, Energy, Voltage site.Reading
+	// Available is whether it can take power at all (for example a charger
+	// with a vehicle plugged in).
+	Available bool
+	// RunState is whether it reports running, Unknown when it does not say.
+	RunState protect.Found
+	// Fault, Satisfied and Refused are the states it reports: a fault, that
+	// it needs no more energy, and that it refused the command in force.
+	Fault, Satisfied, Refused bool
+	// Device is the device's identity as it gives it.
+	Device string
+	// Link is when its current link was established, zero while it has
+	// none; FailSafeArmed is the link establishment its device fail-safe was
+	// last confirmed armed on, zero for none.
+	Link, FailSafeArmed time.Time
+	// LastReport is when it last reported; zero for never.
+	LastReport time.Time
+}
+
+// FailSafeConfirmed reports whether the load's device fail-safe is confirmed
+// armed for its current link (REQ-LINK-ESTABLISHMENT-001).
+func (r Report) FailSafeConfirmed() bool { return !r.Link.IsZero() && r.FailSafeArmed.Equal(r.Link) }
+
+// Inputs are the decision core's inputs for a load with this report, on the
+// site's grid reading and the standing policy's peak-import cap (zero for
+// none), with no demand and no request.
+func (r Report) Inputs(grid site.Reading, peakCapW float64) core.Inputs {
+	return core.Inputs{
+		Site:              site.Inputs{Grid: grid},
+		PeakCapW:          peakCapW,
+		LoadDraw:          r.Draw,
+		Available:         r.Available,
+		RunState:          r.RunState,
+		Fault:             r.Fault,
+		LastReport:        r.LastReport,
+		Satisfied:         r.Satisfied,
+		Refused:           r.Refused,
+		FailSafeConfirmed: r.FailSafeConfirmed(),
+	}
+}
+
+// SiteSource is where the load interface reads the site's measurements, the
+// one source it was built with ([New]), so no path hands the gate a site
+// reading of its own (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+type SiteSource interface {
+	// Grid is the latest grid reading the source received, with the time it
+	// arrived; the zero reading before the first.
+	Grid() site.Reading
+	// PeakCapW is the standing policy's peak-import cap in force, zero for
+	// none.
+	PeakCapW() float64
+}
+
+// Driver drives one load of the registry. It is bound to one load interface
+// when that interface is built ([New]), through the [Binding] it embeds, and
+// accepts only a command its own interface's gate passed
+// ([Binding.Accepts]), which it forwards to the device; it never originates a
+// command above the load's floor. Send and Report never wait on the device:
+// the driver queues the command and reports from its latest reading.
+type Driver interface {
+	Send(Passed) error
+	Report() Report
+	// Bound is the driver's binding, which it embeds ([Binding]).
+	Bound() *Binding
+}
+
+// Binding binds a driver to the one load interface of its installation. A
+// driver embeds it; only [New] binds it, so a driver accepts only what that
+// interface's gate passed ([Binding.Accepts]).
+type Binding struct {
+	mu sync.Mutex
+	to *Interface
+}
+
+// Bound is the binding itself, so a driver that embeds it is a [Driver].
+func (b *Binding) Bound() *Binding { return b }
+
+// ErrNotPassed is the error for a command the driver's own interface's gate
+// did not pass.
+var ErrNotPassed = errors.New("the command did not pass this load's gate")
+
+// ErrExpired is the error for a command whose deadline has passed by the
+// clock of the interface that passed it: the decision it came from is older
+// than the decision bound, so it is never sent or re-sent (OBL-SAFETY-001.C4).
+var ErrExpired = errors.New("the command's decision is older than the decision bound")
+
+// Accepts is nil for a command the gate of the interface the driver is bound
+// to passed and whose deadline has not passed by that interface's clock;
+// [ErrNotPassed] for any other command, one made outside the gate or passed
+// by another interface's gate; and [ErrExpired] for one past its deadline, so
+// a driver never replays an old command.
+func (b *Binding) Accepts(p Passed) error {
+	b.mu.Lock()
+	to := b.to
+	b.mu.Unlock()
+	if to == nil || p.by != to {
+		return ErrNotPassed
+	}
+	if to.clock.Now().After(p.deadline) {
+		return ErrExpired
+	}
+	return nil
+}
+
+// bind binds the driver to f, refusing one already bound to an interface.
+func (b *Binding) bind(f *Interface) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.to != nil {
+		return false
+	}
+	b.to = f
+	return true
+}
+
+func (b *Binding) unbind() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.to = nil
+}
+
+// Interface is the one load interface: the registry of loads, each with its
+// driver, and the gate every command to them passes. It reads the loads; it
+// passes commands only through a path's handle ([Path]).
+type Interface struct {
+	inst  *config.Installation
+	clock clock.Clock
+	site  SiteSource
+	names []string
+	byKey map[string]int
+	drv   []Driver
+
+	mu   sync.Mutex // one pass at a time: every path's commands pass in turn
+	gate []gateState
+}
+
+// Path is one path's handle on the gate: the only way to pass a command.
+// A path is known by the handle it was given when the interface was built,
+// never by what it declares (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+type Path struct {
+	*Interface
+	// commissioning is whether it is the commissioning check's handle, the
+	// one exempt from the commissioning hold.
+	commissioning bool
+}
+
+// Paths are the handles of the one load interface, one per path; the wiring
+// hands each path only its own.
+type Paths struct {
+	// Control is the control mode's.
+	Control *Path
+	// Commissioning is the commissioning check's, which runs before a
+	// commissioning pass exists.
+	Commissioning *Path
+}
+
+// New is the one load interface for an installation configuration the
+// validate command accepted ([config.Installation.Accepted]), with a driver
+// for each of its loads by name, each bound to it, clk the one clock the gate
+// judges by and src the one source of the site's measurements it reads. A
+// configuration the validate command refused gives no
+// installation, and one built by hand is not accepted, so neither builds an
+// interface or commands a load; a driver already bound to an interface is
+// refused, so an installation has one interface.
+func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map[string]Driver) (Paths, error) {
+	if !inst.Accepted() {
+		return Paths{}, errors.New("no installation configuration the validate command accepted, so no load can be commanded")
+	}
+	if clk == nil {
+		return Paths{}, errors.New("no clock for the gate to judge by")
+	}
+	if src == nil {
+		return Paths{}, errors.New("no source of the site's measurements for the gate to read")
+	}
+	// The gate keeps its own copy of the configuration, so nothing its caller
+	// holds afterwards changes what it judges by
+	// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+	inst = inst.Clone()
+	f := &Interface{inst: inst, clock: clk, site: src, byKey: map[string]int{}}
+	for i, l := range inst.Loads() {
+		d, ok := drivers[l.Name]
+		if !ok || d == nil {
+			return Paths{}, fmt.Errorf("load %s has no driver", l.Name)
+		}
+		f.byKey[l.Name] = i
+		f.names = append(f.names, l.Name)
+		f.drv = append(f.drv, d)
+	}
+	for name := range drivers {
+		if _, ok := f.byKey[name]; !ok {
+			return Paths{}, fmt.Errorf("a driver is given for %s, which the configuration does not describe", name)
+		}
+	}
+	for i, d := range f.drv {
+		if !d.Bound().bind(f) {
+			for _, b := range f.drv[:i] {
+				b.Bound().unbind()
+			}
+			return Paths{}, fmt.Errorf("the driver of load %s is already bound to a load interface", f.names[i])
+		}
+	}
+	f.gate = make([]gateState, len(f.drv))
+	return Paths{Control: &Path{Interface: f}, Commissioning: &Path{Interface: f, commissioning: true}}, nil
+}
+
+// Names are the loads in the configuration's order.
+func (f *Interface) Names() []string { return append([]string(nil), f.names...) }
+
+// Snapshot is every load's report and the site's measurements read once for
+// one decision, with the time of the interface's clock it was read at. The
+// decision core and the gate judge the same snapshot, so they never decide on
+// different data, and only the interface makes one, from the loads and the
+// site source it was built with: a path cannot hand the gate reports, a site
+// reading or a time of its own (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+type Snapshot struct {
+	by       *Interface
+	at       time.Time
+	reps     []Report
+	grid     site.Reading
+	peakCapW float64
+}
+
+// Snapshot reads every load's report and the site's measurements once, at the
+// time of the interface's clock, taken before them so the snapshot is never
+// younger than what it holds.
+func (f *Interface) Snapshot() Snapshot {
+	s := Snapshot{by: f, at: f.clock.Now(), reps: make([]Report, len(f.drv))}
+	for i, d := range f.drv {
+		s.reps[i] = d.Report()
+	}
+	s.grid, s.peakCapW = f.site.Grid(), f.site.PeakCapW()
+	return s
+}
+
+// Inputs are the decision core's inputs for the named load on the snapshot:
+// its report and the site's measurements as the snapshot read them.
+func (s Snapshot) Inputs(name string) core.Inputs {
+	r, _ := s.Report(name)
+	return r.Inputs(s.grid, s.peakCapW)
+}
+
+// Time is when the snapshot was read, by the interface's clock: the decision's
+// time.
+func (s Snapshot) Time() time.Time { return s.at }
+
+// Report is the named load's report in the snapshot.
+func (s Snapshot) Report(name string) (Report, bool) {
+	if s.by == nil {
+		return Report{}, false
+	}
+	i, ok := s.by.byKey[name]
+	if !ok {
+		return Report{}, false
+	}
+	return s.reps[i], true
+}
+
+// Config is the decision core's configuration for the named load at the
+// snapshot's time, at the voltage its report in the snapshot gives.
+func (s Snapshot) Config(name string) core.Config {
+	i := s.by.byKey[name]
+	return s.by.inst.CoreConfig(i, s.reps[i].Voltage, s.at)
+}
+
+// Zone is the site's local time zone.
+func (f *Interface) Zone() *time.Location { return f.inst.Site().Zone }
+
+// DecisionBound is the configured decision bound the gate's deadlines are
+// reckoned by; the control loop takes it from here, so its age check, its
+// stall and its timers use the same value (REQ-DECISION-TIMING-001,
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+func (f *Interface) DecisionBound() time.Duration { return f.inst.Tuning().DecisionBound }

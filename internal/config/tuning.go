@@ -35,6 +35,11 @@ type Tuning struct {
 	RetryInterval  time.Duration
 	RetryCount     int
 	ReportInterval time.Duration
+
+	// DecisionBound is how soon after a new site measurement, or a
+	// time-dependent condition falling due, a decision is taken; a longer gap
+	// in deciding is a stall (REQ-DECISION-TIMING-001).
+	DecisionBound time.Duration
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
@@ -53,7 +58,8 @@ type tuningEntry struct {
 // tuningRecord is the tuning record: every tuning value with its built-in
 // default. The defaults are the predecessor's own defaults, mapped as the
 // parity comparison maps them (DEC-REBUILD-WITH-PREDECESSOR-PARITY); the loss
-// bound, the retry interval and the retry count are the core's own. A test
+// bound, the retry interval and the retry count are the core's own; the
+// decision bound is the predecessor's decision interval. A test
 // keeps the commented example in step with this table.
 var tuningRecord = []tuningEntry{
 	{"smooth_window", 30 * time.Second, false, func(t *Tuning) any { return &t.SmoothWindow }},
@@ -80,6 +86,7 @@ var tuningRecord = []tuningEntry{
 	{"retry_interval", 5 * time.Minute, false, func(t *Tuning) any { return &t.RetryInterval }},
 	{"retry_count", 1, true, func(t *Tuning) any { return &t.RetryCount }},
 	{"report_interval", 10 * time.Second, false, func(t *Tuning) any { return &t.ReportInterval }},
+	{"decision_bound", 5 * time.Second, false, func(t *Tuning) any { return &t.DecisionBound }},
 }
 
 // TuningKeys are the keys of every tuning value, in the record's order.

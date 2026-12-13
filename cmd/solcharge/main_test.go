@@ -7,6 +7,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/load/loadtest"
 )
 
 const example = "../../examples/ocpp-charger.yaml"
@@ -68,5 +72,89 @@ func TestValidateCommand(t *testing.T) {
 	}
 	if code := run([]string{"validate", filepath.Join(dir, "absent.yaml")}, &out, &errOut); code != exitRefused {
 		t.Errorf("a missing file: exit %d, want %d", code, exitRefused)
+	}
+}
+
+// writeEdited writes the shipped example with old replaced by new.
+func writeEdited(t *testing.T, old, new string) string {
+	t.Helper()
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("the example has no %q", old)
+	}
+	path := filepath.Join(t.TempDir(), "site.yaml")
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), old, new, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// REQ-LOCAL-TIME-001: the validate command refuses a file with no site zone,
+// or one the zone database does not know, naming the item.
+func TestValidateNamesZone(t *testing.T) {
+	for _, c := range []struct{ to, want string }{
+		{"", "site.zone: missing"},
+		{"  zone: Atlantis/Lost\n", "site.zone: \"Atlantis/Lost\" is not a time zone"},
+	} {
+		var out, errOut bytes.Buffer
+		path := writeEdited(t, "  zone: Europe/London\n", c.to)
+		if code := run([]string{"validate", path}, &out, &errOut); code != exitRefused || !strings.Contains(out.String(), c.want) {
+			t.Errorf("exit %d, report %q; want it refused naming %q", code, out.String(), c.want)
+		}
+	}
+}
+
+// DEC-INSTALLATION-CONFIG-STRICT-YAML, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE:
+// the control mode refuses to start control on a file the validate command
+// refuses, with the same report.
+func TestRunRefusesWhatValidateRefuses(t *testing.T) {
+	path := writeEdited(t, "  hard_limit_a: 63\n", "  hard_limt_a: 63\n")
+	var vOut, vErr, rOut, rErr bytes.Buffer
+	vCode := run([]string{"validate", path}, &vOut, &vErr)
+	called := false
+	drivers["ocpp-charger"] = func(config.Load) (load.Driver, error) { called = true; return nil, nil }
+	defer delete(drivers, "ocpp-charger")
+	rCode := run([]string{"run", path}, &rOut, &rErr)
+	if vCode != exitRefused || rCode != exitRefused {
+		t.Fatalf("validate exit %d, run exit %d; want both %d", vCode, rCode, exitRefused)
+	}
+	if vOut.String() != rOut.String() || vErr.String() != rErr.String() || vOut.Len() == 0 {
+		t.Errorf("the run command's report\n%s%s\ndiffers from the validate command's\n%s%s", rOut.String(), rErr.String(),
+			vOut.String(), vErr.String())
+	}
+	if called {
+		t.Error("a driver was made for a refused configuration")
+	}
+}
+
+// The control mode runs the control loop over an accepted configuration's
+// loads, through their compiled drivers, until it is stopped; with no driver
+// for a load's device type it controls nothing and says why.
+func TestRunControlsThroughDrivers(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", example}, &out, &errOut); code != exitRefused ||
+		!strings.Contains(errOut.String(), "no driver for device type ocpp-charger") {
+		t.Fatalf("with no compiled driver: exit %d, %q", code, errOut.String())
+	}
+	m := loadtest.New(load.Report{})
+	drivers["ocpp-charger"] = func(config.Load) (load.Driver, error) { return m, nil }
+	defer delete(drivers, "ocpp-charger")
+	wait := stopped
+	defer func() { stopped = wait }()
+	stopped = func() {}
+	if code := run([]string{"run", example}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	sent := m.Sent()
+	if len(sent) == 0 {
+		t.Fatal("the control loop sent the load nothing")
+	}
+	for _, p := range sent {
+		if p.Command().W > 0 {
+			t.Errorf("the control mode, with no commissioning pass and no site reading, passed %+v", p.Command())
+		}
 	}
 }

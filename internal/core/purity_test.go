@@ -17,6 +17,7 @@ const module = "github.com/Resident-X/solcharge/"
 // packages of a lower rank. A new core package must be given a rank here.
 var layers = map[string]int{
 	"internal/core/site":       0,
+	"internal/core/calendar":   0,
 	"internal/core/continuous": 1,
 	"internal/core/protect":    1,
 	"internal/core":            2,

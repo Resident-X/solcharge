@@ -1,0 +1,12 @@
+id: SOL-RUN-CONTROL-LOOP.C9
+type: criterion
+title: Only the commissioning check may start or raise a load without a commissioning pass
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The caller supplies the gate's commissioning passes; for the control mode the gate neither starts nor raises a load with no covering pass, and the commissioning check, which runs before a pass exists, is exempt from that hold only and still meets every other rule of the gate. Until a later slice supplies passes the control mode supplies none, so in the control mode no load is started or raised; tests may supply passes. A test shows a control-mode start held without a pass, the same start passed with one, and a commissioning-check command passing without a pass yet refused on a hard limit.
+links:
+  - target: SOL-RUN-CONTROL-LOOP
+    type: criterion-of

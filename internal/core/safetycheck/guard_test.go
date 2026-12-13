@@ -22,9 +22,10 @@ const corePath = "github.com/Resident-X/solcharge/internal/core"
 // test or not:
 //   - a dot import of the core is a finding, since its Decide would be bare;
 //   - <import name>.Decide on the core's path is allowed only inside the body
-//     of the method Check.Decide in this package, and there only as the
-//     function of a call, so the sanctioned body cannot hand the raw step on
-//     as a value;
+//     of the method Check.Decide in this package, or of the method Core.Decide
+//     in the control loop's production code, the daemon that runs the core
+//     (DEC-LAYERED-PURE-DECISION-CORE), and there only as the function of a
+//     call, so the sanctioned body cannot hand the raw step on as a value;
 //   - in the core's own package, any Decide identifier other than the name in
 //     the decision step's own declaration is a finding, so the core cannot
 //     export a wrapper around it.
@@ -52,7 +53,9 @@ func decisionStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string
 	for _, decl := range f.Decls {
 		fd, _ := decl.(*ast.FuncDecl)
 		sanctioned := fd != nil && dir == "internal/core/safetycheck" && f.Name.Name == "safetycheck" &&
-			fd.Name.Name == "Decide" && receiverIs(fd, "Check")
+			fd.Name.Name == "Decide" && receiverIs(fd, "Check") ||
+			fd != nil && dir == "internal/loop" && f.Name.Name == "loop" && !strings.HasSuffix(rel, "_test.go") &&
+				fd.Name.Name == "Decide" && receiverIs(fd, "Core")
 		own := (*ast.Ident)(nil) // the decision step's own name, in its declaration
 		if fd != nil && inCore && fd.Recv == nil && fd.Name.Name == "Decide" {
 			own = fd.Name
@@ -201,6 +204,10 @@ func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 		{"wrapper in an outside package", "internal/x/x.go", "package x\n" + imp + "func Step(a, b, c, d int) { core.Decide(a, b, c, d) }", 1},
 		{"the decision step's own declaration", "internal/core/core.go", "package core\nfunc Decide(a, b, c, d int) {}", 0},
 		{"the safety check's own call", "internal/core/safetycheck/safetycheck.go", "package safetycheck\n" + imp + sanctioned, 0},
+		{"the control loop's own call", "internal/loop/loop.go", "package loop\n" + imp + "type Core struct{}\nfunc (Core) Decide(a, b, c, d int) { core.Decide(a, b, c, d) }\n", 0},
+		{"a second call in the control loop", "internal/loop/loop.go", "package loop\n" + imp + "func (l *Loop) decide(a, b, c, d int) { core.Decide(a, b, c, d) }\n", 1},
+		{"the control loop's call in its tests", "internal/loop/loop_test.go", "package loop\n" + imp + "type Core struct{}\nfunc (Core) Decide(a, b, c, d int) { core.Decide(a, b, c, d) }\n", 1},
+		{"raw step passed on from the control loop", "internal/loop/loop.go", "package loop\n" + imp + "type Core struct{}\nfunc (Core) Decide(a, b, c, d int) { keep(core.Decide) }\n", 1},
 		{"calls through the safety check", "internal/core/core_test.go", "package core_test\nfunc f(c checker) { c.Decide(a, b, c, d) }", 0},
 		{"a local named core", "internal/x/x_test.go", "package x\n" + imp + "func f(core checker) { core.Decide(a, b, c, d) }", 0},
 	}

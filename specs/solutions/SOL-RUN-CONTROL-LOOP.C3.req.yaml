@@ -2,11 +2,11 @@ id: SOL-RUN-CONTROL-LOOP.C3
 type: criterion
 title: A stall is reported as a fault and cleared when deciding resumes
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A gap in deciding longer than the configured bound is reported as a fault of the system, naming when the gap began and how long it lasted, on the artefact's own log and status; the fault ends at the first decision taken within the bound again, and two overlapping causes of delay report one stall. Out of scope: presenting the fault in the home-automation system (TSK-HOME-AUTOMATION).
+text: |
+  A gap in deciding longer than the configured bound is reported as a fault of the system, naming when the gap began and how long it lasted, as one log line when the stall begins and one when it ends and as a stall state the loop holds for later readers; the fault ends at the first decision taken within the bound again, and two overlapping causes of delay report one stall. The log lines are read by the installer on the host (PER-INSTALLER-001), so they are in plain words the installer can act on holding only what ships, with no graph identifiers, and a test checks the wording as the configuration report's plain-words test does. While a stall lasts no command is sent or re-sent from a decision older than the bound, so the device fail-safe engages. Reporting never makes deciding wait. Out of scope: presenting the fault in the home-automation system (TSK-HOME-AUTOMATION) and any new served endpoint.
 links:
   - target: SOL-RUN-CONTROL-LOOP
     type: criterion-of

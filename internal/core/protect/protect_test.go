@@ -1,6 +1,7 @@
 package protect_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -17,23 +18,24 @@ type step struct {
 }
 
 var (
-	// seenStopped and seenRunning are a tick on which the load is seen so; a
-	// tick that sees it stopped counts a pending stop, as the core does.
+	// seenStopped and seenRunning are a tick on which the load is judged so,
+	// settled past the response time of any start commanded.
 	seenStopped = step{"seen stopped", func(s State, now time.Time) State {
-		return s.Observe(declared, Stopped, now).TookEffect(declared, now)
+		return s.Reconcile(declared, Stopped, true, now)
 	}}
-	seenRunning = step{"seen running", func(s State, now time.Time) State { return s.Observe(declared, Running, now) }}
-	commandOff  = step{"commanded off", func(s State, now time.Time) State { return s.Stopped(now) }}
-	started     = step{"started", func(s State, now time.Time) State { return s.Started(declared, now) }}
-	left        = step{"left its running state", func(s State, now time.Time) State { return s.Left(declared, now) }}
-	lost        = step{"lost", func(s State, _ time.Time) State { return s.Lost() }}
-	unknown     = step{"returned unknown", func(s State, now time.Time) State { return s.Unknown(now) }}
-	enforced    = step{"alternative enforces", func(s State, now time.Time) State { return s.Enforced(declared, now) }}
+	seenRunning = step{"seen running", func(s State, now time.Time) State {
+		return s.Reconcile(declared, Running, true, now)
+	}}
+	commandOff = step{"commanded off", func(s State, now time.Time) State { return s.Stopped(now) }}
+	started    = step{"started", func(s State, now time.Time) State { return s.Started(declared, now) }}
+	lost       = step{"lost", func(s State, _ time.Time) State { return s.Lost() }}
+	unknown    = step{"returned unknown", func(s State, now time.Time) State { return s.Unknown(now) }}
+	enforced   = step{"alternative enforces", func(s State, now time.Time) State { return s.Enforced(declared, now) }}
 )
 
 // REQ-PROTECTION-STATE-UNKNOWN-001.C3, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
-// every path that marks a stop pending (a command to off, a self-stop seen,
-// leaving the running state, a fail-safe stop while lost, a return with the
+// every path that marks a stop pending (a command to off, a self-stop judged
+// level-wise, a fail-safe stop while lost, a return with the
 // run state unknown, being lost again while it is still unknown) counts it
 // once when it takes effect, whatever caused it; a load that cannot be
 // running makes no stop; one possible stop is counted once however many paths
@@ -47,9 +49,11 @@ func TestEveryMarkedStopCountsOnce(t *testing.T) {
 	}{
 		{"commanded off", Running, []step{commandOff, seenStopped}, 1},
 		{"a self-stop seen", Running, []step{seenRunning, seenStopped}, 1},
-		{"left its running state while running", Running, []step{left}, 1},
-		{"left its running state while stopped", Stopped, []step{left}, 0},
-		{"left its running state while unknown", Unknown, []step{left}, 1},
+		{"a self-stop judged without a change of what was seen", Running, []step{seenStopped}, 1},
+		{"a self-stop, then a self-resume, then a self-stop", Running,
+			[]step{seenStopped, seenRunning, seenStopped}, 2},
+		{"seen stopped while stopped", Stopped, []step{seenStopped}, 0},
+		{"started, then seen stopped", Stopped, []step{started, seenStopped}, 1},
 		{"lost while running, seen stopped", Running, []step{lost, seenStopped}, 1},
 		{"lost while running, seen running, then started again", Running,
 			[]step{lost, seenRunning, commandOff, started}, 1},
@@ -147,7 +151,7 @@ func TestSeenRunningOnReturnWhileHeldStoppedHasStarted(t *testing.T) {
 	d := Declared{MinOn: 10 * time.Minute, StopPeriod: time.Hour}
 	s := Begin(coretest.T0, Running, Running).Stopped(coretest.At(time.Minute)).Lost()
 	back := coretest.At(5 * time.Minute)
-	s = s.Observe(d, Running, back)
+	s = s.Reconcile(d, Running, true, back)
 	if !s.Known || !s.Running || !s.StartedAt.Equal(back) || s.StopPending || len(s.Stops) != 1 {
 		t.Fatalf("got known %v running %v started %v pending %v stops %v; want started at the return, the stop counted",
 			s.Known, s.Running, s.StartedAt, s.StopPending, s.Stops)
@@ -156,3 +160,63 @@ func TestSeenRunningOnReturnWhileHeldStoppedHasStarted(t *testing.T) {
 		t.Fatal("the minimum on time does not run from the return")
 	}
 }
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, DEC-LAYERED-PURE-DECISION-CORE:
+// the record follows the run state judged from the data level-wise. A load
+// judged running while the record holds it stopped, with no commanded stop it
+// has yet to follow, has started by itself; a commanded start not yet past its
+// response time is not undone by a judgement of stopped; a commanded stop the
+// load still ignores is no new start; and every judgement is a fixed point.
+func TestReconcileIsLevelWise(t *testing.T) {
+	d := Declared{MinOn: 10 * time.Minute, MinOff: 10 * time.Minute, MaxStops: 5, StopPeriod: time.Hour}
+	at := func(m int) time.Time { return coretest.At(time.Duration(m) * time.Minute) }
+	type tick struct {
+		f       Found
+		settled bool
+	}
+	for _, c := range []struct {
+		name        string
+		s           State
+		ticks       []tick
+		running     bool
+		started     time.Time
+		stops       int
+		stopPending bool
+	}{
+		{"self-resume of a load held stopped", Begin(at(0), Stopped, Stopped),
+			[]tick{{Running, true}}, true, at(1), 0, false},
+		{"self-stop of a load held running, seen stopped from the start", Begin(at(0), Running, Stopped),
+			[]tick{{Stopped, true}}, false, at(0), 1, false},
+		{"a commanded start not yet past its response time", Begin(at(0), Stopped, Stopped).Started(d, at(0)),
+			[]tick{{Stopped, false}}, true, at(0), 0, false},
+		{"a commanded start past its response time, not followed", Begin(at(0), Stopped, Stopped).Started(d, at(0)),
+			[]tick{{Stopped, false}, {Stopped, true}}, false, at(0), 1, false},
+		{"a commanded stop the load still ignores", Begin(at(0), Running, Running).Stopped(at(0)),
+			[]tick{{Running, true}}, false, at(0), 0, true},
+		{"a commanded stop, followed, then a self-resume", Begin(at(0), Running, Running).Stopped(at(0)),
+			[]tick{{Stopped, true}, {Running, true}}, true, at(2), 1, false},
+		{"lost while running, back running", Begin(at(0), Running, Running).Lost(),
+			[]tick{{Running, true}}, true, at(0), 0, true},
+		{"lost while running, back stopped", Begin(at(0), Running, Running).Lost(),
+			[]tick{{Stopped, true}}, false, at(0), 1, false},
+		{"an unknown judgement", Begin(at(0), Running, Running), []tick{{Unknown, true}}, true, at(0), 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := c.s
+			for i, k := range c.ticks {
+				now := at(i + 1)
+				s = s.Reconcile(d, k.f, k.settled, now)
+				if again := s.Reconcile(d, k.f, k.settled, now); !sameState(again, s) {
+					t.Fatalf("tick %d not a fixed point: %+v then %+v", i, s, again)
+				}
+			}
+			if s.Running != c.running || !s.StartedAt.Equal(c.started) || len(s.Stops) != c.stops ||
+				s.StopPending != c.stopPending {
+				t.Fatalf("got %+v; want running %v started %s, %d stops, pending %v", s, c.running, c.started,
+					c.stops, c.stopPending)
+			}
+		})
+	}
+}
+
+func sameState(a, b State) bool { return reflect.DeepEqual(a, b) }

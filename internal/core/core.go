@@ -570,19 +570,68 @@ type Decision struct {
 // stopped; and a self-stopped one is resumed a bounded number of times, each
 // resume a start proposed from off on the same path.
 func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) {
+	return cfg.decide(in, prev, now, nil)
+}
+
+// Received writes the command the load gate passed for a decision back into
+// the core's state as the command in force
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). It is the state the decision
+// step gives for the same configuration, inputs, previous state and time had
+// it decided passed, which the gate never sets above the decided command: so
+// the core never believes a command the load did not receive. A start the
+// gate refused leaves the load off as far as the core is concerned, so it is
+// never read as a load that failed to follow it, and a resume the gate held
+// back is not counted as sent. With passed equal to the decided command it is
+// the decision step's own next state.
+func Received(cfg Config, in Inputs, prev State, now time.Time, passed Command) State {
+	_, next := cfg.decide(in, prev, now, &passed)
+	return next
+}
+
+// decide is the decision step, with passed, where it is set, the command the
+// load gate passed for it in place of the decided one ([Received]).
+func (cfg Config) decide(in Inputs, prev State, now time.Time, passed *Command) (Decision, State) {
 	if cfg.lost(in, now) {
 		return cfg.decideLost(prev, now) // REQ-LOST-LOAD-001
 	}
+	t := cfg.observe(in, prev, now)
+	d := t.propose(passed)
+	return t.record(d)
+}
+
+// tick is one connected decision in progress: what [Config.observe] brought
+// up to date and every later phase of the decision reads.
+type tick struct {
+	cfg                  Config
+	ctl                  continuous.Config
+	in                   Inputs
+	prev, next           State
+	now                  time.Time
+	reports              []Report
+	siteFresh, drawFresh bool
+	seen                 protect.Found
+	lapsed               bool
+	// cmdW is the command in force, read by every rule; standW the command
+	// the load stands under, kept where it has left its commanded state.
+	cmdW, standW                    float64
+	foundRunning, left, resumed, on bool
+}
+
+// observe brings the decision step's memory up to date with the tick's
+// measurements ([Decide]).
+func (cfg Config) observe(in Inputs, prev State, now time.Time) *tick {
+	t := &tick{cfg: cfg, in: in, prev: prev, now: now}
 	ctl := cfg.Control
 	ctl.FloorW, ctl.Site = cfg.Load.FloorW, cfg.Site
-	reports := cfg.reports(in.Observed)
+	t.reports = cfg.reports(in.Observed)
 	stepW := prev.StepW
 	if o := in.Observed.StepW; o > ctl.StepW && o > stepW {
 		stepW = o // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: kept thereafter
 	}
 	ctl.AppliedStepW = stepW // only ever lowers a command (continuous.Config.Applied)
-	siteFresh := cfg.Site.Fresh(in.Site, now)
-	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
+	t.ctl = ctl
+	t.siteFresh = cfg.Site.Fresh(in.Site, now)
+	t.drawFresh = cfg.Load.Draw.Fresh(in.LoadDraw, now)
 	// The next state is the previous one carried forward: every field is kept
 	// unless this tick changes it on purpose ([State]). The fields a connected
 	// tick sets afresh are set here or where their rule runs below.
@@ -605,7 +654,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// REQ-PROTECTION-STATE-UNKNOWN-001: the protection state follows
 	// the load's observed run state on every tick, assumed the most
 	// restrictive where it is not known.
-	seen := cfg.observed(in, drawFresh)
+	t.seen = cfg.observed(in, t.drawFresh)
 	// cmdW is the command in force, read by every rule below: the stale-data
 	// hold, the start rules, the declared protections, the floor lift, the
 	// reductions and the bookkeeping. DEC-DEVICES-OWN-THEIR-FAIL-SAFE: while
@@ -614,10 +663,10 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// the core is concerned, and the restart is a start judged like any other,
 	// at no more than its floor ([State.Restart]). A load seen running on its
 	// return is taken over at no more than its floor.
-	lapsed := !prev.LostSince.IsZero()
-	cmdW := prev.Command.W
-	if lapsed && seen != protect.Running {
-		cmdW = 0
+	t.lapsed = !prev.LostSince.IsZero()
+	t.cmdW = prev.Command.W
+	if t.lapsed && t.seen != protect.Running {
+		t.cmdW = 0
 		// The declared alternative reduction was engaged on a command that
 		// no longer holds, so it does not hold either.
 		next.ReducedAt, next.Alternative = time.Time{}, false
@@ -630,18 +679,27 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// tolerance does, judged by [continuous.State.Observe] from the
 	// measurement alone, never from a run state or a floor
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-	holds := cmdW > 0 && !lapsed && !prev.Command.Keep
-	next.Control = prev.Control.Observe(ctl, cmdW, in.LoadDraw, drawFresh, holds, now)
+	holds := t.cmdW > 0 && !t.lapsed && !prev.Command.Keep
+	next.Control = prev.Control.Observe(ctl, t.cmdW, in.LoadDraw, t.drawFresh, holds, now)
 	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
 		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)
 	switch {
-	case siteFresh && drawFresh:
+	case t.siteFresh && t.drawFresh:
 		next.StaleSince = time.Time{}
 	case next.StaleSince.IsZero():
 		next.StaleSince = now
 	}
+	t.next = next
+	t.protection()
+	return t
+}
 
+// protection brings the protection state up to the tick's observation, and
+// finds whether the load runs with no command to run of the core's holding
+// at it.
+func (t *tick) protection() {
+	cfg, in, prev, now, next := t.cfg, t.in, t.prev, t.now, &t.next
 	// foundRunning: found running with no command to run of the core's
 	// holding at it, by its report or by its draw alike, so at no more than
 	// its floor on that decision (OBL-SAFETY-001.C7); raises follow from the
@@ -649,75 +707,67 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// return from a lost stretch, where its device fail-safe, not the core,
 	// commanded it: it has started, and a command to off is a stop the
 	// protections hold (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
-	found := seen
-	if prev.Protect.Begun.IsZero() {
-		if cmdW > 0 && !prev.Command.Keep {
-			found = protect.Running
-		}
-		next.Protect = protect.Begin(now, found, seen)
-	} else {
-		next.Protect = prev.Protect.Observe(cfg.Load.Protections, seen, now)
+	found := t.seen
+	if prev.Protect.Begun.IsZero() && t.cmdW > 0 && !prev.Command.Keep {
+		found = protect.Running
 	}
-	foundRunning := false
-	if (prev.Protect.Begun.IsZero() || lapsed) && found == protect.Running && !(cmdW > 0) {
-		foundRunning = true
+	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, t.drawFresh, now)
+	if (prev.Protect.Begun.IsZero() || t.lapsed) && found == protect.Running && !(t.cmdW > 0) {
+		t.foundRunning = true
 		if in.RunState == protect.Running {
-			cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
+			t.cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
 		}
-	}
-	// REQ-PROTECTION-STATE-UNKNOWN-001: where its run state is unknown on its
-	// return from a lost stretch, it is taken as having both just started and
-	// just stopped.
-	if lapsed && seen == protect.Unknown {
-		next.Protect = next.Protect.Unknown(now)
-	}
-	if !in.Available && seen == protect.Stopped || in.Fault {
-		// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the load has left its
-		// running state by itself; its protections do not hold the command.
-		// A faulted load has, whether or not it still draws
-		// (OBL-SAFETY-001.C13).
-		next.Protect = next.Protect.Left(cfg.Load.Protections, now)
 	}
 	if prev.Command.Keep && !next.Protect.Running {
-		cmdW = 0 // left off: a load that runs is at no more than the kept level
+		t.cmdW = 0 // left off: a load that runs is at no more than the kept level
 	}
-	// The load runs by a command to run of the core's that still holds at it,
-	// or as found at the first decision. One sent before a lost stretch does
-	// not hold (cmdW), so to a load not seen running on its return the next
-	// command to run is a start the protections hold
-	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
-	//
-	// DEC-LAYERED-PURE-DECISION-CORE:
-	// a load that has left its commanded state by itself is not held running
-	// by the system, so its resume is a start like any other. Where a resume
-	// is due, the command in force the shared path sees is off, and the
-	// stale-data hold, the start rules, the protection gate and the reduction
-	// for the site's import limit judge the start it proposes; the resume is
-	// that start, where it is one at or above the floor. Otherwise the load
-	// keeps the command it stands under (standW), judged on the same path and
-	// never raised: a load stopped by itself under a standing command is not
-	// sent off and started again later.
-	standW := cmdW
-	left := cfg.left(ctl, in, prev, drawFresh)
-	resumed := false
+}
+
+// propose is every path's proposal for the tick, with passed, where it is
+// set, the command the load gate passed for it ([Received]).
+//
+// The load runs by a command to run of the core's that still holds at it, or
+// as found at the first decision. One sent before a lost stretch does not
+// hold (cmdW), so to a load not seen running on its return the next command
+// to run is a start the protections hold
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+//
+// DEC-LAYERED-PURE-DECISION-CORE: a load that has left its commanded state by
+// itself is not held running by the system, so its resume is a start like
+// any other. Where a resume is due, the command in force the shared path sees
+// is off, and the stale-data hold, the start rules, the protection gate and
+// the reduction for the site's import limit judge the start it proposes; the
+// resume is that start, where it is one at or above the floor and the load
+// gate passed it. Otherwise the load keeps the command it stands under
+// (standW), judged on the same path and never raised: a load stopped by
+// itself under a standing command is not sent off and started again later.
+func (t *tick) propose(passed *Command) Decision {
+	cfg, ctl, in, now, next := t.cfg, t.ctl, t.in, t.now, &t.next
+	t.standW = t.cmdW
+	t.left = cfg.left(ctl, in, t.prev, t.drawFresh)
 	var d Decision
 	var stretch continuous.CapStretch
-	if left && !in.Satisfied && next.Retries < cfg.RetryCount && cfg.spaced(next.RetriedAt, now) {
-		r, c, rs := cfg.propose(ctl, in, 0, false, next, siteFresh, drawFresh, now)
-		if resumed = !r.Command.Keep && r.Command.W >= cfg.Load.FloorW; resumed {
-			d, next.Control, stretch, cmdW = r, c, rs, 0
+	if t.left && !in.Satisfied && next.Retries < cfg.RetryCount && cfg.spaced(next.RetriedAt, now) {
+		r, c, rs := cfg.propose(ctl, in, 0, false, *next, t.siteFresh, t.drawFresh, now)
+		t.resumed = !r.Command.Keep && r.Command.W >= cfg.Load.FloorW &&
+			(passed == nil || !passed.Keep && passed.W >= r.Command.W)
+		if t.resumed {
+			d, next.Control, stretch, t.cmdW = r, c, rs, 0
 		}
 	}
-	if !resumed {
-		d, next.Control, stretch = cfg.propose(ctl, in, standW, foundRunning, next, siteFresh, drawFresh, now)
+	if !t.resumed {
+		d, next.Control, stretch = cfg.propose(ctl, in, t.standW, t.foundRunning, *next, t.siteFresh, t.drawFresh, now)
+	}
+	if passed != nil {
+		d.Command = Command{W: math.Min(d.Command.W, passed.W), Keep: passed.Keep}
 	}
 	next.LimitCap = stretch
 	if in.Fault {
 		next.Restart = BindingFault // OBL-SAFETY-001.C13: restarted at no more than its floor
 	}
-	on := foundRunning || cmdW > 0
+	t.on = t.foundRunning || t.cmdW > 0
 	if in.Available {
-		cfg.pursue(ctl, in, cmdW, d.Command.W, drawFresh, &next, now)
+		cfg.pursue(ctl, in, t.cmdW, d.Command.W, t.drawFresh, next, now)
 		if next.Alternative && !in.Fault && d.Binding != BindingLost {
 			d.Binding = BindingAlternative
 		}
@@ -735,37 +785,50 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// BindingStale), the stale path's hold or lowering stands, to at most the
 	// lower of the previous command and the floor (OBL-SAFETY-001), and its
 	// stale grace stops the load as before.
-	if on && siteFresh && drawFresh && d.Command.W > 0 && d.Command.W < cfg.Load.FloorW {
+	if t.on && t.siteFresh && t.drawFresh && d.Command.W > 0 && d.Command.W < cfg.Load.FloorW {
 		d.Command.W = cfg.Load.FloorW
 	}
-	if left && !resumed {
-		d.Command.W = math.Min(d.Command.W, standW) // a standing command is kept, never raised
+	if t.left && !t.resumed {
+		d.Command.W = math.Min(d.Command.W, t.standW) // a standing command is kept, never raised
 	}
-	d.Reports = reports
+	if passed != nil {
+		d.Command = *passed // what the load received
+	}
+	d.Reports = t.reports
+	return d
+}
+
+// record keeps the decision's bookkeeping: the protection state, the
+// controller's record of the command, the restart and retries, and what the
+// load is counted at, and sets the command in force.
+func (t *tick) record(d Decision) (Decision, State) {
+	cfg, ctl, in, prev, now, next := t.cfg, t.ctl, t.in, t.prev, t.now, &t.next
 	// A load whose run state is unknown may run: a command to off stops it.
 	// A stop the core commands to a load that has stopped by itself is no
 	// further stop.
 	switch {
 	case d.Command.Keep:
-	case (on || !next.Protect.Known) && !(d.Command.W > 0):
-		if stops(next.Protect, on) {
+	case (t.on || !next.Protect.Known) && !(d.Command.W > 0):
+		if stops(next.Protect, t.on) {
 			next.Protect = next.Protect.Stopped(now)
 		}
 		if in.Request.Kind != RequestStop && in.Available && !in.Fault {
 			next.AutoStoppedAt = now
 		}
-	case !on && d.Command.W > 0:
+	case !t.on && d.Command.W > 0 && !next.Protect.Running:
+		// A start is a command to run a load the record does not hold
+		// running; a resume of one it holds running (it reports running at
+		// no draw) is none (DEC-LAYERED-PURE-DECISION-CORE).
 		next.Protect = next.Protect.Started(cfg.Load.Protections, now)
 	}
 	// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the one pending stop counts
-	// once, when the load is seen stopped (by its report, by its measured
-	// draw, or by leaving its running state by itself), when it is next
-	// started ([protect.State.Started]), or, only where it is the core's own
-	// commanded stop, when the alternative reduction enforces it
+	// once, when the load is judged stopped, through the same level-wise step
+	// as at the start of the decision, so a stop commanded to a load already
+	// seen stopped counts now ([Config.reconcile]); when it is next started
+	// ([protect.State.Started]); or, only where it is the core's own commanded
+	// stop, when the alternative reduction enforces it
 	// ([protect.State.Enforced]); never while the load runs by the record.
-	if seen == protect.Stopped {
-		next.Protect = next.Protect.TookEffect(cfg.Load.Protections, now)
-	}
+	next.Protect = cfg.reconcile(next.Protect, t.seen, in, t.drawFresh, now)
 	if next.Alternative {
 		next.Protect = next.Protect.Enforced(cfg.Load.Protections, now)
 	}
@@ -779,9 +842,9 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// usual excess on them as on every other start
 	// (REQ-IMPORT-CUT-001.C3). Either has a command record
 	// already, so fromW changes only the forgetting.
-	if d.Command != prev.Command || lapsed || resumed {
-		fromW := cmdW
-		if lapsed || prev.Command.Keep {
+	if d.Command != prev.Command || t.lapsed || t.resumed {
+		fromW := t.cmdW
+		if t.lapsed || prev.Command.Keep {
 			fromW = 0
 		}
 		next.Control = next.Control.Changed(ctl, now, fromW, d.Command.W)
@@ -790,7 +853,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	if d.Command.W > 0 && !d.Command.Keep {
 		next.Restart = "" // the restart or resume at no more than the floor is made
 	}
-	cfg.retry(ctl, in, &d, &next, left, resumed, drawFresh, now)
+	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, now)
 	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
 		FailSafeUnconfirmed: !in.FailSafeConfirmed}
 	// REQ-LOST-LOAD-001.C4: the higher of the command in force and the latest
@@ -802,7 +865,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	// load may draw, never a command to it, and a load whose run state is
 	// unknown on its return may still draw what it was counted at while lost.
 	bound := prev.Command.W
-	if lapsed {
+	if t.lapsed {
 		bound = prev.LostCountedW
 	}
 	d.CountedW = math.Max(bound, d.Command.W)
@@ -810,7 +873,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
 	next.Command = d.Command
-	return d, next
+	return d, *next
 }
 
 // lost reports whether the load is lost at now: it has never reported, or its
@@ -902,9 +965,15 @@ func (cfg Config) propose(ctl continuous.Config, in Inputs, cmdW float64, foundR
 // one sent before a lost stretch does not, and the restart that ends it is
 // judged from when it is sent ([State.SentAt]).
 func (cfg Config) left(ctl continuous.Config, in Inputs, prev State, drawFresh bool) bool {
-	return prev.LostSince.IsZero() && in.Available && !in.Fault && !prev.Command.Keep &&
-		prev.Command.W >= cfg.Load.FloorW && drawFresh && !ctl.Drawing(in.LoadDraw.Value) &&
-		ctl.Responded(prev.SentAt, in.LoadDraw.Received)
+	return prev.LostSince.IsZero() && cfg.leftCommand(ctl, in, prev.Command, prev.SentAt, drawFresh)
+}
+
+// leftCommand is [Config.left] for the command in force cmd, sent at sentAt,
+// still holding at the load: the one measured-draw rule both the decision
+// step and [Config.Track] read.
+func (cfg Config) leftCommand(ctl continuous.Config, in Inputs, cmd Command, sentAt time.Time, drawFresh bool) bool {
+	return in.Available && !in.Fault && !cmd.Keep && cmd.W >= cfg.Load.FloorW && drawFresh &&
+		!ctl.Drawing(in.LoadDraw.Value) && ctl.Responded(sentAt, in.LoadDraw.Received)
 }
 
 // spaced reports whether a resume may be sent at now: none has been sent in

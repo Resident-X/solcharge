@@ -1,0 +1,12 @@
+id: SOL-RUN-CONTROL-LOOP.C8
+type: criterion
+title: Uncertain configuration, fail-safe or readings hold a load back
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The gate is built only from a configuration the validate command accepts, so a refused configuration commands no load. A load whose fail-safe is not confirmed armed for its current link gets no more than its floor. While the site's import reading is stale nothing is started or raised and the command in force passes, so guaranteed draw already running continues; while a load's own draw reading is stale it gets no more than its floor. Freshness is judged by the decision core's own rule, which never reads a source's clock. A test shows a refused configuration building no gate, each hold acting on a core request to raise or start, guaranteed draw continuing through stale import, and a source with a skewed clock getting the same verdict as one with a correct clock.
+links:
+  - target: SOL-RUN-CONTROL-LOOP
+    type: criterion-of

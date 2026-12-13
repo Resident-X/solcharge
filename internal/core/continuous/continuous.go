@@ -627,9 +627,21 @@ func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
+	return cfg.CapHeadroom(in.CapW, in.Grid.Value, cmdW, newestW), true
+}
+
+// CapHeadroom is the one headroom rule under an import cap: the most the load
+// may draw under capW on a site reading of gridW, with surplusW the surplus
+// that reading shows with the load counted at the low end of its draw. A load
+// whose command in force, cmdW, is below what it draws, for example one still
+// moving toward a lower command, is counted at no more than that command, so
+// the headroom is never counted as more than the command against the grid
+// reading leaves (REQ-RAISE-UNDER-CAP-001). It is in whole steps, rounded
+// down.
+func (cfg Config) CapHeadroom(capW, gridW, cmdW, surplusW float64) float64 {
 	// REQ-RAISE-UNDER-CAP-001: the range's low end, and the projection of
 	// an overdraw onto the new command (the command against the grid reading).
-	return cfg.step(in.CapW + math.Min(math.Max(cmdW, 0)-in.Grid.Value, newestW)), true
+	return cfg.step(capW + math.Min(math.Max(cmdW, 0)-gridW, surplusW))
 }
 
 // bound is next held to the ceiling: a start or rise never above it, never

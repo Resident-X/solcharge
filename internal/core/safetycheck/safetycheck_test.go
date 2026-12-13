@@ -260,7 +260,8 @@ var (
 )
 
 // stream judges commands one a minute from t0, each against fresh inputs that
-// report the load stopped at the first, and returns the failures.
+// report the load stopped at the first and show it drawing the command before
+// after it, so it follows every command, and returns the failures.
 func stream(c core.Config, cmds []core.Command, edit func(i int, in *core.Inputs)) []string {
 	rec := &recorder{}
 	chk := New(rec)
@@ -269,6 +270,8 @@ func stream(c core.Config, cmds []core.Command, edit func(i int, in *core.Inputs
 		in := coretest.Fresh(now)
 		if i == 0 {
 			in.RunState = protect.Stopped
+		} else {
+			in.LoadDraw = coretest.R(cmds[i-1].W, now)
 		}
 		if edit != nil {
 			edit(i, &in)
@@ -486,11 +489,16 @@ func TestCheckTakesAKeptCommandOnlyWhileRunStateIsUnknown(t *testing.T) {
 func TestUnavailableStopIsNotJudgedButCounts(t *testing.T) {
 	c := pcfg(protect.Declared{MinOn: 5 * time.Minute, MaxStops: 1, StopPeriod: 30 * time.Minute})
 	cmds := seq(31, w(0), 2, w(1400), 1, w(0), 6, w(1400), 1, w(0)) // unavailable at the first stop, minute 33
-	errs := stream(c, cmds, func(i int, in *core.Inputs) { in.Available = i != 33 })
+	unavailable := func(i int, in *core.Inputs) {                   // an unavailable load cannot take power
+		if in.Available = i != 33; !in.Available {
+			in.LoadDraw.Value = 0
+		}
+	}
+	errs := stream(c, cmds, unavailable)
 	if len(errs) != 1 || !strings.Contains(errs[0], "limit of 1 stops") || !strings.Contains(errs[0], "(1 counted)") {
 		t.Errorf("%v, want one failure, the stop at minute 40 beyond the limit the unavailable stop counts toward", errs)
 	}
-	if errs := stream(c, cmds[:34], func(i int, in *core.Inputs) { in.Available = i != 33 }); len(errs) != 0 {
+	if errs := stream(c, cmds[:34], unavailable); len(errs) != 0 {
 		t.Errorf("the unavailable stop alone: %v, want no failure", errs)
 	}
 }
@@ -1406,5 +1414,33 @@ func TestRequestFollowedBeyondAHigherConstraintFails(t *testing.T) {
 		if without := run(c, x.peakW, x.steps, false); fmt.Sprint(without) != fmt.Sprint(got) {
 			t.Errorf("%s: with the request %v, without it %v; want the same", x.name, got, without)
 		}
+	}
+}
+
+// DEC-LAYERED-PURE-DECISION-CORE, OBL-SAFETY-001.C6: the check's run record
+// follows the run state observed level-wise on every tick, not only on a
+// change of it. A load commanded on that never draws, observed stopped
+// throughout, has stopped by itself once its response time has passed: the
+// command to off that follows stops nothing, so its minimum on time does not
+// judge it, and the start after it is judged from that stop, inside its
+// minimum off time. A load commanded off that still draws is answering that
+// stop, not starting by itself.
+func TestRunRecordIsReconciledLevelWise(t *testing.T) {
+	c := pcfg(protect.Declared{MinOn: 5 * time.Minute, MinOff: 5 * time.Minute})
+	never := func(_ int, in *core.Inputs) { in.LoadDraw.Value = 0 }
+	errs := stream(c, seq(6, w(0), 2, w(1400), 1, w(0), 1, w(1400)), never)
+	if len(errs) != 1 || !strings.Contains(errs[0], "minimum off time") || !strings.Contains(errs[0], "2m0s after") {
+		t.Errorf("a start never followed: %v, want one failure, the start 2 min after the stop by itself", errs)
+	}
+	// Commanded on at 6, followed, then off at 12 while it still draws to 14,
+	// then on at 18: the stop at 12 is the one stop, and the start at 18 is
+	// judged from it, at 6 min, once the minimum off time has passed.
+	ignores := func(i int, in *core.Inputs) {
+		if i == 13 || i == 14 {
+			in.LoadDraw.Value = 1400
+		}
+	}
+	if errs := stream(c, seq(6, w(0), 6, w(1400), 6, w(0), 6, w(1400)), ignores); len(errs) != 0 {
+		t.Errorf("a stop followed late: %v, want no failure", errs)
 	}
 }

@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: The control mode decides on every site measurement and every timer within the bound, reports a stall, and reckons local time across clock changes
 status: active
-version: 1
+version: 2
 text: |
-  Runs the pure decision core inside the control mode on an injected clock: a decision follows each new site measurement within the configured bound without waiting for a periodic tick, time-dependent conditions fall due with no inputs arriving, a gap in deciding is reported as a fault of the system, and windows and days are reckoned in the site's configured local time with zone data carried in the artefact. It also builds the one simulated site (virtual clock, simulated site meter, a place for simulated devices) that this loop's own tests and every later test above the core drive.
+  Runs the pure decision core inside the control mode on an injected clock: a decision follows each new site measurement within the configured bound without waiting for a periodic tick, time-dependent conditions fall due with no inputs arriving, a gap in deciding is reported as a fault of the system and stops control being refreshed, and windows and days are reckoned in the site's configured local time with zone data carried in the artefact. It builds the one load interface and the one gate every command to any load passes, whichever path issued it (the control mode, the commissioning check, or any later one), so no path guards itself: the interface carries a command for every load kind (a level, on or off, keep, none) and a load's report, holds one registry of loads built from an accepted installation configuration, and a driver accepts only a passed command, a type only the gate can produce. The gate only ever lowers a command, judging a raise against hard limits, device protection, the import headroom under the lowest cap in force on the latest fresh reading, the fail-safe's confirmation for the current link, the freshness of the readings the raise relies on and, for the control mode, a covering commissioning pass; one decision's commands for all loads pass together, sharing the headroom and the site's hard limit. It reuses the decision core's own limit, headroom, freshness and protection rules, which the core exposes as a small pure seam with its decision contract unchanged, returns each passed command with the reason it was lowered, and writes the passed command back into the core's state as the command in force through one exported core function; per-load device-protection history is kept with the gate's state. It also builds the one simulated site (virtual clock, simulated site meter, a place for simulated devices) that this loop's own tests and every later test above the core drive. Build order: the gate first, proven alone with in-memory loads, then the loop on it. Placement: the run mode in the artefact's command; a new loop package that reads the clock and inputs; a new load package beside the device declarations for the interface and gate (not inside the declarations, which would mix them with run-time commands, and not inside the decision core, which the commissioning path would bypass); a new simulated-site package; and a pure local-day calendar in the core layer taking the configured zone, which energy accounting reuses rather than building its own. The installation configuration's existing mapping to the core's configuration is extended, not duplicated.
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
@@ -39,6 +39,18 @@ links:
     type: justified-by
   - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
     type: justified-by
+  - target: OBL-SAFETY-001.C4
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C2
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C3
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 brief reviewer (executor for crun-ab4e9265d71934fe)
+  fingerprint: 02835d23dcd4f21622d983e693b5355865e79ca8d4b7a342ffdbeaf3d4769e27
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-CONTROL-LOOP.C3
     class: new-condition

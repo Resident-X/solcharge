@@ -36,7 +36,7 @@ func TestExampleValidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the shipped example is refused:\n%v", err)
 	}
-	if len(in.Loads) != 1 || in.Loads[0].Declaration.Type != device.Charger.Type {
+	if len(in.Loads()) != 1 || in.Loads()[0].Declaration.Type != device.Charger.Type {
 		t.Errorf("the example does not describe one %s load", device.Charger.Type)
 	}
 	if !strings.Contains(ex, "0 means the site has no import limit") {

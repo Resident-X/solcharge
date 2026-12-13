@@ -1,0 +1,322 @@
+package load_test
+
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/load/loadtest"
+)
+
+// restartRig drives the gate and the decision core side by side over one
+// protected charger (minimum on time 10 minutes, minimum off time 5) whose
+// report a test sets at each tick, writing what the gate passed back into the
+// core's state as the command in force.
+type restartRig struct {
+	t     *testing.T
+	inst  *config.Installation
+	m     *loadtest.Memory
+	f     load.Paths
+	state core.State
+	check *safetycheck.Check
+}
+
+func newRestartRig(t *testing.T) *restartRig {
+	inst := installation(t, "protected-charger", "40", "5000")
+	m := loadtest.New(report(0, t0))
+	check := safetycheck.New(t)
+	check.Gated()
+	return &restartRig{t: t, inst: inst, m: m, f: gate(t, inst, m), check: check}
+}
+
+// tick sets the load's report to r at d after t0, then passes w by the path
+// with the site's reading fresh or stale, and steps the core on the same
+// report with a forced run at w. It returns what passed and the core's
+// decision and next state.
+func (g *restartRig) tick(d time.Duration, r load.Report, by caller, w float64, siteFresh bool,
+	passes map[string]bool) (load.Passed, core.Decision, core.State) {
+	g.t.Helper()
+	now := t0.Add(d)
+	g.m.Set(func(x *load.Report) { *x = r })
+	gr := site.Reading{Value: -4000, Received: now}
+	if !siteFresh {
+		gr.Received = now.Add(-time.Hour)
+	}
+	cmd := level(w)
+	if w < 0 {
+		cmd = load.Command{Kind: load.None}
+	}
+	p := passOne(g.t, g.f, g.m, by, cmd, measured{Grid: gr}, passes, now)
+	cfg := g.inst.CoreConfig(0, r.Voltage, now)
+	cin := r.Inputs(gr, 0)
+	cin.Request = core.Request{Kind: core.RequestForced, W: max(w, 0)}
+	cd, next := g.check.Decide(cfg, cin, g.state, now)
+	g.check.Passed(cfg, cin, now, p.Command().Core(), false)
+	g.state = core.Received(cfg, cin, g.state, now, p.Command().Core())
+	return p, cd, next
+}
+
+// at is a load drawing w at d after t0, reporting run.
+func at(d time.Duration, w float64, run protect.Found) load.Report {
+	r := report(w, t0.Add(d))
+	r.RunState = run
+	return r
+}
+
+// DEC-LAYERED-PURE-DECISION-CORE, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE,
+// OBL-SAFETY-001.C6, REQ-RAISE-UNDER-CAP-001.C3,
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1, .C3: a load runs, for the gate as for
+// the core, only while the one protection record holds it running. A restart
+// after the load stopped by itself, after a lost link it returns from stopped,
+// and on a return of unknown run state, is each a start: refused inside the
+// minimum off time, on a stale site reading and with no commissioning pass,
+// and left off (or, where it is not seen stopped, as it is at no more than its
+// floor, so the independent safety check sees no stop inside its minimum on
+// time), never the command in force; on the tick the stop shows, the core
+// reads each as a start too. Re-judging the same readings changes nothing, so
+// the minimum off time runs from the stop and the start passes once it is
+// over.
+func TestRestartIsJudgedAsStart(t *testing.T) {
+	const runW = 2300.0
+	start := func(g *restartRig) {
+		g.tick(0, at(0, 0, protect.Stopped), commissioning, 0, true, nil)
+		want(t, firstOf(g.tick(6*time.Minute, at(6*time.Minute, 0, protect.Stopped), commissioning, runW, true, nil)), runW, "")
+		want(t, firstOf(g.tick(7*time.Minute, at(7*time.Minute, runW, protect.Running), commissioning, runW, true, nil)), runW, "")
+	}
+	unknown := func(d time.Duration) load.Report {
+		r := at(d, 0, protect.Unknown)
+		r.Draw.Received = t0.Add(d - time.Hour) // no fresh draw, no run state reported
+		return r
+	}
+	for _, c := range []struct {
+		name string
+		// stop brings the started load to where the record holds it off from
+		// stopAt, and gives its report from then.
+		stop   func(g *restartRig)
+		stopAt time.Duration
+		report func(d time.Duration) load.Report
+		// mayRun: it is not seen stopped, so a refused start leaves it as it
+		// is at no more than its floor; unknown: its run state is unknown.
+		mayRun, unknown bool
+	}{
+		{name: "stopped by itself", stopAt: 8 * time.Minute,
+			report: func(d time.Duration) load.Report { return at(d, 0, protect.Stopped) }},
+		{name: "lost link, back seen stopped", stopAt: 10 * time.Minute,
+			stop: func(g *restartRig) {
+				r := at(7*time.Minute, runW, protect.Running) // no report since 7m: lost by 9m
+				g.tick(9*time.Minute, r, control, -1, true, covered)
+			},
+			report: func(d time.Duration) load.Report { return at(d, 0, protect.Stopped) }},
+		{name: "lost link, back of unknown run state", stopAt: 10 * time.Minute, mayRun: true, unknown: true,
+			stop: func(g *restartRig) {
+				g.tick(9*time.Minute, at(7*time.Minute, runW, protect.Running), control, -1, true, covered)
+			},
+			report: unknown},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := newRestartRig(t)
+			start(g)
+			if c.stop != nil {
+				c.stop(g)
+			}
+			off := func(p load.Passed, reason load.Reason) {
+				t.Helper()
+				if c.mayRun {
+					if p.Command().Kind != load.Keep || p.Command().W > floorW || p.Reason() != reason {
+						t.Errorf("passed %+v (%q), want it left as it is at no more than its floor (%q)", p.Command(), p.Reason(), reason)
+					}
+					return
+				}
+				want(t, p, 0, reason)
+			}
+			// On the tick the stop shows, and re-judged a minute later on the
+			// same readings: inside the minimum off time.
+			for _, d := range []time.Duration{c.stopAt, c.stopAt + time.Minute} {
+				p, cd, next := g.tick(d, c.report(d), control, runW, true, covered)
+				off(p, load.ReasonProtection)
+				if d == c.stopAt && !(cd.Resume || !next.Protect.Known || !next.Protect.Running) {
+					t.Errorf("at %s the core holds the load running (%+v): it does not read the restart as a start", d, next.Protect)
+				}
+			}
+			// The minimum off time over from the stop: still a start, so held
+			// on a stale site reading and with no commissioning pass.
+			over := c.stopAt + 5*time.Minute + time.Second
+			p, _, _ := g.tick(over, c.report(over), control, runW, false, covered)
+			off(p, load.ReasonSiteStale)
+			p, _, _ = g.tick(over, c.report(over), control, runW, true, nil)
+			off(p, load.ReasonNoPass)
+			// With every rule met it starts: re-judging moved nothing.
+			r := c.report(over)
+			if c.unknown {
+				r = at(over, 0, protect.Stopped)
+			}
+			p, _, _ = g.tick(over, r, control, runW, true, covered)
+			want(t, p, runW, "")
+		})
+	}
+}
+
+func firstOf(p load.Passed, _ core.Decision, _ core.State) load.Passed { return p }
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, DEC-LAYERED-PURE-DECISION-CORE:
+// whether a load runs is judged each decision by the core's one run-state
+// rule, so a load that reports running while it draws nothing is running, as
+// the predecessor held it: a command to run it is no start and passes as the
+// command in force, for the gate as for the core, however often it is
+// re-judged.
+func TestReportsRunningAtNoDrawIsNotAStart(t *testing.T) {
+	const runW = 2300.0
+	g := newRestartRig(t)
+	startAt6(g, runW)
+	for _, d := range []time.Duration{8 * time.Minute, 8 * time.Minute, 9 * time.Minute} {
+		p, _, next := g.tick(d, at(d, 0, protect.Running), control, runW, true, covered)
+		want(t, p, runW, "")
+		if !next.Protect.Running || !next.Protect.StartedAt.Equal(t0.Add(6*time.Minute)) {
+			t.Errorf("at %s the core does not hold the load running from its start: %+v", d, next.Protect)
+		}
+	}
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, OBL-SAFETY-001.C6: the sequence
+// the edge-triggered record let through. A load that reports running at no
+// draw, then draws by itself, then is cut while it still draws, has stopped
+// only once it is seen stopped after the cut, and the minimum off time runs
+// from the cut: a restart inside it is refused on every re-judgement and
+// passes once it is over.
+func TestCutWhileDrawingThenRestartIsHeldByMinimumOffTime(t *testing.T) {
+	const runW = 2300.0
+	g := newRestartRig(t)
+	startAt6(g, runW)
+	for _, d := range []time.Duration{8 * time.Minute, 9 * time.Minute} { // running at no draw
+		want(t, firstOf(g.tick(d, at(d, 0, protect.Running), control, runW, true, covered)), runW, "")
+	}
+	for _, d := range []time.Duration{10 * time.Minute, 16 * time.Minute} { // drawing by itself
+		want(t, firstOf(g.tick(d, at(d, runW, protect.Running), control, runW, true, covered)), runW, "")
+	}
+	cut := 17 * time.Minute
+	want(t, firstOf(g.tick(cut, at(cut, runW, protect.Running), control, 0, true, covered)), 0, "")
+	for _, d := range []time.Duration{cut + 30*time.Second, cut + 30*time.Second, cut + time.Minute, cut + 4*time.Minute} {
+		want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), 0, load.ReasonProtection)
+	}
+	over := cut + 5*time.Minute + time.Second
+	want(t, firstOf(g.tick(over, at(over, 0, protect.Stopped), control, runW, true, covered)), runW, "")
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a load that stopped by itself
+// and then draws again by itself has started by itself: it runs, so a command
+// to run it inside the minimum off time from its stop passes as it stands
+// rather than being refused as a start, and its minimum on time runs from that
+// start, for the gate as for the core.
+func TestSelfResumeIsAStartTheRecordFollows(t *testing.T) {
+	const runW = 2300.0
+	g := newRestartRig(t)
+	startAt6(g, runW)
+	g.tick(8*time.Minute, at(8*time.Minute, 0, protect.Stopped), control, runW, true, covered)
+	resume := 10 * time.Minute // inside the minimum off time from the stop at 8 min
+	for _, d := range []time.Duration{resume, resume, resume + time.Minute} {
+		p, _, next := g.tick(d, at(d, runW, protect.Running), control, runW, true, covered)
+		want(t, p, runW, "")
+		if !next.Protect.Running || !next.Protect.StartedAt.Equal(t0.Add(resume)) {
+			t.Errorf("at %s the core does not hold the load started by itself at %s: %+v", d, resume, next.Protect)
+		}
+		if gp := load.ProtectionOf(g.f, "car"); !gp.Running || !gp.StartedAt.Equal(t0.Add(resume)) {
+			t.Errorf("at %s the gate does not hold the load started by itself at %s: %+v", d, resume, gp)
+		}
+	}
+}
+
+// startAt6 starts the rig's load at 6 min, the commissioning check's start,
+// and sees it drawing at 7 min.
+func startAt6(g *restartRig, runW float64) {
+	g.t.Helper()
+	g.tick(0, at(0, 0, protect.Stopped), commissioning, 0, true, nil)
+	want(g.t, firstOf(g.tick(6*time.Minute, at(6*time.Minute, 0, protect.Stopped), commissioning, runW, true, nil)), runW, "")
+	want(g.t, firstOf(g.tick(7*time.Minute, at(7*time.Minute, runW, protect.Running), commissioning, runW, true, nil)), runW, "")
+}
+
+// rigStep is one tick of a run-state path: the load's report at d, and the
+// command a path issues (negative for none).
+type rigStep struct {
+	d   time.Duration
+	r   load.Report
+	by  caller
+	w   float64
+	cov map[string]bool
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, DEC-LAYERED-PURE-DECISION-CORE,
+// REQ-PROTECTION-STATE-UNKNOWN-001.C3: on every path a load's run state takes,
+// the gate's record and the core's follow the run state judged from the data
+// level-wise and agree on whether the load runs, when it last started and
+// stopped and whether a stop is pending uncounted; every tick is a fixed point, so judging
+// the same readings again at the same time passes the same command and moves
+// neither record.
+func TestEveryRunStatePathIsAFixedPoint(t *testing.T) {
+	const runW = 2300.0
+	min := func(m float64) time.Duration { return time.Duration(m * float64(time.Minute)) }
+	run := func(m float64, w float64, f protect.Found) rigStep {
+		return rigStep{min(m), at(min(m), w, f), control, runW, covered}
+	}
+	cmd := func(s rigStep, w float64) rigStep { s.w = w; return s }
+	lostAt := func(m float64) rigStep { // no report since 7 min: lost by m
+		return rigStep{min(m), at(7*time.Minute, runW, protect.Running), control, -1, covered}
+	}
+	unknownAt := func(m float64) rigStep {
+		r := at(min(m), 0, protect.Unknown)
+		r.Draw.Received = t0.Add(min(m) - time.Hour)
+		return rigStep{min(m), r, control, runW, covered}
+	}
+	for _, c := range []struct {
+		name    string
+		steps   []rigStep
+		running bool
+		started time.Duration
+		stopped time.Duration // checked where the load is off
+		pending bool          // a stop is pending, not yet counted
+	}{
+		{"stops by itself", []rigStep{run(8, 0, protect.Stopped)}, false, min(6), min(8), false},
+		{"missed response", []rigStep{cmd(run(17, 0, protect.Stopped), 0), run(23, 0, protect.Stopped),
+			run(24, 0, protect.Stopped)}, false, min(23), min(24), false},
+		{"reports running at no draw", []rigStep{run(8, 0, protect.Running)}, true, min(6), 0, false},
+		{"resumes by itself", []rigStep{run(8, 0, protect.Stopped), run(10, runW, protect.Running)}, true, min(10), 0, false},
+		{"cut while drawing", []rigStep{cmd(run(17, runW, protect.Running), 0), cmd(run(18, runW, protect.Running), 0)},
+			false, min(6), min(17), true},
+		{"cut while drawing, then seen stopped", []rigStep{cmd(run(17, runW, protect.Running), 0),
+			cmd(run(18, 0, protect.Stopped), 0)}, false, min(6), min(17), false},
+		{"lost link, back stopped", []rigStep{lostAt(9), run(10, 0, protect.Stopped)}, false, min(6), min(10), false},
+		{"lost link, back running", []rigStep{lostAt(9), run(10, runW, protect.Running)}, true, min(6), 0, true},
+		{"lost link, back unknown", []rigStep{lostAt(9), unknownAt(10)}, false, min(10), min(10), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := newRestartRig(t)
+			startAt6(g, runW)
+			for _, s := range c.steps {
+				p1, _, _ := g.tick(s.d, s.r, s.by, s.w, true, s.cov)
+				gp1, cp1 := load.ProtectionOf(g.f, "car"), g.state.Protect
+				p2, _, _ := g.tick(s.d, s.r, s.by, s.w, true, s.cov)
+				gp2, cp2 := load.ProtectionOf(g.f, "car"), g.state.Protect
+				if p1.Command() != p2.Command() || p1.Reason() != p2.Reason() || !reflect.DeepEqual(gp1, gp2) ||
+					!reflect.DeepEqual(cp1, cp2) {
+					t.Fatalf("at %s re-judging the same readings: passed %+v (%q) then %+v (%q); gate %+v then %+v; core %+v then %+v",
+						s.d, p1.Command(), p1.Reason(), p2.Command(), p2.Reason(), gp1, gp2, cp1, cp2)
+				}
+				if gp2.Known != cp2.Known || gp2.Running != cp2.Running || !gp2.StartedAt.Equal(cp2.StartedAt) ||
+					!gp2.StoppedAt.Equal(cp2.StoppedAt) || gp2.StopPending != cp2.StopPending {
+					t.Fatalf("at %s the gate's record %+v and the core's %+v disagree", s.d, gp2, cp2)
+				}
+			}
+			gp := load.ProtectionOf(g.f, "car")
+			if gp.Running != c.running || !gp.StartedAt.Equal(t0.Add(c.started)) || gp.StopPending != c.pending ||
+				!c.running && !gp.StoppedAt.Equal(t0.Add(c.stopped)) {
+				t.Fatalf("record %+v; want running %v, started at %s, stopped at %s, stop pending %v", gp, c.running,
+					c.started, c.stopped, c.pending)
+			}
+		})
+	}
+}

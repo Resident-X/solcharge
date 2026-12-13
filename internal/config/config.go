@@ -19,8 +19,13 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"time"
+
+	// The zone database is carried inside the artefact, so a host with none
+	// reads a site's zone all the same (DEC-SUPPORTED-PLATFORMS).
+	_ "time/tzdata"
 
 	"go.yaml.in/yaml/v3"
 
@@ -61,6 +66,9 @@ type Site struct {
 	// entitled to grid draw is stopped.
 	FallbackGrace time.Duration
 	Grid          Binding
+	// Zone is the site's local time zone, which local windows and local days
+	// are reckoned in (REQ-LOCAL-TIME-001).
+	Zone *time.Location
 }
 
 // Load is one controlled load (DEF-CONTROLLED-LOAD).
@@ -87,17 +95,78 @@ type Load struct {
 }
 
 // Installation is a configuration that passed every check. Nothing of a
-// refused file reaches it.
+// refused file reaches it. Only [Parse] makes one, and nothing outside this
+// package can change one: its values are read through accessors that hand out
+// copies, so what a holder does with them never reaches the installation, and
+// a copy of the struct carries the same values it read
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 type Installation struct {
-	Site   Site
-	Loads  []Load
-	Tuning Tuning
+	site   Site
+	loads  []Load
+	tuning Tuning
+	// accepted is set only by [Parse] on a configuration with no problem, so
+	// an installation built by hand is never taken for one the validate
+	// command accepted (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+	accepted bool
+}
+
+// Accepted reports whether the validate command's own reading accepted this
+// installation: true only for one [Parse] gave, never for one built by hand.
+func (in *Installation) Accepted() bool { return in != nil && in.accepted }
+
+// Site is a copy of the site's part of the installation.
+func (in *Installation) Site() Site { return in.site }
+
+// Tuning is a copy of the control tuning.
+func (in *Installation) Tuning() Tuning { return in.tuning }
+
+// Loads is a copy of every controlled load, in the file's order; changing it
+// changes nothing of the installation.
+func (in *Installation) Loads() []Load {
+	ls := make([]Load, len(in.loads))
+	for i, l := range in.loads {
+		ls[i] = l.clone()
+	}
+	return ls
+}
+
+// Load is a copy of load i, in the file's order.
+func (in *Installation) Load(i int) Load { return in.loads[i].clone() }
+
+// Clone is a copy of the installation that shares nothing with it, accepted
+// as it is.
+func (in *Installation) Clone() *Installation {
+	if in == nil {
+		return nil
+	}
+	c := *in
+	c.loads = in.Loads()
+	return &c
+}
+
+// clone is a copy of the load that shares nothing with it: its declaration's
+// lists and records are copied too, so neither the registry it was read
+// from nor a holder of the copy reaches the installation's.
+func (l Load) clone() Load {
+	d := &l.Declaration
+	if d.Protections != nil {
+		p := *d.Protections
+		d.Protections = &p
+	}
+	if d.FailSafe != nil {
+		f := *d.FailSafe
+		d.FailSafe = &f
+	}
+	d.States = slices.Clone(d.States)
+	d.Measurements = slices.Clone(d.Measurements)
+	d.Variants = slices.Clone(d.Variants)
+	return l
 }
 
 // The keys each section knows.
 var (
 	topKeys        = []string{"site", "loads", "tuning"}
-	siteKeys       = []string{"hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
+	siteKeys       = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
 	bindingKeys    = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	plausibleKeys  = []string{"min_w", "max_w"}
 	loadKeys       = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections"}
@@ -146,12 +215,16 @@ func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
 	}
 	top := r.section(root, root, "", topKeys)
 	f := &file{site: top.sub("site", siteKeys), tuning: top.sub("tuning", TuningKeys())}
-	in := &Installation{Site: readSite(f.site), Tuning: readTuning(f.tuning)}
+	in := &Installation{site: readSite(f.site), tuning: readTuning(f.tuning)}
 	f.in = in
-	in.Loads = f.readLoads(top, reg)
+	in.loads = f.readLoads(top, reg)
 	if rep := r.sorted(); len(rep) > 0 {
 		return nil, rep
 	}
+	// The installation keeps its own copy of each declaration, so a change
+	// to the registry it was read from never reaches it.
+	in.loads = in.Loads()
+	in.accepted = true
 	return in, nil
 }
 
@@ -190,7 +263,27 @@ func readSite(s *section) Site {
 		s.missing("fallback_grace", "how long data may stay stale before a load is stopped"+noDefault)
 	}
 	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set")
+	st.Zone = readZone(s)
 	return st
+}
+
+// readZone reads the site's local time zone: a name from the standard zone
+// database, which has no default (REQ-LOCAL-TIME-001). The database is read
+// from inside the artefact where the host has none.
+func readZone(s *section) *time.Location {
+	name, ok := s.text("zone")
+	if !ok {
+		if !s.has("zone") {
+			s.missing("zone", "the site's local time zone, named as the standard time zone database names it (such as Europe/London); it has no default and must be set")
+		}
+		return nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil || name == "Local" {
+		s.r.add(s.vals["zone"], join(s.path, "zone"), "%q is not a time zone of the standard time zone database; name the site's zone as the database does, such as Europe/London or Australia/Sydney", name)
+		return nil
+	}
+	return loc
 }
 
 // readBinding reads a measurement binding. Its freshness bound and plausible
@@ -468,7 +561,7 @@ func (f *file) checkRunnable(s *section, l Load) {
 	if l.HardLimitA > 0 && l.HardLimitA < floorA {
 		neverAt(s, "hard_limit_a", s.vals["hard_limit_a"], "%v A is below the device type's lowest running current, %.4g A", l.HardLimitA, floorA)
 	}
-	if a := in.Site.HardLimitA; a > 0 && a < floorA {
+	if a := in.site.HardLimitA; a > 0 && a < floorA {
 		neverAt(f.site, "hard_limit_a", f.site.vals["hard_limit_a"], "%v A is below the device type's lowest running current, %.4g A", a, floorA)
 	}
 	if b := l.Draw; b.MinW < b.MaxW {
@@ -487,7 +580,7 @@ func (f *file) checkRunnable(s *section, l Load) {
 			neverAt(s, "draw.plausible.max_w", s.vals["draw"], "%v W is below the load's draw at its floor at the variant's highest voltage (%.4g W), so a reading of it running is not plausible at every voltage", b.MaxW, floorW)
 		}
 	}
-	t := in.Tuning
+	t := in.tuning
 	if t.LossBound <= t.ReportInterval {
 		neverAt(f.tuning, "loss_bound", f.tuning.vals["loss_bound"], "%s is not longer than the load's reporting interval (tuning.report_interval, %s), so the load would count as lost between its reports", t.LossBound, t.ReportInterval)
 	}
@@ -513,10 +606,10 @@ func (f *file) checkCore(s *section, l Load, who string) {
 		join(s.path, "type"), join(s.path, "variant"), "tuning.tolerance_a") {
 		return
 	}
-	if l.HardLimitA <= 0 || f.in.Site.HardLimitA <= 0 {
+	if l.HardLimitA <= 0 || f.in.site.HardLimitA <= 0 {
 		return // a limit left out: named where it is read
 	}
-	one := &Installation{Site: f.in.Site, Tuning: f.in.Tuning, Loads: []Load{l}}
+	one := &Installation{site: f.in.site, tuning: f.in.tuning, loads: []Load{l}}
 	vr := l.Variant
 	for _, v := range []float64{vr.NominalV, vr.MinV, vr.MaxV} {
 		c := one.coreAt(0, v)
@@ -535,12 +628,12 @@ func (f *file) checkCore(s *section, l Load, who string) {
 		// Named at the hard limit that binds: the load's own, which is never
 		// above what its device can draw (checkLooser), or the site's.
 		at, path := s.vals["hard_limit_a"], join(s.path, "hard_limit_a")
-		if f.in.Site.HardLimitA < l.HardLimitA {
+		if f.in.site.HardLimitA < l.HardLimitA {
 			at, path = f.site.vals["hard_limit_a"], "site.hard_limit_a"
 		}
 		s.r.add(at, path, "can never run %s at %g V: with %s, %s and %s, %s",
 			who, v, f.stepPlace(s, l), place(s, "hard_limit_a", "the load's hard limit", l.HardLimitA),
-			place(f.site, "hard_limit_a", "the site's hard limit", f.in.Site.HardLimitA), why)
+			place(f.site, "hard_limit_a", "the site's hard limit", f.in.site.HardLimitA), why)
 		return
 	}
 }
