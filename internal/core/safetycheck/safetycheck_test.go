@@ -48,7 +48,7 @@ func fresh(now time.Time) core.Inputs {
 
 func w(v float64) core.Command { return core.Command{W: v} }
 
-// OBL-SAFETY-001: a raise while a required site measurement or the
+// OBL-SAFETY-001.C1, OBL-SAFETY-001.C2: a raise while a required site measurement or the
 // load's own draw is stale or missing fails the test, a start from off
 // counting as a raise from zero; holds and cuts on the same data do not.
 func TestRaiseOnStaleDataFails(t *testing.T) {
@@ -118,7 +118,7 @@ func TestCheckUsesItsOwnRecord(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001: a change is unconfirmed until the check has seen a
+// OBL-SAFETY-001.C2: a change is unconfirmed until the check has seen a
 // fresh load measurement received after it; a raise before that fails, a
 // raise after it passes.
 func TestRaiseBeforeConfirmationFails(t *testing.T) {
@@ -213,7 +213,7 @@ func TestStartFromOnlyBeforeFirstDecision(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001: on a replay whose load follows another
+// OBL-SAFETY-001.C1, OBL-SAFETY-001.C2: on a replay whose load follows another
 // controller's commands, the check is re-anchored mid-stream to the command
 // the load actually follows, and judges every later command against it: that
 // command is a change awaiting confirmation, so a raise above it before a
@@ -628,7 +628,7 @@ func TestStopSeenAfterAnUnobservedFirstDecisionIsTheLoads(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001: by the check's own reading, a load
+// REQ-LOST-LOAD-001.C1, OBL-SAFETY-001: by the check's own reading, a load
 // that has never reported, or whose last report is the loss bound old or
 // older, is lost: a command that raises it fails, and so does sending nothing
 // to a load that is not lost. Sending nothing to a lost load passes and
@@ -788,7 +788,7 @@ func TestAboveRisenFloorOnUncertainDataFails(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001: a command to run sent as a resume
+// OBL-SAFETY-001.C6: a command to run sent as a resume
 // is judged a start: a resume to a load that stopped by itself a minute
 // before fails its minimum off time; the same command, not a resume, is the
 // standing command it stopped under, and passes.
@@ -844,7 +844,7 @@ func TestResumeOnStaleDataFails(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001: by the check's own reading nothing
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: by the check's own reading nothing
 // but nothing is sent to a lost load: a stop or a hold of a load lost while
 // running fails as a raise does.
 func TestAnyCommandToALostLoadFails(t *testing.T) {
@@ -863,7 +863,7 @@ func TestAnyCommandToALostLoadFails(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001: a command to run sent before a lost
+// OBL-SAFETY-001.C6: a command to run sent before a lost
 // stretch no longer holds at the load (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING):
 // the floor sent to a load seen stopped on its return, 45 s after it was lost,
 // is a start inside its minimum off time and fails; the same with the load

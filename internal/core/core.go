@@ -732,7 +732,7 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	case !on && d.Command.W > 0:
 		next.Protect = next.Protect.Started(cfg.Load.Protections, now)
 	}
-	// REQ-PROTECTION-STATE-UNKNOWN-001: a stop counts once, when it
+	// REQ-PROTECTION-STATE-UNKNOWN-001.C3: a stop counts once, when it
 	// takes effect: the load is seen stopped (by its report, by its measured
 	// draw, or by leaving its running state by itself), the alternative
 	// reduction engages, or the load is next started ([protect.State.Started]).
@@ -821,7 +821,7 @@ func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
 // propose is the one path every command of a connected load is proposed on, from
 // the command in force cmdW (DEC-LAYERED-PURE-DECISION-CORE): a faulted or
 // unavailable load off, an available one by [decideAvailable]; then the one
-// protection gate (REQ-REQUEST-PROMPTNESS-001, REQ-PROTECTION-STATE-UNKNOWN-001)
+// protection gate (OBL-SAFETY-001.C6, REQ-PROTECTION-STATE-UNKNOWN-001)
 // judges any start or stop it makes, from a load that runs by a command of the
 // core's that still holds at it (cmdW above zero) or as found at the first
 // decision; and the reduction for import above the site's import limit applies
@@ -932,7 +932,7 @@ func stops(p protect.State, on bool) bool {
 	return on && p.Running || !p.Known
 }
 
-// gate is the one protection gate (REQ-REQUEST-PROMPTNESS-001,
+// gate is the one protection gate (OBL-SAFETY-001.C6,
 // REQ-PROTECTION-STATE-UNKNOWN-001): it applies the declared protections to the
 // stop or start a proposed command of w makes, from a load that runs (on: by a
 // command of the core's that still holds at it, or as found at the first
@@ -1038,8 +1038,8 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	// running at the first decision, by its report or by its draw alike, is
 	// commanded at no more than its floor on it: one rule, one name.
 	foundRule := rule{on: foundRunning, w: cfg.Load.FloorW, binding: BindingUnconfirmed}
-	// REQ-LOST-LOAD-001, OBL-SAFETY-001.C13: after a lost stretch or a
-	// fault, the load next runs at no more than its floor; .C2: a load whose
+	// OBL-SAFETY-001.C7, OBL-SAFETY-001.C13: after a lost stretch or a
+	// fault, the load next runs at no more than its floor; DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR: a load whose
 	// fail-safe is not confirmed armed runs at no more than its floor.
 	restartRule := rule{on: next.Restart != "", w: cfg.Load.FloorW, binding: next.Restart}
 	failRule := rule{on: !in.FailSafeConfirmed, w: cfg.Load.FloorW, binding: BindingFailSafe}
@@ -1075,7 +1075,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 			break
 		}
 	}
-	// REQ-IMPORT-CUT-001: a cut is recorded, and counted towards
+	// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: a cut is recorded, and counted towards
 	// recognising a cycling house load, only where it set the command; a cap
 	// reduction, the stale-data hold or the floor hold that sets a lower one
 	// leaves no cut behind.

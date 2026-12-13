@@ -25,7 +25,7 @@ func drawing(now time.Time, w float64) core.Inputs {
 	return in
 }
 
-// REQ-LOST-LOAD-001: a load is lost no later than the
+// REQ-LOST-LOAD-001.C1: a load is lost no later than the
 // configured bound after its last report. While lost it is not commanded,
 // whatever its other inputs say, import included, so it is not cut; it names
 // the lost link and carries the lost condition; it is counted at its last
@@ -112,7 +112,7 @@ func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: a load that has never reported is
+// REQ-LOST-LOAD-001.C1: a load that has never reported is
 // lost, so the zero value of the last report is the safe one.
 // REQ-LOST-LOAD-001.C1
 func TestNeverReportedLoadIsLost(t *testing.T) {
@@ -450,7 +450,7 @@ func TestHeldCommandLiftedToARisenFloor(t *testing.T) {
 		"change unconfirmed":    {func(in *core.Inputs) { in.LoadDraw.Received = t0 }, 1500, false},
 		"draw stale":            {func(in *core.Inputs) { in.LoadDraw.Received = t0.Add(-time.Minute) }, 1400, true},
 		"fail-safe unconfirmed": {func(in *core.Inputs) { in.FailSafeConfirmed = false; in.LoadDraw.Received = t0 }, 1500, false},
-		// OBL-SAFETY-001: a stale site measurement alone
+		// OBL-SAFETY-001.C1: a stale site measurement alone
 		// stops the lift as a stale draw does.
 		"site stale": {func(in *core.Inputs) { in.LoadDraw.Received = t0; in.Site.Grid.Received = t0.Add(-time.Minute) }, 1400, true},
 	} {
@@ -507,7 +507,7 @@ func TestRisingFloorNeverStartsOrHoldsUpALoad(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: a decision that starts or raises a
+// REQ-LOST-LOAD-001.C4: a decision that starts or raises a
 // load counts it at no less than the command it sends, not only at the command
 // before it: a forced run from off, then a raise from the floor.
 // REQ-LOST-LOAD-001.C4
@@ -680,7 +680,7 @@ func TestRestartAfterLossIsNoResume(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: the lost link is named over the
+// OBL-SAFETY-001.C7, DEF-BINDING-CONSTRAINT: the lost link is named over the
 // declared alternative reduction: a load with the alternative engaged before
 // its loss resumes at no more than its floor naming the lost link.
 func TestLostLinkNamedOverTheAlternative(t *testing.T) {
@@ -696,7 +696,7 @@ func TestLostLinkNamedOverTheAlternative(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: while lost the load's fail-safe,
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: while lost the load's fail-safe,
 // not the core's command, commands it, so the resume after a lost stretch to
 // a load seen stopped on its return is a start its declared minimum off time
 // holds, from when it was seen stopped: held off naming the protection until
@@ -732,7 +732,7 @@ func TestRestartAfterLossSeenStoppedIsAGatedStart(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: a load seen running on its return
+// OBL-SAFETY-001.C7: a load seen running on its return
 // resumes at its floor at once, with no start recorded: it never stopped.
 // OBL-SAFETY-001.C7
 func TestRestartAfterLossSeenRunningIsNoStart(t *testing.T) {
@@ -749,7 +749,7 @@ func TestRestartAfterLossSeenRunningIsNoStart(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: a load whose run state is unknown on
+// REQ-PROTECTION-STATE-UNKNOWN-001: a load whose run state is unknown on
 // its return is taken as having both just started and just stopped, so while
 // its minimum off time forbids a start it is left as it is, at its floor
 // ([core.Command.Keep]), never commanded off by a stop its protections have
@@ -769,7 +769,7 @@ func TestRestartAfterLossUnknownKeepsAtFloor(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: guard: a command to run the load
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: guard: a command to run the load
 // stopped under by itself still holds, so a load reporting stopped under a
 // standing floor command, with a minimum off time declared, keeps that
 // command: it is not refused, sent off and started again later.
@@ -804,7 +804,7 @@ func TestReturnCountedAtTheLostBound(t *testing.T) {
 	}
 }
 
-// REQ-LOST-LOAD-001: the declared alternative reduction
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: the declared alternative reduction
 // engaged before a loss does not hold on a return seen stopped: the minimum
 // off time that holds the restart is named, and the alternative is released.
 func TestReturnDropsThePreLossAlternative(t *testing.T) {

@@ -755,7 +755,7 @@ func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 	if !s.Cycling || now.Sub(s.CutAt) < cfg.CycleWindow {
 		return s
 	}
-	// REQ-IMPORT-CUT-001: the hold ends only on evidence covering
+	// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: the hold ends only on evidence covering
 	// the whole window.
 	if swingW, ok := w.Covers(cfg.Site, now.Add(-cfg.CycleWindow)); ok && swingW < cfg.CycleSwingShare*s.CutW {
 		s.Cycling, s.Similar = false, 0

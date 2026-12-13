@@ -136,7 +136,7 @@ func cycleCfg() core.Config {
 	return c
 }
 
-// REQ-IMPORT-CUT-001: a 2000 W house load cycling 40 s on and 60 s
+// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: a 2000 W house load cycling 40 s on and 60 s
 // off cuts the load from 4000 W at each on phase. The first two cuts hold no
 // headroom: the load rises back to 4000 W in the off phase. The third, within
 // the cycle interval of the one before and of similar size, marks the house
@@ -145,7 +145,6 @@ func cycleCfg() core.Config {
 // the step, by the step, through the off phases, naming the cycling house
 // load. Once the cycle stops the hold lasts until surplus has swung by less
 // than half the step over the 3 min window, then the load rises again.
-// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
 func TestCyclingHouseLoadHeldThroughItsOffPhases(t *testing.T) {
 	for _, cloud := range []bool{false, true} {
 		t.Run(fmt.Sprintf("solar dips with it: %v", cloud), func(t *testing.T) {
@@ -212,7 +211,7 @@ func TestCyclingHouseLoadHeldThroughItsOffPhases(t *testing.T) {
 	}
 }
 
-// REQ-IMPORT-CUT-001: cuts of dissimilar size, or too far apart,
+// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: cuts of dissimilar size, or too far apart,
 // never mark a cycle: the load rises back after each.
 func TestDissimilarOrDistantCutsHoldNoHeadroom(t *testing.T) {
 	for _, c := range []struct {
@@ -240,7 +239,7 @@ func TestDissimilarOrDistantCutsHoldNoHeadroom(t *testing.T) {
 	}
 }
 
-// REQ-IMPORT-CUT-001: where the floor hold and the cycling hold
+// DEF-BINDING-CONSTRAINT, DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: where the floor hold and the cycling hold
 // give the same command, the floor hold is named.
 func TestFloorHoldNamedAheadOfTheCyclingHold(t *testing.T) {
 	c := cycleCfg()
@@ -858,7 +857,7 @@ func TestCapTimeStartsAgainForANewStretch(t *testing.T) {
 	}
 }
 
-// REQ-IMPORT-CUT-001: a cut is recorded, and counted towards
+// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: a cut is recorded, and counted towards
 // recognising a cycling house load, only where it sets the command. Where a
 // cap reduction to off, or the stale-data hold at the floor, sets a lower
 // command than the cut gives, no cut is left behind to count.

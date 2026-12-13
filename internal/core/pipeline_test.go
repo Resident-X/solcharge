@@ -10,7 +10,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 )
 
-// REQ-REQUEST-PROMPTNESS-001, REQ-PROTECTION-STATE-UNKNOWN-001: a load found at the core's
+// OBL-SAFETY-001.C6, REQ-PROTECTION-STATE-UNKNOWN-001.C1: a load found at the core's
 // first decision drawing 2500 W fresh is running, though it reports stopped:
 // it has just started, so a stop request then is held at its floor by its
 // 5 min minimum on time, naming the device protection.
@@ -26,7 +26,7 @@ func TestFirstDecisionReportedStoppedButDrawingIsRunning(t *testing.T) {
 	}
 }
 
-// REQ-REQUEST-PROMPTNESS-001, REQ-PROTECTION-STATE-UNKNOWN-001: one tick on which a running
+// OBL-SAFETY-001.C5, OBL-SAFETY-001.C6: one tick on which a running
 // load reports stopped while its meter still reads 2000 W is no stop of its
 // own: a stop request on that tick, two minutes after it started, is held at
 // its floor by its 5 min minimum on time, naming the device protection.
@@ -59,7 +59,7 @@ func unavailableDrawing(t *testing.T, gridW float64) core.Decision {
 	return l.tick()
 }
 
-// REQ-REQUEST-PROMPTNESS-001: a load that becomes unavailable
+// REQ-CAP-REDUCTION-001.C4: a load that becomes unavailable
 // while its fresh draw still reads 2000 W, with 6000 W imported over a
 // 3000 W import limit, inside its 30 min minimum on time, is reduced to off
 // at once, naming the import cap, not held at its floor.
@@ -70,7 +70,7 @@ func TestUnavailableStillDrawingIsReducedForTheImportLimit(t *testing.T) {
 	}
 }
 
-// REQ-PROTECTION-STATE-UNKNOWN-001: a load commanded to run before the
+// REQ-PROTECTION-STATE-UNKNOWN-001.C3: a load commanded to run before the
 // core began, with nothing observed at its first decision, that is next seen
 // stopped has stopped by itself: the stop counts once, then, and it is no
 // longer running.
@@ -91,7 +91,7 @@ func TestStopSeenAfterAnUnobservedFirstDecisionCounts(t *testing.T) {
 	}
 }
 
-// REQ-REQUEST-PROMPTNESS-001, REQ-PROTECTION-STATE-UNKNOWN-001: on every path a decision
+// OBL-SAFETY-001.C6, REQ-CAP-REDUCTION-001.C4: on every path a decision
 // takes, the declared protections hold a stop the import limit did not cause,
 // and import above the site's import limit reduces the load to off over them.
 // Each path runs a load inside its 30 min minimum on time with a 3000 W import
@@ -161,7 +161,7 @@ func TestEveryPathIsGatedAndReducedForTheImportLimit(t *testing.T) {
 	}
 }
 
-// REQ-REQUEST-PROMPTNESS-001, REQ-PROTECTION-STATE-UNKNOWN-001: a load commanded to run before
+// OBL-SAFETY-001.C5, REQ-PROTECTION-STATE-UNKNOWN-001.C3: a load commanded to run before
 // the core began that is unavailable at its first decision, with no fresh
 // draw showing it running, has left its running state by itself: it is
 // commanded off at once, naming unavailability, not held by its 30 min

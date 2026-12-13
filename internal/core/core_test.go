@@ -64,7 +64,7 @@ func staleInputs(now time.Time) map[string]core.Inputs {
 	return out
 }
 
-// DEF-BINDING-CONSTRAINT: while a measurement the command relies on is
+// OBL-SAFETY-001, DEF-BINDING-CONSTRAINT: while a measurement the command relies on is
 // stale, the decision names stale measurements and holds or lowers the
 // command, to at most the lower of the previous command and the floor.
 // OBL-SAFETY-001.C12: within the stale grace, for a load whose
@@ -87,7 +87,7 @@ func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 	}
 }
 
-// DEF-BINDING-CONSTRAINT: on the first tick, with no previous state, the
+// OBL-SAFETY-001, DEF-BINDING-CONSTRAINT: on the first tick, with no previous state, the
 // previous command is off: a stale first tick stays off, and a fresh one
 // holds off naming a lack of sustained surplus.
 func TestFirstTickPreviousCommandIsOff(t *testing.T) {

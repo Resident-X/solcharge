@@ -787,7 +787,7 @@ func TestCutDeepensOnPairingPastTheGapBound(t *testing.T) {
 	}
 }
 
-// REQ-IMPORT-CUT-001: the hold through a cycling house load ends
+// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: the hold through a cycling house load ends
 // only on positive evidence that the swing has subsided: trusted samples
 // covering the whole 3 min cycle window, the oldest at or before its start,
 // unbroken by a gap a run does not survive or a mid-change sample, swinging

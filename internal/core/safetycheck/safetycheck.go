@@ -215,7 +215,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		c.lapsed = true // the last command no longer holds at the load
 	}
 	if cmd.None {
-		// OBL-SAFETY-001: a lost load is not commanded,
+		// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is not commanded,
 		// so nothing is sent, and nothing changes the check's record.
 		c.overLimit(cfg, in, now, 0) // a lost load's command no longer holds: off
 		if !lost {
@@ -225,7 +225,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		c.seen = append(c.seen, o)
 		return
 	}
-	// REQ-LOST-LOAD-001, OBL-SAFETY-001: and nothing but nothing is
+	// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: and nothing but nothing is
 	// sent to a lost load: a stop, a hold or a raise alike fails.
 	if lost {
 		c.tb.Errorf("safetycheck: at %s command %v W is sent while the load is lost (last report %s, loss bound %s)",
