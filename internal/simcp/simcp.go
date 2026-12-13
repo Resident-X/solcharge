@@ -478,6 +478,14 @@ func (cp *ChargePoint) Frames() (sent, received int) {
 	return cp.sentN, cp.recvN
 }
 
+// Awaiting is the calls it has sent that the central system has not yet
+// answered.
+func (cp *ChargePoint) Awaiting() int {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return len(cp.replies)
+}
+
 // Connected reports whether its link is up.
 func (cp *ChargePoint) Connected() bool {
 	cp.mu.Lock()

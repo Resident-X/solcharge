@@ -109,20 +109,29 @@ func (r *rig) sleep(d time.Duration) {
 	}
 }
 
-// settle waits, in real time, until the charge point has neither sent nor
-// received a frame for a few milliseconds.
+// settle waits, in real time, until every frame each end sent has been
+// handled by the other and the driver has nothing busy or queued, on three
+// polls running; it fails the test if that does not hold within 5 s.
 func (r *rig) settle() {
-	sent, recv := r.cp.Frames()
-	deadline := time.Now().Add(200 * time.Millisecond)
-	for stable := 0; stable < 3 && time.Now().Before(deadline); {
+	r.t.Helper()
+	d := r.c.Drivers()["charger"].(*ocpp.Driver)
+	deadline := time.Now().Add(5 * time.Second)
+	for stable := 0; time.Now().Before(deadline); {
 		time.Sleep(50 * time.Microsecond)
-		s, v := r.cp.Frames()
-		if s == sent && v == recv {
-			stable++
+		in, out, busy, queued := d.Traffic()
+		sent, recv := r.cp.Frames()
+		if in == sent && recv == out && busy == 0 && !queued {
+			if stable++; stable >= 3 {
+				return
+			}
 		} else {
-			sent, recv, stable = s, v, 0
+			stable = 0
 		}
 	}
+	in, out, busy, queued := d.Traffic()
+	sent, recv := r.cp.Frames()
+	r.t.Fatalf("the link never settled: driver in %d out %d busy %d queued %v; charge point sent %d received %d",
+		in, out, busy, queued, sent, recv)
 }
 
 // check runs the commissioning check on the rig's load, on the injected virtual

@@ -173,15 +173,23 @@ func TestSimulateCommissionsEachSimulatedCharger(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 			return
 		}
+		// The test reaches only the charge point: settled is every call it
+		// sent answered, on three polls running, over a link that is up.
 		sent, recv := cp.Frames()
-		for stable, end := 0, time.Now().Add(200*time.Millisecond); stable < 3 && time.Now().Before(end); {
+		last, stable := [2]int{-1, -1}, 0
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
 			time.Sleep(50 * time.Microsecond)
-			if s, r := cp.Frames(); s == sent && r == recv {
-				stable++
+			sent, recv = cp.Frames()
+			if cp.Awaiting() == 0 && [2]int{sent, recv} == last {
+				if stable++; stable >= 3 {
+					return
+				}
 			} else {
-				sent, recv, stable = s, r, 0
+				stable = 0
 			}
+			last = [2]int{sent, recv}
 		}
+		t.Errorf("the charge point never settled: sent %d received %d awaiting %d", sent, recv, cp.Awaiting())
 	}
 	advance := func(d time.Duration) {
 		for done := time.Duration(0); done < d; done += time.Second {
