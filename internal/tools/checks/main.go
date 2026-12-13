@@ -66,7 +66,7 @@ type Budgets struct {
 // with exit code 2 before any check starts.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		sayln(stderr, "usage: checks round|full|daily [flags]")
+		sayln(stderr, "usage: checks round|full|daily|lint-pin [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -92,6 +92,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		for _, l := range Daily(gh, workflow) {
 			sayln(stdout, l)
 		}
+		return 0
+	case "lint-pin":
+		// lint:install reads the pinned linter's SHA-256 here, the gate's own
+		// pin, so the install and the gate check one source.
+		if len(args) > 1 {
+			sayf(stderr, "checks lint-pin: unexpected argument %q\n", args[1])
+			return 2
+		}
+		pin, err := LintPin(runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			sayln(stderr, "checks lint-pin:", err)
+			return 1
+		}
+		sayln(stdout, pin)
 		return 0
 	default:
 		sayf(stderr, "unknown check %q\n", args[0])

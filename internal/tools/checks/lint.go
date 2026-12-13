@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -14,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +39,52 @@ const (
 	// may only tighten.
 	mainRef = "origin/main"
 )
+
+// The SHA-256 of the pinned linter binary as its release archive holds it,
+// for each platform the checks run on (DEC-SUPPORTED-PLATFORMS). The gate
+// hashes the file at lintBin and runs it only on a match, so what it runs is
+// the pinned release whatever the change put there; lint:install reads these
+// through the lint-pin subcommand, so they are the one source of the pins
+// (DEC-STATIC-ANALYSIS-GATE).
+const (
+	lintBinSHA256DarwinARM64 = "71b89744ef6dd92dad9026b70489d1ad660da79ef90dfb5aabe995d916bec8a9"
+	lintBinSHA256LinuxAMD64  = "d9af4564c05beb2f5e130119aec45e5e89d28e5017d558d3ca382659f2427894"
+)
+
+// LintPin returns the pinned SHA-256 of the linter binary for goos/goarch,
+// or an error for a platform with no pin.
+func LintPin(goos, goarch string) (string, error) {
+	switch goos + "/" + goarch {
+	case "darwin/arm64":
+		return lintBinSHA256DarwinARM64, nil
+	case "linux/amd64":
+		return lintBinSHA256LinuxAMD64, nil
+	}
+	return "", fmt.Errorf("no pinned %s binary for %s/%s", lintBin, goos, goarch)
+}
+
+// VerifyLinter hashes the file at bin, without running it, and returns an
+// error naming bin, the pinned and the actual SHA-256 unless it is the pinned
+// binary for goos/goarch.
+func VerifyLinter(bin, goos, goarch string) error {
+	pin, err := LintPin(goos, goarch)
+	if err != nil {
+		return fmt.Errorf("%s not run: %v", bin, err)
+	}
+	f, err := os.Open(bin)
+	if err != nil {
+		return fmt.Errorf("%s not run (task lint:install installs it): %v", bin, err)
+	}
+	defer func() { _ = f.Close() }() // read only
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return fmt.Errorf("%s not run: cannot hash it: %v", bin, err)
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != pin {
+		return fmt.Errorf("%s not run: its SHA-256 is %s, not the pinned %s for %s/%s (task lint:install puts the pinned release there)", bin, got, pin, goos, goarch)
+	}
+	return nil
+}
 
 // Finding is one linter finding, placed in the declaration that holds it.
 type Finding struct {
@@ -416,7 +465,7 @@ func lint(w io.Writer) []string {
 		failed = append(failed, "(lint: "+err.Error()+")")
 	} else if len(tracked) > 0 {
 		failed = append(failed, "(lint: "+lintBin+" not run: the tools directory holds tracked files)")
-	} else if findings, err = runLinter(w); err != nil {
+	} else if findings, err = runLinter(w, lintBin); err != nil {
 		// The configuration's and the scan's failures still stand: they may
 		// be why the linter could not run.
 		failed = append(failed, "(lint: "+err.Error()+")")
@@ -482,8 +531,13 @@ func judgeConfig(w io.Writer, git gitRunner) ([]string, error) {
 	return JudgeConfig(cfg, main), nil
 }
 
-// runLinter runs the linter over every package and reads its findings.
-func runLinter(w io.Writer) ([]Finding, error) {
+// runLinter runs the linter at bin over every package and reads its
+// findings, once bin is known to be the pinned release: a file that is not is
+// never run, so a stand-in cannot write the report the gate trusts.
+func runLinter(w io.Writer, bin string) ([]Finding, error) {
+	if err := VerifyLinter(bin, runtime.GOOS, runtime.GOARCH); err != nil {
+		return nil, err
+	}
 	dir, err := os.MkdirTemp("", "checks-lint")
 	if err != nil {
 		return nil, err
@@ -491,11 +545,11 @@ func runLinter(w io.Writer) ([]Finding, error) {
 	defer func() { _ = os.RemoveAll(dir) }()
 	report := filepath.Join(dir, "lint.json")
 	args := []string{"run", "--config", lintConfig, "--issues-exit-code", "0", "--show-stats=false", "--output.json.path", report, "./..."}
-	sayf(w, "== %s %s\n", lintBin, strings.Join(args, " "))
-	cmd := exec.Command(lintBin, args...)
+	sayf(w, "== %s %s\n", bin, strings.Join(args, " "))
+	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%s run failed (task lint:install installs it): %v", lintBin, err)
+		return nil, fmt.Errorf("%s run failed: %v", bin, err)
 	}
 	f, err := os.Open(report)
 	if err != nil {
@@ -510,10 +564,10 @@ func runLinter(w io.Writer) ([]Finding, error) {
 var toolsDir = path.Dir(lintBin)
 
 // TrackedTools returns a failure line for each file git tracks under the
-// tools directory. The gate runs whatever binary sits at lintBin, so a
-// committed stand-in there would write the gate's report itself; the
-// directory holds only what lint:install puts there at its pinned release,
-// never a file the change supplies. A git error fails closed
+// tools directory, which holds only what lint:install puts there at its
+// pinned release, never a file the change supplies. The gate runs lintBin
+// only when it has the pinned SHA-256 (VerifyLinter); this names a committed
+// stand-in to the maintainer as the cause. A git error fails closed
 // (PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE).
 func TrackedTools(git gitRunner) ([]string, error) {
 	out, err := git("ls-files", "-z", "--", toolsDir)

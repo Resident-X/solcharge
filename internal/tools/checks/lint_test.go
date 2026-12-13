@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -527,5 +530,72 @@ func TestLintRefusesTrackedTools(t *testing.T) {
 	if _, err := TrackedTools(fakeGit(t, nil, map[string]error{call: errors.New("git: fatal: not a git repository")})); err == nil ||
 		!strings.Contains(err.Error(), "fatal: not a git repository") {
 		t.Errorf("git failing: %v", err)
+	}
+}
+
+// PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE: the gate runs the file in
+// the tools directory only when its SHA-256 is the pinned binary's for the
+// platform: a stand-in fails naming its path, the pinned and its actual
+// SHA-256, and is never run (it would leave a marker file), and a platform
+// with no pin fails naming it.
+func TestLintRunsOnlyThePinnedLinter(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "ran")
+	bin := filepath.Join(dir, "golangci-lint")
+	stand := "#!/bin/sh\ntouch " + mark + "\nwhile [ $# -gt 0 ]; do\n\tif [ \"$1\" = --output.json.path ]; then printf '{\"Issues\":[]}' > \"$2\"; fi\n\tshift\ndone\n"
+	if err := os.WriteFile(bin, []byte(stand), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pin, err := LintPin(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		t.Skipf("no pinned linter for this platform: %v", err)
+	}
+	sum := sha256.Sum256([]byte(stand))
+	var w bytes.Buffer
+	findings, err := runLinter(&w, bin)
+	if err == nil || findings != nil || !strings.Contains(err.Error(), bin+" not run: its SHA-256 is "+hex.EncodeToString(sum[:])+", not the pinned "+pin) {
+		t.Errorf("stand-in linter: %v, %v", findings, err)
+	}
+	if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the stand-in ran before it was refused: %v", err)
+	}
+	if strings.Contains(w.String(), "== "+bin) {
+		t.Errorf("the stand-in's run was announced:\n%s", w.String())
+	}
+	for _, p := range [][2]string{{"darwin", "arm64"}, {"linux", "amd64"}} {
+		if pin, err := LintPin(p[0], p[1]); err != nil || len(pin) != 64 {
+			t.Errorf("%s/%s pin: %q, %v", p[0], p[1], pin, err)
+		}
+	}
+	if err := VerifyLinter(bin, "plan9", "386"); err == nil || !strings.Contains(err.Error(), "no pinned .tools/golangci-lint binary for plan9/386") {
+		t.Errorf("unpinned platform: %v", err)
+	}
+	if err := VerifyLinter(filepath.Join(dir, "missing"), runtime.GOOS, runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "not run (task lint:install installs it)") {
+		t.Errorf("missing linter: %v", err)
+	}
+}
+
+// DEC-STATIC-ANALYSIS-GATE: the pin is the SHA-256 of the release binary
+// lint:install puts in the repository (checked here when it is installed:
+// CI installs it before the checks), and the lint-pin subcommand the install
+// reads prints the same pin.
+func TestLintPinMatchesTheInstalledRelease(t *testing.T) {
+	pin, err := LintPin(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		t.Skipf("no pinned linter for this platform: %v", err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"lint-pin"}, &out, &errOut); code != 0 || out.String() != pin+"\n" {
+		t.Errorf("lint-pin: exit %d, %q, %q", code, out.String(), errOut.String())
+	}
+	if code := run([]string{"lint-pin", "x"}, &out, &errOut); code != 2 {
+		t.Errorf("lint-pin with an argument: exit %d", code)
+	}
+	bin := filepath.Join("..", "..", "..", filepath.FromSlash(lintBin))
+	if _, err := os.Stat(bin); err != nil {
+		t.Skipf("golangci-lint not installed (task lint:install): %v", err)
+	}
+	if err := VerifyLinter(bin, runtime.GOOS, runtime.GOARCH); err != nil {
+		t.Errorf("the installed release: %v", err)
 	}
 }

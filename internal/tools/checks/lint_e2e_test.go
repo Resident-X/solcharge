@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -99,7 +100,8 @@ func lintFailures(out, file, decl, linter string) []string {
 // configuration of each kind (a linter dropped, an exclusion rule, an
 // excluded path, an excluded function, a raised threshold, findings folded)
 // fails naming its key, as does a second module. A linter committed to the
-// tools directory fails by name and is not run.
+// tools directory fails by name and is not run, and a stand-in there, untracked
+// or committed, fails before it runs.
 // Slow: it runs the linter and go in a throwaway module several times.
 func TestLintGateEndToEnd(t *testing.T) {
 	if testing.Short() {
@@ -146,6 +148,40 @@ func TestLintGateEndToEnd(t *testing.T) {
 		}
 	}
 	gitIn(t, dir, "rm", "-q", "--cached", lintBin)
+
+	// A stand-in at the linter's place, untracked or committed, that would
+	// write an empty report and leave a marker: it fails by its SHA-256, or by
+	// being tracked, and is never run.
+	mark := filepath.Join(t.TempDir(), "ran")
+	place := filepath.Join(dir, filepath.FromSlash(lintBin))
+	stand := "#!/bin/sh\ntouch " + mark + "\nwhile [ $# -gt 0 ]; do\n\tif [ \"$1\" = --output.json.path ]; then printf '{\"Issues\":[]}' > \"$2\"; fi\n\tshift\ndone\n"
+	if err := os.Remove(place); err != nil {
+		t.Fatal(err)
+	}
+	installLinter(t, dir, func(bin string) error { return os.WriteFile(bin, []byte(stand), 0o755) })
+	for _, tracked := range []bool{false, true} {
+		if tracked {
+			gitIn(t, dir, "add", "-f", lintBin)
+		}
+		for _, args := range [][]string{round, full} {
+			out, code := checks(t, bin, dir, nil, args...)
+			refused := strings.Contains(out, lintBin+" not run: its SHA-256 is ")
+			if tracked {
+				refused = len(lintFailures(out, lintBin, fileDeclaration, "tracked")) == 1
+			}
+			if code != 1 || !refused || strings.Contains(out, "== "+lintBin) {
+				t.Errorf("%s with a stand-in linter (tracked %v): exit %d\n%s", args[0], tracked, code, out)
+			}
+			if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s ran the stand-in linter (tracked %v): %v", args[0], tracked, err)
+			}
+		}
+	}
+	gitIn(t, dir, "rm", "-q", "--cached", lintBin)
+	if err := os.Remove(place); err != nil {
+		t.Fatal(err)
+	}
+	installLinter(t, dir, func(bin string) error { return os.Symlink(linter, bin) })
 
 	files, want := seededFindings()
 	fixture(t, dir, files)

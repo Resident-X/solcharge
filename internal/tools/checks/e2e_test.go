@@ -322,19 +322,19 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 	}
 }
 
-// noLint gives a fixture module, for the tests of the checks' other steps, a
-// stand-in linter that reports no finding where the gate looks for the
-// linter, the repository's configuration, an empty exceptions list, and a
-// git repository whose origin/main holds neither.
+// noLint gives a fixture module, for the tests of the checks' other steps, the
+// pinned linter where the gate looks for it (the gate runs nothing else), a
+// configuration that enables only ineffassign, which none of those fixtures
+// trips, an empty exceptions list, and a git repository whose origin/main
+// holds neither, so the lint step passes and the other steps are what is
+// tested. It skips when the linter is not installed.
 func noLint(t *testing.T, dir string) {
 	t.Helper()
-	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n\tif [ \"$1\" = --output.json.path ]; then printf '{\"Issues\":[]}' > \"$2\"; fi\n\tshift\ndone\n"
-	config, err := os.ReadFile(filepath.Join("..", "..", "..", lintConfig))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture(t, dir, map[string]string{lintConfig: string(config), exceptionsFile: "[]\n", ".gitignore": "/.tools/\n"})
-	installLinter(t, dir, func(bin string) error { return os.WriteFile(bin, []byte(script), 0o755) })
+	linter := pinnedLinter(t)
+	config := `{"version": "2", "run": {"tests": true}, "linters": {"default": "none", "enable": ["ineffassign"], "exclusions": {"generated": "disable"}},` +
+		` "issues": {"uniq-by-line": false, "max-issues-per-linter": 0, "max-same-issues": 0}}` + "\n"
+	fixture(t, dir, map[string]string{lintConfig: config, exceptionsFile: "[]\n", ".gitignore": "/.tools/\n"})
+	installLinter(t, dir, func(bin string) error { return os.Symlink(linter, bin) })
 	withOrigin(t, dir)
 }
 
