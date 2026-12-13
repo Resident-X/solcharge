@@ -8,7 +8,11 @@ method: test
 observed_at: "2026-12-12T17:31:28.963669Z"
 artifact:
   kind: external
-  reference: internal/core/cuts_test.go::TestCutOnTheFirstSiteMeasurementAfterTheResponseTime
+  references:
+    - internal/core/cuts_test.go::TestCutOnTheFirstSiteMeasurementAfterTheResponseTime
+    - internal/core/site/site_test.go::TestPreChangeMeasurementCappedOnceTheResponseTimeHasPassed
+    - internal/core/continuous/continuous_test.go::TestCommandedCapsAPreChangeMeasurementOnceTheExcessIsKnown
+    - internal/core/lost_test.go::TestLostLinkForgetsTheUsualExcess,TestLostLinkReturnTickDoesNotRelearnTheUsualExcess,TestResumeForgetsTheUsualExcess,TestStartFromAKeptCommandForgetsTheUsualExcess,TestReadingOfNoDrawForgetsTheUsualExcessAndARestartLearnsItAfresh,TestLostLinkReturnTickSetsNoCap,TestStoppedBelowTheFloorForgetsTheUsualExcess,TestReportedStoppedAtNoDrawDoesNotLearnTheUsualExcess,TestSteadilyUnderTheCommandNeverSetsTheUsualExcess
   artifact_version: 57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef
 attested_by: crun-7193f84046dee09d
 links:

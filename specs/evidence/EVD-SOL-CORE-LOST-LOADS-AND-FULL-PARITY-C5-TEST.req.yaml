@@ -8,7 +8,11 @@ method: test
 observed_at: "2026-12-12T14:00:57.187497Z"
 artifact:
   kind: external
-  reference: internal/core/safetycheck/safetycheck_test.go::TestRaiseWhileLostFails
+  references:
+    - internal/core/safetycheck/safetycheck_test.go::TestRaiseWhileLostFails,TestAboveFloorWhileFailSafeUnconfirmedFails,TestReductionOnUncertainDrawPasses,TestLiftToARisenFloorPasses,TestAboveRisenFloorOnUncertainDataFails,TestResumeIsJudgedAStart,TestAnyCommandToALostLoadFails,TestRestartAfterLossJudgedAStart,TestRestartAfterLossOnStaleDataFails,TestResumeOnStaleDataFails
+    - internal/core/cuts_test.go::TestCutGoesAheadOnAStaleLoadMeasurement
+    - internal/core/lost_test.go::TestHeldCommandLiftedToARisenFloor,TestRisingFloorNeverStartsOrHoldsUpALoad,TestLostLoadDetectedWithinBoundAndCounted,TestReturnNotSeenRunningIsJudgedAsAnyStart,TestSelfStoppedLoadNotResumedOnStaleSiteData
+    - internal/core/core_test.go::TestStaleHoldsOrLowersToFloor
   artifact_version: a8ea35b476d314227ad87371c60e3448a24901c4
 attested_by: crun-cdd2efdaa8071ae3
 links:

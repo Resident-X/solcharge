@@ -8,7 +8,7 @@ method: test
 observed_at: "2026-12-13T05:28:13.464447Z"
 artifact:
   kind: external
-  reference: internal/tools/citecheck/living_test.go::TestCommentsCiteActiveNodes
+  reference: internal/tools/citecheck/living_test.go::TestCommentsCiteActiveNodes,TestStaleCitationsNameWhyAndReplacement,TestReadGraphRefusesMalformedOrVacuousGraph
   artifact_version: 42ffe9e2d11d426f5fa79b35af176f6d7fe1bfbe
 attested_by: crun-0f71cbe9c159f281
 links:

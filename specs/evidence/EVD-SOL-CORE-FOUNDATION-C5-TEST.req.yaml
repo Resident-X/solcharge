@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-11T13:25:30.170745Z"
 artifact:
   kind: external
-  reference: internal/core/core_test.go::TestDecisionStateCarriesTheRun
+  references:
+    - internal/core/core_test.go::TestDecisionStateCarriesTheRun
+    - internal/core/site/site_test.go::TestSurplusIsGridNetOfMeasuredDraw,TestSurplusValidity,TestPVNeverAffectsSurplusOrRun,TestStalenessRestartsTheRun,TestGapEndsTheRun,TestGapBoundNeverExceedsFreshness,TestGapOfExactlyFreshnessBoundRestartsRun
   artifact_version: bddd8cdea3f960bc1b9e78bf7daae324e8b9a111
 attested_by: crun-f0eb13498a6e9d4f
 links:

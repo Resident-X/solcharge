@@ -8,7 +8,11 @@ method: test
 observed_at: "2026-12-12T04:21:47.756238Z"
 artifact:
   kind: external
-  reference: internal/core/raise_test.go::TestRiseNeedsPersistedSurplus
+  references:
+    - internal/core/raise_test.go::TestRiseNeedsPersistedSurplus,TestRiseBoundedByLatestMeasurement,TestRiseNeedsEverySampleOfItsEvidence,TestRiseJudgedOncePerSiteMeasurement,TestRiseStopsAtTheMaximum,TestDipSeenOnlyMidChangeBreaksRiseEvidence,TestRiseFollowsConfirmationWithoutFurtherWait,TestStartNotOverstatedByALoadThatStopsOnItsOwn,TestStartNotOverstatedByALoadThatStartsOnItsOwn,TestRiseNotOverstatedByALoadThatResumesOnItsOwn,TestMeterTimingNeverStallsAStartOrRise,TestUnmeasuredLoadNeverStartedOrRaised,TestSilentMeterDipHoldsARaise,TestStartBoundedByAWaitingMeasurementOnceTheStartTimeIsCovered
+    - internal/core/site/site_test.go::TestWindowSustainedFor,TestMidChangeSampleEndsTheStretch,TestUnmeasuredDrawCountsAtItsLowest,TestUnmeasuredSiteMeasurementIsASampleAtOnce,TestSiteMeasurementPairedWithTheLoadsDrawEitherSide
+    - internal/core/core_test.go::TestFreshHoldsNamingNoSustainedSurplus
+    - internal/core/continuous/continuous_test.go::TestStartAndRiseRestOnPairedSamplesOnly,TestAwaitingBoundsAStartAtTheLoadsDrawBefore
   artifact_version: 7d3390f7c025e1b874b19c256987c4cd8cbfc5f8
 attested_by: crun-4c68da2cfc1a9164
 links:

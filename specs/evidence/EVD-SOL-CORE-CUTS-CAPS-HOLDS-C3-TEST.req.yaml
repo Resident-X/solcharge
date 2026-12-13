@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-12T08:35:47.26575Z"
 artifact:
   kind: external
-  reference: internal/core/cuts_test.go::TestImportAboveACapReducedWithinTheTime
+  references:
+    - internal/core/cuts_test.go::TestImportAboveACapReducedWithinTheTime,TestCapReductionsRepeatUntilUnderTheCap,TestCapReductionNamedAheadOfTheCut,TestCapTimeStartsAgainForANewStretch
+    - internal/core/continuous/continuous_test.go::TestCapReductionCountsTheLoadAtItsMeasuredDraw,TestCapReductionReadsTheLowEndOfTheRange
   artifact_version: 30e3291b8822d66538abf00ef8a5bcfcb4cdae09
 attested_by: crun-0079313f5342d8ec
 links:

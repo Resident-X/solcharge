@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-12T08:35:46.831428Z"
 artifact:
   kind: external
-  reference: internal/core/cuts_test.go::TestGuaranteedDrawStartedWithinTheCapHeadroom
+  references:
+    - internal/core/cuts_test.go::TestGuaranteedDrawStartedWithinTheCapHeadroom,TestGuaranteedDrawOnStaleSiteData
+    - internal/core/continuous/continuous_test.go::TestRiseLimitedByTheCapHeadroom,TestCapHeadroomCountsALaggingGridReadingAtTheDrawItSaw,TestCapHeadroomCountsADrawOffItsCommand,TestCapHeadroomCountsADrawAboveItsCommandAsPaired
   artifact_version: 30e3291b8822d66538abf00ef8a5bcfcb4cdae09
 attested_by: crun-0079313f5342d8ec
 links:

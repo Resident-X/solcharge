@@ -8,7 +8,7 @@ method: test
 observed_at: "2026-12-13T04:20:19.119492Z"
 artifact:
   kind: external
-  reference: internal/oracle/guard_test.go::TestDecisionStepGuardCatchesBypasses
+  reference: internal/oracle/guard_test.go::TestDecisionStepGuardCatchesBypasses,TestDecisionStepOnlyThroughParityStep
   artifact_version: 67c042b3099864c2869106a326011dd5046e0bad
 attested_by: crun-d70ba0523d88ad3e
 links:

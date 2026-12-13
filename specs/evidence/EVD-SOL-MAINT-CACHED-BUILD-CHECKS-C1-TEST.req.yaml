@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-13T04:13:27.03839Z"
 artifact:
   kind: external
-  reference: internal/tools/checks/e2e_test.go::TestCheckRoundReRunsOnlyAffectedTests
+  references:
+    - internal/tools/checks/e2e_test.go::TestCheckRoundReRunsOnlyAffectedTests
+    - internal/tools/checks/checks_test.go::TestFullRunForcesReRunsAndTheRoundDoesNot
   artifact_version: b8dac5f1320117bd0501e3d4b70d9a65cfd92156
 attested_by: crun-9c477ca8786016c7
 links:

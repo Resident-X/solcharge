@@ -8,7 +8,10 @@ method: test
 observed_at: "2026-12-12T18:02:35.835641Z"
 artifact:
   kind: external
-  reference: internal/core/safetycheck/safetycheck_test.go::TestFollowJudgesAgainstTheFollowedCommand
+  references:
+    - internal/core/safetycheck/safetycheck_test.go::TestFollowJudgesAgainstTheFollowedCommand
+    - internal/parity/parity_test.go::TestHarnessReanchorsTheCoreToTheFollowedCommand
+    - internal/oracle/recorded_days_test.go::TestRecordedDayParity
   artifact_version: b8532c7586032a8684b9e34f85170e7453885c2d
 attested_by: crun-fd8250ccb1f1efb5
 links:

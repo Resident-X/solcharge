@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-13T05:51:02.877584Z"
 artifact:
   kind: external
-  reference: internal/core/continuous/continuous_test.go::TestStepRoundingIsOneRule
+  references:
+    - internal/core/continuous/continuous_test.go::TestStepRoundingIsOneRule
+    - internal/oracle/recorded_days_test.go::TestRecordedDayParity
   artifact_version: 4c653a8d8501f53a26e7f9810f6a9feba0824a2c
 attested_by: crun-1cc7daf0ad087b4a
 links:
