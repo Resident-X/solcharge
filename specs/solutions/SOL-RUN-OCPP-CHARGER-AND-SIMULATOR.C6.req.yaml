@@ -2,11 +2,11 @@ id: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C6
 type: criterion
 title: Only configured chargers are admitted and a load pauses as configured
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  The central system accepts a charger only when its charge point id is configured for a charger load, with an optional per-load password that is off unless set, and never commands a charger that connects with an unconfigured id. A charger load pauses by a zero-amp limit (the default), with a stop of the transaction only as a fallback when the zero limit is not honoured, or is configured to hold at its floor. The hold applies only to a zero the gate passed because surplus faded; every other stop (a cut for import above the limit, a stale or missing reading, a fault, the end of a floor hold, an off request) still sends the zero-amp limit or the stop, and the driver never turns a passed command into a different one except that single case, where it reports the floor as the command it applied so the core's record matches what the charger received. A resume after a fallback stop is a start judged by the core and the gate like any other. A test connects an unconfigured charger and sees it refused, and runs the simulated charge point under each pause method, including each of the other stops under a hold-at-floor configuration.
+  The central system accepts a charger only when its charge point id is configured for a charger load, with an optional per-load password that is off unless set, and never commands a charger that connects with an unconfigured id. A charger load pauses by a zero-amp limit (the default), with a stop of the transaction only as a fallback when the zero limit is not honoured, or is configured to hold at its floor. The hold applies only to a zero the gate passed under the core's no-sustained-surplus binding, which includes the stop that ends a floor hold; every other stop (a cut for import above the limit, a stale or missing reading, a fault, an off request) still sends the zero-amp limit or the stop, and the driver never turns a passed command into a different one except that single case, where it reports the floor as the command it applied so the core's record matches what the charger received. A resume after a fallback stop is a start judged by the core and the gate like any other. A test connects an unconfigured charger and sees it refused, and runs the simulated charge point under each pause method, including each of the other stops under a hold-at-floor configuration.
 links:
   - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
     type: criterion-of
