@@ -6,7 +6,7 @@ status: active
 version: 1
 decided_by: david
 text: |
-  What the system keeps across restarts (commissioning passes, energy totals and records, what it has learned about each load) lives in one state file in a configured state directory, separate from the installation configuration. Writes replace the file atomically and run off the decision path, so deciding never waits on storage. A missing or unreadable state file starts the system from empty state: every load is unconfirmed and held at its floor or off until commissioned again, and the fault is reported.
+  What the system keeps across restarts (commissioning passes, energy totals and records, what it has learned about each load) lives in one state file in a configured state directory, separate from the installation configuration. Writes replace the file atomically and run off the decision path, so deciding never waits on storage. A missing or unreadable state file starts the system from empty state: every load is unconfirmed and neither started nor raised until commissioned again, and the fault is reported.
 rationale: |
   ## Context
   Commissioning passes must survive restarts, and so must energy totals and records (a later task). The predecessor kept all of its state in one atomically written JSON file and fell back to defaults on a corrupt file.

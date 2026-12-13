@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  An ongoing test in virtual time runs the artefact's control mode, given an installation configuration, against the simulated OCPP charge point and simulated site measurements: the charger connects, its fail-safe is confirmed, the commissioning check passes, and the load is then started, raised, cut and stopped on the simulated surplus as the decision core requires, with no command above the floor before the pass; the test fits the fast-build budget. Out of scope: real-time runs at a site (TSK-SITE-TRIAL) and loads of other device types.
+text: |
+  An ongoing test in virtual time runs the artefact's control mode, given an installation configuration, against the simulated OCPP charge point and simulated site measurements: the charger connects, its fail-safe is confirmed, the commissioning check passes, and the load is then started, raised, cut and stopped on the simulated surplus as the decision core requires, with the control mode neither starting nor raising the load before the pass; the test fits the fast-build budget. Out of scope: real-time runs at a site (TSK-SITE-TRIAL) and loads of other device types.
 links:
   - target: SOL-RUN-RELEASE-END-TO-END
     type: criterion-of

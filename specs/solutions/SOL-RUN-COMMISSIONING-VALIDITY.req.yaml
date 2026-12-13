@@ -4,8 +4,8 @@ category: solution
 title: A load is controlled only while a passed commissioning check covers its current device and configuration, and the result is kept in one state file in a documented structured form
 status: active
 version: 1
-text: |-
-  Keeps each load's commissioning result in the one atomically written state file in a documented, structured form readable by tools; a pass survives restarts and is withdrawn by any configuration change other than tightening, a changed device type or a different reported device identity, and a load without a covering pass is not controlled above its floor.
+text: |
+  Keeps each load's commissioning result in the one atomically written state file in a documented, structured form readable by tools; a pass survives restarts and is withdrawn by any configuration change other than tightening, a changed device type or a different reported device identity, and a load without a covering pass is neither started nor raised by the control mode.
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
