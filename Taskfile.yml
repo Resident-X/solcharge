@@ -23,16 +23,14 @@ vars:
   DAILY_WORKFLOW: daily.yml
   # The static-analysis gate (DEC-STATIC-ANALYSIS-GATE): the pinned golangci-lint release and the SHA-256 of
   # its prebuilt archive for each supported platform (DEC-SUPPORTED-PLATFORMS), copied from the release's
-  # published checksums file. lint:install puts it in LINT_BIN; its thresholds live in LINT_CONFIG, and the
-  # exceptions in LINT_EXCEPTIONS, which may only shrink against LINT_MAIN_REF's copy.
+  # published checksums file. lint:install puts it in LINT_BIN. The checks read the linter there, its
+  # configuration from .golangci.json and the exceptions from lint-exceptions.json, comparing both with
+  # origin/main's; those are fixed in the checks tool, not values here, so no change can loosen the gate by
+  # pointing it elsewhere (LINT_BIN is overridden only to try the install somewhere else).
   GOLANGCI_LINT_VERSION: 2.15.0
   GOLANGCI_LINT_SHA256_DARWIN_ARM64: d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5
   GOLANGCI_LINT_SHA256_LINUX_AMD64: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
   LINT_BIN: .tools/golangci-lint
-  LINT_CONFIG: .golangci.yml
-  LINT_EXCEPTIONS: lint-exceptions.json
-  LINT_MAIN_REF: origin/main
-  LINT_FLAGS: -lint {{.LINT_BIN}} -lint-config {{.LINT_CONFIG}} -lint-exceptions {{.LINT_EXCEPTIONS}} -lint-main-ref {{.LINT_MAIN_REF}}
 
 tasks:
   sc:install:
@@ -140,13 +138,13 @@ tasks:
     desc: A build's checks (CI runs this on every pull request and every push to main) — vet and compile every test, lint the whole module, build linux/amd64 statically, and run the whole fast suite through the test cache, within the build, suite and per-test budgets
     deps: [lint:install]
     cmds:
-      - go run ./internal/tools/checks round -build-budget {{.BUILD_BUDGET}} -suite-budget {{.SUITE_BUDGET}} -test-budget {{.TEST_BUDGET}} {{.LINT_FLAGS}}
+      - go run ./internal/tools/checks round -build-budget {{.BUILD_BUDGET}} -suite-budget {{.SUITE_BUDGET}} -test-budget {{.TEST_BUDGET}}
 
   check:full:
     desc: Every test, slow ones included, with no cached result reused, and the whole module linted (the daily run on main runs this)
     deps: [lint:install]
     cmds:
-      - go run ./internal/tools/checks full {{.LINT_FLAGS}}
+      - go run ./internal/tools/checks full
 
   check:daily:
     desc: The latest full run's verdict on main, scheduled or started by hand — first line green, red, none or unknown

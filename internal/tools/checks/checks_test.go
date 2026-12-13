@@ -143,31 +143,30 @@ func TestRoundFailsOverItsBudgets(t *testing.T) {
 // DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the checks tool has no tuning values of
 // its own: it refuses to run, before any check starts, when a budget or the
 // full run's workflow file is not given, or a budget is not above zero.
-// DEC-STATIC-ANALYSIS-GATE: round and full refuse to run without the linter,
-// its configuration, the exceptions list and the main branch's ref, or with
-// any of them blank, so neither can skip the gate.
+// DEC-STATIC-ANALYSIS-GATE: the gate's inputs are not flags, so neither round
+// nor full takes one that names a linter, a configuration, an exceptions list
+// or a main ref, and full takes no flag or argument at all.
 // PER-MAINTAINER-001.C5, PER-MAINTAINER-001.C6
 func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
-	lf := []string{"-lint", "bin/golangci-lint", "-lint-config", ".golangci.yml", "-lint-exceptions", "lint-exceptions.json", "-lint-main-ref", "origin/main"}
-	with := func(args ...string) []string { return append(args, lf...) }
+	budgets := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}
+	with := func(args ...string) []string { return append(slices.Clone(budgets), args...) }
 	cases := []struct {
 		args []string
 		want string
 	}{
-		{with("round", "-suite-budget", "30s", "-test-budget", "1s"), "missing required flag -build-budget"},
-		{with("round", "-build-budget", "60s", "-test-budget", "1s"), "missing required flag -suite-budget"},
-		{with("round", "-build-budget", "60s", "-suite-budget", "30s"), "missing required flag -test-budget"},
-		{[]string{"round"}, "missing required flag -build-budget, -suite-budget, -test-budget, -lint, -lint-config, -lint-exceptions, -lint-main-ref"},
-		{with("round", "-build-budget", "60s", "-suite-budget", "0s", "-test-budget", "1s"), "-suite-budget must be above zero"},
-		{with("round", "-base", "main", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"), "flag provided but not defined: -base"},
-		{[]string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}, "missing required flag -lint, -lint-config, -lint-exceptions, -lint-main-ref"},
-		{append(with("round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"), "-lint-main-ref", " "), "-lint-main-ref must not be blank"},
-		{[]string{"full"}, "missing required flag -lint, -lint-config, -lint-exceptions, -lint-main-ref"},
-		{[]string{"full", "-lint", "x", "-lint-config", "y", "-lint-exceptions", "z"}, "missing required flag -lint-main-ref"},
-		{append(with("full"), "-lint", ""), "-lint must not be blank"},
-		{append(with("full"), "-lint-exceptions", "lint-exceptions-v2.json"), "-lint-exceptions lint-exceptions-v2.json: the exceptions list must be named lint-exceptions.json"},
-		{append(with("full"), "-lint-exceptions", "/tmp/lint-exceptions.json"), "the exceptions list must be a path inside the module"},
-		{append(with("full"), "-lint-exceptions", "../lint-exceptions.json"), "the exceptions list must be a path inside the module"},
+		{[]string{"round", "-suite-budget", "30s", "-test-budget", "1s"}, "missing required flag -build-budget"},
+		{[]string{"round", "-build-budget", "60s", "-test-budget", "1s"}, "missing required flag -suite-budget"},
+		{[]string{"round", "-build-budget", "60s", "-suite-budget", "30s"}, "missing required flag -test-budget"},
+		{[]string{"round"}, "missing required flag -build-budget, -suite-budget, -test-budget"},
+		{[]string{"round", "-build-budget", "60s", "-suite-budget", "0s", "-test-budget", "1s"}, "-suite-budget must be above zero"},
+		{with("-base", "main"), "flag provided but not defined: -base"},
+		{with("-lint-config", "lax.json"), "flag provided but not defined: -lint-config"},
+		{with("-lint-exceptions", "other/lint-exceptions.json"), "flag provided but not defined: -lint-exceptions"},
+		{with("-lint-main-ref", "HEAD"), "flag provided but not defined: -lint-main-ref"},
+		{with("-lint", "/bin/true"), "flag provided but not defined: -lint"},
+		{with("extra"), `unexpected argument "extra"`},
+		{[]string{"full", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
+		{[]string{"full", "extra"}, `unexpected argument "extra"`},
 		{[]string{"daily"}, "missing required flag -workflow"},
 		{[]string{"daily", "-workflow", ""}, "-workflow must name a workflow file"},
 	}
@@ -178,13 +177,11 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit 2 and %q", c.args, code, stdout.String(), stderr.String(), c.want)
 		}
 	}
-	for _, args := range [][]string{with("round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s")} {
-		if _, l, err := roundFlags(args[1:], &bytes.Buffer{}); err != nil || l != (Lint{"bin/golangci-lint", ".golangci.yml", "lint-exceptions.json", "origin/main"}) {
-			t.Errorf("%q: %+v, %v", args, l, err)
-		}
+	if b, err := roundFlags(budgets[1:], &bytes.Buffer{}); err != nil || b != (Budgets{time.Minute, 30 * time.Second, time.Second}) {
+		t.Errorf("%q: %+v, %v", budgets, b, err)
 	}
-	if l, err := fullFlags(lf, &bytes.Buffer{}); err != nil || l.MainRef != "origin/main" {
-		t.Errorf("full %q: %+v, %v", lf, l, err)
+	if err := fullFlags(nil, &bytes.Buffer{}); err != nil {
+		t.Errorf("full: %v", err)
 	}
 	if w, err := dailyFlags([]string{"-workflow", "daily.yml"}, &bytes.Buffer{}); err != nil || w != "daily.yml" {
 		t.Errorf("daily -workflow daily.yml: %q, %v", w, err)

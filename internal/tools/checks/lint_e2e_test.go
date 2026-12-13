@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -90,7 +92,11 @@ func lintFailures(out, file, decl, linter string) []string {
 // it, a stale one, and one the main branch's list lacks or records lower each
 // fail, the stale one naming the entry to delete and its owner. A nolint
 // directive and a generated-code header each fail, and a generated file is
-// linted.
+// linted. The list and the configuration are compared with a real
+// origin/main, never the change itself, and one loosening of the
+// configuration of each kind (a linter dropped, an exclusion rule, an
+// excluded path, an excluded function, a raised threshold, findings folded)
+// fails naming its key, as does a second module.
 // Slow: it runs the linter and go in a throwaway module several times.
 func TestLintGateEndToEnd(t *testing.T) {
 	if testing.Short() {
@@ -98,32 +104,31 @@ func TestLintGateEndToEnd(t *testing.T) {
 	}
 	noSummaryLeak(t)
 	linter := pinnedLinter(t)
-	config, err := os.ReadFile(filepath.Join("..", "..", "..", ".golangci.yml"))
+	config, err := os.ReadFile(filepath.Join("..", "..", "..", lintConfig))
 	if err != nil {
 		t.Fatal(err)
 	}
 	bin := buildChecks(t)
 	dir := t.TempDir()
 	fixture(t, dir, map[string]string{
-		"go.mod":               "module example.com/lintfx\n\ngo 1.26\n",
-		".golangci.yml":        string(config),
-		"lint-exceptions.json": "[]\n",
-		"a/a.go":               "package a\n\n// A is clean.\nfunc A() int { return 1 }\n",
-		"a/a_test.go":          "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif A() != 1 {\n\t\tt.Fatal(A())\n\t}\n}\n",
+		"go.mod":       "module example.com/lintfx\n\ngo 1.26\n",
+		lintConfig:     string(config),
+		exceptionsFile: "[]\n",
+		".gitignore":   "/.tools/\n",
+		"a/a.go":       "package a\n\n// A is clean.\nfunc A() int { return 1 }\n",
+		"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif A() != 1 {\n\t\tt.Fatal(A())\n\t}\n}\n",
 	})
-	// The main branch holds no exceptions list yet, so the first one lands as
-	// the baseline.
-	gitIn(t, dir, "init", "-q")
-	gitIn(t, dir, "add", "go.mod", ".golangci.yml", "a")
-	gitIn(t, dir, "commit", "-q", "-m", "main")
-	lf := []string{"-lint", linter, "-lint-config", ".golangci.yml", "-lint-exceptions", "lint-exceptions.json", "-lint-main-ref", "HEAD"}
-	round := append([]string{"round", "-build-budget", "10m", "-suite-budget", "10m", "-test-budget", "1m"}, lf...)
-	full := append([]string{"full"}, lf...)
+	installLinter(t, dir, func(bin string) error { return os.Symlink(linter, bin) })
+	// origin/main holds the configuration but no exceptions list yet, so the
+	// first one lands as the baseline.
+	withOrigin(t, dir, "go.mod", lintConfig, ".gitignore", "a")
+	round := []string{"round", "-build-budget", "10m", "-suite-budget", "10m", "-test-budget", "1m"}
+	full := []string{"full"}
 	p := platform()
 
 	for _, args := range [][]string{round, full} {
 		if out, code := checks(t, bin, dir, nil, args...); code != 0 || !strings.Contains(out, "lint: 0 findings, 0 listed exceptions, 0 failing") ||
-			!strings.Contains(out, "HEAD holds no lint-exceptions.json: this list lands as the baseline") {
+			!strings.Contains(out, "origin/main holds no lint-exceptions.json: this one lands as the baseline") {
 			t.Fatalf("%s on a clean module: exit %d\n%s", args[0], code, out)
 		}
 	}
@@ -207,6 +212,7 @@ func TestLintGateEndToEnd(t *testing.T) {
 	// The list lands on main as the baseline; from here it only shrinks.
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "-m", "baseline")
+	gitIn(t, dir, "push", "-q", "origin", "main")
 
 	// A finding above its recorded value fails, naming what to change.
 	fixture(t, dir, map[string]string{"bound/bound.go": strings.Replace(files["bound/bound.go"], "\treturn y\n", "\tif x == 99 {\n\t\ty++\n\t}\n\treturn y\n", 1)})
@@ -242,6 +248,50 @@ func TestLintGateEndToEnd(t *testing.T) {
 	}
 	if n := len(FailuresInLog(out)); n != 2 {
 		t.Errorf("growing the list: %d failures, want the 2 list changes\n%s", n, out)
+	}
+
+	// Back to main's list, the configuration may only tighten against
+	// main's: one loosening of each kind fails on a line naming its key, and
+	// a second module fails too.
+	fixture(t, dir, map[string]string{"unused/unused.go": files["unused/unused.go"]})
+	writeList(append(listed, sized)...)
+	if out, code := checks(t, bin, dir, nil, round...); code != 0 {
+		t.Fatalf("back to main's list: exit %d\n%s", code, out)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(config, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	linters := cfg["linters"].(map[string]any)
+	linters["enable"] = slices.DeleteFunc(linters["enable"].([]any), func(l any) bool { return l == "dupl" })
+	exclusions := linters["exclusions"].(map[string]any)
+	exclusions["rules"] = append(exclusions["rules"].([]any), map[string]any{"path": "quiet/", "linters": []any{"errcheck"}})
+	exclusions["paths"] = []any{"gen/"}
+	settings := linters["settings"].(map[string]any)
+	settings["errcheck"] = map[string]any{"exclude-functions": []any{"os.Remove"}}
+	settings["gocyclo"].(map[string]any)["min-complexity"] = 40
+	cfg["issues"].(map[string]any)["uniq-by-line"] = true
+	loose, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, dir, map[string]string{lintConfig: string(loose), "nested/go.mod": "module example.com/nested\n\ngo 1.26\n"})
+	out, code = checks(t, bin, dir, nil, full...)
+	if strings.Contains(out, "run failed") {
+		t.Errorf("the loosened configuration is one the linter runs with, so each loosening is judged, not refused:\n%s", out)
+	}
+	for _, w := range []string{
+		"lint config .golangci.json linters.enable: drops dupl (main: ",
+		`lint config .golangci.json linters.exclusions.rules: {"path":"quiet/","linters":["errcheck"]} is not on the main branch (main: [`,
+		`lint config .golangci.json linters.exclusions.paths: "gen/" is not on the main branch (main: null)`,
+		`lint config .golangci.json linters.settings.errcheck.exclude-functions: is ["os.Remove"] where the main branch sets nothing`,
+		"lint config .golangci.json linters.settings.gocyclo.min-complexity: is 40, above the main branch's 30",
+		"lint config .golangci.json issues.uniq-by-line: is true; the gate requires false",
+		"lint nested/go.mod:1 (file): module: ",
+	} {
+		if code != 1 || !strings.Contains(out, marker+p+" "+w) {
+			t.Errorf("loosened configuration: exit %d, want %q\n%s", code, w, out)
+		}
 	}
 }
 
