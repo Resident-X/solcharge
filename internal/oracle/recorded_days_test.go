@@ -226,8 +226,8 @@ func replayRecordedDay(t *testing.T, d realdays.Day) {
 // replayDays replays each day as a subtest of t with replay and, only once
 // every day has been replayed to its end in this run, reports through report
 // each attribution entry of h that matched no differing tick. A day filtered
-// out by -run, skipped or failed leaves the run partial, and a partial run
-// reports nothing on unused entries: an entry may be used by a day it did not
+// out by -run, skipped or stopped by a fatal failure leaves the run partial,
+// and a partial run reports nothing on unused entries: an entry may be used by a day it did not
 // replay (PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES).
 func replayDays(t *testing.T, h *parity.Harness, report testing.TB, days []realdays.Day, replay func(*testing.T, realdays.Day)) {
 	t.Helper()
