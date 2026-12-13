@@ -224,10 +224,7 @@ func (*steppingClock) AfterFunc(time.Duration, func()) clock.Timer { panic("the 
 // commands counts, so a load whose send falls past the deadline receives
 // nothing and its command in force is unchanged.
 func TestLateSendIsHeldBack(t *testing.T) {
-	in := installation(t, "ocpp-charger", "40", "5000")
-	van := in.Loads[0]
-	van.Name = "van"
-	in.Loads = append(in.Loads, van)
+	in := installation(t, "ocpp-charger", "40", "5000").WithLoadAs(0, "van")
 	car, vm := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
 	dl := t0.Add(5 * time.Second)
 	// The clock reads t0 for the snapshot, the pass's judgement, the car's

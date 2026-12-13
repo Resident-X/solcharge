@@ -22,7 +22,7 @@ func TestZoneRequired(t *testing.T) {
 	}
 	refused(t, edit(t, "  zone: Europe/London\n", "  zone: 3\n"), [2]string{"site.zone", "piece of text"})
 	in := accepted(t, validFile)
-	start, end := calendar.Day(in.Site.Zone, time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC))
+	start, end := calendar.Day(in.Site().Zone, time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC))
 	if end.Sub(start) != 23*time.Hour {
 		t.Errorf("the day clocks go forward in the configured zone lasts %s", end.Sub(start))
 	}

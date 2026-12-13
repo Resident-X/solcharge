@@ -257,8 +257,12 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 	if src == nil {
 		return Paths{}, errors.New("no source of the site's measurements for the gate to read")
 	}
+	// The gate keeps its own copy of the configuration, so nothing its caller
+	// holds afterwards changes what it judges by
+	// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+	inst = inst.Clone()
 	f := &Interface{inst: inst, clock: clk, site: src, byKey: map[string]int{}}
-	for i, l := range inst.Loads {
+	for i, l := range inst.Loads() {
 		d, ok := drivers[l.Name]
 		if !ok || d == nil {
 			return Paths{}, fmt.Errorf("load %s has no driver", l.Name)
@@ -280,7 +284,7 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 			return Paths{}, fmt.Errorf("the driver of load %s is already bound to a load interface", f.names[i])
 		}
 	}
-	f.gate = make([]gateState, len(inst.Loads))
+	f.gate = make([]gateState, len(f.drv))
 	return Paths{Control: &Path{Interface: f}, Commissioning: &Path{Interface: f, commissioning: true}}, nil
 }
 
@@ -344,4 +348,10 @@ func (s Snapshot) Config(name string) core.Config {
 }
 
 // Zone is the site's local time zone.
-func (f *Interface) Zone() *time.Location { return f.inst.Site.Zone }
+func (f *Interface) Zone() *time.Location { return f.inst.Site().Zone }
+
+// DecisionBound is the configured decision bound the gate's deadlines are
+// reckoned by; the control loop takes it from here, so its age check, its
+// stall and its timers use the same value (REQ-DECISION-TIMING-001,
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+func (f *Interface) DecisionBound() time.Duration { return f.inst.Tuning().DecisionBound }

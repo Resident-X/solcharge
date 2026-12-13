@@ -1,6 +1,7 @@
 package load_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -40,11 +41,11 @@ func TestGateAgreesWithCore(t *testing.T) {
 		{"minimum off time", "protected-charger", -8000, 3000, 0, core.BindingProtection, load.ReasonProtection},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			in := installation(t, c.typ, "40", "5000")
 			// A draw reading of the load's whose plausible range starts at no
 			// draw, so the core and the gate both count the load off at no
 			// draw.
-			in.Loads[0].Draw.MinW = 0
+			in := installationOf(t, strings.NewReplacer("TYPE", c.typ, "SITE_A", "40", "LIMIT_W", "5000",
+				"min_w: -40", "min_w: 0").Replace(fixture))
 			r := report(0, t0)
 			cfg := in.CoreConfig(0, r.Voltage, t0)
 			cin := coreInputs(r, c.gridW, c.forcedW)

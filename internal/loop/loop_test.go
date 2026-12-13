@@ -126,8 +126,8 @@ func newRigWith(t *testing.T, passes map[string]bool, wrap func(*loadtest.Memory
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
 	}
-	if inst.Tuning.DecisionBound != bound {
-		t.Fatalf("the decision bound's default is %s, want %s", inst.Tuning.DecisionBound, bound)
+	if inst.Tuning().DecisionBound != bound {
+		t.Fatalf("the decision bound's default is %s, want %s", inst.Tuning().DecisionBound, bound)
 	}
 	c := simsite.NewVirtual(t0)
 	s := simsite.New(c)
@@ -145,7 +145,7 @@ func newRigWith(t *testing.T, passes map[string]bool, wrap func(*loadtest.Memory
 	check.Gated()
 	rec := &recorder{check: check, clock: c}
 	r := &rig{clock: c, site: s, car: car, loads: loads, rec: rec, log: &bytes.Buffer{}}
-	r.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Bound: inst.Tuning.DecisionBound, Log: r.log,
+	r.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: r.log,
 		Steps: func(string) loop.Step { return rec }, Passes: passes})
 	return r
 }

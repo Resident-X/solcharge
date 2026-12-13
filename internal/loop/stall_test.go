@@ -112,10 +112,11 @@ func (w *blockingWriter) String() string {
 	return w.buf.String()
 }
 
-// rigOn is a loop over one in-memory load on the given clock and log.
+// rigOn is a loop over one in-memory load on the given clock and log, with
+// the decision bound configured at b.
 func rigOn(t *testing.T, c clock.Clock, b time.Duration, w interface{ Write([]byte) (int, error) }, rec *recorder) *loop.Loop {
 	t.Helper()
-	inst, rep := config.Parse([]byte(fixture), device.Compiled())
+	inst, rep := config.Parse([]byte(fixture+"tuning:\n  decision_bound: "+b.String()+"\n"), device.Compiled())
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
 	}
@@ -124,7 +125,7 @@ func rigOn(t *testing.T, c clock.Clock, b time.Duration, w interface{ Write([]by
 	if err != nil {
 		t.Fatal(err)
 	}
-	return loop.New(loop.Options{Clock: c, Loads: loads.Control, Bound: b, Log: w, Steps: func(string) loop.Step { return rec }})
+	return loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: w, Steps: func(string) loop.Step { return rec }})
 }
 
 // REQ-DECISION-TIMING-001.C3: reporting never makes deciding wait: with the

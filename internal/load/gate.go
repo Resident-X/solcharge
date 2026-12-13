@@ -144,7 +144,7 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes map[string]bool) []Pa
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.clock.Now()
-	deadline := snap.at.Add(f.inst.Tuning.DecisionBound)
+	deadline := snap.at.Add(f.inst.Tuning().DecisionBound)
 	held := Reason("")
 	switch {
 	case snap.by != f || snap.at.After(now):
@@ -331,7 +331,7 @@ func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 func (p *pass) siteBreach(i int, w float64) bool {
 	const epsA = 1e-9
 	v := p.loads[i]
-	return p.totalA-v.countedA+p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.inst.Site.HardLimitA+epsA
+	return p.totalA-v.countedA+p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.inst.Site().HardLimitA+epsA
 }
 
 // take deducts a passed raise of load i to w from the shared headroom and the
@@ -376,7 +376,7 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time) Passed
 		return p
 	}
 	cmd := p.command
-	decl := f.inst.Loads[i].Protections
+	decl := f.inst.Load(i).Protections
 	pr := &st.rec.Protect
 	switch {
 	case cmd.Kind == None, cmd.Kind == Keep:

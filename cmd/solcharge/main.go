@@ -88,7 +88,7 @@ var stopped = func() {
 // raises no load.
 func control(path string, inst *config.Installation, stderr io.Writer) int {
 	ds := map[string]load.Driver{}
-	for _, l := range inst.Loads {
+	for _, l := range inst.Loads() {
 		mk, ok := drivers[l.Declaration.Type]
 		if !ok {
 			say(stderr, "%s: load %s cannot be controlled: this version has no driver for device type %s yet\n", path, l.Name, l.Declaration.Type)
@@ -106,7 +106,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Bound: inst.Tuning.DecisionBound, Log: stderr})
+	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Log: stderr})
 	l.Start()
 	stopped()
 	l.Stop()

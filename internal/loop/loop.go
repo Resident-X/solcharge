@@ -53,9 +53,6 @@ type Options struct {
 	Clock clock.Clock
 	// Loads is the control mode's own handle on the one load interface.
 	Loads *load.Path
-	// Bound is the decision bound: a decision follows each new site
-	// measurement, and each time-dependent condition falling due, within it.
-	Bound time.Duration
 	// Log is where the stall is reported, one line as it begins and one as it
 	// ends, for the installer on the host.
 	Log io.Writer
@@ -84,6 +81,11 @@ type Stall struct {
 // Loop is one control loop.
 type Loop struct {
 	o Options
+	// bound is the decision bound: a decision follows each new site
+	// measurement, and each time-dependent condition falling due, within it.
+	// It is the load interface's own, so the gate's deadlines and the loop's
+	// age check, stall and timers use one value (REQ-DECISION-TIMING-001).
+	bound time.Duration
 
 	mu      sync.Mutex // one decision at a time
 	states  map[string]core.State
@@ -100,7 +102,7 @@ type Loop struct {
 
 // New is a loop on the given options; it decides nothing until started.
 func New(o Options) *Loop {
-	l := &Loop{o: o, states: map[string]core.State{}, steps: map[string]Step{}, log: newReporter(o.Log)}
+	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{}, log: newReporter(o.Log)}
 	for _, n := range o.Loads.Names() {
 		var s Step = Core{}
 		if o.Steps != nil {
@@ -111,13 +113,17 @@ func New(o Options) *Loop {
 	return l
 }
 
+// Bound is the decision bound the loop decides within: the load interface's
+// own ([load.Interface.DecisionBound]).
+func (l *Loop) Bound() time.Duration { return l.bound }
+
 // Start takes the first decision and keeps deciding. The gap in deciding is
 // measured from the start, so a first decision that never completes is a
 // stall too.
 func (l *Loop) Start() {
 	l.smu.Lock()
 	l.last = l.o.Clock.Now()
-	l.watch = l.o.Clock.AfterFunc(l.o.Bound+time.Millisecond, l.watchdog)
+	l.watch = l.o.Clock.AfterFunc(l.bound+time.Millisecond, l.watchdog)
 	l.smu.Unlock()
 	l.decide()
 }
@@ -155,7 +161,7 @@ func (l *Loop) Stall() Stall {
 // decides again: half the bound, so a time-dependent condition takes effect
 // within the bound of falling due (REQ-DECISION-TIMING-001.C2), and the
 // watchdog, at the bound, never mistakes the wait for a stall.
-func (l *Loop) interval() time.Duration { return l.o.Bound / 2 }
+func (l *Loop) interval() time.Duration { return l.bound / 2 }
 
 // pending is one load's decision awaiting the gate.
 type pending struct {
@@ -193,7 +199,7 @@ func (l *Loop) decide() {
 	l.arm()
 	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
 	// bound, so a load is refreshed only while decisions are current.
-	if done := l.o.Clock.Now(); done.Sub(now) > l.o.Bound {
+	if done := l.o.Clock.Now(); done.Sub(now) > l.bound {
 		for _, p := range ps {
 			l.steps[p.name].Dropped()
 		}
@@ -237,7 +243,7 @@ func (l *Loop) arm() {
 func (l *Loop) current(now time.Time) {
 	l.smu.Lock()
 	defer l.smu.Unlock()
-	if now.Sub(l.last) > l.o.Bound {
+	if now.Sub(l.last) > l.bound {
 		l.begin()
 	}
 	if l.stall.Active {
@@ -249,7 +255,7 @@ func (l *Loop) current(now time.Time) {
 	if l.watch != nil {
 		l.watch.Stop()
 	}
-	l.watch = l.o.Clock.AfterFunc(l.o.Bound+time.Millisecond, l.watchdog)
+	l.watch = l.o.Clock.AfterFunc(l.bound+time.Millisecond, l.watchdog)
 }
 
 // stalled records a decision finished at now too late to act on.
@@ -264,7 +270,7 @@ func (l *Loop) stalled(time.Time) {
 func (l *Loop) watchdog() {
 	l.smu.Lock()
 	defer l.smu.Unlock()
-	if l.o.Clock.Now().Sub(l.last) > l.o.Bound {
+	if l.o.Clock.Now().Sub(l.last) > l.bound {
 		l.begin()
 	}
 }
@@ -277,7 +283,7 @@ func (l *Loop) begin() {
 	}
 	l.stall = Stall{Active: true, Began: l.last}
 	l.log.say("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes",
-		l.at(l.last), l.o.Bound)
+		l.at(l.last), l.bound)
 }
 
 // at is a time as the installer reads it: in the site's local time.

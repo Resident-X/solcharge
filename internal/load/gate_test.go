@@ -60,11 +60,17 @@ func protectedCharger() device.Declaration {
 // installation is the fixture as the validate command accepts it.
 func installation(t *testing.T, typ, siteA, limitW string) *config.Installation {
 	t.Helper()
+	return installationOf(t, strings.NewReplacer("TYPE", typ, "SITE_A", siteA, "LIMIT_W", limitW).Replace(fixture))
+}
+
+// installationOf is the configuration file f as the validate command accepts
+// it, with the fixture's device types.
+func installationOf(t *testing.T, f string) *config.Installation {
+	t.Helper()
 	reg, err := device.NewRegistry(device.Charger, protectedCharger())
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := strings.NewReplacer("TYPE", typ, "SITE_A", siteA, "LIMIT_W", limitW).Replace(fixture)
 	in, rep := config.Parse([]byte(f), reg)
 	if len(rep) > 0 {
 		t.Fatalf("the fixture is refused:\n%s", rep.Error())
@@ -134,7 +140,7 @@ func measure(t *testing.T, f load.Paths, m measured) {
 func gate(t *testing.T, in *config.Installation, mems ...*loadtest.Memory) load.Paths {
 	t.Helper()
 	ds := map[string]load.Driver{}
-	for i, l := range in.Loads {
+	for i, l := range in.Loads() {
 		ds[l.Name] = mems[i]
 	}
 	f, err := load.New(in, simsite.NewVirtual(t0), &meter{}, ds)
@@ -249,11 +255,7 @@ func TestGateRefusesEachRaise(t *testing.T) {
 // alone do not both pass together.
 func TestGateSharesHeadroomAndSiteLimit(t *testing.T) {
 	two := func(siteA, limitW string) *config.Installation {
-		in := installation(t, "ocpp-charger", siteA, limitW)
-		van := in.Loads[0]
-		van.Name = "van"
-		in.Loads = append(in.Loads, van)
-		return in
+		return installation(t, "ocpp-charger", siteA, limitW).WithLoadAs(0, "van")
 	}
 	for _, c := range []struct {
 		name, siteA, limitW string
