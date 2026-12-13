@@ -2,11 +2,11 @@ id: SOL-RUN-CONTROL-LOOP.C4
 type: criterion
 title: Local windows and local days keep their wall-clock bounds across a clock change
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The site's local time zone is read from the installation configuration and its zone data is carried inside the artefact, so a host with no zone database works; a window stated in local times starts and ends at those local times across a daylight-saving change, and a local day on a change day runs from local midnight to local midnight (23 or 25 hours), each checked by a test on both directions of the change. Out of scope: which windows exist and what daily totals are kept (standing policy and energy accounting).
+text: |
+  The site's local time zone is a required key of the installation configuration naming a zone from the standard zone database, with no default; a missing or unknown zone is refused with the key named, as the validate command reports. The zone data is carried inside the artefact, so a host with no zone database works; a window stated in local times starts and ends at those local times across a daylight-saving change, and a local day on a change day runs from local midnight to local midnight (23 or 25 hours), each checked by a test on both directions of the change. Out of scope: which windows exist and what daily totals are kept (standing policy and energy accounting).
 links:
   - target: SOL-RUN-CONTROL-LOOP
     type: criterion-of

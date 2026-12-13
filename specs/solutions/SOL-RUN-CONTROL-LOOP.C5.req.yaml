@@ -1,12 +1,12 @@
 id: SOL-RUN-CONTROL-LOOP.C5
 type: criterion
-title: The loop keeps the core pure and drives every load through the one load interface
+title: The loop keeps the core pure and every command reaches its load only through the one gate
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The control loop is the only place the clock and inputs are read; the decision core is called with them injected and unchanged in its contract, and each decision's command reaches its load only through the one load interface, so a test can run the whole loop on a virtual clock with in-memory loads. In this slice each load runs on surplus alone. The control mode refuses to start control on a configuration the validate command refuses, with the same report. This slice builds the one gate at the load interface that every command to any load passes. The gate only lowers: it refuses a raise or a start that would break a hard limit, a device protection's bar on starts or the import headroom on the latest fresh reading, and on a refused configuration, a fail-safe not confirmed for the current link or a stale reading it passes no more than the lower of the command in force and the floor and starts nothing; it never restarts or keeps running a load a command has cut or stopped. A test with in-memory loads shows each refusal and each hold acting on a command from the control mode, shows a core cut to off for import going through while a minimum run time is unmet, and shows a running load lifted to a risen floor passing with no import headroom; a refused raise passes the command in force. The gate reuses the decision core's own limit and protection rules rather than a second copy, and reports the command it actually sent so the core's state matches what the load received. In the control mode the gate neither starts nor raises a load with no covering commissioning pass; until a later slice supplies passes, that is every load. Out of scope: demands, the standing policy and one-off requests, which are not read by this slice.
+  The control loop is the only place the clock and inputs are read; the decision core is called with them injected and unchanged in its contract. Each decision's command reaches its load only through the one load interface and its gate, which carries a command for every load kind (a level, on or off, keep, none), and a driver accepts only a command the gate passed; a test runs the whole loop on a virtual clock with in-memory loads, and drives commands from the decision core and from a second caller through the same gate. In this slice each load runs on surplus alone. The control mode refuses to start control on a configuration the validate command refuses, with the same report. Out of scope: demands, the standing policy and one-off requests, which are not read by this slice.
 links:
   - target: SOL-RUN-CONTROL-LOOP
     type: criterion-of

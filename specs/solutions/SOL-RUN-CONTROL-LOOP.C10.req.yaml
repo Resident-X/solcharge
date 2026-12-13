@@ -1,0 +1,12 @@
+id: SOL-RUN-CONTROL-LOOP.C10
+type: criterion
+title: The gate uses the core's own rules and the core sees what the load received
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The gate judges limits, headroom, freshness and device protection with the decision core's own rules rather than a second copy. It reports the command it actually passed with the reason it was lowered, and that command is written back into the core's state as the command in force, so the core never believes a command the load did not receive and a refused start is not read as the load failing to follow; device-protection history is kept with the gate, so a stop by one path counts against a start by another. The independent safety check judges the gate's output in the same tests. A test shows the gate and the core agreeing on a shared table of limit, headroom and protection cases, a refused raise reported as the command in force with its reason, a refused start leaving the load not marked as unresponsive on the next decision, and a commissioning-check stop holding a control-mode restart for the minimum off time.
+links:
+  - target: SOL-RUN-CONTROL-LOOP
+    type: criterion-of
