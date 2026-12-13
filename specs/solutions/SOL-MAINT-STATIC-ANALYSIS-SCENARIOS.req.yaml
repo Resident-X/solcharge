@@ -25,6 +25,6 @@ links:
   - target: SOL-MAINT-STATIC-ANALYSIS-GATE
     type: depends-on
 brief_confirmation:
-  confirmer: claude-opus-5-5 independent brief reviewer (run crun-fa53676239372928)
-  fingerprint: ca4ceff3bcf0f2347adc827f6a04ea3133cc3f30746cff294cbc43602fc6e209
+  confirmer: claude-opus-5-5 independent brief reviewer
+  fingerprint: 60e16b608bb3f07fa699a9db375c5e9d99076b77e4c034a92b3a749eaf6f75d7
   gating_profile: ""
