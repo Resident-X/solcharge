@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PARITY-REGISTRY-ONE-RULE-C5-TEST-3
+type: evidence
+title: test evidence for SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T05:17:20.831606Z"
+artifact:
+  kind: external
+  reference: internal/parity/registry_test.go::TestNoEntryPendingOnDeliveredSolution
+  artifact_version: f614bbd5fd8c1835bd94d07a9c2c1b38f5da85bf
+attested_by: crun-a506d34f13a4ee76
+links:
+  - target: SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C5
+    type: satisfies
