@@ -57,7 +57,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // it as the validate command does; the control mode refuses the same files
 // with the same report. It returns the installation of an accepted file.
 func read(path string, stdout, stderr io.Writer) (*config.Installation, int) {
-	inst, err := config.ReadFile(path, device.Compiled())
+	inst, err := config.ReadFileEnv(path, device.Compiled(), getenv)
 	var rep config.Report
 	switch {
 	case errors.As(err, &rep):
@@ -68,11 +68,6 @@ func read(path string, stdout, stderr io.Writer) (*config.Installation, int) {
 		return nil, exitRefused
 	case err != nil:
 		say(stderr, "%s: %v\n", path, err)
-		return nil, exitRefused
-	}
-	if _, err := inst.Broker().Password(getenv); err != nil {
-		say(stdout, "%s: %v\n", path, err)
-		say(stderr, "%s is refused: 1 problem(s)\n", path)
 		return nil, exitRefused
 	}
 	say(stdout, "%s is valid\n", path)

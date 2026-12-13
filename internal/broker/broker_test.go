@@ -151,24 +151,3 @@ func TestCloseWaitsForHandlerInFlight(t *testing.T) {
 		t.Error("Close returned before the running handler ended")
 	}
 }
-
-// A handler that calls Close does not deadlock it.
-func TestCloseFromHandlerDoesNotDeadlock(t *testing.T) {
-	b := brokertest.Start(t)
-	var l *broker.Link
-	ready, done := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	l, err := broker.Connect(broker.Options{URL: b.URL, ClientID: id, Topics: []string{"site/grid"}}, func(broker.Message) {
-		once.Do(func() { <-ready; l.Close(); close(done) })
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	close(ready)
-	b.Publish(t, "site/grid", []byte("1"), false)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a handler calling Close deadlocked")
-	}
-}

@@ -278,3 +278,30 @@ func TestValidateReportsUnreadablePasswordFile(t *testing.T) {
 		t.Errorf("exit %d, %q: with the password in the environment", code, out.String())
 	}
 }
+
+// JRN-CONFIGURE-SITE-001.C2: an unreadable password file is named in the same
+// report as every other problem, and counted with them.
+func TestValidateNamesPasswordFileWithOtherProblems(t *testing.T) {
+	was := getenv
+	defer func() { getenv = was }()
+	getenv = func(string) (string, bool) { return "", false }
+	raw, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Replace(string(raw), "  hard_limit_a: 63\n", "  hard_limit_a: 63\n  no_such_key: 1\n", 1)
+	if bad == string(raw) {
+		t.Fatal("example changed: cannot inject a problem")
+	}
+	path := filepath.Join(t.TempDir(), "site.yaml")
+	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"validate", path}, &out, &errOut); code != exitRefused {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(out.String(), "no_such_key") || !strings.Contains(out.String(), "broker.password_file") || !strings.Contains(errOut.String(), "2 problem(s)") {
+		t.Errorf("out %q err %q: want both problems named and counted 2", out.String(), errOut.String())
+	}
+}

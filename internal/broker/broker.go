@@ -9,11 +9,8 @@
 package broker
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"runtime"
-	"strconv"
 	"sync"
 	"time"
 
@@ -50,9 +47,9 @@ type Link struct {
 
 	mu      sync.Mutex
 	idle    *sync.Cond // signalled when a handler call ends
+	running int        // handler calls in flight
 	handled func(Message)
 	closed  bool
-	running map[uint64]int // handler calls in flight, by goroutine
 }
 
 // qos is the quality of service subscriptions ask for: at least once, so a
@@ -61,7 +58,7 @@ const qos = 1
 
 // Connect connects to the broker and keeps the connection up, reconnecting
 // when it is lost, until [Link.Close]. Each message on a subscribed topic is
-// handed to handle through the one intake. It returns once the first
+// handed to handle through the one intake. handle must not call [Link.Close]. It returns once the first
 // connection is made and subscribed, or fails.
 func Connect(o Options, handle func(Message)) (*Link, error) {
 	if handle == nil {
@@ -71,7 +68,7 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 	if retry <= 0 {
 		retry = 5 * time.Second
 	}
-	l := &Link{handled: handle, running: map[uint64]int{}}
+	l := &Link{handled: handle}
 	l.idle = sync.NewCond(&l.mu)
 	subscribed := make(chan error, 1)
 	opts := mqtt.NewClientOptions().
@@ -128,37 +125,21 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 // intake is the one intake every subscription goes through.
 func (l *Link) intake(_ mqtt.Client, m mqtt.Message) {
 	msg := FromClient(m)
-	id := goroutineID()
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
 		return
 	}
 	h := l.handled
-	l.running[id]++
+	l.running++
 	l.mu.Unlock()
 	defer func() {
 		l.mu.Lock()
-		if l.running[id]--; l.running[id] == 0 {
-			delete(l.running, id)
-		}
+		l.running--
 		l.mu.Unlock()
 		l.idle.Broadcast()
 	}()
 	h(msg)
-}
-
-// goroutineID is the calling goroutine's number, which lets Close tell a
-// handler that calls it from the handlers it must wait for.
-func goroutineID() uint64 {
-	var buf [32]byte
-	b := buf[:runtime.Stack(buf[:], false)]
-	b = bytes.TrimPrefix(b, []byte("goroutine "))
-	if i := bytes.IndexByte(b, ' '); i > 0 {
-		b = b[:i]
-	}
-	id, _ := strconv.ParseUint(string(b), 10, 64)
-	return id
 }
 
 // FromClient is the client library's message as the intake hands it on:
@@ -168,17 +149,15 @@ func FromClient(m mqtt.Message) Message {
 }
 
 // Close disconnects; no handler call starts after it returns, and none is
-// still running, except the one that called Close itself, which cannot wait
-// for itself.
+// still running. A handler must not call Close: it would wait for itself.
 func (l *Link) Close() {
 	l.mu.Lock()
 	l.closed = true
 	l.mu.Unlock()
 	l.c.Disconnect(250)
-	self := goroutineID()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for len(l.running) > 1 || len(l.running) == 1 && l.running[self] == 0 {
+	for l.running > 0 {
 		l.idle.Wait()
 	}
 }

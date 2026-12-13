@@ -105,7 +105,7 @@ func (b Broker) Password(getenv func(string) (string, bool)) (string, error) {
 	}
 	raw, err := os.ReadFile(b.PasswordFile)
 	if err != nil {
-		return "", fmt.Errorf("cannot read the broker password file (broker.password_file): %w", err)
+		return "", fmt.Errorf("cannot read the broker password file: %w", err)
 	}
 	return strings.TrimSpace(string(raw)), nil
 }
@@ -224,11 +224,18 @@ const noDefault = "; it bounds safety, so it has no default and must be set in t
 // ReadFile reads and checks the file at path against the device types in reg.
 // The error is a [Report] when the file was read but refused.
 func ReadFile(path string, reg *device.Registry) (*Installation, error) {
+	return ReadFileEnv(path, reg, nil)
+}
+
+// ReadFileEnv is [ReadFile] that also checks, with getenv as the
+// environment, that the broker password can be read, naming an unreadable
+// password file in the same report as every other problem.
+func ReadFileEnv(path string, reg *device.Registry, getenv func(string) (string, bool)) (*Installation, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the configuration file: %w", err)
 	}
-	in, rep := Parse(b, reg)
+	in, rep := parseEnv(b, reg, getenv)
 	if len(rep) > 0 {
 		return nil, rep
 	}
@@ -239,6 +246,12 @@ func ReadFile(path string, reg *device.Registry) (*Installation, error) {
 // finds every problem in one read and returns them all; a configuration with
 // any problem gives no installation.
 func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
+	return parseEnv(b, reg, nil)
+}
+
+// parseEnv is [Parse]; with a getenv it also reports an unreadable broker
+// password file as a problem at the key that names it.
+func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)) (*Installation, Report) {
 	r := &reader{}
 	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -260,8 +273,14 @@ func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
 	}
 	top := r.section(root, root, "", topKeys)
 	f := &file{site: top.sub("site", siteKeys), tuning: top.sub("tuning", TuningKeys())}
-	in := &Installation{broker: readBroker(top.sub("broker", brokerKeys)), site: readSite(f.site), tuning: readTuning(f.tuning)}
+	bs := top.sub("broker", brokerKeys)
+	in := &Installation{broker: readBroker(bs), site: readSite(f.site), tuning: readTuning(f.tuning)}
 	f.in = in
+	if getenv != nil && in.broker.PasswordFile != "" {
+		if _, err := in.broker.Password(getenv); err != nil {
+			r.add(bs.vals["password_file"], "broker.password_file", "%v", err)
+		}
+	}
 	in.loads = f.readLoads(top, reg)
 	if rep := r.sorted(); len(rep) > 0 {
 		return nil, rep
