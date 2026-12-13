@@ -81,7 +81,7 @@ func Days(dir string) ([]Day, error) {
 			return nil, err
 		}
 		samples, err := Read(f)
-		f.Close()
+		err = errors.Join(err, f.Close())
 		if err != nil {
 			return nil, fmt.Errorf("recorded day %s: %w", name, err)
 		}

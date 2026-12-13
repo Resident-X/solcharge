@@ -87,7 +87,8 @@ func TestChecksEndToEnd(t *testing.T) {
 		"c/c.go":      "package c\n",
 		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {\n\tif !testing.Short() {\n\t\tt.Fatal(\"slow part ran\")\n\t}\n}\n",
 	})
-	round := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}
+	lf := noLint(t, dir)
+	round := append([]string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}, lf...)
 	p := platform()
 
 	// The fast tests pass; a's slow test is skipped.
@@ -99,7 +100,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a missing tuning flag, or the
 	// comparison base the round no longer takes, refuses to run.
 	for _, args := range [][]string{
-		{"round", "-build-budget", "60s", "-test-budget", "1s"},
+		append([]string{"round", "-build-budget", "60s", "-test-budget", "1s"}, lf...),
 		append([]string{"round", "-base", "main"}, round[1:]...),
 		{"daily"},
 	} {
@@ -119,21 +120,21 @@ func TestChecksEndToEnd(t *testing.T) {
 
 	// A fast test over the per-test budget fails, named with its time.
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n"})
-	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms")
+	out, code = checks(t, bin, dir, nil, append([]string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms"}, lf...)...)
 	if code == 0 || !strings.Contains(out, "over budget: b TestB took") || !strings.Contains(out, "over the per-test budget of 100ms") {
 		t.Fatalf("test over budget: exit %d\n%s", code, out)
 	}
 
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast suite over the suite budget
 	// fails, naming its total and its slowest tests, slowest first.
-	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s")
+	out, code = checks(t, bin, dir, nil, append([]string{"round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s"}, lf...)...)
 	if code == 0 || !strings.Contains(out, "over the suite budget of 200ms; slowest: b.TestB 3") ||
 		!strings.Contains(out, marker+p+" (the fast suite took ") || !strings.Contains(out, "Build checks: 1 failing on "+p) {
 		t.Fatalf("suite over budget: exit %d\n%s", code, out)
 	}
 
 	// Checks over the build budget fail.
-	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "1ms", "-suite-budget", "30s", "-test-budget", "1s")
+	out, code = checks(t, bin, dir, nil, append([]string{"round", "-build-budget", "1ms", "-suite-budget", "30s", "-test-budget", "1s"}, lf...)...)
 	if code == 0 || !strings.Contains(out, "over the build budget of 1ms") {
 		t.Fatalf("build budget: exit %d\n%s", code, out)
 	}
@@ -141,7 +142,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	// The full run runs slow tests too and names each failure with its
 	// platform, in the log and the run summary.
 	summary := filepath.Join(t.TempDir(), "summary.md")
-	out, code = checks(t, bin, dir, []string{"GITHUB_STEP_SUMMARY=" + summary}, "full")
+	out, code = checks(t, bin, dir, []string{"GITHUB_STEP_SUMMARY=" + summary}, append([]string{"full"}, lf...)...)
 	for _, want := range []string{marker + p + " a.TestSlowA", marker + p + " c.TestSlowC", marker + p + " c.TestC"} {
 		if code == 0 || !strings.Contains(out, want) {
 			t.Errorf("full run: exit %d, want %q\n%s", code, want, out)
@@ -260,7 +261,8 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 		slices.Sort(failed)
 		return failed, out, code
 	}
-	round := []string{"round", "-build-budget", "10m", "-suite-budget", "10m", "-test-budget", "1m"}
+	lf := noLint(t, dir)
+	round := append([]string{"round", "-build-budget", "10m", "-suite-budget", "10m", "-test-budget", "1m"}, lf...)
 	// warm runs the round with no sentinel, so every test passes and its
 	// result is cached, then sets the sentinel.
 	warm := func(step string) {
@@ -314,9 +316,36 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full run reuses none of the
 	// cached results: every test re-runs.
-	failed, out, code := checksRun("full")
+	failed, out, code := checksRun(append([]string{"full"}, lf...)...)
 	if code != 1 || !slices.Equal(failed, all) {
 		t.Errorf("full run on a warm cache: exit %d, re-ran %v, want every test %v\n%s", code, failed, all, out)
+	}
+}
+
+// noLint gives a fixture module, for the tests of the checks' other steps, a
+// stand-in linter that reports no finding, an empty exceptions list, and a
+// git repository whose main-branch ref holds no list, and returns the lint
+// flags that name them.
+func noLint(t *testing.T, dir string) []string {
+	t.Helper()
+	stub := filepath.Join(t.TempDir(), "golangci-lint")
+	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n\tif [ \"$1\" = --output.json.path ]; then printf '{\"Issues\":[]}' > \"$2\"; fi\n\tshift\ndone\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, dir, map[string]string{"lint-exceptions.json": "[]\n"})
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
+	return []string{"-lint", stub, "-lint-config", ".golangci.yml", "-lint-exceptions", "lint-exceptions.json", "-lint-main-ref", "HEAD"}
+}
+
+// gitIn runs git in dir as a throwaway identity.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=checks", "-c", "user.email=checks@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 }
 

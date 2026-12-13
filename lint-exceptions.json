@@ -1,0 +1,9 @@
+[
+  {"file": "internal/core/core.go", "declaration": "Decide", "linter": "funlen", "value": 135, "owner": "DEC-CORE-PER-KIND-CONTROLLER"},
+  {"file": "internal/core/core.go", "declaration": "Decide", "linter": "gocyclo", "value": 74, "owner": "DEC-CORE-PER-KIND-CONTROLLER"},
+  {"file": "internal/oracle/engine.go", "declaration": "(*tick).charge", "linter": "gocyclo", "value": 44, "owner": "DEC-REBUILD-WITH-PREDECESSOR-PARITY"},
+  {"file": "internal/oracle/engine.go", "declaration": "(*tick).observe", "linter": "gocyclo", "value": 34, "owner": "DEC-REBUILD-WITH-PREDECESSOR-PARITY"},
+  {"file": "internal/oracle/engine.go", "declaration": "(*tick).surplus", "linter": "gocyclo", "value": 31, "owner": "DEC-REBUILD-WITH-PREDECESSOR-PARITY"},
+  {"file": "internal/parity/specs.go", "declaration": "parseGraphFile", "linter": "funlen", "value": 104, "owner": "DEC-REBUILD-WITH-PREDECESSOR-PARITY"},
+  {"file": "internal/parity/specs.go", "declaration": "parseGraphFile", "linter": "gocyclo", "value": 43, "owner": "DEC-REBUILD-WITH-PREDECESSOR-PARITY"}
+]

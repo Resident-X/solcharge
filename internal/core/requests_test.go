@@ -536,12 +536,12 @@ func TestUnknownRunStateIsHeldToBoth(t *testing.T) {
 	st := core.State{}
 	in := fresh(now)
 	in.LoadDraw = r(0, time.Time{})
-	d, st := chk.Decide(c, in, st, now)
+	_, st = chk.Decide(c, in, st, now)
 	begun := now
 	now = now.Add(5 * time.Second)
 	in = fresh(now)
 	in.LoadDraw, in.RunState, in.Site.Grid.Value = r(cfg.Load.FloorW, now), protect.Running, 3000
-	d, st = chk.Decide(c, in, st, now)
+	d, st := chk.Decide(c, in, st, now)
 	if d.Command.Keep || d.Command.W != cfg.Load.FloorW || !st.Protect.Running || st.Protect.StartedAt != begun {
 		t.Fatalf("once it reports running: %+v, state %+v; want it at its floor, running since %s", d, st.Protect, begun)
 	}

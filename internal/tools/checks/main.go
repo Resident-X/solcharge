@@ -3,12 +3,18 @@
 // which it takes as required flags with no defaults of its own; CI runs the
 // same tasks.
 //
-//	checks round -build-budget <duration> -suite-budget <duration> -test-budget <duration>
-//	checks full
+//	checks round -build-budget <duration> -suite-budget <duration> -test-budget <duration> <lint flags>
+//	checks full <lint flags>
 //	checks daily -workflow <workflow file>
 //
+// The lint flags are -lint <binary> -lint-config <file> -lint-exceptions <file>
+// -lint-main-ref <git ref>.
+//
 // round is a build's checks: go vet over every package (which compiles every
-// test, slow ones included), a static linux/amd64 build with cgo disabled, and
+// test, slow ones included), the static-analysis gate (golangci-lint over the
+// whole module, failing on every finding the exceptions list does not name, on
+// a stale or exceeded exception, and on an exception the main branch's list
+// lacks or records lower), a static linux/amd64 build with cgo disabled, and
 // the whole fast suite (go test -short ./...) through the toolchain's test
 // cache, which re-runs only the tests whose code, imports, or files,
 // directory listings and environment variables read have changed, and reuses
@@ -17,7 +23,7 @@
 // checks over the wall-clock build budget fail it. The cache replays each
 // test's original time, so the suite is measured the same warm or cold.
 //
-// full runs the same compile checks and every test, slow ones included, with
+// full runs the same compile checks and static-analysis gate, and every test, slow ones included, with
 // the cache's results never reused (-count=1), so anything the cache would
 // hide is caught there.
 //
@@ -57,55 +63,76 @@ type Budgets struct {
 // with exit code 2 before any check starts.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		fmt.Fprintln(stderr, "usage: checks round|full|daily [flags]")
+		sayln(stderr, "usage: checks round|full|daily [flags]")
 		return 2
 	}
 	switch args[0] {
 	case "round":
-		b, err := roundFlags(args[1:], stderr)
+		b, l, err := roundFlags(args[1:], stderr)
 		if err != nil {
-			fmt.Fprintln(stderr, "checks round:", err)
+			sayln(stderr, "checks round:", err)
 			return 2
 		}
-		return round(stdout, b)
+		return round(stdout, b, l)
 	case "full":
-		return full(stdout)
+		l, err := fullFlags(args[1:], stderr)
+		if err != nil {
+			sayln(stderr, "checks full:", err)
+			return 2
+		}
+		return full(stdout, l)
 	case "daily":
 		workflow, err := dailyFlags(args[1:], stderr)
 		if err != nil {
-			fmt.Fprintln(stderr, "checks daily:", err)
+			sayln(stderr, "checks daily:", err)
 			return 2
 		}
 		for _, l := range Daily(gh, workflow) {
-			fmt.Fprintln(stdout, l)
+			sayln(stdout, l)
 		}
 		return 0
 	default:
-		fmt.Fprintf(stderr, "unknown check %q\n", args[0])
+		sayf(stderr, "unknown check %q\n", args[0])
 		return 2
 	}
 }
 
-// roundFlags reads the round's budgets, each required and above zero.
-func roundFlags(args []string, stderr io.Writer) (Budgets, error) {
+// roundFlags reads the round's budgets, each required and above zero, and the
+// lint flags, each required.
+func roundFlags(args []string, stderr io.Writer) (Budgets, Lint, error) {
 	fs := flag.NewFlagSet("round", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var b Budgets
+	l := lintFlags(fs)
 	fs.DurationVar(&b.Build, "build-budget", 0, "the most the checks may take by the wall clock (required)")
 	fs.DurationVar(&b.Suite, "suite-budget", 0, "the most the fast suite's top-level tests may take together (required)")
 	fs.DurationVar(&b.Test, "test-budget", 0, "the most one fast test may take (required)")
 	if err := fs.Parse(args); err != nil {
-		return b, err
+		return b, *l, err
 	}
-	if err := required(fs, "build-budget", "suite-budget", "test-budget"); err != nil {
-		return b, err
+	if err := required(fs, append([]string{"build-budget", "suite-budget", "test-budget"}, lintFlagNames...)...); err != nil {
+		return b, *l, err
 	}
 	for name, d := range map[string]time.Duration{"build-budget": b.Build, "suite-budget": b.Suite, "test-budget": b.Test} {
 		if d <= 0 {
-			return b, fmt.Errorf("-%s must be above zero, got %s", name, d)
+			return b, *l, fmt.Errorf("-%s must be above zero, got %s", name, d)
 		}
 	}
-	return b, nil
+	return b, *l, l.check()
+}
+
+// fullFlags reads the lint flags, each required.
+func fullFlags(args []string, stderr io.Writer) (Lint, error) {
+	fs := flag.NewFlagSet("full", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	l := lintFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return *l, err
+	}
+	if err := required(fs, lintFlagNames...); err != nil {
+		return *l, err
+	}
+	return *l, l.check()
 }
 
 // dailyFlags reads the full run's workflow file name, required.
@@ -141,6 +168,12 @@ func required(fs *flag.FlagSet, names ...string) error {
 	return nil
 }
 
+// sayf and sayln write the checks' log. A log that cannot be written leaves
+// nowhere to report it, so its write error is dropped here, once.
+func sayf(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
+
+func sayln(w io.Writer, a ...any) { _, _ = fmt.Fprintln(w, a...) }
+
 func platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
 func gh(args ...string) (string, error) {
@@ -168,7 +201,7 @@ func output(name string, args ...string) (string, error) {
 // name when it fails.
 func step(w io.Writer, env []string, name string, args ...string) []string {
 	label := strings.Join(append(append([]string{}, env...), append([]string{name}, args...)...), " ")
-	fmt.Fprintf(w, "== %s\n", label)
+	sayf(w, "== %s\n", label)
 	cmd := exec.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.Env = append(os.Environ(), env...)
@@ -179,9 +212,11 @@ func step(w io.Writer, env []string, name string, args ...string) []string {
 }
 
 // compileChecks vets every package, which compiles every test including slow
-// ones, and builds the release target statically.
-func compileChecks(w io.Writer) []string {
+// ones, runs the static-analysis gate, and builds the release target
+// statically.
+func compileChecks(w io.Writer, l Lint) []string {
 	failed := step(w, nil, "go", "vet", "./...")
+	failed = append(failed, lint(w, l)...)
 	return append(failed, step(w, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", "build", "./...")...)
 }
 
@@ -198,7 +233,7 @@ var fullTestArgs = []string{"test", "-json", "-count=1", "./..."}
 // goTest runs go with args (a go test -json invocation) and reports its
 // results, holding each top-level test to the per-test budget (zero: none).
 func goTest(w io.Writer, module string, budget time.Duration, args []string) (Results, error) {
-	fmt.Fprintf(w, "== go %s\n", strings.Join(args, " "))
+	sayf(w, "== go %s\n", strings.Join(args, " "))
 	cmd := exec.Command("go", args...)
 	var stdout bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, w
@@ -214,7 +249,7 @@ func goTest(w io.Writer, module string, budget time.Duration, args []string) (Re
 	if runErr != nil && len(res.Failed) == 0 {
 		res.Failed = append(res.Failed, "(go test failed)")
 	}
-	fmt.Fprintf(w, "%d packages tested, %d from the test cache\n", res.Packages, res.Cached)
+	sayf(w, "%d packages tested, %d from the test cache\n", res.Packages, res.Cached)
 	return res, nil
 }
 
@@ -223,17 +258,17 @@ func modulePath() (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-func round(w io.Writer, b Budgets) int {
+func round(w io.Writer, b Budgets, l Lint) int {
 	start := time.Now()
 	module, err := modulePath()
 	if err != nil {
-		fmt.Fprintln(w, err)
+		sayln(w, err)
 		return 1
 	}
-	failed := compileChecks(w)
+	failed := compileChecks(w, l)
 	res, err := goTest(w, module, b.Test, roundTestArgs)
 	if err != nil {
-		fmt.Fprintln(w, err)
+		sayln(w, err)
 		return 1
 	}
 	report(w, res)
@@ -248,22 +283,22 @@ func round(w io.Writer, b Budgets) int {
 func budgetFailures(w io.Writer, res Results, took time.Duration, b Budgets) []string {
 	var failed []string
 	for _, o := range res.OverBudget {
-		fmt.Fprintln(w, "over budget:", o)
+		sayln(w, "over budget:", o)
 		failed = append(failed, "("+o+")")
 	}
 	if res.Suite > b.Suite {
 		msg := fmt.Sprintf("the fast suite took %s, over the suite budget of %s; slowest: %s", res.Suite.Round(time.Millisecond), b.Suite, strings.Join(res.Slowest(slowestNamed), ", "))
-		fmt.Fprintln(w, msg)
+		sayln(w, msg)
 		failed = append(failed, "("+msg+")")
 	} else {
-		fmt.Fprintf(w, "the fast suite took %s (budget %s)\n", res.Suite.Round(time.Millisecond), b.Suite)
+		sayf(w, "the fast suite took %s (budget %s)\n", res.Suite.Round(time.Millisecond), b.Suite)
 	}
 	if took > b.Build {
 		msg := fmt.Sprintf("the build checks took %s, over the build budget of %s", took.Round(time.Millisecond), b.Build)
-		fmt.Fprintln(w, msg)
+		sayln(w, msg)
 		failed = append(failed, "("+msg+")")
 	} else {
-		fmt.Fprintf(w, "build checks took %s (budget %s)\n", took.Round(time.Millisecond), b.Build)
+		sayf(w, "build checks took %s (budget %s)\n", took.Round(time.Millisecond), b.Build)
 	}
 	return failed
 }
@@ -271,16 +306,16 @@ func budgetFailures(w io.Writer, res Results, took time.Duration, b Budgets) []s
 // slowestNamed is how many of the slowest tests a suite over its budget names.
 const slowestNamed = 5
 
-func full(w io.Writer) int {
+func full(w io.Writer, l Lint) int {
 	module, err := modulePath()
 	if err != nil {
-		fmt.Fprintln(w, err)
+		sayln(w, err)
 		return 1
 	}
-	failed := compileChecks(w)
+	failed := compileChecks(w, l)
 	res, err := goTest(w, module, 0, fullTestArgs)
 	if err != nil {
-		fmt.Fprintln(w, err)
+		sayln(w, err)
 		return 1
 	}
 	report(w, res)
@@ -290,14 +325,14 @@ func full(w io.Writer) int {
 // report prints each failure's output.
 func report(w io.Writer, res Results) {
 	for _, f := range res.Failed {
-		fmt.Fprintf(w, "--- FAIL %s\n%s", f, res.Output[f])
+		sayf(w, "--- FAIL %s\n%s", f, res.Output[f])
 	}
 }
 
 // finish names each failure on a marker line and in the CI run summary.
 func finish(w io.Writer, title string, failed []string) int {
 	for _, l := range FailureLines(platform(), failed) {
-		fmt.Fprintln(w, l)
+		sayln(w, l)
 	}
 	if p := os.Getenv("GITHUB_STEP_SUMMARY"); p != "" {
 		f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
@@ -306,13 +341,13 @@ func finish(w io.Writer, title string, failed []string) int {
 			err = errors.Join(err, f.Close())
 		}
 		if err != nil {
-			fmt.Fprintln(w, "cannot write the run summary:", err)
+			sayln(w, "cannot write the run summary:", err)
 		}
 	}
 	if len(failed) > 0 {
-		fmt.Fprintf(w, "%s: %d failing on %s\n", title, len(failed), platform())
+		sayf(w, "%s: %d failing on %s\n", title, len(failed), platform())
 		return 1
 	}
-	fmt.Fprintf(w, "%s: all passed on %s\n", title, platform())
+	sayf(w, "%s: all passed on %s\n", title, platform())
 	return 0
 }

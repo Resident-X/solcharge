@@ -81,7 +81,7 @@ func readNode(p string) (*graphNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read only: a close cannot lose what was read
 	n := &graphNode{}
 	inLinks := false
 	var target, kind string
