@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  The check stops refreshing control and reports whether the load reached its device fail-safe within the declared time. Out of scope: re-arming the fail-safe on a later link establishment (the charger driver slice).
+text: |
+  The check stops refreshing control and reports whether the load reached its device fail-safe within the declared time. The check observes the fail-safe engage from its smallest above-floor step before it commands any higher step, and if the fail-safe does not engage it ends at the floor without stepping higher. Out of scope: re-arming the fail-safe on a later link establishment (the charger driver slice).
 links:
   - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of
