@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-13T04:21:02.379049Z"
 artifact:
   kind: external
-  reference: internal/core/continuous/floorhold_test.go::TestFloorHoldCountsAnUnmeasuredLoadAtItsHighest
+  references:
+    - internal/core/continuous/floorhold_test.go::TestFloorHoldCountsAnUnmeasuredLoadAtItsHighest,TestFloorHoldJudgesOnlyTheCurrentRun,TestFloorHoldJudgesSiteMeasurementsAwaitingTheLoad,TestFloorHoldCountsAMidChangeMeasurementAtTheCommandsInForce,TestFloorHoldsOwnCutNeverEndsItsSpell,TestFloorHoldReadingBeforeItsCutNeverEndsItsSpell,TestFloorHoldNeverEndsWithNothingPaired,TestFloorHoldEndBlockedByAWaitingMeasurement,TestFloorHoldEndedSpellNeverRestartsOnNothingNew,TestFloorHoldStartAndEndReadOneSpan,TestFloorFiguresEndNeverAboveStart
+    - internal/core/continuous/continuous_test.go::TestFloorHoldCountsTheImportAtTheHighEndOfTheRange,TestFloorHoldTallyCountsTheCappedDraw
   artifact_version: 31d566e10d576e099f1cecc87ef3fdc7f916d2a5
 attested_by: crun-0a6a35ddd2948195
 links:

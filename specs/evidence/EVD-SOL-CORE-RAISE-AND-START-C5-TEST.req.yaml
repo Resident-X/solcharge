@@ -8,7 +8,14 @@ method: test
 observed_at: "2026-12-12T04:21:52.738924Z"
 artifact:
   kind: external
-  reference: internal/oracle/startdelay_test.go::TestCarCappedMidSessionNoStepUp
+  references:
+    - internal/oracle/startdelay_test.go::TestCarCappedMidSessionNoStepUp,TestStartDelayAcrossPlugIn
+    - internal/oracle/addendum_test.go::TestCarLimitedTracksCar,TestNoOscillationWithSkewedSensors
+    - internal/oracle/engine_test.go::TestSolarStartDelayRampAndReason,TestStartDelayNeedsContinuousSurplus
+    - internal/oracle/review_test.go::TestReviewSlowApplyNotCarLimited
+    - internal/oracle/tiers_test.go::TestTrimNeedsConfirmation,TestNoJumpWithoutMeterValues
+    - internal/oracle/registry_test.go::TestRegistryEntriesAreValid,TestNoTestPendingOnRaiseAndStart
+    - internal/parity/parity_test.go::TestHarnessExclusionNamesEachDivergence,TestShimCarriesRaiseAndStartParameters,TestShimMapsCreepToProportionalEvidence
   artifact_version: 7d3390f7c025e1b874b19c256987c4cd8cbfc5f8
 attested_by: crun-4c68da2cfc1a9164
 links:

@@ -8,7 +8,12 @@ method: test
 observed_at: "2026-12-12T14:00:56.306889Z"
 artifact:
   kind: external
-  reference: internal/oracle/registry_test.go::TestLostLoadTestsComparedOrExcluded
+  references:
+    - internal/oracle/registry_test.go::TestLostLoadTestsComparedOrExcluded,TestRegistryEntriesAreValid,TestNoTestPendingOnLostLoadsAndFullParity,TestRegistryCoversEveryPredecessorTest
+    - internal/parity/parity_test.go::TestHarnessKeysASubtest,TestShimMapsTheLinkAndFailSafe
+    - internal/oracle/engine_test.go::TestVoltageFallback,TestChargerMeterIntervalUsed
+    - internal/oracle/calib_test.go::TestCalibrateOverruledBySafety
+    - internal/oracle/review_test.go::TestReviewResultFinite
   artifact_version: a8ea35b476d314227ad87371c60e3448a24901c4
 attested_by: crun-cdd2efdaa8071ae3
 links:

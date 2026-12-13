@@ -8,7 +8,11 @@ method: test
 observed_at: "2026-12-11T13:25:28.616523Z"
 artifact:
   kind: external
-  reference: internal/oracle/provenance_test.go::TestProvenance
+  references:
+    - internal/oracle/provenance_test.go::TestProvenance,TestSubstitutionsOnlyRouteTheDecisionStep,TestProvenanceDetectsChanges
+    - internal/oracle/registry_test.go::TestRegistryCoversEveryPredecessorTest,TestRegistryEntriesAreValid
+    - internal/parity/parity_test.go::TestHarnessReportsSeededDifference,TestHarnessPassesListedDivergence,TestHarnessRefusesUnlistedKey,TestHarnessPendingReportsWithoutFailing,TestHarnessVerdicts,TestHarnessKeepsStreamsApart,TestShim,TestListedDivergencesReadFromGraph,TestNodeExists,TestHarnessReportsEveryDifferingRun
+    - internal/oracle/guard_test.go::TestDecisionStepOnlyThroughParityStep,TestDecisionStepGuardCatchesBypasses
   artifact_version: bddd8cdea3f960bc1b9e78bf7daae324e8b9a111
 attested_by: crun-f0eb13498a6e9d4f
 links:

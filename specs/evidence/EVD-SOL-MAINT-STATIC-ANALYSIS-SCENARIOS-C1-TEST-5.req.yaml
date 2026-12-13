@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-13T10:34:35.212255Z"
 artifact:
   kind: external
-  reference: internal/tools/checks/lint_scenario_test.go::TestLintScenariosHoldEachClauseAtItsBound
+  references:
+    - internal/tools/checks/lint_scenario_test.go::TestLintScenariosHoldEachClauseAtItsBound
+    - internal/tools/checks/lint_test.go::TestLintExceptionsOnlyShrinkAgainstMain,TestLintFailsUnlistedExceededAndStaleFindings,TestLintExceptionsAreNamedOwnedAndBounded
   artifact_version: f6cf3165884c5eb521682bc1b7115a89749e5194
 attested_by: crun-1f0a29eb5b36d4fa
 links:

@@ -16,7 +16,7 @@ text: |-
 
   Final-state intent: a reading marked buffered, retained or replayed is never fresh, whenever it arrives.
 
-  Composition: SOL-CORE-FOUNDATION with active C4 evidence (EVD-SOL-CORE-FOUNDATION-C4-TEST-2).
+  Composition: SOL-CORE-FOUNDATION with active C4 evidence (EVD-SOL-CORE-FOUNDATION-C4-TEST).
 
   Intent fit: TestStaleHoldsOrLowersToFloor (internal/core/core_test.go) gives a replayed grid or load reading received at the tick itself (age 0, the strongest case) and asserts the stale binding and hold-or-lower for several previous commands; TestFirstTickPreviousCommandIsOff is the near-miss, the same reading unmarked is fresh. TestStaleDataStopsALoadWithoutEntitlementAfterTheGrace (cuts_test.go) stops a load on replayed data exactly at the grace, and keeps it running when the replay clears before it. No threshold applies. Independent refute pass: upheld.
 

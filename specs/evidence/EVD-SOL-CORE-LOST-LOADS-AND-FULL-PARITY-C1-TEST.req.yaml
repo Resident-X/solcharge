@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-12T14:00:55.077052Z"
 artifact:
   kind: external
-  reference: internal/core/lost_test.go::TestLostLoadDetectedWithinBoundAndCounted
+  references:
+    - internal/core/lost_test.go::TestLostLoadDetectedWithinBoundAndCounted,TestNeverReportedLoadIsLost,TestCountedAtTheCommandItSends,TestLostLinkNamedOverTheAlternative,TestRestartAfterLossSeenStoppedIsAGatedStart,TestRestartAfterLossSeenRunningIsNoStart,TestRestartAfterLossUnknownKeepsAtFloor,TestStandingCommandKeptUnderASelfStop,TestReturnNotSeenRunningIsJudgedAsAnyStart,TestReturnStartsOnSustainedSurplusAtTheFloor,TestReturnCountedAtTheLostBound,TestReturnDropsThePreLossAlternative
+    - internal/parity/parity_test.go::TestShimMapsTheLinkAndFailSafe
   artifact_version: a8ea35b476d314227ad87371c60e3448a24901c4
 attested_by: crun-cdd2efdaa8071ae3
 links:

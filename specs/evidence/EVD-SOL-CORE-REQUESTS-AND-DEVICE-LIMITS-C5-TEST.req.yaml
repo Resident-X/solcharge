@@ -8,7 +8,10 @@ method: test
 observed_at: "2026-12-12T11:37:26.270591Z"
 artifact:
   kind: external
-  reference: internal/oracle/registry_test.go::TestNoTestPendingOnRequestsAndDeviceLimits
+  references:
+    - internal/oracle/registry_test.go::TestNoTestPendingOnRequestsAndDeviceLimits
+    - internal/parity/parity_test.go::TestShimCarriesRequestsAndDeviceState
+    - internal/oracle/engine_test.go::TestPrecedence,TestRestartAdoptsChargingTransaction
   artifact_version: f4b2228ab00750aa007611479a06dbecd352b558
 attested_by: crun-6528ee42cabdc6b1
 links:

@@ -8,7 +8,9 @@ method: test
 observed_at: "2026-12-13T09:19:10.18299Z"
 artifact:
   kind: external
-  reference: internal/tools/checks/lint_e2e_test.go::TestLintGateEndToEnd
+  references:
+    - internal/tools/checks/lint_e2e_test.go::TestLintGateEndToEnd
+    - internal/tools/checks/checks_test.go::TestChecksRefuseAMissingTuningFlag
   artifact_version: bc0130dbac961cef839dc46f43fdb5c81d93301c
 attested_by: crun-98ca73d5cc0dd157
 links:
