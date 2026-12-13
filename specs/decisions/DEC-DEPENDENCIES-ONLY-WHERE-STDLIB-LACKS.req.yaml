@@ -6,7 +6,7 @@ status: active
 version: 1
 decided_by: david
 text: |
-  The system depends on a third-party library only where the Go standard library has no implementation of a protocol or format the system must speak (WebSocket, MQTT, YAML), and only on a widely used, maintained, pure-Go library that builds with cgo off. Frameworks, and libraries for anything the standard library covers, are not taken.
+  The system depends on a third-party library only where the Go standard library has no implementation of a protocol or format the system must speak (WebSocket, MQTT, YAML), and only on a widely used, maintained, pure-Go library that builds with cgo off. Frameworks, and libraries for anything the standard library covers, are not taken. A test may also take a widely used pure-Go server for a protocol the system speaks (for example an MQTT broker run inside a test), named in the solution that adds it; it never reaches the artefact.
 rationale: |
   ## Context
   The project's rule is "standard library first", and the artefact is one static binary with cgo off. The charger driver needs a WebSocket server, the home-automation and site-measurement links need an MQTT client, and the configuration is YAML; the standard library has none of these. The predecessor used one small library for each.
