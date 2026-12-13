@@ -3,11 +3,19 @@ type: deliverable
 category: solution
 title: Build checks run the whole fast suite through the persisted toolchain cache, within a suite budget
 status: active
-version: 1
+version: 2
 text: |
-  Restores fast, trustworthy build checks (PER-MAINTAINER-001.C5) under the selection rule DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY now states. A code review on 2026-12-13 found the CI runs with the toolchain cache off, so every pull request compiles from cold against the build budget on shared runners; a hand-declared table of packages that read files by path that fails silently when stale; budgets and the comparison base written both as Taskfile values and as defaults in the checks tool and its doc comment; the two CI workflows duplicating their platform matrix, tool versions and setup steps; and a daily verdict that reads only scheduled runs, so a manual re-run after a fix never clears it. A check the same day found the scheduled full run had never fired since it merged on 2026-12-11, so no slow-test regression on main has been reported at all.
+  Restores fast, trustworthy build checks (PER-MAINTAINER-001.C5) under the selection rule DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY now states. A code review on 2026-12-13 found the CI runs with the toolchain cache off, so every pull request compiles from cold against the build budget on shared runners; a hand-declared table of packages that read files by path that fails silently when stale; budgets and the comparison base written both as Taskfile values and as defaults in the checks tool and its doc comment; the two CI workflows duplicating their platform matrix, tool versions and setup steps; and a daily verdict that reads only scheduled runs, so a manual re-run after a fix never clears it. Showing that the scheduled daily run actually fires is a separate solution, because a schedule fires only from the default branch.
 
-  Placement. The checks tool (internal/tools/checks) and the CI workflows. A pull request's check round runs the whole fast suite through the persisted toolchain cache; the git-diff package selection and the readers table are removed where the cache covers them, which an end-to-end test of the checks tool in a throwaway module proves, as the experiment recorded on the decision did by hand. The check round fails when the fast suite as a whole exceeds the configured suite budget, as well as when one fast test exceeds the configured per-test budget. The tuning values (budgets, comparison base, schedule file) are defined once, in the Taskfile, and the checks tool takes them as required flags. The two workflows share one setup. The daily verdict reads the latest completed full run on main whether it was scheduled or started by hand.
+  Placement. Extend the checks tool (internal/tools/checks) and the CI workflows; no new seam. A pull request's check round runs the whole fast suite through the toolchain's test cache: the git-diff package selection and the readers table are removed, and only the full run keeps forcing re-runs. That is proven by an end-to-end test of the checks tool in a throwaway module, as the experiment recorded on the decision did by hand; that test is slow, like the existing end-to-end test of the tool. With the diff selection gone, the comparison base and the full-history checkout it needed are removed too. Rejected: keeping the readers table as a fallback (the cache covers every case it existed for), and a separate budget tool.
+
+  Budgets. The check round keeps its wall-clock build budget and adds a suite budget: it fails when the sum of the reported times of the fast suite's top-level tests exceeds the configured suite budget, and when one fast test exceeds the configured per-test budget, naming the total and the slowest tests. The test cache replays each test's original time, so the sum measures the suite the same way with a warm or a cold cache; the wall-clock build budget still depends on the runner and the cache state.
+
+  Cache in CI. Test results reach later runs only if the cache is saved under a key that changes: CI saves the toolchain cache per platform and commit and restores the newest earlier one by prefix, and the check round also runs on every push to main so that main keeps a fresh cache that pull requests restore. A fresh checkout resets file times, so tests that read files by path re-run in CI each time; that is safe (more runs, never fewer).
+
+  One place. The tuning values (build, suite and per-test budgets, the schedule file) are defined once, in the Taskfile, and the checks tool takes them as required flags with no defaults. The pull-request and daily workflows call one shared reusable workflow that holds the platform matrix, the tool versions and the cache, taking the task to run as its input.
+
+  Daily verdict. It reads the latest completed full run on main started by the schedule or by hand; a run started by hand from another branch reports that branch and never counts. Its output keeps its first word (green, red, none or unknown) and the check round keeps its pass or fail lines, because operator skills parse both. The README's description of the build checks and the daily verdict is updated to match.
 
   Out of scope: changing which tests are marked slow; the recorded-day comparison, which stays slow and local because recorded days stay out of the repository.
 links:
@@ -23,3 +31,7 @@ links:
     type: justified-by
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, crun-6f2a4a43beb88854)
+  fingerprint: d8f351ce189a4cc1950bdcfc2663ca4b79bb35d0ea4217e8e90403b145a98361
+  gating_profile: ""

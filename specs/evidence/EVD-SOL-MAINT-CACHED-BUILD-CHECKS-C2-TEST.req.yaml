@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CACHED-BUILD-CHECKS-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CACHED-BUILD-CHECKS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T04:13:27.190881Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/checks_test.go::TestRoundFailsOverItsBudgets
+  artifact_version: b8dac5f1320117bd0501e3d4b70d9a65cfd92156
+attested_by: crun-9c477ca8786016c7
+links:
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS.C2
+    type: satisfies

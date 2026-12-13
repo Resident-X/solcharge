@@ -2,11 +2,11 @@ id: SOL-MAINT-CACHED-BUILD-CHECKS.C4
 type: criterion
 title: Each check tuning value and the CI setup are defined in one place
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: inspection
 text: |-
-  The budgets, the comparison base and the schedule file are defined once, in the Taskfile, and the checks tool takes them as required flags with no defaults of its own; the pull-request and daily workflows share one setup for the platform matrix, the tool versions and the cache, so a change to any of them is made once. Proven by inspection of the diff and by the checks tool refusing to run with a tuning flag missing. Out of scope: the values themselves and the runners chosen (DEC-CI-GITHUB-HOSTED-RUNNERS).
+  The budgets and the schedule file are defined once, in the Taskfile, and the checks tool takes them as required flags with no defaults of its own; no comparison base and no full-history checkout remain, and no hand-declared table of packages that read files remains, since the check round no longer selects packages by diff; the pull-request and daily workflows share one setup for the platform matrix, the tool versions and the cache, so a change to any of them is made once; the README describes the check round as the whole fast suite through the test cache within the suite and per-test budgets, and the daily verdict as read from the latest full run on main, scheduled or started by hand. Proven by inspection of the diff and by the checks tool refusing to run with a tuning flag missing. Out of scope: the values themselves and the runners chosen (DEC-CI-GITHUB-HOSTED-RUNNERS).
 links:
   - target: SOL-MAINT-CACHED-BUILD-CHECKS
     type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-CACHED-BUILD-CHECKS.C7
+type: criterion
+title: The check round's and the daily verdict's output keep the form operator tools read
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The daily verdict's first output line is exactly one word, green, red, none or unknown, as before; the check round keeps its final pass or fail line and its per-failure marker lines in their current form, and a budget failure is reported through those same lines. Proven by tests of the verdict reader and of the check round's report that assert those lines. Out of scope: the wording of the explanatory lines after them.
+links:
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: criterion-of

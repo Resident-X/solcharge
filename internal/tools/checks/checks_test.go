@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,116 +12,14 @@ import (
 
 const mod = "example.com/m"
 
-// pkgs is a small module: b imports a, c's tests import b, d's external
-// tests import c, e is unrelated, and parity/oracle mirror the repository's.
-var pkgs = []Package{
-	{ImportPath: mod + "/internal/a", Dir: "internal/a"},
-	{ImportPath: mod + "/internal/b", Dir: "internal/b", Imports: []string{mod + "/internal/a", "fmt"}, Deps: []string{mod + "/internal/a", "fmt"}},
-	{ImportPath: mod + "/internal/c", Dir: "internal/c", TestImports: []string{mod + "/internal/b", "testing"}},
-	{ImportPath: mod + "/internal/d", Dir: "internal/d", XTestImports: []string{mod + "/internal/c", mod + "/internal/d"}},
-	{ImportPath: mod + "/internal/e", Dir: "internal/e", Imports: []string{"strings"}, Deps: []string{"strings"}},
-	{ImportPath: mod + "/internal/parity", Dir: "internal/parity"},
-	{ImportPath: mod + "/internal/oracle", Dir: "internal/oracle", TestImports: []string{mod + "/internal/parity"}},
-	{ImportPath: mod + "/cmd/tool", Dir: "cmd/tool", Imports: []string{mod + "/internal/b"}, Deps: []string{mod + "/internal/a", mod + "/internal/b"}},
-}
-
-func short(paths []string) []string {
-	var out []string
-	for _, p := range paths {
-		out = append(out, strings.TrimPrefix(p, mod+"/"))
-	}
-	return out
-}
-
-// fixtureReaders declares, for the small module, that parity reads the
-// graph's files.
-var fixtureReaders = map[string][]string{"internal/parity": {"specs/"}, "internal/e": nil}
-
-// SOL-CORE-FOUNDATION.C1: the affected packages are the changed packages and
-// every package whose code or tests import one, directly or through others;
-// a changed file belongs to the package whose directory holds it, test data
-// included; module, task and workflow files select everything; a file a
-// package reads by path selects that package and its importers.
-// PER-MAINTAINER-001.C5
-func TestAffectedPackages(t *testing.T) {
-	cases := []struct {
-		name    string
-		changed []string
-		want    []string
-		all     bool
-	}{
-		{"code of a", []string{"internal/a/a.go"}, []string{"cmd/tool", "internal/a", "internal/b", "internal/c"}, false},
-		{"test data of a", []string{"internal/a/testdata/day.json"}, []string{"cmd/tool", "internal/a", "internal/b", "internal/c"}, false},
-		{"test of c", []string{"internal/c/c_test.go"}, []string{"internal/c", "internal/d"}, false},
-		{"unrelated package", []string{"internal/e/e.go"}, []string{"internal/e"}, false},
-		{"docs only", []string{"README.md", "docs/x.md"}, nil, false},
-		{"another graph file", []string{"specs/decisions/DEC-OTHER.req.yaml"}, []string{"internal/oracle", "internal/parity"}, false},
-		{"divergence decision", []string{"specs/decisions/DEC-PREDECESSOR-DIVERGENCES.req.yaml"}, []string{"internal/oracle", "internal/parity"}, false},
-		{"a package declared reading nothing", []string{"internal/e/testdata/x"}, []string{"internal/e"}, false},
-		{"go.mod", []string{"go.mod"}, nil, true},
-		{"go.sum", []string{"internal/e/e.go", "go.sum"}, nil, true},
-		{"task file", []string{"Taskfile.yml"}, nil, true},
-		{"workflow", []string{".github/workflows/ci.yml"}, nil, true},
-	}
-	for _, c := range cases {
-		got, all := Affected(pkgs, fixtureReaders, c.changed)
-		if c.all {
-			if !all || len(got) != len(pkgs) {
-				t.Errorf("%s: all %v, %d packages; want every package", c.name, all, len(got))
-			}
-			continue
-		}
-		if all || !slices.Equal(short(got), c.want) {
-			t.Errorf("%s: %v (all %v), want %v", c.name, short(got), all, c.want)
-		}
-	}
-}
-
-// repoPkgs mirrors the repository's packages that read files by path, and
-// how they import each other.
-var repoPkgs = []Package{
-	{ImportPath: mod + "/internal/core/site", Dir: "internal/core/site"},
-	{ImportPath: mod + "/internal/core", Dir: "internal/core", Imports: []string{mod + "/internal/core/site"},
-		XTestImports: []string{mod + "/internal/core", mod + "/internal/core/safetycheck"}},
-	{ImportPath: mod + "/internal/core/plan", Dir: "internal/core/plan"}, // new, imported by nothing
-	{ImportPath: mod + "/internal/core/safetycheck", Dir: "internal/core/safetycheck", Imports: []string{mod + "/internal/core"}},
-	{ImportPath: mod + "/internal/parity", Dir: "internal/parity", Imports: []string{mod + "/internal/core", mod + "/internal/core/safetycheck"}},
-	{ImportPath: mod + "/internal/oracle", Dir: "internal/oracle", TestImports: []string{mod + "/internal/parity"}},
-	{ImportPath: mod + "/internal/realdays", Dir: "internal/realdays"},
-	{ImportPath: mod + "/internal/tools/checks", Dir: "internal/tools/checks"},
-}
-
-// SOL-CORE-FOUNDATION.C1: with the repository's declared readers, a change to
-// a file a package reads by path selects it: a new core package that nothing
-// imports selects the core's guards and the oracle's, and any graph file
-// selects parity and the oracle, which read the graph's files.
-// PER-MAINTAINER-001.C5
-func TestAffectedByDeclaredReaders(t *testing.T) {
-	cases := []struct {
-		name    string
-		changed []string
-		want    []string
-	}{
-		{"new un-imported core package", []string{"internal/core/plan/plan.go"},
-			[]string{"internal/core", "internal/core/plan", "internal/core/safetycheck", "internal/oracle", "internal/parity"}},
-		{"a requirement file", []string{"specs/requirements/REQ-X.req.yaml"}, []string{"internal/oracle", "internal/parity"}},
-		{"an oracle file other than Go", []string{"internal/oracle/testdata/hashes.txt"}, []string{"internal/oracle"}},
-		{"a recorded-days reader's test data", []string{"internal/realdays/testdata/x.json"}, []string{"internal/realdays"}},
-		{"docs only", []string{"README.md"}, nil},
-	}
-	for _, c := range cases {
-		got, all := Affected(repoPkgs, Readers, c.changed)
-		if all || !slices.Equal(short(got), c.want) {
-			t.Errorf("%s: %v (all %v), want %v", c.name, short(got), all, c.want)
-		}
-	}
-}
-
 func jsonl(lines ...string) *strings.Reader { return strings.NewReader(strings.Join(lines, "\n")) }
 
 // SOL-CORE-FOUNDATION.C1: a fast test over the per-test budget fails the
 // checks, naming its package, its name and its time; subtests and tests
 // within budget do not, and failing tests are named by package and test.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C2: the suite's time is the sum of its
+// top-level tests' reported times, failing and skipped ones included,
+// subtests and package times not.
 // PER-MAINTAINER-001.C5
 func TestResultsEnforceTheTestBudget(t *testing.T) {
 	res, err := ParseResults(jsonl(
@@ -153,12 +53,147 @@ func TestResultsEnforceTheTestBudget(t *testing.T) {
 	if res.Packages != 4 {
 		t.Errorf("packages %d, want 4", res.Packages)
 	}
+	// The suite is the sum of the top-level tests' times, failing and skipped
+	// ones included, subtests and package times not.
+	if want := 2460 * time.Millisecond; res.Suite != want {
+		t.Errorf("suite %s, want %s", res.Suite, want)
+	}
 	if _, err := ParseResults(jsonl(`{"Action":`), mod, 0); err == nil {
 		t.Error("a broken event was accepted")
 	}
 	noBudget, _ := ParseResults(jsonl(`{"Action":"pass","Package":"example.com/m/a","Test":"TestLong","Elapsed":90}`), mod, 0)
 	if len(noBudget.OverBudget) != 0 {
 		t.Error("a full run without a budget flagged a slow test")
+	}
+}
+
+func lines(s string) []string { return strings.Split(strings.TrimRight(s, "\n"), "\n") }
+
+// tests is go test -json output of top-level tests that took the given
+// seconds each, plus a subtest whose time is already in its parent's.
+func tests(seconds ...float64) *strings.Reader {
+	var ev []string
+	for i, s := range seconds {
+		ev = append(ev, `{"Action":"pass","Package":"example.com/m/internal/p","Test":"Test`+string(rune('A'+i))+`","Elapsed":`+strconv.FormatFloat(s, 'f', -1, 64)+`}`)
+	}
+	ev = append(ev, `{"Action":"pass","Package":"example.com/m/internal/p","Test":"TestA/sub","Elapsed":9}`,
+		`{"Action":"pass","Package":"example.com/m/internal/p","Elapsed":30}`)
+	return jsonl(ev...)
+}
+
+// SOL-MAINT-CACHED-BUILD-CHECKS.C2: a check round fails when the fast suite's
+// top-level tests together take longer than the suite budget, naming the total
+// and the slowest tests, still fails on one test over the per-test budget and
+// on checks over the build budget, and passes within all three, at each
+// budget exactly included.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C7: every budget failure is reported through
+// the round's marker lines and its final failing line, in their current form.
+// PER-MAINTAINER-001.C5
+func TestRoundFailsOverItsBudgets(t *testing.T) {
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	b := Budgets{Build: time.Minute, Suite: 3 * time.Second, Test: time.Second}
+	p := platform()
+	cases := []struct {
+		name    string
+		seconds []float64
+		took    time.Duration
+		fail    []string // the failure each marker line names, in order
+		detail  []string // explanatory text the output also holds
+	}{
+		{"within every budget", []float64{1, 1, 0.5, 0.5}, time.Minute, nil, []string{"the fast suite took 3s (budget 3s)"}},
+		{"suite over its budget", []float64{0.9, 0.7, 0.8, 0.4, 0.3, 0.2, 0.1}, 10 * time.Second,
+			[]string{"(the fast suite took 3.4s, over the suite budget of 3s; slowest: internal/p.TestA 900ms, internal/p.TestC 800ms, internal/p.TestB 700ms, internal/p.TestD 400ms, internal/p.TestE 300ms)"}, nil},
+		{"one test over the per-test budget", []float64{1.25, 0.2}, 10 * time.Second,
+			[]string{"(internal/p TestA took 1.25s, over the per-test budget of 1s (mark it slow if it cannot fit))"}, []string{"the fast suite took 1.45s (budget 3s)"}},
+		{"checks over the build budget", []float64{0.2}, time.Minute + time.Millisecond,
+			[]string{"(the build checks took 1m0.001s, over the build budget of 1m0s)"}, nil},
+	}
+	for _, c := range cases {
+		res, err := ParseResults(tests(c.seconds...), mod, b.Test)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w bytes.Buffer
+		code := finish(&w, "Build checks", budgetFailures(&w, res, c.took, b))
+		out := lines(w.String())
+		var markers []string
+		for _, l := range out {
+			if f, ok := strings.CutPrefix(l, marker+p+" "); ok {
+				markers = append(markers, f)
+			}
+		}
+		if !slices.Equal(markers, c.fail) {
+			t.Errorf("%s: marker lines %q, want %q\n%s", c.name, markers, c.fail, w.String())
+		}
+		last := out[len(out)-1]
+		if c.fail == nil && (code != 0 || last != "Build checks: all passed on "+p) {
+			t.Errorf("%s: exit %d, last line %q", c.name, code, last)
+		}
+		if c.fail != nil && (code != 1 || last != "Build checks: "+strconv.Itoa(len(c.fail))+" failing on "+p) {
+			t.Errorf("%s: exit %d, last line %q", c.name, code, last)
+		}
+		for _, d := range c.detail {
+			if !strings.Contains(w.String(), d) {
+				t.Errorf("%s: output lacks %q\n%s", c.name, d, w.String())
+			}
+		}
+	}
+}
+
+// SOL-MAINT-CACHED-BUILD-CHECKS.C4: the checks tool has no tuning values of
+// its own: it refuses to run, before any check starts, when a budget or the
+// full run's workflow file is not given, or a budget is not above zero.
+// PER-MAINTAINER-001.C5
+func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"round", "-suite-budget", "30s", "-test-budget", "1s"}, "missing required flag -build-budget"},
+		{[]string{"round", "-build-budget", "60s", "-test-budget", "1s"}, "missing required flag -suite-budget"},
+		{[]string{"round", "-build-budget", "60s", "-suite-budget", "30s"}, "missing required flag -test-budget"},
+		{[]string{"round"}, "missing required flag -build-budget, -suite-budget, -test-budget"},
+		{[]string{"round", "-build-budget", "60s", "-suite-budget", "0s", "-test-budget", "1s"}, "-suite-budget must be above zero"},
+		{[]string{"round", "-base", "main", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}, "flag provided but not defined: -base"},
+		{[]string{"daily"}, "missing required flag -workflow"},
+		{[]string{"daily", "-workflow", ""}, "-workflow must name a workflow file"},
+	}
+	for _, c := range cases {
+		var stdout, stderr bytes.Buffer
+		code := run(c.args, &stdout, &stderr)
+		if code != 2 || !strings.Contains(stderr.String(), c.want) || stdout.Len() != 0 {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit 2 and %q", c.args, code, stdout.String(), stderr.String(), c.want)
+		}
+	}
+	for _, args := range [][]string{{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}} {
+		if _, err := roundFlags(args[1:], &bytes.Buffer{}); err != nil {
+			t.Errorf("%q refused: %v", args, err)
+		}
+	}
+	if w, err := dailyFlags([]string{"-workflow", "daily.yml"}, &bytes.Buffer{}); err != nil || w != "daily.yml" {
+		t.Errorf("daily -workflow daily.yml: %q, %v", w, err)
+	}
+}
+
+// SOL-MAINT-CACHED-BUILD-CHECKS.C8: the full run's test invocation forces
+// every test, slow ones included, to re-run (-count=1, no -short), so no cached
+// result is reused even where a cache was restored; the check round's runs the
+// whole fast suite with no -count, so the test cache reuses what has not
+// changed.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C1: the round runs the whole fast suite, never
+// a selection of packages.
+// PER-MAINTAINER-001.C5
+func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
+	if !slices.Contains(fullTestArgs, "-count=1") || slices.Contains(fullTestArgs, "-short") || fullTestArgs[len(fullTestArgs)-1] != "./..." {
+		t.Errorf("full run: go %v, want every test with -count=1", fullTestArgs)
+	}
+	for _, a := range roundTestArgs {
+		if strings.HasPrefix(a, "-count") {
+			t.Errorf("check round: go %v forces re-runs with %s", roundTestArgs, a)
+		}
+	}
+	if !slices.Contains(roundTestArgs, "-short") || roundTestArgs[len(roundTestArgs)-1] != "./..." || roundTestArgs[0] != "test" {
+		t.Errorf("check round: go %v, want the whole fast suite", roundTestArgs)
 	}
 }
 
@@ -205,36 +240,53 @@ func (f *fakeGh) run(args ...string) (string, error) {
 	return f.log, f.logErr
 }
 
-// SOL-CORE-FOUNDATION.C2: check:daily's first line is green, red, none or
-// unknown for the latest completed scheduled run on main, skipping cancelled
-// runs; on red it gives the run's link and one line per failing test naming
-// its platform, package and test name.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C3: the daily verdict is the latest completed
+// full run on main, started by the schedule or by hand, so a run started by
+// hand after a fix clears a red verdict; a run of another branch, or started
+// by any other event, never counts.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C7: the first line is exactly one word, green,
+// red, none or unknown; on red it gives the run's link and one line per
+// failing test naming its platform, package and test name.
 // PER-MAINTAINER-001.C5
 func TestDailyVerdict(t *testing.T) {
 	url := "https://github.com/o/r/actions/runs/"
 	failLog := "j\ts\t2026-12-12T16:00:00Z " + marker + "darwin/arm64 internal/core.TestStaleHolds\n" +
 		"j\ts\t2026-12-12T16:00:00Z " + marker + "linux/amd64 internal/core.TestStaleHolds\n"
+	run := func(id, conclusion, event, branch string) string {
+		return `{"databaseId":` + id + `,"conclusion":"` + conclusion + `","url":"u` + id + `","event":"` + event + `","headBranch":"` + branch + `"}`
+	}
+	list := func(runs ...string) string { return "[" + strings.Join(runs, ",") + "]" }
 	cases := []struct {
 		name string
 		gh   fakeGh
 		want []string
 	}{
 		{"gh unavailable", fakeGh{listErr: errors.New("exec: \"gh\": executable file not found\nmore")},
-			[]string{"unknown", `cannot read the scheduled runs: exec: "gh": executable file not found`}},
+			[]string{"unknown", `cannot read the full runs: exec: "gh": executable file not found`}},
 		{"workflow not on main yet", fakeGh{listErr: errors.New("HTTP 404: workflow daily.yml not found on the default branch")}, []string{"none"}},
 		{"unreadable answer", fakeGh{list: "<html>"}, []string{"unknown"}},
 		{"no run yet", fakeGh{list: "[]"}, []string{"none"}},
-		{"only cancelled runs", fakeGh{list: `[{"databaseId":3,"conclusion":"cancelled","url":"u3"}]`}, []string{"none"}},
-		{"green", fakeGh{list: `[{"databaseId":7,"conclusion":"success","url":"` + url + `7"}]`}, []string{"green", url + "7"}},
-		{"cancelled latest, green before", fakeGh{list: `[{"databaseId":8,"conclusion":"cancelled","url":"u8"},{"databaseId":7,"conclusion":"success","url":"u7"}]`},
+		{"only cancelled runs", fakeGh{list: list(run("3", "cancelled", "schedule", "main"))}, []string{"none"}},
+		{"scheduled green", fakeGh{list: `[{"databaseId":7,"conclusion":"success","url":"` + url + `7","event":"schedule","headBranch":"main"}]`}, []string{"green", url + "7"}},
+		{"started by hand, green", fakeGh{list: list(run("7", "success", "workflow_dispatch", "main"))}, []string{"green", "u7"}},
+		{"started by hand after a scheduled red clears it", fakeGh{list: list(run("10", "success", "workflow_dispatch", "main"), run("9", "failure", "schedule", "main"))},
+			[]string{"green", "u10"}},
+		{"started by hand and red after a scheduled green", fakeGh{list: list(run("10", "failure", "workflow_dispatch", "main"), run("9", "success", "schedule", "main")), log: failLog},
+			[]string{"red", "u10", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
+		{"another branch never counts", fakeGh{list: list(run("11", "success", "workflow_dispatch", "fix"), run("9", "failure", "schedule", "main")), log: failLog},
+			[]string{"red", "u9"}},
+		{"another event never counts", fakeGh{list: list(run("12", "success", "push", "main"), run("9", "failure", "schedule", "main")), log: failLog},
+			[]string{"red", "u9"}},
+		{"only other branches", fakeGh{list: list(run("11", "success", "workflow_dispatch", "fix"))}, []string{"none"}},
+		{"cancelled latest, green before", fakeGh{list: list(run("8", "cancelled", "workflow_dispatch", "main"), run("7", "success", "schedule", "main"))},
 			[]string{"green", "u7"}},
-		{"red", fakeGh{list: `[{"databaseId":9,"conclusion":"failure","url":"u9"}]`, log: failLog},
+		{"red", fakeGh{list: list(run("9", "failure", "schedule", "main")), log: failLog},
 			[]string{"red", "u9", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
-		{"timed out", fakeGh{list: `[{"databaseId":9,"conclusion":"timed_out","url":"u9"}]`, log: failLog},
+		{"timed out", fakeGh{list: list(run("9", "timed_out", "schedule", "main")), log: failLog},
 			[]string{"red", "u9", "darwin/arm64 internal/core.TestStaleHolds", "linux/amd64 internal/core.TestStaleHolds"}},
-		{"red, log unreadable", fakeGh{list: `[{"databaseId":9,"conclusion":"failure","url":"u9"}]`, logErr: errors.New("HTTP 410")},
+		{"red, log unreadable", fakeGh{list: list(run("9", "failure", "schedule", "main")), logErr: errors.New("HTTP 410")},
 			[]string{"red", "u9", "cannot read the failing tests: HTTP 410"}},
-		{"red, no test named", fakeGh{list: `[{"databaseId":9,"conclusion":"failure","url":"u9"}]`, log: "setup failed\n"},
+		{"red, no test named", fakeGh{list: list(run("9", "failure", "schedule", "main")), log: "setup failed\n"},
 			[]string{"red", "u9"}},
 	}
 	for _, c := range cases {
@@ -245,31 +297,26 @@ func TestDailyVerdict(t *testing.T) {
 		if first := got[0]; first != "green" && first != "red" && first != "none" && first != "unknown" {
 			t.Errorf("%s: first line %q", c.name, first)
 		}
-		list := strings.Join(c.gh.asked[0], " ")
-		for _, want := range []string{"--workflow daily.yml", "--branch main", "--event schedule", "--status completed"} {
-			if !strings.Contains(list, want) {
-				t.Errorf("%s: run list asked %q without %q", c.name, list, want)
+		if c.gh.asked[0][1] == "view" {
+			t.Errorf("%s: the run log was read before the run list", c.name)
+		}
+		asked := strings.Join(c.gh.asked[0], " ")
+		for _, want := range []string{"--workflow daily.yml", "--branch main", "--status completed", "event", "headBranch"} {
+			if !strings.Contains(asked, want) {
+				t.Errorf("%s: run list asked %q without %q", c.name, asked, want)
 			}
 		}
-	}
-}
-
-// SOL-CORE-FOUNDATION.C1: git's -z output splits into its paths verbatim:
-// spaces, non-ASCII bytes, quotes and newlines stay inside a path, and no
-// output or a trailing NUL adds no empty path.
-func TestSplitNULKeepsEveryPathWhole(t *testing.T) {
-	cases := []struct {
-		out  string
-		want []string
-	}{
-		{"", nil},
-		{"a/a.go\x00", []string{"a/a.go"}},
-		{"a/testdata/café day.json\x00b/\"q\".txt\x00c/new\nline.txt\x00", []string{"a/testdata/café day.json", "b/\"q\".txt", "c/new\nline.txt"}},
-		{"a/a.go\x00b/b.go", []string{"a/a.go", "b/b.go"}},
-	}
-	for _, c := range cases {
-		if got := splitNUL(c.out); !slices.Equal(got, c.want) {
-			t.Errorf("splitNUL(%q) = %q, want %q", c.out, got, c.want)
+		if strings.Contains(asked, "--event") {
+			t.Errorf("%s: run list asked %q, limited to one event", c.name, asked)
 		}
+	}
+	// The verdict reaches the operator through the daily task's standard
+	// output, its first line the word alone.
+	var stdout bytes.Buffer
+	for _, l := range Daily((&fakeGh{list: list(run("7", "success", "workflow_dispatch", "main"))}).run, "daily.yml") {
+		stdout.WriteString(l + "\n")
+	}
+	if first := lines(stdout.String())[0]; first != "green" {
+		t.Errorf("first output line %q, want green", first)
 	}
 }
