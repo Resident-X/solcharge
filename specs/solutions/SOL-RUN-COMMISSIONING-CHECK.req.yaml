@@ -79,7 +79,7 @@ links:
     type: justified-by
 brief_confirmation:
   confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 86f089c1e4a2716cbc24fa32a8b8487609d0472830420515c7c0eb503980f7d5
+  fingerprint: 5c0255ca973979a6b97503a1451c28cbcfcc05ca069ae04a2e167bd0ededa857
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-COMMISSIONING-CHECK.C3
