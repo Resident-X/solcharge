@@ -46,7 +46,9 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS="), env...)
+	// A fixture run never writes the real CI run summary: the parent's
+	// GITHUB_STEP_SUMMARY is blanked unless the caller names its own file.
+	cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GITHUB_STEP_SUMMARY="), env...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -72,6 +74,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs go in a throwaway module")
 	}
+	noSummaryLeak(t)
 	bin := buildChecks(t)
 	dir := t.TempDir()
 	fixture(t, dir, map[string]string{
@@ -178,6 +181,7 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs go in a throwaway module")
 	}
+	noSummaryLeak(t)
 	bin := buildChecks(t)
 	dir := t.TempDir()
 	sentinel := filepath.Join(t.TempDir(), "re-run")
@@ -314,4 +318,19 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 	if code != 1 || !slices.Equal(failed, all) {
 		t.Errorf("full run on a warm cache: exit %d, re-ran %v, want every test %v\n%s", code, failed, all, out)
 	}
+}
+
+// noSummaryLeak points the test's own GITHUB_STEP_SUMMARY at a file and fails
+// the test if a fixture run wrote to it: on CI that file is the real run
+// summary, where fixture failures read as real ones.
+// PER-MAINTAINER-001.C5
+func noSummaryLeak(t *testing.T) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "parent-summary.md")
+	t.Setenv("GITHUB_STEP_SUMMARY", p)
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+			t.Errorf("a fixture run wrote the parent's run summary:\n%s", b)
+		}
+	})
 }
