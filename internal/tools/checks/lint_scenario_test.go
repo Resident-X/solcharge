@@ -302,18 +302,20 @@ func TestLintScenariosHoldEachClauseAtItsBound(t *testing.T) {
 	}
 	for _, l := range enabled {
 		for _, c := range cases[l] {
-			all, _ := failuresIn(c.file, "", l)
-			if len(c.fails) == 0 {
-				if len(all) != 0 {
-					t.Errorf("%s: the gate fails it: %q", c.name, all)
+			t.Run(c.name, func(t *testing.T) {
+				all, _ := failuresIn(c.file, "", l)
+				if len(c.fails) == 0 {
+					if len(all) != 0 {
+						t.Errorf("the gate fails it: %q", all)
+					}
+					return
 				}
-				continue
-			}
-			for _, decl := range c.fails {
-				if _, named := failuresIn(c.file, decl, l); len(named) != 1 {
-					t.Errorf("%s: %d %s failures for %s, want 1; the file's failures: %q", c.name, len(named), l, decl, all)
+				for _, decl := range c.fails {
+					if _, named := failuresIn(c.file, decl, l); len(named) != 1 {
+						t.Errorf("%d %s failures for %s, want 1; the file's failures: %q", len(named), l, decl, all)
+					}
 				}
-			}
+			})
 		}
 	}
 
