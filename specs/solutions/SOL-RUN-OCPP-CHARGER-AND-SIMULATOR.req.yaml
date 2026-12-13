@@ -57,6 +57,10 @@ links:
     type: justified-by
   - target: DEC-CHARGER-ADMISSION-AND-PAUSE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 brief reviewer (crun-67c5d1bb90c70da8)
+  fingerprint: e3f1f82e132e371540e571ef607e95082ec325b3d0c5d7cc9dc637f02441df0d
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C3
     class: new-condition
