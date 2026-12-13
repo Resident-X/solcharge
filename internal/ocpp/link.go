@@ -215,6 +215,8 @@ func (l *link) read() {
 		if err != nil {
 			return
 		}
+		m, perr := ocppj.Parse(data)
+		isCall := m.Type == ocppj.Call && (perr == nil || m.ID != "")
 		d := l.d
 		d.mu.Lock()
 		if !l.current() {
@@ -222,29 +224,44 @@ func (l *link) read() {
 			return // replaced: never read again
 		}
 		d.in++
+		if isCall {
+			d.busy++ // pending until its answer is written
+		}
 		d.lastFrame = d.c.clk.Now()
 		d.mu.Unlock()
 		l.touch()
-		m, perr := ocppj.Parse(data)
-		if perr != nil {
-			if m.Type == ocppj.Call && m.ID != "" {
-				l.write(ocppj.EncodeError(m.ID, ocppj.FormationViolation, perr.Error()), nil)
-			}
+		if isCall {
+			l.answerCall(m, perr)
 			continue
 		}
-		switch m.Type {
-		case ocppj.Call:
-			l.write(l.answer(m), nil)
-		default:
-			l.pmu.Lock()
-			ch := l.pending[m.ID]
-			delete(l.pending, m.ID)
-			l.pmu.Unlock()
-			if ch != nil {
-				ch <- m
-			}
+		if perr != nil {
+			continue
+		}
+		l.pmu.Lock()
+		ch := l.pending[m.ID]
+		delete(l.pending, m.ID)
+		l.pmu.Unlock()
+		if ch != nil {
+			ch <- m
 		}
 	}
+}
+
+// answerCall answers a charge-point call (or its malformed frame) and then
+// ends its busy mark, so a call received counts as under way until its
+// answer is written or the link is gone.
+func (l *link) answerCall(m ocppj.Message, perr error) {
+	defer func() {
+		d := l.d
+		d.mu.Lock()
+		d.busy--
+		d.mu.Unlock()
+	}()
+	if perr != nil {
+		l.write(ocppj.EncodeError(m.ID, ocppj.FormationViolation, perr.Error()), nil)
+		return
+	}
+	l.write(l.answer(m), nil)
 }
 
 // write sends one frame on the link, only while it is still the driver's

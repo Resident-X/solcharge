@@ -347,6 +347,7 @@ func (cp *ChargePoint) stampLocked(t time.Time) string {
 func (cp *ChargePoint) Close() { cp.DropLink() }
 
 func (cp *ChargePoint) stopTimersLocked() {
+	clear(cp.replies) // a dropped link answers nothing more
 	if cp.meterT != nil {
 		cp.meterT.Stop()
 	}
@@ -478,8 +479,8 @@ func (cp *ChargePoint) Frames() (sent, received int) {
 	return cp.sentN, cp.recvN
 }
 
-// Awaiting is the calls it has sent that the central system has not yet
-// answered.
+// Awaiting is the calls it has sent, whatever their reply handler, that the
+// central system has not yet answered; a dropped link clears it.
 func (cp *ChargePoint) Awaiting() int {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
@@ -792,9 +793,7 @@ func (cp *ChargePoint) sendLocked(action string, req any, reply func(ocppj.Messa
 	if err != nil {
 		return
 	}
-	if reply != nil {
-		cp.replies[id] = reply
-	}
+	cp.replies[id] = reply // held (even nil) until answered or the link drops
 	cp.writeLocked(b)
 }
 
