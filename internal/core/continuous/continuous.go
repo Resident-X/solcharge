@@ -177,10 +177,11 @@ type Inputs struct {
 	// CapW is the lowest import cap in force; zero for none.
 	CapW float64
 	// Window is the site window, this tick's measurements included. A start
-	// or rise reads its evidence (site.Window.Evidence), and the floor hold's
-	// judgement its evidence with the awaiting site measurements; the cut,
-	// the cap headroom and reductions and the floor hold's import tally read
-	// the whole of it.
+	// or rise and the end of a floor-hold spell read its evidence
+	// (site.Window.Evidence), and a floor-hold spell's start its evidence with
+	// the awaiting site measurements counted as samples; the cut, the cap
+	// headroom and reductions and the floor hold's import tally read the
+	// whole of it.
 	Window site.Window
 }
 
@@ -816,21 +817,27 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 }
 
 // FloorHold bounds a spell at the floor that surplus, with the grid draw the
-// load's guaranteed draw entitles, does not sustain: the mean surplus of the
-// current run over the smoothing span up to its newest site measurement
-// (see Config.recentMean), with the guaranteed draw and less the export
-// margin, falls short of the floor. Each site measurement counts the load at
-// the high end of its range, the end that keeps the judgement from its own
-// failure, holding a load whose floor surplus in fact sustains; import is
-// guarded by the cut and the spell's own bound
-// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). So a load
-// with no measurement of its own draw before a site measurement is never held
-// at its floor on the lowest plausible count alone. Site measurements still
-// awaiting the load's next measurement count, at their range as it stands,
-// and so do those taken mid-change, at the commands in force: the wait binds
-// a start or rise only. Site measurements from before a gap or stale data
-// that ended the run never start or extend a spell, and a tick whose run
-// holds no site measurement makes no judgement. It applies to a running load
+// load's guaranteed draw entitles, does not sustain. Each direction takes the
+// end of the load's range that keeps it from its own failure
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). A spell
+// begins when the mean surplus of the current run over the smoothing span up
+// to its newest site measurement, each counting the load at the high end of
+// its range (Config.floorStart), with the guaranteed draw and less the export
+// margin, falls short of the floor: so no load is held on surplus counted
+// smaller than it can have been, and a load with no measurement of its own
+// draw before a site measurement is never held at its floor on the lowest
+// plausible count alone. Site measurements still awaiting the load's next
+// measurement count there, at their range as it stands, and so do those
+// taken mid-change, at the commands in force. A spell ends, a release like a
+// rise, only when that mean over the run's site measurements already paired
+// with the load's measurement after them, each counting the load at the low
+// end of its range, sustains the floor, and no awaiting one, counted with the
+// load at its measurement before it, falls short (Config.floorEnds); with
+// none paired it does not end. So neither a command nor a reading from before
+// a reduction, the hold's own included, ends a spell and restarts its bounds.
+// Site measurements from before a gap or stale data that ended the run never
+// start or extend a spell, and a tick whose run holds no site measurement
+// makes no judgement. It applies to a running load
 // whose guaranteed draw is below its floor, none included. Through the spell
 // the load is held at most at its floor, and it is stopped once the spell's
 // unintended import reaches the configured amount or the spell the
@@ -849,7 +856,8 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 // look smaller than it was, and the hold ends no later than its bound
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY); a site
 // measurement the window holds no range for accrues nothing. It ends when
-// surplus with the entitled draw sustains the floor again, or the load stops.
+// surplus with the entitled draw sustains the floor again as above, or the
+// load stops.
 // It returns the most it lets the load draw and whether it is in force.
 func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
 	fresh := in.GridFresh && in.DrawFresh
@@ -860,13 +868,13 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 		return cmdW, false, s.Stopped()
 	}
 	if fresh {
-		if meanW, ok := cfg.recentMean(in.Window); ok {
-			switch sustained := cfg.step(meanW+g-cfg.ExportMarginW) >= cfg.FloorW; {
-			case sustained:
+		covers := func(surplusW float64) bool { return cfg.step(surplusW+g-cfg.ExportMarginW) >= cfg.FloorW }
+		if !s.SpellSince.IsZero() {
+			if cfg.floorEnds(in.Window, covers) {
 				s = s.Stopped()
-			case s.SpellSince.IsZero():
-				s.SpellSince, s.SpellImportWh = now, 0
 			}
+		} else if startW, ok := cfg.floorStart(in.Window); ok && !covers(startW) {
+			s.SpellSince, s.SpellImportWh = now, 0
 		}
 		if !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
 			// SOL-CORE-CUTS-CAPS-HOLDS.C4: the load at the most it can have
@@ -1011,15 +1019,15 @@ func (cfg Config) need(riseW float64) time.Duration {
 	return min(max(d, cfg.EvidenceMin), max(cfg.EvidenceFull, cfg.EvidenceMin))
 }
 
-// recentMean is the surplus the floor hold judges on: the mean, over the
-// site measurements of the window's current run (its evidence, those still
-// awaiting the load's next measurement included) received no more than the
-// smoothing span before the newest of them, of each one's grid reading net
-// of the load's draw at the high end of its range. Mid-change ones count, at
-// the commands in force their range holds. ok is false when the run holds
-// none.
+// floorStart is the surplus the floor hold judges a start on: the mean,
+// over the site measurements of the window's current run (its evidence,
+// those still awaiting the load's next measurement included, at their range
+// as it stands) received no more than the smoothing span before the newest
+// of them, of each one's grid reading net of the load's draw at the high end
+// of its range. Mid-change ones count, at the commands in force their range
+// holds. ok is false when the run holds none.
 // SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
-func (cfg Config) recentMean(w site.Window) (float64, bool) {
+func (cfg Config) floorStart(w site.Window) (float64, bool) {
 	e := w.Evidence().Provisional()
 	latest, ok := e.Latest()
 	if !ok {
@@ -1033,6 +1041,43 @@ func (cfg Config) recentMean(w site.Window) (float64, bool) {
 		}
 	}
 	return sum / float64(n), true
+}
+
+// floorEnds is whether surplus lets the floor hold end its spell, judged as
+// a rise is, since an end releases a restriction: the mean, over the site
+// measurements of the window's current run already paired with the load's
+// measurement after them, received no more than the smoothing span before
+// the newest of them, of each one's surplus with the load at the low end of
+// its range (a sample's W), covers the floor, and no site measurement still
+// awaiting the load's next measurement, counted at the most it can show (its
+// W, with the load at its measurement before it), falls short. With none
+// paired it is false. The low end never takes a command, so neither a
+// command nor a reading from before a reduction ends a spell and restarts
+// its bounds (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+// covers tells whether a surplus sustains the floor.
+// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
+func (cfg Config) floorEnds(w site.Window, covers func(surplusW float64) bool) bool {
+	e := w.Evidence()
+	latest, ok := e.Latest()
+	if !ok {
+		return false
+	}
+	sum, n := 0.0, 0
+	for _, x := range e.Samples {
+		if !x.At.Before(latest.At.Add(-cfg.Site.Smooth)) {
+			sum += x.W
+			n++
+		}
+	}
+	if !covers(sum / float64(n)) {
+		return false
+	}
+	for _, a := range e.Awaiting {
+		if !covers(a.W) {
+			return false
+		}
+	}
+	return true
 }
 
 // step rounds w down to a whole number of steps, of the coarser of StepW

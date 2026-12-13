@@ -190,11 +190,11 @@ type Sample struct {
 // the reduced command. Measurements either side outside any
 // change are taken as they are, so a load that steadily draws less than its
 // command is counted at what it draws. A start, a rise, the headroom under an
-// import cap and a reduction for a cap take the lowest (as surplus, a
-// sample's W); a cut, the floor hold's judgement of whether surplus sustains
-// the floor, and the import the load causes during a floor hold take the
-// highest. So a start or rise never rests on surplus larger than it was, a
-// cut never goes below the export margin, a floor hold never begins on
+// import cap, a reduction for a cap and the end of a floor-hold spell take
+// the lowest (as surplus, a sample's W); a cut, the start of a floor-hold
+// spell and the import the load causes during one take the highest. So a
+// start, a rise or a spell's end never rests on surplus larger than it was,
+// a cut never goes below the export margin, a floor hold never begins on
 // surplus counted smaller than it can have been, and ends no later than its
 // bound. While a site measurement still waits for the load's next
 // reading (see Awaiting) the ends can cross, the lowest being the uncapped
@@ -343,7 +343,7 @@ type Window struct {
 }
 
 // Evidence is the window as evidence for a start or rise, for the swing of a
-// cycling house load, and for the floor hold's judgement: its samples and
+// cycling house load, and for the floor hold's start and end: its samples and
 // awaiting site measurements of the current unbroken run of fresh site
 // measurements only, so surplus seen
 // before stale data or a gap the run does not survive never counts after it.
