@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-DAILY-RUN-FIRES-C3-TEST-2
+type: evidence
+title: test evidence for SOL-MAINT-DAILY-RUN-FIRES.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T04:51:50.916555Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/checks_test.go::TestDailyVerdict
+  artifact_version: 8aaf672b8deecff34296232a35bcb11e507106e1
+attested_by: crun-ba4a264ea7e1d6e8
+links:
+  - target: SOL-MAINT-DAILY-RUN-FIRES.C3
+    type: satisfies
