@@ -218,3 +218,62 @@ func mustNode(t *testing.T, s string) *yaml.Node {
 	}
 	return doc.Content[0]
 }
+
+// uncomment is the example with the commented-out block that opens with the
+// line opener (its own indent, then "# key:") made live: the block's lines
+// lose their leading "# ", keeping their comments as comments.
+func uncomment(t *testing.T, ex, opener string) string {
+	t.Helper()
+	lines := strings.Split(ex, "\n")
+	indent := opener[:strings.Index(opener, "#")]
+	at := slices.Index(lines, opener)
+	if at < 0 {
+		t.Fatalf("the example has no commented-out block %q", opener)
+	}
+	for i := at; i < len(lines) && strings.HasPrefix(lines[i], indent+"#"); i++ {
+		lines[i] = indent + strings.TrimPrefix(lines[i], indent+"# ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+// the example shows the battery declaration, with its power and optional
+// state of charge, and the standing-policy section with the battery
+// threshold, each commented out and saying what leaving it unset means. As
+// shipped the site has no battery and no threshold; made live, the blocks
+// validate and declare a battery with its state of charge and an 80 %
+// threshold, and the battery alone, without the policy, validates too.
+func TestExampleShowsBatteryAndThreshold(t *testing.T) {
+	ex := readExample(t)
+	for _, says := range []string{
+		"Leave it out where the site has no battery",
+		"use sign: inverted where the\n  #   # battery reports charging as positive",
+		"Left out, or while its\n  #   # reading is missing or stale, the state of charge is unknown, which\n  #   # never stops a load",
+		"a value left out constrains\n# nothing",
+		"Left out, the battery claims no surplus: its\n#   # charging goes to loads whether or not its state of charge is known",
+		"a load's guaranteed\n#   # draw is served whatever the state of charge",
+	} {
+		if !strings.Contains(ex, says) {
+			t.Errorf("the example does not say %q", says)
+		}
+	}
+	shipped, err := ReadFile(examplePath, device.Compiled())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shipped.Site().Battery.Topic != "" || shipped.Policy().BatteryThresholdSet {
+		t.Error("the example as shipped declares a battery or a threshold")
+	}
+	live := uncomment(t, uncomment(t, ex, "  # battery:"), "# standing_policy:")
+	in, rep := Parse([]byte(live), device.Compiled())
+	if len(rep) > 0 {
+		t.Fatalf("the example's battery and standing-policy blocks, made live, are refused:\n%s", rep.Error())
+	}
+	st, p := in.Site(), in.Policy()
+	if st.Battery.Topic == "" || st.BatterySoC.Topic == "" || st.BatterySoC.Unit != "percent" || !p.BatteryThresholdSet || p.BatteryThresholdPct != 80 {
+		t.Errorf("made live, the example reads as battery %+v, state of charge %+v, policy %+v", st.Battery, st.BatterySoC, p)
+	}
+	if _, rep := Parse([]byte(uncomment(t, ex, "  # battery:")), device.Compiled()); len(rep) > 0 {
+		t.Errorf("the example's battery block alone, made live, is refused:\n%s", rep.Error())
+	}
+}

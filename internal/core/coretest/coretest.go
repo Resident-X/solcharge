@@ -115,7 +115,35 @@ type Loop struct {
 	Changes     int
 	LastChange  time.Time
 	SawBindings map[core.Binding]bool
+
+	// Battery, where set, is a site battery's power given the site's net
+	// draw before it (positive while it discharges): the grid shows the net
+	// less it, and its meter reports it every tick unless BatteryOff. SoC,
+	// where SoCOn is set, is its state of charge, reported every tick.
+	Battery    func(netW float64) float64
+	BatteryOff bool
+	SoC        float64
+	SoCOn      bool
 }
+
+// BatteryCfg is cfg with a site battery declared: its power bounded at
+// ±10 kW and fresh for 60 s, its state of charge fresh for 2 min.
+func BatteryCfg(cfg core.Config) core.Config {
+	cfg.Site.BatteryDeclared = true
+	cfg.Site.Battery = site.Bounds{MaxAge: 60 * time.Second, Min: -10000, Max: 10000}
+	cfg.Site.SoC = site.Bounds{MaxAge: 2 * time.Minute, Min: 0, Max: 100}
+	return cfg
+}
+
+// Following is a battery run by its own controller: it charges from what the
+// site would otherwise export, up to chargeW, and covers what it would
+// otherwise import, up to dischargeW.
+func Following(chargeW, dischargeW float64) func(float64) float64 {
+	return func(netW float64) float64 { return math.Max(-chargeW, math.Min(dischargeW, netW)) }
+}
+
+// Fixed is a battery whose power is w whatever the site draws.
+func Fixed(w float64) func(float64) float64 { return func(float64) float64 { return w } }
 
 // NewLoop starts an available load, off, at T0. Its safety check is
 // tightened to the declared response time: a load measurement taken sooner
@@ -151,8 +179,18 @@ func (l *Loop) Tick() core.Decision {
 	l.T.Helper()
 	l.Now = l.Now.Add(5 * time.Second)
 	w := l.Drawing()
+	netW, batW := w-l.SurplusW, 0.0
+	if l.Battery != nil {
+		batW = l.Battery(netW)
+		if !l.BatteryOff {
+			l.In.Site.Battery = R(batW, l.Now)
+		}
+	}
+	if l.SoCOn {
+		l.In.Site.SoC = R(l.SoC, l.Now)
+	}
 	if !l.GridOff && (l.GridEvery == 0 || l.Now.Sub(T0)%l.GridEvery == 0) {
-		l.In.Site.Grid = R(w-l.SurplusW, l.Now)
+		l.In.Site.Grid = R(netW-batW, l.Now)
 	}
 	if !l.MeterOff && (l.MeterEvery == 0 || (l.Now.Sub(T0)-l.MeterOffset)%l.MeterEvery == 0) {
 		v := w

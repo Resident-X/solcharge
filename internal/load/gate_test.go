@@ -97,6 +97,8 @@ func report(w float64, at time.Time) load.Report {
 type measured struct {
 	Grid     site.Reading
 	PeakCapW float64
+	// Battery is a declared site battery's power.
+	Battery site.Reading
 }
 
 func grid(w float64, at time.Time) measured {
@@ -320,3 +322,13 @@ func TestGatePassesCutsAndFloorLift(t *testing.T) {
 	m.Set(func(x *load.Report) { *x = r })
 	want(t, passOne(t, f, m, control, level(1560), grid(5000, at), covered, at), 1440, load.ReasonHeadroom)
 }
+
+func (s *meter) Battery() site.Reading {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m.Battery
+}
+
+func (s *meter) SoC() site.Reading { return site.Reading{} }
+
+func (s *meter) BatteryThreshold() site.Threshold { return site.Threshold{} }

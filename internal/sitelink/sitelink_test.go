@@ -287,6 +287,10 @@ type run struct {
 	l    *link // nil when fed directly
 	// extra is published beside the grid value in each message.
 	extra string
+	// battery is set where the site's battery power is published, on its
+	// own topic after each grid reading, with batteryExtra beside it.
+	battery      bool
+	batteryExtra string
 }
 
 func newRun(t *testing.T, inst *config.Installation, viaBroker bool) *run {
@@ -334,7 +338,16 @@ func (r *run) meter(t *testing.T, d time.Duration) {
 			continue
 		}
 		r.l.publish(t, "site/meter", `{"grid": `+strconv.FormatFloat(r.sim.GridW(), 'g', -1, 64)+r.extra+`}`, false)
+		if r.battery {
+			r.publishBattery(t)
+		}
 	}
+}
+
+// publishBattery publishes the battery's power now.
+func (r *run) publishBattery(t *testing.T) {
+	t.Helper()
+	r.l.publish(t, "site/battery", `{"power": `+strconv.FormatFloat(r.sim.BatteryW(), 'g', -1, 64)+r.batteryExtra+`}`, false)
 }
 
 // scenario runs the site through a start, a raise, a cut and a stale grid
@@ -507,5 +520,162 @@ func TestRetainedReadingNeverActedOn(t *testing.T) {
 	last := r.step.all()[n]
 	if last.in.Site.Grid.Replayed || last.in.Site.Grid.Value != -9000 {
 		t.Errorf("a reading published while the system runs reached the core as %+v", last.in.Site.Grid)
+	}
+}
+
+// battery declares a site battery whose power is published on its own topic,
+// with the given state-of-charge binding (empty for none).
+func battery(soc string) string {
+	return `  battery:
+    power:
+      topic: site/battery
+      field: power
+      unit: W
+      freshness: 50s
+      plausible: {min_w: -10000, max_w: 10000}
+` + soc
+}
+
+// batteryScenario runs a site whose battery its own controller runs through
+// a start on the battery's charging alone, a raise, a cut on the battery's
+// discharge and a stale grid reading while the battery's stays fresh, and
+// returns every command the load was given, with when.
+func (r *run) batteryScenario(t *testing.T) []string {
+	t.Helper()
+	r.battery = true
+	r.sim.SetBatteryFollowing(3000, 3000)
+	r.sim.SetHouse(simsite.Constant(500))
+	r.sim.SetSolar(simsite.Constant(2500)) // the battery takes all 2000 W: the grid shows none
+	r.start()
+	r.meter(t, 5*time.Minute) // starts on the battery's charging
+	r.sim.SetSolar(simsite.Constant(8000))
+	r.meter(t, 5*time.Minute) // raises
+	r.sim.SetHouse(simsite.Constant(6000))
+	r.meter(t, 2*time.Minute) // the battery covers the load: cuts
+	for end := r.clk.Now().Add(2 * time.Minute); r.clk.Now().Before(end); {
+		r.clk.Advance(10 * time.Second)
+		r.publishBattery(t) // the grid reading goes stale, the battery's does not
+	}
+	var cmds []string
+	for _, s := range r.step.all() {
+		cmds = append(cmds, fmt.Sprintf("%s %v", s.at.Sub(t0), s.cmd))
+	}
+	return cmds
+}
+
+// SOL-RUN-SITE-MEASUREMENT-LINK.C2, REQ-SITE-MEASUREMENTS-001.C1: a site
+// configured with only its grid power, the load's own draw and its battery's
+// power runs, through the broker, every control and safety behaviour, judged
+// by the independent safety check: with the grid balanced it starts on the
+// battery's charging alone, raises, cuts when the battery covers the load,
+// and falls to the floor on a stale grid reading while the battery's stays
+// fresh. The battery's readings reach the core on their own topic.
+func TestMinimumSetWithBatteryRunsThroughTheLink(t *testing.T) {
+	r := newRun(t, parse(t, battery(""), device.Compiled(), ""), true)
+	r.batteryScenario(t)
+	phases(t, r)
+	for _, s := range r.step.all() {
+		if s.cmd.W > 0 {
+			if s.in.Site.Grid.Value != 0 || !(s.in.Site.Battery.Value < 0) {
+				t.Errorf("started at %s with the grid at %v W and the battery at %v W; want it started on the battery's charging with the grid balanced",
+					s.at.Sub(t0), s.in.Site.Grid.Value, s.in.Site.Battery.Value)
+			}
+			break
+		}
+	}
+	cutOnDischarge := false
+	all := r.step.all()
+	for i := 1; i < len(all); i++ {
+		s := all[i]
+		if s.cmd.W > 0 && s.cmd.W < all[i-1].cmd.W && s.in.Site.Battery.Value > 0 && s.in.Site.Grid.Value <= 0 {
+			cutOnDischarge = true
+		}
+	}
+	if !cutOnDischarge {
+		t.Error("the load was never cut while the battery covered it with the grid showing no import")
+	}
+}
+
+// SOL-RUN-SITE-MEASUREMENT-LINK.C3, REQ-SITE-MEASUREMENTS-001.C2: the
+// battery's state of charge, an optional measurement, changes no decision
+// while the standing policy sets no threshold, whether it is missing, never
+// sent, stale, non-numeric or out of range: the load is given exactly the
+// commands a site whose battery has no state-of-charge binding is given.
+func TestOptionalStateOfChargeNeverMakesSurplusStale(t *testing.T) {
+	without := newRun(t, parse(t, battery(""), device.Compiled(), ""), true)
+	want := strings.Join(without.batteryScenario(t), "\n")
+	shared := `    state_of_charge:
+      topic: site/battery
+      field: soc
+      unit: percent
+      freshness: 30s
+      plausible: {min_pct: 0, max_pct: 100}
+`
+	own := strings.Replace(shared, "topic: site/battery", "topic: battery/soc", 1)
+	for _, c := range []struct {
+		name, binding, extra, before string
+	}{
+		{"missing from every message", shared, "", ""},
+		{"never sent", own, "", ""},
+		{"stale", own, "", "90"},
+		{"non-numeric", shared, `, "soc": "unavailable"`, ""},
+		{"out of range", shared, `, "soc": 140`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRun(t, parse(t, battery(c.binding), device.Compiled(), ""), true)
+			r.batteryExtra = c.extra
+			if c.before != "" {
+				r.l.publish(t, "battery/soc", c.before, false)
+			}
+			if got := strings.Join(r.batteryScenario(t), "\n"); got != want {
+				t.Errorf("with the state of charge %s the load was given\n%s\nwhere without one it was given\n%s", c.name, got, want)
+			}
+			for _, s := range r.step.all() {
+				if (site.Bounds{MaxAge: 30 * time.Second, Min: 0, Max: 100}).Fresh(s.in.Site.SoC, s.at) {
+					t.Fatalf("the state of charge %+v was fresh at %s", s.in.Site.SoC, s.at.Sub(t0))
+				}
+			}
+		})
+	}
+}
+
+// SOL-RUN-SITE-MEASUREMENT-LINK.C1: a declared battery's power and state of
+// charge are read from the broker at their topic and field, in their unit,
+// scale and sign, each stamped with its arrival time; the standing policy's
+// battery threshold is the one the configuration starts it from, unset where
+// it sets none.
+func TestBatteryReadAsConfigured(t *testing.T) {
+	soc := `    state_of_charge:
+      topic: battery/state
+      field: soc
+      unit: percent
+      scale: 100
+      freshness: 5m
+      plausible: {min_pct: 0, max_pct: 100}
+`
+	bat := strings.NewReplacer("topic: site/battery", "topic: battery/state", "field: power", "field: dc.p",
+		"unit: W", "unit: kW\n      sign: inverted").Replace(battery(soc))
+	inst := parse(t, bat, device.Compiled(), "")
+	clk := simsite.NewVirtual(t0)
+	l := connect(t, inst, clk, brokertest.Start(t))
+	clk.Advance(3 * time.Second)
+	l.publish(t, "battery/state", `{"dc": {"p": 1.25}, "soc": 0.42}`, false)
+	if b := l.site.Battery(); b.Value != -1250 || !b.Received.Equal(clk.Now()) || b.Replayed {
+		t.Errorf("the battery's power is %+v, want 1.25 kW charging reported positive, inverted: -1250 W received now", b)
+	}
+	if s := l.site.SoC(); s.Value != 42 || !s.Received.Equal(clk.Now()) {
+		t.Errorf("the battery's state of charge is %+v, want 0.42 scaled by 100: 42 %% received now", s)
+	}
+	if th := l.site.BatteryThreshold(); th.Set {
+		t.Errorf("with no standing-policy section the threshold is %+v, want unset", th)
+	}
+	clk.Advance(time.Second)
+	l.publish(t, "battery/state", `{"dc": {"p": "n/a"}}`, false)
+	if b := l.site.Battery(); !math.IsNaN(b.Value) || !b.Received.Equal(clk.Now()) {
+		t.Errorf("a payload with no usable battery power left %+v; want a stale reading received now that is not zero", b)
+	}
+	withPolicy := parse(t, bat, device.Compiled(), strings.Replace(minimal, "SOLAR\n", bat, 1)+"standing_policy:\n  battery_threshold_pct: 60\n")
+	if th := sitelink.New(withPolicy, clk).BatteryThreshold(); !th.Set || th.Percent != 60 {
+		t.Errorf("with a 60 %% threshold configured the link serves %+v", th)
 	}
 }

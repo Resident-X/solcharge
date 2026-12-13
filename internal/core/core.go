@@ -401,6 +401,10 @@ type Inputs struct {
 	AllowanceW float64
 	// PeakCapW is the standing policy's peak-import cap; zero for none.
 	PeakCapW float64
+	// BatteryThreshold is the standing policy's battery threshold, unset for
+	// none (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). It is
+	// read only where the site declares a battery.
+	BatteryThreshold site.Threshold
 	// Request is the one-off request in force, which sets the load's command
 	// in place of its demand.
 	Request Request
@@ -681,7 +685,12 @@ func (cfg Config) observe(in Inputs, prev State, now time.Time) *tick {
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	holds := t.cmdW > 0 && !t.lapsed && !prev.Command.Keep
 	next.Control = prev.Control.Observe(ctl, t.cmdW, in.LoadDraw, t.drawFresh, holds, now)
-	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, in.Site, in.LoadDraw, cfg.Load.Draw,
+	// DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED: the window counts a declared
+	// battery's charging as the standing policy offers it, beside the
+	// guaranteed draw that entitles import.
+	sin := in.Site
+	sin.Offer = site.Offer{Charging: cfg.Site.Offered(in.BatteryThreshold, in.Site.SoC, now), GuaranteedW: cfg.guaranteedDraw(in)}
+	next.Window = site.NextWindow(cfg.Site, prev.Window, next.Run, sin, in.LoadDraw, cfg.Load.Draw,
 		func(at time.Time) site.Commands { return next.Control.Commanded(ctl, at) }, ctl.Keep(), now)
 	next.Control = next.Control.Settle(ctl, next.Window, now)
 	switch {
@@ -1112,16 +1121,13 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	siteFresh, drawFresh bool, now time.Time) (Decision, continuous.State) {
 	c := next.Control
 	req := in.Request
-	allowanceW := in.AllowanceW
-	switch req.Kind {
-	case RequestForced: // DEF-GUARANTEED-DRAW: a forced run's set power
-		allowanceW = math.Max(req.W, cfg.Load.FloorW)
-	case RequestStop:
-		allowanceW = 0
-	}
+	allowanceW := cfg.guaranteedDraw(in)
+	// DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT: the caps judge the grid's
+	// own measurement, fresh or not whatever a declared battery's is.
+	gridFresh := cfg.Site.Grid.Fresh(in.Site.Grid, now)
 	cin := continuous.Inputs{AllowanceW: allowanceW, Draw: in.LoadDraw,
-		DrawFresh: drawFresh, Grid: in.Site.Grid, GridFresh: siteFresh, CapW: lowestCap(cfg.ImportLimitW, in.PeakCapW),
-		Window: next.Window}
+		DrawFresh: drawFresh, Grid: in.Site.Grid, GridFresh: gridFresh, SurplusStale: !siteFresh,
+		CapW: lowestCap(cfg.ImportLimitW, in.PeakCapW), Window: next.Window}
 	fresh := siteFresh && drawFresh
 	var base rule
 	if fresh {
@@ -1201,6 +1207,19 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	return d, c
 }
 
+// guaranteedDraw is the load's guaranteed draw on the tick's inputs
+// (DEF-GUARANTEED-DRAW): a forced run's set power, none under a stop request,
+// and otherwise what its demand entitles.
+func (cfg Config) guaranteedDraw(in Inputs) float64 {
+	switch in.Request.Kind {
+	case RequestForced: // DEF-GUARANTEED-DRAW: a forced run's set power
+		return math.Max(in.Request.W, cfg.Load.FloorW)
+	case RequestStop:
+		return 0
+	}
+	return in.AllowanceW
+}
+
 // limitReduction is the reduction for import above the site's import limit
 // alone (REQ-CAP-REDUCTION-001.C4), timed by its own stretch, for every load
 // on every path: the most it lets the load draw, whether it applies, and the
@@ -1209,8 +1228,9 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 // unknown) from the floor it is held at, so to off.
 func (cfg Config) limitReduction(ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next State,
 	siteFresh, drawFresh bool, now time.Time) (float64, bool, continuous.CapStretch) {
-	limitIn := continuous.Inputs{Draw: in.LoadDraw, DrawFresh: drawFresh, Grid: in.Site.Grid, GridFresh: siteFresh,
-		CapW: cfg.ImportLimitW, Window: next.Window}
+	// DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT: the grid's own freshness.
+	limitIn := continuous.Inputs{Draw: in.LoadDraw, DrawFresh: drawFresh, Grid: in.Site.Grid,
+		GridFresh: cfg.Site.Grid.Fresh(in.Site.Grid, now), SurplusStale: !siteFresh, CapW: cfg.ImportLimitW, Window: next.Window}
 	mayDrawW := cmdW
 	if !(cmdW > 0) && (foundRunning || !next.Protect.Known) {
 		mayDrawW = cfg.Load.FloorW

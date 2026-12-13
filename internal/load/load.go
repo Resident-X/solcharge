@@ -143,6 +143,15 @@ type SiteSource interface {
 	// PeakCapW is the standing policy's peak-import cap in force, zero for
 	// none.
 	PeakCapW() float64
+	// Battery is the latest reading of a declared site battery's power the
+	// source received, positive while it discharges, and SoC of its state of
+	// charge, in percent; each the zero reading before the first or where
+	// none is bound.
+	Battery() site.Reading
+	SoC() site.Reading
+	// BatteryThreshold is the standing policy's battery threshold in force,
+	// unset for none.
+	BatteryThreshold() site.Threshold
 }
 
 // Driver drives one load of the registry. It is bound to one load interface
@@ -312,6 +321,10 @@ type Snapshot struct {
 	reps     []Report
 	grid, pv site.Reading
 	peakCapW float64
+	// battery and soc are a declared battery's power and state of charge,
+	// and threshold the standing policy's battery threshold.
+	battery, soc site.Reading
+	threshold    site.Threshold
 }
 
 // Snapshot reads every load's report and the site's measurements once, at the
@@ -323,6 +336,7 @@ func (f *Interface) Snapshot() Snapshot {
 		s.reps[i] = d.Report()
 	}
 	s.grid, s.pv, s.peakCapW = f.site.Grid(), f.site.PV(), f.site.PeakCapW()
+	s.battery, s.soc, s.threshold = f.site.Battery(), f.site.SoC(), f.site.BatteryThreshold()
 	// A load whose device does not report its own draw has it read from the
 	// broker by the site source, and that reading is its draw.
 	for i, n := range f.names {
@@ -344,7 +358,8 @@ func (s Snapshot) Inputs(name string) core.Inputs {
 // snapshot's site measurements.
 func (s Snapshot) inputs(r Report) core.Inputs {
 	in := r.Inputs(s.grid, s.peakCapW)
-	in.Site.PV = s.pv
+	in.Site.PV, in.Site.Battery, in.Site.SoC = s.pv, s.battery, s.soc
+	in.BatteryThreshold = s.threshold
 	return in
 }
 

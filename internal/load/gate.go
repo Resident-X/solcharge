@@ -191,7 +191,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		v := view{rep: snap.reps[i]}
 		v.cfg = f.inst.CoreConfig(i, v.rep.Voltage, now)
 		if i == 0 {
-			p.siteFresh = v.cfg.SiteFresh(snap.grid, now)
+			p.siteFresh = v.cfg.SiteFresh(snap.inputs(v.rep).Site, now)
 		}
 		in := snap.inputs(v.rep)
 		v.seen = v.cfg.RunState(in, now)

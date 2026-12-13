@@ -1,8 +1,9 @@
 // Package sitelink is the site's measurements as the broker delivers them:
 // the source of the site's measurements the load interface reads
 // ([load.SiteSource]). Each measurement the installation configuration binds
-// to a broker topic (the site's grid power, its optional solar generation,
-// and the draw of a load whose device does not report its own) is read
+// to a broker topic (the site's grid power, a declared battery's power and
+// optional state of charge, its optional solar generation, and the draw of a
+// load whose device does not report its own) is read
 // through the one value binding ([binding.Read]), stamped with its arrival
 // time on the injected clock, and the control loop is told it arrived
 // (DEC-SITE-MEASUREMENTS-FROM-THE-BROKER, REQ-DECISION-TIMING-001.C1).
@@ -33,17 +34,22 @@ type roleKind int
 const (
 	grid roleKind = iota
 	solar
+	battery
+	soc
 	draw
 )
 
 // Site is the site's measurements as they arrive from the broker.
 type Site struct {
-	clock clock.Clock
-	roles map[string][]role // by topic
+	clock  clock.Clock
+	roles  map[string][]role // by topic
+	policy config.Policy
 
 	mu      sync.Mutex
 	grid    site.Reading
 	solar   site.Reading
+	battery site.Reading
+	soc     site.Reading
 	draws   map[string]site.Reading
 	arrived func()
 }
@@ -51,10 +57,12 @@ type Site struct {
 // New is the site's measurements for an installation, on the clock every
 // arrival is stamped by.
 func New(inst *config.Installation, clk clock.Clock) *Site {
-	s := &Site{clock: clk, roles: map[string][]role{}, draws: map[string]site.Reading{}}
+	s := &Site{clock: clk, roles: map[string][]role{}, draws: map[string]site.Reading{}, policy: inst.Policy()}
 	st := inst.Site()
 	s.add(st.Grid, role{kind: grid})
 	s.add(st.Solar, role{kind: solar})
+	s.add(st.Battery, role{kind: battery})
+	s.add(st.BatterySoC, role{kind: soc})
 	for _, l := range inst.Loads() {
 		s.add(l.Draw, role{kind: draw, load: l.Name})
 	}
@@ -104,6 +112,10 @@ func (s *Site) Receive(m broker.Message) {
 			s.grid = rd
 		case solar:
 			s.solar = rd
+		case battery:
+			s.battery = rd
+		case soc:
+			s.soc = rd
 		case draw:
 			s.draws[r.load] = rd
 		}
@@ -145,6 +157,30 @@ func (s *Site) Draw(name string) (site.Reading, bool) {
 	return site.Reading{}, false
 }
 
-// PeakCapW is the standing policy's peak-import cap: none, as no standing
-// policy is read yet.
+// PeakCapW is the standing policy's peak-import cap: none, as the standing
+// policy's section sets none yet.
 func (s *Site) PeakCapW() float64 { return 0 }
+
+// Battery is the latest reading of a declared battery's power received; the
+// zero reading before the first or where none is bound.
+func (s *Site) Battery() site.Reading {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.battery
+}
+
+// SoC is the latest reading of a declared battery's state of charge
+// received; the zero reading before the first or where none is bound.
+func (s *Site) SoC() site.Reading {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.soc
+}
+
+// BatteryThreshold is the standing policy's battery threshold as the
+// installation configuration starts it, unset where it sets none
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET); changing it at
+// run time is the home-automation link's.
+func (s *Site) BatteryThreshold() site.Threshold {
+	return site.Threshold{Set: s.policy.BatteryThresholdSet, Percent: s.policy.BatteryThresholdPct}
+}

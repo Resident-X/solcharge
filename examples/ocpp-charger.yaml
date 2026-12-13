@@ -69,6 +69,41 @@ site:
   #   plausible:
   #     min_w: -100
   #     max_w: 15000
+  # A site battery, if the site has one that its own controller runs. The
+  # system never commands it: it reads the power the battery charges and
+  # discharges at, so loads can take the solar the battery would otherwise
+  # soak up, and so no load is raised while the battery discharges into it.
+  # Leave it out where the site has no battery. A site that has one should
+  # declare it: otherwise its charging hides surplus from the loads and its
+  # discharge hides the import they cause.
+  # battery:
+  #   # Where the battery's charging and discharging power is read from, read
+  #   # as positive while the battery discharges: use sign: inverted where the
+  #   # battery reports charging as positive. Required for a battery. While
+  #   # this reading is stale nothing is started or raised, as for the grid.
+  #   power:
+  #     topic: site/battery
+  #     field: power
+  #     unit: W
+  #     sign: as-is
+  #     freshness: 60s
+  #     plausible:
+  #       min_w: -10000
+  #       max_w: 10000
+  #   # Where the battery's state of charge is read from, in percent (scale
+  #   # it, for example by 100, where the source reports a fraction). Optional,
+  #   # and read only beside the power above. It is needed only for the
+  #   # battery threshold under standing_policy below. Left out, or while its
+  #   # reading is missing or stale, the state of charge is unknown, which
+  #   # never stops a load.
+  #   state_of_charge:
+  #     topic: site/battery
+  #     field: soc
+  #     unit: percent
+  #     freshness: 5m
+  #     plausible:
+  #       min_pct: 0
+  #       max_pct: 100
 
 # The controlled loads. This version controls exactly one.
 loads:
@@ -94,6 +129,18 @@ loads:
       plausible:
         min_w: -50
         max_w: 10800
+
+# The standing policy the site starts from: how it runs hands-off. The
+# section and every value in it are optional; a value left out constrains
+# nothing.
+# standing_policy:
+#   # The battery's state of charge, in percent, below which the battery keeps
+#   # the power it is charging from. Loads take that power only once the
+#   # battery is known to be at or above this, though a load's guaranteed
+#   # draw is served whatever the state of charge. It needs the battery's
+#   # state_of_charge above. Left out, the battery claims no surplus: its
+#   # charging goes to loads whether or not its state of charge is known.
+#   battery_threshold_pct: 80
 
 # Control tuning. Every value below is optional and shown at its built-in
 # default; remove the leading "# " from a line to change it.

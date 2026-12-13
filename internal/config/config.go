@@ -50,7 +50,7 @@ type Binding struct {
 	Scale    float64
 	Inverted bool
 	// Freshness is how old a reading may be and still count; MinW and MaxW
-	// its plausible range, in watts.
+	// its plausible range, in watts (in percent for a state of charge).
 	Freshness  time.Duration
 	MinW, MaxW float64
 }
@@ -71,6 +71,12 @@ type Site struct {
 	// Topic is empty when the file binds none. Surplus never depends on it
 	// (REQ-SITE-MEASUREMENTS-001.C2).
 	Solar Binding
+	// Battery is a declared site battery's charging and discharging power,
+	// positive while it discharges, and BatterySoC its state of charge in
+	// percent; each Topic is empty when the file binds none. A state of
+	// charge is read only beside the power
+	// (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+	Battery, BatterySoC Binding
 	// Zone is the site's local time zone, which local windows and local days
 	// are reckoned in (REQ-LOCAL-TIME-001).
 	Zone *time.Location
@@ -144,6 +150,7 @@ type Installation struct {
 	site   Site
 	loads  []Load
 	tuning Tuning
+	policy Policy
 	// accepted is set only by [Parse] on a configuration with no problem, so
 	// an installation built by hand is never taken for one the validate
 	// command accepted (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
@@ -159,6 +166,21 @@ func (in *Installation) Broker() Broker { return in.broker }
 
 // Site is a copy of the site's part of the installation.
 func (in *Installation) Site() Site { return in.site }
+
+// Policy is the standing policy the installation starts from.
+func (in *Installation) Policy() Policy { return in.policy }
+
+// Policy is the standing policy as the installation configuration's optional
+// standing-policy section starts it
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). A value it
+// leaves unset constrains nothing.
+type Policy struct {
+	// BatteryThresholdSet is set where the section sets a battery threshold,
+	// BatteryThresholdPct, a state of charge in percent below which the
+	// battery keeps the power it is charging from.
+	BatteryThresholdSet bool
+	BatteryThresholdPct float64
+}
 
 // Tuning is a copy of the control tuning.
 func (in *Installation) Tuning() Tuning { return in.tuning }
@@ -208,12 +230,14 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys        = []string{"broker", "site", "loads", "tuning"}
+	topKeys        = []string{"broker", "site", "loads", "tuning", "standing_policy"}
+	policyKeys     = []string{"battery_threshold_pct"}
+	batteryKeys    = []string{"power", "state_of_charge"}
+	socKeys        = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
 	brokerKeys     = []string{"url", "username", "password_file"}
-	siteKeys       = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid", "solar"}
+	siteKeys       = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid", "solar", "battery"}
 	sourceKeys     = []string{"topic", "field", "unit", "scale", "sign"}
 	bindingKeys    = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
-	plausibleKeys  = []string{"min_w", "max_w"}
 	loadKeys       = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
@@ -281,6 +305,7 @@ func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)
 			r.add(bs.vals["password_file"], "broker.password_file", "%v", err)
 		}
 	}
+	in.policy = readPolicy(top, in.site)
 	in.loads = f.readLoads(top, reg)
 	if rep := r.sorted(); len(rep) > 0 {
 		return nil, rep
@@ -330,8 +355,56 @@ func readSite(s *section) Site {
 	if s.has("solar") {
 		st.Solar = readBinding(s.sub("solar", bindingKeys), "the broker topic the site's solar generation is read from must be set", "")
 	}
+	if s.has("battery") {
+		readBattery(s.sub("battery", batteryKeys), &st)
+	}
 	st.Zone = readZone(s)
 	return st
+}
+
+// readBattery reads a declared site battery: its charging and discharging
+// power, which a declared battery must have, and its optional state of
+// charge, refused without the power (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+func readBattery(s *section, st *Site) {
+	if s.has("power") {
+		st.Battery = readBinding(s.sub("power", bindingKeys), "the broker topic the battery's charging and discharging power is read from must be set", "")
+	} else {
+		why := "the broker topic, unit, freshness and plausible range of the battery's charging and discharging power (positive while it discharges; sign: inverted where the battery reports charging as positive); a declared battery must have it"
+		if s.has("state_of_charge") {
+			why = "a battery's state of charge is read only beside its power: set power to the battery's charging and discharging power (positive while it discharges), or remove the battery section"
+		}
+		s.missing("power", why)
+	}
+	if s.has("state_of_charge") {
+		st.BatterySoC = readBindingOf(s.sub("state_of_charge", socKeys), percent, "the broker topic the battery's state of charge is read from must be set", "")
+	}
+}
+
+// readPolicy reads the optional standing-policy section the standing policy
+// starts from, checked as strictly as the rest of the file; an unset value
+// constrains nothing (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+// A battery threshold is judged against the battery's state of charge, so it
+// is refused where the site declares no battery or no state of charge: it
+// would otherwise hold the battery's charging back for good.
+func readPolicy(top *section, st Site) Policy {
+	var p Policy
+	if !top.has("standing_policy") {
+		return p
+	}
+	s := top.sub("standing_policy", policyKeys)
+	x, ok := s.number("battery_threshold_pct")
+	switch {
+	case !ok:
+	case x < 0 || x > 100:
+		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
+	case st.Battery.Topic == "":
+		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "a battery threshold needs a battery: declare site.battery with its power and state_of_charge, or remove the threshold")
+	case st.BatterySoC.Topic == "":
+		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
+	default:
+		p.BatteryThresholdSet, p.BatteryThresholdPct = true, x
+	}
+	return p
 }
 
 // readBroker reads how the system reaches the site's message broker. Its
@@ -376,12 +449,32 @@ func readZone(s *section) *time.Location {
 	return loc
 }
 
-// readBinding reads a measurement binding. Its freshness bound and plausible
+// quantity is what a binding measures: the units its source may report in,
+// the keys of its plausible range and the range those must lie within.
+type quantity struct {
+	units          []string
+	unitWhy        string
+	minKey, maxKey string
+	what           string
+	lo, hi         float64
+}
+
+var (
+	power   = quantity{units: []string{"W", "kW"}, unitWhy: "the unit the source reports in (W or kW) must be set", minKey: "min_w", maxKey: "max_w", what: "in watts", lo: math.Inf(-1), hi: math.Inf(1)}
+	percent = quantity{units: []string{"percent"}, unitWhy: "the unit the source reports in must be set (percent; scale it, for example by 100, where the source reports a fraction)", minKey: "min_pct", maxKey: "max_pct", what: "in percent", lo: 0, hi: 100}
+)
+
+// readBinding reads a binding of a power ([readBindingOf]).
+func readBinding(s *section, sourceWhy, noSource string) Binding {
+	return readBindingOf(s, power, sourceWhy, noSource)
+}
+
+// readBindingOf reads a measurement binding of quantity q. Its freshness bound and plausible
 // range bound safety and must be set; its source (topic and unit) must be set
 // when sourceWhy, which says why, is not empty. When noSource, which says
 // why, is not empty, the measurement has another source and any broker
 // source the file gives it is refused, so none is silently ignored.
-func readBinding(s *section, sourceWhy, noSource string) Binding {
+func readBindingOf(s *section, q quantity, sourceWhy, noSource string) Binding {
 	b := Binding{Scale: 1}
 	var ok bool
 	if noSource != "" {
@@ -405,8 +498,8 @@ func readBinding(s *section, sourceWhy, noSource string) Binding {
 			}
 			s.missing("topic", sourceWhy)
 		}
-		if b.Unit, ok = s.oneOf("unit", "W", "kW"); !ok && !s.has("unit") {
-			s.missing("unit", "the unit the source reports in (W or kW) must be set")
+		if b.Unit, ok = s.oneOf("unit", q.units...); !ok && !s.has("unit") {
+			s.missing("unit", q.unitWhy)
 		}
 	default:
 		for _, k := range []string{"scale", "sign"} {
@@ -429,17 +522,27 @@ func readBinding(s *section, sourceWhy, noSource string) Binding {
 	if b.Freshness, ok = s.duration("freshness", false); !ok && !s.has("freshness") {
 		s.missing("freshness", "how old a reading may be and still count"+noDefault)
 	}
-	p := s.sub("plausible", plausibleKeys)
-	minW, okMin := p.number("min_w")
-	maxW, okMax := p.number("max_w")
-	if !okMin && !p.has("min_w") {
-		p.missing("min_w", "the lowest plausible reading in watts"+noDefault)
+	p := s.sub("plausible", []string{q.minKey, q.maxKey})
+	minW, okMin := p.number(q.minKey)
+	maxW, okMax := p.number(q.maxKey)
+	if !okMin && !p.has(q.minKey) {
+		p.missing(q.minKey, "the lowest plausible reading "+q.what+noDefault)
 	}
-	if !okMax && !p.has("max_w") {
-		p.missing("max_w", "the highest plausible reading in watts"+noDefault)
+	if !okMax && !p.has(q.maxKey) {
+		p.missing(q.maxKey, "the highest plausible reading "+q.what+noDefault)
+	}
+	for _, k := range []struct {
+		key string
+		v   float64
+		ok  bool
+	}{{q.minKey, minW, okMin}, {q.maxKey, maxW, okMax}} {
+		if k.ok && (k.v < q.lo || k.v > q.hi) {
+			p.r.add(p.vals[k.key], join(p.path, k.key), "%v is out of range: it must be from %v to %v", k.v, q.lo, q.hi)
+			okMin, okMax = false, false
+		}
 	}
 	if okMin && okMax && minW >= maxW {
-		p.r.add(p.vals["max_w"], join(p.path, "max_w"), "%v is out of range: it must be above min_w (%v)", maxW, minW)
+		p.r.add(p.vals[q.maxKey], join(p.path, q.maxKey), "%v is out of range: it must be above %s (%v)", maxW, q.minKey, minW)
 	}
 	b.MinW, b.MaxW = minW, maxW
 	return b

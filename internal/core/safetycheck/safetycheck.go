@@ -338,6 +338,11 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		if r := stale(in.Site.Grid, cfg.Site.Grid, now); r != "" {
 			why = append(why, "the grid measurement is "+r)
 		}
+		// REQ-BATTERY-SURPLUS-001.C3: a declared battery's power is a
+		// measurement surplus rests on.
+		if r := stale(in.Site.Battery, cfg.Site.Battery, now); cfg.Site.BatteryDeclared && r != "" {
+			why = append(why, "the battery's power measurement is "+r)
+		}
 		if r := stale(in.LoadDraw, cfg.Load.Draw, now); r != "" {
 			why = append(why, "the load's draw measurement is "+r)
 		}

@@ -194,6 +194,12 @@ type Inputs struct {
 	// GridFresh whether it is fresh.
 	Grid      site.Reading
 	GridFresh bool
+	// SurplusStale is set while a site measurement surplus rests on other
+	// than the grid's is stale: a declared battery's power
+	// (REQ-BATTERY-SURPLUS-001.C3). The import caps judge the grid alone
+	// (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT), so it holds none of them
+	// back; the floor hold judges and counts nothing while it is set.
+	SurplusStale bool
 	// CapW is the lowest import cap in force; zero for none.
 	CapW float64
 	// Window is the site window, this tick's measurements included. A start
@@ -616,11 +622,20 @@ func (cfg Config) ceiling(in Inputs, cmdW float64, s State) (float64, Limit) {
 // ask it only under a cap in force on a fresh site measurement. ok is false
 // with no measurement of the load's draw paired or awaiting: then there is
 // no level to take.
+//
+// The surplus it reads is the grid reading's alone (site.Sample.GridSurplusW):
+// a declared battery's charging never widens the headroom, nor its discharge
+// narrows it (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT).
 func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
-	newestW, ok := in.Window.Ceiling()
+	newestW, ok := 0.0, false
+	for _, a := range in.Window.Awaiting {
+		if x := a.GridSurplusW(); !ok || x < newestW {
+			newestW, ok = x, true
+		}
+	}
 	if latest, has := in.Window.Latest(); has {
-		if !ok || latest.W < newestW {
-			newestW = latest.W
+		if x := latest.GridSurplusW(); !ok || x < newestW {
+			newestW = x
 		}
 		ok = true
 	}
@@ -728,7 +743,9 @@ func (cfg Config) cutTo(in Inputs, at time.Time) (float64, bool) {
 		return 0, false
 	}
 	// REQ-IMPORT-CUT-001: the load at the most it can have drawn.
-	drawW, gridW := x.Draw.HighW, x.GridW
+	// REQ-BATTERY-SURPLUS-001.C2: a declared battery's discharge is cut as
+	// the same grid import would be (site.Sample.ImportW).
+	drawW, gridW := x.Draw.HighW, x.ImportW()
 	guaranteedW := math.Max(in.AllowanceW, 0)
 	if !(gridW > 0) || !(drawW > guaranteedW) {
 		return 0, false
@@ -901,7 +918,7 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 // load stops.
 // It returns the most it lets the load draw and whether it is in force.
 func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
-	fresh := in.GridFresh && in.DrawFresh
+	fresh := in.GridFresh && !in.SurplusStale && in.DrawFresh
 	prevTick, prevFresh := s.LastTick, s.LastFresh
 	s.LastTick, s.LastFresh = now, fresh
 	g := math.Max(in.AllowanceW, 0)
@@ -920,9 +937,10 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 		}
 		if !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
 			// REQ-FLOOR-HOLD-BOUND-001: the load at the most it can have
-			// drawn when the grid was read.
+			// drawn when the grid was read. DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
+			// draw a battery covers is import (site.Sample.ImportW).
 			if x, ok := in.Window.At(in.Grid.Received); ok {
-				_, u := site.LoadCausedImport(in.Grid.Value, x.Draw.HighW, g, now.Sub(prevTick))
+				_, u := site.LoadCausedImport(x.ImportW(), x.Draw.HighW, g, now.Sub(prevTick))
 				s.SpellImportWh += u
 			}
 		}
@@ -1068,10 +1086,12 @@ func (cfg Config) need(riseW float64) time.Duration {
 // (site.Range), so endW takes the lower of them rather than the low end
 // alone: endW is never above startW, and the end never counts the load
 // higher than the start does at any site measurement
-// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). Both take
+// off what a declared battery takes off surplus, as W does (site.Sample.OffW).
 // REQ-FLOOR-HOLD-BOUND-001.C3
 func floorFigures(x site.Sample) (startW, endW float64) {
-	return x.Draw.HighW - x.GridW, math.Min(x.Draw.LowW, x.Draw.HighW) - x.GridW
+	off := x.GridW + x.OffW
+	return x.Draw.HighW - off, math.Min(x.Draw.LowW, x.Draw.HighW) - off
 }
 
 // floorJudge judges the floor hold's start and end over one span: the site
