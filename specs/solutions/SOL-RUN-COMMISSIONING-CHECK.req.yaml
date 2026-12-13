@@ -75,6 +75,10 @@ links:
     type: justified-by
   - target: DEC-CODE-CITES-LIVING-NODES
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: c884c3fc13ee0e4857c1c324b4de898e7d58b5f24203bc65b815a13597866cf4
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-COMMISSIONING-CHECK.C3
     class: new-condition
