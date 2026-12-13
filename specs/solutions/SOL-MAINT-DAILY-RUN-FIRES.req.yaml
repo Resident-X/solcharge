@@ -1,0 +1,25 @@
+id: SOL-MAINT-DAILY-RUN-FIRES
+type: deliverable
+category: solution
+title: The daily full run on main fires on its schedule and its verdict is read
+status: active
+version: 1
+text: |
+  Restores the second half of PER-MAINTAINER-001.C5: a regression in a test the build did not run is reported within the configured interval only if the daily full run actually fires. The daily workflow merged on 2026-12-11 and its run list was still empty on 2026-12-13, with the workflow listed as active, while pull-request checks ran normally. Only one schedule slot had passed by then, so the run may be delayed or dropped rather than broken: GitHub warns that schedules at the top of the hour are often delayed or skipped under load.
+
+  Placement. The daily workflow's schedule and the daily verdict task. First read the run list after the next schedule slots once the cached build checks are merged (the verdict then also counts a run started by hand, but only a scheduled run proves this). If no scheduled run appears, find the cause and fix it in this solution; moving the schedule off the top of the hour is a tuning change, not a requirement change. Split out of the cached build checks solution because a schedule fires only from the default branch, so it cannot be shown inside an unmerged pull request.
+
+  Out of scope: the time of day, which is a tuning value; the verdict reader's selection of runs, which the cached build checks solution owns.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: depends-on

@@ -1,7 +1,7 @@
 id: SOL-MAINT-CACHED-BUILD-CHECKS.C5
 type: criterion
 title: The daily full run is shown to fire on its schedule and its verdict is read
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: demonstration
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MAINT-CACHED-BUILD-CHECKS
     type: criterion-of
+attributes:
+  deprecation_reason: 'Split into SOL-MAINT-DAILY-RUN-FIRES.C1: a schedule fires only from the default branch, so it cannot be shown inside the unmerged pull request'
