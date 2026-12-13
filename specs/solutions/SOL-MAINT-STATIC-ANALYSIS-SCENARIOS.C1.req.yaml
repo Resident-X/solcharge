@@ -1,12 +1,12 @@
 id: SOL-MAINT-STATIC-ANALYSIS-SCENARIOS.C1
 type: criterion
-title: The gate's bounds are proven by boundary and near-miss scenarios in the fast suite
+title: The gate's bounds are proven by boundary and near-miss scenarios, run on demand and daily
 status: active
-version: 1
+version: 4
 measurement_type: binary
 verification: test
-text: |-
-  Fast tests drive the checks on synthetic modules and show, for the complexity bound and the size bound, a function exactly at the bound passing and one just over failing; and for the formatting and duplication classes, a clean near-miss passing beside a seeded failure.
+text: |
+  Tests give every clause of the quality-bounds requirement a positive, a near-miss and a boundary case, each named for its clause and kind. The cases on synthetic modules run the real linter, so they are marked slow (a linter run does not fit the per-test budget on a CI runner): they run on demand for the gate's area and in full daily against the main branch, and their evidence comes from those runs. Their bounds and the set of enabled linters and formatters are read from the repository's configuration: the complexity bound and the size bound each have a function exactly at the bound passing and one just over failing; the duplication bound has a fragment just under it passing and one at it failing; formatting and every other enabled linter (each one a defect class) have a clean near-miss (the same construct with the defect removed) passing beside a seeded failure, and an enabled linter or formatter with no case fails the test. Cases for the exception clauses, cited by name where an existing fast test already gives them or added where one lacks a kind: an exception's recorded value (a finding at or below it passing, one above failing: TestLintFailsUnlistedExceededAndStaleFindings); each exception recorded with its owner and the work that removes it (a complete entry passing, an entry missing either failing: TestLintExceptionsAreNamedOwnedAndBounded); and exceptions only ever removed (an unchanged value passing against the main branch, one raised by one failing, one lowered or dropped passing: TestLintExceptionsOnlyShrinkAgainstMain).
 links:
   - target: SOL-MAINT-STATIC-ANALYSIS-SCENARIOS
     type: criterion-of
