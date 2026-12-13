@@ -85,7 +85,7 @@ type Observation struct {
 	Cfg     core.Config
 	In      core.Inputs
 	Now     time.Time
-	Prev    core.Command // the previous command, by the check's own record
+	Prev    core.Command // the command in force when this one was sent, by the check's own record
 	Command core.Command
 }
 
@@ -218,35 +218,41 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	obs := runs(cfg, in, now)
 	c.learn(obs, now)
 	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
-	// prevW is the command in force, read once by the raise rule and the
-	// protections alike. DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a command sent
-	// before a lost stretch no longer holds at a load not seen running on its
-	// return, so it is off, and the next command to run is judged a raise and
-	// a start from off.
+	// prevW is the command in force, read once by the raise rule, the
+	// protections and the added rules (as [Observation.Prev]) alike.
 	// DEC-LAYERED-PURE-DECISION-CORE: a resume is a start of a load that has
 	// stopped by itself, which the system does not hold running, so it is
 	// judged as a raise and a start from off, by the stale, unconfirmed-change
 	// and protection rules alike.
+	// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
+	// a command sent before a lost stretch no longer holds at the load, so it
+	// is never the level in force after it, whatever it was: the load is
+	// judged from what it is seen doing on its return.
+	// OBL-SAFETY-001.C7: a load found running with no command of the system's
+	// own holding at it, at the first decision or on its return from a lost
+	// stretch, is taken over at no more than its floor (after a start, or on
+	// regaining a load, it resumes at no more than its floor). Commanding its
+	// floor to a load that runs raises no draw, so that takeover is no raise;
+	// anything above the floor still is, and a load not seen running is
+	// judged from off (OBL-SAFETY-001.C2).
 	prevW := c.last.W
 	lifts := false // the command in force is to run, so a lift to the floor is no unconfirmed change
 	switch {
 	case resume:
 		prevW = 0
-	case c.lapsed && obs != protect.Running:
+	case c.lapsed && obs == protect.Running:
+		prevW = cfg.Load.FloorW // a load found running draws at least its floor
+	case c.lapsed:
 		prevW = 0
 	case c.last.Keep && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
 	case prevW > 0:
 		lifts = true
-	// OBL-SAFETY-001.C7: a load found running with no command of the
-	// system's own holding at it, at the first decision or on its return
-	// from a lost stretch, is taken over at no more than its floor (after a
-	// start, or on regaining a load, it resumes at no more than its floor).
-	// Commanding its floor to a load that runs raises no draw, so that
-	// takeover is no raise; a lift of a load not seen running, or anything
-	// above the floor, still is (OBL-SAFETY-001.C2).
-	case (first || c.lapsed) && obs == protect.Running:
+	case first && obs == protect.Running:
 		prevW = cfg.Load.FloorW // a load found running draws at least its floor
+	}
+	if prevW != c.last.W {
+		o.Prev = core.Command{W: prevW}
 	}
 	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: a load commanded to run draws at
 	// least its floor as it stands now, so lifting it to a floor that has

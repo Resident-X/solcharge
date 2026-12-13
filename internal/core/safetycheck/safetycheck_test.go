@@ -533,7 +533,7 @@ func TestFoundRunningByDrawIsTakenAtLeastAtItsFloor(t *testing.T) {
 		t.Errorf("held at its floor: %v, want no failure", errs)
 	}
 	errs := stream(pcfg(minOn), []core.Command{w(2000)}, missingGrid)
-	if len(errs) != 1 || !strings.Contains(errs[0], "from 0 W to 2000 W while the grid measurement is missing") {
+	if len(errs) != 1 || !strings.Contains(errs[0], "from 1400 W to 2000 W while the grid measurement is missing") {
 		t.Errorf("raised above its floor: %v, want one failure naming the missing grid measurement", errs)
 	}
 }
@@ -995,6 +995,80 @@ func TestTakeoverOnReturnIsExemptExactlyAtTheFloor(t *testing.T) {
 					t.Errorf("%s: %v, want no failure", name, rec.errs)
 				case tc.fails != "" && (len(rec.errs) != 1 || !strings.Contains(rec.errs[0], tc.fails)):
 					t.Errorf("%s: %v, want one failure naming %q", name, rec.errs, tc.fails)
+				}
+			}
+		}
+		if want := min(len(tc.fails), 1); len(rec.errs) != want {
+			t.Errorf("%s, sent again on the same evidence: %v, want %d failure(s)", name, rec.errs, want)
+		}
+	}
+}
+
+// OBL-SAFETY-001.C7, OBL-SAFETY-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
+// a command the load lost no longer holds at it, so on its return the check
+// never judges against it. A load lost while commanded 3000 W, above its floor,
+// and seen running on its return is judged from its floor: the floor passes on
+// stale data, and 2000 W or 3000 W on a stale grid or a stale draw is a raise
+// and fails. Seen stopped, it is judged from off, so even its floor on stale
+// data fails. On fresh data 2000 W is an ordinary raise from the floor and
+// passes: the 3000 W change was confirmed before the loss, so no change awaits
+// confirmation. Each command is sent four times; only the first can fail.
+func TestLostCommandIsNeverInForceOnReturn(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	grid := func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) }
+	draw := func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) }
+	fresh := func(*core.Inputs, time.Time) {}
+	for name, tc := range map[string]struct {
+		spoil   func(*core.Inputs, time.Time)
+		running bool
+		cmdW    float64
+		fails   string
+	}{
+		"seen running, grid stale, 3000 W":    {grid, true, 3000, "the grid measurement is stale"},
+		"seen running, grid stale, 2000 W":    {grid, true, 2000, "the grid measurement is stale"},
+		"seen running, draw stale, 3000 W":    {draw, true, 3000, "the load's draw measurement is stale"},
+		"seen running, draw stale, 2000 W":    {draw, true, 2000, "the load's draw measurement is stale"},
+		"seen running, grid stale, the floor": {grid, true, floor, ""},
+		"seen running, draw stale, the floor": {draw, true, floor, ""},
+		"seen stopped, grid stale, the floor": {grid, false, floor, "the grid measurement is stale"},
+		"seen running, fresh, 2000 W":         {fresh, true, 2000, ""},
+	} {
+		rec := &recorder{}
+		c := New(rec)
+		c.StartFrom(w(3000), coretest.At(-10*time.Second))
+		in := coretest.Fresh(coretest.At(0))
+		in.RunState, in.LoadDraw.Value = protect.Running, 3000
+		c.Judge(coretest.Cfg, in, coretest.At(0), w(3000)) // confirms the 3000 W change
+		for _, s := range []time.Duration{60, 75, 90} {
+			lost := coretest.Fresh(coretest.At(s * time.Second))
+			lost.LastReport = coretest.At(0)
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+		}
+		if len(rec.errs) != 0 {
+			t.Fatalf("%s, setup: %v", name, rec.errs)
+		}
+		for i := range 4 {
+			now := coretest.At(105*time.Second + time.Duration(i)*5*time.Second)
+			back := coretest.Fresh(now)
+			back.RunState = protect.Stopped
+			if tc.running {
+				back.RunState, back.LoadDraw.Value = protect.Running, 2000
+			}
+			tc.spoil(&back, now)
+			c.Judge(coretest.Cfg, back, now, w(tc.cmdW))
+			if i == 0 {
+				switch {
+				case tc.fails == "" && len(rec.errs) != 0:
+					t.Errorf("%s: %v, want no failure", name, rec.errs)
+				case tc.fails != "" && (len(rec.errs) != 1 || !strings.Contains(rec.errs[0], tc.fails)):
+					t.Errorf("%s: %v, want one failure naming %q", name, rec.errs, tc.fails)
+				}
+				wantPrev := 0.0
+				if tc.running {
+					wantPrev = floor
+				}
+				if got := c.Seen()[len(c.Seen())-1].Prev.W; got != wantPrev {
+					t.Errorf("%s: judged from %v W, want %v W", name, got, wantPrev)
 				}
 			}
 		}

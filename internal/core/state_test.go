@@ -19,6 +19,15 @@ var (
 	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "StepW", "CommandedAt",
 		"Available", "LostSince", "LostCountedW", "SentAt"}
 	lostResets = []string{"LostSince", "Protect", "Restart", "Control", "LostCountedW"}
+	// On a connected tick from a load that runs, confirmed on fresh data, the
+	// rules of the rule-specific fields can fire, so each of these is set
+	// afresh by its own rule: fresh data ends the stale stretch (StaleSince);
+	// the pending restart commands the floor and is spent (Restart), which
+	// reduces the load from 2000 W (ReducedAt); a load that follows its
+	// command is responding (NotResponding); and the fresh draw is the latest
+	// (DrawW). Every other field is still carried forward.
+	runningFreshResets = append(append([]string(nil), connectedResets...),
+		"StaleSince", "Restart", "ReducedAt", "NotResponding", "DrawW")
 )
 
 // everyFieldSet is a previous state, at now, with every field set to a
@@ -98,7 +107,8 @@ func persists(t *testing.T, path string, prev, next core.State, resets []string)
 // without being listed, and none is silently dropped. On the ordinary tick
 // the load reports again after a lost stretch with its measurements stale,
 // and a stop request turns it off; on the lost tick it has not reported for
-// longer than the loss bound.
+// longer than the loss bound; on the third it runs, confirmed on fresh data, so
+// the rule-specific fields meet a tick on which their rules can fire.
 func TestEveryStateFieldPersistsUnlessSetAfresh(t *testing.T) {
 	now := coretest.At(10 * time.Minute)
 	for _, c := range []struct {
@@ -110,6 +120,7 @@ func TestEveryStateFieldPersistsUnlessSetAfresh(t *testing.T) {
 			Request: core.Request{Kind: core.RequestStop}}, connectedResets},
 		{"lost", core.Inputs{Available: true, LastReport: now.Add(-2 * time.Minute), FailSafeConfirmed: true},
 			lostResets},
+		{"connected, running and confirmed on fresh data", runningFresh(now), runningFreshResets},
 	} {
 		prev := everyFieldSet(t, now)
 		chk := safetycheck.New(t)
@@ -117,4 +128,13 @@ func TestEveryStateFieldPersistsUnlessSetAfresh(t *testing.T) {
 		_, next := chk.Decide(coretest.Cfg, c.in, prev, now)
 		persists(t, c.path, prev, next, c.resets)
 	}
+}
+
+// runningFresh is fresh inputs at now from a load that runs at its commanded
+// 2000 W, a fresh draw confirming it, with nothing requested.
+func runningFresh(now time.Time) core.Inputs {
+	in := coretest.Fresh(now)
+	in.RunState, in.LoadDraw = protect.Running, coretest.R(2000, now)
+	in.Site.Grid = coretest.R(-500, now)
+	return in
 }

@@ -1289,3 +1289,44 @@ func TestTakeoverOnReturnPassesTheCheck(t *testing.T) {
 		}
 	}
 }
+
+// OBL-SAFETY-001.C7, OBL-SAFETY-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
+// a load the core ran above its floor, then lost, and seen running on its
+// return on stale data has no command of the core's holding at it any more:
+// the core takes it over at exactly its floor, and the safety check, which
+// judges from the floor and not from the lost command, passes that takeover.
+func TestTakeoverOnReturnFromAboveTheFloorPassesTheCheck(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.LossBound = 30 * time.Second
+	for name, spoil := range map[string]func(*core.Inputs, time.Time){
+		"grid stale": func(in *core.Inputs, now time.Time) { in.Site.Grid.Received = now.Add(-2 * time.Minute) },
+		"draw stale": func(in *core.Inputs, now time.Time) { in.LoadDraw.Received = now.Add(-time.Minute) },
+	} {
+		c, st := running(t, 3000)
+		in := drawing(coretest.At(5*time.Second), 3000)
+		in.RunState = protect.Running
+		d, st := c.Decide(cfg, in, st, coretest.At(5*time.Second))
+		if d.Command.W <= cfg.Load.FloorW {
+			t.Fatalf("%s, setup: %+v, want above the %v W floor", name, d, cfg.Load.FloorW)
+		}
+		for k := 2; k <= 9; k++ { // its last report, at 5 s, ages past the loss bound
+			now := coretest.At(time.Duration(k) * 5 * time.Second)
+			lost := drawing(now, 3000)
+			lost.LastReport = coretest.At(5 * time.Second)
+			d, st = c.Decide(cfg, lost, st, now)
+		}
+		if !d.Command.None {
+			t.Fatalf("%s, setup: not lost: %+v", name, d)
+		}
+		for i := range 4 {
+			now := coretest.At(50*time.Second + time.Duration(i)*5*time.Second)
+			back := drawing(now, 3000)
+			back.RunState = protect.Running
+			spoil(&back, now)
+			d, st = c.Decide(cfg, back, st, now)
+			if d.Command != (core.Command{W: cfg.Load.FloorW}) {
+				t.Errorf("%s, tick %d on its return: %+v, want exactly the %v W floor", name, i, d, cfg.Load.FloorW)
+			}
+		}
+	}
+}
