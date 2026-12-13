@@ -1,0 +1,12 @@
+id: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C7
+type: criterion
+title: The charger's settings are read strictly and the shipped example matches the built-in defaults
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The charger's connection settings (charge point id, optional password, pause method, call and link timeouts) are read strictly from the installation configuration, and a value that bounds safety is required explicitly; each timeout is a tuning value with a built-in default. The shipped charger example configuration carries every tuning value commented at its built-in default, and a test fails if an example default differs from the built-in one.
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
+    type: criterion-of

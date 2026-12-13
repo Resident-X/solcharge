@@ -1,0 +1,12 @@
+id: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C6
+type: criterion
+title: Only configured chargers are admitted and a load pauses as configured
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The central system accepts a charger only when its charge point id is configured for a charger load, with an optional per-load password that is off unless set, and never commands a charger that connects with an unconfigured id; a charger load pauses by a zero-amp limit (the default) with a stop of the transaction only as a fallback when the zero limit is not honoured, or holds at its floor when configured so. A test connects an unconfigured charger and sees it refused, and runs the simulated charge point under each pause method.
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
+    type: criterion-of
