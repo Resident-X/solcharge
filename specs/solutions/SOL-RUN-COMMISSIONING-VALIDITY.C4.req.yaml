@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A load without a pass covering its current device and configuration is not controlled above its floor and is reported as uncommissioned; a missing or unreadable state file starts the system from empty state with every load uncommissioned and held at its floor or off, and the fault is reported. The state file restores no command and no request. Out of scope: presenting these reports in the home-automation system (TSK-HOME-AUTOMATION).
+text: |
+  A load without a pass covering its current device and configuration is neither started nor raised by the control mode and is reported as uncommissioned; a missing or unreadable state file starts the system from empty state with every load uncommissioned, so none is started or raised, and the fault is reported. The state file restores no command and no request. Out of scope: presenting these reports in the home-automation system (TSK-HOME-AUTOMATION).
 links:
   - target: SOL-RUN-COMMISSIONING-VALIDITY
     type: criterion-of
