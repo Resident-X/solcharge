@@ -1,11 +1,11 @@
 id: SOL-RUN-SITE-MEASUREMENT-LINK
 type: deliverable
 category: solution
-title: Site measurements arrive from the site's message broker with only the minimum set required, and nothing retained or replayed is acted on
+title: Site measurements, including a site battery, arrive from the site's message broker with only the minimum set required, the battery counts in surplus, and nothing retained or replayed is acted on
 status: active
 version: 2
 text: |
-  Reads the net grid power, any optional solar generation reading, and each load's own draw where the broker carries it for a device that does not report its own, from the site's message broker at the topics, fields, units and signs the installation configuration gives, through one value binding that device profiles reuse; runs every control and safety behaviour with only the minimum set, never lets an optional measurement make surplus stale, and marks every retained or redelivered message as replayed where it is read so nothing from before start is acted on. A site battery's power is out of scope: the decision core has no battery input yet, and it arrives with the battery-surplus behaviour as one more role on the same binding.
+  Reads the net grid power, a declared site battery's charging and discharging power and, optionally, its state of charge, any optional solar generation reading, and each load's own draw where the broker carries it for a device that does not report its own, from the site's message broker at the topics, fields, units and signs the installation configuration gives, through one value binding that device profiles reuse. Runs every control and safety behaviour with only the minimum set (grid, each load's own draw, and the battery where the site has one), never lets an optional measurement make surplus stale, and marks every retained or redelivered message as replayed where it is read so nothing from before start is acted on. The decision core takes the battery into surplus as the battery decision sets: the power it is charging from counts as surplus only while the grid shows no import beyond entitlement and its priority allows, its discharge counts as import, and a stale battery measurement makes surplus stale. The battery's place in the priority order across several demands is the multi-load work's; here a single load is offered the battery's charging only once the battery is known to be at or above its threshold.
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
@@ -37,6 +37,14 @@ links:
     type: depends-on
   - target: DEC-SITE-MEASUREMENTS-FROM-THE-BROKER
     type: justified-by
+  - target: REQ-BATTERY-SURPLUS-001.C1
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C2
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C3
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C3
+    type: targets
 brief_confirmation:
   confirmer: claude-opus-5-5 independent brief reviewer (run crun-c629502ff54d778f)
   fingerprint: 5715876b18fb5dd057a9f27adb46b48d4e52195d991521354954fa5c470934b5

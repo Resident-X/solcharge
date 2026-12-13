@@ -1,0 +1,12 @@
+id: SOL-RUN-SITE-MEASUREMENT-LINK.C5
+type: criterion
+title: A declared battery's charging counts as surplus once its threshold allows, its discharge as import, and its staleness as no surplus
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Where the site declares a battery, the decision core counts it as the battery decision sets, shown by core scenario cases with a positive case, a near-miss and a boundary case at the configured threshold for each clause: with the grid balanced and the battery charging, a load is offered the battery's charging power as surplus once the battery's state of charge is known and at or above its configured threshold, and never while it is below that threshold or unknown; while the battery discharges, no load's surplus-drawn power is raised and surplus-drawn power is reduced as it would be for the same grid import; while the battery measurement is stale, surplus is treated as zero; and battery charging counts as surplus only while the grid shows no import beyond entitlement. A site with no battery declared decides exactly as before, shown by the predecessor comparison passing unchanged. Out of scope: the battery's place among several demands of different priority (the multi-load work) and a battery that keeps charging at the same rate when loads draw more (the benchmark).
+links:
+  - target: SOL-RUN-SITE-MEASUREMENT-LINK
+    type: criterion-of
