@@ -1,0 +1,18 @@
+id: EVD-SOL-RUN-SITE-MEASUREMENT-LINK-C4-TEST
+type: evidence
+title: test evidence for SOL-RUN-SITE-MEASUREMENT-LINK.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T21:34:48.973726Z"
+artifact:
+  kind: external
+  references:
+    - internal/broker/broker_test.go::TestRetainedMarkedReplayedAndSessionClean,TestIntakeMarksRedelivered,TestCloseWaitsForHandlerInFlight
+    - internal/sitelink/sitelink_test.go::TestRetainedReadingNeverActedOn
+  artifact_version: 57f0c3065e303de058f8c412740dc6cceeb3a300
+attested_by: crun-b46235d270b198ec
+links:
+  - target: SOL-RUN-SITE-MEASUREMENT-LINK.C4
+    type: satisfies
