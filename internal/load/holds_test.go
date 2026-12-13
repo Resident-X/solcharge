@@ -128,12 +128,12 @@ func TestGateIgnoresSourceClocks(t *testing.T) {
 // hold only and still meets every other rule of the gate.
 func TestCommissioningPassCoversControlOnly(t *testing.T) {
 	in := installation(t, "ocpp-charger", "40", "5000")
-	run := func(by caller, w float64, passes map[string]bool) load.Passed {
+	run := func(by caller, w float64, passes load.Passes) load.Passed {
 		m := loadtest.New(report(0, t0))
 		return passOne(t, gate(t, in, m), m, by, level(w), grid(-4000, t0), passes, t0)
 	}
 	want(t, run(control, 2300, nil), 0, load.ReasonNoPass)
-	want(t, run(control, 2300, map[string]bool{"car": false}), 0, load.ReasonNoPass)
+	want(t, run(control, 2300, load.Passes{"car": false}), 0, load.ReasonNoPass)
 	want(t, run(control, 2300, covered), 2300, "")
 	want(t, run(commissioning, 2300, nil), 2300, "")
 	want(t, run(commissioning, maxW+stepW, nil), 0, load.ReasonHardLimit)

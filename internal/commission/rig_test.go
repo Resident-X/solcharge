@@ -1,0 +1,136 @@
+package commission_test
+
+import (
+	"bytes"
+	"context"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/commission"
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/device"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/ocpp"
+	"github.com/Resident-X/solcharge/internal/simcp"
+	"github.com/Resident-X/solcharge/internal/simsite"
+)
+
+const example = "../../examples/ocpp-charger.yaml"
+
+var t0 = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+type logBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+// rig is one charger load of the shipped example, driven by the central system
+// over a real loopback WebSocket on a virtual clock, with the one simulated
+// site as its site source: the simulated charge point is set to behave as
+// declared or to a deviation, and the check runs against it in virtual time.
+type rig struct {
+	t     *testing.T
+	clk   *simsite.Virtual
+	site  *simsite.Site
+	inst  *config.Installation
+	c     *ocpp.Central
+	paths load.Paths
+	cp    *simcp.ChargePoint
+	stop  func()
+}
+
+// newRig is the rig on the shipped example with each old string replaced by
+// the new one that follows it, and its charge point connected.
+func newRig(t *testing.T, edits ...string) *rig {
+	t.Helper()
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := string(b)
+	for i := 0; i+1 < len(edits); i += 2 {
+		if !strings.Contains(f, edits[i]) {
+			t.Fatalf("the example has no %q", edits[i])
+		}
+		f = strings.Replace(f, edits[i], edits[i+1], 1)
+	}
+	inst, rep := config.Parse([]byte(f), device.Compiled())
+	if len(rep) > 0 {
+		t.Fatalf("the configuration is refused:\n%s", rep.Error())
+	}
+	r := &rig{t: t, clk: simsite.NewVirtual(t0), inst: inst}
+	r.site = simsite.New(r.clk)
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(9000))
+	r.c = ocpp.New(inst, r.clk, &logBuf{})
+	srv := httptest.NewServer(r.c)
+	t.Cleanup(func() {
+		r.c.Close()
+		srv.Close()
+	})
+	r.paths, err = load.New(inst, r.clk, r.site, r.c.Drivers())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := inst.Loads()[0]
+	r.cp = simcp.New(simcp.Options{URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ocpp", ID: l.ChargePointID, Clock: r.clk,
+		Vendor: "Acme", Model: "Wallbox 7", Serial: "S-1", MaxA: l.Declaration.Max, MinA: l.Declaration.Min})
+	r.cp.Plug(true)
+	r.site.Register(r.cp)
+	t.Cleanup(r.cp.Close)
+	r.site.Measure()
+	r.stop = r.site.Meter(5*time.Second, func(site.Reading) {})
+	t.Cleanup(func() { r.stop() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.cp.Connect(ctx); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	return r
+}
+
+// sleep moves the virtual clock on by d, a second at a time, letting the
+// frames each second sets going settle before the next.
+func (r *rig) sleep(d time.Duration) {
+	for done := time.Duration(0); done < d; done += time.Second {
+		r.clk.Advance(time.Second)
+		r.settle()
+	}
+}
+
+// settle waits, in real time, until the charge point has neither sent nor
+// received a frame for a few milliseconds.
+func (r *rig) settle() {
+	sent, recv := r.cp.Frames()
+	deadline := time.Now().Add(200 * time.Millisecond)
+	for stable := 0; stable < 3 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+		s, v := r.cp.Frames()
+		if s == sent && v == recv {
+			stable++
+		} else {
+			sent, recv, stable = s, v, 0
+		}
+	}
+}
+
+// check runs the commissioning check on the rig's load, on the injected virtual
+// clock, with each wait moving it on.
+func (r *rig) check(ctx context.Context, sleep func(time.Duration)) commission.Record {
+	r.t.Helper()
+	if sleep == nil {
+		sleep = r.sleep
+	}
+	return commission.Run(ctx, commission.Env{Path: r.paths.Commissioning, Load: "charger", Sleep: sleep})
+}

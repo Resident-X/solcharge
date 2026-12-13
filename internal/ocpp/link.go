@@ -865,7 +865,7 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 		d.mu.Unlock()
 		return false
 	}
-	due := !l.sent || l.sentA != a || now.Sub(l.sentAt) >= d.refresh()
+	due := !l.sent || l.sentA != a || (!d.unrefreshed && now.Sub(l.sentAt) >= d.refresh())
 	accepted := !l.refused
 	d.mu.Unlock()
 	if !due {

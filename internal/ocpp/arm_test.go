@@ -397,7 +397,7 @@ func TestStartWithheldWithItsCommand(t *testing.T) {
 	}
 	k := len(r.cp.Calls())
 	ps := r.paths.Control.Pass([]load.Issued{{Load: "charger", Command: amps(10), Binding: core.BindingLatest}},
-		snap, map[string]bool{"charger": true})
+		snap, load.Passes{"charger": true})
 	r.settle()
 	if ps[0].Command().W != 10*volts {
 		t.Fatalf("the gate passed %+v (%s), want 10 A on the snapshot's confirmed fail-safe", ps[0].Command(), ps[0].Reason())

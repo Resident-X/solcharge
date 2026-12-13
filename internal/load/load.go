@@ -92,8 +92,14 @@ type Report struct {
 	// Fault, Satisfied and Refused are the states it reports: a fault, that
 	// it needs no more energy, and that it refused the command in force.
 	Fault, Satisfied, Refused bool
-	// Device is the device's identity as it gives it.
+	// Device is the device's identity as it gives it, with how it reaches
+	// the system.
 	Device string
+	// Identity is the identity the device reports of itself (for a charger
+	// its vendor, model and serial number); empty until it has reported it.
+	// A commissioning pass is for the device that earned it
+	// (REQ-COMMISSIONING-VALIDITY-001.C2).
+	Identity string
 	// Link is when its current link was established, zero while it has
 	// none; FailSafeArmed is the link establishment its device fail-safe was
 	// last confirmed armed on, zero for none.
@@ -187,6 +193,37 @@ type SiteSource interface {
 	// BatteryThreshold is the standing policy's battery threshold in force,
 	// unset for none.
 	BatteryThreshold() site.Threshold
+}
+
+// Coverage judges, at each decision, whether a load has a commissioning pass
+// that covers its current device and configuration
+// (REQ-COMMISSIONING-VALIDITY-001). It is judged per decision on the load's
+// report, because the device's identity arrives only after it connects, and
+// until it does the load is uncovered. It gives the reason a load is not
+// covered, in plain words.
+type Coverage interface {
+	Covers(load string, rep Report) (covered bool, why string)
+}
+
+// Passes is a [Coverage] that covers each load it holds true for, whatever
+// the load reports.
+type Passes map[string]bool
+
+// Covers is whether the load is held true.
+func (p Passes) Covers(load string, _ Report) (bool, string) {
+	if p[load] {
+		return true, ""
+	}
+	return false, "it has no commissioning pass"
+}
+
+// Refresher is a driver whose repeating of the control it last sent its
+// device, to keep the device's fail-safe from engaging, can be stopped. Only
+// the commissioning check's handle reaches it ([Path.StopRefresh]).
+type Refresher interface {
+	// SetRefreshing turns the repeating off (false) or on (true); a command
+	// of a different level is sent whichever it is.
+	SetRefreshing(on bool)
 }
 
 // Driver drives one load of the registry. It is bound to one load interface
@@ -393,6 +430,50 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 	f.gate = make([]gateState, len(f.drv))
 	return Paths{Control: &Path{Interface: f}, Commissioning: &Path{Interface: f, commissioning: true}}, nil
 }
+
+// ErrNotCommissioning is the error for a handle other than the commissioning
+// check's reaching for what only it may.
+var ErrNotCommissioning = errors.New("only the commissioning check may stop a load's control being refreshed")
+
+// ErrNotRefreshable is the error for a load whose driver cannot stop
+// refreshing its device's control.
+var ErrNotRefreshable = errors.New("the load's driver cannot stop refreshing the device's control")
+
+// StopRefresh stops (stop true) or resumes the refreshing of the control last
+// sent to the named load's device, so the commissioning check can observe the
+// device's own fail-safe engage (DEC-DEVICES-OWN-THEIR-FAIL-SAFE). It is
+// reachable only through the commissioning handle: the control path cannot
+// stop a refresh.
+func (h *Path) StopRefresh(name string, stop bool) error {
+	if !h.commissioning {
+		return ErrNotCommissioning
+	}
+	i, ok := h.byKey[name]
+	if !ok {
+		return fmt.Errorf("no load %s", name)
+	}
+	r, ok := h.drv[i].(Refresher)
+	if !ok {
+		return ErrNotRefreshable
+	}
+	r.SetRefreshing(!stop)
+	return nil
+}
+
+// Entry is the configuration entry of the named load, as the gate holds it.
+func (f *Interface) Entry(name string) (config.Load, bool) {
+	i, ok := f.byKey[name]
+	if !ok {
+		return config.Load{}, false
+	}
+	return f.inst.Load(i), true
+}
+
+// Tuning is the configured control tuning the gate judges by.
+func (f *Interface) Tuning() config.Tuning { return f.inst.Tuning() }
+
+// Clock is the clock the interface judges by.
+func (f *Interface) Clock() clock.Clock { return f.clock }
 
 // Names are the loads in the configuration's order.
 func (f *Interface) Names() []string { return append([]string(nil), f.names...) }

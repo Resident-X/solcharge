@@ -33,6 +33,7 @@ site:
     plausible: {min_w: -20000, max_w: 20000}
 ocpp:
   listen: ":8887"
+state_dir: /var/lib/solcharge
 loads:
   - name: car
     type: ocpp-charger
@@ -119,19 +120,19 @@ type rig struct {
 	log   *bytes.Buffer
 }
 
-func newRig(t *testing.T, passes map[string]bool) *rig {
+func newRig(t *testing.T, passes load.Passes) *rig {
 	t.Helper()
 	return newRigWith(t, passes, nil)
 }
 
 // newRigWith is [newRig] with the car's driver wrapped by wrap, where set.
-func newRigWith(t *testing.T, passes map[string]bool, wrap func(*loadtest.Memory) load.Driver) *rig {
+func newRigWith(t *testing.T, passes load.Passes, wrap func(*loadtest.Memory) load.Driver) *rig {
 	t.Helper()
 	return newRigOn(t, fixture, passes, wrap)
 }
 
 // newRigOn is [newRigWith] on the installation configured by text.
-func newRigOn(t *testing.T, text string, passes map[string]bool, wrap func(*loadtest.Memory) load.Driver) *rig {
+func newRigOn(t *testing.T, text string, passes load.Passes, wrap func(*loadtest.Memory) load.Driver) *rig {
 	t.Helper()
 	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
@@ -189,7 +190,7 @@ func (r *rig) lines() []string {
 // periodic decision, however irregularly they arrive, one just after a
 // decision included.
 func TestEachMeasurementDecidedWithinBound(t *testing.T) {
-	r := newRig(t, nil)
+	r := newRig(t, load.Passes{"car": true})
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(4000))
 	r.loop.Start()
@@ -224,7 +225,7 @@ func TestEachMeasurementDecidedWithinBound(t *testing.T) {
 // then stops it, and the loss bound marks a silent load lost, so it is no
 // longer commanded.
 func TestTimersActWithNoInputs(t *testing.T) {
-	r := newRig(t, map[string]bool{"car": true})
+	r := newRig(t, load.Passes{"car": true})
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(6000))
 	r.loop.Start()
@@ -326,7 +327,7 @@ func TestWholeLoopThroughOneGate(t *testing.T) {
 // starts the load on sustained surplus, so the gate, not the loop, is what
 // holds a load without one back.
 func TestLoopStartsLoadWithPass(t *testing.T) {
-	r := newRig(t, map[string]bool{"car": true})
+	r := newRig(t, load.Passes{"car": true})
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(6000))
 	r.loop.Start()
@@ -371,7 +372,7 @@ ocpp:
 		{"battery at rest beside export", 0, -3500, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := newRigOn(t, text, map[string]bool{"car": true}, nil)
+			r := newRigOn(t, text, load.Passes{"car": true}, nil)
 			r.site.SetHouse(simsite.Constant(500))
 			r.site.SetSolar(simsite.Constant(4000))
 			r.site.SetBattery(simsite.Constant(c.batteryW))
@@ -392,5 +393,35 @@ ocpp:
 			}
 			r.lines()
 		})
+	}
+}
+
+// DEC-STATE-IN-ONE-ATOMIC-FILE, REQ-COMMISSIONING-VALIDITY-001.C1: a load with
+// no covering pass is reported uncommissioned in one log line naming the
+// command that commissions it, once for as long as it stays uncovered, and is
+// reported again if it becomes uncovered again; a covered load is not reported.
+func TestUncommissionedLoadReportedOnce(t *testing.T) {
+	r := newRig(t, nil)
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(4000))
+	r.loop.Start()
+	for i := 0; i < 5; i++ {
+		r.clock.Advance(5 * time.Second)
+		r.measure()
+	}
+	var lines []string
+	for _, l := range r.lines() {
+		if strings.Contains(l, "uncommissioned") {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "load car is uncommissioned") || !strings.Contains(lines[0], "solcharge commission") ||
+		!strings.Contains(lines[0], " car") {
+		t.Errorf("the uncommissioned load is reported %q, want one line naming the commissioning command", lines)
+	}
+	for _, p := range r.car.Sent() {
+		if p.Command().W > 1380 {
+			t.Errorf("an uncommissioned load was sent %+v", p.Command())
+		}
 	}
 }

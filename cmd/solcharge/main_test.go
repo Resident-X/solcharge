@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -402,6 +404,11 @@ func TestSimulateRunsASimulatedChargerAgainstTheSystem(t *testing.T) {
 	defer func() { startSimulators, meterEvery, simulated = was, wasEvery, wasSim }()
 	meterEvery = 10 * time.Millisecond
 	simulated = func(cp *simcp.ChargePoint) { cp.NoSmartCharging(true) }
+	// This test is of the control loop in the simulation mode, not of the
+	// check, which commission_test.go runs for real in virtual time.
+	wasCheck := checkLoad
+	defer func() { checkLoad = wasCheck }()
+	checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }
 	var s *simsite.Site
 	var addr string
 	startSimulators = func(inst *config.Installation, clk clock.Clock, site *simsite.Site, at string) (func(), error) {

@@ -31,6 +31,7 @@ site:
   zone: Europe/London
 ocpp:
   listen: ":8887"
+state_dir: /var/lib/solcharge
 loads:
   - name: car
     type: ocpp-charger
@@ -424,8 +425,8 @@ func TestNeverRunnableCombinationRefused(t *testing.T) {
 				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n")
 			rep := refused(t, file, [2]string{c.path, "can never run"})
 			for _, p := range rep {
-				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 24") &&
-					strings.Contains(p.Message, "loads[0].hard_limit_a, line 23") && strings.Contains(p.Message, "site.hard_limit_a, line 4")) {
+				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 25") &&
+					strings.Contains(p.Message, "loads[0].hard_limit_a, line 24") && strings.Contains(p.Message, "site.hard_limit_a, line 4")) {
 					t.Errorf("the refusal does not name the step and both limits by their place: %s", p)
 				}
 			}

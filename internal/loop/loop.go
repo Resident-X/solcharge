@@ -58,10 +58,14 @@ type Options struct {
 	Log io.Writer
 	// Steps gives a load's decision step; nil gives the core for every load.
 	Steps func(load string) Step
-	// Passes are the commissioning passes the control mode holds, by load.
-	// The control mode holds none until commissioning supplies them, so it
-	// starts and raises no load.
-	Passes map[string]bool
+	// Passes judges, at each decision, whether a load has a commissioning pass
+	// that covers its current device and configuration
+	// (REQ-COMMISSIONING-VALIDITY-001). Nil covers none, so no load is
+	// started or raised.
+	Passes load.Coverage
+	// ConfigFile is the installation configuration file the system runs on,
+	// named in the report of an uncommissioned load.
+	ConfigFile string
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -90,6 +94,7 @@ type Loop struct {
 	mu      sync.Mutex // one decision at a time
 	states  map[string]core.State
 	conds   map[string]map[load.ConditionKind]string // each load's conditions as last reported
+	uncomm  map[string]bool                          // the loads last reported uncommissioned
 	steps   map[string]Step
 	tick    clock.Timer
 	stopped bool
@@ -104,7 +109,7 @@ type Loop struct {
 // New is a loop on the given options; it decides nothing until started.
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
-		conds: map[string]map[load.ConditionKind]string{}, log: newReporter(o.Log)}
+		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log)}
 	for _, n := range o.Loads.Names() {
 		var s Step = Core{}
 		if o.Steps != nil {
@@ -199,6 +204,7 @@ func (l *Loop) decide() {
 		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command), Binding: p.d.Binding})
 		if r, ok := snap.Report(n); ok {
 			l.conditions(n, r.Conditions)
+			l.commissioned(n, r)
 		}
 	}
 	l.arm()
@@ -277,6 +283,27 @@ func (l *Loop) conditions(name string, now []load.Condition) {
 		}
 	}
 	l.conds[name] = is
+}
+
+// commissioned reports, once for each spell in which it has no covering
+// commissioning pass, a load that is neither started nor raised for want of
+// one, naming the command that commissions it (REQ-COMMISSIONING-VALIDITY-001.C1,
+// REQ-COMMISSIONING-VALIDITY-001.C2). The caller holds mu.
+func (l *Loop) commissioned(name string, r load.Report) {
+	covered, why := false, "it has no commissioning pass"
+	if l.o.Passes != nil {
+		covered, why = l.o.Passes.Covers(name, r)
+	}
+	if covered {
+		l.uncomm[name] = false
+		return
+	}
+	if l.uncomm[name] {
+		return
+	}
+	l.uncomm[name] = true
+	l.log.say("load %s is uncommissioned (%s): it is neither started nor raised until it is commissioned; run: solcharge commission %s %s",
+		name, why, l.o.ConfigFile, name)
 }
 
 // arm sets the timer for the next decision with no inputs arriving.

@@ -33,6 +33,7 @@ site:
     plausible: {min_w: -20000, max_w: 20000}
 ocpp:
   listen: ":8887"
+state_dir: /var/lib/solcharge
 loads:
   - name: car
     type: TYPE
@@ -161,7 +162,7 @@ func gate(t *testing.T, in *config.Installation, mems ...*loadtest.Memory) load.
 	return f
 }
 
-var covered = map[string]bool{"car": true, "van": true}
+var covered = load.Passes{"car": true, "van": true}
 
 // clockAt sets the gate's virtual clock to now, the time the next snapshot is read
 // and the next pass judged at: the gate judges by its own clock, never a time
@@ -180,7 +181,7 @@ func clockAt(t *testing.T, f load.Paths, now time.Time) {
 
 // passAt passes issued by the path on a snapshot read at now, by the gate's
 // own clock set to now, with the interface's site source holding s.
-func passAt(t *testing.T, f load.Paths, h *load.Path, issued []load.Issued, s measured, passes map[string]bool,
+func passAt(t *testing.T, f load.Paths, h *load.Path, issued []load.Issued, s measured, passes load.Passes,
 	now time.Time) []load.Passed {
 	t.Helper()
 	clockAt(t, f, now)
@@ -198,7 +199,7 @@ func commissioning(p load.Paths) *load.Path { return p.Commissioning }
 // passOne passes one command to the car and returns what passed, checking
 // the gate never passed more than was issued and that the load received
 // exactly what is reported passed.
-func passOne(t *testing.T, f load.Paths, m *loadtest.Memory, by caller, cmd load.Command, s measured, passes map[string]bool,
+func passOne(t *testing.T, f load.Paths, m *loadtest.Memory, by caller, cmd load.Command, s measured, passes load.Passes,
 	now time.Time) load.Passed {
 	t.Helper()
 	before := len(m.Sent())

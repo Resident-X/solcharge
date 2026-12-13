@@ -144,6 +144,16 @@ type ChargePoint struct {
 	// bootTrigger, where set, is its answer to a request for a boot
 	// notification, which it then never sends ([ChargePoint.AnswerBootTrigger]).
 	bootTrigger string
+	// The deviations the commissioning check guards against
+	// (REQ-DEVICE-SIMULATOR-001.C2): a command taking effect only after
+	// delay, a limit rounded down to a multiple of coarse, a draw at the site
+	// of drawShare times what it reports, energy counted at energyShare times
+	// what it draws, and a fail-safe that never engages (holdLast).
+	delay       time.Duration
+	coarse      float64
+	drawShare   float64
+	energyShare float64
+	holdLast    bool
 	// stampText, where set, gives the text of every timestamp it sends.
 	stampText func(time.Time) string
 }
@@ -225,6 +235,51 @@ func (cp *ChargePoint) Connect(ctx context.Context) error {
 	cp.mu.Unlock()
 	cp.meterTick()
 	return nil
+}
+
+// SetSlowResponse makes each charging profile it is sent take effect only
+// after delay, though it answers at once: a load slower to follow than its
+// device type declares. Zero is as declared.
+func (cp *ChargePoint) SetSlowResponse(delay time.Duration) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.delay = delay
+}
+
+// SetCoarserResolution makes it round every limit down to a multiple of step
+// amps: a load that resolves its command more coarsely than its device type
+// declares. Zero is as declared.
+func (cp *ChargePoint) SetCoarserResolution(step float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.coarse = step
+}
+
+// SetDrawAtSite makes the draw the site's meter counts share times the draw it
+// reports: a load whose reported draw disagrees with the site. One, or zero,
+// is as reported.
+func (cp *ChargePoint) SetDrawAtSite(share float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.drawShare = share
+}
+
+// SetEnergyCounted makes its cumulative energy count share times the energy
+// it draws: a load whose reported energy disagrees with its draw. One, or
+// zero, is as drawn.
+func (cp *ChargePoint) SetEnergyCounted(share float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.accrueLocked(cp.now())
+	cp.energyShare = share
+}
+
+// IgnoreFailSafe makes it keep the limit it was last given after that limit
+// lapses: a device fail-safe that does not engage.
+func (cp *ChargePoint) IgnoreFailSafe(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.holdLast = on
 }
 
 // DropLink is the link lost: its socket is closed at once. Its profiles, its
@@ -341,6 +396,7 @@ func (cp *ChargePoint) Install(connector int, p ocppj.ChargingProfile) {
 // installLocked installs p on connector: a profile with the same id, or the
 // same connector, purpose and stack level, is replaced, as OCPP 1.6 has it.
 func (cp *ChargePoint) installLocked(connector int, p ocppj.ChargingProfile) {
+	cp.accrueLocked(cp.now()) // the energy drawn under the profiles in force until now
 	for id, q := range cp.profiles {
 		if q.connector == connector && q.ChargingProfilePurpose == p.ChargingProfilePurpose && q.StackLevel == p.StackLevel {
 			delete(cp.profiles, id)
@@ -501,7 +557,10 @@ func (cp *ChargePoint) limitLocked(at time.Time) float64 {
 			continue
 		}
 		limit, found := 0.0, false
-		for _, per := range p.ChargingSchedule.ChargingSchedulePeriod {
+		for i, per := range p.ChargingSchedule.ChargingSchedulePeriod {
+			if cp.holdLast && i > 0 {
+				break // the lapse to the fail-safe is ignored
+			}
 			if el >= time.Duration(per.StartPeriod)*time.Second {
 				limit, found = per.Limit, true
 			}
@@ -520,6 +579,9 @@ func (cp *ChargePoint) drawingA(at time.Time) float64 {
 		return 0
 	}
 	a := math.Min(cp.limitLocked(at), cp.o.MaxA)
+	if cp.coarse > 0 {
+		a = math.Floor(a/cp.coarse) * cp.coarse
+	}
 	if a < cp.o.MinA {
 		return 0
 	}
@@ -531,7 +593,11 @@ func (cp *ChargePoint) drawingA(at time.Time) float64 {
 func (cp *ChargePoint) DrawW(time.Time) float64 {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
-	return cp.drawingA(cp.now()) * cp.o.VoltageV
+	w := cp.drawingA(cp.now()) * cp.o.VoltageV
+	if cp.drawShare > 0 {
+		w *= cp.drawShare
+	}
+	return w
 }
 
 // reconcileLocked brings its transaction and its status up to its state and
@@ -574,7 +640,11 @@ func (cp *ChargePoint) reconcileLocked(force bool) {
 // accrueLocked adds the energy drawn since it was last counted.
 func (cp *ChargePoint) accrueLocked(at time.Time) {
 	if !cp.energyAt.IsZero() && at.After(cp.energyAt) {
-		cp.energyWh += cp.drawingA(cp.energyAt) * cp.o.VoltageV * at.Sub(cp.energyAt).Hours()
+		share := 1.0
+		if cp.energyShare > 0 {
+			share = cp.energyShare
+		}
+		cp.energyWh += share * cp.drawingA(cp.energyAt) * cp.o.VoltageV * at.Sub(cp.energyAt).Hours()
 	}
 	cp.energyAt = at
 }
@@ -882,6 +952,15 @@ func (cp *ChargePoint) profileLocked(m ocppj.Message) ([]byte, func()) {
 			cp.o.MaxStackLevel >= 0 && req.CsChargingProfiles.StackLevel > cp.o.MaxStackLevel {
 			return status(m, "Rejected"), nil
 		}
+		if cp.delay > 0 {
+			cp.o.Clock.AfterFunc(cp.delay, func() {
+				cp.mu.Lock()
+				defer cp.mu.Unlock()
+				cp.installLocked(req.ConnectorID, req.CsChargingProfiles)
+				cp.reconcileLocked(false)
+			})
+			return status(m, "Accepted"), nil
+		}
 		cp.installLocked(req.ConnectorID, req.CsChargingProfiles)
 		return status(m, "Accepted"), func() { cp.reconcileLocked(false) }
 	}
@@ -890,6 +969,7 @@ func (cp *ChargePoint) profileLocked(m ocppj.Message) ([]byte, func()) {
 	// included, and one naming no stack level clears at every level.
 	var req ocppj.ClearChargingProfileReq
 	_ = ocppj.Decode(m.Payload, &req)
+	cp.accrueLocked(cp.now())
 	cleared := false
 	for id, p := range cp.profiles {
 		if req.ID != nil && *req.ID != id || req.ChargingProfilePurpose != "" && req.ChargingProfilePurpose != p.ChargingProfilePurpose ||

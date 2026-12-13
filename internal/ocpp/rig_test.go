@@ -189,7 +189,7 @@ func (r *rig) pass(cmd load.Command, binding core.Binding) load.Passed {
 	r.t.Helper()
 	r.site.Measure()
 	ps := r.paths.Control.Pass([]load.Issued{{Load: "charger", Command: cmd, Binding: binding}},
-		r.paths.Control.Snapshot(), map[string]bool{"charger": true})
+		r.paths.Control.Snapshot(), load.Passes{"charger": true})
 	r.settle()
 	return ps[0]
 }
@@ -232,7 +232,7 @@ func (r *rig) running(a float64) {
 // each reading of the site's meter, every 5 s.
 func (r *rig) newLoop() (*loop.Loop, *decisions) {
 	ds := &decisions{}
-	l := loop.New(loop.Options{Clock: r.clk, Loads: r.paths.Control, Log: r.log, Passes: map[string]bool{"charger": true},
+	l := loop.New(loop.Options{Clock: r.clk, Loads: r.paths.Control, Log: r.log, Passes: load.Passes{"charger": true},
 		Steps: func(string) loop.Step { return ds }})
 	r.t.Cleanup(r.site.Meter(5*time.Second, func(site.Reading) { l.Measured() }))
 	return l, ds

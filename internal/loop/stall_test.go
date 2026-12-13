@@ -27,7 +27,7 @@ import (
 // meanwhile included, so each load's own fail-safe takes over; the first
 // decision taken within the bound again ends it.
 func TestStallReportedAndCleared(t *testing.T) {
-	r := newRig(t, nil)
+	r := newRig(t, load.Passes{"car": true})
 	r.loop.Start()
 	before := len(r.car.Sent())
 	r.rec.slow = 12 * time.Second
@@ -60,7 +60,7 @@ func TestStallReportedAndCleared(t *testing.T) {
 // REQ-DECISION-TIMING-001.C3: two overlapping causes of delay, a host that
 // ran nothing for 40 s and a decision then taken late, report one stall.
 func TestOverlappingCausesReportOneStall(t *testing.T) {
-	r := newRig(t, nil)
+	r := newRig(t, load.Passes{"car": true})
 	r.loop.Start()
 	r.clock.Skip(40 * time.Second)
 	r.rec.slow = 8 * time.Second
@@ -79,7 +79,7 @@ func TestOverlappingCausesReportOneStall(t *testing.T) {
 // suspended host, is reported once deciding resumes, with how long it
 // lasted.
 func TestSuspendedHostReportsStall(t *testing.T) {
-	r := newRig(t, nil)
+	r := newRig(t, load.Passes{"car": true})
 	r.loop.Start()
 	r.clock.Advance(time.Minute)
 	r.clock.Skip(40 * time.Second)
@@ -125,7 +125,7 @@ func rigOn(t *testing.T, c clock.Clock, b time.Duration, w interface{ Write([]by
 	if err != nil {
 		t.Fatal(err)
 	}
-	return loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: w, Steps: func(string) loop.Step { return rec }})
+	return loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: w, Passes: load.Passes{"car": true}, Steps: func(string) loop.Step { return rec }})
 }
 
 // REQ-DECISION-TIMING-001.C3: reporting never makes deciding wait: with the
@@ -208,7 +208,7 @@ func TestHungDecisionReportedWhileItHangs(t *testing.T) {
 // host: plain words they can act on, one line each, with no graph
 // identifiers or source names.
 func TestStallLinesInPlainWords(t *testing.T) {
-	r := newRig(t, nil)
+	r := newRig(t, load.Passes{"car": true})
 	r.loop.Start()
 	r.rec.slow = 12 * time.Second
 	r.clock.Advance(2500 * time.Millisecond)
@@ -259,7 +259,7 @@ func (d *slowSend) Send(p load.Passed) error {
 // decision starts from the same state, and a stall begins.
 func TestLateSendInsideThePassIsDropped(t *testing.T) {
 	var slow *slowSend
-	r := newRigWith(t, nil, func(m *loadtest.Memory) load.Driver {
+	r := newRigWith(t, load.Passes{"car": true}, func(m *loadtest.Memory) load.Driver {
 		slow = &slowSend{Memory: m}
 		return slow
 	})

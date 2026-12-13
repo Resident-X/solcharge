@@ -175,7 +175,7 @@ type pass struct {
 // start against a declared protection's bar on starts, rest on a stale site
 // reading, exceed the headroom the latest fresh site reading leaves under the
 // lowest import cap in force, or, for the control mode, has no covering
-// commissioning pass in passes. The site's hard limit applies to every
+// covering commissioning pass ([Coverage]), judged on this decision's report. The site's hard limit applies to every
 // command passed, a lift to a risen floor and a kept command included
 // (OBL-SAFETY-001.C8). Each passed raise is deducted from the shared headroom,
 // and each passed command from the site's hard limit. A load whose fail-safe
@@ -190,7 +190,7 @@ type pass struct {
 // It returns each command passed with the reason it was lowered, which the
 // caller writes back into the core's state as the command in force
 // ([core.Received]); one held back ([Passed.Held]) is the command in force.
-func (h *Path) Pass(issued []Issued, snap Snapshot, passes map[string]bool) []Passed {
+func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 	f := h.Interface
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -221,7 +221,11 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes map[string]bool) []Pa
 			out = append(out, Passed{load: is.Load, issued: is.Command, command: Command{Kind: None}, reason: ReasonUnknownLoad})
 			continue
 		}
-		cmd, reason, running := p.judge(i, is.Command, h.commissioning, passes[is.Load])
+		covered := false
+		if passes != nil {
+			covered, _ = passes.Covers(is.Load, p.loads[i].rep)
+		}
+		cmd, reason, running := p.judge(i, is.Command, h.commissioning, covered)
 		pd := Passed{load: is.Load, issued: is.Command, command: cmd, binding: is.Binding, reason: reason, by: f,
 			deadline: deadline, link: p.loads[i].rep.Link}
 		f.gate[i].seq++
