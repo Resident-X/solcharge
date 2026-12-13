@@ -1,0 +1,55 @@
+id: SOL-RUN-SITE-MEASUREMENT-LINK
+type: deliverable
+category: solution
+title: Site measurements arrive from the site's message broker with only the minimum set required, and nothing stored or replayed from before start is acted on
+status: active
+version: 1
+text: |-
+  Reads the net grid power, each load's own draw source where it is on the broker, and any site battery's power from the site's message broker at the topics, units and signs the installation configuration gives; runs every control and safety behaviour with only that minimum set, never lets an optional measurement make surplus stale, and ignores retained or replayed messages from before the system started.
+links:
+  - target: TSK-RUNNING-SYSTEM.C1
+    type: derives-from
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: targets
+  - target: REQ-SITE-MEASUREMENTS-001.C2
+    type: targets
+  - target: OBL-SAFETY-001.C14
+    type: targets
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-SITE-SPECIFICS-ARE-CONFIGURATION
+    type: justified-by
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: DEF-HOUSE-LOAD
+    type: uses-term
+  - target: SOL-RUN-CONTROL-LOOP
+    type: depends-on
+  - target: DEC-SITE-MEASUREMENTS-FROM-THE-BROKER
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-RUN-SITE-MEASUREMENT-LINK.C3
+    class: whole-set
+  - answered_by: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    class: existing-capability
+interfaces:
+  - control mode runtime loop
+  - installation configuration reader
+  - decision core site inputs (internal/core/site)
+  - go.mod
+locus:
+  - marking: created
+    ref: site-measurement link over the site's message broker
+plan_provenance:
+  approved_plan_id: PLAN-TSK-RUNNING-SYSTEM-1
+  target: TSK-RUNNING-SYSTEM

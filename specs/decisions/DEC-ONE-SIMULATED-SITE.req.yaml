@@ -1,0 +1,34 @@
+id: DEC-ONE-SIMULATED-SITE
+type: decision
+category: tactical
+title: One simulated site, built once, serves the simulation mode and every test above the core
+status: active
+version: 1
+decided_by: david
+text: |
+  There is one simulated site: a virtual clock, a simulated site meter and the simulated devices. Its grid reading is the configured or scripted house load plus the draw of every simulated device, less the configured or scripted solar generation and any simulated site battery's discharge (a charging battery adds to import), so it can show both import and surplus. The same component serves the simulation mode, the control and commissioning tests, the end-to-end proof, the requirement scenarios and the benchmark. It runs on either the virtual or the real clock, and its household state (for example a vehicle connected and its state of charge) can be set from outside.
+rationale: |
+  ## Context
+  Commissioning compares a load's reported draw with the site measurement. The end-to-end proof, the requirement scenarios, the benchmark and later live simulation all need simulated devices whose draw shows up in the site's readings. The predecessor built this once, as its simulator package with its virtual clock, and its end-to-end suite reused it.
+
+  ## Trade-offs
+  One shared component is built up front, with more care, instead of a test rig per suite. Separate rigs drift apart and prove different things.
+
+  ## Reversibility
+  Cheap while one suite uses it, and dearer once many do. That is the point.
+
+  ## Consequences
+  The core-only closed loop stays for core tests. Every test above the core drives the shared simulated site. Live simulation later adds simulated draw to real readings through the same meter logic.
+options_considered:
+  - option: One shared simulated site
+    reason_rejected: ""
+  - option: A test rig per suite
+    reason_rejected: Rigs drift and prove different things, and commissioning, the end-to-end proof and the benchmark would each rebuild the same meter
+chosen: One shared simulated site
+links:
+  - target: REQ-DEVICE-SIMULATOR-001.C1
+    type: addresses
+  - target: PER-MAINTAINER-001.C2
+    type: addresses
+  - target: REQ-LIVE-SIMULATION-001.C1
+    type: addresses

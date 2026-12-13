@@ -1,0 +1,12 @@
+id: SOL-RUN-INSTALLATION-CONFIG.C2
+type: criterion
+title: No hard limit has a default
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A file in which the site, or any controlled load, has no explicitly set hard limit is refused and the missing limit named; no hard limit is ever filled from a default, and a value the file sets to tighten a device type's declared protection is accepted while one that would loosen it is refused and named. Out of scope: limits set at run time, which this slice does not accept from any source.
+links:
+  - target: SOL-RUN-INSTALLATION-CONFIG
+    type: criterion-of

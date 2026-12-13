@@ -1,0 +1,73 @@
+id: SOL-RUN-INSTALLATION-CONFIG
+type: deliverable
+category: solution
+title: The installation configuration is read strictly and refused whole when it is incomplete, ambiguous or unusable, and the charger's device type is declared in full
+status: active
+version: 1
+text: |-
+  Reads the installer's one YAML installation configuration strictly into the decision core's configuration, refuses a file with any unrecognised, repeated, out-of-range, missing-hard-limit, unsupported-type, unmeasured-load or never-runnable item while naming every problem in one report, declares the charger device type completely, and gives the artefact a command that validates a file without controlling anything.
+links:
+  - target: TSK-RUNNING-SYSTEM.C1
+    type: derives-from
+  - target: REQ-CONFIG-REFUSED-001.C1
+    type: targets
+  - target: REQ-CONFIG-REFUSED-001.C2
+    type: targets
+  - target: REQ-CONFIG-REFUSED-001.C3
+    type: targets
+  - target: DEC-INSTALLATION-CONFIG-STRICT-YAML
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
+    type: justified-by
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-SITE-SPECIFICS-ARE-CONFIGURATION
+    type: justified-by
+  - target: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+    type: justified-by
+  - target: DEF-INSTALLATION-CONFIGURATION
+    type: uses-term
+  - target: DEF-HARD-LIMIT
+    type: uses-term
+  - target: DEF-DEVICE-TYPE
+    type: uses-term
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+  - target: DEF-DEVICE-FAIL-SAFE
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: REQ-CONFIG-REFUSED-001.C4
+    type: targets
+  - target: REQ-DEVICE-DECLARATION-001.C1
+    type: targets
+  - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-RUN-INSTALLATION-CONFIG.C4
+    class: whole-set
+  - answered_by: SOL-RUN-INSTALLATION-CONFIG.C5
+    class: served-statement
+  - answered_by: DEC-INSTALLATION-CONFIG-STRICT-YAML
+    class: existing-capability
+  - answered_by: SOL-RUN-INSTALLATION-CONFIG.C1
+    class: consumer-intent
+  - answered_by: SOL-RUN-INSTALLATION-CONFIG.C5
+    class: consumer-self-sufficiency
+interfaces:
+  - decision core configuration (internal/core Config and Load)
+  - go.mod
+locus:
+  - marking: created
+    ref: installation configuration reader and validator
+  - marking: created
+    ref: charger device type declaration
+  - marking: created
+    ref: artefact command entry point (validate command)
+  - marking: created
+    ref: commented example configuration for the charger
+plan_provenance:
+  approved_plan_id: PLAN-TSK-RUNNING-SYSTEM-1
+  target: TSK-RUNNING-SYSTEM

@@ -1,0 +1,12 @@
+id: SOL-RUN-CONTROL-LOOP.C3
+type: criterion
+title: A stall is reported as a fault and cleared when deciding resumes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A gap in deciding longer than the configured bound is reported as a fault of the system, naming when the gap began and how long it lasted, on the artefact's own log and status; the fault ends at the first decision taken within the bound again, and two overlapping causes of delay report one stall. Out of scope: presenting the fault in the home-automation system (TSK-HOME-AUTOMATION).
+links:
+  - target: SOL-RUN-CONTROL-LOOP
+    type: criterion-of

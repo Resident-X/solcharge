@@ -1,0 +1,36 @@
+id: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
+type: decision
+category: tactical
+title: The one load interface, its registry and the control loop serve every load kind and any number of loads from the first load
+status: active
+version: 1
+decided_by: david
+text: |
+  The system drives every load through one load interface that holds for every load kind. A command names its kind (a level, on or off, keep, or none) and its level. A report carries the load's draw, cumulative energy, availability, fail-safe state, device identity and link establishment. A declaration from a compiled driver and one from a device profile enter the same registry and pass the same completeness check. The control loop holds any number of loads. Commissioning and every other component above the interface work through it, never through a device's own protocol. Every command reaches a load through the one command gate.
+rationale: |
+  ## Context
+  The first release adds an on/off water heater through a broker device profile after the single charger. The core is moving to one controller per load kind. Tying the interface, registry or control loop to one charger and its protocol would mean reworking each of them for the second load.
+
+  ## Trade-offs
+  A slightly wider interface now, with kinds and fields only the second load uses, against rework of the driver, commissioning and control loop later.
+
+  ## Reversibility
+  Fields can be added. Removing the kind from commands later would be a breaking change.
+
+  ## Consequences
+  The charger driver, commissioning and the control loop are written against the interface. A new device type touches only its driver or profile.
+options_considered:
+  - option: Kind-tagged interface and one registry from the start
+    reason_rejected: ""
+  - option: Shape the interface on the charger and widen it later
+    reason_rejected: Reworks the driver, commissioning and the control loop when the on/off load arrives
+chosen: Kind-tagged interface and one registry from the start
+links:
+  - target: PER-MAINTAINER-001.C4
+    type: addresses
+  - target: REQ-DEVICE-DECLARATION-001.C1
+    type: addresses
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: addresses
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: addresses

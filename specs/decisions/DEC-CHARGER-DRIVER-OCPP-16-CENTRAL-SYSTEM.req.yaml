@@ -1,0 +1,34 @@
+id: DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM
+type: decision
+category: tactical
+title: The charger driver is a lenient OCPP-J 1.6 central system
+status: active
+version: 1
+decided_by: david
+text: |
+  The charger driver is an OCPP-J 1.6 central system: the charger opens a WebSocket connection to the system, which then reads and commands it with the 1.6 core and smart-charging messages. The driver accepts unknown actions and fields leniently (it answers an unsupported action as not implemented rather than dropping the link), sends one call at a time with a configured timeout, and on every new connection installs the device's own default charging limit as its fail-safe before any command. Every above-floor limit is sent so that it lapses to that fail-safe within the declared time unless refreshed, so a stopped system leaves the charger at no more than its floor.
+rationale: |
+  ## Context
+  The wallboxes this system targets speak OCPP-J 1.6, and the predecessor hand-rolled a small, lenient 1.6 central system that its simulator shared; its live defects were protocol-level and reproduced by that simulator.
+
+  ## Trade-offs
+  1.6 is the version these chargers ship with and has the smaller surface; 2.0.1 adds device-model and security profiles none of them need. A lenient driver tolerates firmware quirks at the cost of noticing fewer protocol errors.
+
+  ## Reversibility
+  Per driver: another OCPP version would be another compiled driver behind the same load interface.
+
+  ## Consequences
+  The simulated charger is an OCPP-J 1.6 charge point. Charger-side settings (the default profile, the heartbeat interval) are the driver's declaration and configuration, not core behaviour.
+options_considered:
+  - option: OCPP-J 1.6 central system
+    reason_rejected: ""
+  - option: OCPP 2.0.1
+    reason_rejected: A larger surface the target chargers do not speak
+  - option: An external OCPP server (evcc, the home-automation OCPP integration)
+    reason_rejected: Control would stop when that service restarts, and it does not run on the injected clock
+chosen: OCPP-J 1.6 central system
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001.C1
+    type: addresses
+  - target: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+    type: addresses

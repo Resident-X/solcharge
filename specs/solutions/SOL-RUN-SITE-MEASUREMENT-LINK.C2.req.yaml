@@ -1,0 +1,12 @@
+id: SOL-RUN-SITE-MEASUREMENT-LINK.C2
+type: criterion
+title: The minimum measurement set runs every control and safety behaviour
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A site configured with only the net power at its grid connection, each controlled load's own measured draw and, where it has one, a site battery's charging and discharging power runs every control and safety behaviour of the decision core through the link, shown by the core's existing scenario suite fed through the link with only that minimum set configured and passing unchanged; a configuration naming any further measurement is not required by any of them. The tests use an MQTT broker run inside the test, a test-only dependency named with why. Out of scope: energy accounting outputs (TSK-ENERGY-ACCOUNTING), which this slice does not build.
+links:
+  - target: SOL-RUN-SITE-MEASUREMENT-LINK
+    type: criterion-of

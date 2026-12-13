@@ -1,0 +1,12 @@
+id: SOL-RUN-COMMISSIONING-CHECK.C4
+type: criterion
+title: A well-behaved simulated charger passes in virtual time and a deviating one fails naming the deviation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Against the simulated charge point set to behave as declared, the check passes without real time; set to each deviation the check guards against (slow response, coarser resolution, a draw that disagrees with the site measurement, energy that disagrees with draw, an ignored fail-safe), it fails naming that deviation. Any deviation the check's tests need that the simulated charger lacks (slow response, an ignored fail-safe, a coarser resolution, energy disagreeing with draw) is added to the simulated charger here. Out of scope: proposals to change the configuration and adopting them (TSK-DEVICE-ONBOARDING).
+links:
+  - target: SOL-RUN-COMMISSIONING-CHECK
+    type: criterion-of

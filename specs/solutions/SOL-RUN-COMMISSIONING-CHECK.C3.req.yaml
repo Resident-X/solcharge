@@ -1,0 +1,12 @@
+id: SOL-RUN-COMMISSIONING-CHECK.C3
+type: criterion
+title: The check stays within every limit and always ends at no more than the floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every command the check gives passes the one gate at the load interface, which keeps it within the load's hard limits, its device protections and the site's import limit, and however the check ends (passed, failed, interrupted by link loss, by a stale site measurement or by stopping the artefact) the load is left at no more than its floor. The commissioning command refuses a configuration the validate command refuses, with the same report; a test shows that while the fail-safe is unconfirmed or the site measurement or the load's own draw is stale the gate passes no more than the lower of the command in force and the floor and starts nothing. Out of scope: control after the check, which the control mode resumes under its own rules.
+links:
+  - target: SOL-RUN-COMMISSIONING-CHECK
+    type: criterion-of
