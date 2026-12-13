@@ -51,6 +51,8 @@ links:
     type: justified-by
   - target: DEF-STANDING-POLICY
     type: uses-term
+  - target: REQ-BATTERY-PRIORITY-001.C4
+    type: targets
 brief_confirmation:
   confirmer: claude-opus-5-5 independent brief reviewer (run crun-c629502ff54d778f)
   fingerprint: 5715876b18fb5dd057a9f27adb46b48d4e52195d991521354954fa5c470934b5
