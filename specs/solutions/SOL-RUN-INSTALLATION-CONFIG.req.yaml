@@ -16,6 +16,11 @@ text: |
   - The charger declares one variant now (single phase, as the predecessor ran); three phase is a later variant.
   - The site measurement binding's keys (topic, field, unit, scale, sign, plausible range, freshness bound) are defined here so the measurement-link slice only consumes them.
 
+  - Site hard limit in a one-load build: the load's maximum given to the core is the lower of its own hard limit and the site's, so the total commanded draw never exceeds the site limit.
+  - Import limit: it must be written in the file; 0 means the site has no import limit, as in the predecessor and the core, and the example says so.
+  - Loss bound default: the predecessor's 60 s control timeout, not the parity harness's one-second shim value. A file whose loss bound does not exceed the load's reporting interval is refused as never runnable.
+  - YAML library: the maintained successor of the predecessor's library (go.yaml.in/yaml/v3). Duplicate and unknown keys are reported together by walking the parsed node tree.
+  - Production code imports neither the parity harness nor the oracle; a test may use the parity harness to check the defaults table against the predecessor.
   Placement (new seams; nothing to reuse):
   - internal/config: strict read, then one validation returning every problem with its place in the file, then an installation value that embeds the core's configuration plus the items the core does not hold (site hard limit, measurement bindings, device type and variant, fail-safe confirmation time). The core's types are not changed. Validation is a library function that the command, the run mode and the command gate all call. Later slices add their own sections to this one reader rather than starting a second.
   - internal/device: the device-type declaration, one registry and one completeness check that serves compiled drivers now and device profiles later, with the charger's declaration entered.
