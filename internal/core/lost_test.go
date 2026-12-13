@@ -769,10 +769,11 @@ func TestRestartAfterLossUnknownKeepsAtFloor(t *testing.T) {
 	}
 }
 
-// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: guard: a command to run the load
-// stopped under by itself still holds, so a load reporting stopped under a
-// standing floor command, with a minimum off time declared, keeps that
-// command: it is not refused, sent off and started again later.
+// REQ-SELF-STOPPED-LOAD-001, OBL-SAFETY-001.C6, DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
+// a command to run the load stopped under by itself still holds (only a loss
+// ends it), so a load reporting stopped under a standing floor command, with a
+// minimum off time declared, keeps that command: it is not refused, sent off
+// and started again later.
 func TestStandingCommandKeptUnderASelfStop(t *testing.T) {
 	cfg := cfg
 	cfg.Load.Protections = protect.Declared{MinOff: 5 * time.Minute}
