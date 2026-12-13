@@ -191,10 +191,13 @@ type Sample struct {
 // change are taken as they are, so a load that steadily draws less than its
 // command is counted at what it draws. A start, a rise, the headroom under an
 // import cap and a reduction for a cap take the lowest (as surplus, a
-// sample's W); a cut and the import the load causes during a floor hold take
-// the highest. So a start or rise never rests on surplus larger than it was,
-// a cut never goes below the export margin, and a floor hold ends no later
-// than its bound. While a site measurement still waits for the load's next
+// sample's W), and the end of a floor-hold spell the lower of the two ends;
+// a cut, the start of a floor-hold spell and the import the load causes
+// during one take the highest. So a
+// start, a rise or a spell's end never rests on surplus larger than it was,
+// a cut never goes below the export margin, a floor hold never begins on
+// surplus counted smaller than it can have been, and ends no later than its
+// bound. While a site measurement still waits for the load's next
 // reading (see Awaiting) the ends can cross, the lowest being the uncapped
 // reading and the highest the capped one, so no reader may take their width
 // or midpoint; each end is read alone.
@@ -340,9 +343,10 @@ type Window struct {
 	EvidenceSince time.Time
 }
 
-// Evidence is the window as evidence for a start or rise, and for the swing
-// of a cycling house load: its samples and awaiting site measurements of the
-// current unbroken run of fresh site measurements only, so surplus seen
+// Evidence is the window as evidence for a start or rise, for the swing of a
+// cycling house load, and for the floor hold's start and end: its samples and
+// awaiting site measurements of the current unbroken run of fresh site
+// measurements only, so surplus seen
 // before stale data or a gap the run does not survive never counts after it.
 // Every rule that estimates the load's draw at a site measurement reads the
 // whole window instead ([Window.At]).

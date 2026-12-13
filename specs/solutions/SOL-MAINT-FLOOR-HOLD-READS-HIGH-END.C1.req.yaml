@@ -1,12 +1,12 @@
 id: SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
 type: criterion
-title: A floor-hold spell starts and ends on surplus counted with the load at its highest, in the current run
+title: A floor-hold spell starts on surplus counted with the load at its highest and ends only on surplus counted at the lower of its range's ends, over the same site measurements of the current run
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  Whether surplus sustains a load's floor, which starts, continues and ends a floor-hold spell, is judged with the load counted at the highest of its range at each site measurement, and only from site measurements in the current evidence run; a running load with no measurement of its own draw before a site measurement is therefore never held at its floor on the lowest plausible count alone, and samples from before a gap that broke the run never start or extend a spell. The spell's import accounting and its bounds are unchanged. Out of scope: discrete loads, which come with multi-load control.
+text: |-
+  Whether surplus sustains a load's floor is judged only from site measurements in the current evidence run, and a spell's start and end read the same of them: those received within the configured smoothing span of the run's newest site measurement, site measurements still waiting for the load's next measurement included. A spell starts when surplus, with the load counted at the highest of its range at each of them, falls short of the floor; waiting site measurements count at their range as it stands at the decision, and those taken while a change was taking effect at the commands in force. A spell ends only when, with the load counted at the lower of its range's two ends at each of them, surplus sustains the floor over those already paired with the load's measurement after them, and no waiting one falls short; with none paired, it does not end. At no site measurement does the end count the load higher than the start does, so a spell that ends never starts again, nor one that starts ends, on a later tick with nothing new measured, and neither a command nor a reading from before a reduction ends a spell and restarts its bounds. A running load with no measurement of its own draw before a site measurement is therefore never held at its floor on the lowest plausible count alone, and samples from before a gap that broke the run never start or extend a spell. A tick whose current run holds no site measurement makes no judgement: the spell neither starts nor ends on it, and its time runs on. The spell's import accounting and its bounds are unchanged. Out of scope: discrete loads, which come with multi-load control.
 links:
   - target: SOL-MAINT-FLOOR-HOLD-READS-HIGH-END
     type: criterion-of
