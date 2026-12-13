@@ -90,3 +90,15 @@ func indexColon(s string) int {
 	}
 	return len(s)
 }
+
+// REQ-SITE-MEASUREMENTS-001.C1: a topic with an MQTT wildcard is refused in
+// every binding, since a message is matched to its measurement by exact topic.
+func TestBindingTopicWildcardRefused(t *testing.T) {
+	for _, topic := range []string{"meter/+", "meter/#", "#"} {
+		refused(t, edit(t, "    topic: meter/grid\n", "    topic: \""+topic+"\"\n"),
+			[2]string{"site.grid.topic", "wildcard"})
+	}
+	solar := "  solar:\n    topic: inverter/+\n    unit: W\n    freshness: 2m\n    plausible: {min_w: -100, max_w: 15000}\n"
+	refused(t, edit(t, "  zone: Europe/London\n", "  zone: Europe/London\n"+solar),
+		[2]string{"site.solar.topic", "wildcard"})
+}

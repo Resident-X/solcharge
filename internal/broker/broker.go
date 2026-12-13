@@ -9,8 +9,11 @@
 package broker
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -46,8 +49,10 @@ type Link struct {
 	c mqtt.Client
 
 	mu      sync.Mutex
+	idle    *sync.Cond // signalled when a handler call ends
 	handled func(Message)
 	closed  bool
+	running map[uint64]int // handler calls in flight, by goroutine
 }
 
 // qos is the quality of service subscriptions ask for: at least once, so a
@@ -66,7 +71,8 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 	if retry <= 0 {
 		retry = 5 * time.Second
 	}
-	l := &Link{handled: handle}
+	l := &Link{handled: handle, running: map[uint64]int{}}
+	l.idle = sync.NewCond(&l.mu)
 	subscribed := make(chan error, 1)
 	opts := mqtt.NewClientOptions().
 		AddBroker(o.URL).
@@ -122,12 +128,37 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 // intake is the one intake every subscription goes through.
 func (l *Link) intake(_ mqtt.Client, m mqtt.Message) {
 	msg := FromClient(m)
+	id := goroutineID()
 	l.mu.Lock()
-	h, closed := l.handled, l.closed
-	l.mu.Unlock()
-	if !closed {
-		h(msg)
+	if l.closed {
+		l.mu.Unlock()
+		return
 	}
+	h := l.handled
+	l.running[id]++
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		if l.running[id]--; l.running[id] == 0 {
+			delete(l.running, id)
+		}
+		l.mu.Unlock()
+		l.idle.Broadcast()
+	}()
+	h(msg)
+}
+
+// goroutineID is the calling goroutine's number, which lets Close tell a
+// handler that calls it from the handlers it must wait for.
+func goroutineID() uint64 {
+	var buf [32]byte
+	b := buf[:runtime.Stack(buf[:], false)]
+	b = bytes.TrimPrefix(b, []byte("goroutine "))
+	if i := bytes.IndexByte(b, ' '); i > 0 {
+		b = b[:i]
+	}
+	id, _ := strconv.ParseUint(string(b), 10, 64)
+	return id
 }
 
 // FromClient is the client library's message as the intake hands it on:
@@ -136,10 +167,18 @@ func FromClient(m mqtt.Message) Message {
 	return Message{Topic: m.Topic(), Payload: append([]byte(nil), m.Payload()...), Replayed: m.Retained() || m.Duplicate()}
 }
 
-// Close disconnects; no message is handed on after it returns.
+// Close disconnects; no handler call starts after it returns, and none is
+// still running, except the one that called Close itself, which cannot wait
+// for itself.
 func (l *Link) Close() {
 	l.mu.Lock()
 	l.closed = true
 	l.mu.Unlock()
 	l.c.Disconnect(250)
+	self := goroutineID()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for len(l.running) > 1 || len(l.running) == 1 && l.running[self] == 0 {
+		l.idle.Wait()
+	}
 }

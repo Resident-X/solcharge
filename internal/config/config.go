@@ -373,6 +373,9 @@ func readBinding(s *section, sourceWhy, noSource string) Binding {
 		}
 	} else {
 		b.Topic, _ = s.text("topic")
+		if strings.ContainsAny(b.Topic, "+#") {
+			s.r.add(s.vals["topic"], join(s.path, "topic"), "%q holds a wildcard (+ or #): name the one topic this measurement is read from", b.Topic)
+		}
 	}
 	switch {
 	case noSource != "":

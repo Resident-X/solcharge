@@ -2,6 +2,7 @@ package broker_test
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,5 +118,57 @@ func TestUnreachableBrokerReported(t *testing.T) {
 	_, err := broker.Connect(broker.Options{URL: "tcp://127.0.0.1:1", ClientID: id}, func(broker.Message) {})
 	if err == nil {
 		t.Fatal("connecting to a closed port succeeded")
+	}
+}
+
+// OBL-SAFETY-001.C14: no message is handed on after Close returns: a handler
+// still running when Close is called is waited for, and none starts later.
+func TestCloseWaitsForHandlerInFlight(t *testing.T) {
+	b := brokertest.Start(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	var after atomic.Bool // set when a handler call ends
+	l, err := broker.Connect(broker.Options{URL: b.URL, ClientID: id, Topics: []string{"site/grid"}}, func(broker.Message) {
+		once.Do(func() { close(entered) })
+		<-release
+		after.Store(true)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Publish(t, "site/grid", []byte("1"), false)
+	<-entered
+	closed := make(chan struct{})
+	go func() { l.Close(); close(closed) }()
+	select {
+	case <-closed:
+		t.Fatal("Close returned while a handler was still running")
+	case <-time.After(400 * time.Millisecond):
+	}
+	close(release)
+	<-closed
+	if !after.Load() {
+		t.Error("Close returned before the running handler ended")
+	}
+}
+
+// A handler that calls Close does not deadlock it.
+func TestCloseFromHandlerDoesNotDeadlock(t *testing.T) {
+	b := brokertest.Start(t)
+	var l *broker.Link
+	ready, done := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	l, err := broker.Connect(broker.Options{URL: b.URL, ClientID: id, Topics: []string{"site/grid"}}, func(broker.Message) {
+		once.Do(func() { <-ready; l.Close(); close(done) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(ready)
+	b.Publish(t, "site/grid", []byte("1"), false)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a handler calling Close deadlocked")
 	}
 }

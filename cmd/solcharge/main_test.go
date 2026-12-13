@@ -22,6 +22,7 @@ const example = "../../examples/ocpp-charger.yaml"
 // the file and its place in it. It controls nothing: it reads the one file and
 // writes nothing beside it.
 func TestValidateCommand(t *testing.T) {
+	passwordSet(t)
 	var out, errOut bytes.Buffer
 	if code := run([]string{"validate", example}, &out, &errOut); code != exitOK {
 		t.Fatalf("the example: exit %d, want %d\n%s%s", code, exitOK, out.String(), errOut.String())
@@ -135,6 +136,7 @@ func TestRunRefusesWhatValidateRefuses(t *testing.T) {
 // loads, through their compiled drivers, until it is stopped; with no driver
 // for a load's device type it controls nothing and says why.
 func TestRunControlsThroughDrivers(t *testing.T) {
+	passwordSet(t)
 	var out, errOut bytes.Buffer
 	if code := run([]string{"run", example}, &out, &errOut); code != exitRefused ||
 		!strings.Contains(errOut.String(), "no driver for device type ocpp-charger") {
@@ -244,7 +246,35 @@ func TestRunReadsTheSiteFromTheBroker(t *testing.T) {
 	getenv = func(string) (string, bool) { return "", false }
 	errOut.Reset()
 	bad := writeEdited(t, "  password_file: /etc/solcharge/broker-password\n", "  password_file: "+pw+".absent\n")
-	if code := run([]string{"run", bad}, &out, &errOut); code != exitRefused || !strings.Contains(errOut.String(), "broker password file") {
-		t.Errorf("an unreadable password file: exit %d, %q", code, errOut.String())
+	out.Reset()
+	if code := run([]string{"run", bad}, &out, &errOut); code != exitRefused || !strings.Contains(out.String(), "broker password file") {
+		t.Errorf("an unreadable password file: exit %d, %q", code, out.String())
+	}
+}
+
+// passwordSet makes the password environment variable read as set, so the
+// example's password file, which a test host lacks, is not consulted.
+func passwordSet(t *testing.T) {
+	t.Helper()
+	was := getenv
+	t.Cleanup(func() { getenv = was })
+	getenv = func(k string) (string, bool) { return "x", k == config.PasswordEnv }
+}
+
+// JRN-CONFIGURE-SITE-001.C2: the validate command reports a broker password
+// file that cannot be read, like any other problem, when the password
+// environment variable is unset, and passes it where the variable is set.
+func TestValidateReportsUnreadablePasswordFile(t *testing.T) {
+	was := getenv
+	defer func() { getenv = was }()
+	getenv = func(string) (string, bool) { return "", false }
+	var out, errOut bytes.Buffer
+	if code := run([]string{"validate", example}, &out, &errOut); code != exitRefused || !strings.Contains(out.String(), "broker.password_file") {
+		t.Errorf("exit %d, %q: an unreadable password file was not reported", code, out.String())
+	}
+	out.Reset()
+	passwordSet(t)
+	if code := run([]string{"validate", example}, &out, &errOut); code != exitOK {
+		t.Errorf("exit %d, %q: with the password in the environment", code, out.String())
 	}
 }

@@ -70,6 +70,11 @@ func read(path string, stdout, stderr io.Writer) (*config.Installation, int) {
 		say(stderr, "%s: %v\n", path, err)
 		return nil, exitRefused
 	}
+	if _, err := inst.Broker().Password(getenv); err != nil {
+		say(stdout, "%s: %v\n", path, err)
+		say(stderr, "%s is refused: 1 problem(s)\n", path)
+		return nil, exitRefused
+	}
 	say(stdout, "%s is valid\n", path)
 	return inst, exitOK
 }
