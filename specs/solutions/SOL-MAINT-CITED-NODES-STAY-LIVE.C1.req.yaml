@@ -6,7 +6,7 @@ version: 2
 measurement_type: binary
 verification: test
 text: |
-  A fast test fails when a Go comment cites a requirement, obligation, persona or journey criterion, decision or definition ID that is not an active node in the graph, naming the file and line, the ID, whether it is missing or deprecated, and, for a deprecated node, the node that replaces it or that none is recorded. The same test re-runs in the next build after any graph file changes, so a node deprecated by later work is caught in that build and not only by the daily full run. It passes when every cited ID is active.
+  A fast test fails when a Go comment cites a requirement, obligation, persona or journey criterion, decision or definition ID that is not an active node in the graph, naming the file and line, the ID, whether it is missing or deprecated, and, for a deprecated node, the node that replaces it or that none is recorded, with a short hint to cite the replacement or raise the gap in the graph. The same test re-runs in the next build after any graph file changes, so a node deprecated by later work is caught in that build and not only by the daily full run. It passes when every cited ID is active.
 links:
   - target: SOL-MAINT-CITED-NODES-STAY-LIVE
     type: criterion-of
