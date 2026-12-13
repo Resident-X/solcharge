@@ -32,3 +32,7 @@ links:
     type: justified-by
   - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer)
+  fingerprint: b861636bf8268883feb789536e8f358d7b0d892f915b49b77b76db1b696dd841
+  gating_profile: ""
