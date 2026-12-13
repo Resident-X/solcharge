@@ -86,6 +86,9 @@ const c = 3
 		`{"Issues":`,
 		`{"Issues":[{"Text":"no linter","Pos":{"Filename":"a.go","Line":1}}]}`,
 		`{"Issues":[{"FromLinter":"errcheck","Text":"x","Pos":{"Filename":"a.go","Line":1}}],"issues":[]}`,
+		`{"Issues":[{"FromLinter":"errcheck","Text":"x","Pos":{"Filename":"../core/core.go","Line":1}}]}`,
+		`{"Issues":[{"FromLinter":"errcheck","Text":"x","Pos":{"Filename":"x/../../core.go","Line":1}}]}`,
+		`{"Issues":[{"FromLinter":"errcheck","Text":"x","Pos":{"Filename":"/abs/core.go","Line":1}}]}`,
 	} {
 		if _, err := ParseLint(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s accepted", bad)
@@ -190,9 +193,54 @@ func TestLintFailsUnlistedExceededAndStaleFindings(t *testing.T) {
 	}
 
 	// A bound finding whose message carries no value is not covered.
-	odd := []Finding{found("core/core.go", 556, "Decide", "gocyclo", "too complex")}
+	odd := []Finding{found("core/core.go", 556, "Decide", "gocyclo", "cyclomatic complexity high of func `Decide`")}
 	if got := Judge(odd, exceptions[:1], nil, false, list); len(got) != 1 || !strings.Contains(got[0], "its measured value cannot be read") {
 		t.Errorf("unreadable value: %q", got)
+	}
+}
+
+// DEC-STATIC-ANALYSIS-GATE: a function-scoped finding is judged only where
+// its message's function is declared. Each linter's naming of a function, a
+// method on a value and on a pointer, and a generic type's method matches
+// the declaration Place resolved; a finding whose message names another
+// function, or none, fails naming both and is not covered by the exception
+// recorded for the declaration at its position, which goes stale.
+func TestLintFunctionFindingsMustNameTheirDeclaration(t *testing.T) {
+	for _, f := range []Finding{
+		found("a.go", 1, "Free", "gocyclo", "cyclomatic complexity 36 of func `Free` is high (> 30)"),
+		found("a.go", 1, "(*T).Ptr", "gocyclo", "cyclomatic complexity 36 of func `(*T).Ptr` is high (> 30)"),
+		found("a.go", 1, "T.Val", "gocyclo", "cyclomatic complexity 36 of func `(T).Val` is high (> 30)"),
+		found("a.go", 1, "(*G).Gen", "gocognit", "cognitive complexity 35 of func `(*G).Gen` is high (> 30)"),
+		found("a.go", 1, "Free", "funlen", "Function 'Free' is too long (107 > 100)"),
+		found("a.go", 1, "(*T).Ptr", "funlen", "Function 'Ptr' has too many statements (50 > 40)"),
+		found("a.go", 1, "T.Val", "cyclop", "calculated cyclomatic complexity for function Val is 36, max is 10"),
+		found("a.go", 1, "Free", "errcheck", "Error return value of `os.Remove` is not checked"),
+	} {
+		if why := Misplaced(f); why != "" {
+			t.Errorf("%s %s %q: %s", f.Declaration, f.Linter, f.Text, why)
+		}
+	}
+	for _, f := range []Finding{
+		found("a.go", 1, "Decide", "gocyclo", "cyclomatic complexity 40 of func `Moved` is high (> 30)"),
+		found("a.go", 1, "T.Val", "gocyclo", "cyclomatic complexity 40 of func `(*T).Val` is high (> 30)"),
+		found("a.go", 1, "(*T).Ptr", "funlen", "Function 'Other' is too long (107 > 100)"),
+		found("a.go", 1, fileDeclaration, "funlen", "Function 'Free' is too long (107 > 100)"),
+		found("a.go", 1, "Decide", "cyclop", "calculated cyclomatic complexity for function Moved is 36, max is 10"),
+		found("a.go", 1, "Decide", "gocognit", "too complex"),
+	} {
+		if Misplaced(f) == "" {
+			t.Errorf("%s %s %q was taken as placed", f.Declaration, f.Linter, f.Text)
+		}
+	}
+
+	exceptions := []Exception{exc("core/core.go", "Decide", "gocyclo", 74, "DEC-CORE-PER-KIND-CONTROLLER")}
+	moved := []Finding{found("core/core.go", 4, "Decide", "gocyclo", "cyclomatic complexity 40 of func `Moved` is high (> 30)")}
+	want := []string{
+		"lint core/core.go:4 Decide: gocyclo: cyclomatic complexity 40 of func `Moved` is high (> 30) (it measures function Moved but its position is in Decide, so no exception for Decide covers it)",
+		`lint stale exception: delete {"file":"core/core.go","declaration":"Decide","linter":"gocyclo"} (owner DEC-CORE-PER-KIND-CONTROLLER) from lint-exceptions.json: it matches no finding`,
+	}
+	if got := Judge(moved, exceptions, exceptions, true, "lint-exceptions.json"); !slices.Equal(got, want) {
+		t.Errorf("failures:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -296,6 +344,11 @@ func F() {
  * nolint:all
  */
 var v = 1 //NOLINT is not read as a directive
+//line other.go:4
+func G() { /*line other.go:9*/ }
+
+// line 3 of a table is prose, not a directive
+var w = 2 //lineup is not one either
 `
 	nolint := suppressionRules["nolint"]
 	want := []string{
@@ -304,12 +357,18 @@ var v = 1 //NOLINT is not read as a directive
 		"lint x/p.go:10 F: nolint: " + nolint,
 		"lint x/p.go:11 F: nolint: " + nolint,
 		"lint x/p.go:17 (file): nolint: " + nolint,
+		"lint x/p.go:20 G: line: " + suppressionRules["line"],
+		"lint x/p.go:21 G: line: " + suppressionRules["line"],
 	}
 	if got := SuppressionsIn("x/p.go", []byte(src)); !slices.Equal(got, want) {
 		t.Errorf("failures:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	broken := "package p\n\nfunc {\n\tos.Remove(\"a\") //nolint\n}\n"
-	if got := SuppressionsIn("b.go", []byte(broken)); !slices.Equal(got, []string{"lint b.go:4 (file): nolint: " + nolint}) {
+	broken := "package p\n\nfunc {\n\tos.Remove(\"a\") //nolint\n/*line x.go:1*/ }\n//line x.go:2\n"
+	if got := SuppressionsIn("b.go", []byte(broken)); !slices.Equal(got, []string{
+		"lint b.go:4 (file): nolint: " + nolint,
+		"lint b.go:5 (file): line: " + suppressionRules["line"],
+		"lint b.go:6 (file): line: " + suppressionRules["line"],
+	}) {
 		t.Errorf("unparsed file: %q", got)
 	}
 

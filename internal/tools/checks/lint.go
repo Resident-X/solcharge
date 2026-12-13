@@ -86,7 +86,13 @@ func ParseLint(r io.Reader) ([]Finding, error) {
 		if is.FromLinter == "" || is.Pos.Filename == "" {
 			return nil, fmt.Errorf("the linter reported a finding with no linter or file: %+v", is)
 		}
-		out = append(out, Finding{File: filepath.ToSlash(is.Pos.Filename), Line: is.Pos.Line, Linter: is.FromLinter, Text: is.Text})
+		file := path.Clean(filepath.ToSlash(is.Pos.Filename))
+		// A finding is placed by reading its file under the module root;
+		// one outside it would be judged against code the gate never read.
+		if path.IsAbs(file) || filepath.IsAbs(is.Pos.Filename) || file == ".." || strings.HasPrefix(file, "../") {
+			return nil, fmt.Errorf("the linter reported a finding outside the module: %s", is.Pos.Filename)
+		}
+		out = append(out, Finding{File: file, Line: is.Pos.Line, Linter: is.FromLinter, Text: is.Text})
 	}
 	return out, nil
 }
@@ -119,7 +125,8 @@ func DeclarationAt(fset *token.FileSet, file *ast.File, line int) string {
 		return fileDeclaration
 	}
 	within := func(from, to token.Pos) bool {
-		return fset.Position(from).Line <= line && line <= fset.Position(to).Line
+		// Lines as written in the file, not as a line directive remaps them.
+		return fset.PositionFor(from, false).Line <= line && line <= fset.PositionFor(to, false).Line
 	}
 	for _, d := range file.Decls {
 		switch d := d.(type) {
@@ -239,6 +246,47 @@ func measured(f Finding) (int, bool) {
 	return n, err == nil
 }
 
+// namedBy reads the function named in the message of each linter that
+// judges one function, and says whether the linter names a method by its
+// name alone (bare) or as (Type).Name or (*Type).Name.
+var namedBy = map[string]struct {
+	re   *regexp.Regexp
+	bare bool
+}{
+	"gocyclo":  {regexp.MustCompile("of func `([^`]+)`"), false},
+	"gocognit": {regexp.MustCompile("of func `([^`]+)`"), false},
+	"funlen":   {regexp.MustCompile(`^Function '([^']+)'`), true},
+	"cyclop":   {regexp.MustCompile(`for function (\S+) is`), true},
+}
+
+// Misplaced says why a function-scoped finding cannot be judged where it
+// was placed: its message names no function, or names another function than
+// the declaration at its file and line. The linter's position is then not
+// the function it measured, and an exception recorded for the declaration
+// there must not cover it (DEC-STATIC-ANALYSIS-GATE). Empty when it can.
+func Misplaced(f Finding) string {
+	n, ok := namedBy[f.Linter]
+	if !ok {
+		return ""
+	}
+	m := n.re.FindStringSubmatch(f.Text)
+	if m == nil {
+		return "its message names no function, so it cannot be matched to the declaration at its position"
+	}
+	want := f.Declaration
+	if n.bare {
+		if i := strings.LastIndex(want, "."); i >= 0 {
+			want = want[i+1:]
+		}
+	} else if i := strings.LastIndex(want, "."); i >= 0 && !strings.HasPrefix(want, "(") {
+		want = "(" + want[:i] + ")" + want[i:]
+	}
+	if m[1] != want {
+		return fmt.Sprintf("it measures function %s but its position is in %s, so no exception for %s covers it", m[1], f.Declaration, f.Declaration)
+	}
+	return ""
+}
+
 // ownerID is the shape of a graph node ID.
 var ownerID = regexp.MustCompile(`^[A-Z]+(-[A-Z0-9]+)+$`)
 
@@ -291,6 +339,10 @@ func Judge(findings []Finding, exceptions, mainList []Exception, onMain bool, li
 	var failed []string
 	for _, f := range findings {
 		at := fmt.Sprintf("lint %s:%d %s: %s: %s", f.File, f.Line, f.Declaration, f.Linter, f.Text)
+		if why := Misplaced(f); why != "" {
+			failed = append(failed, at+" ("+why+")")
+			continue
+		}
 		e, ok := byKey[key{f.File, f.Declaration, f.Linter}]
 		if !ok {
 			failed = append(failed, at+" (fix it: no exception in "+list+" covers it, and the list only shrinks)")
@@ -518,15 +570,20 @@ var skippedDirs = map[string]bool{".git": true, ".tools": true, "vendor": true}
 
 // nolintDirective is a comment the linter reads as a suppression directive,
 // once the comment markers and leading space are trimmed; generatedHeader is
-// the header that marks a file as generated code, which linters skip.
+// the header that marks a file as generated code, which linters skip;
+// lineDirective is a comment the compiler reads as a line directive (its body
+// directly after the comment marker), which moves where the linter places
+// the code after it, so a finding could land in an excepted declaration.
 var (
 	nolintDirective = regexp.MustCompile(`^nolint(\b|$)`)
 	generatedHeader = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
+	lineDirective   = regexp.MustCompile(`^line(\s|$)`)
 )
 
 // ScanModule returns a failure line for each file under root that would hide
-// code from the gate: in a Go file, a nolint directive or a generated-code
-// header (this module holds no generated code); and a go.mod below root,
+// code from the gate: in a Go file, a nolint directive, a generated-code
+// header (this module holds no generated code) or a line directive, which
+// moves the linter's findings to another file and line; and a go.mod below root,
 // which makes a second module that the module's checks neither lint nor
 // test. None can be excepted: an exception is an owned entry in the list,
 // never a comment in the code (PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE).
@@ -566,6 +623,7 @@ func ScanModule(root string) ([]string, error) {
 var suppressionRules = map[string]string{
 	"nolint":    "a nolint directive hides findings from the gate (remove it: fix the finding, or record an owned exception in " + exceptionsFile + ")",
 	"generated": "a generated-code header hides the file from the gate (remove it: this module holds no generated code)",
+	"line":      "a line directive moves where the linter places findings, so the gate could judge them in another declaration (remove it)",
 	"module":    "a second module is outside the module's checks, which neither lint nor test it (remove it: the repository is one module)",
 }
 
@@ -592,20 +650,27 @@ func SuppressionsIn(name string, src []byte) []string {
 		if !block && generatedHeader.MatchString(comment) {
 			report(line, decl, "generated")
 		}
+		if lineDirective.MatchString(body) {
+			report(line, decl, "line")
+		}
 	}
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, name, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		for n, l := range strings.Split(string(src), "\n") {
-			if _, c, ok := strings.Cut(l, "//"); ok {
-				judge(n+1, fileDeclaration, "//"+strings.TrimRight(c, "\r"))
+			l = strings.TrimRight(l, "\r")
+			if i := strings.Index(l, "//"); i >= 0 {
+				judge(n+1, fileDeclaration, l[i:])
+			}
+			if i := strings.Index(l, "/*"); i >= 0 {
+				judge(n+1, fileDeclaration, l[i:])
 			}
 		}
 		return failed
 	}
 	for _, g := range file.Comments {
 		for _, c := range g.List {
-			line := fset.Position(c.Pos()).Line
+			line := fset.PositionFor(c.Pos(), false).Line
 			judge(line, DeclarationAt(fset, file, line), c.Text)
 		}
 	}
