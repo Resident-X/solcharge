@@ -263,6 +263,22 @@ func (c Commands) highOf(taken time.Time, drawW float64) float64 {
 	return math.Min(drawW, c.CapW)
 }
 
+// Band places a draw of w against a tolerance of tolW around target: -1
+// below the band, 0 within it, edges included, so at the target, and +1
+// above it. A draw that is no number is below every band. It is the one test
+// of the tolerance boundary: every rule that asks whether a load follows,
+// falls short of or exceeds its command, or draws at all, reads it
+// (REQ-CHANGE-CONFIRMATION-001.C1, OBL-SAFETY-001.C2).
+func Band(w, target, tolW float64) int {
+	switch {
+	case !(w >= target-tolW):
+		return -1
+	case w > target+tolW:
+		return 1
+	}
+	return 0
+}
+
 // Command is one command in the load's command record: W, given at At.
 type Command struct {
 	At time.Time
@@ -280,7 +296,7 @@ func (c Commands) FollowedBy(taken time.Time, drawW float64) bool {
 		if e.At.After(taken) {
 			break
 		}
-		if e.W < c.HighW && !(drawW < e.W-c.ToleranceW) {
+		if e.W < c.HighW && Band(drawW, e.W, c.ToleranceW) >= 0 {
 			return false
 		}
 	}

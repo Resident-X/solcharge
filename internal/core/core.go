@@ -950,11 +950,12 @@ func (cfg Config) observed(in Inputs, drawFresh bool) protect.Found {
 	return protect.Unknown
 }
 
-// stops reports whether a command to off stops the load: it runs by the
+// stops reports whether a command to off stops the load: it may run
+// ([protect.State.MayRun]), and where its run state is known it runs by the
 // core's command or as found at the first decision (on) and has not stopped
-// by itself since, or its run state is unknown, so it may run.
+// by itself since.
 func stops(p protect.State, on bool) bool {
-	return on && p.Running || !p.Known
+	return p.MayRun() && (on || !p.Known)
 }
 
 // gate is the one protection gate (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C1,

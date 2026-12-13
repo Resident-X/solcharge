@@ -42,6 +42,14 @@ var Cfg = core.Config{
 // R is a reading of w received at the given time.
 func R(w float64, received time.Time) site.Reading { return site.Reading{Value: w, Received: received} }
 
+// Sourced is [R] from a source that reports its own clock and its
+// availability: stamped by the source at the moment it was received.
+func Sourced(w float64, received time.Time) site.Reading {
+	r := R(w, received)
+	r.SourceTime, r.SourceAvailable = received, true
+	return r
+}
+
 // Fresh is a tick's inputs with every measurement received at now, for an
 // available load that reported at now and whose fail-safe is confirmed armed.
 func Fresh(now time.Time) core.Inputs {

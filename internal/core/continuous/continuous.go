@@ -130,20 +130,11 @@ func (c Config) Responded(change, at time.Time) bool {
 	return at.After(change.Add(c.ResponseTime))
 }
 
-// Band places a draw of w against the configured tolerance around target:
-// -1 below the band, 0 within it, edges included, so at the target, and +1
-// above it. A draw that is no number is below every band. It is the one test
-// of the tolerance boundary every rule reads, whether the load is drawing
-// included ([Config.Drawing]).
-func (c Config) Band(w, target float64) int {
-	switch {
-	case !(w >= target-c.ToleranceW):
-		return -1
-	case w > target+c.ToleranceW:
-		return 1
-	}
-	return 0
-}
+// Band places a draw of w against the configured tolerance around target,
+// through the one test of the tolerance boundary, [site.Band]: -1 below the
+// band, 0 within it, edges included, and +1 above it. Whether the load is
+// drawing reads it too ([Config.Drawing]).
+func (c Config) Band(w, target float64) int { return site.Band(w, target, c.ToleranceW) }
 
 // Drawing reports whether a draw of w shows the load drawing: strictly above
 // the configured tolerance. A draw within it, the edge included, is no draw.
