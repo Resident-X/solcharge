@@ -66,6 +66,10 @@ links:
     type: targets
   - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 brief reviewer (independent executor)
+  fingerprint: 8d8542dce6b943c874607677667aabf5483d7498603d0850f696149bd49b5c86
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-INSTALLATION-CONFIG.C4
     class: whole-set
