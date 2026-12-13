@@ -31,6 +31,6 @@ links:
   - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
     type: targets
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer)
-  fingerprint: d31600df4386c54c3151a9b714f0b3e27d2d77418ddecba59ef36f96f39a891a
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-22f6b72cb3b29d53)
+  fingerprint: 3573cc53ec431d0b39910c329bbb17639cffada974243d343a6f287b6f3d6a66
   gating_profile: ""
