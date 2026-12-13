@@ -856,8 +856,9 @@ func lookup(m map[Difference]string, d Difference) (Difference, bool) {
 // evidence spans its change, its measured-run state and the divergence it
 // cites. An entry the replay never needed is one that may match a difference
 // it was not written for, so it fails rather than staying unnoticed
-// (DEC-PREDECESSOR-DIVERGENCES, PER-MAINTAINER-001.C2). Call it only after a
-// full replay: one that judged every recorded day.
+// (DEC-PREDECESSOR-DIVERGENCES, PER-MAINTAINER-001.C2). The harness never
+// runs it itself: the caller calls it once, after every day it judges has
+// been replayed to its end, and not after a filtered or partial run.
 func (h *Harness) CheckAttributionUsed(tb testing.TB) {
 	tb.Helper()
 	h.mu.Lock()
