@@ -293,8 +293,10 @@ types:
         variants:
           external:
             required: [reference]
+            exactly_one_of: [reference, references]
             fields:
               reference:        { type: string }
+              references:       { type: list, item_type: string }
               artifact_version: { type: string }
               verifier:         { type: string }
               retrieval_at:     { type: string, format: datetime }
