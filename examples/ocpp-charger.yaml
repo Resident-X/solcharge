@@ -11,6 +11,18 @@
 # written with their unit (30s, 2m, 1h). Hard limits are in amps; power is in
 # watts. Nothing in this file can be changed while the system runs.
 
+# The site's message broker, which every site measurement is read from.
+broker:
+  # The broker's address: tcp://host:port, or ssl://host:port for an
+  # encrypted connection. Required.
+  url: tcp://broker.example:1883
+  # The user name the broker knows the system by; leave it out for none.
+  username: solcharge
+  # The file holding the broker password. The password is never written in
+  # this file; the environment variable SOLCHARGE_MQTT_PASSWORD, when set,
+  # is used instead of this file. Leave both out for none.
+  password_file: /etc/solcharge/broker-password
+
 site:
   # The site's local time zone, named as the standard time zone database
   # names it (for example Europe/London or Australia/Sydney). Local windows
@@ -46,6 +58,17 @@ site:
     plausible:
       min_w: -30000
       max_w: 30000
+  # Where the site's solar generation is read from, if it is measured at all.
+  # It is optional: surplus is worked out from the grid power alone, so a
+  # missing or stale solar reading never stops a load. Leave it out for none.
+  # solar:
+  #   topic: site/solar
+  #   field: power
+  #   unit: W
+  #   freshness: 60s
+  #   plausible:
+  #     min_w: -100
+  #     max_w: 15000
 
 # The controlled loads. This version controls exactly one.
 loads:
@@ -62,7 +85,8 @@ loads:
     # How long the system allows to confirm the charger's own fail-safe is
     # armed before reporting it. Required, no default.
     fail_safe_confirm_time: 2m
-    # The charger reports its own draw; these judge each reading.
+    # The charger reports its own draw, so its draw has no broker topic here
+    # (one is refused); these judge each reading.
     draw:
       # A draw reading older than this is stale. Required, no default.
       freshness: 30s

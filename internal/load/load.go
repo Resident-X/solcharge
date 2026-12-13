@@ -131,6 +131,15 @@ type SiteSource interface {
 	// Grid is the latest grid reading the source received, with the time it
 	// arrived; the zero reading before the first.
 	Grid() site.Reading
+	// PV is the latest solar generation reading the source received, an
+	// optional measurement surplus never depends on; the zero reading before
+	// the first or where the site has none.
+	PV() site.Reading
+	// Draw is the latest reading of the named load's own draw the source
+	// received, and whether the source reads it at all: it does only for a
+	// load whose device does not report its own draw, and then that reading
+	// is the load's draw.
+	Draw(load string) (site.Reading, bool)
 	// PeakCapW is the standing policy's peak-import cap in force, zero for
 	// none.
 	PeakCapW() float64
@@ -301,7 +310,7 @@ type Snapshot struct {
 	by       *Interface
 	at       time.Time
 	reps     []Report
-	grid     site.Reading
+	grid, pv site.Reading
 	peakCapW float64
 }
 
@@ -313,7 +322,14 @@ func (f *Interface) Snapshot() Snapshot {
 	for i, d := range f.drv {
 		s.reps[i] = d.Report()
 	}
-	s.grid, s.peakCapW = f.site.Grid(), f.site.PeakCapW()
+	s.grid, s.pv, s.peakCapW = f.site.Grid(), f.site.PV(), f.site.PeakCapW()
+	// A load whose device does not report its own draw has it read from the
+	// broker by the site source, and that reading is its draw.
+	for i, n := range f.names {
+		if r, ok := f.site.Draw(n); ok {
+			s.reps[i].Draw = r
+		}
+	}
 	return s
 }
 
@@ -321,7 +337,15 @@ func (f *Interface) Snapshot() Snapshot {
 // its report and the site's measurements as the snapshot read them.
 func (s Snapshot) Inputs(name string) core.Inputs {
 	r, _ := s.Report(name)
-	return r.Inputs(s.grid, s.peakCapW)
+	return s.inputs(r)
+}
+
+// inputs are the decision core's inputs for a load with report r on the
+// snapshot's site measurements.
+func (s Snapshot) inputs(r Report) core.Inputs {
+	in := r.Inputs(s.grid, s.peakCapW)
+	in.Site.PV = s.pv
+	return in
 }
 
 // Time is when the snapshot was read, by the interface's clock: the decision's

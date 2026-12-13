@@ -139,9 +139,12 @@ func TestReportInPlainWords(t *testing.T) {
 	}
 }
 
-// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the YAML library is the module's
-// one dependency, named in go.mod with why the standard library lacks it; no
-// production package imports the parity harness or the oracle.
+// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the module requires only the YAML library,
+// the MQTT client and the MQTT broker run inside tests, each named in go.mod
+// with why the standard library does not cover it. Only the broker link
+// imports the MQTT client; only the in-test broker package imports the broker,
+// and no package but a test imports that, so the broker never reaches the
+// artefact. No production package imports the parity harness or the oracle.
 func TestDependenciesAndImports(t *testing.T) {
 	mod, err := os.ReadFile("../../go.mod")
 	if err != nil {
@@ -156,35 +159,54 @@ func TestDependenciesAndImports(t *testing.T) {
 			inBlock = true
 		case inBlock && l == ")":
 			inBlock = false
-		case inBlock && l != "" && !strings.HasPrefix(l, "//"):
+		case inBlock && l != "" && !strings.HasPrefix(l, "//") && !strings.HasSuffix(l, "// indirect"):
 			reqs = append(reqs, strings.Fields(l)[0])
 		case strings.HasPrefix(l, "require "):
 			reqs = append(reqs, strings.Fields(l)[1])
 		}
 	}
-	if !slices.Equal(reqs, []string{"go.yaml.in/yaml/v3"}) {
-		t.Errorf("the module requires %q, want only go.yaml.in/yaml/v3", reqs)
+	const client, server = "github.com/eclipse/paho.mqtt.golang", "github.com/mochi-mqtt/server/v2"
+	if !slices.Equal(reqs, []string{"go.yaml.in/yaml/v3", client, server}) {
+		t.Errorf("the module requires %q, want only the YAML library, the MQTT client and the in-test MQTT broker", reqs)
 	}
-	if !strings.Contains(string(mod), "standard\n// library has no YAML reader") {
-		t.Error("go.mod does not say why the standard library does not cover YAML")
+	for _, why := range []string{"standard\n// library has no YAML reader", "standard library has no MQTT client", "standard library has no\n// MQTT broker"} {
+		if !strings.Contains(string(mod), why) {
+			t.Errorf("go.mod does not say why the standard library does not cover it: %q", why)
+		}
 	}
-	for _, dir := range []string{".", "../device", "../../cmd/solcharge"} {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
-		for _, f := range files {
-			if strings.HasSuffix(f, "_test.go") {
-				continue
-			}
-			af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ImportsOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, im := range af.Imports {
-				path, _ := strconv.Unquote(im.Path.Value)
-				if strings.HasSuffix(path, "internal/parity") || strings.HasSuffix(path, "internal/oracle") {
-					t.Errorf("%s imports %s", f, path)
-				}
+	err = filepath.WalkDir("../..", func(f string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "engine" || strings.HasPrefix(d.Name(), ".") && f != "../..") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(f, ".go") || strings.HasSuffix(f, "_test.go") {
+			return nil
+		}
+		af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		dir := filepath.ToSlash(filepath.Dir(f))
+		for _, im := range af.Imports {
+			path, _ := strconv.Unquote(im.Path.Value)
+			switch {
+			case strings.HasPrefix(path, client) && !strings.HasSuffix(dir, "internal/broker"):
+				t.Errorf("%s imports the MQTT client; only the broker link may", f)
+			case strings.HasPrefix(path, server) && !strings.HasSuffix(dir, "internal/broker/brokertest"):
+				t.Errorf("%s imports the in-test MQTT broker outside a test", f)
+			case strings.HasSuffix(path, "internal/broker/brokertest"):
+				t.Errorf("%s imports the in-test broker outside a test", f)
+			case strings.HasPrefix(dir, "../../internal/oracle") || strings.HasPrefix(dir, "../../internal/parity"):
+			case strings.HasSuffix(path, "internal/parity") || strings.HasSuffix(path, "internal/oracle"):
+				t.Errorf("%s imports %s", f, path)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

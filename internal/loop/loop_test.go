@@ -18,7 +18,9 @@ import (
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
-const fixture = `site:
+const fixture = `broker:
+  url: tcp://broker.invalid:1883
+site:
   zone: Europe/London
   hard_limit_a: 40
   import_limit_w: 0

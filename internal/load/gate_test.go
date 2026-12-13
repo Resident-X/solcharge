@@ -18,7 +18,9 @@ import (
 // The fixture: a 40 A site with a 5000 W import limit and one charger on a
 // 20 A circuit. At 230 V its floor is 1380 W, its step 115 W and its most
 // 4600 W.
-const fixture = `site:
+const fixture = `broker:
+  url: tcp://broker.invalid:1883
+site:
   zone: Europe/London
   hard_limit_a: SITE_A
   import_limit_w: LIMIT_W
@@ -112,6 +114,10 @@ func (s *meter) Grid() site.Reading {
 	defer s.mu.Unlock()
 	return s.m.Grid
 }
+
+func (s *meter) PV() site.Reading { return site.Reading{} }
+
+func (s *meter) Draw(string) (site.Reading, bool) { return site.Reading{}, false }
 
 func (s *meter) PeakCapW() float64 {
 	s.mu.Lock()

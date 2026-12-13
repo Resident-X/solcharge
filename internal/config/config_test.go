@@ -13,7 +13,9 @@ import (
 )
 
 // validFile sets every value a file must set, and one tuning value.
-const validFile = `site:
+const validFile = `broker:
+  url: tcp://broker.invalid:1883
+site:
   hard_limit_a: 40
   import_limit_w: 5000
   import_limit_time: 45s
@@ -415,8 +417,8 @@ func TestNeverRunnableCombinationRefused(t *testing.T) {
 				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n")
 			rep := refused(t, file, [2]string{c.path, "can never run"})
 			for _, p := range rep {
-				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 20") &&
-					strings.Contains(p.Message, "loads[0].hard_limit_a, line 19") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
+				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 22") &&
+					strings.Contains(p.Message, "loads[0].hard_limit_a, line 21") && strings.Contains(p.Message, "site.hard_limit_a, line 4")) {
 					t.Errorf("the refusal does not name the step and both limits by their place: %s", p)
 				}
 			}

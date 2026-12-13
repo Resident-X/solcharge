@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -66,9 +67,47 @@ type Site struct {
 	// entitled to grid draw is stopped.
 	FallbackGrace time.Duration
 	Grid          Binding
+	// Solar is the site's solar generation, an optional measurement: its
+	// Topic is empty when the file binds none. Surplus never depends on it
+	// (REQ-SITE-MEASUREMENTS-001.C2).
+	Solar Binding
 	// Zone is the site's local time zone, which local windows and local days
 	// are reckoned in (REQ-LOCAL-TIME-001).
 	Zone *time.Location
+}
+
+// Broker is how the system reaches the site's message broker
+// (DEC-SITE-MEASUREMENTS-FROM-THE-BROKER). The password is never in the file:
+// it is read from the environment variable [PasswordEnv], or else from the
+// file PasswordFile names.
+type Broker struct {
+	// URL is the broker's address, tcp://host:port or ssl://host:port.
+	URL string
+	// Username is empty for a broker that takes none.
+	Username string
+	// PasswordFile is the file holding the password, empty for none.
+	PasswordFile string
+}
+
+// PasswordEnv is the environment variable whose value, when set, is the
+// broker password, over any password file.
+const PasswordEnv = "SOLCHARGE_MQTT_PASSWORD"
+
+// Password is the broker password: the environment variable [PasswordEnv]
+// where getenv finds it set, else the password file's contents with
+// surrounding white space trimmed, else none.
+func (b Broker) Password(getenv func(string) (string, bool)) (string, error) {
+	if p, ok := getenv(PasswordEnv); ok {
+		return p, nil
+	}
+	if b.PasswordFile == "" {
+		return "", nil
+	}
+	raw, err := os.ReadFile(b.PasswordFile)
+	if err != nil {
+		return "", fmt.Errorf("cannot read the broker password file (broker.password_file): %w", err)
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // Load is one controlled load (DEF-CONTROLLED-LOAD).
@@ -101,6 +140,7 @@ type Load struct {
 // a copy of the struct carries the same values it read
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 type Installation struct {
+	broker Broker
 	site   Site
 	loads  []Load
 	tuning Tuning
@@ -113,6 +153,9 @@ type Installation struct {
 // Accepted reports whether the validate command's own reading accepted this
 // installation: true only for one [Parse] gave, never for one built by hand.
 func (in *Installation) Accepted() bool { return in != nil && in.accepted }
+
+// Broker is how the system reaches the site's message broker.
+func (in *Installation) Broker() Broker { return in.broker }
 
 // Site is a copy of the site's part of the installation.
 func (in *Installation) Site() Site { return in.site }
@@ -165,8 +208,10 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys        = []string{"site", "loads", "tuning"}
-	siteKeys       = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
+	topKeys        = []string{"broker", "site", "loads", "tuning"}
+	brokerKeys     = []string{"url", "username", "password_file"}
+	siteKeys       = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid", "solar"}
+	sourceKeys     = []string{"topic", "field", "unit", "scale", "sign"}
 	bindingKeys    = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	plausibleKeys  = []string{"min_w", "max_w"}
 	loadKeys       = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections"}
@@ -215,7 +260,7 @@ func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
 	}
 	top := r.section(root, root, "", topKeys)
 	f := &file{site: top.sub("site", siteKeys), tuning: top.sub("tuning", TuningKeys())}
-	in := &Installation{site: readSite(f.site), tuning: readTuning(f.tuning)}
+	in := &Installation{broker: readBroker(top.sub("broker", brokerKeys)), site: readSite(f.site), tuning: readTuning(f.tuning)}
 	f.in = in
 	in.loads = f.readLoads(top, reg)
 	if rep := r.sorted(); len(rep) > 0 {
@@ -262,9 +307,35 @@ func readSite(s *section) Site {
 	if st.FallbackGrace, ok = s.duration("fallback_grace", false); !ok && !s.has("fallback_grace") {
 		s.missing("fallback_grace", "how long data may stay stale before a load is stopped"+noDefault)
 	}
-	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set")
+	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set", "")
+	if s.has("solar") {
+		st.Solar = readBinding(s.sub("solar", bindingKeys), "the broker topic the site's solar generation is read from must be set", "")
+	}
 	st.Zone = readZone(s)
 	return st
+}
+
+// readBroker reads how the system reaches the site's message broker. Its
+// address is required, since every site measurement is read from it; the
+// password is never in the file.
+func readBroker(s *section) Broker {
+	var b Broker
+	if raw, ok := s.text("url"); ok {
+		u, err := url.Parse(raw)
+		switch {
+		case err != nil || u.Scheme != "tcp" && u.Scheme != "ssl":
+			s.r.add(s.vals["url"], join(s.path, "url"), "%q is not a broker address; write it as tcp://host:port, or ssl://host:port for an encrypted connection", raw)
+		case u.Hostname() == "" || u.Port() == "" || u.User != nil || u.Path != "" || u.RawQuery != "":
+			s.r.add(s.vals["url"], join(s.path, "url"), "%q must name only the broker's host and port, as tcp://host:port; credentials go in username and password_file", raw)
+		default:
+			b.URL = raw
+		}
+	} else if !s.has("url") {
+		s.missing("url", "the address of the message broker every site measurement is read from (tcp://host:port)")
+	}
+	b.Username, _ = s.text("username")
+	b.PasswordFile, _ = s.text("password_file")
+	return b
 }
 
 // readZone reads the site's local time zone: a name from the standard zone
@@ -288,12 +359,24 @@ func readZone(s *section) *time.Location {
 
 // readBinding reads a measurement binding. Its freshness bound and plausible
 // range bound safety and must be set; its source (topic and unit) must be set
-// when sourceWhy, which says why, is not empty.
-func readBinding(s *section, sourceWhy string) Binding {
+// when sourceWhy, which says why, is not empty. When noSource, which says
+// why, is not empty, the measurement has another source and any broker
+// source the file gives it is refused, so none is silently ignored.
+func readBinding(s *section, sourceWhy, noSource string) Binding {
 	b := Binding{Scale: 1}
 	var ok bool
-	b.Topic, _ = s.text("topic")
-	if sourceWhy != "" || s.has("topic") || s.has("unit") || s.has("field") {
+	if noSource != "" {
+		for _, k := range sourceKeys {
+			if s.has(k) {
+				s.r.add(s.keys[k], join(s.path, k), "%s", noSource)
+			}
+		}
+	} else {
+		b.Topic, _ = s.text("topic")
+	}
+	switch {
+	case noSource != "":
+	case sourceWhy != "" || s.has("topic") || s.has("unit") || s.has("field"):
 		if !s.has("topic") {
 			if sourceWhy == "" {
 				sourceWhy = "the broker topic this measurement is read from must be set"
@@ -303,21 +386,23 @@ func readBinding(s *section, sourceWhy string) Binding {
 		if b.Unit, ok = s.oneOf("unit", "W", "kW"); !ok && !s.has("unit") {
 			s.missing("unit", "the unit the source reports in (W or kW) must be set")
 		}
-	} else {
+	default:
 		for _, k := range []string{"scale", "sign"} {
 			if s.has(k) {
 				s.r.add(s.vals[k], join(s.path, k), "applies only to a measurement read from a broker topic")
 			}
 		}
 	}
-	b.Field, _ = s.text("field")
-	if s.has("scale") {
-		if b.Scale, ok = s.atLeast("scale", 0, true); !ok {
-			b.Scale = 1
+	if noSource == "" {
+		b.Field, _ = s.text("field")
+		if s.has("scale") {
+			if b.Scale, ok = s.atLeast("scale", 0, true); !ok {
+				b.Scale = 1
+			}
 		}
-	}
-	if sign, ok := s.oneOf("sign", "as-is", "inverted"); ok {
-		b.Inverted = sign == "inverted"
+		if sign, ok := s.oneOf("sign", "as-is", "inverted"); ok {
+			b.Inverted = sign == "inverted"
+		}
 	}
 	if b.Freshness, ok = s.duration("freshness", false); !ok && !s.has("freshness") {
 		s.missing("freshness", "how old a reading may be and still count"+noDefault)
@@ -376,11 +461,17 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 	}
 	decl, known := readType(s, reg)
 	l.Declaration = decl
-	why := ""
-	if known && !decl.Reports(device.MeasureDraw) {
+	why, other := "", ""
+	switch {
+	case known && !decl.Reports(device.MeasureDraw):
 		why = fmt.Sprintf("device type %s does not report its own draw, so the load has no source for it: its draw must be read from a broker topic", decl.Type)
+	case known:
+		// DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS: a load's draw is measured
+		// from its own source, so a broker binding beside a device that
+		// reports its own draw would never be read.
+		other = fmt.Sprintf("device type %s reports its own draw, so the load's draw is not read from the broker; remove this item", decl.Type)
 	}
-	l.Draw = readBinding(s.sub("draw", bindingKeys), why)
+	l.Draw = readBinding(s.sub("draw", bindingKeys), why, other)
 	if !known {
 		// Nothing below can be judged without the declaration; still report
 		// what is wrong with the items themselves.

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
@@ -142,6 +143,8 @@ func TestRunControlsThroughDrivers(t *testing.T) {
 	m := loadtest.New(load.Report{})
 	drivers["ocpp-charger"] = func(config.Load) (load.Driver, error) { return m, nil }
 	defer delete(drivers, "ocpp-charger")
+	fakeBroker(t, nil)
+	getenv = func(k string) (string, bool) { return "pw", k == config.PasswordEnv }
 	wait := stopped
 	defer func() { stopped = wait }()
 	stopped = func() {}
@@ -156,5 +159,92 @@ func TestRunControlsThroughDrivers(t *testing.T) {
 		if p.Command().W > 0 {
 			t.Errorf("the control mode, with no commissioning pass and no site reading, passed %+v", p.Command())
 		}
+	}
+}
+
+// link is a broker connection the control mode was given in a test.
+type link struct{ closed bool }
+
+func (l *link) Close() { l.closed = true }
+
+// fakeBroker stands in for the site's message broker for one test: each
+// connection is recorded and, where deliver is set, handed messages before
+// connect returns; the password environment variable reads as unset.
+func fakeBroker(t *testing.T, deliver func(func(broker.Message))) (*[]broker.Options, *link) {
+	t.Helper()
+	var seen []broker.Options
+	l := &link{}
+	was, wasEnv := connect, getenv
+	t.Cleanup(func() { connect, getenv = was, wasEnv })
+	getenv = func(string) (string, bool) { return "", false }
+	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
+		seen = append(seen, o)
+		if deliver != nil {
+			deliver(handle)
+		}
+		return l, nil
+	}
+	return &seen, l
+}
+
+// DEC-SITE-MEASUREMENTS-FROM-THE-BROKER, REQ-DECISION-TIMING-001.C1: the control mode connects to the broker
+// the installation configuration names, with its username and the password
+// from the environment or the password file, subscribes to every bound
+// measurement's topic, and hands each measurement that arrives to the control
+// loop, which decides on it at once; it disconnects when it stops. An
+// unreadable password file refuses the run.
+func TestRunReadsTheSiteFromTheBroker(t *testing.T) {
+	pw := filepath.Join(t.TempDir(), "pw")
+	if err := os.WriteFile(pw, []byte("s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := writeEdited(t, "  password_file: /etc/solcharge/broker-password\n", "  password_file: "+pw+"\n")
+	m := loadtest.New(load.Report{})
+	runs := 0
+	drivers["ocpp-charger"] = func(config.Load) (load.Driver, error) {
+		if runs++; runs > 1 {
+			return loadtest.New(load.Report{}), nil // a later run's own
+		}
+		return m, nil
+	}
+	defer delete(drivers, "ocpp-charger")
+	var deliver func(broker.Message)
+	seen, l := fakeBroker(t, func(h func(broker.Message)) { deliver = h })
+	wait := stopped
+	defer func() { stopped = wait }()
+	before := 0
+	stopped = func() {
+		before = len(m.Sent())
+		deliver(broker.Message{Topic: "site/grid", Payload: []byte(`{"power": -500}`)})
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", path}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("%d connections, want 1", len(*seen))
+	}
+	o := (*seen)[0]
+	if o.URL != "tcp://broker.example:1883" || o.Username != "solcharge" || o.Password != "s3cret" || len(o.Topics) != 1 || o.Topics[0] != "site/grid" {
+		t.Errorf("connected with %+v", o)
+	}
+	if len(m.Sent()) != before+1 {
+		t.Errorf("a measurement that arrived was not decided on at once: %d commands before it, %d after", before, len(m.Sent()))
+	}
+	if !l.closed {
+		t.Error("the broker connection was not closed when the control mode stopped")
+	}
+
+	getenv = func(k string) (string, bool) { return "from-env", k == config.PasswordEnv }
+	stopped = func() {}
+	if code := run([]string{"run", path}, &out, &errOut); code != exitOK || (*seen)[1].Password != "from-env" {
+		t.Errorf("exit %d; the password from the environment was not used: %+v", code, (*seen)[1])
+	}
+
+	getenv = func(string) (string, bool) { return "", false }
+	errOut.Reset()
+	bad := writeEdited(t, "  password_file: /etc/solcharge/broker-password\n", "  password_file: "+pw+".absent\n")
+	if code := run([]string{"run", bad}, &out, &errOut); code != exitRefused || !strings.Contains(errOut.String(), "broker password file") {
+		t.Errorf("an unreadable password file: exit %d, %q", code, errOut.String())
 	}
 }

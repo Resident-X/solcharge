@@ -193,7 +193,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		if i == 0 {
 			p.siteFresh = v.cfg.SiteFresh(snap.grid, now)
 		}
-		in := v.rep.Inputs(snap.grid, snap.peakCapW)
+		in := snap.inputs(v.rep)
 		v.seen = v.cfg.RunState(in, now)
 		v.drawFresh = v.cfg.DrawFresh(v.rep.Draw, now)
 		if v.drawFresh {

@@ -123,6 +123,14 @@ func (s *Site) Grid() site.Reading {
 	return s.latest
 }
 
+// PV is the latest solar generation reading the site delivered: none, as the
+// simulated site has no solar meter.
+func (s *Site) PV() site.Reading { return site.Reading{} }
+
+// Draw is a load's draw as the site reads it: never, as each simulated
+// device's draw is reported by its own driver.
+func (s *Site) Draw(string) (site.Reading, bool) { return site.Reading{}, false }
+
 // SetPeakCap sets the standing policy's peak-import cap, zero for none.
 func (s *Site) SetPeakCap(w float64) {
 	s.mu.Lock()

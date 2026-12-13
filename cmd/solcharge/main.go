@@ -4,7 +4,8 @@
 // refused (DEC-INSTALLATION-CONFIG-STRICT-YAML, JRN-CONFIGURE-SITE-001.C1).
 // Its run command is the control mode: it refuses the same files with the
 // same report, and otherwise runs the control loop on the real clock over the
-// loads' compiled drivers until it is stopped.
+// loads' compiled drivers, on the site's measurements as the site's message
+// broker delivers them, until it is stopped.
 package main
 
 import (
@@ -15,12 +16,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
-	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/sitelink"
 )
 
 // Exit statuses.
@@ -83,9 +85,21 @@ var stopped = func() {
 	<-ch
 }
 
+// closer is a connection the control mode closes when it stops.
+type closer interface{ Close() }
+
+// connect connects to the site's message broker, handing each message it
+// delivers to handle through its one intake.
+var connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
+	return broker.Connect(o, handle)
+}
+
+// getenv reads the environment.
+var getenv = os.LookupEnv
+
 // control runs the control loop over an accepted installation until it is
-// stopped. The control mode holds no commissioning pass, so it starts and
-// raises no load.
+// stopped, on the site's measurements as the broker delivers them. The control
+// mode holds no commissioning pass, so it starts and raises no load.
 func control(path string, inst *config.Installation, stderr io.Writer) int {
 	ds := map[string]load.Driver{}
 	for _, l := range inst.Loads() {
@@ -101,25 +115,35 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		}
 		ds[l.Name] = d
 	}
-	loads, err := load.New(inst, clock.Real{}, noMeter{}, ds)
+	b := inst.Broker()
+	password, err := b.Password(getenv)
+	if err != nil {
+		say(stderr, "%s: %v\n", path, err)
+		return exitRefused
+	}
+	src := sitelink.New(inst, clock.Real{})
+	loads, err := load.New(inst, clock.Real{}, src, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
 	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Log: stderr})
+	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
+	// at once.
+	src.OnArrival(l.Measured)
 	l.Start()
+	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
+		ClientID: "solcharge", Topics: src.Topics()}, src.Receive)
+	if err != nil {
+		l.Stop()
+		say(stderr, "%s: %v\n", path, err)
+		return exitRefused
+	}
 	stopped()
+	link.Close()
 	l.Stop()
 	return exitOK
 }
-
-// noMeter is the site source of a version that reads no site meter yet: it
-// has received no grid reading, so the site reading is never fresh and the
-// gate starts and raises no load on it (REQ-RAISE-UNDER-CAP-001.C3).
-type noMeter struct{}
-
-func (noMeter) Grid() site.Reading { return site.Reading{} }
-func (noMeter) PeakCapW() float64  { return 0 }
 
 // say writes one message; a failed write to the terminal is not reported
 // anywhere else, so the exit status alone carries the verdict.
