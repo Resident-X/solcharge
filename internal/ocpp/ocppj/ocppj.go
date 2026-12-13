@@ -365,9 +365,11 @@ type ClearChargingProfileReq struct {
 	StackLevel             *int   `json:"stackLevel,omitempty"`
 }
 
-// MaxStackLevel is the configuration key giving the highest stack level a
-// charger accepts a charging profile at.
-const MaxStackLevel = "ChargingProfileMaxStackLevel"
+// The configuration keys used, as OCPP 1.6 names them (§9.1 core profile).
+const (
+	MeterValueSampleInterval = "MeterValueSampleInterval"
+	MeterValuesSampledData   = "MeterValuesSampledData"
+)
 
 // GetConfigurationReq asks for the values of the configuration keys it names.
 type GetConfigurationReq struct {

@@ -11,7 +11,6 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/ocpp/ocppj"
-	"github.com/Resident-X/solcharge/internal/simcp"
 )
 
 // relinks are the ways a charger's link is established anew between a
@@ -102,10 +101,11 @@ func TestRelinkBetweenKicksResendsNothingAboveFloor(t *testing.T) {
 
 // DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2: the driver
 // itself never sends a level above the floor on a link whose fail-safe is not
-// confirmed: a command the gate passed while the fail-safe was confirmed,
-// delivered after it stopped being confirmed on the same link (the charger's
-// clock found out of the tolerated skew), is sent at the floor.
-func TestDriverClampsToFloorOnUnconfirmedFailSafe(t *testing.T) {
+// confirmed, nor turns it into a lower one: a command the gate passed while
+// the fail-safe was confirmed, delivered after it stopped being confirmed on
+// the same link (the charger's clock found out of the tolerated skew), is not
+// sent at all and is reported not delivered.
+func TestDriverRefusesAboveFloorOnUnconfirmedFailSafe(t *testing.T) {
 	r := newRig(t)
 	r.connect(r.cp)
 	r.advance(10*time.Second, 5*time.Second)
@@ -128,11 +128,12 @@ func TestDriverClampsToFloorOnUnconfirmedFailSafe(t *testing.T) {
 	if ps[0].Command().W != 16*volts {
 		t.Fatalf("the gate passed %+v (%s), want 16 A on the snapshot's confirmed fail-safe", ps[0].Command(), ps[0].Reason())
 	}
-	got := limits(t, r.cp, k)
-	if len(got) == 0 {
-		t.Fatal("nothing was sent")
+	if got := limits(t, r.cp, k); len(got) != 0 {
+		t.Errorf("on an unconfirmed fail-safe the driver sent %v, want nothing", got)
 	}
-	noneAboveFloor(t, r, k, "on an unconfirmed fail-safe")
+	if rep := r.d.Report(); !rep.Refused {
+		t.Errorf("a command not sent: %+v, want it reported not delivered", rep)
+	}
 }
 
 // REQ-LINK-ESTABLISHMENT-001.C3: a new connection does not become current
@@ -173,11 +174,12 @@ func TestReplacedLinkWriteFinishesBeforeSwap(t *testing.T) {
 }
 
 // DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C4: on
-// establishment every default charging profile on connector 0 other than the
-// system's own fail-safe is cleared, whoever set it: one a vendor's cloud set
-// at a higher stack level, which would override the fail-safe, is cleared,
-// and one at the fail-safe's own stack level is replaced by it. The
-// fail-safe is never cleared by the clearing.
+// establishment one request clears every default charging profile on every
+// connector, whoever set it, and the system's own fail-safe is installed after
+// it: a profile a vendor's cloud left on connector 1 at a higher stack level,
+// which would override every limit set for the whole charger, is cleared with
+// those on connector 0, and after establishment nothing but the fail-safe
+// governs, on a reconnect as on the first link.
 func TestEstablishmentClearsEveryOtherDefaultProfile(t *testing.T) {
 	r := newRig(t)
 	vendor := func(id, stack int) ocppj.ChargingProfile {
@@ -185,12 +187,13 @@ func TestEstablishmentClearsEveryOtherDefaultProfile(t *testing.T) {
 			ChargingProfileKind: ocppj.Relative, ChargingSchedule: ocppj.ChargingSchedule{ChargingRateUnit: "A",
 				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: 32}}}}
 	}
-	r.cp.Install(0, vendor(77, 5))
-	r.cp.Install(0, vendor(55, 0))
-	if r.cp.LimitA() != 32 {
-		t.Fatalf("the vendor's profiles give %v A, want 32", r.cp.LimitA())
-	}
 	for range 2 { // and again on a reconnect, with the fail-safe kept from before
+		r.cp.Install(1, vendor(91, 3))
+		r.cp.Install(0, vendor(77, 5))
+		r.cp.Install(0, vendor(55, 0))
+		if r.cp.LimitA() != 32 {
+			t.Fatalf("the vendor's profiles give %v A, want 32", r.cp.LimitA())
+		}
 		k := len(r.cp.Calls())
 		r.connect(r.cp)
 		if got := r.cp.Profiles(); !slices.Equal(got, []int{1}) {
@@ -199,6 +202,7 @@ func TestEstablishmentClearsEveryOtherDefaultProfile(t *testing.T) {
 		if r.cp.LimitA() > floorA {
 			t.Errorf("after establishment the charger's limit is %v A, above its floor", r.cp.LimitA())
 		}
+		var clears []ocppj.ClearChargingProfileReq
 		for _, c := range r.cp.Calls()[k:] {
 			if c.Action != ocppj.ClearChargingProfile {
 				continue
@@ -207,34 +211,21 @@ func TestEstablishmentClearsEveryOtherDefaultProfile(t *testing.T) {
 			if err := json.Unmarshal(c.Payload, &req); err != nil {
 				t.Fatal(err)
 			}
-			if req.ChargingProfilePurpose != ocppj.TxProfile && (req.StackLevel == nil || *req.StackLevel < 1 || req.ID != nil) {
-				t.Errorf("a clear that could reach the fail-safe: %s", c.Payload)
+			clears = append(clears, req)
+		}
+		defaults := 0
+		for _, req := range clears {
+			if req.ChargingProfilePurpose == ocppj.TxDefaultProfile {
+				defaults++
+				if req.ConnectorID != nil || req.StackLevel != nil || req.ID != nil {
+					t.Errorf("the clear of default profiles names %+v, want no connector, stack level or id", req)
+				}
 			}
+		}
+		if defaults != 1 {
+			t.Errorf("clears of default profiles: %d, want one", defaults)
 		}
 		r.cp.DropLink()
 		eventually(t, "the driver sees the link dropped", func() bool { return r.d.Report().Link.IsZero() })
-	}
-}
-
-// REQ-LINK-ESTABLISHMENT-001.C1, DEC-CHARGER-ADMISSION-AND-PAUSE: a charger
-// that does not report the highest stack level it takes a profile at cannot
-// have a default limit set above its fail-safe cleared, so it lacks a
-// capability its declaration relies on: reported, and never commanded.
-func TestNoMaxStackLevelIsMissingCapability(t *testing.T) {
-	r := newRig(t)
-	cp := simcp.New(simcp.Options{URL: r.url, ID: "wallbox", Clock: r.clk, MaxStackLevel: -1})
-	cp.Plug(true)
-	r.site.Register(cp)
-	t.Cleanup(cp.Close)
-	r.use(cp)
-	r.connect(cp)
-	r.advance(10*time.Second, 5*time.Second)
-	if rep := r.d.Report(); !has(rep, load.MissingCapability) {
-		t.Fatalf("a charger not giving its highest stack level: %+v, want a missing capability", rep)
-	}
-	k := len(cp.Calls())
-	r.pass(amps(16), core.BindingLatest)
-	if got := limits(t, cp, k); len(got) != 0 {
-		t.Errorf("a charger lacking a capability was sent %v", got)
 	}
 }

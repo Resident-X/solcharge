@@ -138,23 +138,22 @@ func (d *Driver) nextLinkLocked() time.Time {
 // to a charger that is not connected, cannot be read, or lacks a capability
 // its declaration relies on (REQ-LINK-ESTABLISHMENT-001.C1).
 func (d *Driver) Send(p load.Passed) error {
-	if err := d.Accepts(p); err != nil {
-		return err
-	}
 	d.mu.Lock()
 	l := d.cur
 	var err error
-	switch {
-	case l == nil, l.replaced:
-		err = errNotConnected
-	case !p.Link().Equal(l.at):
-		err = load.ErrStaleLink
-	case l.missing != "":
-		err = errMissing
-	case !l.readable():
-		err = errUnreadable
-	default:
-		l.want, l.wanted = p, true
+	if l == nil || l.replaced {
+		if err = d.Accepts(p); err == nil {
+			err = errNotConnected
+		}
+	} else if err = d.AcceptsOn(p, l.at); err == nil {
+		switch {
+		case l.missing != "":
+			err = errMissing
+		case !l.readable():
+			err = errUnreadable
+		default:
+			l.want, l.wanted = p, true
+		}
 	}
 	d.mu.Unlock()
 	if err != nil {

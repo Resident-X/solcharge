@@ -506,13 +506,14 @@ func (l *link) begin() func() {
 // establish runs one link establishment (REQ-LINK-ESTABLISHMENT-001): first
 // any charging profile the charger kept from before is cleared, so a limit
 // above the floor set on an earlier link never governs it: every transaction
-// profile, and every default profile on connector 0 above the fail-safe's
-// stack level, whoever set it (DEC-CHARGER-ADMISSION-AND-PAUSE); then its own
-// default limit, at no more than its floor, is installed as its fail-safe,
-// armed only on the charger accepting it on this link; then its clock and
-// identity, where it has not booted on this link, and its readings are asked
-// for. A charger that has no smart charging lacks a capability its
-// declaration relies on and is reported, never commanded.
+// profile, then, in one request naming no connector and no stack level, every
+// default profile on every connector, whoever set it
+// (DEC-CHARGER-ADMISSION-AND-PAUSE); then its own default limit, at no more
+// than its floor, is installed as its fail-safe, armed only on the charger
+// accepting it on this link; then its clock and identity, where it has not
+// booted on this link, and its readings are asked for. A charger that has no
+// smart charging lacks a capability its declaration relies on and is
+// reported, never commanded.
 func (l *link) establish() {
 	defer l.begin()()
 	d := l.d
@@ -522,35 +523,10 @@ func (l *link) establish() {
 	d.mu.Unlock()
 	same := func() bool { return l.gen == gen }
 	one := 1
-	clear := func(req ocppj.ClearChargingProfileReq) bool {
+	for _, purpose := range []string{ocppj.TxProfile, ocppj.TxDefaultProfile} {
 		var conf ocppj.StatusConf
-		if err := l.call(ocppj.ClearChargingProfile, req, &conf, same); err != nil {
+		if err := l.call(ocppj.ClearChargingProfile, ocppj.ClearChargingProfileReq{ChargingProfilePurpose: purpose}, &conf, same); err != nil {
 			l.failed(gen, "clearing the charging profiles it kept", err)
-			return false
-		}
-		return true
-	}
-	if !clear(ocppj.ClearChargingProfileReq{ChargingProfilePurpose: ocppj.TxProfile}) {
-		return
-	}
-	var gc ocppj.GetConfigurationConf
-	if err := l.call(ocppj.GetConfiguration, ocppj.GetConfigurationReq{Key: []string{ocppj.MaxStackLevel}}, &gc, same); err != nil {
-		l.failed(gen, "reading the highest stack level it takes a charging profile at", err)
-		return
-	}
-	top, ok := maxStackLevel(gc)
-	if !ok {
-		d.mu.Lock()
-		if l.gen == gen {
-			l.missing = "it does not report the highest stack level it takes a charging profile at (" + ocppj.MaxStackLevel +
-				"), so a default limit set above its fail-safe could not be cleared"
-		}
-		d.mu.Unlock()
-		return
-	}
-	zero := 0
-	for level := 1; level <= top; level++ {
-		if !clear(ocppj.ClearChargingProfileReq{ConnectorID: &zero, ChargingProfilePurpose: ocppj.TxDefaultProfile, StackLevel: ptr(level)}) {
 			return
 		}
 	}
@@ -562,8 +538,8 @@ func (l *link) establish() {
 		_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.BootNotification}, nil, same)
 	}
 	interval := strconv.Itoa(max(1, int(d.c.tuning.ReportInterval/time.Second)))
-	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: "MeterValueSampleInterval", Value: interval}, nil, same)
-	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: "MeterValuesSampledData",
+	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValueSampleInterval, Value: interval}, nil, same)
+	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValuesSampledData,
 		Value: ocppj.Power + "," + ocppj.Current + "," + ocppj.Voltage + "," + ocppj.Energy}, nil, same)
 	_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.StatusNotification, ConnectorID: &one}, nil, same)
 	_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.MeterValues, ConnectorID: &one}, nil, same)
@@ -572,19 +548,6 @@ func (l *link) establish() {
 		l.established = true
 	}
 	d.mu.Unlock()
-}
-
-// maxStackLevel is the highest stack level the charger takes a charging
-// profile at, as its configuration gives it; false where it does not give one.
-func maxStackLevel(c ocppj.GetConfigurationConf) (int, bool) {
-	for _, kv := range c.ConfigurationKey {
-		if kv.Key != ocppj.MaxStackLevel || kv.Value == nil {
-			continue
-		}
-		n, err := strconv.Atoi(*kv.Value)
-		return n, err == nil && n >= 0
-	}
-	return 0, false
 }
 
 // failed records a call of the establishment that failed: an action the
@@ -698,17 +661,20 @@ func (l *link) on(gen int, at time.Time) bool { return l.gen == gen && l.at.Equa
 // limit sends a limit of a amps on the establishment gen, made at at, where
 // it differs from the last sent, or the last is due a refresh; force sends it
 // regardless. Every limit lapses to the fail-safe within the declared
-// fail-safe time unless refreshed. Whatever the gate passed, nothing above the
-// floor is sent while the fail-safe is not confirmed on this link: a level
-// above it is lowered to the floor, and one that loses its confirmation
-// before it goes out is not sent (DEC-CHARGER-ADMISSION-AND-PAUSE,
-// REQ-LINK-ESTABLISHMENT-001.C2). It reports whether the charger accepted it.
+// fail-safe time unless refreshed. A limit above the floor is sent only while
+// the fail-safe is confirmed on this link, judged again as it goes out: one
+// that is not is never sent nor turned into a lower one, but reported as not
+// delivered, and the charger stays at its fail-safe, at no more than the floor
+// (DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2). It reports
+// whether the charger accepted it.
 func (l *link) limit(gen int, at time.Time, a float64, force bool) bool {
 	d := l.d
 	now := d.c.clk.Now()
 	d.mu.Lock()
 	if a > d.floorA && !l.confirmed() {
-		a = d.floorA
+		l.withheldLocked(gen, at)
+		d.mu.Unlock()
+		return false
 	}
 	due := force || !l.sent || l.sentA != a || now.Sub(l.sentAt) >= d.refresh()
 	accepted := !l.refused
@@ -727,7 +693,11 @@ func (l *link) limit(gen int, at time.Time, a float64, force bool) bool {
 		func() bool { return l.on(gen, at) && (a <= d.floorA || l.confirmed()) })
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if l.gen != gen || errors.Is(err, errWithheld) {
+	if errors.Is(err, errWithheld) {
+		l.withheldLocked(gen, at)
+		return false
+	}
+	if l.gen != gen {
 		return false
 	}
 	if unsupported(err) {
@@ -737,6 +707,16 @@ func (l *link) limit(gen int, at time.Time, a float64, force bool) bool {
 	l.sent, l.sentA, l.sentAt = true, a, now
 	l.refused = err != nil || conf.Status != "Accepted"
 	return !l.refused
+}
+
+// withheldLocked records a limit not sent on the establishment gen, made at
+// at, where that is still the link's: the command is reported not delivered,
+// so the core never believes a level the charger did not receive. The caller
+// holds the driver's mutex.
+func (l *link) withheldLocked(gen int, at time.Time) {
+	if l.on(gen, at) {
+		l.refused = true
+	}
 }
 
 // pause pauses the charger by a zero-amp limit and, only where it does not
@@ -789,5 +769,3 @@ func (l *link) start(gen int, at time.Time) {
 	}
 	d.mu.Unlock()
 }
-
-func ptr[T any](v T) *T { return &v }

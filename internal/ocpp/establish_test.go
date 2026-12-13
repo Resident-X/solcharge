@@ -21,14 +21,13 @@ func actions(cp *simcp.ChargePoint, k int) []string {
 }
 
 // clearsFirst is the index of the first SetChargingProfile among got, where
-// every call before it clears kept profiles or reads the charger's highest
-// stack level, and the first clears; -1 where they do not.
+// every call before it clears kept profiles; -1 where they do not.
 func clearsFirst(got []string) int {
 	for i, a := range got {
 		switch {
 		case a == ocppj.SetChargingProfile && i > 0:
 			return i
-		case a == ocppj.ClearChargingProfile, a == ocppj.GetConfiguration && i > 0:
+		case a == ocppj.ClearChargingProfile:
 		default:
 			return -1
 		}

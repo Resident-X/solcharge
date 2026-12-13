@@ -41,8 +41,8 @@ type Options struct {
 	// Vendor, Model and Serial are the identity it gives.
 	Vendor, Model, Serial string
 	// MaxStackLevel is the highest stack level it takes a charging profile
-	// at (8 where zero), which it reports as its configuration; below zero, it
-	// takes any and reports none.
+	// at (8 where zero), which it reports as its ChargeProfileMaxStackLevel
+	// configuration key; below zero, it takes any and reports none.
 	MaxStackLevel int
 }
 
@@ -355,7 +355,13 @@ func (cp *ChargePoint) limitLocked(at time.Time) float64 {
 		if pa != pb {
 			return pa // a transaction's own profile overrides a default one
 		}
-		return a.StackLevel > b.StackLevel
+		if ca, cb := a.connector != 0, b.connector != 0; ca != cb {
+			return ca // one on the connector overrides one for the whole charge point
+		}
+		if a.StackLevel != b.StackLevel {
+			return a.StackLevel > b.StackLevel
+		}
+		return a.ChargingProfileID < b.ChargingProfileID
 	})
 	for _, id := range ids {
 		p := cp.profiles[id]
@@ -646,28 +652,19 @@ func (cp *ChargePoint) answerLocked(m ocppj.Message) ([]byte, func()) {
 		var req ocppj.ChangeConfigurationReq
 		_ = ocppj.Decode(m.Payload, &req)
 		switch req.Key {
-		case "MeterValueSampleInterval":
+		case ocppj.MeterValueSampleInterval:
 			if n, err := strconv.Atoi(req.Value); err == nil && n > 0 {
 				cp.meterEvery = time.Duration(n) * time.Second
 			}
 			return status(m, "Accepted"), nil
-		case "MeterValuesSampledData":
+		case ocppj.MeterValuesSampledData:
 			return status(m, "Accepted"), nil
 		}
 		return status(m, "NotSupported"), nil
 	case ocppj.GetConfiguration:
 		var req ocppj.GetConfigurationReq
 		_ = ocppj.Decode(m.Payload, &req)
-		var conf ocppj.GetConfigurationConf
-		for _, k := range req.Key {
-			if k != ocppj.MaxStackLevel || cp.o.MaxStackLevel < 0 {
-				conf.UnknownKey = append(conf.UnknownKey, k)
-				continue
-			}
-			v := strconv.Itoa(cp.o.MaxStackLevel)
-			conf.ConfigurationKey = append(conf.ConfigurationKey, ocppj.KeyValue{Key: k, Readonly: true, Value: &v})
-		}
-		b, _ := ocppj.EncodeResult(m.ID, conf)
+		b, _ := ocppj.EncodeResult(m.ID, cp.configurationLocked(req.Key))
 		return b, nil
 	case ocppj.TriggerMessage:
 		return cp.triggerLocked(m)
@@ -675,6 +672,39 @@ func (cp *ChargePoint) answerLocked(m ocppj.Message) ([]byte, func()) {
 		return cp.remoteLocked(m)
 	}
 	return ocppj.EncodeError(m.ID, ocppj.NotImplemented, errNotImplemented.Error()), nil
+}
+
+// maxStackLevelKey is the configuration key OCPP 1.6 gives the highest stack
+// level a charge point takes a charging profile at (§9.4.1 smart charging).
+const maxStackLevelKey = "ChargeProfileMaxStackLevel"
+
+// configurationLocked answers a request for the configuration keys named, or
+// for every key it has where none is named: only keys OCPP 1.6 defines, each
+// other named key reported unknown.
+func (cp *ChargePoint) configurationLocked(keys []string) ocppj.GetConfigurationConf {
+	values := map[string]string{
+		ocppj.MeterValueSampleInterval: strconv.Itoa(int(cp.meterEvery / time.Second)),
+		ocppj.MeterValuesSampledData:   ocppj.Power + "," + ocppj.Current + "," + ocppj.Voltage + "," + ocppj.Energy,
+	}
+	if cp.o.MaxStackLevel >= 0 {
+		values[maxStackLevelKey] = strconv.Itoa(cp.o.MaxStackLevel)
+	}
+	if len(keys) == 0 {
+		for k := range values {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+	}
+	var conf ocppj.GetConfigurationConf
+	for _, k := range keys {
+		v, ok := values[k]
+		if !ok {
+			conf.UnknownKey = append(conf.UnknownKey, k)
+			continue
+		}
+		conf.ConfigurationKey = append(conf.ConfigurationKey, ocppj.KeyValue{Key: k, Readonly: k == maxStackLevelKey, Value: &v})
+	}
+	return conf
 }
 
 // status is the answer to m carrying only a status.
@@ -698,6 +728,9 @@ func (cp *ChargePoint) profileLocked(m ocppj.Message) ([]byte, func()) {
 		cp.installLocked(req.ConnectorID, req.CsChargingProfiles)
 		return status(m, "Accepted"), func() { cp.reconcileLocked(false) }
 	}
+	// A clear matches on every field it names, as OCPP 1.6 has it: one naming
+	// no connector clears on every connector, connector 0 included, and one
+	// naming no stack level clears at every level.
 	var req ocppj.ClearChargingProfileReq
 	_ = ocppj.Decode(m.Payload, &req)
 	cleared := false
