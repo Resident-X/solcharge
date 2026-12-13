@@ -2,11 +2,11 @@ id: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY.C1
 type: criterion
 title: The safety check fails a command that keeps or raises a load above the import limit
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  When fresh site measurements have shown import above the configured site import limit for longer than the configured time, the safety check fails any command that keeps a controlled load at or raises it above its level before that time, and passes a command that reduces it. Proven by hand-made decisions on each side, and by every existing core test passing the new rule. Out of scope: how the core chooses the reduction.
+text: |
+  When fresh site readings have shown import above the configured site import limit for at least the configured cap time, and the latest fresh reading is still above it, the safety check fails a command for the load that is neither off nor strictly below the command in force when the stretch above the limit began, and passes one that is. The stretch starts at the first fresh reading above the limit and ends at the first fresh reading at or below it; stale readings neither start, end nor judge it. Proven by hand-made decisions just before and at the cap time, kept, raised and reduced, and by every existing core test passing the new rule. Out of scope: how the core chooses the reduction, and several loads.
 links:
   - target: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY
     type: criterion-of
