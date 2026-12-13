@@ -664,7 +664,7 @@ func TestRaiseWhileLostFails(t *testing.T) {
 	}
 }
 
-// REQ-NO-OVERSTATED-SURPLUS-001.C3: a command above the load's floor
+// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR: a command above the load's floor
 // while its fail-safe is not confirmed armed fails, a reduction to a level
 // still above the floor included; one at the floor passes.
 func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {

@@ -197,10 +197,11 @@ func TestMinimumOffHoldGivesWayToARequest(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001.C1, OBL-SAFETY-001.C2: a forced run neither starts while
-// the site's measurement is stale or missing, nor raises before the load's
-// last change is confirmed, and its start is limited to the headroom under
-// the lowest import cap in force; each is named.
+// REQ-RAISE-UNDER-CAP-001.C3, OBL-SAFETY-001.C2, REQ-RAISE-UNDER-CAP-001.C2:
+// a forced run neither starts while the site's measurement is stale or
+// missing, nor raises before the load's last change is confirmed, and its
+// start is limited to the headroom under the lowest import cap in force; each
+// is named.
 // REQ-RAISE-UNDER-CAP-001.C1, REQ-REQUEST-PROMPTNESS-001.C2
 func TestForcedRunWaitsForFreshDataConfirmationAndCapHeadroom(t *testing.T) {
 	forced := core.Request{Kind: core.RequestForced, W: 5000}
@@ -290,7 +291,8 @@ func TestImportLimitOverridesProtectionsAndThePeakCapDoesNot(t *testing.T) {
 	})
 }
 
-// REQ-CAP-REDUCTION-001.C4: on a tie the import limit is named
+// REQ-CAP-REDUCTION-001.C4, OBL-SAFETY-001.C15, DEF-BINDING-CONSTRAINT: on a
+// tie the import limit is named
 // over a device protection: a site import limit whose reduction lands exactly
 // on the floor a declared minimum on time also holds names the import limit;
 // the protection alone at the floor names the device protection.

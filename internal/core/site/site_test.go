@@ -17,7 +17,7 @@ func reading(w float64, received time.Time) Reading {
 	return Reading{Value: w, Received: received, SourceTime: received, SourceAvailable: true}
 }
 
-// REQ-FRESHNESS-001: a source's clock offset, of any size and either
+// REQ-FRESHNESS-001.C1: a source's clock offset, of any size and either
 // sign, gives the same fresh or stale verdict at the same moments as a
 // correct clock, for a single reading, for the site and for the run.
 // REQ-FRESHNESS-001.C1
@@ -63,7 +63,7 @@ func TestFreshnessIgnoresSourceClock(t *testing.T) {
 	}
 }
 
-// REQ-FRESHNESS-001: a reading marked buffered, retained or replayed is
+// REQ-FRESHNESS-001.C2: a reading marked buffered, retained or replayed is
 // never fresh, whenever it arrives and whatever its value or source time, and
 // it neither validates surplus nor starts or extends a run.
 // REQ-FRESHNESS-001.C2
@@ -100,7 +100,7 @@ func TestReplayedReadingNeverFresh(t *testing.T) {
 	}
 }
 
-// REQ-FRESHNESS-001: a source that reports itself available but sends
+// REQ-FRESHNESS-001.C3: a source that reports itself available but sends
 // no readings is stale once the freshness bound has passed since its last
 // reading, and staleness ends at the first fresh reading.
 // REQ-FRESHNESS-001.C3
