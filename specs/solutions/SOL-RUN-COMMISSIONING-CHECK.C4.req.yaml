@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |
-  Against the simulated charge point set to behave as declared, the check passes without real time; set to each deviation the check guards against (slow response, coarser resolution, a draw that disagrees with the site measurement, energy that disagrees with draw, an ignored fail-safe), it fails naming that deviation. Any deviation the check's tests need that the simulated charger lacks (slow response, an ignored fail-safe, a coarser resolution, energy disagreeing with draw) is added to the simulated charger here. Out of scope: proposals to change the configuration and adopting them (TSK-DEVICE-ONBOARDING).
+text: |-
+  Against the simulated charge point set to behave as declared, the check passes without real time; set to each deviation the check guards against (slow response, coarser resolution, a draw that disagrees with the site measurement, energy that disagrees with draw, a fail-safe that does not engage), it fails naming that deviation. These deviations are added to the simulated charge point here. When the system runs in its simulation mode it runs the check on each simulated charger before controlling it, and the charger is then covered as a real one would be; the commissioning command itself never starts a simulator. Out of scope: proposals to change the configuration and adopting them (TSK-DEVICE-ONBOARDING).
 links:
   - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of

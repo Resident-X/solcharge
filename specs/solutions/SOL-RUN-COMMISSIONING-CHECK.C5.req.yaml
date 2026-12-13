@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |
-  Each commissioning result, with its findings, is written to the one state file in the configured state directory, apart from the installation configuration, in a structured form whose fields are documented for installers and their tools; the file carries a schema version, writes replace it atomically off the decision path, and deciding never waits on them. Out of scope: energy totals and records, which later work adds to the same file.
+text: |-
+  The commission command prints a human report, keeps the structured result in the one state file in the configured state directory, apart from the installation configuration, and exits 0 on a pass and 1 otherwise. The state-directory key is required in the configuration and has no default. The file's fields are documented for installers and their tools, a test keeps the documentation in step with the code, the file carries a schema version and named sections, writes replace it atomically off the decision path, and deciding never waits on them. The file is read and written by a new reusable state-file package, so later records reuse it. Out of scope: energy totals and records, which later work adds to the same file.
 links:
   - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of
