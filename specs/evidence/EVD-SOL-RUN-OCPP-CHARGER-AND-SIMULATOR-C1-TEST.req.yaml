@@ -1,0 +1,21 @@
+id: EVD-SOL-RUN-OCPP-CHARGER-AND-SIMULATOR-C1-TEST
+type: evidence
+title: test evidence for SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T17:25:08.38502Z"
+artifact:
+  kind: external
+  references:
+    - internal/ocpp/central_test.go::TestLenientCentralSystem,TestDriverReadsAndCommands,TestSilentLinkDroppedAfterLinkTimeout
+    - cmd/solcharge/main_test.go::TestEveryDeviceTypeHasACompiledDriver
+    - internal/config/example_test.go::TestDependenciesAndImports
+    - internal/ocpp/arm_test.go::TestNoMaxStackLevelIsMissingCapability,TestOutOfRangeReportsAreMissingCapability
+    - internal/ocpp/readings_test.go::TestPerPhaseMeterValuesSummed
+  artifact_version: 7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb
+attested_by: crun-abe2885abc419c56
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C1
+    type: satisfies

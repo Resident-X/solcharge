@@ -1,0 +1,12 @@
+id: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C8
+type: criterion
+title: What ships tells an installer how to run the simulation mode and set a charger
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  What ships with the artefact tells an installer how to start the simulation mode, how a site-trial configuration differs from a real one (where each device is reached), and what each charger connection setting means. A test fails if a documented command or setting does not exist.
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
+    type: criterion-of

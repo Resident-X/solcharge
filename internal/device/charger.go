@@ -17,6 +17,7 @@ import (
 var Charger = Declaration{
 	Type:         "ocpp-charger",
 	Source:       CompiledDriver,
+	Protocol:     OCPP16,
 	Shape:        Continuous,
 	Unit:         Amps,
 	Min:          6,

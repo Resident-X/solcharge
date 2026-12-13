@@ -27,12 +27,15 @@ const validFile = `site:
       min_w: -20000
       max_w: 20000
   zone: Europe/London
+ocpp:
+  listen: ":8887"
 loads:
   - name: car
     type: ocpp-charger
     variant: single-phase
     hard_limit_a: 20
     fail_safe_confirm_time: 90s
+    charge_point_id: cp-1
     draw:
       freshness: 25s
       plausible:
@@ -375,6 +378,8 @@ func TestNeverRunnableRefused(t *testing.T) {
 		{"step off the resolution", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    step_a: 0.7\n"), "loads[0].step_a", "whole multiple"},
 		{"fail-safe before a response is seen", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    fail_safe_after: 20s\n"), "loads[0].fail_safe_after", "never be seen to leave"},
 		{"fail-safe default before a response is seen", validFile + "  report_interval: 5m\n", "loads[0].fail_safe_after", "never be seen to leave"},
+		{"charger command lapse under a second", validFile + "  clock_skew_share: 0.999\n", "loads[0].fail_safe_after", "lapse as it is sent"},
+		{"charger command lapse under a second, set", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    fail_safe_after: 40s\n") + "  clock_skew_share: 0.98\n", "loads[0].fail_safe_after", "lapse as it is sent"},
 		{"zero fail-safe confirmation", edit(t, "fail_safe_confirm_time: 90s", "fail_safe_confirm_time: 0s"), "loads[0].fail_safe_confirm_time", "out of range"},
 		{"load limit below the floor", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 5\n"), "loads[0].hard_limit_a", "can never run"},
 		{"site limit below the floor", edit(t, "  hard_limit_a: 40\n", "  hard_limit_a: 5.5\n"), "site.hard_limit_a", "can never run"},
@@ -386,6 +391,8 @@ func TestNeverRunnableRefused(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) { refused(t, c.file, [2]string{c.path, c.msg}) })
 	}
+	// A charger command that lapses a second after it is sent is accepted.
+	accepted(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    fail_safe_after: 50s\n")+"  clock_skew_share: 0.98\n")
 	// Usable values at their edges are accepted.
 	in := accepted(t, edit(t,
 		"    hard_limit_a: 20\n", "    hard_limit_a: 6\n    step_a: 1\n    fail_safe_after: 21s\n",
@@ -415,8 +422,8 @@ func TestNeverRunnableCombinationRefused(t *testing.T) {
 				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n")
 			rep := refused(t, file, [2]string{c.path, "can never run"})
 			for _, p := range rep {
-				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 20") &&
-					strings.Contains(p.Message, "loads[0].hard_limit_a, line 19") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
+				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 22") &&
+					strings.Contains(p.Message, "loads[0].hard_limit_a, line 21") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
 					t.Errorf("the refusal does not name the step and both limits by their place: %s", p)
 				}
 			}
@@ -492,7 +499,7 @@ func TestLoadLimitNoLooserThanDevice(t *testing.T) {
 // refused and named, while each load is still read and checked.
 func TestMoreThanOneLoadRefused(t *testing.T) {
 	two := validFile[:strings.Index(validFile, "tuning:")]
-	two += strings.Replace(two[strings.Index(two, "  - name: car"):], "name: car", "name: van", 1)
+	two += strings.NewReplacer("name: car", "name: van", "cp-1", "cp-2").Replace(two[strings.Index(two, "  - name: car"):])
 	rep := refused(t, two, [2]string{"loads[1]", "more than one controlled load"})
 	if len(rep) != 1 {
 		t.Errorf("two valid loads give %d problems, want only the one naming the second load:\n%s", len(rep), Report(rep).Error())
@@ -628,5 +635,68 @@ func TestWattOnlyLoadCountedAtLowestVoltage(t *testing.T) {
 		return p.Path == "loads[0].hard_limit_a" && strings.Contains(p.Message, "can never run")
 	}) {
 		t.Errorf("a limit below the watt load's floor at its lowest voltage is accepted:\n%s", rep.Error())
+	}
+}
+
+// DEC-CHARGER-ADMISSION-AND-PAUSE, DEC-INSTALLATION-CONFIG-STRICT-YAML: a
+// charger's connection settings are read strictly. Its charge point id, which
+// admits it, and where the system listens for it, have no default and must be
+// set; its password is off unless set; it pauses by a zero-amp limit unless
+// set to hold at its floor; an unknown, unusable or repeated value refuses the
+// file. Its call and link timeouts and its tolerated clock skew are tuning
+// values with built-in defaults; a skew of the whole fail-safe time or more is
+// refused.
+func TestChargerSettingsReadStrictly(t *testing.T) {
+	in := accepted(t, validFile)
+	l := in.Loads()[0]
+	if l.ChargePointID != "cp-1" || l.Password != "" || l.PauseMethod != PauseZeroLimit || in.OCPP().Listen != ":8887" {
+		t.Errorf("read %q, password %q, pause %q, listen %q", l.ChargePointID, l.Password, l.PauseMethod, in.OCPP().Listen)
+	}
+	if tu := in.Tuning(); tu.CallTimeout != 10*time.Second || tu.LinkTimeout != 90*time.Second || tu.ClockSkewShare != 0.2 {
+		t.Errorf("timeouts %s and %s, skew share %v, want the built-in 10s, 90s and 0.2", tu.CallTimeout, tu.LinkTimeout, tu.ClockSkewShare)
+	}
+	set := accepted(t, edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    password: pw\n    pause_method: hold-floor\n",
+		"  export_margin_w: 150\n", "  export_margin_w: 150\n  call_timeout: 4s\n  link_timeout: 2m\n  clock_skew_share: 0.1\n"))
+	if l := set.Loads()[0]; l.Password != "pw" || l.PauseMethod != PauseHoldFloor || set.Tuning().CallTimeout != 4*time.Second ||
+		set.Tuning().LinkTimeout != 2*time.Minute || set.Tuning().ClockSkewShare != 0.1 {
+		t.Errorf("set values not read: %+v, %+v", l, set.Tuning())
+	}
+	for _, c := range []struct {
+		name string
+		file string
+		want [2]string
+	}{
+		{"no charge point id", edit(t, "    charge_point_id: cp-1\n", ""), [2]string{"loads[0].charge_point_id", "missing"}},
+		{"an empty id", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: \"\"\n"), [2]string{"loads[0].charge_point_id", "empty"}},
+		{"an id no charger can dial", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: a/b\n"), [2]string{"loads[0].charge_point_id", "cannot be the last part"}},
+		{"an unknown pause method", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    pause_method: nap\n"), [2]string{"loads[0].pause_method", "nap"}},
+		{"a repeated password", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    password: a\n    password: b\n"), [2]string{"loads[0].password", "repeated"}},
+		{"nowhere to listen", edit(t, "ocpp:\n  listen: \":8887\"\n", ""), [2]string{"ocpp.listen", "missing"}},
+		{"no port", edit(t, "  listen: \":8887\"\n", "  listen: \"host\"\n"), [2]string{"ocpp.listen", "not an address and port"}},
+		{"an unknown ocpp key", edit(t, "  listen: \":8887\"\n", "  listen: \":8887\"\n  port: 1\n"), [2]string{"ocpp.port", "unknown"}},
+		{"a zero call timeout", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  call_timeout: 0s\n"), [2]string{"tuning.call_timeout", "out of range"}},
+		{"a zero link timeout", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  link_timeout: 0s\n"), [2]string{"tuning.link_timeout", "out of range"}},
+		{"a zero clock skew", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  clock_skew_share: 0\n"), [2]string{"tuning.clock_skew_share", "out of range"}},
+		{"a skew of the whole fail-safe time", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  clock_skew_share: 1\n"), [2]string{"tuning.clock_skew_share", "below 1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) { refused(t, c.file, c.want) })
+	}
+	// Two loads cannot share a charge point id.
+	two := validFile[:strings.Index(validFile, "tuning:")]
+	two += strings.Replace(two[strings.Index(two, "  - name: car"):], "name: car", "name: van", 1)
+	refused(t, two, [2]string{"loads[1].charge_point_id", "the charge point id of another load"})
+	// A load not reached over OCPP cannot take a charger's settings.
+	reg, err := device.NewRegistry(func() device.Declaration {
+		d := device.Charger
+		d.Protocol = ""
+		return d
+	}())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, rep := Parse([]byte(validFile), reg); !slices.ContainsFunc(rep, func(p Problem) bool {
+		return p.Path == "loads[0].charge_point_id" && strings.Contains(p.Message, "applies only to a charger reached over OCPP")
+	}) {
+		t.Errorf("a charge point id on a load not reached over OCPP was not refused:\n%s", rep.Error())
 	}
 }

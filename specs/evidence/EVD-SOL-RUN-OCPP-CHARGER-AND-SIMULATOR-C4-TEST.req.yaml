@@ -1,0 +1,21 @@
+id: EVD-SOL-RUN-OCPP-CHARGER-AND-SIMULATOR-C4-TEST
+type: evidence
+title: test evidence for SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T17:25:08.917111Z"
+artifact:
+  kind: external
+  references:
+    - internal/ocpp/establish_test.go::TestReconnectIsNewEstablishment,TestRebootIsNewEstablishment,TestReplacedLinkNeverCommanded,TestLoopResumesAtFloorAfterReconnect,TestUnconfirmedFailSafeHoldsFloor
+    - internal/core/relink_test.go::TestRelinkDropsSurplusEvidence,TestRelinkResumesAtNoMoreThanFloor,TestRelinkTrackedAsLost
+    - internal/ocpp/guard_test.go::TestCommandJudgedOnEarlierLinkNeverSent,TestRelinkBetweenKicksResendsNothingAboveFloor,TestReplacedLinkWriteFinishesBeforeSwap
+    - internal/ocpp/arm_test.go::TestEstablishmentClearsEveryOtherDefaultProfile,TestEstablishmentNeverLeavesChargerWithoutFloorLimit
+    - internal/ocpp/boot_test.go::TestBootAfterUnansweredRequestIsNewEstablishment,TestAskedBootIsNoNewEstablishment
+  artifact_version: 7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb
+attested_by: crun-abe2885abc419c56
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C4
+    type: satisfies
