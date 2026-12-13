@@ -312,18 +312,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	// floor to a load that runs raises no draw, so that takeover is no raise;
 	// anything above the floor still is, and a load not seen running is
 	// judged from off (OBL-SAFETY-001.C2).
-	prevW := c.last.W
-	lifts := false // the command in force is to run, so a lift to the floor is no unconfirmed change
-	switch {
-	case resume:
-		prevW = 0
-	case c.last.Keep && !c.run.running:
-		prevW = 0 // a kept level is drawn only by a load that runs
-	case prevW > 0:
-		lifts = true
-	case (first || c.lapsed) && obs == protect.Running:
-		prevW = cfg.Load.FloorW // a load found running draws at least its floor
-	}
+	prevW, lifts := c.inForce(cfg, first, obs, resume)
 	if prevW != c.last.W {
 		o.Prev = core.Command{W: prevW}
 	}
@@ -338,23 +327,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		confirmedFromW = math.Max(prevW, cfg.Load.FloorW)
 	}
 	if !kept && cmd.W > prevW {
-		var why []string
-		if r := stale(in.Site.Grid, cfg.Site.Grid, now); r != "" {
-			why = append(why, "the grid measurement is "+r)
-		}
-		// REQ-BATTERY-SURPLUS-001.C3: a declared battery's power is a
-		// measurement surplus rests on.
-		if r := stale(in.Site.Battery, cfg.Site.Battery, now); cfg.Site.BatteryDeclared && r != "" {
-			why = append(why, "the battery's power measurement is "+r)
-		}
-		if r := stale(in.LoadDraw, cfg.Load.Draw, now); r != "" {
-			why = append(why, "the load's draw measurement is "+r)
-		}
-		if c.pending && cmd.W > confirmedFromW {
-			why = append(why, fmt.Sprintf("the load's last change (%v W to %v W at %s) is unconfirmed",
-				c.change.From.W, c.change.To.W, c.change.At.Format(time.RFC3339)))
-		}
-		for _, w := range why {
+		for _, w := range c.raiseBarred(cfg, in, now, cmd, confirmedFromW) {
 			c.tb.Errorf("safetycheck: at %s the command raises the load from %v W to %v W while %s",
 				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
 		}
@@ -377,6 +350,47 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	}
 	c.seen = append(c.seen, o)
 	c.record(cmd, now, resume)
+}
+
+// inForce returns the command in force that a command is judged a raise
+// from (see [Check.judgeSent]), and whether that command is to run, so that a
+// lift to the floor is no unconfirmed change.
+func (c *Check) inForce(cfg core.Config, first bool, obs protect.Found, resume bool) (prevW float64, lifts bool) {
+	prevW = c.last.W
+	switch {
+	case resume:
+		prevW = 0
+	case c.last.Keep && !c.run.running:
+		prevW = 0 // a kept level is drawn only by a load that runs
+	case prevW > 0:
+		lifts = true
+	case (first || c.lapsed) && obs == protect.Running:
+		prevW = cfg.Load.FloorW // a load found running draws at least its floor
+	}
+	return prevW, lifts
+}
+
+// raiseBarred returns why a raise to cmd may not be made now: each
+// measurement it rests on that is stale (OBL-SAFETY-001.C2), and the load's
+// last change still unconfirmed where cmd goes above confirmedFromW.
+func (c *Check) raiseBarred(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, confirmedFromW float64) []string {
+	var why []string
+	if r := stale(in.Site.Grid, cfg.Site.Grid, now); r != "" {
+		why = append(why, "the grid measurement is "+r)
+	}
+	// REQ-BATTERY-SURPLUS-001.C3: a declared battery's power is a
+	// measurement surplus rests on.
+	if r := stale(in.Site.Battery, cfg.Site.Battery, now); cfg.Site.BatteryDeclared && r != "" {
+		why = append(why, "the battery's power measurement is "+r)
+	}
+	if r := stale(in.LoadDraw, cfg.Load.Draw, now); r != "" {
+		why = append(why, "the load's draw measurement is "+r)
+	}
+	if c.pending && cmd.W > confirmedFromW {
+		why = append(why, fmt.Sprintf("the load's last change (%v W to %v W at %s) is unconfirmed",
+			c.change.From.W, c.change.To.W, c.change.At.Format(time.RFC3339)))
+	}
+	return why
 }
 
 // limits judges the command against the load's hard limit, the site's import

@@ -512,22 +512,40 @@ func readBinding(s *section, sourceWhy, noSource string) Binding {
 // source the file gives it is refused, so none is silently ignored.
 func readBindingOf(s *section, q quantity, sourceWhy, noSource string) Binding {
 	b := Binding{Scale: 1}
-	var ok bool
 	if noSource != "" {
-		for _, k := range sourceKeys {
-			if s.has(k) {
-				s.r.add(s.keys[k], join(s.path, k), "%s", noSource)
-			}
-		}
+		refuseBindingSource(s, noSource)
 	} else {
-		b.Topic, _ = s.text("topic")
-		if strings.ContainsAny(b.Topic, "+#") {
-			s.r.add(s.vals["topic"], join(s.path, "topic"), "%q holds a wildcard (+ or #): name the one topic this measurement is read from", b.Topic)
+		readBindingSource(s, q, sourceWhy, &b)
+	}
+	var ok bool
+	if b.Freshness, ok = s.duration("freshness", false); !ok && !s.has("freshness") {
+		s.missing("freshness", "how old a reading may be and still count"+noDefault)
+	}
+	b.MinW, b.MaxW = readPlausible(s, q)
+	return b
+}
+
+// refuseBindingSource refuses any broker source the file gives a measurement
+// that has another source; noSource says why.
+func refuseBindingSource(s *section, noSource string) {
+	for _, k := range sourceKeys {
+		if s.has(k) {
+			s.r.add(s.keys[k], join(s.path, k), "%s", noSource)
 		}
 	}
-	switch {
-	case noSource != "":
-	case sourceWhy != "" || s.has("topic") || s.has("unit") || s.has("field"):
+}
+
+// readBindingSource reads a measurement's broker source (topic, unit, field,
+// scale and sign) into b. The topic and unit must be set when sourceWhy is
+// not empty or any of them is given; scale and sign apply only to a
+// measurement read from a broker topic.
+func readBindingSource(s *section, q quantity, sourceWhy string, b *Binding) {
+	var ok bool
+	b.Topic, _ = s.text("topic")
+	if strings.ContainsAny(b.Topic, "+#") {
+		s.r.add(s.vals["topic"], join(s.path, "topic"), "%q holds a wildcard (+ or #): name the one topic this measurement is read from", b.Topic)
+	}
+	if sourceWhy != "" || s.has("topic") || s.has("unit") || s.has("field") {
 		if !s.has("topic") {
 			if sourceWhy == "" {
 				sourceWhy = "the broker topic this measurement is read from must be set"
@@ -537,27 +555,27 @@ func readBindingOf(s *section, q quantity, sourceWhy, noSource string) Binding {
 		if b.Unit, ok = s.oneOf("unit", q.units...); !ok && !s.has("unit") {
 			s.missing("unit", q.unitWhy)
 		}
-	default:
+	} else {
 		for _, k := range []string{"scale", "sign"} {
 			if s.has(k) {
 				s.r.add(s.vals[k], join(s.path, k), "applies only to a measurement read from a broker topic")
 			}
 		}
 	}
-	if noSource == "" {
-		b.Field, _ = s.text("field")
-		if s.has("scale") {
-			if b.Scale, ok = s.atLeast("scale", 0, true); !ok {
-				b.Scale = 1
-			}
-		}
-		if sign, ok := s.oneOf("sign", "as-is", "inverted"); ok {
-			b.Inverted = sign == "inverted"
+	b.Field, _ = s.text("field")
+	if s.has("scale") {
+		if b.Scale, ok = s.atLeast("scale", 0, true); !ok {
+			b.Scale = 1
 		}
 	}
-	if b.Freshness, ok = s.duration("freshness", false); !ok && !s.has("freshness") {
-		s.missing("freshness", "how old a reading may be and still count"+noDefault)
+	if sign, ok := s.oneOf("sign", "as-is", "inverted"); ok {
+		b.Inverted = sign == "inverted"
 	}
+}
+
+// readPlausible reads a measurement's plausible range of quantity q: both
+// bounds must be set, within q's range, and the lower below the upper.
+func readPlausible(s *section, q quantity) (minW, maxW float64) {
 	p := s.sub("plausible", []string{q.minKey, q.maxKey})
 	minW, okMin := p.number(q.minKey)
 	maxW, okMax := p.number(q.maxKey)
@@ -580,8 +598,7 @@ func readBindingOf(s *section, q quantity, sourceWhy, noSource string) Binding {
 	if okMin && okMax && minW >= maxW {
 		p.r.add(p.vals[q.maxKey], join(p.path, q.maxKey), "%v is out of range: it must be above %s (%v)", maxW, q.minKey, minW)
 	}
-	b.MinW, b.MaxW = minW, maxW
-	return b
+	return minW, maxW
 }
 
 func (f *file) readLoads(top *section, reg *device.Registry) []Load {
