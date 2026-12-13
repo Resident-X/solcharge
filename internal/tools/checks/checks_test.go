@@ -165,6 +165,9 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 		{[]string{"full"}, "missing required flag -lint, -lint-config, -lint-exceptions, -lint-main-ref"},
 		{[]string{"full", "-lint", "x", "-lint-config", "y", "-lint-exceptions", "z"}, "missing required flag -lint-main-ref"},
 		{append(with("full"), "-lint", ""), "-lint must not be blank"},
+		{append(with("full"), "-lint-exceptions", "lint-exceptions-v2.json"), "-lint-exceptions lint-exceptions-v2.json: the exceptions list must be named lint-exceptions.json"},
+		{append(with("full"), "-lint-exceptions", "/tmp/lint-exceptions.json"), "the exceptions list must be a path inside the module"},
+		{append(with("full"), "-lint-exceptions", "../lint-exceptions.json"), "the exceptions list must be a path inside the module"},
 		{[]string{"daily"}, "missing required flag -workflow"},
 		{[]string{"daily", "-workflow", ""}, "-workflow must name a workflow file"},
 	}

@@ -10,8 +10,10 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -28,7 +30,8 @@ type Lint struct {
 	// Config is the linter's configuration file; the paths it reports are
 	// relative to that file's directory.
 	Config string
-	// Exceptions is the exceptions list, relative to the module root.
+	// Exceptions is the exceptions list, relative to the module root; its
+	// base name is always exceptionsBase.
 	Exceptions string
 	// MainRef is the git ref of the main branch whose list this one may only
 	// shrink from.
@@ -48,12 +51,25 @@ func lintFlags(fs *flag.FlagSet) *Lint {
 // lintFlagNames are the gate's flags, each required and non-empty.
 var lintFlagNames = []string{"lint", "lint-config", "lint-exceptions", "lint-main-ref"}
 
-// check refuses a blank value.
+// exceptionsBase is the exceptions list's file name. It is fixed so that a
+// change cannot point the gate at a list the main branch does not hold and
+// land added entries as a fresh baseline (PER-MAINTAINER-001.C6).
+const exceptionsBase = "lint-exceptions.json"
+
+// check refuses a blank value, and an exceptions list that is not a relative
+// path inside the module named exceptionsBase.
 func (l *Lint) check() error {
 	for name, v := range map[string]string{"lint": l.Bin, "lint-config": l.Config, "lint-exceptions": l.Exceptions, "lint-main-ref": l.MainRef} {
 		if strings.TrimSpace(v) == "" {
 			return fmt.Errorf("-%s must not be blank", name)
 		}
+	}
+	clean := filepath.ToSlash(filepath.Clean(l.Exceptions))
+	switch {
+	case path.Base(clean) != exceptionsBase:
+		return fmt.Errorf("-lint-exceptions %s: the exceptions list must be named %s", l.Exceptions, exceptionsBase)
+	case filepath.IsAbs(l.Exceptions) || clean == ".." || strings.HasPrefix(clean, "../"):
+		return fmt.Errorf("-lint-exceptions %s: the exceptions list must be a path inside the module", l.Exceptions)
 	}
 	return nil
 }
@@ -352,22 +368,27 @@ func lint(w io.Writer, l Lint) []string {
 	if err != nil {
 		return []string{"(lint: " + l.Exceptions + ": " + err.Error() + ")"}
 	}
-	mainList, onMain, err := mainExceptions(w, l)
+	mainList, onMain, err := mainExceptions(w, l, func(args ...string) (string, error) { return output("git", args...) })
 	if err != nil {
 		return []string{"(lint: " + err.Error() + ")"}
+	}
+	root := filepath.Dir(l.Config)
+	suppressed, err := Suppressions(root)
+	if err != nil {
+		return []string{"(lint: scanning the module for suppressions: " + err.Error() + ")"}
 	}
 	findings, err := runLinter(w, l)
 	if err != nil {
 		return []string{"(lint: " + err.Error() + ")"}
 	}
-	Place(filepath.Dir(l.Config), findings)
+	Place(root, findings)
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].File != findings[j].File {
 			return findings[i].File < findings[j].File
 		}
 		return findings[i].Line < findings[j].Line
 	})
-	failed := Judge(findings, exceptions, mainList, onMain, l.Exceptions)
+	failed := append(suppressed, Judge(findings, exceptions, mainList, onMain, l.Exceptions)...)
 	for _, f := range failed {
 		sayln(w, f)
 	}
@@ -398,37 +419,172 @@ func runLinter(w io.Writer, l Lint) ([]Finding, error) {
 	return ParseLint(f)
 }
 
+// gitRunner runs git with args and returns its standard output, or an error
+// carrying its standard error.
+type gitRunner func(args ...string) (string, error)
+
 // mainExceptions reads the exceptions list on the main branch's ref, fetching
 // the ref from its remote when it is not present. onMain is false only when
-// the ref holds no list, which is the baseline landing; a ref that cannot be
-// read fails the checks.
-func mainExceptions(w io.Writer, l Lint) (list []Exception, onMain bool, err error) {
+// no file anywhere on the ref is named exceptionsBase, which is the baseline
+// landing. When the ref holds one, the configured list must be at the same
+// path, so a moved or renamed list cannot skip the comparison; every git
+// error fails closed (PER-MAINTAINER-001.C6).
+func mainExceptions(w io.Writer, l Lint, git gitRunner) (list []Exception, onMain bool, err error) {
+	unreadable := "cannot read " + l.MainRef + " to compare the exceptions list with the main branch's"
 	commit := l.MainRef + "^{commit}"
-	if _, err := output("git", "rev-parse", "--verify", "--quiet", commit); err != nil {
+	if _, err := git("rev-parse", "--verify", "--quiet", commit); err != nil {
 		remote, branch, ok := strings.Cut(l.MainRef, "/")
 		if !ok {
-			return nil, false, fmt.Errorf("cannot read %s to compare the exceptions list with the main branch's", l.MainRef)
+			return nil, false, fmt.Errorf("%s: %v", unreadable, err)
 		}
 		sayf(w, "== git fetch %s %s\n", remote, branch)
-		if _, err := output("git", "fetch", "--quiet", "--no-tags", "--depth=1", remote, "+refs/heads/"+branch+":refs/remotes/"+l.MainRef); err != nil {
-			return nil, false, fmt.Errorf("cannot read %s to compare the exceptions list with the main branch's: %v", l.MainRef, err)
+		if _, err := git("fetch", "--quiet", "--no-tags", "--depth=1", remote, "+refs/heads/"+branch+":refs/remotes/"+l.MainRef); err != nil {
+			return nil, false, fmt.Errorf("%s: %v", unreadable, err)
 		}
-		if _, err := output("git", "rev-parse", "--verify", "--quiet", commit); err != nil {
-			return nil, false, fmt.Errorf("cannot read %s to compare the exceptions list with the main branch's", l.MainRef)
+		if _, err := git("rev-parse", "--verify", "--quiet", commit); err != nil {
+			return nil, false, fmt.Errorf("%s: %v", unreadable, err)
 		}
 	}
-	path := l.MainRef + ":./" + filepath.ToSlash(filepath.Clean(l.Exceptions))
-	if _, err := output("git", "cat-file", "-e", path); err != nil {
-		sayf(w, "%s holds no %s: this list lands as the baseline\n", l.MainRef, l.Exceptions)
-		return nil, false, nil
+	prefix, err := git("rev-parse", "--show-prefix")
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: %v", unreadable, err)
 	}
-	b, err := output("git", "show", path)
+	configured := path.Clean(strings.TrimSpace(prefix) + filepath.ToSlash(filepath.Clean(l.Exceptions)))
+	names, err := git("ls-tree", "-r", "-z", "--full-tree", "--name-only", commit)
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: %v", unreadable, err)
+	}
+	onMain, err = MainListAt(strings.Split(strings.TrimRight(names, "\x00"), "\x00"), configured, l.MainRef)
 	if err != nil {
 		return nil, false, err
 	}
+	if !onMain {
+		sayf(w, "%s holds no %s: this list lands as the baseline\n", l.MainRef, exceptionsBase)
+		return nil, false, nil
+	}
+	b, err := git("show", l.MainRef+":"+configured)
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: %v", unreadable, err)
+	}
 	list, err = ParseExceptions([]byte(b))
 	if err != nil {
-		return nil, false, errors.New("the main branch's " + l.Exceptions + ": " + err.Error())
+		return nil, false, errors.New("the main branch's " + configured + ": " + err.Error())
 	}
 	return list, true, nil
+}
+
+// MainListAt decides, from every file path on the main branch's ref (names)
+// and the configured list's path from the repository root, whether the list
+// is compared with main's: false when no file on main is named
+// exceptionsBase (the baseline landing), true when main holds the configured
+// path, and an error naming both when main's list is elsewhere.
+func MainListAt(names []string, configured, ref string) (bool, error) {
+	var onMain []string
+	for _, n := range names {
+		if path.Base(n) == exceptionsBase {
+			if n == configured {
+				return true, nil
+			}
+			onMain = append(onMain, n)
+		}
+	}
+	if len(onMain) == 0 {
+		return false, nil
+	}
+	return false, fmt.Errorf("the exceptions list is configured at %s but %s holds it at %s: keep the list where the main branch has it, so it is compared with main's and only shrinks", configured, ref, strings.Join(onMain, ", "))
+}
+
+// skippedDirs are the directories the suppression scan does not enter:
+// git's own store, the repo-local tools and vendored code.
+var skippedDirs = map[string]bool{".git": true, ".tools": true, "vendor": true}
+
+// nolintDirective is a comment the linter reads as a suppression directive,
+// once the comment markers and leading space are trimmed; generatedHeader is
+// the header that marks a file as generated code, which linters skip.
+var (
+	nolintDirective = regexp.MustCompile(`^nolint(\b|$)`)
+	generatedHeader = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
+)
+
+// Suppressions returns a failure line for each comment in a Go file under
+// root that would hide a finding from the gate: a nolint directive, or a
+// generated-code header (this module holds no generated code). Neither can be
+// excepted: an exception is an owned entry in the list, never a comment in
+// the code (PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE).
+func Suppressions(root string) ([]string, error) {
+	var failed []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if p != root && skippedDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		failed = append(failed, SuppressionsIn(filepath.ToSlash(rel), src)...)
+		return nil
+	})
+	return failed, err
+}
+
+// suppressionRules name each kind of suppression and what to do about it.
+var suppressionRules = map[string]string{
+	"nolint":    "a nolint directive hides findings from the gate (remove it: fix the finding, or record an owned exception in " + exceptionsBase + ")",
+	"generated": "a generated-code header hides the file from the gate (remove it: this module holds no generated code)",
+}
+
+// SuppressionsIn returns the failure lines for one Go file named name, each
+// naming its file, line, declaration and rule. A file that does not parse is
+// scanned line by line, so a suppression in it still fails.
+func SuppressionsIn(name string, src []byte) []string {
+	var failed []string
+	report := func(line int, decl, rule string) {
+		failed = append(failed, fmt.Sprintf("lint %s:%d %s: %s: %s", name, line, decl, rule, suppressionRules[rule]))
+	}
+	judge := func(line int, decl, comment string) {
+		body, block := strings.CutPrefix(comment, "/*")
+		if block {
+			body = strings.TrimSuffix(body, "*/")
+		} else {
+			body = strings.TrimPrefix(body, "//")
+		}
+		for i, l := range strings.Split(body, "\n") {
+			if nolintDirective.MatchString(strings.TrimLeft(l, " \t*")) {
+				report(line+i, decl, "nolint")
+			}
+		}
+		if !block && generatedHeader.MatchString(comment) {
+			report(line, decl, "generated")
+		}
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		for n, l := range strings.Split(string(src), "\n") {
+			if _, c, ok := strings.Cut(l, "//"); ok {
+				judge(n+1, fileDeclaration, "//"+strings.TrimRight(c, "\r"))
+			}
+		}
+		return failed
+	}
+	for _, g := range file.Comments {
+		for _, c := range g.List {
+			line := fset.Position(c.Pos()).Line
+			judge(line, DeclarationAt(fset, file, line), c.Text)
+		}
+	}
+	return failed
 }

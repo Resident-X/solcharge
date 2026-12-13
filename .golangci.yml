@@ -31,6 +31,9 @@ linters:
     dupl:
       threshold: 150
   exclusions:
+    # Generated files are linted like any other; the checks also fail on a generated-code header or a nolint
+    # directive, so no comment in the code can hide a finding.
+    generated: disable
     rules:
       # A test reads as one scenario from top to bottom, so the size, complexity and duplication bounds hold
       # for the code under test only; every correctness analyser still checks the tests.
