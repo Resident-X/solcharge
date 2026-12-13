@@ -124,7 +124,13 @@ func newRig(t *testing.T, passes map[string]bool) *rig {
 // newRigWith is [newRig] with the car's driver wrapped by wrap, where set.
 func newRigWith(t *testing.T, passes map[string]bool, wrap func(*loadtest.Memory) load.Driver) *rig {
 	t.Helper()
-	inst, rep := config.Parse([]byte(fixture), device.Compiled())
+	return newRigOn(t, fixture, passes, wrap)
+}
+
+// newRigOn is [newRigWith] on the installation configured by text.
+func newRigOn(t *testing.T, text string, passes map[string]bool, wrap func(*loadtest.Memory) load.Driver) *rig {
+	t.Helper()
+	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
 	}
@@ -335,4 +341,53 @@ func TestLoopStartsLoadWithPass(t *testing.T) {
 		t.Error("with a pass and 5500 W of surplus the load was never started")
 	}
 	r.lines()
+}
+
+// REQ-BATTERY-SURPLUS-001.C1, DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED: through
+// the whole loop (the core, the safety check and the gate), a load with no
+// guaranteed draw is never started on a battery's charging while the grid
+// imports: a battery charging 6 kW whatever the site draws, beside 2.5 kW of
+// grid import, starts nothing in an hour. The same site with the battery at
+// rest, exporting 3.5 kW, starts the load.
+func TestLoopNeverStartsOnBatteryChargingBesideGridImport(t *testing.T) {
+	text := strings.Replace(fixture, "loads:\n", `  battery:
+    power:
+      topic: meter/battery
+      unit: W
+      freshness: 50s
+      plausible: {min_w: -10000, max_w: 10000}
+loads:
+`, 1)
+	for _, c := range []struct {
+		name     string
+		batteryW float64
+		gridW    float64
+		starts   bool
+	}{
+		{"battery charging beside grid import", -6000, 2500, false},
+		{"battery at rest beside export", 0, -3500, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRigOn(t, text, map[string]bool{"car": true}, nil)
+			r.site.SetHouse(simsite.Constant(500))
+			r.site.SetSolar(simsite.Constant(4000))
+			r.site.SetBattery(simsite.Constant(c.batteryW))
+			r.loop.Start()
+			stop := r.meter(10 * time.Second)
+			r.clock.Advance(time.Minute)
+			if g := r.site.GridW(); g != c.gridW {
+				t.Fatalf("setup: the grid reads %v W, want %v W", g, c.gridW)
+			}
+			r.clock.Advance(59 * time.Minute)
+			stop()
+			started := false
+			for _, p := range r.car.Sent() {
+				started = started || p.Command().W > 0
+			}
+			if started != c.starts {
+				t.Errorf("started: %v, want %v", started, c.starts)
+			}
+			r.lines()
+		})
+	}
 }

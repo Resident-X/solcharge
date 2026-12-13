@@ -107,7 +107,8 @@ func TestWindowCountsTheBatteryAsOfferedNow(t *testing.T) {
 		{"offered", Offer{Charging: true}, []float64{3500, 1700, 3500}},
 		{"not offered", Offer{}, []float64{2000, 1700, 2000}},
 		{"offered, import within the guaranteed draw", Offer{Charging: true, GuaranteedW: 2000}, []float64{3500, 3200, 3500}},
-		{"offered, import beyond the guaranteed draw", Offer{Charging: true, GuaranteedW: 1999}, []float64{3500, 1700, 3500}},
+		{"offered, import at the entitlement", Offer{Charging: true, GuaranteedW: 300}, []float64{3500, 3200, 3500}},
+		{"offered, import one watt beyond the entitlement", Offer{Charging: true, GuaranteedW: 299}, []float64{3500, 1700, 3500}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			saved, savedRun := w, run
@@ -166,6 +167,45 @@ func TestDeclaredBatteryIsRequiredFresh(t *testing.T) {
 			}
 			if got := (core.Config{Site: c.cfg}).SiteFresh(in, now); got != c.wantFresh {
 				t.Errorf("the gate's freshness: %v, want %v, as the core's", got, c.wantFresh)
+			}
+		})
+	}
+}
+
+// REQ-BATTERY-SURPLUS-001.C1, DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED: the
+// import a guaranteed draw entitles is limited by what the load draws, the
+// lowest its range allows: a load drawing 2000 W of a 3000 W guaranteed draw
+// entitles 2000 W of import, so charging counts beside 2000 W and not beside
+// 2001 W; with no guaranteed draw it counts only while the grid imports
+// nothing, whatever the load draws. Fed the same readings again, a window
+// counts them the same.
+func TestBatteryChargingCountsOnlyWithinTheDrawnEntitlement(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		drawW, gridW float64
+		guaranteedW  float64
+		counts       bool
+	}{
+		{"import at the load's draw, below its guaranteed draw", 2000, 2000, 3000, true},
+		{"import between the load's draw and its guaranteed draw", 2000, 2001, 3000, false},
+		{"idle, no guaranteed draw, grid importing", 0, 2500, 0, false},
+		{"idle, no guaranteed draw, grid importing one watt", 0, 1, 0, false},
+		{"idle, no guaranteed draw, grid balanced", 0, 0, 0, true},
+		{"idle, guaranteed draw not yet drawn, grid importing", 0, 1, 3000, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := Offer{Charging: true, GuaranteedW: c.guaranteedW}
+			ws := batteryTicks(t, o, c.gridW, c.drawW, []time.Duration{10 * time.Second, 11 * time.Second, 12 * time.Second},
+				[]float64{-6000, -6000, -6000})
+			want := c.drawW - c.gridW
+			if c.counts {
+				want += 6000
+			}
+			for i, w := range ws[1:] {
+				x, ok := w.Latest()
+				if !ok || x.W != want {
+					t.Fatalf("tick %d: surplus %v W (%v), want %v W", i+1, x.W, ok, want)
+				}
 			}
 		})
 	}

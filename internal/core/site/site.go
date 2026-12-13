@@ -240,6 +240,18 @@ func (x Sample) ImportW() float64 { return x.GridW + x.CountW }
 // (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT).
 func (x Sample) GridSurplusW() float64 { return x.W + x.OffW }
 
+// entitledW is the grid import the load's guaranteed draw entitles at the
+// site measurement under offer o: the lower of the load's draw and its
+// guaranteed draw, never below zero. The draw is the lowest its range allows
+// (the lower end, as the ends can cross while the measurement awaits the
+// load's next reading), so the entitlement is never counted larger than it
+// can have been (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+// It is the one condition on which a declared battery's charging counts as
+// surplus ([Config.count], DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+func (x Sample) entitledW(o Offer) float64 {
+	return math.Max(math.Min(math.Min(x.Draw.LowW, x.Draw.HighW), o.GuaranteedW), 0)
+}
+
 // count is x with what a declared battery adds to its import and takes off
 // its surplus, from the battery's power at the measurement (BatteryW) and the
 // offer, and its surplus W from them: the load's draw at the low end of its
@@ -253,10 +265,13 @@ func (x Sample) GridSurplusW() float64 { return x.W + x.OffW }
 //     discharges, and a cut reduces it as for the same grid import
 //     (REQ-BATTERY-SURPLUS-001.C2, DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT).
 //   - Charging counts as surplus only where the standing policy offers it
-//     (Offer.Charging) and the grid shows no import beyond entitlement: it
-//     shows no import, or the load draws no more than its guaranteed draw at
-//     the high end of its range (REQ-BATTERY-SURPLUS-001.C1,
-//     REQ-BATTERY-PRIORITY-001.C3). Charging not offered is left to the
+//     (Offer.Charging) and the grid shows no import beyond entitlement: its
+//     import is no more than the import the load's guaranteed draw entitles,
+//     the lower of the load's draw and its guaranteed draw, never below
+//     zero ([Sample.entitledW]). With no guaranteed draw any import means the
+//     charging does not count, so a battery that keeps charging from the
+//     grid never makes surplus for a start or a rise
+//     (REQ-BATTERY-SURPLUS-001.C1, REQ-BATTERY-PRIORITY-001.C3). Charging not offered is left to the
 //     battery: it restrains only surplus-drawn power, since the guaranteed
 //     draw is taken whatever the surplus (REQ-BATTERY-PRIORITY-001.C4).
 //
@@ -268,7 +283,7 @@ func (c Config) count(x Sample, o Offer) Sample {
 		switch b := x.BatteryW; {
 		case b > 0:
 			x.CountW, x.OffW = b, b+math.Max(-x.GridW, 0)
-		case b < 0 && o.Charging && !(x.GridW > 0 && x.Draw.HighW > math.Max(o.GuaranteedW, 0)):
+		case b < 0 && o.Charging && x.GridW <= x.entitledW(o):
 			x.CountW, x.OffW = b, b
 		}
 	}

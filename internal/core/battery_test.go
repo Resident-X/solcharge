@@ -472,3 +472,113 @@ func TestOfferChangeRestartsTheEvidence(t *testing.T) {
 	}
 	t.Fatalf("%+v: want a rise on the battery's charging once offered", l.D)
 }
+
+// REQ-BATTERY-SURPLUS-001.C1, DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED: a
+// battery's charging counts as surplus only while the grid's import is no
+// more than the import the load's guaranteed draw entitles: the lower of its
+// draw and its guaranteed draw, none without one. Each case re-ticks the
+// same readings, and the verdict never flips.
+func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing.T) {
+	t.Run("idle, no guaranteed draw, grid-charging battery beside grid import", func(t *testing.T) {
+		l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
+		l.Battery, l.SurplusW = coretest.Fixed(-6000), 3500 // the grid imports 2500 W
+		for range 720 {                                     // 60 minutes
+			if d := l.Tick(); d.Command.W != 0 || l.In.Site.Grid.Value != 2500 {
+				t.Fatalf("at %s: %+v with the grid importing %v W, want no start",
+					l.Now.Sub(coretest.T0), d, l.In.Site.Grid.Value)
+			}
+		}
+		if l.Changes != 0 {
+			t.Fatalf("%d changes, want none", l.Changes)
+		}
+	})
+	for _, c := range []struct {
+		name              string
+		chargeW, surplusW float64
+		wantGridW         float64
+	}{
+		{"grid balanced", 3000, 2500, 0},
+		{"grid exporting", 2000, 3000, -1000},
+	} {
+		t.Run("idle, no guaranteed draw, "+c.name, func(t *testing.T) {
+			l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
+			l.Battery, l.SurplusW = coretest.Following(c.chargeW, 0), c.surplusW
+			l.Tick()
+			if l.In.Site.Grid.Value != c.wantGridW {
+				t.Fatalf("setup: the grid at %v W, want %v W", l.In.Site.Grid.Value, c.wantGridW)
+			}
+			l.Until(4*time.Minute, "")
+			if l.D.Command.W <= 0 {
+				t.Fatalf("%+v: want a start on the battery's charging", l.D)
+			}
+			for range 24 {
+				if d := l.Tick(); d.Command.W <= 0 {
+					t.Fatalf("%+v: the start flipped on the same readings", d)
+				}
+			}
+		})
+	}
+	// The load runs at its guaranteed draw of 2300 W while a battery charges
+	// 6 kW whatever the site draws; the grid imports gridW.
+	atGuarantee := func(t *testing.T, gridW float64) *coretest.Loop {
+		t.Helper()
+		l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
+		l.AllowanceW, l.Battery, l.SurplusW = 2300, coretest.Fixed(-6000), 2300+6000-gridW
+		l.Run(30 * time.Second)
+		if l.D.Command.W != 2300 || l.In.Site.Grid.Value != gridW {
+			t.Fatalf("setup: %+v with the grid at %v W, want 2300 W with %v W", l.D, l.In.Site.Grid.Value, gridW)
+		}
+		return l
+	}
+	t.Run("at the guaranteed draw, grid import at the entitlement", func(t *testing.T) {
+		l := atGuarantee(t, 2300)
+		l.Until(2*time.Minute, "")
+		if l.D.Command.W <= 2300 {
+			t.Fatalf("%+v: want a rise on the battery's charging", l.D)
+		}
+	})
+	t.Run("at the guaranteed draw, grid import one watt beyond the entitlement", func(t *testing.T) {
+		l := atGuarantee(t, 2301)
+		for range 60 { // 5 minutes
+			if d := l.Tick(); d.Command.W != 2300 {
+				t.Fatalf("%+v with the grid importing %v W, want the guaranteed draw held, not raised", d, l.In.Site.Grid.Value)
+			}
+		}
+	})
+	t.Run("below the guaranteed draw, grid import between the draw and it", func(t *testing.T) {
+		l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
+		l.CapW = 1600 // the load draws 1600 W of its 2300 W command
+		l.AllowanceW, l.Battery, l.SurplusW = 2300, coretest.Fixed(-6000), 1600+6000-2000
+		l.Run(30 * time.Second)
+		if l.D.Command.W != 2300 {
+			t.Fatalf("setup: %+v, want the guaranteed draw", l.D)
+		}
+		for range 60 { // 5 minutes
+			d := l.Tick()
+			if l.In.Site.Grid.Value != 2000 {
+				t.Fatalf("setup: the grid at %v W, want 2000 W", l.In.Site.Grid.Value)
+			}
+			if d.Command.W > 2300 {
+				t.Fatalf("%+v: raised on charging beside 2000 W of import while the load draws 1600 W", d)
+			}
+		}
+	})
+	t.Run("above the guaranteed draw, grid import beyond the entitlement", func(t *testing.T) {
+		l := charged(t)
+		l.AllowanceW = 2000                                 // entitles 2000 W of import
+		l.Battery, l.SurplusW = coretest.Fixed(-1500), 1700 // the grid imports 2100 W
+		d := l.Tick()
+		gridW := l.In.Site.Grid.Value
+		if gridW <= 2000 {
+			t.Fatalf("setup: the grid at %v W, want beyond the 2000 W entitled", gridW)
+		}
+		g := coretest.NewLoop(t, coretest.Cfg)
+		g.SurplusW = 2500
+		g.Run(4 * time.Minute)
+		g.AllowanceW, g.SurplusW = 2000, 2300-gridW
+		want := g.Tick()
+		if d.Command.W >= 2300 || d.Command != want.Command || d.Binding != want.Binding {
+			t.Fatalf("beside the battery %+v, on the same %v W of grid import alone %+v; want both cut alike", d, gridW, want)
+		}
+	})
+}
