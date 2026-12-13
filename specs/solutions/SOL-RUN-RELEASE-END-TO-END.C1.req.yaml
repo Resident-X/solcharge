@@ -1,12 +1,18 @@
 id: SOL-RUN-RELEASE-END-TO-END.C1
 type: criterion
-title: The artefact commissions and controls a simulated charger end to end in virtual time
+title: One black-box test proves the artefact commissions and controls a simulated charger as the core decides, safely, through its real config, OCPP and MQTT paths
 status: active
 version: 1
 measurement_type: binary
 verification: test
 text: |
-  An ongoing test in virtual time runs the artefact's control mode, given an installation configuration, against the simulated OCPP charge point and simulated site measurements: the charger connects, its fail-safe is confirmed, the commissioning check passes, and the load is then started, raised, cut and stopped on the simulated surplus as the decision core requires, with the control mode neither starting nor raising the load before the pass; the test fits the fast-build budget. Out of scope: real-time runs at a site (TSK-SITE-TRIAL) and loads of other device types.
+  One black-box test drives the artefact through the same entry point its binary runs, with only the clock injected: it reads the installation configuration from a file, accepts the simulated charge point over a real OCPP-J 1.6 WebSocket connection, and reads the simulated site's measurements over a real MQTT connection to a broker run inside the test (a test-only dependency, named with why). On one scripted day in virtual time it shows:
+  (a) the charger connects, its fail-safe is confirmed and the commissioning check passes, and the control mode neither starts nor raises the load before the pass;
+  (b) as the simulated surplus rises, dips with a passing cloud and falls away, the load is started, raised, held, cut and stopped; every command the simulated charger received, and when, equals what the decision core alone decides at that instant on the readings the artefact held, shown by replaying the artefact's recorded decision inputs through the core;
+  (c) the independent safety check passes on every command the charger received, and site import stays within the configured limit except as the core's own import rule allows;
+  (d) a dropped link, a gap in site measurements and a restart of the artefact mid-day each leave the load at no more than its floor until the system may raise it again, the commissioning pass survives the restart, and nothing else is carried across it;
+  (e) every decision carries its reason.
+  The test is ongoing; if the whole day does not fit the fast-build budget it is marked slow and a shortened day covering (a) to (e) stays in the fast suite. Out of scope: real-time runs at a site (TSK-SITE-TRIAL), loads of other device types, and comparison with the predecessor (DEL-SINGLE-LOAD.C3).
 links:
   - target: SOL-RUN-RELEASE-END-TO-END
     type: criterion-of
