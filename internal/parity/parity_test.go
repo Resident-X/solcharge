@@ -62,10 +62,11 @@ var testFixed = Fixed{
 	CarLimitedMarginA: 1.5, CarLimitedAfter: 45 * time.Second, CarHeadroomA: 2,
 	ResumeWatchdog: 5 * time.Minute, Wakes: 1,
 	CeilingHold: 30 * time.Second,
-	CycleCuts:   3, CycleWindow: 10 * time.Minute, CycleTolerance: 0.35, CycleSwingShare: 0.5,
+	CycleCuts:   3, CycleWindow: 10 * time.Minute, CycleTolerance: 0.35, CycleSwingShare: 0.5, SwingSpan: 4 * time.Minute,
 	MeterFreshIntervals: 3,
 	MaxGridW:            30000, MinDrawW: -50, MaxDrawW: 40 * 270,
 	MinV: 180, MaxV: 270, DefaultV: 230,
+	FloorStep: func(x, step float64) float64 { return math.Floor(x/step+1e-9) * step },
 }
 
 var (
@@ -519,6 +520,8 @@ func TestShimCarriesCutCapAndHoldParameters(t *testing.T) {
 	if in := CoreInputs(k); in.AllowanceW != 6*240 || in.PeakCapW != 0 {
 		t.Errorf("min_solar: guaranteed draw %v W, want the %v W floor", in.AllowanceW, 6*240)
 	}
+	// The swing window is the retention span passed in, not one the shim
+	// derives from the proven window and freshness bound (3 minutes here).
 	k.LoadAware, k.ProvenWindow = true, 2*time.Minute
 	got, err = CoreConfig(k)
 	if err != nil {
@@ -526,7 +529,7 @@ func TestShimCarriesCutCapAndHoldParameters(t *testing.T) {
 	}
 	c = got.Control
 	if c.CycleCuts != 3 || c.CycleInterval != 10*time.Minute || c.CycleTolerance != 0.35 || c.CycleSwingShare != 0.5 ||
-		c.CycleWindow != 3*time.Minute {
+		c.CycleWindow != 4*time.Minute {
 		t.Errorf("cycling rule %+v", c)
 	}
 }

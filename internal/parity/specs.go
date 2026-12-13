@@ -166,12 +166,15 @@ func parseGraphFile(file string) graphFile {
 }
 
 // DeliveredSolutions reads the graph's files under root/specs once and
-// returns a check that reports whether the graph records a solution as
-// delivered: it is an active solution with at least one active criterion,
-// and every one of its active criteria is satisfied by an active evidence
-// file whose result is pass. Any other id, a task criterion among them, is
-// not a delivered solution.
-func DeliveredSolutions(root string) (func(id string) bool, error) {
+// returns a check that resolves an owner to the solution it names and
+// reports whether the graph records that solution as delivered: it is an
+// active solution with at least one active criterion, and every one of its
+// active criteria is satisfied by an active evidence file whose result is
+// pass. An owner that is a criterion node resolves to its parent through
+// that criterion file's own criterion-of link, never through its id. Any
+// other owner, a task or a task criterion among them, names no delivered
+// solution.
+func DeliveredSolutions(root string) (func(owner string) (solution string, delivered bool), error) {
 	files, err := filepath.Glob(filepath.Join(root, "specs", "*", "*.req.yaml"))
 	if err != nil {
 		return nil, err
@@ -180,6 +183,7 @@ func DeliveredSolutions(root string) (func(id string) bool, error) {
 		return nil, fmt.Errorf("no graph files under %s", filepath.Join(root, "specs"))
 	}
 	solutions := map[string]bool{}
+	parent := map[string]string{}     // criterion -> the node its criterion-of link names, whatever its status
 	criteria := map[string][]string{} // solution -> its active criteria
 	satisfied := map[string]bool{}    // criteria an active, passing evidence file satisfies
 	for _, f := range files {
@@ -188,6 +192,13 @@ func DeliveredSolutions(root string) (func(id string) bool, error) {
 			return nil, err
 		}
 		g := parseGraphFile(string(b))
+		if g.typ == "criterion" {
+			for _, l := range g.links {
+				if l.typ == "criterion-of" {
+					parent[g.id] = l.target
+				}
+			}
+		}
 		if g.status != "active" {
 			continue
 		}
@@ -195,10 +206,8 @@ func DeliveredSolutions(root string) (func(id string) bool, error) {
 		case g.typ == "deliverable" && g.category == "solution":
 			solutions[g.id] = true
 		case g.typ == "criterion":
-			for _, l := range g.links {
-				if l.typ == "criterion-of" {
-					criteria[l.target] = append(criteria[l.target], g.id)
-				}
+			if of, ok := parent[g.id]; ok {
+				criteria[of] = append(criteria[of], g.id)
 			}
 		case g.typ == "evidence" && g.result == "pass":
 			for _, l := range g.links {
@@ -208,15 +217,19 @@ func DeliveredSolutions(root string) (func(id string) bool, error) {
 			}
 		}
 	}
-	return func(id string) bool {
+	return func(owner string) (string, bool) {
+		id := owner
+		if of, ok := parent[owner]; ok {
+			id = of
+		}
 		if !solutions[id] || len(criteria[id]) == 0 {
-			return false
+			return "", false
 		}
 		for _, c := range criteria[id] {
 			if !satisfied[c] {
-				return false
+				return "", false
 			}
 		}
-		return true
+		return id, true
 	}, nil
 }

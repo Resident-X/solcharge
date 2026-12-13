@@ -9,8 +9,8 @@ import (
 )
 
 // deliveredInGraph reads the repository graph's delivered solutions and
-// returns the check and every delivered solution, sorted.
-func deliveredInGraph(t *testing.T) (func(string) bool, []string) {
+// returns the check, every delivered solution, sorted, and the root.
+func deliveredInGraph(t *testing.T) (func(string) (string, bool), []string, string) {
 	t.Helper()
 	root, err := RepoRoot()
 	if err != nil {
@@ -27,17 +27,41 @@ func deliveredInGraph(t *testing.T) (func(string) bool, []string) {
 	var ids []string
 	for _, m := range matches {
 		id := strings.TrimSuffix(filepath.Base(m), ".req.yaml")
-		if delivered(id) {
+		if sol, ok := delivered(id); ok && sol == id { // a criterion resolves to its solution: list solutions only
 			ids = append(ids, id)
 		}
 	}
-	return delivered, ids
+	return delivered, ids, root
+}
+
+// criterionOf returns a criterion the repository graph's files record, through
+// their own criterion-of link, as a criterion of solution.
+func criterionOf(t *testing.T, root, solution string) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(root, "specs", "*", "*.req.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range matches {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := parseGraphFile(string(b))
+		for _, l := range g.links {
+			if g.typ == "criterion" && l.typ == "criterion-of" && l.target == solution {
+				return g.id
+			}
+		}
+	}
+	t.Fatalf("the graph records no criterion of %s", solution)
+	return ""
 }
 
 // SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C1: no registry entry is pending on a
 // solution the graph records as delivered.
 func TestNoEntryPendingOnDeliveredSolution(t *testing.T) {
-	delivered, ids := deliveredInGraph(t)
+	delivered, ids, _ := deliveredInGraph(t)
 	if len(ids) == 0 {
 		t.Fatal("the graph records no solution as delivered: the delivered rule reads nothing")
 	}
@@ -47,20 +71,29 @@ func TestNoEntryPendingOnDeliveredSolution(t *testing.T) {
 }
 
 // SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C1: an entry made pending on a delivered
-// solution is refused, naming the predecessor test and the solution; entries
-// pending on an undelivered solution or on a task criterion are not.
+// solution, or on a criterion of one, is refused, naming the predecessor test,
+// the owner as written and the delivered solution; entries pending on an
+// undelivered solution or on a task criterion are not.
 func TestEntryPendingOnDeliveredSolutionRefused(t *testing.T) {
-	delivered, ids := deliveredInGraph(t)
+	delivered, ids, root := deliveredInGraph(t)
 	if len(ids) == 0 {
 		t.Fatal("the graph records no solution as delivered")
 	}
+	crit := criterionOf(t, root, ids[0])
 	reg := maps.Clone(Registry)
 	reg["TestSeededPending"] = pending(ids[0])
+	reg["TestSeededOnCriterion"] = pending(crit)
 	reg["TestSeededOnTask"] = pending(OwnerEnergy)
 	reg["TestSeededOnOpen"] = pending("SOL-NOT-IN-THE-GRAPH")
 	got := PendingOnDelivered(reg, delivered)
-	if len(got) != 1 || !strings.Contains(got[0], "TestSeededPending") || !strings.Contains(got[0], ids[0]) {
-		t.Fatalf("PendingOnDelivered = %q, want one finding naming TestSeededPending and %s", got, ids[0])
+	if len(got) != 2 {
+		t.Fatalf("PendingOnDelivered = %q, want two findings: TestSeededOnCriterion and TestSeededPending", got)
+	}
+	if !strings.Contains(got[0], "TestSeededOnCriterion") || !strings.Contains(got[0], crit+", a criterion of "+ids[0]) {
+		t.Errorf("PendingOnDelivered[0] = %q, want it to name TestSeededOnCriterion, %s and %s", got[0], crit, ids[0])
+	}
+	if !strings.Contains(got[1], "TestSeededPending") || !strings.Contains(got[1], ids[0]) {
+		t.Errorf("PendingOnDelivered[1] = %q, want it to name TestSeededPending and %s", got[1], ids[0])
 	}
 }
 
@@ -121,6 +154,8 @@ func TestDeliveredSolutions(t *testing.T) {
 		// No active criterion.
 		"solutions/SOL-EMPTY.req.yaml":    solutionFile("SOL-EMPTY", "active"),
 		"solutions/SOL-EMPTY.C1.req.yaml": criterionFile("SOL-EMPTY.C1", "SOL-EMPTY", "deprecated"),
+		// A criterion id that only looks like one of SOL-DONE: its own link names SOL-HALF.
+		"solutions/SOL-DONE.C9.req.yaml": criterionFile("SOL-DONE.C9", "SOL-HALF", "deprecated"),
 		// A task, every criterion passing, is not a solution.
 		"deliverables/TSK-T.req.yaml":    "id: TSK-T\ntype: deliverable\ncategory: task\nstatus: active\n",
 		"deliverables/TSK-T.C1.req.yaml": criterionFile("TSK-T.C1", "TSK-T", "active"),
@@ -130,12 +165,19 @@ func TestDeliveredSolutions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]bool{
-		"SOL-DONE": true, "SOL-HALF": false, "SOL-FAILED": false, "SOL-STALE": false, "SOL-EMPTY": false,
-		"TSK-T": false, "TSK-T.C1": false, "SOL-MISSING": false, "": false,
+	// An owner resolves to the solution it names: a criterion through its
+	// own criterion-of link, so a criterion of a delivered solution (active or
+	// deprecated) answers for that solution and one of an undelivered solution
+	// does not; an id that is no node is not resolved by trimming it.
+	for id, want := range map[string]string{
+		"SOL-DONE": "SOL-DONE", "SOL-DONE.C1": "SOL-DONE", "SOL-DONE.C3": "SOL-DONE",
+		"SOL-HALF": "", "SOL-HALF.C1": "", "SOL-DONE.C9": "", "SOL-DONE.C7": "",
+		"SOL-FAILED": "", "SOL-STALE": "", "SOL-EMPTY": "",
+		"TSK-T": "", "TSK-T.C1": "", "SOL-MISSING": "", "": "",
 	} {
-		if got := delivered(id); got != want {
-			t.Errorf("delivered(%q) = %v, want %v", id, got, want)
+		got, ok := delivered(id)
+		if got != want || ok != (want != "") {
+			t.Errorf("delivered(%q) = %q, %v; want %q, %v", id, got, ok, want, want != "")
 		}
 	}
 	if _, err := DeliveredSolutions(t.TempDir()); err == nil {
@@ -144,8 +186,10 @@ func TestDeliveredSolutions(t *testing.T) {
 	// The rule judges against the check: SOL-DONE refused, the rest not.
 	got := PendingOnDelivered(map[string]Entry{
 		"TestA": pending("SOL-DONE"), "TestB": pending("SOL-HALF"), "TestC": compared, "TestD": pending(OwnerSchedule),
+		"TestE": pending("SOL-DONE.C2"), "TestF": pending("SOL-HALF.C1"),
 	}, delivered)
-	if len(got) != 1 || !strings.Contains(got[0], "TestA") || !strings.Contains(got[0], "SOL-DONE") {
-		t.Errorf("PendingOnDelivered = %q, want one finding naming TestA and SOL-DONE", got)
+	if len(got) != 2 || !strings.Contains(got[0], "TestA") || !strings.Contains(got[0], "pending on SOL-DONE,") ||
+		!strings.Contains(got[1], "TestE") || !strings.Contains(got[1], "SOL-DONE.C2, a criterion of SOL-DONE,") {
+		t.Errorf("PendingOnDelivered = %q, want findings naming TestA on SOL-DONE and TestE on SOL-DONE.C2 of SOL-DONE", got)
 	}
 }

@@ -106,17 +106,27 @@ const (
 func TaskOwner(id string) bool { return id == OwnerEnergy || id == OwnerSchedule }
 
 // PendingOnDelivered lists, sorted by test, each registry entry still pending
-// on a solution delivered reports as delivered, naming the predecessor test
-// and the solution. An entry pending on a task criterion is not judged.
-func PendingOnDelivered(reg map[string]Entry, delivered func(id string) bool) []string {
+// on an owner that delivered resolves to a delivered solution (the solution
+// itself or one of its criteria), naming the predecessor test, the owner as
+// written and, when it differs, the delivered solution. An entry pending on a
+// task criterion is not judged.
+func PendingOnDelivered(reg map[string]Entry, delivered func(owner string) (solution string, delivered bool)) []string {
 	var out []string
 	for name, e := range reg {
-		if e.Status != Pending || TaskOwner(e.Owner) || !delivered(e.Owner) {
+		if e.Status != Pending || TaskOwner(e.Owner) {
 			continue
 		}
-		out = append(out, fmt.Sprintf("parity registry entry %s is still pending on %s, which the graph records as delivered "+
+		sol, done := delivered(e.Owner)
+		if !done {
+			continue
+		}
+		owner := e.Owner + ","
+		if sol != e.Owner {
+			owner = fmt.Sprintf("%s, a criterion of %s,", e.Owner, sol)
+		}
+		out = append(out, fmt.Sprintf("parity registry entry %s is still pending on %s which the graph records as delivered "+
 			"(every active criterion has active, passing evidence): compare it, exclude it on the listed divergences "+
-			"its differences rest on, or make it pending on the solution or task criterion that now owns it", name, e.Owner))
+			"its differences rest on, or make it pending on the solution or task criterion that now owns it", name, owner))
 	}
 	sort.Strings(out)
 	return out

@@ -3,6 +3,7 @@ package oracle
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		Hold:           string(r.Hold),
 		SpansChange:    evidenceSpansChange(p, st, next, r, capA, now),
 		Measured:       measuredRunMetNeed(p, st, next, r, capA, now),
-		Fixed:          predecessorFixed(),
+		Fixed:          predecessorFixed(p),
 	})
 	if msg := evidenceDisagreement(pt, p, st, r, capA, now); msg != "" {
 		t.Errorf("parity: %s, decision step at %s: %s", t.Name(), now.Format(time.RFC3339Nano), msg)
@@ -94,11 +95,11 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 	return r, next
 }
 
-// predecessorFixed are the predecessor's fixed values the parity shim maps
-// across, taken from the predecessor's own code at every step. A value its
-// code writes only as a literal is named here once, citing the line it comes
-// from; TestProvenance pins those lines, so the values cannot drift.
-func predecessorFixed() parity.Fixed {
+// predecessorFixed are the predecessor's fixed values and rules the parity
+// shim maps across, taken from the predecessor's own code at every step. A
+// value its code writes only as a literal is named here once, citing the line
+// it comes from; TestProvenance pins those lines, so the values cannot drift.
+func predecessorFixed(p Params) parity.Fixed {
 	return parity.Fixed{
 		CarLimitedMarginA: CarLimitedMarginA,
 		CarLimitedAfter:   CarLimitedAfter,
@@ -109,10 +110,15 @@ func predecessorFixed() parity.Fixed {
 		// The predecessor marks a cycling load once cycleRepeats similar
 		// drops have followed the first (engine.go:983): the drop after
 		// cycleRepeats repeats.
-		CycleCuts:           cycleRepeats + 1,
-		CycleWindow:         cycleWindow,
-		CycleTolerance:      predecessorCycleTolerance,
-		CycleSwingShare:     predecessorCycleSwingShare,
+		CycleCuts:       cycleRepeats + 1,
+		CycleWindow:     cycleWindow,
+		CycleTolerance:  predecessorCycleTolerance,
+		CycleSwingShare: predecessorCycleSwingShare,
+		// It keeps the samples it measures the swing over back to its proven
+		// window and grid freshness bound before now (engine.go:211,
+		// "now.Add(-p.ProvenWindow - p.StaleAfter)").
+		SwingSpan:           p.ProvenWindow + p.StaleAfter,
+		FloorStep:           floorStep,
 		MeterFreshIntervals: predecessorMeterFreshIntervals,
 		MaxGridW:            maxPlausibleGW,
 		MinDrawW:            negTolerance,
@@ -320,4 +326,56 @@ func predecessorTick(p Params, s Settings, in Inputs, st State, now time.Time) *
 		holdBefore: st.Hold, modeBefore: st.PrevMode, calibBefore: st.CalibHeld}
 	t.observe()
 	return t
+}
+
+// SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2: where the predecessor's gap floor
+// alone decides whether a sparse run of measured site samples breaks, the
+// hook's run walk agrees with the predecessor's own evidence level. The
+// samples arrive every 4 s, so the median gap is under the floor and the
+// predecessor allows twice its 5 s floor: a 9 s gap is bridged (a walk floor
+// of 4 s or less would break it) and a 12 s gap ends the run (a walk floor of
+// 6 s or more would bridge it).
+func TestEvidenceWalkGapFloorAgrees(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, sydney)
+	at := func(s int) time.Time { return now.Add(time.Duration(s) * time.Second) }
+	for _, c := range []struct {
+		name    string
+		before  []int // samples before the gap, seconds from now
+		bridged bool  // the predecessor bridges the gap
+	}{
+		{"9 s gap bridged", []int{-37, -33, -29, -25}, true},
+		{"12 s gap ends the run", []int{-40, -36, -32, -28}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := testParams()
+			p.UpHysteresisA, p.EvidenceSPerA, p.EvidenceMin, p.ProvenWindow = 0.5, 5, 10*time.Second, 2*time.Minute
+			s := DefaultSettings(32)
+			s.Mode = ModeSolar
+			in := Inputs{
+				Charger: ChargerState{Connected: true, Status: StatusCharging, TxActive: true, TxID: 1, TxStart: at(-3600),
+					VoltageV: 230, CurrentA: 6, PowerW: 6 * 230, MeterAt: now},
+				Solar: SolarInput{GridAt: now, GridW: -2100 + 6*230, VoltageV: 230},
+			}
+			// 2100 W of site export supports 8 A over the 6 A offered, which
+			// needs the 10 s evidence minimum: both sides of the gap span it.
+			var ss []sample
+			for _, sec := range append(slices.Clone(c.before), -16, -12, -8, -4, 0) {
+				ss = append(ss, sample{At: at(sec), W: -2100})
+			}
+			st := State{Charging: true, LimitA: 6, LastGridAt: now, Samples: ss, Proven: ss}
+
+			wantL, wantD := predecessorTick(p, s, in, st, now).evidenceLevel(st.LimitA)
+			from := at(-16)
+			if c.bridged {
+				from = at(c.before[0])
+			}
+			if wantL != 8 || wantD != now.Sub(from) {
+				t.Fatalf("seed: the predecessor's evidence level is %g A for %s, want 8 A for %s", wantL, wantD, now.Sub(from))
+			}
+			pt := predecessorTick(p, s, in, st, now)
+			if msg := evidenceDisagreement(pt, p, st, pt.r, min(pt.r.EffectiveMax, pt.downA), now); msg != "" {
+				t.Error(msg)
+			}
+		})
+	}
 }

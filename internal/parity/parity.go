@@ -122,10 +122,11 @@ type Tick struct {
 	Fixed Fixed
 }
 
-// Fixed are the predecessor's fixed values the shim maps across: values its
-// own code defines, not settings it was given. The shim defines none of them
-// itself; the oracle's hook passes them in from the predecessor's code on
-// every tick, so they cannot drift from it.
+// Fixed are the predecessor's fixed values and rules the shim maps across:
+// values its own code defines or derives from its settings as its code does,
+// and the rounding function it uses. The shim defines none of them itself;
+// the oracle's hook passes them in from the predecessor's code on every tick,
+// so they cannot drift from it.
 type Fixed struct {
 	// Its car-limited rule: a charger drawing CarLimitedMarginA below the
 	// offer for CarLimitedAfter is offered CarHeadroomA above its draw.
@@ -146,12 +147,16 @@ type Fixed struct {
 	// CycleWindow of the one before and within CycleTolerance of its size
 	// marked a cycling load, held until the swing fell below CycleSwingShare
 	// of the step. It measured the swing over twice the cycle's period, but
-	// only over the samples it kept, its proven window and its grid freshness
-	// bound: the shim's swing window is that span.
+	// only over the samples it kept, which span SwingSpan: the shim's swing
+	// window is that span.
 	CycleCuts       int
 	CycleWindow     time.Duration
 	CycleTolerance  float64
 	CycleSwingShare float64
+	SwingSpan       time.Duration
+
+	// FloorStep is its own rounding of a current down to its resolution.
+	FloorStep func(x, step float64) float64
 
 	// A charger's measured power is fresh for MeterFreshIntervals of its
 	// metering interval.
@@ -230,7 +235,7 @@ func Evidence(k Tick) (perW, minT, full time.Duration, err error) {
 // It is an error when Evidence is, and when the predecessor's fixed values
 // were not passed in.
 func CoreConfig(k Tick) (core.Config, error) {
-	if k.Fixed == (Fixed{}) {
+	if k.Fixed.FloorStep == nil {
 		return core.Config{}, fmt.Errorf("the predecessor's fixed values were not passed in")
 	}
 	v := k.volts()
@@ -277,7 +282,7 @@ func CoreConfig(k Tick) (core.Config, error) {
 	}
 	if k.LoadAware {
 		cfg.Control.CycleCuts, cfg.Control.CycleInterval, cfg.Control.CycleTolerance = k.Fixed.CycleCuts, k.Fixed.CycleWindow, k.Fixed.CycleTolerance
-		cfg.Control.CycleWindow, cfg.Control.CycleSwingShare = k.ProvenWindow+k.StaleAfter, k.Fixed.CycleSwingShare
+		cfg.Control.CycleWindow, cfg.Control.CycleSwingShare = k.Fixed.SwingSpan, k.Fixed.CycleSwingShare
 	}
 	return cfg, nil
 }
@@ -333,7 +338,8 @@ func CoreInputs(k Tick) core.Inputs {
 }
 
 // InOracleTerms expresses a core command as the predecessor would: off, a
-// charge current at the tick's voltage, rounded down to its resolution, or,
+// charge current at the tick's voltage, rounded down to its resolution by its
+// own rounding, or,
 // for a command that leaves whether the load runs unchanged or for a lost
 // load, which is sent nothing, none.
 func InOracleTerms(c core.Command, k Tick) OracleCommand {
@@ -345,7 +351,7 @@ func InOracleTerms(c core.Command, k Tick) OracleCommand {
 	}
 	a := c.W / k.volts()
 	if k.StepA > 0 {
-		a = math.Floor(a/k.StepA+1e-9) * k.StepA
+		a = k.Fixed.FloorStep(a, k.StepA)
 	}
 	return OracleCommand{Kind: "charge", Amps: a}
 }
