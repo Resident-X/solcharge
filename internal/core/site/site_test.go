@@ -17,7 +17,7 @@ func reading(w float64, received time.Time) Reading {
 	return Reading{Value: w, Received: received, SourceTime: received, SourceAvailable: true}
 }
 
-// SOL-CORE-FOUNDATION.C4: a source's clock offset, of any size and either
+// REQ-FRESHNESS-001: a source's clock offset, of any size and either
 // sign, gives the same fresh or stale verdict at the same moments as a
 // correct clock, for a single reading, for the site and for the run.
 // REQ-FRESHNESS-001.C1
@@ -63,7 +63,7 @@ func TestFreshnessIgnoresSourceClock(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C4: a reading marked buffered, retained or replayed is
+// REQ-FRESHNESS-001: a reading marked buffered, retained or replayed is
 // never fresh, whenever it arrives and whatever its value or source time, and
 // it neither validates surplus nor starts or extends a run.
 // REQ-FRESHNESS-001.C2
@@ -100,7 +100,7 @@ func TestReplayedReadingNeverFresh(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C4: a source that reports itself available but sends
+// REQ-FRESHNESS-001: a source that reports itself available but sends
 // no readings is stale once the freshness bound has passed since its last
 // reading, and staleness ends at the first fresh reading.
 // REQ-FRESHNESS-001.C3
@@ -125,7 +125,7 @@ func TestSilentSourceGoesStale(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C4: a missing or non-numeric reading, or one outside
+// REQ-FRESHNESS-001: a missing or non-numeric reading, or one outside
 // the configured plausible range, is stale; the range bounds themselves are
 // plausible. A reading received after the tick has not been received yet.
 func TestImplausibleReadingsAreStale(t *testing.T) {
@@ -157,7 +157,7 @@ func TestImplausibleReadingsAreStale(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: surplus is the grid reading with the load's own
+// DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS: surplus is the grid reading with the load's own
 // fresh measured draw taken out, positive grid meaning import, whatever the
 // load was commanded.
 func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
@@ -177,7 +177,7 @@ func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: surplus is not valid while the grid reading or the
+// DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS: surplus is not valid while the grid reading or the
 // load's own draw is stale; while only the draw is unknown the fresh grid
 // reading stays available beside it.
 func TestSurplusValidity(t *testing.T) {
@@ -206,7 +206,7 @@ func TestSurplusValidity(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: a measurement surplus does not depend on, such as
+// REQ-SUSTAINED-SURPLUS-001: a measurement surplus does not depend on, such as
 // PV, never makes surplus invalid or zero, or breaks the run, by being stale,
 // absent or implausible.
 func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
@@ -243,7 +243,7 @@ func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: surplus seen before site measurements went stale
+// REQ-SUSTAINED-SURPLUS-001: surplus seen before site measurements went stale
 // counts toward nothing after fresh ones return: the run restarts at the
 // first fresh measurement after the staleness.
 // REQ-SUSTAINED-SURPLUS-001.C1
@@ -293,7 +293,7 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: a gap between consecutive fresh site measurements
+// REQ-SUSTAINED-SURPLUS-001: a gap between consecutive fresh site measurements
 // longer than the configured bound ends the run; a gap of exactly the bound
 // does not, and an unchanged reading does not extend it.
 // REQ-SUSTAINED-SURPLUS-001.C2
@@ -331,7 +331,7 @@ func TestGapEndsTheRun(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: a gap bound longer than the grid's freshness bound
+// REQ-SUSTAINED-SURPLUS-001: a gap bound longer than the grid's freshness bound
 // never lets a run survive a window in which its last measurement went
 // stale, even when no tick fell inside that window.
 // REQ-SUSTAINED-SURPLUS-001.C2
@@ -351,7 +351,7 @@ func TestGapBoundNeverExceedsFreshness(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C5: a gap of exactly the grid's freshness bound is a
+// REQ-SUSTAINED-SURPLUS-001: a gap of exactly the grid's freshness bound is a
 // stale instant, so it restarts the run even when MaxGap is wider; a gap of
 // exactly MaxGap, below the freshness bound, is survived.
 // REQ-SUSTAINED-SURPLUS-001.C2
@@ -392,7 +392,7 @@ func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now 
 	return NextWindow(cfg, w, *run, in, reading(0, at(now)), drawB, midChange(mid), keep, at(now))
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window answers how long surplus
+// REQ-RAISE-BOUND-001, REQ-START-SUSTAINED-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: the window answers how long surplus
 // has been sustained at a level: from the oldest to the newest sample of the
 // newest stretch that keeps the level. A dip anywhere in the stretch cuts it
 // there; a mid-change sample ends it, and the recent mean, whatever it
@@ -448,7 +448,7 @@ func TestWindowSustainedFor(t *testing.T) {
 // bound, since only a span with no site measurement is bridged.
 var gaps = []time.Duration{12 * time.Second, 30 * time.Second, 60 * time.Second}
 
-// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: a mid-change sample ends the
+// REQ-RAISE-BOUND-001, REQ-START-SUSTAINED-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a mid-change sample ends the
 // stretch whatever it shows, however long the gap bound: evidence restarts
 // at the first trusted sample after it, so a dip seen only mid-change is
 // never bridged by the samples from before it. The rule is the same for a
@@ -503,7 +503,7 @@ func unmeasuredStep(cfg Config, run *Run, w Window, gridW, drawW float64, receiv
 		5*time.Minute, at(now))
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a site measurement taken while the load's own
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a site measurement taken while the load's own
 // draw is not freshly measured is a sample at once, counting the draw at the
 // lowest it can plausibly be, the lower bound of its plausible range: it
 // understates surplus by whatever the load was drawing above that and never
@@ -559,7 +559,7 @@ func TestUnmeasuredDrawCountsAtItsLowest(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3, REQ-START-SUSTAINED-001.C2: a site
+// REQ-START-SUSTAINED-001.C2: a site
 // measurement with no fresh measurement of the load's draw before it is a
 // sample at once, counting the draw at its lowest, with samples before it and with
 // an empty window, as when the load's first meter reading arrives after a
@@ -646,7 +646,7 @@ func (p *pairer) sample(d time.Duration) (Sample, bool) {
 	return Sample{}, false
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a site measurement becomes a sample only once
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a site measurement becomes a sample only once
 // the load's own draw has been measured after it (or at the same instant), and
 // the sample counts the load's draw at the lower of its measurements just
 // before and just after it. Until then it awaits that measurement: no sample,
@@ -717,7 +717,7 @@ func TestSiteMeasurementPairedWithTheLoadsDrawEitherSide(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: a site measurement first seen on the same
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: a site measurement first seen on the same
 // tick as a newer load reading pairs at once with the load at the lower of
 // that reading and the one an earlier tick saw, here the earlier one. The
 // load draws nothing at 30 s; the site exports 1000 W at 40 s; the load
@@ -737,7 +737,7 @@ func TestSiteMeasurementPairedOnTheTickOfAHigherLoadReading(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: where the load's draw just before or just
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: where the load's draw just before or just
 // after a site measurement is missing, the sample counts the draw at its
 // lowest, the lower bound of its plausible range: one still awaiting when the load's draw goes stale
 // becomes a sample so counted, and so does one whose load was first measured
@@ -804,14 +804,14 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C1, .C2, .C3: the window's evidence holds one
+// REQ-RAISE-BOUND-001, REQ-START-SUSTAINED-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: the window's evidence holds one
 // unbroken run: stale site data empties the window, a gap longer than the
 // bound between samples (or since the last) leaves everything before it out
 // of the evidence, and a site measurement with the draw unmeasured adds a
 // sample, counting the draw at its lowest, and keeps everything before it.
 // Samples older than the keep time go, except the newest of them, and the
 // window never shares storage with the one it came from.
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: past such a gap, while the site measurement
+// REQ-IMPORT-CUT-001: past such a gap, while the site measurement
 // is still fresh, the window still holds its entry, the load's draw at it.
 // REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
 func TestWindowFollowsTheRun(t *testing.T) {
@@ -850,7 +850,7 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	}
 	// The load's draw unmeasured: a new site measurement is a sample at once,
 	// the draw counted at its lowest, and the earlier ones stay
-	// (SOL-CORE-RAISE-AND-START.C3).
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	r = at15
 	in := Inputs{Grid: reading(-3000, at(20*time.Second))}
 	r = NextRun(cfg, r, in, at(20*time.Second))
@@ -874,7 +874,7 @@ func TestWindowFollowsTheRun(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RAISE-AND-START.C3: an unmeasured load draw counts at the lower
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY: an unmeasured load draw counts at the lower
 // bound of the draw's plausible range, and never above zero: a range whose
 // lower bound is zero or above (or not a number) counts it at zero, so no
 // configuration makes an unmeasured load add to surplus.
@@ -895,7 +895,7 @@ func TestUnmeasuredDrawNeverCountsAboveZero(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: the import a load caused is the import up to
+// REQ-FLOOR-HOLD-BOUND-001: the import a load caused is the import up to
 // its draw; the part its guaranteed draw needed beyond the surplus is
 // intended, and the rest unintended, over the span given.
 // DEF-LOAD-CAUSED-IMPORT
@@ -954,7 +954,7 @@ func netSurplus(cfg Config, in Inputs, draw Reading, drawB Bounds, now time.Time
 	return s
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1, .C4: the range a sample holds spans the load's
+// REQ-IMPORT-CUT-001, REQ-FLOOR-HOLD-BOUND-001: the range a sample holds spans the load's
 // measurements either side of the site measurement. Outside any change they
 // are taken as they are: a load measured at 1700 W either side on a 2000 W
 // command is counted at 1700 W at both ends, so a load that steadily draws
@@ -1008,7 +1008,7 @@ func TestRangeSpansTheMeasurementsAndTheCommands(t *testing.T) {
 	})
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load draws at most its command, so a
+// REQ-IMPORT-CUT-001: a load draws at most its command, so a
 // measurement of its draw taken after a reduction made after the site
 // measurement narrows the range's high end only where it is below the
 // reduced command by more than the tolerance; otherwise the high end keeps
@@ -1043,7 +1043,7 @@ func TestMeasurementAfterAReductionNarrowsOnlyBelowIt(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: a load cut from 4485 W to 3335 W at
+// REQ-IMPORT-CUT-001.C2: a load cut from 4485 W to 3335 W at
 // 0 s, its response time ending at 10 s, still reads 4485 W at 5 s. For the
 // site measurement at 10.8 s that reading counts at the high end at no more
 // than the 3335 W command plus its usual excess (none here), whether the
@@ -1051,12 +1051,12 @@ func TestMeasurementAfterAReductionNarrowsOnlyBelowIt(t *testing.T) {
 // the same tick, or is left unpaired when the draw goes stale. A measurement
 // after the site measurement is counted as before: a load that ignored the
 // cut and still reads 4485 W at 15 s is counted at 4485 W.
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the low end is unchanged, the
+// REQ-IMPORT-CUT-001.C3: the low end is unchanged, the
 // measurement as read (4485 W while awaiting, so its surplus too); a reading
 // taken after the response time ended, or with the excess not known (no
 // Settled), counts as it is; and a reading taken while a rise takes effect
 // is never counted lower at the low end than the measurements allow.
-// SOL-CORE-CUTS-CAPS-HOLDS.C1
+// REQ-IMPORT-CUT-001
 // DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
 func TestPreChangeMeasurementCappedOnceTheResponseTimeHasPassed(t *testing.T) {
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }

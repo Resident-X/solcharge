@@ -172,7 +172,7 @@ func (pl *plant) command(now time.Time, a Action) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1, .C2: every recorded day is replayed tick by
+// DEC-PREDECESSOR-DIVERGENCES, OBL-SAFETY-001: every recorded day is replayed tick by
 // tick through the predecessor engine and the new core, fed the same inputs,
 // with the predecessor in its solar mode on its daemon defaults, a car plugged
 // in all day and never full, stepped every five seconds; the plant follows
@@ -213,7 +213,7 @@ func TestRecordedDayParity(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: the predecessor's run of surplus evidence
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the predecessor's run of surplus evidence
 // spans its own latest change where its measured samples supporting a level
 // above its current reach back past that change, the samples it set aside
 // while the change took effect bridged over; a run that starts after the
@@ -250,7 +250,7 @@ func TestEvidenceSpansChange(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: the predecessor's measured run met its
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the predecessor's measured run met its
 // need where, from its first to its latest measured site sample, it already
 // lasted clamp(Δ × EvidenceSPerA, EvidenceMin, ProvenWindow) for the level it
 // rose to, without time counted on to the decision; a shorter run, a run

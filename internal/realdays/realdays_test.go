@@ -34,7 +34,7 @@ func dir(t *testing.T) (string, string) {
 	return <-got, s.skipped
 }
 
-// SOL-CORE-FOUNDATION.C2: a test that needs recorded days reads them only
+// DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA: a test that needs recorded days reads them only
 // from the directory SOLCHARGE_REAL_DAYS names, and skips when it is unset.
 func TestRecordedDaysOnlyFromEnv(t *testing.T) {
 	t.Setenv(Env, "")
@@ -61,7 +61,7 @@ func writeFile(t *testing.T, dir, name, content string) {
 
 const exportHead = "time,epoch_s,grid_w,pv_w,home_w,meter_w,voltage_v\n"
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: every feed* file in each day folder is one
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: every feed* file in each day folder is one
 // recorded day, overlapping files of the same day included, read into samples
 // at their epoch seconds; a blank cell is a missing reading (NaN), never zero;
 // other files in a day folder are not recorded days.
@@ -103,7 +103,7 @@ func TestDaysReadsEveryFeedFile(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C1: a feed file in any other format fails,
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a feed file in any other format fails,
 // naming the file, rather than being skipped; and so does a location that is
 // set but holds no feed file, or a feed file that cannot be read whole.
 func TestDaysRefusesWhatItCannotRead(t *testing.T) {

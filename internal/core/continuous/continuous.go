@@ -601,7 +601,7 @@ func (cfg Config) capLevel(in Inputs, cmdW float64) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	// SOL-CORE-CUTS-CAPS-HOLDS.C2: the range's low end, and the projection of
+	// REQ-RAISE-UNDER-CAP-001: the range's low end, and the projection of
 	// an overdraw onto the new command (the command against the grid reading).
 	return cfg.step(in.CapW + math.Min(math.Max(cmdW, 0)-in.Grid.Value, newestW)), true
 }
@@ -689,7 +689,7 @@ func (cfg Config) cutTo(in Inputs, at time.Time) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	// SOL-CORE-CUTS-CAPS-HOLDS.C1: the load at the most it can have drawn.
+	// REQ-IMPORT-CUT-001: the load at the most it can have drawn.
 	drawW, gridW := x.Draw.HighW, x.GridW
 	guaranteedW := math.Max(in.AllowanceW, 0)
 	if !(gridW > 0) || !(drawW > guaranteedW) {
@@ -755,7 +755,7 @@ func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 	if !s.Cycling || now.Sub(s.CutAt) < cfg.CycleWindow {
 		return s
 	}
-	// SOL-CORE-CUTS-CAPS-HOLDS.C1: the hold ends only on evidence covering
+	// REQ-IMPORT-CUT-001: the hold ends only on evidence covering
 	// the whole window.
 	if swingW, ok := w.Covers(cfg.Site, now.Add(-cfg.CycleWindow)); ok && swingW < cfg.CycleSwingShare*s.CutW {
 		s.Cycling, s.Similar = false, 0
@@ -794,7 +794,7 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 	case !in.GridFresh && in.CapW > 0:
 		return cmdW, false, s
 	case !(in.CapW > 0) || !(g.Value > in.CapW):
-		// SOL-CORE-CUTS-CAPS-HOLDS.C3: the stretch ends; the next one's first
+		// REQ-CAP-REDUCTION-001: the stretch ends; the next one's first
 		// reduction waits the configured time, not the interval.
 		return cmdW, false, CapStretch{}
 	}
@@ -881,7 +881,7 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 			}
 		}
 		if !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
-			// SOL-CORE-CUTS-CAPS-HOLDS.C4: the load at the most it can have
+			// REQ-FLOOR-HOLD-BOUND-001: the load at the most it can have
 			// drawn when the grid was read.
 			if x, ok := in.Window.At(in.Grid.Received); ok {
 				_, u := site.LoadCausedImport(in.Grid.Value, x.Draw.HighW, g, now.Sub(prevTick))
@@ -1031,7 +1031,7 @@ func (cfg Config) need(riseW float64) time.Duration {
 // alone: endW is never above startW, and the end never counts the load
 // higher than the start does at any site measurement
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
+// REQ-FLOOR-HOLD-BOUND-001.C3
 func floorFigures(x site.Sample) (startW, endW float64) {
 	return x.Draw.HighW - x.GridW, math.Min(x.Draw.LowW, x.Draw.HighW) - x.GridW
 }
@@ -1050,7 +1050,7 @@ func floorFigures(x site.Sample) (startW, endW float64) {
 // starts one, nor evidence that starts one ends it. ok is false when the run
 // holds no site measurement: no judgement is made. covers tells whether a
 // surplus sustains the floor.
-// SOL-MAINT-FLOOR-HOLD-READS-HIGH-END.C1
+// REQ-FLOOR-HOLD-BOUND-001.C3
 func (cfg Config) floorJudge(w site.Window, covers func(surplusW float64) bool) (starts, ends, ok bool) {
 	e := w.Evidence()
 	var newest time.Time

@@ -10,7 +10,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 )
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a site measurement showing import beyond the
+// REQ-IMPORT-CUT-001: a site measurement showing import beyond the
 // load's entitlement is cut on, at the tick it first arrives, without waiting
 // for another, to the level that brings the balance it shows to the export
 // margin and no further: the highest whole step whose draw leaves at least
@@ -46,7 +46,7 @@ func TestImportCutOnTheFirstMeasurementShowingIt(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: export smaller than the margin, a balance of
+// REQ-IMPORT-CUT-001: export smaller than the margin, a balance of
 // zero included, cuts nothing; nor does import within the load's
 // entitlement: a load running at its guaranteed draw imports what surplus
 // does not cover of it. Above its guaranteed draw, import is cut, but only
@@ -95,11 +95,11 @@ func TestNoCutOnExportInsideTheMarginOrEntitledImport(t *testing.T) {
 	})
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: the cut goes ahead while the load's own draw
+// REQ-IMPORT-CUT-001: the cut goes ahead while the load's own draw
 // measurement is stale, counting the load at its command, and is named ahead
 // of the stale data when both give the command; with no import, the stale
 // data is named.
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: the reduction prompted by import
+// REQ-NO-OVERSTATED-SURPLUS-001.C3: the reduction prompted by import
 // goes ahead, through the safety check, while the load's draw is stale.
 // REQ-NO-OVERSTATED-SURPLUS-001.C3
 func TestCutGoesAheadOnAStaleLoadMeasurement(t *testing.T) {
@@ -136,7 +136,7 @@ func cycleCfg() core.Config {
 	return c
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a 2000 W house load cycling 40 s on and 60 s
+// REQ-IMPORT-CUT-001: a 2000 W house load cycling 40 s on and 60 s
 // off cuts the load from 4000 W at each on phase. The first two cuts hold no
 // headroom: the load rises back to 4000 W in the off phase. The third, within
 // the cycle interval of the one before and of similar size, marks the house
@@ -212,7 +212,7 @@ func TestCyclingHouseLoadHeldThroughItsOffPhases(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: cuts of dissimilar size, or too far apart,
+// REQ-IMPORT-CUT-001: cuts of dissimilar size, or too far apart,
 // never mark a cycle: the load rises back after each.
 func TestDissimilarOrDistantCutsHoldNoHeadroom(t *testing.T) {
 	for _, c := range []struct {
@@ -240,7 +240,7 @@ func TestDissimilarOrDistantCutsHoldNoHeadroom(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: where the floor hold and the cycling hold
+// REQ-IMPORT-CUT-001: where the floor hold and the cycling hold
 // give the same command, the floor hold is named.
 func TestFloorHoldNamedAheadOfTheCyclingHold(t *testing.T) {
 	c := cycleCfg()
@@ -268,7 +268,7 @@ func TestFloorHoldNamedAheadOfTheCyclingHold(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C2: a guaranteed draw at or above the floor is
+// REQ-RAISE-UNDER-CAP-001: a guaranteed draw at or above the floor is
 // started at once whatever the surplus, but never by more than the headroom
 // under the lowest import cap in force: a 5000 W guaranteed draw with 1000 W
 // of surplus under a 3000 W import limit starts at 4000 W and is held there,
@@ -322,7 +322,7 @@ func TestGuaranteedDrawStartedWithinTheCapHeadroom(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C2, .C6: while the site's import measurement is
+// REQ-RAISE-UNDER-CAP-001, OBL-SAFETY-001.C12: while the site's import measurement is
 // stale nothing is started, guaranteed draw included; guaranteed draw
 // already running at or above the floor continues at its level while the
 // load's own draw measurement is fresh, and is held at the floor once that is
@@ -380,7 +380,7 @@ func overCap(t *testing.T, c core.Config, excessW float64) (*loop, time.Time) {
 	return l, l.now
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C3: import above the import limit is reduced no
+// REQ-CAP-REDUCTION-001: import above the import limit is reduced no
 // later than the configured time after the first measurement showing it,
 // and not before, by at least the excess that measurement shows, rounded up
 // to whole steps, to off where that leaves less than the floor; the decision
@@ -408,7 +408,7 @@ func TestImportAboveACapReducedWithinTheTime(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C3: reductions repeat until import is under the
+// REQ-CAP-REDUCTION-001: reductions repeat until import is under the
 // cap: a further one waits the configured interval after the last, and the
 // configured time starts again when import falls back under the cap. Here a
 // house load rises by 300 W more right after the first reduction, so the
@@ -438,7 +438,7 @@ func TestCapReductionsRepeatUntilUnderTheCap(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1, .C3: a cap reduction is named ahead of an
+// REQ-IMPORT-CUT-001, REQ-CAP-REDUCTION-001: a cap reduction is named ahead of an
 // import cut that gives the same command, and a cap reduction lower than the
 // cut is named as what set it.
 func TestCapReductionNamedAheadOfTheCut(t *testing.T) {
@@ -515,7 +515,7 @@ func (l *loop) stopsAt(from time.Time, limit time.Duration, want core.Binding) t
 	return 0
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: with 1000 W of surplus a surplus-only load at
+// REQ-FLOOR-HOLD-BOUND-001: with 1000 W of surplus a surplus-only load at
 // its 1400 W floor imports 400 W, all of it unintended: 9.5 Wh in 18 ticks
 // of 5 s, accrued from the tick after the hold began, so it is stopped 90 s
 // in, inside the 3 min. With 1300 W of surplus it imports 100 W, 9.5 Wh only
@@ -543,7 +543,7 @@ func TestFloorHoldEndsOnImportOrTime(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: a spell that ends before either bound leaves
+// REQ-FLOOR-HOLD-BOUND-001: a spell that ends before either bound leaves
 // the load running: after 80 s of 400 W of import, 8.9 Wh, surplus returns,
 // and the load is never stopped.
 // REQ-FLOOR-HOLD-BOUND-001.C3
@@ -565,7 +565,7 @@ func TestShortDipLeavesTheLoadRunning(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: a stretch of stale site data neither ends nor
+// REQ-FLOOR-HOLD-BOUND-001: a stretch of stale site data neither ends nor
 // restarts the spell. Its time runs on through the stretch: with the import
 // bound out of reach the load is stopped 3 min after the hold began, during
 // the stretch, naming the floor hold, before the stale grace would; until
@@ -603,7 +603,7 @@ func TestStaleStretchNeitherEndsNorRestartsTheSpell(t *testing.T) {
 	})
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C6: on stale site data, or a stale measurement of
+// OBL-SAFETY-001.C12: on stale site data, or a stale measurement of
 // the load's own draw, a load whose demand entitles less than its floor,
 // none included, is held at most at its floor, naming stale data, and stopped
 // once the data has been stale for the configured grace; a fresh measurement
@@ -666,7 +666,7 @@ func TestStaleDataStopsALoadWithoutEntitlementAfterTheGrace(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a house load that steps up while a rise takes
+// REQ-IMPORT-CUT-001: a house load that steps up while a rise takes
 // effect is cut on the first site measurement that shows it, mid-change, to
 // no lower than the margin level the measurement implies with the load at
 // either its old draw or its new command, whichever the grid saw; never
@@ -719,7 +719,7 @@ func TestHouseStepDuringARiseIsCutWithoutOvershoot(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a load that steadily draws less than its
+// REQ-IMPORT-CUT-001: a load that steadily draws less than its
 // command, beyond the tolerance, measured either side of each site
 // measurement with no change in progress, is counted at what it draws. When
 // a house load brings import, the first site measurement that shows it cuts
@@ -756,7 +756,7 @@ func TestSteadyUnderdrawIsCutOnceToTheMarginLevel(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: the same steady underdraw with the load's
+// REQ-IMPORT-CUT-001: the same steady underdraw with the load's
 // meter reading 2 s before each grid reading, every 5 s: each site
 // measurement is first seen awaiting the load's next reading, counted at its
 // command, so the cut it prompts at first sight stops short of the margin
@@ -817,13 +817,13 @@ func TestSteadyUnderdrawReadBeforeTheGridIsCutWithoutOvershoot(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C4: the floor hold counts the import of every
+// REQ-FLOOR-HOLD-BOUND-001: the floor hold counts the import of every
 // fresh site measurement, whether or not it is still evidence for a start or
 // rise. With the grid meter reporting every 20 s, longer than the 12 s gap a
 // run of evidence survives but well inside the 60 s freshness bound, the
 // 400 W of import the hold leaves accrues on every tick, so the load is
 // stopped at the 9.5 Wh bound, 90 s into the hold, as with a meter that
-// reports every tick. SOL-CORE-CUTS-CAPS-HOLDS.C1: the site window holds the
+// reports every tick. REQ-IMPORT-CUT-001: the site window holds the
 // load's draw for such a site measurement too.
 // REQ-FLOOR-HOLD-BOUND-001.C1
 func TestFloorHoldAccruesOnSiteMeasurementsPastTheGapBound(t *testing.T) {
@@ -834,7 +834,7 @@ func TestFloorHoldAccruesOnSiteMeasurementsPastTheGapBound(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C3: the configured interval spaces reductions
+// REQ-CAP-REDUCTION-001: the configured interval spaces reductions
 // within one stretch above a cap only. With an interval of 2 min and a time
 // of 30 s, the first reduction brings import back under the cap; 20 s later
 // house load rises and import exceeds the cap again. That new stretch's
@@ -858,7 +858,7 @@ func TestCapTimeStartsAgainForANewStretch(t *testing.T) {
 	}
 }
 
-// SOL-CORE-CUTS-CAPS-HOLDS.C1: a cut is recorded, and counted towards
+// REQ-IMPORT-CUT-001: a cut is recorded, and counted towards
 // recognising a cycling house load, only where it sets the command. Where a
 // cap reduction to off, or the stale-data hold at the floor, sets a lower
 // command than the cut gives, no cut is left behind to count.
@@ -910,7 +910,7 @@ func ampsCfg() core.Config {
 	return c
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: the recorded case, rebuilt. A load
+// REQ-IMPORT-CUT-001.C2: the recorded case, rebuilt. A load
 // running at 19.5 A (4485 W) is cut to 14.5 A (3335 W) on import at T. Its
 // own meter, read 5 s later, still shows 4485 W; the next site measurement,
 // 10.8 s after the cut and past its 10 s response time, shows 1000 W of
@@ -920,12 +920,12 @@ func ampsCfg() core.Config {
 // for its next reading. Read again on the next tick, with the load's next
 // reading taken after the second cut, that site measurement keeps the
 // capped count, and no further cut follows.
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C2: the earlier cut goes to the export
+// REQ-IMPORT-CUT-001.C3: the earlier cut goes to the export
 // margin and no further. A load that steadily draws 200 W above its command
 // is counted at that excess, 3535 W, and cut to the 2415 W margin level of
 // that draw, not deeper; a larger import cuts a running load to its floor,
 // or to the level its guaranteed draw holds, never below.
-// SOL-CORE-CUTS-CAPS-HOLDS.C1
+// REQ-IMPORT-CUT-001
 // REQ-IMPORT-CUT-001.C2, REQ-IMPORT-CUT-001.C3
 func TestCutOnTheFirstSiteMeasurementAfterTheResponseTime(t *testing.T) {
 	c := ampsCfg()
@@ -985,7 +985,7 @@ func TestCutOnTheFirstSiteMeasurementAfterTheResponseTime(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CUT-SEES-REDUCED-DRAW.C1: two cuts in quick succession. A load
+// REQ-IMPORT-CUT-001.C2: two cuts in quick succession. A load
 // running at 18 A (4140 W) is cut to 16 A (3680 W) on import at T; its own
 // meter, read 5 s later during that cut, still shows 4140 W, and a site
 // measurement taken with it shows more import, so it is cut again, to 15 A

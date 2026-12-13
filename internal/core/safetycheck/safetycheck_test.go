@@ -48,7 +48,7 @@ func fresh(now time.Time) core.Inputs {
 
 func w(v float64) core.Command { return core.Command{W: v} }
 
-// SOL-CORE-FOUNDATION.C7: a raise while a required site measurement or the
+// OBL-SAFETY-001: a raise while a required site measurement or the
 // load's own draw is stale or missing fails the test, a start from off
 // counting as a raise from zero; holds and cuts on the same data do not.
 func TestRaiseOnStaleDataFails(t *testing.T) {
@@ -92,7 +92,7 @@ func TestRaiseOnStaleDataFails(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C7: the check judges from its own record of commands,
+// OBL-SAFETY-001: the check judges from its own record of commands,
 // never from the state or verdicts the core hands it: a raise is above the
 // last command the check saw, and a previous state that disagrees with that
 // record is itself a failure.
@@ -118,7 +118,7 @@ func TestCheckUsesItsOwnRecord(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C7: a change is unconfirmed until the check has seen a
+// OBL-SAFETY-001: a change is unconfirmed until the check has seen a
 // fresh load measurement received after it; a raise before that fails, a
 // raise after it passes.
 func TestRaiseBeforeConfirmationFails(t *testing.T) {
@@ -160,7 +160,7 @@ func TestRaiseBeforeConfirmationFails(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C7: later work may tighten what confirms a change and
+// OBL-SAFETY-001: later work may tighten what confirms a change and
 // add rules, but neither can loosen the check: a tightening that accepts
 // everything confirms nothing the base rule does not.
 func TestExtensionsOnlyTighten(t *testing.T) {
@@ -201,7 +201,7 @@ func TestExtensionsOnlyTighten(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C7: StartFrom is only for the state before the first
+// OBL-SAFETY-001: StartFrom is only for the state before the first
 // decision.
 func TestStartFromOnlyBeforeFirstDecision(t *testing.T) {
 	rec := &recorder{}
@@ -213,7 +213,7 @@ func TestStartFromOnlyBeforeFirstDecision(t *testing.T) {
 	}
 }
 
-// SOL-CORE-RECORDED-DAY-PARITY.C2: on a replay whose load follows another
+// OBL-SAFETY-001: on a replay whose load follows another
 // controller's commands, the check is re-anchored mid-stream to the command
 // the load actually follows, and judges every later command against it: that
 // command is a change awaiting confirmation, so a raise above it before a
@@ -320,7 +320,7 @@ func seq(parts ...any) []core.Command {
 	return out
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check fails a command that stops
+// OBL-SAFETY-001.C6: the check fails a command that stops
 // the load inside its declared minimum on time, starts it inside its declared
 // minimum off time (from the stop assumed at the first decision too), or stops
 // it beyond its declared limit on stops within the period, the stops before
@@ -357,7 +357,7 @@ func TestProtectionBreachesFail(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check's run record follows
+// OBL-SAFETY-001.C6: the check's run record follows
 // what the load reports it does by itself. Commanded on from minute 1, the
 // load stops by itself and restarts by itself (each reported); a command to
 // off two minutes after the restart is inside its minimum on time, which runs
@@ -402,7 +402,7 @@ func TestSelfStopsAndRestartsAreJudged(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: at the first decision the check
+// OBL-SAFETY-001.C6: at the first decision the check
 // sees, a load found running, by its report or by drawing above the tolerance,
 // is taken as having just started, and one it knows nothing of as having both
 // started and stopped, so a restart cannot cycle it against its minimum on or
@@ -456,7 +456,7 @@ func TestProtectionsAssumedAtTheFirstDecision(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the only stops the check excuses are
+// OBL-SAFETY-001.C6: the only stops the check excuses are
 // those while the site's import, fresh by its own reading, is above the
 // site's import limit, and those of a load that reports a fault; import above
 // the limit on a stale reading, or at it, excuses nothing.
@@ -486,7 +486,7 @@ func TestProtectionExceptionsAreImportLimitAndFault(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check takes a command as leaving
+// OBL-SAFETY-001.C6: the check takes a command as leaving
 // whether the load runs unchanged only while its own record knows neither
 // whether the load runs, and only at no more than the floor. A faulty core's
 // kept command above the floor, or kept on a load the check knows is stopped,
@@ -508,7 +508,7 @@ func TestCheckTakesAKeptCommandOnlyWhileRunStateIsUnknown(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: a load whose inputs show it
+// OBL-SAFETY-001.C6: a load whose inputs show it
 // unavailable has left its running state by itself, so the command to off is
 // not judged a stop by the command, even inside its minimum on time and the
 // period after the first decision; the stop counts toward its limit on stops
@@ -526,7 +526,7 @@ func TestUnavailableStopIsNotJudgedButCounts(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: an unavailable load has left its
+// OBL-SAFETY-001.C6: an unavailable load has left its
 // running state by itself only where no fresh draw above the tolerance shows
 // it still running. A command to off two minutes after it started, while it
 // reports unavailable but its fresh draw is 1400 W, stops it inside its
@@ -551,7 +551,7 @@ func TestUnavailableStillDrawingIsJudged(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: at the first decision the check
+// OBL-SAFETY-001.C6: at the first decision the check
 // takes a load found running by a fresh draw above the tolerance, with no
 // report, exactly as one that reports running: as drawing at least its floor.
 // Its floor is then no raise while the grid reading is missing; a command
@@ -578,7 +578,7 @@ func slicesContain(errs []string, sub string) bool {
 	return false
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: the check reads a load as running
+// OBL-SAFETY-001.C6: the check reads a load as running
 // when it reports running or a fresh draw is above the tolerance, whatever
 // else it reports. A load found reporting stopped while drawing 2500 W has
 // just started, so a command to off then fails its 5 min minimum on time; a
@@ -608,7 +608,7 @@ func TestReportedStoppedWhileDrawingIsRunning(t *testing.T) {
 	}
 }
 
-// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C6: a load commanded to run before the
+// OBL-SAFETY-001.C6: a load commanded to run before the
 // check's first decision, with nothing observed then, that is next seen
 // stopped has stopped by itself: a command to off on that tick, a minute
 // after the first decision, is no stop the check judges.
@@ -628,7 +628,7 @@ func TestStopSeenAfterAnUnobservedFirstDecisionIsTheLoads(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: by the check's own reading, a load
+// OBL-SAFETY-001: by the check's own reading, a load
 // that has never reported, or whose last report is the loss bound old or
 // older, is lost: a command that raises it fails, and so does sending nothing
 // to a load that is not lost. Sending nothing to a lost load passes and
@@ -664,7 +664,7 @@ func TestRaiseWhileLostFails(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a command above the load's floor
+// REQ-NO-OVERSTATED-SURPLUS-001.C3: a command above the load's floor
 // while its fail-safe is not confirmed armed fails, a reduction to a level
 // still above the floor included; one at the floor passes.
 func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {
@@ -695,7 +695,7 @@ func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a reduction prompted by import goes
+// REQ-NO-OVERSTATED-SURPLUS-001.C3: a reduction prompted by import goes
 // ahead while the load's draw is uncertain or its measurement is stale or
 // missing, or its last change is unconfirmed: the check fails none of them.
 // REQ-NO-OVERSTATED-SURPLUS-001.C3
@@ -727,7 +727,7 @@ func risen() core.Config {
 	return c
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
 // a running load's command lifted to a floor that has risen under it is no
 // raise, so it passes while the load's last change is unconfirmed, its draw
 // measurement is stale or missing, or its fail-safe is not confirmed armed.
@@ -753,7 +753,7 @@ func TestLiftToARisenFloorPasses(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
 // the lift widens nothing above the current floor: a command above it is
 // still a raise and fails on unconfirmed, stale or missing data, and above
 // the floor on an unconfirmed fail-safe; and a stopped load is not running,
@@ -788,7 +788,7 @@ func TestAboveRisenFloorOnUncertainDataFails(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a command to run sent as a resume
+// OBL-SAFETY-001: a command to run sent as a resume
 // is judged a start: a resume to a load that stopped by itself a minute
 // before fails its minimum off time; the same command, not a resume, is the
 // standing command it stopped under, and passes.
@@ -814,7 +814,7 @@ func TestResumeIsJudgedAStart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-LAYERED-PURE-DECISION-CORE: a
+// DEC-LAYERED-PURE-DECISION-CORE: a
 // resume is a start of a load the system does not hold running, so it is
 // judged as a raise from off: the floor sent as a resume to a load that
 // stopped by itself under 3000 W fails on a stale grid measurement or a stale
@@ -844,7 +844,7 @@ func TestResumeOnStaleDataFails(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: by the check's own reading nothing
+// OBL-SAFETY-001: by the check's own reading nothing
 // but nothing is sent to a lost load: a stop or a hold of a load lost while
 // running fails as a raise does.
 func TestAnyCommandToALostLoadFails(t *testing.T) {
@@ -863,7 +863,7 @@ func TestAnyCommandToALostLoadFails(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5: a command to run sent before a lost
+// OBL-SAFETY-001: a command to run sent before a lost
 // stretch no longer holds at the load (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING):
 // the floor sent to a load seen stopped on its return, 45 s after it was lost,
 // is a start inside its minimum off time and fails; the same with the load
@@ -892,7 +892,7 @@ func TestRestartAfterLossJudgedAStart(t *testing.T) {
 	}
 }
 
-// SOL-CORE-LOST-LOADS-AND-FULL-PARITY.C5, DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a
+// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a
 // command sent before a lost stretch no longer holds at a load not seen
 // running on its return, so the raise rule judges from off: the floor sent to
 // a load lost at 3000 W and seen stopped on its return fails on a stale grid

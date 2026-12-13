@@ -151,7 +151,7 @@ func moduleFiles(t *testing.T) (root string, files []string) {
 	return root, files
 }
 
-// SOL-CORE-FOUNDATION.C7: no file anywhere in the module reaches the core's
+// DEC-LAYERED-PURE-DECISION-CORE: no file anywhere in the module reaches the core's
 // decision step other than through the safety check.
 func TestDecisionStepOnlyThroughSafetyCheck(t *testing.T) {
 	root, files := moduleFiles(t)
@@ -174,7 +174,7 @@ func TestDecisionStepOnlyThroughSafetyCheck(t *testing.T) {
 	}
 }
 
-// SOL-CORE-FOUNDATION.C7: the guard catches each way a file could reach the
+// DEC-LAYERED-PURE-DECISION-CORE: the guard catches each way a file could reach the
 // core's decision step other than through the safety check, so it cannot pass
 // vacuously; inside Check.Decide the raw step may only be called, never held
 // as a value.
