@@ -1,0 +1,12 @@
+id: SOL-MAINT-CACHED-BUILD-CHECKS.C5
+type: criterion
+title: The daily full run is shown to fire on its schedule and its verdict is read
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The scheduled full run on main has never run: the run list for the daily workflow was empty on 2026-12-13, two schedule times after it merged on 2026-12-11, while pull-request checks ran normally and the workflow was listed as active. The cause is found and fixed, and then one run started by the schedule itself (not by hand) completes on main on both platforms, and the daily verdict reads that run and reports its result. Proven by the run link and the verdict output. Out of scope: the time of day, which is a tuning value.
+links:
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: criterion-of

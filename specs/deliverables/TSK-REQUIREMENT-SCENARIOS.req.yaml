@@ -32,21 +32,11 @@ links:
     type: targets
   - target: REQ-FRESHNESS-001.C1
     type: targets
-  - target: REQ-FRESHNESS-001.C2
-    type: targets
   - target: REQ-FRESHNESS-001.C3
     type: targets
   - target: REQ-IMPORT-CUT-001.C1
     type: targets
-  - target: REQ-IMPORT-CUT-001.C2
-    type: targets
   - target: REQ-IMPORT-CUT-001.C3
-    type: targets
-  - target: REQ-LOST-LOAD-001.C1
-    type: targets
-  - target: REQ-LOST-LOAD-001.C3
-    type: targets
-  - target: REQ-LOST-LOAD-001.C4
     type: targets
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
     type: targets
@@ -60,10 +50,6 @@ links:
     type: targets
   - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
     type: targets
-  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
-    type: targets
-  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C2
-    type: targets
   - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
     type: targets
   - target: REQ-RAISE-BOUND-001.C1
@@ -75,10 +61,6 @@ links:
   - target: REQ-RAISE-UNDER-CAP-001.C3
     type: targets
   - target: REQ-REFUSED-REDUCTION-001.C1
-    type: targets
-  - target: REQ-REFUSED-REDUCTION-001.C2
-    type: targets
-  - target: REQ-REQUEST-PROMPTNESS-001.C1
     type: targets
   - target: REQ-REQUEST-PROMPTNESS-001.C2
     type: targets
@@ -95,8 +77,6 @@ links:
   - target: REQ-SUSTAINED-SURPLUS-001.C2
     type: targets
   - target: REQ-UNDERDRAW-HEADROOM-001.C2
-    type: targets
-  - target: REQ-CHANGE-CONFIRMATION-001.C1
     type: targets
   - target: REQ-FLOOR-HOLD-BOUND-001.C1
     type: targets

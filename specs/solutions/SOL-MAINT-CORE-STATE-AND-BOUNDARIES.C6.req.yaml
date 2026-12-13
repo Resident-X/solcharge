@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C6
+type: criterion
+title: Every stop the core commands is counted toward the stop limit, whatever caused it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A suspected defect, settled by test first: a stop caused by the import limit, by stale data, or by a lost load falling to its fail-safe may not be counted toward the device protection that limits stops, and the import-limit stop is the one cause excused from protections. A table test drives one stop of each cause the core can command (surplus gone, import cut to off, import limit, stale data, lost load, fault, request, floor-hold expiry) and checks the protection record counts each one once; any cause that is not counted is fixed. Out of scope: whether a protection may refuse a stop, which only the import limit and a fault may override.
+links:
+  - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
+    type: criterion-of

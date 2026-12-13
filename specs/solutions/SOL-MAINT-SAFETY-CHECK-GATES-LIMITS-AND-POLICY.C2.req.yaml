@@ -1,0 +1,12 @@
+id: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY.C2
+type: criterion
+title: The safety check fails a rise into less headroom than the peak-import cap leaves
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a standing peak-import cap in force and a fresh site measurement, the safety check fails a command that raises a load by more than the headroom between that measurement and the cap, and passes a rise within it. Proven by hand-made decisions at, just under and just over the headroom, and by every existing core test passing the new rule. Out of scope: cap reductions that lower a command, which are never a raise.
+links:
+  - target: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY
+    type: criterion-of

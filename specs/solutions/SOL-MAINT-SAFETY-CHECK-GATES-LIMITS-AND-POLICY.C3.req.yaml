@@ -1,0 +1,12 @@
+id: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY.C3
+type: criterion
+title: The safety check fails a one-off request followed past standing policy or a protection
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The safety check fails a command that follows a one-off request beyond a hard limit, a device protection or the standing policy, in the precedence OBL-SAFETY-001.C15 fixes, and passes a request followed within all three. Proven by hand-made requests against each higher constraint. Out of scope: how a request is received or how long it lives.
+links:
+  - target: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY
+    type: criterion-of
