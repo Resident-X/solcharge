@@ -1,12 +1,12 @@
 id: SOL-MAINT-STATIC-ANALYSIS-GATE.C2
 type: criterion
-title: The linter is installed at its pinned version from a checksum-verified release
+title: The linter is installed at its pinned version from a checksum-verified release on each supported platform
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  The linter is installed at its pinned version from a checksum-verified release by one task that a maintainer and CI both run; a checksum mismatch fails the install, and go.mod gains no requirement.
+text: |-
+  The linter is installed at its pinned version from the project's prebuilt release by one task that a maintainer and CI both run, on each platform the checks run on (darwin/arm64 and linux/amd64), each with its own pinned checksum. A checksum mismatch fails the install on either platform, and go.mod gains no requirement.
 links:
   - target: SOL-MAINT-STATIC-ANALYSIS-GATE
     type: criterion-of

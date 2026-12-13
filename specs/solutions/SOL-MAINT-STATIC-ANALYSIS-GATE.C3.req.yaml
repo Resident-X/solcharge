@@ -1,12 +1,12 @@
 id: SOL-MAINT-STATIC-ANALYSIS-GATE.C3
 type: criterion
-title: Every exception is named and owned, and a stale exception fails the checks
+title: Every exception is named, owned and bounded, a stale or exceeded one fails the checks, and every failure says what to change
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  Every listed exception names a file, a function and the node whose work removes it, and the checks fail when an exception no longer matches a finding.
+text: |-
+  Every listed exception names a file, a function, a linter and the node whose work removes it; a finding of another linter in the same function is not excepted. An exception for a size or complexity bound also records the measured value, and a finding above it fails. The checks fail when an exception no longer matches a finding. Each failure line names the file, function, linter and message, and a stale exception's line names the entry to delete and its owning node, so a maintainer or agent can act on it without reading the checks tool.
 links:
   - target: SOL-MAINT-STATIC-ANALYSIS-GATE
     type: criterion-of

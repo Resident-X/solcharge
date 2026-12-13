@@ -1,12 +1,12 @@
 id: SOL-MAINT-STATIC-ANALYSIS-GATE.C1
 type: criterion
-title: The checks fail on each enabled finding class and pass on main with only the listed exceptions
+title: The build checks and the scheduled full run fail on each enabled finding class and pass on main with only the listed exceptions
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  The build checks fail on a seeded finding of each enabled class (an unformatted file, an unchecked error, unused code, and a function over each configured bound) and pass on the main branch with only the listed exceptions.
+text: |-
+  Both the build checks (task check:round) and the scheduled full run (task check:full) fail on a seeded finding of each enabled class (an unformatted file, an unchecked error, unused code, and a function over each configured bound) and pass on the main branch with only the listed exceptions. The linter's configuration reports every finding on a line and caps none, so a seeded second finding on the same line, or beyond a per-linter or same-message count, still fails.
 links:
   - target: SOL-MAINT-STATIC-ANALYSIS-GATE
     type: criterion-of
