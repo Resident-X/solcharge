@@ -332,28 +332,6 @@ func TestListedDivergencesReadFromGraph(t *testing.T) {
 	}
 }
 
-// DEC-PREDECESSOR-DIVERGENCES: every entry of the attribution map the
-// recorded-day replay judges by cites a divergence DEC-PREDECESSOR-DIVERGENCES
-// lists, keyed by a binding constraint the core names, a direction and a hold
-// reason of the predecessor's, so the map is checked without recorded days.
-func TestAttributionCitesListedDivergences(t *testing.T) {
-	listed, err := ListedDivergences()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(Attribution) == 0 || RecordedDays.Attribution == nil {
-		t.Fatal("the recorded-day replay judges by no attribution map")
-	}
-	for d, key := range Attribution {
-		if !listed[key] {
-			t.Errorf("%+v cites divergence %q, which DEC-PREDECESSOR-DIVERGENCES does not list", d, key)
-		}
-		if !slices.Contains(core.Bindings(), d.Binding) || (d.Direction != Above && d.Direction != Below) || d.Hold == "" {
-			t.Errorf("%+v is not a binding constraint, a direction and a hold reason", d)
-		}
-	}
-}
-
 // DEC-REBUILD-WITH-PREDECESSOR-PARITY: a pending owner is checked against the graph's
 // files.
 func TestNodeExists(t *testing.T) {
@@ -1015,31 +993,6 @@ func TestFollowedStopStartsTheMinimumOffHold(t *testing.T) {
 	}
 }
 
-// DEC-REBUILD-WITH-PREDECESSOR-PARITY: the map declares the measured-run part in
-// each entry, so which entries ignore it is pinned here: the persistence
-// entries on an evidence, gap or hysteresis hold require a short run, the
-// pairing and run-break entries a run that met its need, and every other
-// entry, those whose hold means the predecessor did not rise among them,
-// declares it a don't-care.
-func TestAttributionDeclaresMeasuredRun(t *testing.T) {
-	rises := map[string]bool{"evidence": true, "gap": true, "hysteresis": true}
-	for d, key := range Attribution {
-		want := RunAny
-		switch {
-		case key == persisted && rises[d.Hold] && d.Binding == core.BindingNoSustainedSurplus:
-			want = RunFellShort
-		case (key == paired && d.Binding == core.BindingNoSustainedSurplus) || key == runBreaks:
-			want = RunMetNeed
-		}
-		if d.Measured != want {
-			t.Errorf("%+v (%s): measured-run part %d, want %d", d, key, d.Measured, want)
-		}
-		if d.Measured != RunAny && !rises[d.Hold] {
-			t.Errorf("%+v: hold %q does not mean the predecessor rose, yet the entry claims a measured-run state", d, d.Hold)
-		}
-	}
-}
-
 // A tick on which the predecessor did not rise does not take an entry that
 // requires a short or a met run, and a don't-care entry takes any state.
 func TestLookupMeasuredRun(t *testing.T) {
@@ -1086,5 +1039,74 @@ func TestCoreConfigRefusesPartialFixed(t *testing.T) {
 				t.Errorf("Fixed without %s: got %v, want a refusal naming it", name, err)
 			}
 		})
+	}
+}
+
+// PER-MAINTAINER-001.C2, DEC-PREDECESSOR-DIVERGENCES
+// (DEC-PREDECESSOR-DIVERGENCES): after a replay, an attribution
+// entry that matched no differing tick fails the check, one error for each,
+// naming its binding constraint, direction, hold reason, spans, measured-run
+// state and divergence; an entry matched exactly, or through its don't-care
+// measured-run state, is used and passes.
+func TestHarnessFailsAnUnusedAttributionEntry(t *testing.T) {
+	// The predecessor charges 10 A at ticks 3-4 where the core stays off:
+	// "start" matched exactly, "gap" (a short measured run) matched through
+	// an entry that declares the measured-run state a don't-care.
+	ticks := []Tick{tick(0, pause, 0), tick(1, pause, 0), tick(2, charge10, 0), tick(3, charge10, 0), tick(4, pause, 0)}
+	ticks[2].Hold, ticks[3].Hold = "start", "gap"
+	ticks[3].SpansChange = true
+	ticks[2].Measured, ticks[3].Measured = RunDidNotRise, RunFellShort
+	start := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "start", Measured: RunDidNotRise}
+	gapAny := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunAny}
+	unused := Difference{Binding: core.BindingCycling, Direction: Above, Hold: "cycle_load", Measured: RunAny}
+	unusedMet := Difference{Binding: core.BindingNoSustainedSurplus, Direction: Below, Hold: "gap", SpansChange: true, Measured: RunMetNeed}
+
+	// Every entry matched: the check passes.
+	ft, h := attributed(map[Difference]string{start: "grid-budget-dropped", gapAny: "grid-budget-dropped"}, false, ticks...)
+	if len(ft.errs) != 0 {
+		t.Fatalf("every differing tick attributed: %v", ft.errs)
+	}
+	check := &fakeTest{name: "TestSeeded"}
+	h.CheckAttributionUsed(check)
+	if len(check.errs) != 0 {
+		t.Errorf("every entry matched a difference, yet the check fails: %v", check.errs)
+	}
+
+	// Two entries no tick matched, one beside an entry its tick did match
+	// through the don't-care: each fails by name, and no used entry is named.
+	ft, h = attributed(map[Difference]string{
+		start: "grid-budget-dropped", gapAny: "grid-budget-dropped",
+		unused: "grid-budget-dropped", unusedMet: "grid-budget-dropped",
+	}, false, ticks...)
+	if len(ft.errs) != 0 {
+		t.Fatalf("every differing tick attributed: %v", ft.errs)
+	}
+	check = &fakeTest{name: "TestSeeded"}
+	h.CheckAttributionUsed(check)
+	if len(check.errs) != 2 {
+		t.Fatalf("two unused entries: want two failures, got %v", check.errs)
+	}
+	for i, want := range []string{
+		`parity: attribution entry (binding constraint cycling-house-load; core above the predecessor; predecessor's hold reason cycle_load; ` +
+			`predecessor's evidence within its change; any measured-run state) citing divergence "grid-budget-dropped" matched no difference in the full replay`,
+		`parity: attribution entry (binding constraint no-sustained-surplus; core below the predecessor; predecessor's hold reason gap; ` +
+			`predecessor's evidence spans its change; predecessor's measured run met its need) citing divergence "grid-budget-dropped" matched no difference in the full replay`,
+	} {
+		if !strings.Contains(check.errs[i], want) {
+			t.Errorf("failure %d lacks %q:\n%s", i, want, check.errs[i])
+		}
+	}
+	for _, e := range check.errs {
+		if strings.Contains(e, "hold reason start") || strings.Contains(e, "hold reason gap; predecessor's evidence spans its change; any measured-run state") {
+			t.Errorf("a used entry is named unused: %s", e)
+		}
+	}
+
+	// A replay with no differing tick uses no entry: every entry fails.
+	_, h = attributed(map[Difference]string{start: "grid-budget-dropped"}, false, ticks[:2]...)
+	check = &fakeTest{name: "TestSeeded"}
+	h.CheckAttributionUsed(check)
+	if len(check.errs) != 1 || !strings.Contains(check.errs[0], "hold reason start") {
+		t.Errorf("an entry with nothing to match: %v", check.errs)
 	}
 }

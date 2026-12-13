@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The parity harness keeps one pending rule and takes predecessor values from the predecessor's own code
 status: active
-version: 2
+version: 3
 text: |
   Restores a trustworthy parity verdict against the predecessor (PER-MAINTAINER-001.C2, DEC-REBUILD-WITH-PREDECESSOR-PARITY) against drift a code review on 2026-12-13 found in how the parity harness is kept.
 
@@ -24,6 +24,10 @@ text: |
   - Placement, isolation (C3): the existing predecessor-bypass guard gains a rule that refuses an import of the parity package from any non-test file outside the parity and predecessor packages, with cases added to the guard's own bypass test.
   - Existing evidence that cites the removed per-solution tests stays valid: it is pinned to the commits it was observed at, which merge commits keep in main's history.
 
+  - Placement, unused attribution entries (C4): the replay harness records each attribution key its lookup returns, including through the run-any fallback, behind a lock because the report runs after the harness lock is released. After every day the location holds has been replayed in the run (a filtered or partial run reports nothing), the recorded-day parity test asks the harness for the keys never used and fails with one line per entry naming its binding, direction, hold, spans, measured state and divergence key. The synthetic fast test seeds a map holding an entry no tick matches and shows the report names it and the check fails, and that a matched entry passes; the full replay itself stays slow and runs on demand.
+  - Placement, hold names (C4): the attribution map's holds are taken from the predecessor's own hold values, so the map moves into a new test file in the predecessor package (added to that package's list of files this repository adds), keyed by the predecessor's hold constants; the parity side keeps hold names as strings and does not import the predecessor. The map's existing check that every entry cites a listed divergence key moves with it.
+  - Placement, layout check (C5): every parity graph-file reader, and the registry test helper that reads a criterion, returns an error naming the file and the layout expected, never an empty result. A file is recognised when its first top-level id equals its file name, it has a type, every non-blank line is a top-level key or indented, a links block is a block sequence whose items each carry a target and a type, and a decision file carries its text as a block scalar. Flow style, document separators and tab indentation are unrecognised. This extends the existing fail-closed readers (no divergence keys, no graph files) and adds no YAML library.
+
   Out of scope: a parity harness for several loads, which multi-load control plans; the recorded-day comparison's place in the schedule; values that belong to the new core.
 links:
   - target: DEL-MAINTENANCE.C1
@@ -37,6 +41,6 @@ links:
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-ce252d43505c21cd)
-  fingerprint: 3b3012b48d18eb83653ed3a0aa342554f286a4d327231a4dae0ea37aaa26b421
+  confirmer: claude-opus-5-5 (independent brief reviewer, executor for crun-dce0294de288543e)
+  fingerprint: ea6a24cb3bc49301d46eadb51cb753e38bccff1cdaeb80fa23749e3910acf983
   gating_profile: ""
