@@ -11,7 +11,14 @@ file holds only the session steps and the operator's pause policy, never a copy 
 
 ## Steps (in order)
 
-1. **Daily result, then target.** The session's first action is one read of the latest daily full verification of
+1. **Sync, daily result, then target.** First bring the main checkout up to date, so every read below sees what
+   has merged. If it is on `main` and clean (`git status --porcelain` is empty), run `git pull --ff-only origin
+   main`; otherwise run `git fetch origin main` only and say the counts below may be stale. If the pull changed
+   `.claude/skills/start-work/SKILL.md`, read this file again before continuing, so a merged change to this skill
+   takes effect in this session. Then `task sc:index` and `./engine/staircase --format json attestation sweep`
+   (it only adds missing entries to the local queue, so it is safe to repeat).
+
+   Then one read of the latest daily full verification of
    `main`: run `task check:daily` if the Taskfile has it (`task --list-all | grep -q '^\* check:daily'`). Its first
    output line is the verdict word: `green`, `red`, `none` or `unknown`. Until that task exists, the result is
    `none (daily run not set up yet)`. Show the result above the list and do not investigate it. A `red` result adds
@@ -19,11 +26,22 @@ file holds only the session steps and the operator's pause policy, never a copy 
    corrective solution under the maintenance lane. `unknown` or `none` adds no option and
    does not delay the target question.
 
+   Next to the daily result, show one line on closure, read from `./engine/staircase --format json attestation
+   queue`. It gives two counts:
+   - **Re-attestation pending:** the queue entries flagged for re-attestation.
+   - **Awaiting attestation:** the queue entries with no attestation evidence on disk
+     (`specs/evidence/EVD-<CRIT-ID>-ATTEST*`). The queue is local and a manual attest does not clear its entry,
+     so the disk is what counts.
+
+   Builds attest what they complete from the graph (stage0-build Step 5c). This sweep is only the backstop: it
+   catches backlog an earlier build missed and flags that need re-attestation. Anything it finds shows up here at
+   the start of the next session; it is not an option in the list unless the operator picks Other.
+
    Then ask the target question at once. Build its list from one read of the whole delivery chain,
    `./engine/staircase tree --open --depth 2 --format json` from the main checkout, and run nothing else before
    the operator answers. Name no node from memory: the list is whatever the read returns, so new roadmaps and
-   epics appear and finished ones drop out on their own. The read may lag `main`; that is fine for a menu, and
-   step 4's `next` runs against the fresh worktree. List, in this order:
+   epics appear and finished ones drop out on their own. The read is current after the pull; when the pull was
+   skipped it may lag `main`, which is fine for a menu, and step 4's `next` runs against the fresh worktree. List, in this order:
    1. Each open roadmap the read returns, as *whole roadmap* (`next` picks the highest-leverage item across it).
    2. Under each roadmap, its open epics and phase tasks in the build order the read gives. Show each as
       `id — title` with its category (epic or task), and an epic's open tasks indented under it.

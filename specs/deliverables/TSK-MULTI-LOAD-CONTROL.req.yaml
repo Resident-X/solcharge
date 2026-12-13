@@ -124,3 +124,5 @@ links:
     type: targets
   - target: REQ-FLOOR-HOLD-BOUND-001.C3
     type: targets
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by

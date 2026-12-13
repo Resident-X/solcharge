@@ -39,6 +39,7 @@ Retirement is **per solution, not per task**: a solution can ship behaviour a st
 | 5. Re-review re-judges dependent criteria | `TSK-WF-FIX-CYCLE-REENTRY.C3` | — |
 | 5. Homework on a non-obvious finding | `TSK-WF-FIX-CYCLE-REENTRY.C2` (a fix round's remedy is held to decision completeness before any fix is implemented) | `SOL-WF-FIX-ROUND-SETTLES-REVIEW-FINDINGS` → shipped, not yet confirmed, nothing trimmed: a fix round after a WF-REVIEW run settles every finding's remedy (settle or stop) before any fix is implemented; Step 5's homework on the held loop's cold-review findings is not retired, because those findings never reach the engine's settle state; monitor 0 of 3 builds |
 | 5. Separate cold review before elevation (runs before the submission) | `TSK-WF-REVIEW-BRIEF-BOUND` (the review of delivered work is the blind review) and `TSK-WF-FIX-CYCLE-REENTRY.C4` (elevation at the passing review). Confirmed when: over five consecutive builds where both ran on the same final diff, every ISSUE class the blind review found was also found by WF-REVIEW | — |
+| 5c. Attest what the build completed (trace the solution's targets upward, preview, judge with a blind refute pass) | — (no engine node yet closes requirement criteria at build close-out) | — |
 | 6. Metrics log | `TSK-WF-WHOLE-RUN-MEASUREMENT` | — |
 
 ## Metrics log (used by every step)
@@ -169,7 +170,7 @@ Run `/staircase-build` Phase C. When dispatching `reviewer_review`, add to the s
 
 ## Step 5 — Held-submission loop (runs right after Step 2's implementer reports, before the submission, the gate and WF-REVIEW)
 
-Order of a build: Step 2 (implementer, response held) → this step (cold review, homework, fixes, until clean) → submit the held response once → Step 3 gate once → Step 4 WF-REVIEW once → Step 5b elevate → Step 6. No round budget: a round that fixes the issue is the slice getting solved, so log each round's cost instead of capping rounds. Keep `<worktree>/.stage0/<SOL>-findings.md`: every ISSUE from every round, grouped by class, each with its **breach** (the criterion, decision, definition, journey or guard it breaks).
+Order of a build: Step 2 (implementer, response held) → this step (cold review, homework, fixes, until clean) → submit the held response once → Step 3 gate once → Step 4 WF-REVIEW once → Step 5b elevate → Step 5c attest → Step 6. No round budget: a round that fixes the issue is the slice getting solved, so log each round's cost instead of capping rounds. Keep `<worktree>/.stage0/<SOL>-findings.md`: every ISSUE from every round, grouped by class, each with its **breach** (the criterion, decision, definition, journey or guard it breaks).
 
 Each round:
 
@@ -190,6 +191,30 @@ After the submission the held response is gone and `implement_slice` has passed,
 ## Step 5b — Elevate
 
 After WF-REVIEW passes, run `/staircase-build` Phase D. Elevate evidence only once the loop above has ended clean and WF-REVIEW has passed, and only from the final WF-BUILD run's drafts. Never elevate a round's drafts while another round may follow. A replaced round's drafts stay held as history (`REQ-WF-BUILD-001.C13`) but are never elevated, so no durable evidence is created only to be superseded.
+
+## Step 5c — Attest what the build completed
+
+A build finishes when every requirement it completes is attested or left open with a recorded reason. Run this in the worktree once the leaf's evidence is on the branch (Step 5b), and before `/staircase-build` Phase E's seal checks; it takes seconds when nothing comes up.
+
+Find the criteria from the graph, not the attestation queue. The trace is scoped to this build, deterministic, and reads only committed graph state; the queue is a local, uncommitted database, and a manual `attestation attest` does not clear its entry. The queue sweep runs only in `/start-work`, as the backstop for backlog an earlier build missed and for re-attestation-pending flags.
+
+```bash
+./engine/staircase build ./specs
+./engine/staircase --format json show <SOL-ID>   # its targets links: the requirement-chain criteria it serves
+./engine/staircase --format json show <CRIT-ID>  # follow the parent's derives-from links up to the obligation and journey criteria above
+```
+
+Collect each targeted criterion and every criterion above it. For each one:
+
+1. **Already attested** (an `EVD-<CRIT-ID>-ATTEST*` evidence node exists): skip it, unless this build changed its composition (it adds an input or changes an input's state), in which case judge it again.
+2. **Not closable yet**: preview the attestation (`attestation attest <CRIT-ID> --evidence-id EVD-<CRIT-ID>-ATTEST --attestor david --actor david --method analysis --rationale preview`, without `--confirm`). If any input in the composition is unsatisfied, report it as *touched, not yet closable*, naming that input. For example, SOL-MAINT-CUT-SEES-REDUCED-DRAW targets REQ-FLOOR-HOLD-BOUND-001.C1, which multi-load work still contributes to.
+3. **Otherwise judge it** with `/staircase-attest`. Its Step 4 refute pass is done by a fresh agent, foreground, given only the criterion, its parent requirement, the composition and the test names. Judge full intent against `DEC-VERIFICATION-LEVELS`:
+
+- A deliverable criterion (Tier 1) attests when its contributing evidence passes.
+- A requirement, obligation or journey criterion (Tier 2) attests only when every clause has scenario cases driven through the decision boundary (a positive case, a near-miss case where the behaviour must not follow, and a boundary case at the configured threshold) and they pass. A clause proven only by solution unit tests, or only linked from finished work, is partial: do not attest. Leave it open and name the missing clause and case.
+- A gap that matters later becomes a graph node, or names the existing node that already holds it (the recorded reason), never a note.
+
+The attestations are commits in this build's PR, not a separate one. Report to the operator in plain terms: what closed, what is partly met and which clause is missing, and what was touched but is not yet closable, and why.
 
 ## Step 6 — Close out
 

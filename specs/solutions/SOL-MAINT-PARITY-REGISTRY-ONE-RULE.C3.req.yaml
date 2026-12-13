@@ -1,0 +1,12 @@
+id: SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C3
+type: criterion
+title: Product code cannot import the parity harness
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The isolation guard fails when a non-test file outside the parity and predecessor packages imports the parity harness, as it already fails on any import of the predecessor code; test files may still import it. Out of scope: imports of the safety check, which the core tests use by design.
+links:
+  - target: SOL-MAINT-PARITY-REGISTRY-ONE-RULE
+    type: criterion-of

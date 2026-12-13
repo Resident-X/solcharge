@@ -1,0 +1,12 @@
+id: SOL-MAINT-CACHED-BUILD-CHECKS.C3
+type: criterion
+title: The daily verdict is read from the latest full run on main, scheduled or started by hand
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The daily verdict reports the result of the latest completed full run on the main branch, whether that run was started by the schedule or by hand, so a manual re-run after a fix clears a failing verdict. Proven by a test of the verdict reader over listed runs of both kinds. Out of scope: runs on other branches, which never count.
+links:
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: criterion-of

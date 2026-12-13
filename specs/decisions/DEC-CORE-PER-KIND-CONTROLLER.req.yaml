@@ -1,0 +1,40 @@
+id: DEC-CORE-PER-KIND-CONTROLLER
+type: decision
+category: tactical
+title: Before a second load kind, the decision step runs in named phases with one precedence table, and each load kind supplies its own controller
+status: active
+version: 1
+decided_by: david
+text: |
+  Before a second kind of load is built, the decision step is restructured so that adding a kind, a rule or a binding constraint is one entry, not another special case.
+
+  - The decision step runs as named phases in a fixed order: observe the inputs, propose a command, apply the protection gate, apply the hard limits, then record state and accounting.
+  - Which constraint wins is one ordered precedence table: every rule that can set or override a command has one entry in it, in the precedence OBL-SAFETY-001.C15 requires, and the binding it names comes from that entry. No rule overrides the command outside the table.
+  - Each kind of load (continuous, on/off, and later others) supplies a controller that proposes a command and the binding that set it. Rules that do not depend on the kind stay shared and run once for every kind: the protection gate, lost and fault handling, retries, the import limit and accounting.
+  - The command says which kind of instruction it is and at what level, so a combination that cannot be meant cannot be built.
+  - Surplus is computed net of the draw of every controlled load, not of one.
+  - A limit a controller reports that has no binding is an error caught by test, never a silently unnamed binding.
+rationale: |
+  ## Context
+  A code review on 2026-12-13 found the core shaped for one continuous load throughout. The decision step grew from 99 to 1,179 lines over six solutions, and its main function reached a cyclomatic complexity of 74. Rule precedence sat partly in an ordered rule list and partly in about six overrides elsewhere, so the documented binding order could only be checked by reading all of them together. The command was drifting into a set of flags that can contradict each other, the site's surplus was net of one load, and a limit with no mapped binding was named with an empty string.
+  ## Trade-offs
+  Restructuring before multi-load control costs one refactor while the core has one kind of load and a full parity suite to hold its behaviour. Restructuring during multi-load control would mix the move with new behaviour, so a parity difference could not be told apart from a new rule's effect. Keeping kind-independent rules shared means the safety rules are written once; the cost is a controller interface narrow enough that each kind proposes only.
+  ## Consequences
+  The multi-load control task (TSK-MULTI-LOAD-CONTROL) starts with the restructure as its first solution, proven by unchanged parity and the requirement scenarios of DEC-VERIFICATION-LEVELS. The binding set documented on the decision step is generated from, or checked against, the precedence table.
+  ## Reversibility
+  A refactor behind unchanged tests; the shape can be revised by a later decision before further kinds land.
+options_considered:
+  - option: Named phases, one ordered precedence table, a controller per load kind, shared kind-independent rules, restructured before the second kind
+    reason_rejected: ""
+  - option: Add on/off loads as further branches in the existing decision step
+    reason_rejected: Each rule so far added another special case outside the rule list; a second kind would double them and leave precedence readable only by inspection.
+  - option: Restructure as part of building multi-load control
+    reason_rejected: Mixing the move with new behaviour means a parity difference cannot be told apart from a new rule's effect.
+  - option: A separate decision step per load kind
+    reason_rejected: Duplicates the safety rules (protection gate, lost, fault, import limit) per kind, so a fix to one is missed in another.
+chosen: Named phases, one ordered precedence table, a controller per load kind, shared kind-independent rules, restructured before the second kind
+links:
+  - target: PER-MAINTAINER-001.C4
+    type: addresses
+  - target: OBL-SAFETY-001.C15
+    type: addresses

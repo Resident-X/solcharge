@@ -1,0 +1,34 @@
+id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
+type: deliverable
+category: solution
+title: The core carries its state forward, judges each boundary one way, and the safety check's floor lift needs fresh data
+status: active
+version: 1
+text: |
+  Restores the safety guarantees the core already claims (OBL-SAFETY-001.C2, REQ-CHANGE-CONFIRMATION-001.C1) against defects a code review on 2026-12-13 found latent in how they are written, before the core is restructured under DEC-CORE-PER-KIND-CONTROLLER.
+
+  - The decision step's next state is rebuilt by listing every field to keep, so a field added later and not listed is silently reset each tick. The next state is instead carried forward from the previous one, and each per-tick reset is made explicitly, with the reason for it.
+  - Whether a change's response time has passed is tested as at-or-after in one place and strictly after in others, and the draw tolerance band likewise as below in one place and above in another, so a reading exactly at either boundary is judged differently by different rules. One shared test of each boundary is used by every rule. A measurement taken at exactly the declared response time after a change may confirm it (REQ-CHANGE-CONFIRMATION-001.C1 forbids only one taken less than the response time after). A load is drawing when its draw is above the configured tolerance and not drawing when it is at or below it (as SOL-MAINT-CUT-SEES-REDUCED-DRAW already states for forgetting the usual excess). Any command that changes at a boundary is either a listed divergence or a parity defect.
+  - The independent safety check's exemption for lifting a running load to its floor accepts the lift without the freshness it requires of every other raise; the core's own lift does require fresh data, so the check would not catch a regression that dropped it. The exemption requires the same freshness.
+  - The core reports a configuration whose values would leave a load unable ever to run (a zero loss bound, a zero measurement age, a zero step, an unconfirmed fail-safe the load cannot leave), so the installation configuration's refusal (REQ-CONFIG-REFUSED-001) can name it.
+  - A judge and blind refute pass the same day found no test that a stop caused by the import limit, stale data or a lost load's fail-safe is counted toward the device protection that limits stops (REQ-PROTECTION-STATE-UNKNOWN-001.C3), and the import-limit stop is the one cause excused from protections. Every stop cause is checked by test first, and any that is not counted is fixed.
+  - The shared test fixtures (start time, freshness helpers, base configuration, stale-input cases) and the closed-loop harness move to one place that every core test package uses.
+
+  Out of scope: splitting the decision step into phases or a controller per load kind (DEC-CORE-PER-KIND-CONTROLLER), and refusing the configuration file itself (TSK-RUNNING-SYSTEM).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C2
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: REQ-CONFIG-REFUSED-001.C3
+    type: targets
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
+    type: targets

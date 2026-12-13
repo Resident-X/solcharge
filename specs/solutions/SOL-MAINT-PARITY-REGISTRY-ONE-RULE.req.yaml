@@ -1,0 +1,27 @@
+id: SOL-MAINT-PARITY-REGISTRY-ONE-RULE
+type: deliverable
+category: solution
+title: The parity harness keeps one pending rule and takes predecessor values from the predecessor's own code
+status: active
+version: 1
+text: |
+  Restores a trustworthy parity verdict against the predecessor (PER-MAINTAINER-001.C2, DEC-REBUILD-WITH-PREDECESSOR-PARITY) against drift a code review on 2026-12-13 found in how the parity harness is kept.
+
+  - Each delivered solution added its own test restating, by hand, which predecessor tests the parity registry compares or excludes and which divergence keys it lists; there are four such tests, and every registry edit is made twice. One generic test replaces them: no registry entry may be pending on a solution the graph records as delivered, read from the graph's files as the registry's existing node checks already are.
+  - The task owners that predecessor tests are deferred to are written in three places; they are defined once and used everywhere.
+  - The parity shim re-types predecessor constants (the car-limited margin and delay, the resume watchdog, the cycling window and tolerance, the import ceiling hold) that the predecessor's own code already defines; the harness takes them from the predecessor's code, so they cannot drift.
+  - The shim's walk that recovers the predecessor's evidence runs re-derives the predecessor's gap rule; a test checks that it agrees with the predecessor's own evidence level on the predecessor's tests.
+  - The isolation guard also refuses a non-test import of the parity harness from product code.
+
+  Out of scope: a parity harness for several loads, which multi-load control plans; the recorded-day comparison's place in the schedule.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

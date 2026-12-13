@@ -1,0 +1,13 @@
+id: TSK-REQUIREMENT-SCENARIOS.C2
+type: criterion
+title: The scenarios survive a change to the core's internals
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |-
+  The scenarios name no type, function or state of the decision core beyond its decision boundary, share one scenario harness, and pass unchanged across a restructure of the core that keeps its decisions the same.
+links:
+  - target: TSK-REQUIREMENT-SCENARIOS
+    type: criterion-of

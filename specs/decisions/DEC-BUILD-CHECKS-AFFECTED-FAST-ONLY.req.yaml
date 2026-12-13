@@ -1,31 +1,33 @@
 id: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
 type: decision
 category: tactical
-title: Builds run only the fast tests of affected packages; slow tests run on demand and on a daily full run
+title: Builds re-run only the fast tests a change affects, selected by the toolchain's test cache; slow tests run on demand and on a daily uncached full run
 status: active
-version: 2
+version: 3
 decided_by: david
 text: |
-  The checks a build runs are the fast tests of the code the change affects: the changed packages and the packages that depend on them, worked out from the code's own dependency graph. A test is slow when it cannot fit the configured per-test budget, as running against recorded days, the benchmark or live simulation cannot; slow tests are marked, never run in a build, run on demand when their own area is being changed, and run in full on a schedule against the main branch, so a gap in the impact analysis is caught within a day rather than per build. An ongoing end-to-end check runs in virtual time on synthetic data and is fast when it fits the budget, running in builds that affect the code it covers; one that does not fit is marked slow. The budgets and the schedule are tuning values, not nodes.
+  A build re-runs only the fast tests the change affects. The selection is made by the Go toolchain's content-addressed test cache, persisted between runs in CI and locally: a build runs the whole fast suite, and a test's cached result is reused unless the test's own code, anything it imports, or a file, directory listing or environment variable it read has changed, in which case it re-runs. No hand-kept list of which packages read which files is needed. A test is slow when it cannot fit the configured per-test budget, as running against recorded days, the benchmark or live simulation cannot; slow tests are marked, never run in a build, run on demand when their own area is being changed, and run in full on a schedule against the main branch with the cache off, so anything the cache would hide is caught within a day rather than per build. The whole fast suite also stays within the configured suite budget (DEC-VERIFICATION-LEVELS). An ongoing end-to-end check runs in virtual time on synthetic data and is fast when it fits the budget; one that does not fit is marked slow. The budgets and the schedule are tuning values, not nodes.
 rationale: |
   ## Context
   The owner ruled that build-time testing must be fast and limited to what a change touches, not entire suites. The staircase build workflow runs a quality gate on every round, so a slow or whole-suite gate is paid on every slice.
   ## Trade-offs
-  Impact analysis at package level can miss a behavioural dependency that crosses packages through data rather than imports; the scheduled full run bounds how long such a miss goes unnoticed.
+  Version 2 selected tests by package from the git diff, plus a hand-declared table of packages that read repository files by path. That table failed silently when an entry was missing or stale, and CI ran with its cache off, so every build compiled from cold against the build budget. The toolchain's test cache selects by content instead: it records the files, directories and environment variables each test reads, not only its imports. An experiment on 2026-12-13 (go1.26, a scratch copy of the module, cache warm before each change) showed it re-ran and failed the right test in each case a declared-readers table exists for: a new package importing the predecessor oracle made the oracle guard (a walk over every Go file) re-run and fail; deleting a graph file the parity registry looks up by pattern made both registry tests re-run and fail, and restoring it made them pass; editing an existing Go file in another package made the guard re-run. Running the whole fast suite through the cache therefore costs only the affected tests, with no table to maintain.
   ## Reversibility
-  The selection is a build-task concern; it can be widened per package without touching tests.
+  The selection is a build-task concern; the git-diff selector can be restored without touching tests.
   ## Consequences
-  Every slow test carries the slow marker; a build that needs a slow test to prove its criterion records that proof as evidence from an on-demand run. Files that tests read by path rather than through an import are found through a table in which each such package declares what it reads, not detected: detecting reads by listing the functions that read, by listing the packages that can read, or by tracing what tests open was weighed on 2026-12-11 and rejected as more machinery than a miss the daily full run already bounds. Tests that check a rule across all of the module's code are declared as reading every Go file, so they run on every change to Go code.
+  CI persists the toolchain cache between runs. The daily full run disables the cache and includes slow tests, bounding anything the cache misses. A build that needs a slow test to prove its criterion records that proof as evidence from an on-demand run. Tests read outside the repository (recorded days through their environment variable) are tracked by the cache in the same way and remain slow-marked.
 options_considered:
-  - option: Fast tests of changed and dependent packages per build; slow tests marked and run on demand and daily against main
+  - option: Whole fast suite per build through the persisted content-addressed test cache; slow tests marked and run on demand and daily uncached against main
     reason_rejected: ""
-  - option: Run the whole suite on every build
+  - option: Fast tests of changed and dependent packages from the git diff, plus a hand-declared table of packages that read files by path
+    reason_rejected: The table fails silently when stale, and the selector is custom machinery the toolchain's cache already provides by content (version 2, replaced on 2026-12-13).
+  - option: Run the whole suite uncached on every build
     reason_rejected: Cost grows with the suite and is paid on every slice; the owner ruled it out.
   - option: Run only the changed packages' tests
     reason_rejected: Misses breakage in packages that depend on the change.
   - option: Never run slow tests automatically
     reason_rejected: An impact-analysis miss or a slow-test regression would go unnoticed indefinitely.
-chosen: Fast tests of changed and dependent packages per build; slow tests marked and run on demand and daily against main
+chosen: Whole fast suite per build through the persisted content-addressed test cache; slow tests marked and run on demand and daily uncached against main
 links:
   - target: PER-MAINTAINER-001.C5
     type: addresses
