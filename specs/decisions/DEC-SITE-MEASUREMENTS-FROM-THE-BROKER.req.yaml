@@ -6,7 +6,7 @@ status: active
 version: 1
 decided_by: david
 text: |
-  Site measurements are read from the site's message broker. For each measurement the installation configuration gives a binding (topic, field, unit, scale and sign), and one binding mechanism maps a broker message onto a measurement role with its source time. Broker device profiles use the same mechanism for their own roles. A retained message, or one carried over from before start, is marked as replayed where it is read, so the rest of the system can refuse to act on it.
+  Site measurements are read from the site's message broker. For each measurement the installation configuration gives a binding (topic, field, unit, scale, sign, plausible range and freshness bound), and one binding mechanism maps a broker message onto a measurement role with its source time. Broker device profiles use the same mechanism for their own roles. A retained message, or one carried over from before start, is marked as replayed where it is read, so the rest of the system can refuse to act on it.
 rationale: |
   ## Context
   At the predecessor's site the inverter and meter readings already reach the broker through a separate bridge, and the predecessor read them there. Broker device profiles need the same mapping from topic and field to a role.

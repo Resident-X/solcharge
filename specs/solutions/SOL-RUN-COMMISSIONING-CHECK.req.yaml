@@ -47,6 +47,10 @@ links:
     type: justified-by
   - target: SOL-RUN-SITE-MEASUREMENT-LINK
     type: depends-on
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: REQ-DEVICE-SIMULATOR-001.C2
+    type: targets
 design_question_answers:
   - answered_by: SOL-RUN-COMMISSIONING-CHECK.C3
     class: new-condition

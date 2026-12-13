@@ -6,7 +6,7 @@ status: active
 version: 1
 decided_by: david
 text: |
-  The charger driver is an OCPP-J 1.6 central system: the charger opens a WebSocket connection to the system, which then reads and commands it with the 1.6 core and smart-charging messages. The driver accepts unknown actions and fields leniently (it answers an unsupported action as not implemented rather than dropping the link), sends one call at a time with a configured timeout, and on every new connection installs the device's own default charging limit as its fail-safe before any command.
+  The charger driver is an OCPP-J 1.6 central system: the charger opens a WebSocket connection to the system, which then reads and commands it with the 1.6 core and smart-charging messages. The driver accepts unknown actions and fields leniently (it answers an unsupported action as not implemented rather than dropping the link), sends one call at a time with a configured timeout, and on every new connection installs the device's own default charging limit as its fail-safe before any command. Every above-floor limit is sent so that it lapses to that fail-safe within the declared time unless refreshed, so a stopped system leaves the charger at no more than its floor.
 rationale: |
   ## Context
   The wallboxes this system targets speak OCPP-J 1.6, and the predecessor hand-rolled a small, lenient 1.6 central system that its simulator shared; its live defects were protocol-level and reproduced by that simulator.

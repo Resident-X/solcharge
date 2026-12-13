@@ -1,0 +1,38 @@
+id: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+type: decision
+category: tactical
+title: Every command to any load passes one gate at the load interface, and no path guards itself
+status: active
+version: 1
+decided_by: david
+text: |
+  Every command handed to any load passes one gate at the load interface, whichever path issued it (the control mode, the commissioning check, or any later one), so no path guards itself. The gate clamps the command to the load's hard limits and device protections. It limits a raise to the headroom the latest fresh site reading leaves under the import limit, and never lowers a held command for import: cuts for import are the decision core's, made in its own precedence order. It holds the load at no more than its floor while the configuration is one the validate command refuses, the load's fail-safe is not confirmed armed for its current link, or any reading the raise relies on is stale; a reading's age is judged from the earlier of its source time and its arrival time. In the control mode it also holds a load with no covering commissioning pass at no more than its floor; the commissioning check, which runs before a pass exists, is exempt from that hold only. A driver never originates a command above the floor: it forwards only what passed the gate for the current decision, every above-floor limit it sends lapses to the device fail-safe within the declared time unless refreshed, and any fail-safe it installs is at no more than the floor. The gate reuses the decision core's own limit and protection rules rather than a second copy, and reports the command it actually sent. The independent safety check keeps judging commands in tests, now including the gate's output.
+rationale: |
+  ## Context
+  Slice review found the same safety gap three times, one path at a time: the commissioning check bypassing the core's limits, the charger driver re-sending on its own, and a refused configuration reaching a path. Each time a path guarded itself and another path was missed.
+
+  ## Trade-offs
+  One gate costs a second application of rules the core already applies on its own path. In return no path can skip them, the commissioning check and drivers get the same guarantee as the core, and one test suite proves it. Reusing the core's rule code keeps the second application from drifting.
+
+  ## Reversibility
+  The gate is one seam, so its rules can be tightened in one place. Removing it would put every path back to guarding itself.
+
+  ## Consequences
+  New paths that command a load (later load kinds, adopted proposals, manual overrides) need no guard of their own. The gate never adds a cut, so it cannot reorder the core's precedence table.
+options_considered:
+  - option: One gate at the load interface
+    reason_rejected: ""
+  - option: Each path guards itself
+    reason_rejected: Slice review found a missed guard on a different path in three successive rounds
+  - option: Rely on the decision core alone
+    reason_rejected: The commissioning check and driver re-sends do not go through the core
+  - option: Rely on the independent safety check
+    reason_rejected: It runs in tests only and judges, it does not hold the load
+chosen: One gate at the load interface
+links:
+  - target: OBL-SAFETY-001.C1
+    type: addresses
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: addresses
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: addresses

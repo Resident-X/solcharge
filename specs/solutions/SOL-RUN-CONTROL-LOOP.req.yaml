@@ -37,6 +37,8 @@ links:
     type: justified-by
   - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
     type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-RUN-CONTROL-LOOP.C3
     class: new-condition

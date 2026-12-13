@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Against the simulated charge point set to behave as declared, the check passes without real time; set to each deviation the check guards against (slow response, coarser resolution, a draw that disagrees with the site measurement, energy that disagrees with draw, an ignored fail-safe), it fails naming that deviation. Any deviation the check's tests need that the simulated charger lacks (for example a coarser resolution, or reported energy disagreeing with draw) is added to the simulated charger here. Out of scope: proposals to change the configuration and adopting them (TSK-DEVICE-ONBOARDING).
+  Against the simulated charge point set to behave as declared, the check passes without real time; set to each deviation the check guards against (slow response, coarser resolution, a draw that disagrees with the site measurement, energy that disagrees with draw, an ignored fail-safe), it fails naming that deviation. Any deviation the check's tests need that the simulated charger lacks (for example a coarser resolution, or reported energy disagreeing with draw) is added to the simulated charger here. The check's tests also add a slow response and an ignored fail-safe to the simulated charger, and show the check names each. Out of scope: proposals to change the configuration and adopting them (TSK-DEVICE-ONBOARDING).
 links:
   - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of
