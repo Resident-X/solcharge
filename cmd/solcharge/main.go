@@ -17,6 +17,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
@@ -100,7 +101,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		}
 		ds[l.Name] = d
 	}
-	loads, err := load.New(inst, clock.Real{}, ds)
+	loads, err := load.New(inst, clock.Real{}, noMeter{}, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
@@ -111,6 +112,14 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	l.Stop()
 	return exitOK
 }
+
+// noMeter is the site source of a version that reads no site meter yet: it
+// has received no grid reading, so the site reading is never fresh and the
+// gate starts and raises no load on it (REQ-RAISE-UNDER-CAP-001.C3).
+type noMeter struct{}
+
+func (noMeter) Grid() site.Reading { return site.Reading{} }
+func (noMeter) PeakCapW() float64  { return 0 }
 
 // say writes one message; a failed write to the terminal is not reported
 // anywhere else, so the exit status alone carries the verdict.

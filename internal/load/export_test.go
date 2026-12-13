@@ -17,3 +17,7 @@ func ProtectionOf(p Paths, name string) protect.State {
 // ClockOf is the one clock the load interface judges by, for tests that set
 // the time a pass is judged at.
 func ClockOf(p Paths) clock.Clock { return p.Control.clock }
+
+// SourceOf is the one site source the load interface reads, for tests that
+// set the site's measurements a snapshot reads.
+func SourceOf(p Paths) SiteSource { return p.Control.site }

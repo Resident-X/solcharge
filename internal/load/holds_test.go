@@ -38,7 +38,7 @@ func TestRefusedConfigurationBuildsNoGate(t *testing.T) {
 		t.Fatal("the broken file was accepted")
 	}
 	m := loadtest.New(report(0, t0))
-	f, err := load.New(in, simsite.NewVirtual(t0), map[string]load.Driver{"car": m})
+	f, err := load.New(in, simsite.NewVirtual(t0), &meter{}, map[string]load.Driver{"car": m})
 	if err == nil || f.Control != nil || f.Commissioning != nil {
 		t.Fatalf("a refused configuration built a load interface (%v)", err)
 	}
@@ -48,10 +48,10 @@ func TestRefusedConfigurationBuildsNoGate(t *testing.T) {
 	// An accepted one with a driver missing, or one for a load it does not
 	// describe, builds none either.
 	ok := installation(t, "ocpp-charger", "40", "5000")
-	if _, err := load.New(ok, simsite.NewVirtual(t0), map[string]load.Driver{}); err == nil {
+	if _, err := load.New(ok, simsite.NewVirtual(t0), &meter{}, map[string]load.Driver{}); err == nil {
 		t.Error("a load with no driver was accepted")
 	}
-	if _, err := load.New(ok, simsite.NewVirtual(t0), map[string]load.Driver{"car": m, "boat": m}); err == nil {
+	if _, err := load.New(ok, simsite.NewVirtual(t0), &meter{}, map[string]load.Driver{"car": m, "boat": m}); err == nil {
 		t.Error("a driver for a load the configuration does not describe was accepted")
 	}
 }
@@ -156,7 +156,7 @@ func TestDriverAcceptsOnlyItsOwnGatesCommands(t *testing.T) {
 	if len(m.Sent()) != 0 {
 		t.Error("a command the gate did not pass reached the load")
 	}
-	if _, err := load.New(in, simsite.NewVirtual(t0), map[string]load.Driver{"car": m}); err == nil {
+	if _, err := load.New(in, simsite.NewVirtual(t0), &meter{}, map[string]load.Driver{"car": m}); err == nil {
 		t.Error("a second load interface was built over a driver already bound")
 	}
 	// Another interface, over its own driver, passes a command; the first
@@ -234,12 +234,14 @@ func TestLateSendIsHeldBack(t *testing.T) {
 	// send and its driver's check of the deadline; the van's send is judged
 	// just past the deadline, the snapshot's time plus the 5 s decision bound.
 	clk := &steppingClock{times: []time.Time{t0, t0, t0, t0, dl.Add(time.Millisecond)}}
-	f, err := load.New(in, clk, map[string]load.Driver{"car": car, "van": vm})
+	src := &meter{}
+	src.set(grid(-8000, t0))
+	f, err := load.New(in, clk, src, map[string]load.Driver{"car": car, "van": vm})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ps := f.Control.Pass([]load.Issued{{Load: "car", Command: level(floorW)}, {Load: "van", Command: level(floorW)}},
-		f.Control.Snapshot(), grid(-8000, t0), covered)
+		f.Control.Snapshot(), covered)
 	want(t, ps[0], floorW, "")
 	if ps[1].Command() != (load.Command{Kind: load.Level}) || ps[1].Reason() != load.ReasonLate {
 		t.Errorf("a send past the deadline passed %+v (%q), want the command in force, off (%q)", ps[1].Command(), ps[1].Reason(),

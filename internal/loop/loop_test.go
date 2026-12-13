@@ -10,6 +10,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
@@ -136,7 +137,7 @@ func newRigWith(t *testing.T, passes map[string]bool, wrap func(*loadtest.Memory
 	if wrap != nil {
 		drv = wrap(car)
 	}
-	loads, err := load.New(inst, c, map[string]load.Driver{"car": drv})
+	loads, err := load.New(inst, c, s, map[string]load.Driver{"car": drv})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +150,18 @@ func newRigWith(t *testing.T, passes map[string]bool, wrap func(*loadtest.Memory
 	return r
 }
 
-// measure delivers the site meter's reading now.
-func (r *rig) measure() { r.loop.Measured(r.site.Reading()) }
+// measure delivers the site meter's reading now to the load interface's site
+// source and tells the loop it arrived.
+func (r *rig) measure() {
+	r.site.Measure()
+	r.loop.Measured()
+}
+
+// meter delivers the site meter's reading every interval, telling the loop of
+// each, until the returned stop is called.
+func (r *rig) meter(every time.Duration) (stop func()) {
+	return r.site.Meter(every, func(site.Reading) { r.loop.Measured() })
+}
 
 // lines stops the loop and returns what it logged.
 func (r *rig) lines() []string {
@@ -206,7 +217,7 @@ func TestTimersActWithNoInputs(t *testing.T) {
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(6000))
 	r.loop.Start()
-	stop := r.site.Meter(10*time.Second, r.loop.Measured)
+	stop := r.meter(10 * time.Second)
 	r.clock.Advance(10 * time.Minute)
 	stop()
 	last := r.rec.decisions()
@@ -262,12 +273,12 @@ func TestWholeLoopThroughOneGate(t *testing.T) {
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(6000))
 	r.loop.Start()
-	stop := r.site.Meter(10*time.Second, r.loop.Measured)
+	stop := r.meter(10 * time.Second)
 	r.clock.Advance(5 * time.Minute)
 	// A second caller, the commissioning check, commands through the same
 	// gate, and is still held to its rules.
 	ps := r.loads.Commissioning.Pass([]load.Issued{{Load: "car", Command: load.Command{Kind: load.Level, W: 9000}}},
-		r.loads.Commissioning.Snapshot(), load.Site{Grid: r.site.Reading()}, nil)
+		r.loads.Commissioning.Snapshot(), nil)
 	if ps[0].Command().W != 0 || ps[0].Reason() != load.ReasonHardLimit {
 		t.Errorf("the second caller's 9000 W passed as %+v (%q)", ps[0].Command(), ps[0].Reason())
 	}
@@ -308,7 +319,7 @@ func TestLoopStartsLoadWithPass(t *testing.T) {
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(6000))
 	r.loop.Start()
-	stop := r.site.Meter(10*time.Second, r.loop.Measured)
+	stop := r.meter(10 * time.Second)
 	r.clock.Advance(5 * time.Minute)
 	stop()
 	if g := r.site.GridW(); !(g > -5500) {

@@ -35,9 +35,11 @@ func TestGateHoldsASnapshotNotItsOwnOrTooOld(t *testing.T) {
 			m := loadtest.New(report(0, t0))
 			f := gate(t, in, m)
 			other := gate(t, installation(t, "ocpp-charger", "40", "5000"), loadtest.New(report(0, t0)))
+			measure(t, f, grid(-4000, t0))
+			measure(t, other, grid(-4000, t0))
 			snap := c.snap(f, other)
 			for _, by := range []caller{control, commissioning} {
-				ps := by(f).Pass(issue, snap, grid(-4000, t0), covered)
+				ps := by(f).Pass(issue, snap, covered)
 				if len(ps) != 1 || !ps[0].Held() || ps[0].Reason() != c.reason || ps[0].Command().W != 0 {
 					t.Errorf("passed %+v, want held back at the command in force, off (%q)", ps, c.reason)
 				}
@@ -81,14 +83,14 @@ func TestHandBuiltConfigurationBuildsNoGate(t *testing.T) {
 	ok := installation(t, "ocpp-charger", "40", "5000")
 	hand := &config.Installation{Site: ok.Site, Loads: ok.Loads, Tuning: ok.Tuning}
 	m := loadtest.New(report(0, t0))
-	f, err := load.New(hand, simsite.NewVirtual(t0), map[string]load.Driver{"car": m})
+	f, err := load.New(hand, simsite.NewVirtual(t0), &meter{}, map[string]load.Driver{"car": m})
 	if err == nil || f.Control != nil || f.Commissioning != nil {
 		t.Fatalf("a hand-built configuration built a load interface (%v)", err)
 	}
 	if len(m.Sent()) != 0 {
 		t.Error("a load was commanded from a hand-built configuration")
 	}
-	if _, err := load.New(nil, simsite.NewVirtual(t0), map[string]load.Driver{"car": m}); err == nil {
+	if _, err := load.New(nil, simsite.NewVirtual(t0), &meter{}, map[string]load.Driver{"car": m}); err == nil {
 		t.Error("no configuration built a load interface")
 	}
 }
@@ -126,5 +128,35 @@ func TestFloorLiftHeldToSiteHardLimit(t *testing.T) {
 			t.Errorf("a %v lift to the risen floor passed %+v (%q), want the command in force, %v W (%q)", kind,
 				ps[0].Command(), ps[0].Reason(), floorW, load.ReasonSiteHardLimit)
 		}
+	}
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, REQ-RAISE-UNDER-CAP-001.C3: a
+// path cannot make the gate judge a site reading it chose. The gate reads the
+// site's grid reading, with the time it arrived, from the site source the
+// interface was built with, here the simulated site's meter, and a pass takes
+// no site reading from its caller. A reading in the source gone stale holds a
+// start, though the site shows ample surplus now; once the meter delivers a
+// fresh one, the same start passes.
+func TestGateReadsTheSiteFromItsOwnSource(t *testing.T) {
+	in := installation(t, "ocpp-charger", "40", "5000")
+	clk := simsite.NewVirtual(t0)
+	s := simsite.New(clk)
+	s.SetSolar(simsite.Constant(6000))
+	s.Measure()
+	m := loadtest.New(report(0, t0))
+	f, err := load.New(in, clk, s, map[string]load.Driver{"car": m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := t0.Add(time.Minute) // the site reading's freshness is 50 s
+	clk.Skip(now.Sub(t0))
+	m.Set(func(x *load.Report) { *x = report(0, now) })
+	start := []load.Issued{{Load: "car", Command: level(floorW)}}
+	want(t, f.Control.Pass(start, f.Control.Snapshot(), covered)[0], 0, load.ReasonSiteStale)
+	s.Measure()
+	want(t, f.Control.Pass(start, f.Control.Snapshot(), covered)[0], floorW, "")
+	if sent := m.Sent(); len(sent) != 2 || sent[0].Command().W != 0 || sent[1].Command().W != floorW {
+		t.Errorf("the load received %v, want off and then its floor", sent)
 	}
 }

@@ -120,7 +120,7 @@ func rigOn(t *testing.T, c clock.Clock, b time.Duration, w interface{ Write([]by
 		t.Fatal(rep.Error())
 	}
 	car := loadtest.Following(c.Now, t0.Add(-time.Hour))
-	loads, err := load.New(inst, c, map[string]load.Driver{"car": car})
+	loads, err := load.New(inst, c, simsite.New(c), map[string]load.Driver{"car": car})
 	if err != nil {
 		t.Fatal(err)
 	}

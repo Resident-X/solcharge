@@ -15,7 +15,7 @@ import (
 // two seconds before the load's, with a forced run at forcedW so the core
 // wants to start or raise it whatever the surplus.
 func coreInputs(r load.Report, gridW float64, forcedW float64) core.Inputs {
-	in := r.Inputs(site.Reading{Value: gridW, Received: r.Draw.Received.Add(-2 * time.Second)})
+	in := r.Inputs(site.Reading{Value: gridW, Received: r.Draw.Received.Add(-2 * time.Second)}, 0)
 	in.Request = core.Request{Kind: core.RequestForced, W: forcedW}
 	return in
 }
@@ -54,7 +54,7 @@ func TestGateAgreesWithCore(t *testing.T) {
 			if d.Command.W != c.coreW || d.Binding != c.binding {
 				t.Fatalf("the core decides %v W (%s), want %v W (%s)", d.Command.W, d.Binding, c.coreW, c.binding)
 			}
-			s := load.Site{Grid: cin.Site.Grid}
+			s := measured{Grid: cin.Site.Grid}
 			m := loadtest.New(r)
 			p := passOne(t, gate(t, in, m), m, control, load.FromCore(d.Command), s, covered, t0)
 			want(t, p, c.coreW, "")
@@ -89,7 +89,7 @@ func TestRefusedStartNotReadAsUnresponsive(t *testing.T) {
 		}
 		m := loadtest.New(r)
 		f := gate(t, in, m)
-		p := passOne(t, f, m, control, load.FromCore(d.Command), load.Site{Grid: cin.Site.Grid}, nil, t0)
+		p := passOne(t, f, m, control, load.FromCore(d.Command), measured{Grid: cin.Site.Grid}, nil, t0)
 		want(t, p, 0, load.ReasonNoPass)
 		if !writeBack {
 			// The core's own next state, as if the load had received the start.

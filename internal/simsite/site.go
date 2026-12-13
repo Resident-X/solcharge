@@ -30,6 +30,8 @@ type Site struct {
 	battery Profile
 	devices []Device
 	state   map[string]float64
+	latest  site.Reading // the meter's latest delivered reading
+	peakW   float64
 }
 
 // New is a simulated site on the given clock with no house load, solar
@@ -102,15 +104,48 @@ func (s *Site) Reading() site.Reading {
 	return site.Reading{Value: s.GridW(), Received: s.clock.Now(), SourceTime: s.clock.Now(), SourceAvailable: true}
 }
 
-// Meter delivers a grid reading every interval, from one interval on, until
-// the returned stop is called.
+// Measure is the site meter delivering its grid reading now: it is recorded
+// as the latest reading, which [Site.Grid] gives until the next.
+func (s *Site) Measure() site.Reading {
+	r := s.Reading()
+	s.mu.Lock()
+	s.latest = r
+	s.mu.Unlock()
+	return r
+}
+
+// Grid is the latest grid reading the meter delivered, with the time it
+// arrived; the zero reading before the first. It ages until the meter
+// delivers again, so a meter gone quiet leaves it stale.
+func (s *Site) Grid() site.Reading {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.latest
+}
+
+// SetPeakCap sets the standing policy's peak-import cap, zero for none.
+func (s *Site) SetPeakCap(w float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.peakW = w
+}
+
+// PeakCapW is the standing policy's peak-import cap in force, zero for none.
+func (s *Site) PeakCapW() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.peakW
+}
+
+// Meter delivers a grid reading every interval, recorded as the latest
+// ([Site.Measure]), from one interval on, until the returned stop is called.
 func (s *Site) Meter(every time.Duration, deliver func(site.Reading)) (stop func()) {
 	var mu sync.Mutex
 	stopped := false
 	var t clock.Timer
 	var tick func()
 	tick = func() {
-		deliver(s.Reading())
+		deliver(s.Measure())
 		mu.Lock()
 		defer mu.Unlock()
 		if !stopped {

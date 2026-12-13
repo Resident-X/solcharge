@@ -52,9 +52,9 @@ func (g *restartRig) tick(d time.Duration, r load.Report, by caller, w float64, 
 	if w < 0 {
 		cmd = load.Command{Kind: load.None}
 	}
-	p := passOne(g.t, g.f, g.m, by, cmd, load.Site{Grid: gr}, passes, now)
+	p := passOne(g.t, g.f, g.m, by, cmd, measured{Grid: gr}, passes, now)
 	cfg := g.inst.CoreConfig(0, r.Voltage, now)
-	cin := r.Inputs(gr)
+	cin := r.Inputs(gr, 0)
 	cin.Request = core.Request{Kind: core.RequestForced, W: max(w, 0)}
 	cd, next := g.check.Decide(cfg, cin, g.state, now)
 	g.check.Passed(cfg, cin, now, p.Command().Core(), false)

@@ -17,7 +17,6 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
-	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 )
 
@@ -87,7 +86,6 @@ type Loop struct {
 	o Options
 
 	mu      sync.Mutex // one decision at a time
-	grid    site.Reading
 	states  map[string]core.State
 	steps   map[string]Step
 	tick    clock.Timer
@@ -140,14 +138,11 @@ func (l *Loop) Stop() {
 	l.log.close()
 }
 
-// Measured takes a new site measurement and decides on it at once, without
-// waiting for the timer (REQ-DECISION-TIMING-001.C1).
-func (l *Loop) Measured(grid site.Reading) {
-	l.mu.Lock()
-	l.grid = grid
-	l.mu.Unlock()
-	l.decide()
-}
+// Measured is told a new site measurement has arrived at the load
+// interface's site source, and decides on it at once, without waiting for the
+// timer (REQ-DECISION-TIMING-001.C1). The measurement itself is read from that
+// source into the decision's snapshot, never handed over here.
+func (l *Loop) Measured() { l.decide() }
 
 // Stall is the loop's latest stall, for later readers.
 func (l *Loop) Stall() Stall {
@@ -179,18 +174,18 @@ func (l *Loop) decide() {
 	if l.stopped {
 		return
 	}
-	// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: every load's report is read
-	// once, into the one snapshot the core and the gate both judge; the
-	// decision's time is the time the interface's clock read it at.
+	// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: every load's report and the
+	// site's measurements are read once, into the one snapshot the core and
+	// the gate both judge; the decision's time is the time the interface's
+	// clock read it at.
 	snap := l.o.Loads.Snapshot()
 	now := snap.Time()
 	var ps []pending
 	var issued []load.Issued
 	for _, n := range l.o.Loads.Names() {
-		rep, _ := snap.Report(n)
-		p := pending{name: n, cfg: snap.Config(n), in: rep.Inputs(l.grid), prev: l.states[n]}
-		// The core runs on surplus alone here: the inputs carry no demand,
-		// no standing policy and no request.
+		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.states[n]}
+		// The inputs carry no demand and no request: the core runs on the
+		// site's measurements alone.
 		p.d, _ = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
 		ps = append(ps, p)
 		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command)})
@@ -209,7 +204,7 @@ func (l *Loop) decide() {
 	// own clock, immediately before each send, so time spent passing and
 	// sending is covered too; a command it held back was not sent, so the
 	// load's state is left as it was.
-	passed := l.o.Loads.Pass(issued, snap, load.Site{Grid: l.grid}, l.o.Passes)
+	passed := l.o.Loads.Pass(issued, snap, l.o.Passes)
 	late := false
 	for i, p := range ps {
 		if passed[i].Held() {

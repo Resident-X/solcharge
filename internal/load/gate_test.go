@@ -2,6 +2,7 @@ package load_test
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,8 +84,50 @@ func report(w float64, at time.Time) load.Report {
 		Available: true, RunState: run, Link: link, FailSafeArmed: link, LastReport: at}
 }
 
-func grid(w float64, at time.Time) load.Site {
-	return load.Site{Grid: site.Reading{Value: w, Received: at}}
+// measured is the site's measurements as a site source holds them: the latest
+// grid reading, with when it arrived, and the peak-import cap, zero for none.
+type measured struct {
+	Grid     site.Reading
+	PeakCapW float64
+}
+
+func grid(w float64, at time.Time) measured {
+	return measured{Grid: site.Reading{Value: w, Received: at}}
+}
+
+// meter is a site source the test sets.
+type meter struct {
+	mu sync.Mutex
+	m  measured
+}
+
+func (s *meter) Grid() site.Reading {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m.Grid
+}
+
+func (s *meter) PeakCapW() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m.PeakCapW
+}
+
+func (s *meter) set(m measured) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.m = m
+}
+
+// measure sets the site's measurements the interface's site source holds,
+// which the next snapshot reads.
+func measure(t *testing.T, f load.Paths, m measured) {
+	t.Helper()
+	src, ok := load.SourceOf(f).(*meter)
+	if !ok {
+		t.Fatal("the interface's site source is not the test's meter")
+	}
+	src.set(m)
 }
 
 // gate is the load interface over in-memory loads for the installation.
@@ -94,7 +137,7 @@ func gate(t *testing.T, in *config.Installation, mems ...*loadtest.Memory) load.
 	for i, l := range in.Loads {
 		ds[l.Name] = mems[i]
 	}
-	f, err := load.New(in, simsite.NewVirtual(t0), ds)
+	f, err := load.New(in, simsite.NewVirtual(t0), &meter{}, ds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,12 +162,13 @@ func clockAt(t *testing.T, f load.Paths, now time.Time) {
 }
 
 // passAt passes issued by the path on a snapshot read at now, by the gate's
-// own clock set to now.
-func passAt(t *testing.T, f load.Paths, h *load.Path, issued []load.Issued, s load.Site, passes map[string]bool,
+// own clock set to now, with the interface's site source holding s.
+func passAt(t *testing.T, f load.Paths, h *load.Path, issued []load.Issued, s measured, passes map[string]bool,
 	now time.Time) []load.Passed {
 	t.Helper()
 	clockAt(t, f, now)
-	return h.Pass(issued, h.Snapshot(), s, passes)
+	measure(t, f, s)
+	return h.Pass(issued, h.Snapshot(), passes)
 }
 
 // caller picks one path's handle of the interface: the path is known by the
@@ -137,7 +181,7 @@ func commissioning(p load.Paths) *load.Path { return p.Commissioning }
 // passOne passes one command to the car and returns what passed, checking
 // the gate never passed more than was issued and that the load received
 // exactly what is reported passed.
-func passOne(t *testing.T, f load.Paths, m *loadtest.Memory, by caller, cmd load.Command, s load.Site, passes map[string]bool,
+func passOne(t *testing.T, f load.Paths, m *loadtest.Memory, by caller, cmd load.Command, s measured, passes map[string]bool,
 	now time.Time) load.Passed {
 	t.Helper()
 	before := len(m.Sent())

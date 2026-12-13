@@ -7,7 +7,6 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
-	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
 // Reason is why the gate lowered a command; empty where it passed as issued.
@@ -34,13 +33,6 @@ const (
 type Issued struct {
 	Load    string
 	Command Command
-}
-
-// Site is what the gate reads of the site for one pass: the latest site grid
-// reading and the standing policy's peak-import cap, zero for none.
-type Site struct {
-	Grid     site.Reading
-	PeakCapW float64
 }
 
 // Passed is a command the gate passed: the command actually sent to the load,
@@ -104,7 +96,7 @@ type view struct {
 // limit.
 type pass struct {
 	f         *Interface
-	s         Site
+	snap      Snapshot
 	now       time.Time
 	siteFresh bool
 	loads     []view
@@ -116,7 +108,9 @@ type pass struct {
 // given, and hands each passed command to its load's driver
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). It judges on the snapshot the
 // decision was taken on ([Interface.Snapshot]) at the time of its own clock,
-// never at a time or on reports its caller supplies, and works out each
+// never at a time, on reports or on a site reading its caller supplies: the
+// site's grid reading and peak-import cap are the snapshot's, read from the
+// interface's own site source, and works out each
 // command's deadline itself: the snapshot's time plus the configured decision
 // bound. A snapshot another interface read, or one older than the bound by the
 // gate's clock, passes nothing: every command is held back unsent, the
@@ -145,7 +139,7 @@ type pass struct {
 // It returns each command passed with the reason it was lowered, which the
 // caller writes back into the core's state as the command in force
 // ([core.Received]); one held back ([Passed.Held]) is the command in force.
-func (h *Path) Pass(issued []Issued, snap Snapshot, s Site, passes map[string]bool) []Passed {
+func (h *Path) Pass(issued []Issued, snap Snapshot, passes map[string]bool) []Passed {
 	f := h.Interface
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -169,7 +163,7 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, s Site, passes map[string]bo
 		}
 		return out
 	}
-	p := f.view(snap, s, now)
+	p := f.view(snap, now)
 	for _, is := range issued {
 		i, ok := f.byKey[is.Load]
 		if !ok {
@@ -191,15 +185,16 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, s Site, passes map[string]bo
 // rule is commanded by its device fail-safe, not the gate, so its command in
 // force is off from then (DEC-DEVICES-OWN-THEIR-FAIL-SAFE); it stays counted
 // against the site's hard limit at the command it had until it has returned.
-func (f *Interface) view(snap Snapshot, s Site, now time.Time) *pass {
-	p := &pass{f: f, s: s, now: now, loads: make([]view, len(f.drv))}
+func (f *Interface) view(snap Snapshot, now time.Time) *pass {
+	p := &pass{f: f, snap: snap, now: now, loads: make([]view, len(f.drv))}
 	for i := range f.drv {
 		v := view{rep: snap.reps[i]}
 		v.cfg = f.inst.CoreConfig(i, v.rep.Voltage, now)
 		if i == 0 {
-			p.siteFresh = v.cfg.SiteFresh(s.Grid, now)
+			p.siteFresh = v.cfg.SiteFresh(snap.grid, now)
 		}
-		v.seen = v.cfg.RunState(v.rep.Inputs(s.Grid), now)
+		in := v.rep.Inputs(snap.grid, snap.peakCapW)
+		v.seen = v.cfg.RunState(in, now)
 		v.drawFresh = v.cfg.DrawFresh(v.rep.Draw, now)
 		if v.drawFresh {
 			v.drawW = v.rep.Draw.Value
@@ -216,7 +211,7 @@ func (f *Interface) view(snap Snapshot, s Site, now time.Time) *pass {
 		if !returning {
 			st.lostW = 0
 		}
-		st.rec = v.cfg.Track(st.rec, v.rep.Inputs(s.Grid), st.inForce.Core(), now)
+		st.rec = v.cfg.Track(st.rec, in, st.inForce.Core(), now)
 		if st.rec.Lost && !returning {
 			st.lostW, st.inForce = st.inForce.draw(), Command{Kind: Level}
 		}
@@ -322,7 +317,7 @@ func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 	// REQ-RAISE-UNDER-CAP-001.C2: within the headroom the latest fresh site
 	// reading leaves under the lowest cap in force, less what the pass's
 	// earlier raises took.
-	if c := cfg.LowestCap(p.s.PeakCapW); c > 0 && w > cfg.CapLevel(c, p.s.Grid.Value+p.usedW, st.inForce.draw(), v.drawW) {
+	if c := cfg.LowestCap(p.snap.peakCapW); c > 0 && w > cfg.CapLevel(c, p.snap.grid.Value+p.usedW, st.inForce.draw(), v.drawW) {
 		return ReasonHeadroom
 	}
 	if !exempt && !covered {

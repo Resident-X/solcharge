@@ -107,10 +107,12 @@ type Report struct {
 func (r Report) FailSafeConfirmed() bool { return !r.Link.IsZero() && r.FailSafeArmed.Equal(r.Link) }
 
 // Inputs are the decision core's inputs for a load with this report, on the
-// site's grid reading, running on surplus alone.
-func (r Report) Inputs(grid site.Reading) core.Inputs {
+// site's grid reading and the standing policy's peak-import cap (zero for
+// none), with no demand and no request.
+func (r Report) Inputs(grid site.Reading, peakCapW float64) core.Inputs {
 	return core.Inputs{
 		Site:              site.Inputs{Grid: grid},
+		PeakCapW:          peakCapW,
 		LoadDraw:          r.Draw,
 		Available:         r.Available,
 		RunState:          r.RunState,
@@ -120,6 +122,18 @@ func (r Report) Inputs(grid site.Reading) core.Inputs {
 		Refused:           r.Refused,
 		FailSafeConfirmed: r.FailSafeConfirmed(),
 	}
+}
+
+// SiteSource is where the load interface reads the site's measurements, the
+// one source it was built with ([New]), so no path hands the gate a site
+// reading of its own (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+type SiteSource interface {
+	// Grid is the latest grid reading the source received, with the time it
+	// arrived; the zero reading before the first.
+	Grid() site.Reading
+	// PeakCapW is the standing policy's peak-import cap in force, zero for
+	// none.
+	PeakCapW() float64
 }
 
 // Driver drives one load of the registry. It is bound to one load interface
@@ -196,6 +210,7 @@ func (b *Binding) unbind() {
 type Interface struct {
 	inst  *config.Installation
 	clock clock.Clock
+	site  SiteSource
 	names []string
 	byKey map[string]int
 	drv   []Driver
@@ -226,19 +241,23 @@ type Paths struct {
 
 // New is the one load interface for an installation configuration the
 // validate command accepted ([config.Installation.Accepted]), with a driver
-// for each of its loads by name, each bound to it, and clk the one clock the
-// gate judges by. A configuration the validate command refused gives no
+// for each of its loads by name, each bound to it, clk the one clock the gate
+// judges by and src the one source of the site's measurements it reads. A
+// configuration the validate command refused gives no
 // installation, and one built by hand is not accepted, so neither builds an
 // interface or commands a load; a driver already bound to an interface is
 // refused, so an installation has one interface.
-func New(inst *config.Installation, clk clock.Clock, drivers map[string]Driver) (Paths, error) {
+func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map[string]Driver) (Paths, error) {
 	if !inst.Accepted() {
 		return Paths{}, errors.New("no installation configuration the validate command accepted, so no load can be commanded")
 	}
 	if clk == nil {
 		return Paths{}, errors.New("no clock for the gate to judge by")
 	}
-	f := &Interface{inst: inst, clock: clk, byKey: map[string]int{}}
+	if src == nil {
+		return Paths{}, errors.New("no source of the site's measurements for the gate to read")
+	}
+	f := &Interface{inst: inst, clock: clk, site: src, byKey: map[string]int{}}
 	for i, l := range inst.Loads {
 		d, ok := drivers[l.Name]
 		if !ok || d == nil {
@@ -268,25 +287,37 @@ func New(inst *config.Installation, clk clock.Clock, drivers map[string]Driver) 
 // Names are the loads in the configuration's order.
 func (f *Interface) Names() []string { return append([]string(nil), f.names...) }
 
-// Snapshot is every load's report read once for one decision, with the time
-// of the interface's clock it was read at. The decision core and the gate
-// judge the same snapshot, so they never decide on different data, and only
-// the interface makes one: a path cannot hand the gate reports or a time of
-// its own (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+// Snapshot is every load's report and the site's measurements read once for
+// one decision, with the time of the interface's clock it was read at. The
+// decision core and the gate judge the same snapshot, so they never decide on
+// different data, and only the interface makes one, from the loads and the
+// site source it was built with: a path cannot hand the gate reports, a site
+// reading or a time of its own (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 type Snapshot struct {
-	by   *Interface
-	at   time.Time
-	reps []Report
+	by       *Interface
+	at       time.Time
+	reps     []Report
+	grid     site.Reading
+	peakCapW float64
 }
 
-// Snapshot reads every load's report once, at the time of the interface's
-// clock, taken before the reports so the snapshot is never younger than they.
+// Snapshot reads every load's report and the site's measurements once, at the
+// time of the interface's clock, taken before them so the snapshot is never
+// younger than what it holds.
 func (f *Interface) Snapshot() Snapshot {
 	s := Snapshot{by: f, at: f.clock.Now(), reps: make([]Report, len(f.drv))}
 	for i, d := range f.drv {
 		s.reps[i] = d.Report()
 	}
+	s.grid, s.peakCapW = f.site.Grid(), f.site.PeakCapW()
 	return s
+}
+
+// Inputs are the decision core's inputs for the named load on the snapshot:
+// its report and the site's measurements as the snapshot read them.
+func (s Snapshot) Inputs(name string) core.Inputs {
+	r, _ := s.Report(name)
+	return r.Inputs(s.grid, s.peakCapW)
 }
 
 // Time is when the snapshot was read, by the interface's clock: the decision's
