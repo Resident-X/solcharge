@@ -11,10 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 // The quality-bounds scenarios (PER-MAINTAINER-001.C6): every clause of the
@@ -238,7 +236,9 @@ func scenarios(b scenarioBounds) map[string][]scenario {
 // formatter with no case, or a case for one not enabled, fails. An absent
 // linter skips; a present one that is not the pinned release fails.
 func TestLintScenariosHoldEachClauseAtItsBound(t *testing.T) {
-	t0 := time.Now()
+	if testing.Short() {
+		t.Skip("slow: runs the pinned linter over a synthetic module")
+	}
 	linter := pinnedLinter(t)
 	config, cfg, bounds := repositoryConfig(t)
 	cases := scenarios(bounds)
@@ -284,11 +284,7 @@ func TestLintScenariosHoldEachClauseAtItsBound(t *testing.T) {
 	}
 	fixture(t, dir, files)
 	t.Chdir(dir)
-	t1 := time.Now()
-	_ = VerifyLinter(linter, runtime.GOOS, runtime.GOARCH)
-	t2 := time.Now()
 	findings, err := runLinter(io.Discard, linter)
-	t.Errorf("TIMING setup=%v verify=%v runLinter(incl verify)=%v cpus=%d", t1.Sub(t0), t2.Sub(t1), time.Since(t2), runtime.NumCPU())
 	if err != nil {
 		t.Fatal(err)
 	}
