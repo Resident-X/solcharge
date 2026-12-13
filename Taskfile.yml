@@ -12,11 +12,15 @@ vars:
   # Upstream skills not installed here: start-work targets the staircase repo's own epics; this repo tracks its own copy.
   SKIP_SKILLS: start-work stage0-build
   SPECS_DIR: specs
-  # Build-check tuning values (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). The full run's schedule
-  # is in .github/workflows/daily.yml, since a workflow schedule cannot read these.
+  # Build-check tuning values (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY, DEC-VERIFICATION-LEVELS), defined
+  # only here: the checks tool takes them as required flags with no defaults. BUILD_BUDGET is the round's
+  # wall-clock time, SUITE_BUDGET the fast suite's top-level tests' reported times added up, TEST_BUDGET
+  # one fast test's. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
+  # workflow schedule cannot read these.
   BUILD_BUDGET: 60s
+  SUITE_BUDGET: 30s
   TEST_BUDGET: 1s
-  CHECK_BASE: origin/main
+  DAILY_WORKFLOW: daily.yml
 
 tasks:
   sc:install:
@@ -98,20 +102,20 @@ tasks:
       - git config core.hooksPath .githooks
 
   check:round:
-    desc: A build's checks (pull-request CI runs this) — vet and compile every test, build linux/amd64 statically, and run the fast tests of the packages the change affects
+    desc: A build's checks (CI runs this on every pull request and every push to main) — vet and compile every test, build linux/amd64 statically, and run the whole fast suite through the test cache, within the build, suite and per-test budgets
     cmds:
-      - go run ./internal/tools/checks round -base {{.CHECK_BASE}} -build-budget {{.BUILD_BUDGET}} -test-budget {{.TEST_BUDGET}}
+      - go run ./internal/tools/checks round -build-budget {{.BUILD_BUDGET}} -suite-budget {{.SUITE_BUDGET}} -test-budget {{.TEST_BUDGET}}
 
   check:full:
-    desc: Every test, slow ones included (the scheduled run on main runs this)
+    desc: Every test, slow ones included, with no cached result reused (the daily run on main runs this)
     cmds:
       - go run ./internal/tools/checks full
 
   check:daily:
-    desc: The latest scheduled full run's verdict on main — first line green, red, none or unknown
+    desc: The latest full run's verdict on main, scheduled or started by hand — first line green, red, none or unknown
     silent: true
     cmds:
-      - go run ./internal/tools/checks daily -workflow daily.yml
+      - go run ./internal/tools/checks daily -workflow {{.DAILY_WORKFLOW}}
 
   test:slow:
     desc: Run an area's tests, slow ones included, on demand (task test:slow PKG=./internal/tools/...)

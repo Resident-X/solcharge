@@ -1,7 +1,8 @@
-# The scheduled full run: every test, slow ones included, against main, through `task check:full`
-# on a GitHub-hosted Linux amd64 and macOS arm64 runner. Each failing test is named by platform,
-# package and test in the run summary and the log, where `task check:daily` reads it. The
-# schedule is a tuning value: daily at 16:00 UTC (03:00 AEDT).
+# The daily full run: every test, slow ones included, against main, through `task check:full`, which
+# reuses no cached test result; it saves no cache. Each failing test is named by platform, package and
+# test in the run summary and the log, where `task check:daily` reads it. It runs on the schedule and can
+# be started by hand; either counts for the verdict. The schedule is a tuning value: daily at 16:00 UTC
+# (03:00 AEDT). The platforms, tool versions and cache are in the shared checks.yml.
 name: daily
 
 on:
@@ -14,28 +15,7 @@ permissions:
 
 jobs:
   check-full:
-    name: check:full (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-          - platform: darwin/arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install task
-        run: go install github.com/go-task/task/v3/cmd/task@v3.49.1 && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Download modules
-        run: go mod download
-      - name: Run task check:full
-        run: task check:full
+    uses: ./.github/workflows/checks.yml
+    with:
+      task: check:full
+      ref: main

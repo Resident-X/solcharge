@@ -1,21 +1,25 @@
 // Command checks runs the repository's build checks, the full run and the
-// daily verdict. The task file's check tasks call it; CI runs the same tasks.
+// daily verdict. The task file's check tasks call it with its tuning values,
+// which it takes as required flags with no defaults of its own; CI runs the
+// same tasks.
 //
-//	checks round -base origin/main -build-budget 60s -test-budget 1s
+//	checks round -build-budget 60s -suite-budget 30s -test-budget 1s
 //	checks full
 //	checks daily -workflow daily.yml
 //
 // round is a build's checks: go vet over every package (which compiles every
 // test, slow ones included), a static linux/amd64 build with cgo disabled, and
-// the fast tests (go test -short) of the packages the change affects, worked
-// out from `go list` against the merge-base with the base branch, counting a
-// change to a file a package reads by path, as the hand-declared table of
-// path readers (Readers) records, as a change to that package. A read by path
-// the table does not declare is not caught here but by the scheduled full run.
-// A fast test over the per-test budget, or checks over the build budget, fail
-// it.
+// the whole fast suite (go test -short ./...) through the toolchain's test
+// cache, which re-runs only the tests whose code, imports, or files,
+// directory listings and environment variables read have changed, and reuses
+// every other result. A fast test over the per-test budget, a fast suite whose
+// top-level tests' reported times add up to more than the suite budget, or
+// checks over the wall-clock build budget fail it. The cache replays each
+// test's original time, so the suite is measured the same warm or cold.
 //
-// full runs the same compile checks and every test, slow ones included.
+// full runs the same compile checks and every test, slow ones included, with
+// the cache's results never reused (-count=1), so anything the cache would
+// hide is caught there.
 //
 // Both name each failing test with its platform on a marker line in the log
 // and in the CI run summary (GITHUB_STEP_SUMMARY), where daily reads them.
@@ -23,47 +27,118 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: checks round|full|daily [flags]")
-		os.Exit(2)
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// Budgets are the check round's tuning values.
+type Budgets struct {
+	// Build is the most the whole round may take by the wall clock.
+	Build time.Duration
+	// Suite is the most the fast suite's top-level tests may take together,
+	// by the times they report.
+	Suite time.Duration
+	// Test is the most one fast test may take.
+	Test time.Duration
+}
+
+// run dispatches one check; a missing or invalid tuning flag refuses to run
+// with exit code 2 before any check starts.
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
+		fmt.Fprintln(stderr, "usage: checks round|full|daily [flags]")
+		return 2
 	}
-	var code int
-	switch os.Args[1] {
+	switch args[0] {
 	case "round":
-		fs := flag.NewFlagSet("round", flag.ExitOnError)
-		base := fs.String("base", "origin/main", "the branch a change is measured against")
-		buildBudget := fs.Duration("build-budget", 60*time.Second, "the most the checks may take")
-		testBudget := fs.Duration("test-budget", time.Second, "the most one fast test may take")
-		fs.Parse(os.Args[2:])
-		code = round(os.Stdout, *base, *buildBudget, *testBudget)
-	case "full":
-		code = full(os.Stdout)
-	case "daily":
-		fs := flag.NewFlagSet("daily", flag.ExitOnError)
-		workflow := fs.String("workflow", "daily.yml", "the scheduled workflow's file name")
-		fs.Parse(os.Args[2:])
-		for _, l := range Daily(gh, *workflow) {
-			fmt.Println(l)
+		b, err := roundFlags(args[1:], stderr)
+		if err != nil {
+			fmt.Fprintln(stderr, "checks round:", err)
+			return 2
 		}
+		return round(stdout, b)
+	case "full":
+		return full(stdout)
+	case "daily":
+		workflow, err := dailyFlags(args[1:], stderr)
+		if err != nil {
+			fmt.Fprintln(stderr, "checks daily:", err)
+			return 2
+		}
+		for _, l := range Daily(gh, workflow) {
+			fmt.Fprintln(stdout, l)
+		}
+		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "unknown check %q\n", os.Args[1])
-		code = 2
+		fmt.Fprintf(stderr, "unknown check %q\n", args[0])
+		return 2
 	}
-	os.Exit(code)
+}
+
+// roundFlags reads the round's budgets, each required and above zero.
+func roundFlags(args []string, stderr io.Writer) (Budgets, error) {
+	fs := flag.NewFlagSet("round", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var b Budgets
+	fs.DurationVar(&b.Build, "build-budget", 0, "the most the checks may take by the wall clock (required)")
+	fs.DurationVar(&b.Suite, "suite-budget", 0, "the most the fast suite's top-level tests may take together (required)")
+	fs.DurationVar(&b.Test, "test-budget", 0, "the most one fast test may take (required)")
+	if err := fs.Parse(args); err != nil {
+		return b, err
+	}
+	if err := required(fs, "build-budget", "suite-budget", "test-budget"); err != nil {
+		return b, err
+	}
+	for name, d := range map[string]time.Duration{"build-budget": b.Build, "suite-budget": b.Suite, "test-budget": b.Test} {
+		if d <= 0 {
+			return b, fmt.Errorf("-%s must be above zero, got %s", name, d)
+		}
+	}
+	return b, nil
+}
+
+// dailyFlags reads the full run's workflow file name, required.
+func dailyFlags(args []string, stderr io.Writer) (string, error) {
+	fs := flag.NewFlagSet("daily", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	workflow := fs.String("workflow", "", "the full run's workflow file name (required)")
+	if err := fs.Parse(args); err != nil {
+		return "", err
+	}
+	if err := required(fs, "workflow"); err != nil {
+		return "", err
+	}
+	if *workflow == "" {
+		return "", errors.New("-workflow must name a workflow file")
+	}
+	return *workflow, nil
+}
+
+// required reports every named flag that was not given.
+func required(fs *flag.FlagSet, names ...string) error {
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	var missing []string
+	for _, n := range names {
+		if !set[n] {
+			missing = append(missing, "-"+n)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing required flag %s (the task file defines its value)", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 func platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
@@ -110,11 +185,21 @@ func compileChecks(w io.Writer) []string {
 	return append(failed, step(w, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", "build", "./...")...)
 }
 
-// goTest runs go test -json over pkgs and reports its results.
-func goTest(w io.Writer, module string, budget time.Duration, args ...string) (Results, error) {
-	full := append([]string{"test", "-json", "-count=1"}, args...)
-	fmt.Fprintf(w, "== go %s\n", strings.Join(full, " "))
-	cmd := exec.Command("go", full...)
+// roundTestArgs is the check round's test invocation: the whole fast suite,
+// with no -count, so the toolchain's test cache reuses every result whose
+// inputs have not changed.
+var roundTestArgs = []string{"test", "-json", "-short", "./..."}
+
+// fullTestArgs is the full run's test invocation: every test, slow ones
+// included, with -count=1, so no cached result is reused even where a cache
+// was restored.
+var fullTestArgs = []string{"test", "-json", "-count=1", "./..."}
+
+// goTest runs go with args (a go test -json invocation) and reports its
+// results, holding each top-level test to the per-test budget (zero: none).
+func goTest(w io.Writer, module string, budget time.Duration, args []string) (Results, error) {
+	fmt.Fprintf(w, "== go %s\n", strings.Join(args, " "))
+	cmd := exec.Command("go", args...)
 	var stdout bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, w
 	runErr := cmd.Run()
@@ -138,138 +223,53 @@ func modulePath() (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// moduleRoot is the main module's directory.
-func moduleRoot() (string, error) {
-	root, err := output("go", "list", "-m", "-f", "{{.Dir}}")
-	return strings.TrimSpace(root), err
-}
-
-// listPackages returns every package of the module, with directories
-// relative to the module root.
-func listPackages(module string) ([]Package, error) {
-	root, err := moduleRoot()
-	if err != nil {
-		return nil, err
-	}
-	out, err := output("go", "list", "-json", "./...")
-	if err != nil {
-		return nil, err
-	}
-	var pkgs []Package
-	dec := json.NewDecoder(strings.NewReader(out))
-	for dec.More() {
-		var p Package
-		if err := dec.Decode(&p); err != nil {
-			return nil, err
-		}
-		rel, err := filepath.Rel(root, p.Dir)
-		if err != nil {
-			return nil, err
-		}
-		p.Dir = filepath.ToSlash(rel)
-		pkgs = append(pkgs, p)
-	}
-	return pkgs, nil
-}
-
-// changedFiles lists the files changed since the merge-base with base,
-// committed or not, including new untracked files, every path relative to the
-// repository root. A rename lists both its source and its destination
-// (--no-renames), so the package that lost the file is changed too.
-func changedFiles(base string) ([]string, error) {
-	mb, err := output("git", "merge-base", "HEAD", base)
-	if err != nil {
-		return nil, err
-	}
-	// SOL-CORE-FOUNDATION.C1: every path list read from git goes through
-	// gitPaths, so no path is quoted or cut at a space.
-	diff, err := gitPaths("diff", "--name-only", "--no-renames", strings.TrimSpace(mb))
-	if err != nil {
-		return nil, err
-	}
-	untracked, err := gitPaths("ls-files", "--others", "--exclude-standard", "--full-name")
-	if err != nil {
-		return nil, err
-	}
-	return append(diff, untracked...), nil
-}
-
-// gitPaths runs the git subcommand sub with args and returns the paths it
-// lists. Every path list read from git goes through here: core.quotePath=false
-// stops git quoting paths with non-ASCII bytes, and -z makes it print each
-// path verbatim (quotes, spaces and control characters included), ended by a
-// NUL rather than a newline.
-func gitPaths(sub string, args ...string) ([]string, error) {
-	out, err := output("git", append([]string{"-c", "core.quotePath=false", sub, "-z"}, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	return splitNUL(out), nil
-}
-
-// splitNUL splits git's -z output into its paths: each ends with a NUL, and
-// an empty field (no output, or the end after the last NUL) is no path.
-func splitNUL(out string) []string {
-	var paths []string
-	for _, p := range strings.Split(out, "\x00") {
-		if p != "" {
-			paths = append(paths, p)
-		}
-	}
-	return paths
-}
-
-func round(w io.Writer, base string, buildBudget, testBudget time.Duration) int {
+func round(w io.Writer, b Budgets) int {
 	start := time.Now()
 	module, err := modulePath()
 	if err != nil {
 		fmt.Fprintln(w, err)
 		return 1
 	}
-	pkgs, err := listPackages(module)
+	failed := compileChecks(w)
+	res, err := goTest(w, module, b.Test, roundTestArgs)
 	if err != nil {
 		fmt.Fprintln(w, err)
 		return 1
 	}
-	var failed []string
-	var selected []string
-	changed, err := changedFiles(base)
-	if err != nil {
-		fmt.Fprintf(w, "cannot work out the change against %s, so every package is affected: %v\n", base, err)
-		selected = importPaths(pkgs)
-	} else {
-		var all bool
-		selected, all = Affected(pkgs, Readers, changed)
-		if all {
-			fmt.Fprintln(w, "the change touches the module, task or CI files, so every package is affected")
-		}
-	}
-	fmt.Fprintf(w, "affected packages (%d of %d): %s\n", len(selected), len(pkgs), strings.Join(selected, " "))
+	report(w, res)
+	failed = append(failed, res.Failed...)
+	failed = append(failed, budgetFailures(w, res, time.Since(start), b)...)
+	return finish(w, "Build checks", failed)
+}
 
-	failed = append(failed, compileChecks(w)...)
-	var over []string
-	if len(selected) > 0 {
-		res, err := goTest(w, module, testBudget, append([]string{"-short"}, selected...)...)
-		if err != nil {
-			fmt.Fprintln(w, err)
-			return 1
-		}
-		report(w, res)
-		failed, over = append(failed, res.Failed...), res.OverBudget
-	}
-	for _, o := range over {
+// budgetFailures reports, as failures, each fast test over the per-test
+// budget, a fast suite over the suite budget (naming its total and its
+// slowest tests) and checks that took longer than the build budget.
+func budgetFailures(w io.Writer, res Results, took time.Duration, b Budgets) []string {
+	var failed []string
+	for _, o := range res.OverBudget {
 		fmt.Fprintln(w, "over budget:", o)
 		failed = append(failed, "("+o+")")
 	}
-	if took := time.Since(start); took > buildBudget {
-		msg := fmt.Sprintf("the build checks took %s, over the build budget of %s", took.Round(time.Millisecond), buildBudget)
+	if res.Suite > b.Suite {
+		msg := fmt.Sprintf("the fast suite took %s, over the suite budget of %s; slowest: %s", res.Suite.Round(time.Millisecond), b.Suite, strings.Join(res.Slowest(slowestNamed), ", "))
 		fmt.Fprintln(w, msg)
 		failed = append(failed, "("+msg+")")
 	} else {
-		fmt.Fprintf(w, "build checks took %s (budget %s)\n", took.Round(time.Millisecond), buildBudget)
+		fmt.Fprintf(w, "the fast suite took %s (budget %s)\n", res.Suite.Round(time.Millisecond), b.Suite)
 	}
-	return finish(w, "Build checks", failed)
+	if took > b.Build {
+		msg := fmt.Sprintf("the build checks took %s, over the build budget of %s", took.Round(time.Millisecond), b.Build)
+		fmt.Fprintln(w, msg)
+		failed = append(failed, "("+msg+")")
+	} else {
+		fmt.Fprintf(w, "build checks took %s (budget %s)\n", took.Round(time.Millisecond), b.Build)
+	}
+	return failed
 }
+
+// slowestNamed is how many of the slowest tests a suite over its budget names.
+const slowestNamed = 5
 
 func full(w io.Writer) int {
 	module, err := modulePath()
@@ -278,7 +278,7 @@ func full(w io.Writer) int {
 		return 1
 	}
 	failed := compileChecks(w)
-	res, err := goTest(w, module, 0, "./...")
+	res, err := goTest(w, module, 0, fullTestArgs)
 	if err != nil {
 		fmt.Fprintln(w, err)
 		return 1
