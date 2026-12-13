@@ -31,6 +31,6 @@ links:
   - target: DEC-PREDECESSOR-DIVERGENCES
     type: justified-by
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-f076dd6656b2c6c4)
-  fingerprint: 14cd17701fe05628ca81b05fba171ba3ee629d06f1e68b151d2bcc498f0f19b8
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-e244180a342ac50c)
+  fingerprint: 02a48c3532104289531e221c0cd73ab11b3cde4ed623d377eacd30b47d4e827a
   gating_profile: ""
