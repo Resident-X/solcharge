@@ -1,0 +1,30 @@
+id: EVD-REQ-RAISE-BOUND-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-RAISE-BOUND-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:08:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RAISE-BOUND-001.C2","synthesised_at":"2026-12-13T00:08:44.675018Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RAISE-BOUND-001.C2.
+
+  Final-state intent: no raise rests on surplus that has persisted for less than the configured time.
+
+  Composition: SOL-CORE-RAISE-AND-START with active evidence on its C1 (EVD-SOL-CORE-RAISE-AND-START-C1-TEST and related).
+
+  Intent fit: through the closed-loop harness, TestRiseNeedsPersistedSurplus (internal/core/raise_test.go) asserts each rise lands exactly at its required evidence time (10 s minimum through the 60 s full period) and that every earlier tick, one 5 s tick short included, is held naming no sustained surplus. TestRiseNeedsEverySampleOfItsEvidence shows one short sample restarts the time; TestRiseJudgedOncePerSiteMeasurement shows elapsed time without a new site measurement adds no evidence. Positive, near-miss and boundary cases are asserted. Independent refute pass: upheld.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-RAISE-BOUND-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

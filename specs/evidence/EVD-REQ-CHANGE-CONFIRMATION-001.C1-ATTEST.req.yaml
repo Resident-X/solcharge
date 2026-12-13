@@ -1,0 +1,30 @@
+id: EVD-REQ-CHANGE-CONFIRMATION-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-CHANGE-CONFIRMATION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:03Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CHANGE-CONFIRMATION-001.C1","synthesised_at":"2026-12-13T00:10:03.972884Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CHANGE-CONFIRMATION-001.C1.
+
+  Final-state intent: a load reading taken less than the declared response time after a change never confirms it.
+
+  Composition: SOL-CORE-RAISE-AND-START with active C3 evidence.
+
+  Intent fit: TestMeasurementInsideResponseTimeNeverConfirms (internal/core/raise_test.go) runs response times of 10, 20 and 30 s: readings matching the command from +5 s up to exactly the response time stay unconfirmed, and the first later reading confirms (positive, near-miss and boundary). TestResponseTimeHoldsWithASlowSiteMeter and TestLateResponseHoldsFurtherRaises cover a slow site meter and a late follower. Independent refute pass: upheld.
+
+  Acknowledged scope boundary: the implementation treats a reading at exactly the response time as not yet confirming, stricter than the criterion requires. SOL-MAINT-CORE-STATE-AND-BOUNDARIES settles one shared boundary rule; this criterion holds under either choice.
+
+  Decision: attest.
+links:
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

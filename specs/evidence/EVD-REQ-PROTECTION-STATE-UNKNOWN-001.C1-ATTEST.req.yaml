@@ -1,0 +1,30 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:34Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C1","synthesised_at":"2026-12-13T00:10:34.908243Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1.
+
+  Final-state intent: a load found running at startup is treated as just started, so restarts cannot cycle it against its minimum on time.
+
+  Composition: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS with active C2 evidence.
+
+  Intent fit: TestRestartTakesARunningLoadAsJustStarted (internal/core/requests_test.go) holds the stop for the whole minimum on time from the core's start, across ten restarts three minutes apart (near-miss); TestRestartTakesALoadDrawingOnItsOwnAsJustStarted and TestUnknownRunStateIsHeldToBoth assert the start time is the first decision exactly, and TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed releases exactly at the minimum on time (boundary). The safety check enforces the minimum on time independently on every decision. Independent refute pass: upheld.
+
+  Acknowledged scope boundary: persisting protection state across restarts is not built (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2 scope).
+
+  Decision: attest.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

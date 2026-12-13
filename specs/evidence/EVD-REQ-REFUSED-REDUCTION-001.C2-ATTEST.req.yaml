@@ -1,0 +1,30 @@
+id: EVD-REQ-REFUSED-REDUCTION-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-REFUSED-REDUCTION-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:03Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-REFUSED-REDUCTION-001.C2","synthesised_at":"2026-12-13T00:10:03.892767Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-REFUSED-REDUCTION-001.C2.
+
+  Final-state intent: once the load follows again, the alternative reduction is released and holds no later command below the system's decision.
+
+  Composition: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS with active C4 evidence.
+
+  Intent fit: TestRefusedStopIsPursuedByTheAlternativeAndReleased and TestRefusedReductionIsPursuedByTheAlternativeAndReleased (internal/core/requests_test.go) assert that the first higher command after the load follows is released from the alternative and the load returns to the decided level, over two rounds; while the refusal lasts, the alternative stays named on every tick (near-miss). Independent refute pass: upheld.
+
+  Acknowledged scope boundary: release is triggered by the core deciding a higher draw, not by the follow itself; a load that follows while the command stays flat keeps the alternative engaged. That is harmless to this criterion because an engaged alternative never holds below the command, so no later command is held below the decision.
+
+  Decision: attest.
+links:
+  - target: REQ-REFUSED-REDUCTION-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

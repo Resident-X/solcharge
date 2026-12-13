@@ -1,0 +1,30 @@
+id: EVD-REQ-REQUEST-PROMPTNESS-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-REQUEST-PROMPTNESS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T00:10:04Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-REQUEST-PROMPTNESS-001.C1","synthesised_at":"2026-12-13T00:10:04.301659Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-REQUEST-PROMPTNESS-001.C1.
+
+  Final-state intent: a stop request acts at the next decision unless a declared device protection forbids it, and then as soon as the protection allows.
+
+  Composition: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.
+
+  Intent fit: TestStopRequestActsAtTheNextDecision (internal/core/requests_test.go) stops at the next decision naming the request. TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed holds the floor on every tick before a minimum on time or stop-limit window ends (near-miss) and stops on the first decision it allows (boundary). Independent refute pass: upheld.
+
+  Acknowledged scope boundary: protections limiting starts and changes are not yet declared (OBL-SAFETY-001.C6 remains open for them).
+
+  Decision: attest.
+links:
+  - target: REQ-REQUEST-PROMPTNESS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
