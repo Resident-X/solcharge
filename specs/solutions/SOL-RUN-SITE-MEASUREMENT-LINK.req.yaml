@@ -1,11 +1,11 @@
 id: SOL-RUN-SITE-MEASUREMENT-LINK
 type: deliverable
 category: solution
-title: Site measurements arrive from the site's message broker with only the minimum set required, and nothing stored or replayed from before start is acted on
+title: Site measurements arrive from the site's message broker with only the minimum set required, and nothing retained or replayed is acted on
 status: active
-version: 1
-text: |-
-  Reads the net grid power, each load's own draw source where it is on the broker, and any site battery's power from the site's message broker at the topics, units and signs the installation configuration gives; runs every control and safety behaviour with only that minimum set, never lets an optional measurement make surplus stale, and ignores retained or replayed messages from before the system started.
+version: 2
+text: |
+  Reads the net grid power, any optional solar generation reading, and each load's own draw where the broker carries it for a device that does not report its own, from the site's message broker at the topics, fields, units and signs the installation configuration gives, through one value binding that device profiles reuse; runs every control and safety behaviour with only the minimum set, never lets an optional measurement make surplus stale, and marks every retained or redelivered message as replayed where it is read so nothing from before start is acted on. A site battery's power is out of scope: the decision core has no battery input yet, and it arrives with the battery-surplus behaviour as one more role on the same binding.
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from

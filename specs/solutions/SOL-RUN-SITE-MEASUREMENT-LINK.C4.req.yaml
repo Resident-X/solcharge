@@ -1,12 +1,12 @@
 id: SOL-RUN-SITE-MEASUREMENT-LINK.C4
 type: criterion
-title: Nothing stored or replayed from before start is acted on
+title: Nothing retained or replayed is acted on
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A retained or replayed broker message published before the system started is not acted on, on every topic the system subscribes to: a measurement counts only once it is published after start, and no command message from before start changes any load. Out of scope: state the system itself restores at start (the commissioning-validity slice), which carries no command.
+text: |
+  A retained or redelivered broker message is marked as replayed at the one intake every subscription goes through, on connect and on every reconnect, and the broker session starts clean so nothing queued from before start is delivered; a replayed measurement is never fresh, so it is not acted on, shown by a test that publishes retained readings before start and again across a reconnect. Out of scope: command topics, which this slice does not subscribe to; the home-automation link (TSK-HOME-AUTOMATION) subscribes through the same intake and tests that no command from before start changes any load. State the system itself restores at start (the commissioning-validity slice) carries no command.
 links:
   - target: SOL-RUN-SITE-MEASUREMENT-LINK
     type: criterion-of
