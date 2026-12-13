@@ -264,7 +264,7 @@ func TestKeepLoweredToRunningLevel(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C3: where the
+// REQ-BATTERY-SURPLUS-001.C3: where the
 // site declares a battery, the gate judges the site's freshness as the core
 // does: nothing is started while the battery's power reading is stale,
 // whatever the grid's, and a fresh one lets the start pass.

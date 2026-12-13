@@ -16,7 +16,7 @@ func withBattery(t *testing.T, items, policy string) string {
 	return edit(t, "  zone: Europe/London\n", "  zone: Europe/London\n  battery:\n"+items) + policy
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C1, DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
+// DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
 // a declared battery's power and optional state of charge are bindings read
 // as strictly as the grid's, and handed to the core as a declared battery
 // with their freshness bounds and plausible ranges; a site with no battery
@@ -45,7 +45,7 @@ func TestBatteryBindingsRead(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C1: a battery's state of charge is refused
+// DEC-INSTALLATION-CONFIG-STRICT-YAML: a battery's state of charge is refused
 // without its power, and a declared battery without its power is refused;
 // each refusal names the item and says what to set. A state of charge is in
 // percent, its plausible range within 0 to 100, and its binding takes no
@@ -67,7 +67,7 @@ func TestBatteryBindingRefusals(t *testing.T) {
 		[2]string{"site.battery.power.unit", "must be one of W, kW"})
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+// DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
 // the standing policy starts from the optional standing-policy section,
 // checked as strictly as the rest: left out, or with no threshold, the
 // battery threshold is unset; set, it is read from 0 to 100 percent, and

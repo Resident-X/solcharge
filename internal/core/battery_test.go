@@ -37,7 +37,7 @@ func charged(t *testing.T) *coretest.Loop {
 	return l
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C1,
+// REQ-BATTERY-SURPLUS-001.C1,
 // REQ-BATTERY-PRIORITY-001.C3: with the grid balanced and the battery
 // charging, a load is offered the battery's charging as surplus where the
 // standing policy sets no threshold, whether or not the state of charge is
@@ -84,7 +84,7 @@ func TestBatteryChargingOfferedAsThePolicyAllows(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-PRIORITY-001.C4: the
+// REQ-BATTERY-PRIORITY-001.C4: the
 // threshold restrains surplus-drawn power only. With the battery below it, a
 // load's guaranteed draw is run at once and kept, fed from the battery's
 // charging (the grid shows no import), while nothing above it, and no load
@@ -117,7 +117,7 @@ func TestGuaranteedDrawTakesBatteryChargingWhateverItsCharge(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001: the battery's
+// REQ-BATTERY-SURPLUS-001: the battery's
 // charging counts as surplus only while the grid shows no import beyond
 // entitlement. A battery that keeps charging while the grid imports for a
 // load above its guaranteed draw is not counted: the load is cut as for the
@@ -154,7 +154,7 @@ func TestBatteryChargingCountsOnlyWithoutImportBeyondEntitlement(t *testing.T) {
 	})
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C2: while the
+// REQ-BATTERY-SURPLUS-001.C2: while the
 // battery discharges no load's surplus-drawn power is raised, whatever the
 // grid exports, and surplus-drawn power is reduced as it would be for the
 // same grid import; a battery at rest does not hold a rise back.
@@ -202,7 +202,7 @@ func TestBatteryDischargeReducesAndNeverRaises(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C3: while the
+// REQ-BATTERY-SURPLUS-001.C3: while the
 // battery's power measurement is stale surplus is treated as zero: the load
 // is held at its floor from the moment its last reading reaches its freshness
 // bound, and stopped after the stale grace, as on a stale grid reading. A
@@ -240,7 +240,7 @@ func TestStaleBatteryMeansNoSurplus(t *testing.T) {
 	})
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT:
+// DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT:
 // the site's import limit and the peak-import cap judge the grid's measured
 // import alone. Grid import above one is reduced even while the battery
 // charges more than it, and even while the battery's measurement is stale;
@@ -294,7 +294,7 @@ func TestImportCapsJudgeTheGridAlone(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5: a site with no battery declared decides
+// DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED: a site with no battery declared decides
 // exactly as before: a battery reading it is handed changes no decision.
 func TestUndeclaredBatteryChangesNothing(t *testing.T) {
 	run := func(withReading bool) []core.Decision {
@@ -322,7 +322,7 @@ func TestUndeclaredBatteryChangesNothing(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT:
+// DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT:
 // the headroom under the import limit and under the peak-import cap is the
 // grid's alone: battery discharge does not narrow it, so a guaranteed draw
 // starts up to the headroom the grid reading leaves, and no further.
@@ -353,7 +353,7 @@ func TestCapHeadroomJudgesTheGridAlone(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
+// DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
 // draw the battery covers is import for control. A load cut to its floor
 // while the battery covers it is held there on the floor hold, whose import
 // counts the discharge, so it is stopped once that reaches the configured
@@ -382,7 +382,7 @@ func TestFloorHoldCountsBatteryDischargeAsImport(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C2: the floor
+// REQ-BATTERY-SURPLUS-001.C2: the floor
 // hold and the cut judge the same grid import, the grid reading plus the
 // battery's discharge, never the clamp that holds starts and rises while the
 // battery discharges. A load at its floor beside a battery discharging less
@@ -435,7 +435,7 @@ func TestBatteryDischargeBelowTheExportKeepsTheFloor(t *testing.T) {
 	})
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C1,
+// REQ-BATTERY-SURPLUS-001.C1,
 // REQ-NO-OVERSTATED-SURPLUS-001: where the battery's charging becomes offered
 // (here the state of charge reaches the threshold), the evidence for a rise
 // on it counts only site measurements taken since: no rise on the tick of

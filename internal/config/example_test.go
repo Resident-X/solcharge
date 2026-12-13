@@ -245,7 +245,7 @@ func uncomment(t *testing.T, ex, opener string) string {
 	return strings.Join(lines, "\n")
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+// DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
 // the example shows the battery declaration, with its power and optional
 // state of charge, and the standing-policy section with the battery
 // threshold, each commented out and saying what leaving it unset means. As

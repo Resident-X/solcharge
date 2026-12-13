@@ -1445,7 +1445,7 @@ func TestRunRecordIsReconciledLevelWise(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C3: where the
+// REQ-BATTERY-SURPLUS-001.C3: where the
 // site declares a battery, a raise while its power measurement is stale fails
 // the check, judged as the core judges it (DEF-STALE-MEASUREMENT): at its
 // freshness bound, missing, replayed or implausible. Just short of its bound

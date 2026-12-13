@@ -566,7 +566,7 @@ func (r *run) batteryScenario(t *testing.T) []string {
 	return cmds
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C2, REQ-SITE-MEASUREMENTS-001.C1: a site
+// REQ-SITE-MEASUREMENTS-001.C1: a site
 // configured with only its grid power, the load's own draw and its battery's
 // power runs, through the broker, every control and safety behaviour, judged
 // by the independent safety check: with the grid balanced it starts on the
@@ -599,7 +599,7 @@ func TestMinimumSetWithBatteryRunsThroughTheLink(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C3, REQ-SITE-MEASUREMENTS-001.C2: the
+// REQ-SITE-MEASUREMENTS-001.C2: the
 // battery's state of charge, an optional measurement, changes no decision
 // while the standing policy sets no threshold, whether it is missing, never
 // sent, stale, non-numeric or out of range: the load is given exactly the
@@ -642,7 +642,7 @@ func TestOptionalStateOfChargeNeverMakesSurplusStale(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C1: a declared battery's power and state of
+// REQ-SITE-MEASUREMENTS-001.C1, DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED: a declared battery's power and state of
 // charge are read from the broker at their topic and field, in their unit,
 // scale and sign, each stamped with its arrival time; the standing policy's
 // battery threshold is the one the configuration starts it from, unset where

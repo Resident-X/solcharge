@@ -32,7 +32,7 @@ func batteryTicks(t *testing.T, offer Offer, gridW, drawW float64, batAt []time.
 	return out
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY:
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY:
 // a grid reading and a battery's, arriving apart, are paired conservatively.
 // The grid reading waits for the battery's next reading, counted meanwhile at
 // the one before it, as the most surplus it can show, and is no evidence;
@@ -79,7 +79,7 @@ func TestBatteryPairedEitherSideOfTheGridReading(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
+// DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
 // the window counts the battery as the tick's offer says, every sample
 // counted again on each tick, so no sample rests on charging the offer no
 // longer makes (the threshold reached or lost, the state of charge unknown,
@@ -133,7 +133,7 @@ func TestWindowCountsTheBatteryAsOfferedNow(t *testing.T) {
 	}
 }
 
-// SOL-RUN-SITE-MEASUREMENT-LINK.C5, REQ-BATTERY-SURPLUS-001.C3: a declared
+// REQ-BATTERY-SURPLUS-001.C3: a declared
 // battery's power is a measurement the site's freshness requires, judged as
 // any other (DEF-STALE-MEASUREMENT); its state of charge is not. Where no
 // battery is declared, its readings are never read.
