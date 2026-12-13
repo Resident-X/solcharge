@@ -93,7 +93,8 @@ func lintFailures(out, file, decl, linter string) []string {
 // fail, the stale one naming the entry to delete and its owner. A nolint
 // directive, a generated-code header and a line directive each fail, a
 // generated file is linted, and a function moved by a line directive onto an
-// excepted function's line fails as a function other than the one there. The list and the configuration are compared with a real
+// excepted function's line fails as a function other than the one there. An
+// imported package in a directory ./... skips fails as unlinted. The list and the configuration are compared with a real
 // origin/main, never the change itself, and one loosening of the
 // configuration of each kind (a linter dropped, an exclusion rule, an
 // excluded path, an excluded function, a raised threshold, findings folded)
@@ -161,11 +162,15 @@ func TestLintGateEndToEnd(t *testing.T) {
 		// first line, where its findings would be judged as Big's.
 		"moved/moved.go": strings.Replace(strings.Replace(files["bound/bound.go"], "package bound", "package moved", 1),
 			"// Big is over the complexity and size bounds, both found on its first line.\nfunc Big(", "//line ../bound/bound.go:4\nfunc Moved(", 1),
+		// A package in a directory ./... skips builds when imported, but
+		// the linter never reads it.
+		"_hidden/hidden.go": "package hidden\n\nimport \"os\"\n\n// H drops an error.\nfunc H() { os.Remove(\"h\") }\n",
+		"uses/uses.go":      "package uses\n\nimport \"example.com/lintfx/_hidden\"\n\n// U calls the hidden package.\nfunc U() { hidden.H() }\n",
 	}
 	fixture(t, dir, suppressed)
 	for _, args := range [][]string{round, full} {
 		out, code := checks(t, bin, dir, nil, args...)
-		for _, w := range [][3]string{{"quiet/quiet.go", "Quiet", "nolint"}, {"gen/gen.go", fileDeclaration, "generated"}, {"gen/gen.go", "Gen", "errcheck"}, {"moved/moved.go", "Moved", "line"}} {
+		for _, w := range [][3]string{{"quiet/quiet.go", "Quiet", "nolint"}, {"gen/gen.go", fileDeclaration, "generated"}, {"gen/gen.go", "Gen", "errcheck"}, {"moved/moved.go", "Moved", "line"}, {"_hidden/hidden.go", fileDeclaration, "unlinted"}} {
 			if code != 1 || len(lintFailures(out, w[0], w[1], w[2])) != 1 {
 				t.Errorf("%s with suppressions: exit %d, no single failure line for %s %s %s\n%s", args[0], code, w[0], w[1], w[2], out)
 			}

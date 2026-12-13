@@ -583,9 +583,11 @@ var (
 // ScanModule returns a failure line for each file under root that would hide
 // code from the gate: in a Go file, a nolint directive, a generated-code
 // header (this module holds no generated code) or a line directive, which
-// moves the linter's findings to another file and line; and a go.mod below root,
-// which makes a second module that the module's checks neither lint nor
-// test. None can be excepted: an exception is an owned entry in the list,
+// moves the linter's findings to another file and line; a Go file in a
+// directory the ./... pattern skips (testdata, or a name starting with _ or
+// .), which a linted package can import and build but the linter never reads;
+// and a go.mod below root, which makes a second module that the module's
+// checks neither lint nor test. None can be excepted: an exception is an owned entry in the list,
 // never a comment in the code (PER-MAINTAINER-001.C6, DEC-STATIC-ANALYSIS-GATE).
 func ScanModule(root string) ([]string, error) {
 	var failed []string
@@ -608,6 +610,9 @@ func ScanModule(root string) ([]string, error) {
 		case d.Name() == "go.mod" && rel != "go.mod":
 			failed = append(failed, fmt.Sprintf("lint %s:1 %s: module: %s", rel, fileDeclaration, suppressionRules["module"]))
 		case strings.HasSuffix(d.Name(), ".go"):
+			if unlintedDir(rel) {
+				failed = append(failed, fmt.Sprintf("lint %s:1 %s: unlinted: %s", rel, fileDeclaration, suppressionRules["unlinted"]))
+			}
 			src, err := os.ReadFile(p)
 			if err != nil {
 				return err
@@ -619,11 +624,25 @@ func ScanModule(root string) ([]string, error) {
 	return failed, err
 }
 
+// unlintedDir reports whether the slash-separated path rel lies in a
+// directory the go tool's ./... pattern skips: one named testdata, or one
+// whose name starts with _ or ..
+func unlintedDir(rel string) bool {
+	dirs := strings.Split(rel, "/")
+	for _, d := range dirs[:len(dirs)-1] {
+		if d == "testdata" || strings.HasPrefix(d, "_") || strings.HasPrefix(d, ".") {
+			return true
+		}
+	}
+	return false
+}
+
 // suppressionRules name each kind of suppression and what to do about it.
 var suppressionRules = map[string]string{
 	"nolint":    "a nolint directive hides findings from the gate (remove it: fix the finding, or record an owned exception in " + exceptionsFile + ")",
 	"generated": "a generated-code header hides the file from the gate (remove it: this module holds no generated code)",
 	"line":      "a line directive moves where the linter places findings, so the gate could judge them in another declaration (remove it)",
+	"unlinted":  "a Go file in a directory ./... skips (testdata, or a name starting with _ or .) can be imported and built but is never linted (move it to a linted directory)",
 	"module":    "a second module is outside the module's checks, which neither lint nor test it (remove it: the repository is one module)",
 }
 
