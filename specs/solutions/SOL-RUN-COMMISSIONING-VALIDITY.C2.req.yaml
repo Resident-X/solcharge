@@ -1,0 +1,12 @@
+id: SOL-RUN-COMMISSIONING-VALIDITY.C2
+type: criterion
+title: A pass survives restarts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load's commissioning pass, kept as in criterion 1, is restored after a restart of the system and still covers the load. Out of scope: carrying anything else learned about a load across a restart.
+links:
+  - target: SOL-RUN-COMMISSIONING-VALIDITY
+    type: criterion-of

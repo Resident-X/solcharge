@@ -1,0 +1,12 @@
+id: SOL-RUN-SITE-MEASUREMENT-LINK.C4
+type: criterion
+title: Nothing stored or replayed from before start is acted on
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A retained or replayed broker message published before the system started is not acted on, on every topic the system subscribes to: a measurement counts only once it is published after start, and no command message from before start changes any load. Out of scope: state the system itself restores at start (the commissioning-validity slice), which carries no command.
+links:
+  - target: SOL-RUN-SITE-MEASUREMENT-LINK
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-RUN-RELEASE-END-TO-END.C3
+type: criterion
+title: A release carries what an installer needs for what is built so far
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  A release build produces the artefact for every deployment platform, a commented example configuration for every device type served by a compiled driver, and setup documentation for the control, validate, commissioning and simulation modes written for an installer who has only the release. Out of scope: the home-automation view (TSK-HOME-AUTOMATION) and the example device profile (TSK-DEVICE-ONBOARDING), which those tasks add to the release.
+links:
+  - target: SOL-RUN-RELEASE-END-TO-END
+    type: criterion-of

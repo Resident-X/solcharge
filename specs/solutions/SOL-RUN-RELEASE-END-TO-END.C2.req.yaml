@@ -1,0 +1,12 @@
+id: SOL-RUN-RELEASE-END-TO-END.C2
+type: criterion
+title: The artefact runs on a clean host of each deployment platform
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The statically linked linux/amd64 binary, built with cgo off, is demonstrated on a clean host with nothing installed but the operating system: it starts, validates its configuration and controls a simulated charger; the build and the fast tests also pass on darwin/arm64. Out of scope: installing it as a service at a real site (TSK-SITE-TRIAL).
+links:
+  - target: SOL-RUN-RELEASE-END-TO-END
+    type: criterion-of

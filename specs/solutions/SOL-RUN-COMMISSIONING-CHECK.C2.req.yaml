@@ -1,0 +1,12 @@
+id: SOL-RUN-COMMISSIONING-CHECK.C2
+type: criterion
+title: The fail-safe is observed to engage
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The check stops refreshing control and reports whether the load reached its device fail-safe within the declared time. Out of scope: re-arming the fail-safe on a later link establishment (the charger driver slice).
+links:
+  - target: SOL-RUN-COMMISSIONING-CHECK
+    type: criterion-of

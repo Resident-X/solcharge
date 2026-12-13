@@ -1,0 +1,62 @@
+id: SOL-RUN-CONTROL-LOOP
+type: deliverable
+category: solution
+title: The control mode decides on every site measurement and every timer within the bound, reports a stall, and reckons local time across clock changes
+status: active
+version: 1
+text: |
+  Runs the pure decision core inside the control mode on an injected clock: a decision follows each new site measurement within the configured bound without waiting for a periodic tick, time-dependent conditions fall due with no inputs arriving, a gap in deciding is reported as a fault of the system, and windows and days are reckoned in the site's configured local time with zone data carried in the artefact. It also builds the one simulated site (virtual clock, simulated site meter, a place for simulated devices) that this loop's own tests and every later test above the core drive.
+links:
+  - target: TSK-RUNNING-SYSTEM.C1
+    type: derives-from
+  - target: REQ-DECISION-TIMING-001.C1
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C2
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C3
+    type: targets
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+    type: justified-by
+  - target: DEC-ONE-SCHEDULER-FOR-ALL-SITE-LOADS
+    type: justified-by
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: justified-by
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: REQ-LOCAL-TIME-001.C1
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C2
+    type: targets
+  - target: SOL-RUN-INSTALLATION-CONFIG
+    type: depends-on
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-RUN-CONTROL-LOOP.C3
+    class: new-condition
+  - answered_by: SOL-RUN-CONTROL-LOOP.C2
+    class: whole-set
+  - answered_by: SOL-RUN-CONTROL-LOOP.C3
+    class: served-statement
+  - answered_by: DEC-LAYERED-PURE-DECISION-CORE
+    class: existing-capability
+  - answered_by: SOL-RUN-CONTROL-LOOP.C3
+    class: consumer-intent
+interfaces:
+  - decision core Decide (internal/core)
+locus:
+  - marking: created
+    ref: control mode runtime loop (clock, timers, decision dispatch)
+  - marking: created
+    ref: one load interface
+  - marking: created
+    ref: site local-time calendar
+plan_provenance:
+  approved_plan_id: PLAN-TSK-RUNNING-SYSTEM-1
+  target: TSK-RUNNING-SYSTEM

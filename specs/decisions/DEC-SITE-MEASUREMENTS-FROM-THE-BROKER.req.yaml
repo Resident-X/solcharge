@@ -1,0 +1,34 @@
+id: DEC-SITE-MEASUREMENTS-FROM-THE-BROKER
+type: decision
+category: tactical
+title: Site measurements are read from the message broker through one value-binding mechanism shared with device profiles
+status: active
+version: 1
+decided_by: david
+text: |
+  Site measurements are read from the site's message broker. For each measurement the installation configuration gives a binding (topic, field, unit, scale and sign), and one binding mechanism maps a broker message onto a measurement role with its source time. Broker device profiles use the same mechanism for their own roles. A retained message, or one carried over from before start, is marked as replayed where it is read, so the rest of the system can refuse to act on it.
+rationale: |
+  ## Context
+  At the predecessor's site the inverter and meter readings already reach the broker through a separate bridge, and the predecessor read them there. Broker device profiles need the same mapping from topic and field to a role.
+
+  ## Trade-offs
+  Reading meters directly (Modbus and the like) would remove the bridge but add a driver per meter make. The broker keeps meter makes out of the system, at the cost of one more hop that can go stale. Staleness is already judged from each reading's source time.
+
+  ## Reversibility
+  Another measurement source would be another producer of the same readings, so the core is unaffected.
+
+  ## Consequences
+  One value-binding mechanism serves site measurements and device profiles. Replay marking happens at intake, not inside the broker client.
+options_considered:
+  - option: The broker, through one shared binding
+    reason_rejected: ""
+  - option: Direct meter drivers
+    reason_rejected: A driver per meter make, and the predecessor's site already bridges its meter to the broker
+  - option: A separate binding per consumer
+    reason_rejected: Site measurements and device profiles would map topics to roles two ways
+chosen: The broker, through one shared binding
+links:
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: addresses
+  - target: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+    type: addresses

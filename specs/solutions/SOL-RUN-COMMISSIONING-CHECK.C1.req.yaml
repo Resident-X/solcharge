@@ -1,0 +1,12 @@
+id: SOL-RUN-COMMISSIONING-CHECK.C1
+type: criterion
+title: Each commanded step's response is compared with the declaration
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For each step the check commands across the load's configured range, it reports whether the measured draw followed within the declared response time and resolution, naming each mismatch with the measured value; the load's reported draw change is compared with the change at the site's grid measurement, and the increase in its reported cumulative energy with its measured draw integrated over the check, each within the configured tolerance or reported as a mismatch. Out of scope: checks of mapped values in device profiles (TSK-DEVICE-ONBOARDING).
+links:
+  - target: SOL-RUN-COMMISSIONING-CHECK
+    type: criterion-of

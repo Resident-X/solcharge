@@ -1,0 +1,73 @@
+id: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
+type: deliverable
+category: solution
+title: The charger is driven as a lenient OCPP-J 1.6 central system, confirmed on every link establishment, and exercised against a simulated charge point with every guarded deviation
+status: active
+version: 1
+text: |-
+  Implements the charger driver as an OCPP-J 1.6 central system behind the one load interface, treats every link establishment as new (fail-safe installed and confirmed before anything above the floor, nothing carried across a break), and ships a simulated OCPP charge point as the artefact's simulation mode on the injected clock with switchable deviations.
+links:
+  - target: TSK-RUNNING-SYSTEM.C1
+    type: derives-from
+  - target: REQ-LINK-ESTABLISHMENT-001.C1
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C3
+    type: targets
+  - target: DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM
+    type: justified-by
+  - target: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+    type: justified-by
+  - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: justified-by
+  - target: DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE
+    type: justified-by
+  - target: DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR
+    type: justified-by
+  - target: DEC-DEVICES-OWN-THEIR-FAIL-SAFE
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEF-DEVICE-FAIL-SAFE
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-DEVICE-TYPE
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: REQ-LINK-ESTABLISHMENT-001.C4
+    type: targets
+  - target: REQ-DEVICE-DECLARATION-001.C2
+    type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C2
+    type: targets
+  - target: SOL-RUN-CONTROL-LOOP
+    type: depends-on
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C3
+    class: new-condition
+  - answered_by: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C5
+    class: whole-set
+  - answered_by: DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM
+    class: existing-capability
+  - answered_by: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C5
+    class: consumer-self-sufficiency
+interfaces:
+  - one load interface
+  - charger device type declaration
+  - decision core inputs (FailSafeConfirmed, LastReport, RunState)
+  - go.mod
+locus:
+  - marking: created
+    ref: OCPP-J 1.6 charger driver
+  - marking: created
+    ref: simulated OCPP charge point and the artefact's simulation mode
+plan_provenance:
+  approved_plan_id: PLAN-TSK-RUNNING-SYSTEM-1
+  target: TSK-RUNNING-SYSTEM

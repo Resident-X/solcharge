@@ -1,0 +1,71 @@
+id: SOL-RUN-COMMISSIONING-CHECK
+type: deliverable
+category: solution
+title: A commissioning check steps a load across its range and lets its fail-safe engage, within every limit, and reports each result against the declaration
+status: active
+version: 1
+text: |-
+  Provides the installer's commissioning check for a load: it commands steps across the configured range, compares each response, the load's reported draw against the site measurement and its reported energy against integrated draw with the declaration, lets the fail-safe engage by stopping refresh, stays within every limit, always ends at no more than the floor, and passes on a well-behaved simulated charger in virtual time.
+links:
+  - target: TSK-RUNNING-SYSTEM.C1
+    type: derives-from
+  - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
+    type: justified-by
+  - target: DEC-DEVICES-OWN-THEIR-FAIL-SAFE
+    type: justified-by
+  - target: DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEF-DEVICE-TYPE
+    type: uses-term
+  - target: DEF-DEVICE-FAIL-SAFE
+    type: uses-term
+  - target: DEF-HARD-LIMIT
+    type: uses-term
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C10
+    type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C1
+    type: targets
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
+    type: depends-on
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-RUN-COMMISSIONING-CHECK.C3
+    class: new-condition
+  - answered_by: SOL-RUN-COMMISSIONING-CHECK.C3
+    class: whole-set
+  - answered_by: SOL-RUN-COMMISSIONING-CHECK.C1
+    class: served-statement
+  - answered_by: DEC-DEVICE-FACTS-FROM-DECLARATION
+    class: existing-capability
+  - answered_by: SOL-RUN-COMMISSIONING-CHECK.C1
+    class: consumer-intent
+interfaces:
+  - one load interface
+  - charger device type declaration
+  - site-measurement link
+  - simulated OCPP charge point
+locus:
+  - marking: created
+    ref: commissioning check
+  - marking: created
+    ref: artefact commissioning command
+plan_provenance:
+  approved_plan_id: PLAN-TSK-RUNNING-SYSTEM-1
+  target: TSK-RUNNING-SYSTEM

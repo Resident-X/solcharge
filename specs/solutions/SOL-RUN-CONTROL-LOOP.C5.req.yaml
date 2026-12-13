@@ -1,0 +1,12 @@
+id: SOL-RUN-CONTROL-LOOP.C5
+type: criterion
+title: The loop keeps the core pure and drives every load through the one load interface
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The control loop is the only place the clock and inputs are read; the decision core is called with them injected and unchanged in its contract, and each decision's command reaches its load only through the one load interface, so a test can run the whole loop on a virtual clock with in-memory loads. In this slice each load runs on surplus alone. Out of scope: demands, the standing policy and one-off requests, which are not read by this slice.
+links:
+  - target: SOL-RUN-CONTROL-LOOP
+    type: criterion-of

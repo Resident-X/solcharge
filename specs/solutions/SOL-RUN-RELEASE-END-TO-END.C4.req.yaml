@@ -1,0 +1,12 @@
+id: SOL-RUN-RELEASE-END-TO-END.C4
+type: criterion
+title: No site data leaves the site and the core waits on nothing off site
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The artefact contacts only the peers the installation configuration names (the site's message broker and the charger connecting to it) and has no feature that sends site data off site, so none is enabled by default; with every network route off site removed, the end-to-end test of criterion 1 still passes. Out of scope: future off-site features, each of which must be opt-in when it is added.
+links:
+  - target: SOL-RUN-RELEASE-END-TO-END
+    type: criterion-of

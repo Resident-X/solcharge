@@ -1,0 +1,12 @@
+id: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR.C2
+type: criterion
+title: A load that cannot be read or lacks a declared capability is reported and not commanded
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When the driver cannot read the charger's state or own draw, or the charger lacks a capability its declaration relies on, the load is reported and no command is sent to it; a state its declaration says it cannot report is treated as unconfirmed. Out of scope: presenting the report in the home-automation system (TSK-HOME-AUTOMATION).
+links:
+  - target: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR
+    type: criterion-of

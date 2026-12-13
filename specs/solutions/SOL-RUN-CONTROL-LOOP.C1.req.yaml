@@ -1,0 +1,12 @@
+id: SOL-RUN-CONTROL-LOOP.C1
+type: criterion
+title: Each new site measurement is decided on within the bound
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In virtual time, each new site measurement delivered to the control loop produces a decision within the configured bound of its arrival, without waiting for a periodic decision; a test delivers measurements at irregular spacing, including just after a decision, and finds every response within the bound. Out of scope: how measurements reach the loop from the site's message broker (the site-measurement link slice).
+links:
+  - target: SOL-RUN-CONTROL-LOOP
+    type: criterion-of
