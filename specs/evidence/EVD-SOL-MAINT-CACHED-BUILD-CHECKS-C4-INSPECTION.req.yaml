@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CACHED-BUILD-CHECKS-C4-INSPECTION
+type: evidence
+title: inspection evidence for SOL-MAINT-CACHED-BUILD-CHECKS.C4
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-13T04:13:27.640225Z"
+artifact:
+  kind: external
+  reference: Taskfile.yml
+  artifact_version: b8dac5f1320117bd0501e3d4b70d9a65cfd92156
+attested_by: crun-9c477ca8786016c7
+links:
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS.C4
+    type: satisfies
