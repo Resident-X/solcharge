@@ -1,0 +1,103 @@
+package device
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// REQ-DEVICE-DECLARATION-001.C1: every device type served by a compiled
+// driver carries each item of its declaration; a missing item fails naming
+// the type and the item.
+func TestCompiledDeclarationsComplete(t *testing.T) {
+	all := Compiled().All()
+	if len(all) == 0 {
+		t.Fatal("no compiled-driver device type is registered")
+	}
+	for _, d := range all {
+		if d.Source != CompiledDriver {
+			t.Errorf("device type %s is in the compiled registry but is served by a %s", d.Type, d.Source)
+		}
+		for _, item := range d.Missing() {
+			t.Errorf("device type %s: its declaration lacks %s", d.Type, item)
+		}
+	}
+	if _, ok := Compiled().Lookup("ocpp-charger"); !ok {
+		t.Error("the charger's declaration is not entered in the registry")
+	}
+}
+
+// REQ-DEVICE-DECLARATION-001.C1: the completeness check finds each item of a
+// declaration absent, so the check over the compiled types cannot pass a
+// declaration that lacks one.
+func TestMissingNamesEachItem(t *testing.T) {
+	for _, c := range []struct {
+		item  string
+		strip func(*Declaration)
+	}{
+		{"control shape", func(d *Declaration) { d.Shape = "" }},
+		{"command unit", func(d *Declaration) { d.Unit = "" }},
+		{"commandable range", func(d *Declaration) { d.Max = 0 }},
+		{"commandable range", func(d *Declaration) { d.Min, d.Max = 10, 6 }},
+		{"resolution", func(d *Declaration) { d.Resolution = 0 }},
+		{"response time", func(d *Declaration) { d.ResponseTime = 0 }},
+		{"device protections", func(d *Declaration) { d.Protections = nil }},
+		{"device fail-safe", func(d *Declaration) { d.FailSafe = nil }},
+		{"how soon the device fail-safe engages", func(d *Declaration) { d.FailSafe = &FailSafe{MaxLevel: 6} }},
+		{"reported state fault", func(d *Declaration) {
+			d.States = slices.DeleteFunc(slices.Clone(d.States), func(r Report) bool { return r.Name == "fault" })
+		}},
+		{"reported measurement voltage", func(d *Declaration) {
+			d.Measurements = slices.DeleteFunc(slices.Clone(d.Measurements), func(r Report) bool { return r.Name == MeasureVoltage })
+		}},
+		{"variants", func(d *Declaration) { d.Variants = nil }},
+		{"variant single-phase nominal voltage", func(d *Declaration) {
+			d.Variants = []Variant{{Name: "single-phase", MinV: 180, MaxV: 270}}
+		}},
+		{"variant single-phase plausible voltage range", func(d *Declaration) {
+			d.Variants = []Variant{{Name: "single-phase", NominalV: 230}}
+		}},
+	} {
+		d := Charger
+		c.strip(&d)
+		if m := d.Missing(); !slices.Contains(m, c.item) {
+			t.Errorf("a declaration without %s: Missing() = %q, want it named", c.item, m)
+		}
+	}
+	// A state declared unreportable is still declared.
+	d := Charger
+	d.States = slices.Clone(d.States)
+	d.States[3].Reported = false
+	if m := d.Missing(); len(m) != 0 {
+		t.Errorf("a state declared unreportable counts as missing: %q", m)
+	}
+	if d.Reports("fail-safe armed") {
+		t.Error("a state declared unreportable is taken as reported")
+	}
+}
+
+// REQ-DEVICE-DECLARATION-001.C1: the charger declares every item, its one
+// variant with a nominal voltage inside its plausible range.
+func TestChargerDeclaration(t *testing.T) {
+	d := Charger
+	if d.Shape != Continuous || d.Unit != Amps || d.Protections == nil || d.FailSafe == nil {
+		t.Fatalf("charger declaration %+v", d)
+	}
+	v, ok := d.Variant("single-phase")
+	if !ok || !(v.MinV < v.NominalV && v.NominalV < v.MaxV) {
+		t.Errorf("single-phase variant %+v (found %v)", v, ok)
+	}
+	if !d.Reports(MeasureDraw) {
+		t.Error("the charger does not report its own draw")
+	}
+	if d.FailSafe.MaxLevel > d.Min {
+		t.Errorf("the charger's fail-safe draws %g A, above its floor %g A", d.FailSafe.MaxLevel, d.Min)
+	}
+}
+
+// DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND: one registry, one entry per type.
+func TestRegistryRefusesDuplicate(t *testing.T) {
+	if _, err := NewRegistry(Charger, Charger); err == nil || !strings.Contains(err.Error(), "ocpp-charger") {
+		t.Errorf("a duplicate device type: err = %v", err)
+	}
+}

@@ -1,0 +1,461 @@
+// Package config reads the installation configuration
+// (DEF-INSTALLATION-CONFIGURATION): one YAML file the installer edits by hand,
+// read strictly, refused whole when any item is unrecognised, repeated, out of
+// range, missing where it bounds safety, or unusable, with every problem named
+// in one report (DEC-INSTALLATION-CONFIG-STRICT-YAML, REQ-CONFIG-REFUSED-001).
+//
+// YAML is read with go.yaml.in/yaml/v3, the module's one dependency: the Go
+// standard library has no YAML reader (DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS).
+//
+// Validation is this one library function, [Parse] (or [ReadFile] for a file), so
+// the validate command, the control mode and the command gate all refuse the
+// same files.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/device"
+)
+
+// Binding is how one measurement is read from the message broker
+// (DEC-SITE-MEASUREMENTS-FROM-THE-BROKER), with the freshness bound and
+// plausible range that judge each reading (DEF-STALE-MEASUREMENT). For a
+// load's own draw that its device reports itself, Topic is empty and only the
+// freshness bound and plausible range apply.
+type Binding struct {
+	Topic string
+	// Field is the field of the message that holds the value; empty when the
+	// message is the bare number.
+	Field string
+	// Unit is "W" or "kW"; Scale multiplies the value; Inverted is set when
+	// the source's sign is opposite to the system's (import and draw positive).
+	Unit     string
+	Scale    float64
+	Inverted bool
+	// Freshness is how old a reading may be and still count; MinW and MaxW
+	// its plausible range, in watts.
+	Freshness  time.Duration
+	MinW, MaxW float64
+}
+
+// Site is the site's part of the installation.
+type Site struct {
+	// HardLimitA is the site's hard limit (DEF-HARD-LIMIT), in amps.
+	HardLimitA float64
+	// ImportLimitW is the site's import limit, zero for none, and
+	// ImportLimitTime how long import may stay above it.
+	ImportLimitW    float64
+	ImportLimitTime time.Duration
+	// FallbackGrace is how long data may stay stale before a load not
+	// entitled to grid draw is stopped.
+	FallbackGrace time.Duration
+	Grid          Binding
+}
+
+// Load is one controlled load (DEF-CONTROLLED-LOAD).
+type Load struct {
+	Name        string
+	Declaration device.Declaration
+	Variant     device.Variant
+	// HardLimitA is the load's hard limit, in amps.
+	HardLimitA float64
+	// Draw is the source of the load's own measured draw.
+	Draw Binding
+	// FailSafeConfirmTime is how long the system allows to confirm the
+	// load's device fail-safe is armed.
+	FailSafeConfirmTime time.Duration
+	// StepA is the step the load is commanded in, a whole multiple of its
+	// declared resolution (amp-commanded loads only).
+	StepA float64
+	// FailSafeAfter is how soon the device fail-safe engages: the declared
+	// time, or a shorter one the file sets.
+	FailSafeAfter time.Duration
+	// Protections are the declared device protections as the file tightens
+	// them.
+	Protections protect.Declared
+}
+
+// Installation is a configuration that passed every check. Nothing of a
+// refused file reaches it.
+type Installation struct {
+	Site   Site
+	Loads  []Load
+	Tuning Tuning
+}
+
+// The keys each section knows.
+var (
+	topKeys        = []string{"site", "loads", "tuning"}
+	siteKeys       = []string{"hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
+	bindingKeys    = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
+	plausibleKeys  = []string{"min_w", "max_w"}
+	loadKeys       = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections"}
+	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
+)
+
+// noDefault is why a safety-bounding value must be set (OBL-SAFETY-001.C3).
+const noDefault = "; it bounds safety, so it has no default and must be set in the file"
+
+// ReadFile reads and checks the file at path against the device types in reg.
+// The error is a [Report] when the file was read but refused.
+func ReadFile(path string, reg *device.Registry) (*Installation, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the configuration file: %w", err)
+	}
+	in, rep := Parse(b, reg)
+	if len(rep) > 0 {
+		return nil, rep
+	}
+	return in, nil
+}
+
+// Parse reads and checks a configuration against the device types in reg. It
+// finds every problem in one read and returns them all; a configuration with
+// any problem gives no installation.
+func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
+	r := &reader{}
+	var doc yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+		return nil, Report{syntaxProblem(err)}
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err == nil {
+		r.add(&extra, "", "the file holds more than one document; it must hold exactly one")
+	}
+	root := &yaml.Node{Kind: yaml.MappingNode, Line: 1, Column: 1}
+	if len(doc.Content) > 0 {
+		root = doc.Content[0]
+	}
+	top := r.section(root, root, "", topKeys)
+	f := &file{site: top.sub("site", siteKeys), tuning: top.sub("tuning", TuningKeys())}
+	in := &Installation{Site: readSite(f.site), Tuning: readTuning(f.tuning)}
+	f.in = in
+	in.Loads = f.readLoads(top, reg)
+	if rep := r.sorted(); len(rep) > 0 {
+		return nil, rep
+	}
+	return in, nil
+}
+
+// syntaxProblem is the YAML library's own complaint about a file that is not
+// YAML at all, with its line where it gives one.
+func syntaxProblem(err error) Problem {
+	msg := strings.TrimPrefix(err.Error(), "yaml: ")
+	p := Problem{Line: 1, Column: 1, Message: "not readable as YAML: " + msg}
+	var line int
+	if _, e := fmt.Sscanf(msg, "line %d:", &line); e == nil {
+		p.Line = line
+		p.Message = "not readable as YAML:" + strings.SplitN(msg, ":", 2)[1]
+	}
+	return p
+}
+
+// file holds the sections a load's checks read beside its own.
+type file struct {
+	site, tuning *section
+	in           *Installation
+}
+
+func readSite(s *section) Site {
+	var st Site
+	var ok bool
+	if st.HardLimitA, ok = s.atLeast("hard_limit_a", 0, true); !ok && !s.has("hard_limit_a") {
+		s.missing("hard_limit_a", "the site's hard limit in amps"+noDefault)
+	}
+	if st.ImportLimitW, ok = s.atLeast("import_limit_w", 0, false); !ok && !s.has("import_limit_w") {
+		s.missing("import_limit_w", "the site's import limit in watts (0 for none)"+noDefault)
+	}
+	if st.ImportLimitTime, ok = s.duration("import_limit_time", false); !ok && !s.has("import_limit_time") {
+		s.missing("import_limit_time", "how long import may stay above the import limit"+noDefault)
+	}
+	if st.FallbackGrace, ok = s.duration("fallback_grace", false); !ok && !s.has("fallback_grace") {
+		s.missing("fallback_grace", "how long data may stay stale before a load is stopped"+noDefault)
+	}
+	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set")
+	return st
+}
+
+// readBinding reads a measurement binding. Its freshness bound and plausible
+// range bound safety and must be set; its source (topic and unit) must be set
+// when sourceWhy, which says why, is not empty.
+func readBinding(s *section, sourceWhy string) Binding {
+	b := Binding{Scale: 1}
+	var ok bool
+	b.Topic, _ = s.text("topic")
+	if sourceWhy != "" || s.has("topic") || s.has("unit") || s.has("field") {
+		if !s.has("topic") {
+			if sourceWhy == "" {
+				sourceWhy = "the broker topic this measurement is read from must be set"
+			}
+			s.missing("topic", sourceWhy)
+		}
+		if b.Unit, ok = s.oneOf("unit", "W", "kW"); !ok && !s.has("unit") {
+			s.missing("unit", "the unit the source reports in (W or kW) must be set")
+		}
+	} else {
+		for _, k := range []string{"scale", "sign"} {
+			if s.has(k) {
+				s.r.add(s.vals[k], join(s.path, k), "applies only to a measurement read from a broker topic")
+			}
+		}
+	}
+	b.Field, _ = s.text("field")
+	if s.has("scale") {
+		if b.Scale, ok = s.atLeast("scale", 0, true); !ok {
+			b.Scale = 1
+		}
+	}
+	if sign, ok := s.oneOf("sign", "as-is", "inverted"); ok {
+		b.Inverted = sign == "inverted"
+	}
+	if b.Freshness, ok = s.duration("freshness", false); !ok && !s.has("freshness") {
+		s.missing("freshness", "how old a reading may be and still count"+noDefault)
+	}
+	p := s.sub("plausible", plausibleKeys)
+	minW, okMin := p.number("min_w")
+	maxW, okMax := p.number("max_w")
+	if !okMin && !p.has("min_w") {
+		p.missing("min_w", "the lowest plausible reading in watts"+noDefault)
+	}
+	if !okMax && !p.has("max_w") {
+		p.missing("max_w", "the highest plausible reading in watts"+noDefault)
+	}
+	if okMin && okMax && minW >= maxW {
+		p.r.add(p.vals["max_w"], join(p.path, "max_w"), "%v is out of range: it must be above min_w (%v)", maxW, minW)
+	}
+	b.MinW, b.MaxW = minW, maxW
+	return b
+}
+
+func (f *file) readLoads(top *section, reg *device.Registry) []Load {
+	n := top.vals["loads"]
+	if n == nil {
+		top.missing("loads", "the file must describe its controlled load")
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		top.r.add(n, "loads", "must be a list of loads (each starting with \"- \"), not %s", describe(n))
+		return nil
+	}
+	if len(n.Content) == 0 {
+		top.r.add(n, "loads", "the list is empty; the file must describe its controlled load")
+	}
+	var loads []Load
+	for i, item := range n.Content {
+		if i == 1 {
+			top.r.add(item, "loads[1]", "more than one controlled load is not supported yet: this version cannot share surplus between loads; describe one load")
+		}
+		s := top.r.section(item, item, fmt.Sprintf("loads[%d]", i), loadKeys)
+		loads = append(loads, f.readLoad(s, reg))
+	}
+	return loads
+}
+
+func (f *file) readLoad(s *section, reg *device.Registry) Load {
+	var l Load
+	var ok bool
+	if l.Name, ok = s.text("name"); !ok && !s.has("name") {
+		s.missing("name", "every load needs a name")
+	}
+	if l.HardLimitA, ok = s.atLeast("hard_limit_a", 0, true); !ok && !s.has("hard_limit_a") {
+		s.missing("hard_limit_a", "the load's hard limit in amps"+noDefault)
+	}
+	if l.FailSafeConfirmTime, ok = s.duration("fail_safe_confirm_time", false); !ok && !s.has("fail_safe_confirm_time") {
+		s.missing("fail_safe_confirm_time", "the time allowed to confirm the load's device fail-safe"+noDefault)
+	}
+	decl, known := readType(s, reg)
+	l.Declaration = decl
+	why := ""
+	if known && !decl.Reports(device.MeasureDraw) {
+		why = fmt.Sprintf("device type %s does not report its own draw, so the load has no source for it: its draw must be read from a broker topic", decl.Type)
+	}
+	l.Draw = readBinding(s.sub("draw", bindingKeys), why)
+	if !known {
+		// Nothing below can be judged without the declaration; still report
+		// what is wrong with the items themselves.
+		s.duration("fail_safe_after", false)
+		s.atLeast("step_a", 0, false)
+		readProtections(s.sub("protections", protectionKeys), &protect.Declared{})
+		return l
+	}
+	if v, ok := s.text("variant"); ok {
+		if l.Variant, ok = decl.Variant(v); !ok {
+			s.r.add(s.vals["variant"], join(s.path, "variant"), "%q is not a variant of device type %s; its variants are %s",
+				v, decl.Type, variantNames(decl))
+		}
+	} else if !s.has("variant") {
+		s.missing("variant", fmt.Sprintf("choose the variant of device type %s that is installed (%s)", decl.Type, variantNames(decl)))
+	}
+	l.StepA = readStep(s, decl)
+	l.FailSafeAfter = decl.FailSafe.After
+	if d, ok := s.duration("fail_safe_after", false); ok {
+		if d > decl.FailSafe.After {
+			s.r.add(s.vals["fail_safe_after"], join(s.path, "fail_safe_after"),
+				"%s would loosen the device type's declared fail-safe, which engages after %s; it may only be shortened", d, decl.FailSafe.After)
+		} else {
+			l.FailSafeAfter = d
+		}
+	}
+	l.Protections = readProtections(s.sub("protections", protectionKeys), decl.Protections)
+	f.checkRunnable(s, l)
+	return l
+}
+
+func readType(s *section, reg *device.Registry) (device.Declaration, bool) {
+	t, ok := s.text("type")
+	if !ok {
+		if !s.has("type") {
+			s.missing("type", "every load must name its device type ("+strings.Join(reg.Supported(), ", ")+")")
+		}
+		return device.Declaration{}, false
+	}
+	d, ok := reg.Lookup(t)
+	if !ok {
+		s.r.add(s.vals["type"], join(s.path, "type"), "%q is not a supported device type; the supported types are %s",
+			t, strings.Join(reg.Supported(), ", "))
+		return device.Declaration{}, false
+	}
+	if d.Source != device.CompiledDriver {
+		s.r.add(s.vals["type"], join(s.path, "type"), "%q is served by a device profile, which this version does not support", t)
+		return device.Declaration{}, false
+	}
+	return d, true
+}
+
+func variantNames(d device.Declaration) string {
+	var ns []string
+	for _, v := range d.Variants {
+		ns = append(ns, v.Name)
+	}
+	return strings.Join(ns, ", ")
+}
+
+// readStep reads the step an amp-commanded load is commanded in. A zero step
+// could never command the load (REQ-CONFIG-REFUSED-001.C4); a step that is
+// not a whole multiple of the declared resolution cannot be commanded.
+func readStep(s *section, d device.Declaration) float64 {
+	if d.Unit != device.Amps {
+		if s.has("step_a") {
+			s.r.add(s.vals["step_a"], join(s.path, "step_a"), "device type %s is commanded in watts, so it has no step in amps", d.Type)
+		}
+		return 0
+	}
+	step := d.Resolution
+	x, ok := s.atLeast("step_a", 0, false)
+	if !ok {
+		return step
+	}
+	where := join(s.path, "step_a")
+	switch k := x / d.Resolution; {
+	case x == 0:
+		s.r.add(s.vals["step_a"], where, "can never run the load: a step of 0 A could never command it to any level")
+	case math.Abs(k-math.Round(k)) > 1e-9:
+		s.r.add(s.vals["step_a"], where, "%v is out of range: it must be a whole multiple of the device type's resolution, %v A", x, d.Resolution)
+	default:
+		step = x
+	}
+	return step
+}
+
+// readProtections reads the file's tightening of the declared device
+// protections. A value that would loosen one is refused
+// (DEC-DEVICE-FACTS-FROM-DECLARATION, OBL-SAFETY-001.C3).
+func readProtections(s *section, decl *protect.Declared) protect.Declared {
+	p := *decl
+	loosen := func(key string, declared any) {
+		s.r.add(s.vals[key], join(s.path, key), "would loosen the device type's declared protection (%v); it may only be tightened", declared)
+	}
+	if d, ok := s.duration("min_on", true); ok {
+		if d < decl.MinOn {
+			loosen("min_on", decl.MinOn)
+		} else {
+			p.MinOn = d
+		}
+	}
+	if d, ok := s.duration("min_off", true); ok {
+		if d < decl.MinOff {
+			loosen("min_off", decl.MinOff)
+		} else {
+			p.MinOff = d
+		}
+	}
+	if n, ok := s.count("max_stops"); ok {
+		if decl.MaxStops > 0 && (n == 0 || n > decl.MaxStops) {
+			loosen("max_stops", fmt.Sprintf("%d stops", decl.MaxStops))
+		} else {
+			p.MaxStops = n
+		}
+	}
+	if d, ok := s.duration("stop_period", true); ok {
+		if d < decl.StopPeriod {
+			loosen("stop_period", decl.StopPeriod)
+		} else {
+			p.StopPeriod = d
+		}
+	}
+	if p.MaxStops > 0 && p.StopPeriod <= 0 {
+		s.r.add(s.at, join(s.path, "stop_period"), "missing; a limit on stops needs the period it applies over")
+	}
+	return p
+}
+
+// checkRunnable refuses a setting with which the load could never be started
+// or never confirmed (REQ-CONFIG-REFUSED-001.C4). The file's other problems
+// are reported where they are read; this judges only values that each read
+// well but cannot work together.
+func (f *file) checkRunnable(s *section, l Load) {
+	d, v, in := l.Declaration, l.Variant, f.in
+	who := "the load"
+	if l.Name != "" {
+		who += " " + l.Name
+	}
+	neverAt := func(sec *section, key string, at *yaml.Node, format string, a ...any) {
+		if at == nil {
+			at = s.at // a value left at its default: named at the load it stops
+		}
+		s.r.add(at, join(sec.path, key), "can never run "+who+": "+format, a...)
+	}
+	// The floor in amps; for a load known only in watts, at the lowest
+	// plausible voltage, the most current it can draw at its floor.
+	floorA := d.Min
+	if d.Unit == device.Watts {
+		floorA = math.NaN()
+		if v.MinV > 0 {
+			floorA = d.Min / v.MinV
+		}
+	}
+	if l.HardLimitA > 0 && l.HardLimitA < floorA {
+		neverAt(s, "hard_limit_a", s.vals["hard_limit_a"], "%v A is below the device type's lowest running current, %.4g A", l.HardLimitA, floorA)
+	}
+	if a := in.Site.HardLimitA; a > 0 && a < floorA {
+		neverAt(f.site, "hard_limit_a", f.site.vals["hard_limit_a"], "%v A is below the device type's lowest running current, %.4g A", a, floorA)
+	}
+	if b := l.Draw; b.MinW < b.MaxW {
+		if b.MinW > 0 {
+			neverAt(s, "draw.plausible.min_w", s.vals["draw"], "%v W is above zero, so a stopped load's reading is never plausible and it can never be started", b.MinW)
+		}
+		if floorW := floorA * v.MinV; v.MinV > 0 && b.MaxW < floorW {
+			neverAt(s, "draw.plausible.max_w", s.vals["draw"], "%v W is below the load's draw at its floor (%.4g W), so a reading of it running is never plausible", b.MaxW, floorW)
+		}
+	}
+	t := in.Tuning
+	if t.LossBound <= t.ReportInterval {
+		neverAt(f.tuning, "loss_bound", f.tuning.vals["loss_bound"], "%s is not longer than the load's reporting interval (tuning.report_interval, %s), so the load would count as lost between its reports", t.LossBound, t.ReportInterval)
+	}
+	if see := d.ResponseTime + t.ReportInterval; l.FailSafeAfter > 0 && l.FailSafeAfter <= see {
+		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "the device fail-safe would engage after %s, before the load can be seen to follow a command (its response time %s plus its reporting interval, tuning.report_interval, %s), so it could never be seen to leave its fail-safe", l.FailSafeAfter, d.ResponseTime, t.ReportInterval)
+	}
+}

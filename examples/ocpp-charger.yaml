@@ -1,0 +1,119 @@
+# Example installation configuration for one electric-vehicle charger driven
+# over OCPP (device type ocpp-charger).
+#
+# Copy this file, change the values for your site, and check it with:
+#
+#   solcharge validate <your file>
+#
+# The file is read strictly: a misspelt or repeated item, a value out of range,
+# or a missing value that bounds safety refuses the whole file, and every
+# problem is listed at once with its line in the file. Lengths of time are
+# written with their unit (30s, 2m, 1h). Hard limits are in amps; power is in
+# watts. Nothing in this file can be changed while the system runs.
+
+site:
+  # The site's hard limit: the most current, in amps, the site's supply may
+  # carry (the main fuse or breaker rating). Required, no default.
+  hard_limit_a: 63
+  # The site's import limit in watts: import from the grid above this is cut
+  # back. 0 means the site has no import limit. Required, no default.
+  import_limit_w: 0
+  # How long import may stay above the import limit before it is cut back.
+  # Required, no default.
+  import_limit_time: 30s
+  # How long site or load data may stay stale before a load with no grid
+  # entitlement is stopped. Required, no default.
+  fallback_grace: 2m
+  # Where the site's grid power is read from on the message broker.
+  grid:
+    # The broker topic the grid power is published on. Required.
+    topic: site/grid
+    # The field of the message that holds the value; leave it out when the
+    # message is the bare number.
+    field: power
+    # The unit the source reports in: W or kW. Required.
+    unit: W
+    # A reading older than this is stale and nothing is started or raised on
+    # it. Required, no default.
+    freshness: 60s
+    # The range a real reading falls in, in watts (import positive); a reading
+    # outside it is stale. Required, no default.
+    plausible:
+      min_w: -30000
+      max_w: 30000
+
+# The controlled loads. This version controls exactly one.
+loads:
+  - # A name for the load, used in reports.
+    name: charger
+    # The device type: ocpp-charger is an EV charger driven over OCPP.
+    type: ocpp-charger
+    # The variant installed: single-phase (the only variant so far).
+    variant: single-phase
+    # The load's hard limit: the most current, in amps, its circuit may carry.
+    # The load is never commanded above this or the site's hard limit.
+    # Required, no default.
+    hard_limit_a: 32
+    # How long the system allows to confirm the charger's own fail-safe is
+    # armed before reporting it. Required, no default.
+    fail_safe_confirm_time: 2m
+    # The charger reports its own draw; these judge each reading.
+    draw:
+      # A draw reading older than this is stale. Required, no default.
+      freshness: 30s
+      # The range a real draw reading falls in, in watts. Required, no default.
+      plausible:
+        min_w: -50
+        max_w: 10800
+
+# Control tuning. Every value below is optional and shown at its built-in
+# default; remove the leading "# " from a line to change it.
+# tuning:
+#   # How far back the recent mean of surplus reaches.
+#   smooth_window: 30s
+#   # The longest gap between site readings that a run of surplus survives.
+#   max_gap: 60s
+#   # Surplus, in watts, left unused below every level.
+#   export_margin_w: 100
+#   # How far above a new level, in amps, surplus must be to rise to it.
+#   hysteresis_a: 0.4
+#   # How long surplus must sustain the floor before the load starts.
+#   start_time: 2m
+#   # How long surplus must last per amp of a rise.
+#   evidence_per_a: 2s
+#   # The least time surplus must last for any rise.
+#   evidence_min: 10s
+#   # Surplus lasting this long supports a rise of any size.
+#   evidence_full: 2m
+#   # How far, in amps, a load may draw from its command and still follow it.
+#   tolerance_a: 1.5
+#   # How long a load must draw less than offered before its offer is capped.
+#   underdraw_time: 45s
+#   # How far above its draw, in amps, such a load is offered.
+#   headroom_a: 2
+#   # How many similar import cuts mark a cycling house load (0: never).
+#   cycle_cuts: 3
+#   # The most time between two such cuts.
+#   cycle_interval: 10m
+#   # How close in size two cuts must be to count as similar (a share).
+#   cycle_tolerance: 0.35
+#   # How far back the swing of surplus is measured while a house load cycles.
+#   cycle_window: 3m
+#   # The share of the step the swing must fall below to end the hold.
+#   cycle_swing_share: 0.5
+#   # How long each further cut for the import limit waits after the last.
+#   cap_interval: 30s
+#   # Import, in watt-hours, after which a load held at its floor is stopped.
+#   floor_hold_import_wh: 20
+#   # How long a load is held at its floor without surplus before it stops.
+#   floor_hold_time: 10m
+#   # How long after the system stopped the load a start from surplus waits.
+#   min_off_hold: 5m
+#   # How long after its last report a load counts as lost.
+#   loss_bound: 1m
+#   # The least time between two attempts to resume a load that stopped.
+#   retry_interval: 5m
+#   # How many times such a load is resumed.
+#   retry_count: 1
+#   # How often the charger reports its draw.
+#   report_interval: 10s
