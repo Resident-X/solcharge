@@ -3,9 +3,9 @@
 // which it takes as required flags with no defaults of its own; CI runs the
 // same tasks.
 //
-//	checks round -build-budget 60s -suite-budget 30s -test-budget 1s
+//	checks round -build-budget <duration> -suite-budget <duration> -test-budget <duration>
 //	checks full
-//	checks daily -workflow daily.yml
+//	checks daily -workflow <workflow file>
 //
 // round is a build's checks: go vet over every package (which compiles every
 // test, slow ones included), a static linux/amd64 build with cgo disabled, and
