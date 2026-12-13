@@ -1,0 +1,36 @@
+id: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
+type: decision
+category: tactical
+title: The standing policy starts from the installation configuration and an unset value constrains nothing, so a battery with no threshold set claims no surplus
+status: active
+version: 1
+decided_by: david
+text: |
+  The standing policy starts from an optional standing-policy section of the installation configuration, checked as strictly as the rest of it; once the owner changes the policy at run time, the owner's policy persists and is used instead. A value the policy leaves unset is neutral, so it constrains nothing: no peak-import cap, and no battery threshold. With no battery threshold the battery makes no claim on surplus, and the power it is charging from is offered to loads whether or not its state of charge is known. With a threshold set, the battery keeps the power it is charging from while its state of charge is below the threshold or unknown.
+rationale: |
+  ## Context
+  The standing policy (the order demands are served in, the battery's threshold, the peak-import cap) is the owner's to change at run time, but changing it over the message broker arrives with the home-automation work. Until then, and on a site whose owner never sets it, the system still needs a policy to run on. A site battery's charging was being given no rule at all.
+
+  ## Trade-offs
+  Starting values in the installation configuration let an installer or owner set a policy on day one with the file they already edit, at the cost of one optional section. A neutral default (no cap, no battery claim) means a site that says nothing behaves like one without that policy. For the battery this means the solar it would otherwise soak up goes to loads, which is why the battery is measured at all; an owner who wants the battery filled first sets a threshold. Defaulting to a full battery first would hide that solar on every site that never sets a threshold.
+
+  ## Reversibility
+  Changing a default is a configuration-template change; owners who set the value are unaffected.
+
+  ## Consequences
+  An owner who wants the battery to fill before loads share its charging must set a threshold. A battery declared without a state-of-charge reading can be yielded to only by having no threshold set.
+options_considered:
+  - option: Start from an optional policy section; unset values are neutral (no cap, no battery threshold)
+    reason_rejected: ""
+  - option: Battery threshold fixed at a full battery until the owner can set it
+    reason_rejected: hides the solar the battery soaks up on every site that never sets a threshold
+  - option: Threshold required in the installation configuration
+    reason_rejected: forces an owner choice on the installer and refuses sites that do not care
+chosen: Start from an optional policy section; unset values are neutral (no cap, no battery threshold)
+links:
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses
