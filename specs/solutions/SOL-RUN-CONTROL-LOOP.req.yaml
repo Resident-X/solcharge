@@ -47,6 +47,10 @@ links:
     type: targets
   - target: REQ-LINK-ESTABLISHMENT-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 brief reviewer (executor for crun-ab4e9265d71934fe)
+  fingerprint: 02835d23dcd4f21622d983e693b5355865e79ca8d4b7a342ffdbeaf3d4769e27
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-CONTROL-LOOP.C3
     class: new-condition
