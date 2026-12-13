@@ -30,3 +30,5 @@ chosen: Pass, and record the unreached range and the holding limit
 links:
   - target: REQ-COMMISSIONING-CHECK-001.C3
     type: addresses
+  - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: addresses

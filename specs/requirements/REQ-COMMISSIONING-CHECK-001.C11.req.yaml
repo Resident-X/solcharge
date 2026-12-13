@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-CHECK-001.C11
+type: criterion
+title: A range the limits held back is checked once headroom allows
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Where a check could not reach part of a load's configured range because a limit held it back, that part is measured against the declaration once the limits next allow it, without the installer acting, and the result and its findings are kept as the check's own are.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001
+    type: criterion-of
