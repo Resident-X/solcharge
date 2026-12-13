@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C5
+type: criterion
+title: Core test fixtures and the closed-loop harness are defined once
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The start time, freshness helpers, base configuration, stale-input cases and the closed-loop harness are each defined in one place used by every core test package, and no core test file redefines them. Proven by inspection and by the core tests passing unchanged in what they assert. Out of scope: converting existing tests to tables or splitting test files.
+links:
+  - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
+    type: criterion-of

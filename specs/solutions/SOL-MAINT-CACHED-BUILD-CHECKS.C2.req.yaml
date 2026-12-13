@@ -1,0 +1,12 @@
+id: SOL-MAINT-CACHED-BUILD-CHECKS.C2
+type: criterion
+title: A check round fails when the fast suite exceeds the configured suite budget
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A check round fails, naming the total time and the slowest tests, when the fast suite as a whole takes longer than the configured suite budget, and still fails when any one fast test takes longer than the configured per-test budget; within both budgets it passes. Proven by a test of the checks tool with a suite and test results crafted on each side of each budget. Out of scope: the values of the budgets, which are tuning values.
+links:
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: criterion-of

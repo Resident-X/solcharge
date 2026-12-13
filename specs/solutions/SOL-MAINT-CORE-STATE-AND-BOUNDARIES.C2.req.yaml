@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C2
+type: criterion
+title: Every rule judges the response-time and tolerance boundaries the same way
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each rule that asks whether a change has had its response time, or whether a load is drawing, uses one shared test of that boundary: a measurement taken at exactly the declared response time after a change counts as after it, and a draw at or below the configured tolerance counts as not drawing. A table test drives each such rule with a reading exactly at, just before and just after each boundary and checks they agree. Parity differences this causes are listed divergences or fixed. Out of scope: the values of the response time and tolerance, which are configuration.
+links:
+  - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
+    type: criterion-of

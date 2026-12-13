@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C4
+type: criterion
+title: The core names a configuration that would leave a load unable ever to run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Given a configuration with a zero loss bound, a zero measurement age, a zero step or a fail-safe that can never be confirmed, the core reports each such value by name as a reason the load could never run; a valid configuration reports none. Out of scope: refusing the installation configuration file, which uses this report under TSK-RUNNING-SYSTEM.
+links:
+  - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
+    type: criterion-of

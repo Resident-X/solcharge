@@ -1,0 +1,13 @@
+id: TSK-REQUIREMENT-SCENARIOS.C3
+type: criterion
+title: The fast suite with the scenarios stays within the configured suite budget
+status: active
+version: 1
+measurement_type: threshold
+verification: test
+closes_by: cascade
+text: |-
+  With every scenario of this task included, the fast suite finishes within the configured suite budget and no scenario exceeds the configured per-test budget.
+links:
+  - target: TSK-REQUIREMENT-SCENARIOS
+    type: criterion-of

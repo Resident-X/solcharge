@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-STATE-AND-BOUNDARIES.C1
+type: criterion
+title: Every state field persists across a tick unless the tick resets it on purpose
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A test sets every field of the previous state to a non-zero value and checks, field by field through reflection, that the next state keeps it unless the field is on the documented list of per-tick resets; adding a field to the state without either keeping it or listing it as a reset fails the test. The core tests and the predecessor parity tests give the same commands as before. Out of scope: changing which fields reset, or the shape of the state.
+links:
+  - target: SOL-MAINT-CORE-STATE-AND-BOUNDARIES
+    type: criterion-of

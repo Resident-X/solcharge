@@ -1,0 +1,39 @@
+id: DEC-VERIFICATION-LEVELS
+type: decision
+category: tactical
+title: Each level is proven by its own kind of test; requirements by black-box scenarios with positive, near-miss and boundary cases
+status: active
+version: 1
+decided_by: david
+text: |
+  Each level of the graph is proven by the kind of test that can show its own claim, and no higher.
+
+  - A solution criterion is proven by the package tests that exercise the code it builds.
+  - A task, epic or roadmap criterion closes by cascade over the work beneath it; where the result is something a user would notice, it also carries one end-to-end proof closed by direct evidence.
+  - A requirement, obligation or journey criterion is proven by black-box scenarios: tests driven only through the decision boundary (readings and requests in, commands and reasons out), in virtual time, on synthetic data, asserting only what the criterion states and nothing about how the code reaches it. Every clause has three cases: a positive case where the condition holds and the behaviour follows; a near-miss case where the condition falls just short and the behaviour must not follow; and a boundary case at the configured threshold, which pins whether the threshold itself counts.
+
+  A Tier-2 attestation of a requirement-chain criterion attests a clause only when its scenario cases exist and pass. A clause that rests only on solution tests, or on a link from finished work, is left unattested (insufficient) and named; the criterion stays awaiting attestation until its scenarios land.
+
+  The whole fast suite, scenarios included, finishes within the configured suite budget as well as the configured per-test budget; a scenario that cannot fit is marked slow under DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY.
+rationale: |
+  ## Context
+  A code review on 2026-12-13, after TSK-CORE-PARITY was sealed, found that no requirement criterion was satisfied (0 of 180) and the attestation queue had never been run. Requirement criteria close by attestation, and the only proof available to an attestor was solution unit tests written against one implementation's internals. Requirements must hold for any implementation, so their proof must too.
+  ## Trade-offs
+  Black-box scenarios cost one table of cases per requirement clause, written as each requirement's work is built. In return each requirement keeps a named proof that survives restructuring of the core (DEC-CORE-PER-KIND-CONTROLLER), and the near-miss case catches a rule that fires too eagerly, which a positive-only test cannot tell apart from a correct one. Scenarios run in virtual time on synthetic data: one decision takes microseconds, so hundreds of cases fit in seconds (the whole fast suite measured 3.7 s cold on 2026-12-13).
+  ## Consequences
+  The attestation queue becomes the worklist for scenario coverage: a requirement criterion awaiting attestation with no scenarios is the next scenario to write. Build close-out sweeps the queue and judges the entries the build touched against this decision. The per-test and suite budgets are tuning values.
+  ## Reversibility
+  Scenarios are additive tests; dropping the attestation rule would return closure to judgement over solution tests without touching code.
+options_considered:
+  - option: Black-box scenarios per requirement clause (positive, near-miss, boundary); solutions by package tests; aggregations by cascade plus end-to-end where user-visible
+    reason_rejected: ""
+  - option: Attest requirements from solution unit tests alone
+    reason_rejected: The tests are written against one implementation's internals; a restructure replaces them and leaves the requirement unproven, and positive-only tests cannot show a rule does not fire too eagerly.
+  - option: End-to-end runs on real or simulated devices for each requirement
+    reason_rejected: Slow, timing-dependent and not deterministic; it would blow the build budget and could not pin a threshold boundary.
+chosen: Black-box scenarios per requirement clause (positive, near-miss, boundary); solutions by package tests; aggregations by cascade plus end-to-end where user-visible
+links:
+  - target: PER-MAINTAINER-001.C2
+    type: addresses
+  - target: PER-MAINTAINER-001.C5
+    type: addresses

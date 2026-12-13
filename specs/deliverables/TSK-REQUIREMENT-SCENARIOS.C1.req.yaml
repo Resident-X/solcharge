@@ -1,0 +1,13 @@
+id: TSK-REQUIREMENT-SCENARIOS.C1
+type: criterion
+title: Every targeted requirement clause has passing positive, near-miss and boundary scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |-
+  Each clause of every requirement-chain criterion this task targets is asserted, for one load, by a passing positive case, a passing near-miss case in which the behaviour does not follow, and a passing boundary case at the configured threshold, each driven only through the decision boundary in virtual time on synthetic data.
+links:
+  - target: TSK-REQUIREMENT-SCENARIOS
+    type: criterion-of

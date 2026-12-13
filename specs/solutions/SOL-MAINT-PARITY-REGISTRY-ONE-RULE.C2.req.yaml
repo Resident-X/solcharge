@@ -1,0 +1,12 @@
+id: SOL-MAINT-PARITY-REGISTRY-ONE-RULE.C2
+type: criterion
+title: The parity shim holds no copy of a predecessor constant or gap rule
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every predecessor value the parity shim uses is passed in from the predecessor code, so the shim defines none itself; a test checks that the shim recovers the same evidence level as the predecessor engine on every predecessor test that has one. The parity verdicts are unchanged. Out of scope: values that belong to the new core, such as its loss bound, and the predecessor code, which stays frozen.
+links:
+  - target: SOL-MAINT-PARITY-REGISTRY-ONE-RULE
+    type: criterion-of
