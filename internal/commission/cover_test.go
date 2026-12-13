@@ -1,6 +1,7 @@
 package commission_test
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -93,5 +94,25 @@ func TestPassCoversOnlyWhileTheLoadIsAsCommissioned(t *testing.T) {
 	}
 	if got, _ := commission.NewCoverage(was, commission.Section{}).Covers("charger", load.Report{Identity: who}); got {
 		t.Error("a load never checked is covered")
+	}
+}
+
+// DEC-STATE-HOLDS-NO-CREDENTIALS, REQ-COMMISSIONING-VALIDITY-001.C2: a pass
+// records nothing of the load's credentials, so a changed password neither
+// withdraws it nor leaves a trace of either password in the kept state.
+func TestAPassHoldsNoCredentials(t *testing.T) {
+	l := parseEdited(t).Loads()[0]
+	before, after := l, l
+	before.Password, after.Password = "first-secret-pw", "second-secret-pw"
+	was, now := commission.EntryOf(before), commission.EntryOf(after)
+	if why := was.ChangedFrom(now); why != "" {
+		t.Errorf("a changed password withdraws the pass: %s", why)
+	}
+	b, err := json.Marshal(commission.Record{Passed: true, DeviceType: "ocpp-charger", Identity: "Acme / Wallbox 7 / S-1", Entry: was})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "secret") || strings.Contains(strings.ToLower(string(b)), "password") {
+		t.Errorf("the kept record carries a credential: %s", b)
 	}
 }

@@ -13,8 +13,6 @@
 package commission
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -175,11 +173,12 @@ type Entry struct {
 	MinOff     Duration `json:"min_off"`
 	MaxStops   int      `json:"max_stops"`
 	StopPeriod Duration `json:"stop_period"`
-	// ChargePointID and PasswordDigest identify the charger the load admits;
-	// the password itself is never kept.
-	ChargePointID  string `json:"charge_point_id"`
-	PasswordDigest string `json:"password_digest"`
-	PauseMethod    string `json:"pause_method"`
+	// ChargePointID identifies the charger the load admits. Its credentials
+	// are never recorded, nor anything derived from them: a pass covers how
+	// the device behaves, not how it authenticates
+	// (DEC-STATE-HOLDS-NO-CREDENTIALS).
+	ChargePointID string `json:"charge_point_id"`
+	PauseMethod   string `json:"pause_method"`
 	// Declared is what the device type declares of the load's range and
 	// response.
 	Declared Declared `json:"declared"`
@@ -211,10 +210,6 @@ func EntryOf(l config.Load) Entry {
 	if f := l.Declaration.FailSafe; f != nil {
 		e.Declared.FailSafeTime, e.Declared.FailSafeMax = Duration(f.After), f.MaxLevel
 	}
-	if l.Password != "" {
-		sum := sha256.Sum256([]byte(l.Password))
-		e.PasswordDigest = hex.EncodeToString(sum[:])
-	}
 	return e
 }
 
@@ -243,8 +238,8 @@ func (e Entry) ChangedFrom(now Entry) string {
 		return "its minimum off time, shortened"
 	case !stopsTighter(e, now):
 		return "its limit on stops, loosened"
-	case now.ChargePointID != e.ChargePointID || now.PasswordDigest != e.PasswordDigest:
-		return "the charge point id or password it admits"
+	case now.ChargePointID != e.ChargePointID:
+		return "the charge point id it admits"
 	case now.PauseMethod != e.PauseMethod:
 		return "its pause method"
 	case now.Declared != e.Declared:

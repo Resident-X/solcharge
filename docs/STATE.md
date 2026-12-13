@@ -41,7 +41,6 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.entry.max_stops` | Its most stops within `stop_period`; 0 for no limit. |
 | `sections.commissioning.loads.<load>.entry.stop_period` | The period `max_stops` is counted in. |
 | `sections.commissioning.loads.<load>.entry.charge_point_id` | The charge point id it admits. |
-| `sections.commissioning.loads.<load>.entry.password_digest` | A digest of the password it admits; the password is never kept. |
 | `sections.commissioning.loads.<load>.entry.pause_method` | How it pauses. |
 | `sections.commissioning.loads.<load>.entry.declared` | What its device type declares. |
 | `sections.commissioning.loads.<load>.entry.declared.min` | The lowest level it is commanded at, its floor. |
