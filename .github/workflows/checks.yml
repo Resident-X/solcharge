@@ -1,6 +1,7 @@
-# The one setup the build checks (ci.yml) and the daily full run (daily.yml) share: a job per supported
-# platform on a GitHub-hosted runner (DEC-CI-GITHUB-HOSTED-RUNNERS, DEC-SUPPORTED-PLATFORMS), the Go and
-# task versions, and the toolchain cache. The caller names the task to run. Everything is installed from
+# The one setup the build checks (ci.yml) and the daily full run (daily.yml) share: a job per platform
+# the caller names, on a GitHub-hosted runner (DEC-CI-GITHUB-HOSTED-RUNNERS, DEC-SUPPORTED-PLATFORMS), the
+# Go and task versions, and the toolchain cache. The caller names the task to run, the platforms, the job
+# time limit, and whether to vet and build for darwin/arm64 without running its tests. Everything is installed from
 # public sources and no secret is used, so the same task run locally gives the same result.
 #
 # The toolchain cache (GOCACHE, which holds the test cache) is restored on every run from the newest one
@@ -22,6 +23,19 @@ on:
         required: false
         type: string
         default: ""
+      platforms:
+        description: JSON list of {platform, runner} to run on
+        required: true
+        type: string
+      cross-vet:
+        description: Also vet and build every package for darwin/arm64
+        required: false
+        type: boolean
+        default: false
+      timeout-minutes:
+        description: The job time limit, in place of GitHub's six-hour default
+        required: true
+        type: number
 
 jobs:
   check:
@@ -29,12 +43,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-          - platform: darwin/arm64
-            runner: macos-15
+        include: ${{ fromJSON(inputs.platforms) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,10 +80,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/task-bin"
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/task-bin" task
           echo "$RUNNER_TEMP/task-bin" >> "$GITHUB_PATH"
-      - name: Download modules
-        run: go mod download
       - name: Run task ${{ inputs.task }}
         run: task ${{ inputs.task }}
+      # The second supported platform (DEC-SUPPORTED-PLATFORMS): every package and its tests must
+      # type-check and every package build for darwin/arm64; its tests run in the daily full run.
+      - name: Vet and build for darwin/arm64
+        if: inputs.cross-vet
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go vet ./... && go build ./...
       - name: Save the toolchain cache (the check round of a push to main only)
         if: >-
           !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&

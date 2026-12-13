@@ -1,6 +1,7 @@
 # A build's checks: `task check:round` on every pull request, and on every push to main, whose round alone
-# saves the toolchain cache pull requests start from. The platforms, tool versions and cache are in the
-# shared checks.yml.
+# saves the toolchain cache pull requests start from. They run on Linux amd64 only, plus a vet and build of
+# every package for darwin/arm64; the darwin/arm64 tests run in the daily full run
+# (DEC-CI-GITHUB-HOSTED-RUNNERS). The tool versions and cache are in the shared checks.yml.
 name: ci
 
 on:
@@ -11,8 +12,17 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the run it supersedes; runs on main are never cancelled,
+# so every commit there saves its cache.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check-round:
     uses: ./.github/workflows/checks.yml
     with:
       task: check:round
+      platforms: '[{"platform":"linux/amd64","runner":"ubuntu-24.04"}]'
+      cross-vet: true
+      timeout-minutes: 10
