@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The parity harness keeps one pending rule and takes predecessor values from the predecessor's own code
 status: active
-version: 1
+version: 2
 text: |
   Restores a trustworthy parity verdict against the predecessor (PER-MAINTAINER-001.C2, DEC-REBUILD-WITH-PREDECESSOR-PARITY) against drift a code review on 2026-12-13 found in how the parity harness is kept.
 
@@ -12,6 +12,8 @@ text: |
   - The parity shim re-types predecessor constants (the car-limited margin and delay, the resume watchdog, the cycling window and tolerance, the import ceiling hold) that the predecessor's own code already defines; the harness takes them from the predecessor's code, so they cannot drift.
   - The shim's walk that recovers the predecessor's evidence runs re-derives the predecessor's gap rule; a test checks that it agrees with the predecessor's own evidence level on the predecessor's tests.
   - The isolation guard also refuses a non-test import of the parity harness from product code.
+  - The attribution map of accepted differences from the predecessor (about 40 entries) fails closed on a difference it does not cover, but an entry that matches nothing, or matches more than it was written for, is never detected, and its hold names are untyped strings. A full replay reports every entry that matched no difference, the hold names come from the predecessor's own values, and an unused entry fails the check.
+  - The tests read the graph's files by matching the engine's YAML layout line by line, so a change in how the engine writes YAML would break them in confusing ways. A file in a layout the reader does not recognise fails with a message naming the file and the layout expected.
 
   Out of scope: a parity harness for several loads, which multi-load control plans; the recorded-day comparison's place in the schedule.
 links:

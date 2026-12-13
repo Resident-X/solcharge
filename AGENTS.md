@@ -85,6 +85,10 @@ Part of the point of this repo is to show that staircase fits a small project. G
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
   otherwise. Synthetic scenarios are the main test data.
 - Changes to a deployed host need the owner's confirmation first.
+- **Code cites living nodes.** A comment cites the requirement, obligation or journey criterion, decision or
+  definition a rule implements or a test verifies, never a roadmap, epic, task or solution: those freeze once
+  delivered and go stale when later work changes the rule. Work items belong in commit messages, PRs and
+  evidence (DEC-CODE-CITES-LIVING-NODES).
 - **Report in plain summaries.** Tell users the key points as a clear, simple summary of intent: what the system
   will do and why. Leave out node lists, criteria and inventories unless asked; users ask for more detail when
   they want it.

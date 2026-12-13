@@ -1,0 +1,12 @@
+id: SOL-MAINT-CODE-CITES-LIVING-NODES.C1
+type: criterion
+title: No comment cites a delivery-chain node and every rewritten citation resolves
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  No Go comment in the module cites a roadmap, epic, task or solution ID, each rewritten comment cites a requirement, obligation, journey criterion, decision or definition that exists in the graph, and every test passes unchanged.
+links:
+  - target: SOL-MAINT-CODE-CITES-LIVING-NODES
+    type: criterion-of

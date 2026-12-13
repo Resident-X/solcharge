@@ -1,0 +1,33 @@
+id: DEC-STATIC-ANALYSIS-GATE
+type: decision
+category: tactical
+title: Code quality is gated by a pinned golangci-lint run in every build's checks, with shrink-only named exceptions
+status: active
+version: 1
+decided_by: david
+text: |
+  Code quality is checked by golangci-lint, run over the whole module in every build's checks and in the scheduled full run, with its linters and thresholds set in its configuration file in the repository. The linter is installed at a pinned version as the project's prebuilt release, verified against its published checksum, the same way locally and in CI; it is a development tool and adds nothing to the module's dependencies. Findings that exist when the gate starts are listed as named exceptions (file and function), each naming the node whose work removes it, and the check fails when an exception no longer matches a finding, so the list only shrinks.
+rationale: |
+  ## Context
+  A code review on 2026-12-13 ran linters by hand and found what nothing in the build checks: the decision step's main function at cyclomatic complexity 74 (three times a common ceiling of 30) after growing from 99 to 1,179 lines over six solutions; several functions over 40 statements; unchecked errors in the checks tool. The build checks ran go vet only, which flags none of these. A complexity or size problem that grows a little in each slice is not seen by any single review, so it needs a mechanical bound.
+
+  ## Trade-offs
+  golangci-lint bundles the standard correctness analysers (vet, staticcheck, errcheck, unused, ineffassign) with complexity, size and duplication bounds in one pinned tool and one configuration file, and runs over this module in seconds. It is a third-party tool, but it is a development tool pinned by version and checksum, not a product dependency, so the static binary and its go.mod are unaffected (minimal-dependencies rule). Thresholds are tuning values in the configuration file, not nodes.
+
+  ## Consequences
+  The gate starts with today's findings as named exceptions, so it can land before the restructure (DEC-CORE-PER-KIND-CONTROLLER) and the core hardening (SOL-MAINT-CORE-STATE-AND-BOUNDARIES) remove them; those solutions delete their exceptions as they go. A new finding fails the build unless it is fixed or added as a named exception in the same reviewed change.
+options_considered:
+  - option: golangci-lint at a pinned, checksum-verified release, configured in the repository, run by the build checks and the scheduled run, with today's findings as named shrink-only exceptions
+    reason_rejected: ""
+  - option: go vet only, as today
+    reason_rejected: 'It flagged none of the review''s findings: unchecked errors, dead code, complexity and size growth.'
+  - option: staticcheck alone
+    reason_rejected: Strong correctness checks, but no complexity, size or duplication bounds, which were the review's main findings.
+  - option: golangci-lint reporting only findings new since main
+    reason_rejected: Existing findings become invisible and never have to shrink; named exceptions keep them visible and owned.
+  - option: Installing the linter with go install on each run
+    reason_rejected: Compiles the tool from source every run; the same approach cost 94 to 122 seconds per CI run for the task runner.
+chosen: golangci-lint at a pinned, checksum-verified release, configured in the repository, run by the build checks and the scheduled run, with today's findings as named shrink-only exceptions
+links:
+  - target: PER-MAINTAINER-001.C6
+    type: addresses

@@ -1,0 +1,23 @@
+id: SOL-MAINT-CODE-CITES-LIVING-NODES
+type: deliverable
+category: solution
+title: Code comments cite living requirements and decisions, enforced by a fast test
+status: active
+version: 1
+text: |
+  Brings existing code in line with DEC-CODE-CITES-LIVING-NODES (PER-MAINTAINER-001.C7).
+
+  - Every comment in product code and tests that cites a solution, task, epic or roadmap ID (about 30 in product code and 300 in tests when the review counted on 2026-12-13) is rewritten to cite the requirement, obligation, journey criterion, decision or definition the rule implements or the test verifies, found from the cited solution's targets and justifications; the solution reference is dropped, since the commit that added the line already cites it.
+  - A comment whose rule has no living node behind it is either left without a citation (plain helper code) or raised in the graph as a missing decision or requirement, named in the pull request.
+  - A fast test, beside the existing purity and decision-step guards, fails on a delivery-chain ID inside a Go comment. Delivery-chain IDs in string data the code reads (the parity registry's owners) are allowed.
+
+  Out of scope: changing any behaviour or test assertion; the parity registry's data, which SOL-MAINT-PARITY-REGISTRY-ONE-RULE reshapes.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

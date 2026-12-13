@@ -1,0 +1,12 @@
+id: PER-MAINTAINER-001.C7
+type: criterion
+title: Code and tests cite the living requirement or decision they implement
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  From any rule in the code or any test, a maintainer can reach the requirement, obligation or decision it implements or verifies, and that reference stays true when later work changes the rule, because it names the node that is kept current rather than the work item that first built it.
+links:
+  - target: PER-MAINTAINER-001
+    type: criterion-of

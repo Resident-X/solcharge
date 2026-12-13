@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The core carries its state forward, judges each boundary one way, and the safety check's floor lift needs fresh data
 status: active
-version: 1
+version: 2
 text: |
   Restores the safety guarantees the core already claims (OBL-SAFETY-001.C2, REQ-CHANGE-CONFIRMATION-001.C1) against defects a code review on 2026-12-13 found latent in how they are written, before the core is restructured under DEC-CORE-PER-KIND-CONTROLLER.
 
@@ -13,6 +13,7 @@ text: |
   - The core reports a configuration whose values would leave a load unable ever to run (a zero loss bound, a zero measurement age, a zero step, an unconfirmed fail-safe the load cannot leave), so the installation configuration's refusal (REQ-CONFIG-REFUSED-001) can name it.
   - A judge and blind refute pass the same day found no test that a stop caused by the import limit, stale data or a lost load's fail-safe is counted toward the device protection that limits stops (REQ-PROTECTION-STATE-UNKNOWN-001.C3), and the import-limit stop is the one cause excused from protections. Every stop cause is checked by test first, and any that is not counted is fixed.
   - The shared test fixtures (start time, freshness helpers, base configuration, stale-input cases) and the closed-loop harness move to one place that every core test package uses.
+  - Rounding a power to the load's step is written three times, with an unnamed tolerance (1e-9) and a fallback for a zero step; it becomes one rounding helper with a named tolerance, and a zero step is reported by the configuration check above instead of defaulted. The pruning of the command record is written twice and becomes one helper, and a cap check that repeats a guard already applied is removed.
 
   Out of scope: splitting the decision step into phases or a controller per load kind (DEC-CORE-PER-KIND-CONTROLLER), and refusing the configuration file itself (TSK-RUNNING-SYSTEM).
 links:
