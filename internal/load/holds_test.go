@@ -1,12 +1,14 @@
 package load_test
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
@@ -259,5 +261,39 @@ func TestKeepLoweredToRunningLevel(t *testing.T) {
 	p := passOne(t, f, m, control, load.Command{Kind: load.Keep, W: 3000}, grid(-4000, t0), covered, t0)
 	if p.Command() != (load.Command{Kind: load.Keep, W: 2300}) || p.Reason() != load.ReasonKept {
 		t.Errorf("passed %+v (%q), want kept at 2300 W (%q)", p.Command(), p.Reason(), load.ReasonKept)
+	}
+}
+
+// REQ-BATTERY-SURPLUS-001.C3: where the
+// site declares a battery, the gate judges the site's freshness as the core
+// does: nothing is started while the battery's power reading is stale,
+// whatever the grid's, and a fresh one lets the start pass.
+func TestGateHoldsBackOnAStaleBattery(t *testing.T) {
+	in := installationOf(t, strings.NewReplacer("TYPE", "ocpp-charger", "SITE_A", "40", "LIMIT_W", "5000",
+		"ocpp:\n", `  battery:
+    power:
+      topic: meter/battery
+      unit: W
+      freshness: 50s
+      plausible: {min_w: -10000, max_w: 10000}
+ocpp:
+`).Replace(fixture))
+	for _, c := range []struct {
+		name    string
+		battery site.Reading
+		passed  float64
+		reason  load.Reason
+	}{
+		{"battery fresh", site.Reading{Value: -2000, Received: t0}, floorW, ""},
+		{"battery at its bound", site.Reading{Value: -2000, Received: t0.Add(-50 * time.Second)}, 0, load.ReasonSiteStale},
+		{"battery missing", site.Reading{}, 0, load.ReasonSiteStale},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := loadtest.New(report(0, t0))
+			f := gate(t, in, m)
+			s := grid(-3000, t0)
+			s.Battery = c.battery
+			want(t, passOne(t, f, m, control, level(floorW), s, covered, t0), c.passed, c.reason)
+		})
 	}
 }

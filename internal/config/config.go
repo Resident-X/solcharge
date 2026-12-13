@@ -19,6 +19,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -51,7 +52,7 @@ type Binding struct {
 	Scale    float64
 	Inverted bool
 	// Freshness is how old a reading may be and still count; MinW and MaxW
-	// its plausible range, in watts.
+	// its plausible range, in watts (in percent for a state of charge).
 	Freshness  time.Duration
 	MinW, MaxW float64
 }
@@ -68,9 +69,53 @@ type Site struct {
 	// entitled to grid draw is stopped.
 	FallbackGrace time.Duration
 	Grid          Binding
+	// Solar is the site's solar generation, an optional measurement: its
+	// Topic is empty when the file binds none. Surplus never depends on it
+	// (REQ-SITE-MEASUREMENTS-001.C2).
+	Solar Binding
+	// Battery is a declared site battery's charging and discharging power,
+	// positive while it discharges, and BatterySoC its state of charge in
+	// percent; each Topic is empty when the file binds none. A state of
+	// charge is read only beside the power
+	// (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+	Battery, BatterySoC Binding
 	// Zone is the site's local time zone, which local windows and local days
 	// are reckoned in (REQ-LOCAL-TIME-001).
 	Zone *time.Location
+}
+
+// Broker is how the system reaches the site's message broker
+// (DEC-SITE-MEASUREMENTS-FROM-THE-BROKER). The password is never in the file:
+// it is read from the environment variable [PasswordEnv], or else from the
+// file PasswordFile names.
+type Broker struct {
+	// URL is the broker's address, tcp://host:port or ssl://host:port.
+	URL string
+	// Username is empty for a broker that takes none.
+	Username string
+	// PasswordFile is the file holding the password, empty for none.
+	PasswordFile string
+}
+
+// PasswordEnv is the environment variable whose value, when set, is the
+// broker password, over any password file.
+const PasswordEnv = "SOLCHARGE_MQTT_PASSWORD"
+
+// Password is the broker password: the environment variable [PasswordEnv]
+// where getenv finds it set, else the password file's contents with
+// surrounding white space trimmed, else none.
+func (b Broker) Password(getenv func(string) (string, bool)) (string, error) {
+	if p, ok := getenv(PasswordEnv); ok {
+		return p, nil
+	}
+	if b.PasswordFile == "" {
+		return "", nil
+	}
+	raw, err := os.ReadFile(b.PasswordFile)
+	if err != nil {
+		return "", fmt.Errorf("cannot read the broker password file: %w", err)
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // Load is one controlled load (DEF-CONTROLLED-LOAD).
@@ -130,10 +175,12 @@ type OCPP struct {
 // a copy of the struct carries the same values it read
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 type Installation struct {
+	broker Broker
 	site   Site
 	ocpp   OCPP
 	loads  []Load
 	tuning Tuning
+	policy Policy
 	// accepted is set only by [Parse] on a configuration with no problem, so
 	// an installation built by hand is never taken for one the validate
 	// command accepted (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
@@ -144,11 +191,29 @@ type Installation struct {
 // installation: true only for one [Parse] gave, never for one built by hand.
 func (in *Installation) Accepted() bool { return in != nil && in.accepted }
 
+// Broker is how the system reaches the site's message broker.
+func (in *Installation) Broker() Broker { return in.broker }
+
 // Site is a copy of the site's part of the installation.
 func (in *Installation) Site() Site { return in.site }
 
 // OCPP is where the OCPP central system listens for the chargers.
 func (in *Installation) OCPP() OCPP { return in.ocpp }
+
+// Policy is the standing policy the installation starts from.
+func (in *Installation) Policy() Policy { return in.policy }
+
+// Policy is the standing policy as the installation configuration's optional
+// standing-policy section starts it
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). A value it
+// leaves unset constrains nothing.
+type Policy struct {
+	// BatteryThresholdSet is set where the section sets a battery threshold,
+	// BatteryThresholdPct, a state of charge in percent below which the
+	// battery keeps the power it is charging from.
+	BatteryThresholdSet bool
+	BatteryThresholdPct float64
+}
 
 // Tuning is a copy of the control tuning.
 func (in *Installation) Tuning() Tuning { return in.tuning }
@@ -198,12 +263,16 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys       = []string{"site", "ocpp", "loads", "tuning"}
-	ocppKeys      = []string{"listen"}
-	siteKeys      = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
-	bindingKeys   = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
-	plausibleKeys = []string{"min_w", "max_w"}
-	loadKeys      = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
+	topKeys     = []string{"broker", "site", "ocpp", "loads", "tuning", "standing_policy"}
+	ocppKeys    = []string{"listen"}
+	policyKeys  = []string{"battery_threshold_pct"}
+	batteryKeys = []string{"power", "state_of_charge"}
+	socKeys     = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
+	brokerKeys  = []string{"url", "username", "password_file"}
+	siteKeys    = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid", "solar", "battery"}
+	sourceKeys  = []string{"topic", "field", "unit", "scale", "sign"}
+	bindingKeys = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
+	loadKeys    = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
 		"charge_point_id", "password", "pause_method"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
@@ -214,11 +283,18 @@ const noDefault = "; it bounds safety, so it has no default and must be set in t
 // ReadFile reads and checks the file at path against the device types in reg.
 // The error is a [Report] when the file was read but refused.
 func ReadFile(path string, reg *device.Registry) (*Installation, error) {
+	return ReadFileEnv(path, reg, nil)
+}
+
+// ReadFileEnv is [ReadFile] that also checks, with getenv as the
+// environment, that the broker password can be read, naming an unreadable
+// password file in the same report as every other problem.
+func ReadFileEnv(path string, reg *device.Registry, getenv func(string) (string, bool)) (*Installation, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the configuration file: %w", err)
 	}
-	in, rep := Parse(b, reg)
+	in, rep := parseEnv(b, reg, getenv)
 	if len(rep) > 0 {
 		return nil, rep
 	}
@@ -229,6 +305,12 @@ func ReadFile(path string, reg *device.Registry) (*Installation, error) {
 // finds every problem in one read and returns them all; a configuration with
 // any problem gives no installation.
 func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
+	return parseEnv(b, reg, nil)
+}
+
+// parseEnv is [Parse]; with a getenv it also reports an unreadable broker
+// password file as a problem at the key that names it.
+func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)) (*Installation, Report) {
 	r := &reader{}
 	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -250,8 +332,15 @@ func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
 	}
 	top := r.section(root, root, "", topKeys)
 	f := &file{site: top.sub("site", siteKeys), tuning: top.sub("tuning", TuningKeys())}
-	in := &Installation{site: readSite(f.site), tuning: readTuning(f.tuning)}
+	bs := top.sub("broker", brokerKeys)
+	in := &Installation{broker: readBroker(bs), site: readSite(f.site), tuning: readTuning(f.tuning)}
 	f.in = in
+	if getenv != nil && in.broker.PasswordFile != "" {
+		if _, err := in.broker.Password(getenv); err != nil {
+			r.add(bs.vals["password_file"], "broker.password_file", "%v", err)
+		}
+	}
+	in.policy = readPolicy(top, in.site)
 	in.loads = f.readLoads(top, reg)
 	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)
 	if rep := r.sorted(); len(rep) > 0 {
@@ -298,9 +387,83 @@ func readSite(s *section) Site {
 	if st.FallbackGrace, ok = s.duration("fallback_grace", false); !ok && !s.has("fallback_grace") {
 		s.missing("fallback_grace", "how long data may stay stale before a load is stopped"+noDefault)
 	}
-	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set")
+	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set", "")
+	if s.has("solar") {
+		st.Solar = readBinding(s.sub("solar", bindingKeys), "the broker topic the site's solar generation is read from must be set", "")
+	}
+	if s.has("battery") {
+		readBattery(s.sub("battery", batteryKeys), &st)
+	}
 	st.Zone = readZone(s)
 	return st
+}
+
+// readBattery reads a declared site battery: its charging and discharging
+// power, which a declared battery must have, and its optional state of
+// charge, refused without the power (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+func readBattery(s *section, st *Site) {
+	if s.has("power") {
+		st.Battery = readBinding(s.sub("power", bindingKeys), "the broker topic the battery's charging and discharging power is read from must be set", "")
+	} else {
+		why := "the broker topic, unit, freshness and plausible range of the battery's charging and discharging power (positive while it discharges; sign: inverted where the battery reports charging as positive); a declared battery must have it"
+		if s.has("state_of_charge") {
+			why = "a battery's state of charge is read only beside its power: set power to the battery's charging and discharging power (positive while it discharges), or remove the battery section"
+		}
+		s.missing("power", why)
+	}
+	if s.has("state_of_charge") {
+		st.BatterySoC = readBindingOf(s.sub("state_of_charge", socKeys), percent, "the broker topic the battery's state of charge is read from must be set", "")
+	}
+}
+
+// readPolicy reads the optional standing-policy section the standing policy
+// starts from, checked as strictly as the rest of the file; an unset value
+// constrains nothing (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+// A battery threshold is judged against the battery's state of charge, so it
+// is refused where the site declares no battery or no state of charge: it
+// would otherwise hold the battery's charging back for good.
+func readPolicy(top *section, st Site) Policy {
+	var p Policy
+	if !top.has("standing_policy") {
+		return p
+	}
+	s := top.sub("standing_policy", policyKeys)
+	x, ok := s.number("battery_threshold_pct")
+	switch {
+	case !ok:
+	case x < 0 || x > 100:
+		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
+	case st.Battery.Topic == "":
+		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "a battery threshold needs a battery: declare site.battery with its power and state_of_charge, or remove the threshold")
+	case st.BatterySoC.Topic == "":
+		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
+	default:
+		p.BatteryThresholdSet, p.BatteryThresholdPct = true, x
+	}
+	return p
+}
+
+// readBroker reads how the system reaches the site's message broker. Its
+// address is required, since every site measurement is read from it; the
+// password is never in the file.
+func readBroker(s *section) Broker {
+	var b Broker
+	if raw, ok := s.text("url"); ok {
+		u, err := url.Parse(raw)
+		switch {
+		case err != nil || u.Scheme != "tcp" && u.Scheme != "ssl":
+			s.r.add(s.vals["url"], join(s.path, "url"), "%q is not a broker address; write it as tcp://host:port, or ssl://host:port for an encrypted connection", raw)
+		case u.Hostname() == "" || u.Port() == "" || u.User != nil || u.Path != "" || u.RawQuery != "":
+			s.r.add(s.vals["url"], join(s.path, "url"), "%q must name only the broker's host and port, as tcp://host:port; credentials go in username and password_file", raw)
+		default:
+			b.URL = raw
+		}
+	} else if !s.has("url") {
+		s.missing("url", "the address of the message broker every site measurement is read from (tcp://host:port)")
+	}
+	b.Username, _ = s.text("username")
+	b.PasswordFile, _ = s.text("password_file")
+	return b
 }
 
 // readZone reads the site's local time zone: a name from the standard zone
@@ -322,13 +485,66 @@ func readZone(s *section) *time.Location {
 	return loc
 }
 
-// readBinding reads a measurement binding. Its freshness bound and plausible
+// quantity is what a binding measures: the units its source may report in,
+// the keys of its plausible range and the range those must lie within.
+type quantity struct {
+	units          []string
+	unitWhy        string
+	minKey, maxKey string
+	what           string
+	lo, hi         float64
+}
+
+var (
+	power   = quantity{units: []string{"W", "kW"}, unitWhy: "the unit the source reports in (W or kW) must be set", minKey: "min_w", maxKey: "max_w", what: "in watts", lo: math.Inf(-1), hi: math.Inf(1)}
+	percent = quantity{units: []string{"percent"}, unitWhy: "the unit the source reports in must be set (percent; scale it, for example by 100, where the source reports a fraction)", minKey: "min_pct", maxKey: "max_pct", what: "in percent", lo: 0, hi: 100}
+)
+
+// readBinding reads a binding of a power ([readBindingOf]).
+func readBinding(s *section, sourceWhy, noSource string) Binding {
+	return readBindingOf(s, power, sourceWhy, noSource)
+}
+
+// readBindingOf reads a measurement binding of quantity q. Its freshness bound and plausible
 // range bound safety and must be set; its source (topic and unit) must be set
-// when sourceWhy, which says why, is not empty.
-func readBinding(s *section, sourceWhy string) Binding {
+// when sourceWhy, which says why, is not empty. When noSource, which says
+// why, is not empty, the measurement has another source and any broker
+// source the file gives it is refused, so none is silently ignored.
+func readBindingOf(s *section, q quantity, sourceWhy, noSource string) Binding {
 	b := Binding{Scale: 1}
+	if noSource != "" {
+		refuseBindingSource(s, noSource)
+	} else {
+		readBindingSource(s, q, sourceWhy, &b)
+	}
+	var ok bool
+	if b.Freshness, ok = s.duration("freshness", false); !ok && !s.has("freshness") {
+		s.missing("freshness", "how old a reading may be and still count"+noDefault)
+	}
+	b.MinW, b.MaxW = readPlausible(s, q)
+	return b
+}
+
+// refuseBindingSource refuses any broker source the file gives a measurement
+// that has another source; noSource says why.
+func refuseBindingSource(s *section, noSource string) {
+	for _, k := range sourceKeys {
+		if s.has(k) {
+			s.r.add(s.keys[k], join(s.path, k), "%s", noSource)
+		}
+	}
+}
+
+// readBindingSource reads a measurement's broker source (topic, unit, field,
+// scale and sign) into b. The topic and unit must be set when sourceWhy is
+// not empty or any of them is given; scale and sign apply only to a
+// measurement read from a broker topic.
+func readBindingSource(s *section, q quantity, sourceWhy string, b *Binding) {
 	var ok bool
 	b.Topic, _ = s.text("topic")
+	if strings.ContainsAny(b.Topic, "+#") {
+		s.r.add(s.vals["topic"], join(s.path, "topic"), "%q holds a wildcard (+ or #): name the one topic this measurement is read from", b.Topic)
+	}
 	if sourceWhy != "" || s.has("topic") || s.has("unit") || s.has("field") {
 		if !s.has("topic") {
 			if sourceWhy == "" {
@@ -336,8 +552,8 @@ func readBinding(s *section, sourceWhy string) Binding {
 			}
 			s.missing("topic", sourceWhy)
 		}
-		if b.Unit, ok = s.oneOf("unit", "W", "kW"); !ok && !s.has("unit") {
-			s.missing("unit", "the unit the source reports in (W or kW) must be set")
+		if b.Unit, ok = s.oneOf("unit", q.units...); !ok && !s.has("unit") {
+			s.missing("unit", q.unitWhy)
 		}
 	} else {
 		for _, k := range []string{"scale", "sign"} {
@@ -355,23 +571,34 @@ func readBinding(s *section, sourceWhy string) Binding {
 	if sign, ok := s.oneOf("sign", "as-is", "inverted"); ok {
 		b.Inverted = sign == "inverted"
 	}
-	if b.Freshness, ok = s.duration("freshness", false); !ok && !s.has("freshness") {
-		s.missing("freshness", "how old a reading may be and still count"+noDefault)
+}
+
+// readPlausible reads a measurement's plausible range of quantity q: both
+// bounds must be set, within q's range, and the lower below the upper.
+func readPlausible(s *section, q quantity) (minW, maxW float64) {
+	p := s.sub("plausible", []string{q.minKey, q.maxKey})
+	minW, okMin := p.number(q.minKey)
+	maxW, okMax := p.number(q.maxKey)
+	if !okMin && !p.has(q.minKey) {
+		p.missing(q.minKey, "the lowest plausible reading "+q.what+noDefault)
 	}
-	p := s.sub("plausible", plausibleKeys)
-	minW, okMin := p.number("min_w")
-	maxW, okMax := p.number("max_w")
-	if !okMin && !p.has("min_w") {
-		p.missing("min_w", "the lowest plausible reading in watts"+noDefault)
+	if !okMax && !p.has(q.maxKey) {
+		p.missing(q.maxKey, "the highest plausible reading "+q.what+noDefault)
 	}
-	if !okMax && !p.has("max_w") {
-		p.missing("max_w", "the highest plausible reading in watts"+noDefault)
+	for _, k := range []struct {
+		key string
+		v   float64
+		ok  bool
+	}{{q.minKey, minW, okMin}, {q.maxKey, maxW, okMax}} {
+		if k.ok && (k.v < q.lo || k.v > q.hi) {
+			p.r.add(p.vals[k.key], join(p.path, k.key), "%v is out of range: it must be from %v to %v", k.v, q.lo, q.hi)
+			okMin, okMax = false, false
+		}
 	}
 	if okMin && okMax && minW >= maxW {
-		p.r.add(p.vals["max_w"], join(p.path, "max_w"), "%v is out of range: it must be above min_w (%v)", maxW, minW)
+		p.r.add(p.vals[q.maxKey], join(p.path, q.maxKey), "%v is out of range: it must be above %s (%v)", maxW, q.minKey, minW)
 	}
-	b.MinW, b.MaxW = minW, maxW
-	return b
+	return minW, maxW
 }
 
 func (f *file) readLoads(top *section, reg *device.Registry) []Load {
@@ -421,11 +648,17 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 	}
 	decl, known := readType(s, reg)
 	l.Declaration = decl
-	why := ""
-	if known && !decl.Reports(device.MeasureDraw) {
+	why, other := "", ""
+	switch {
+	case known && !decl.Reports(device.MeasureDraw):
 		why = fmt.Sprintf("device type %s does not report its own draw, so the load has no source for it: its draw must be read from a broker topic", decl.Type)
+	case known:
+		// DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS: a load's draw is measured
+		// from its own source, so a broker binding beside a device that
+		// reports its own draw would never be read.
+		other = fmt.Sprintf("device type %s reports its own draw, so the load's draw is not read from the broker; remove this item", decl.Type)
 	}
-	l.Draw = readBinding(s.sub("draw", bindingKeys), why)
+	l.Draw = readBinding(s.sub("draw", bindingKeys), why, other)
 	if !known {
 		// Nothing below can be judged without the declaration; still report
 		// what is wrong with the items themselves.

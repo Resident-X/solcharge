@@ -4,7 +4,8 @@
 // refused (DEC-INSTALLATION-CONFIG-STRICT-YAML, JRN-CONFIGURE-SITE-001.C1).
 // Its run command is the control mode: it refuses the same files with the
 // same report, and otherwise runs the control loop on the real clock over the
-// loads' compiled drivers until it is stopped. Its simulate command is the
+// loads' compiled drivers, on the site's measurements as the site's message
+// broker delivers them, until it is stopped. Its simulate command is the
 // simulation mode, started explicitly on the same file: the same control over
 // the same drivers, with a simulated device for each load, reached over its
 // own interface, and a simulated site meter (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT).
@@ -12,6 +13,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -32,6 +36,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/ocpp"
 	"github.com/Resident-X/solcharge/internal/simcp"
 	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/sitelink"
 )
 
 // Exit statuses.
@@ -82,7 +87,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // it as the validate command does; the control mode refuses the same files
 // with the same report. It returns the installation of an accepted file.
 func read(path string, stdout, stderr io.Writer) (*config.Installation, int) {
-	inst, err := config.ReadFile(path, device.Compiled())
+	inst, err := config.ReadFileEnv(path, device.Compiled(), getenv)
 	var rep config.Report
 	switch {
 	case errors.As(err, &rep):
@@ -133,6 +138,33 @@ var stopped = func() {
 	<-ch
 }
 
+// closer is a connection the control mode closes when it stops.
+type closer interface{ Close() }
+
+// connect connects to the site's message broker, handing each message it
+// delivers to handle through its one intake.
+var connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
+	return broker.Connect(o, handle)
+}
+
+// clientID names this run's connection to the broker: a random suffix, so it
+// never collides with another client on the same broker; the session is clean,
+// so a fresh name each start leaves nothing behind.
+func clientID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err) // the system's random source failed: nothing safe to do
+	}
+	return "solcharge-" + hex.EncodeToString(b[:])
+}
+
+// brokerRetry is how long the link waits between attempts to reach the broker;
+// zero for the link's default. A test shortens it.
+var brokerRetry time.Duration
+
+// getenv reads the environment.
+var getenv = os.LookupEnv
+
 // makeDrivers makes the driver of every load, each device type's drivers
 // once, listening at listen; it gives what stops them all.
 func makeDrivers(path string, inst *config.Installation, clk clock.Clock, listen string, stderr io.Writer) (map[string]load.Driver, func(), bool) {
@@ -171,24 +203,42 @@ func makeDrivers(path string, inst *config.Installation, clk clock.Clock, listen
 }
 
 // control runs the control loop over an accepted installation until it is
-// stopped. The control mode holds no commissioning pass, so it starts and
-// raises no load. It never starts a simulator
-// (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT).
+// stopped, on the site's measurements as the broker delivers them. The control
+// mode holds no commissioning pass, so it starts and raises no load. It never
+// starts a simulator (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT).
 func control(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
+	b := inst.Broker()
+	password, err := b.Password(getenv)
+	if err != nil {
+		say(stderr, "%s: %v\n", path, err)
+		return exitRefused
+	}
 	ds, stop, ok := makeDrivers(path, inst, clock.Real{}, inst.OCPP().Listen, stderr)
 	if !ok {
 		return exitRefused
 	}
 	defer stop()
-	loads, err := load.New(inst, clock.Real{}, noMeter{}, ds)
+	src := sitelink.New(inst, clock.Real{})
+	loads, err := load.New(inst, clock.Real{}, src, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
 	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Log: stderr})
+	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
+	// at once.
+	src.OnArrival(l.Measured)
 	l.Start()
+	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
+		ClientID: clientID(), Topics: src.Topics(), Retry: brokerRetry, Log: stderr}, src.Receive)
+	if err != nil {
+		l.Stop()
+		say(stderr, "%s: %v\n", path, err)
+		return exitRefused
+	}
 	stopped()
+	link.Close()
 	l.Stop()
 	return exitOK
 }
@@ -286,14 +336,6 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	l.Stop()
 	return exitOK
 }
-
-// noMeter is the site source of a version that reads no site meter yet: it
-// has received no grid reading, so the site reading is never fresh and the
-// gate starts and raises no load on it (REQ-RAISE-UNDER-CAP-001.C3).
-type noMeter struct{}
-
-func (noMeter) Grid() site.Reading { return site.Reading{} }
-func (noMeter) PeakCapW() float64  { return 0 }
 
 // lockedWriter is a writer several goroutines (the drivers and the control
 // loop's reporter) write log lines to, one whole write at a time.

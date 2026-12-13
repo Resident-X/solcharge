@@ -1,0 +1,34 @@
+id: DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT
+type: decision
+category: tactical
+title: The import limit and the peak-import cap judge the grid connection's measured import; battery discharge counts as import only for surplus
+status: active
+version: 1
+decided_by: david
+text: |
+  The site's import limit and the standing policy's peak-import cap judge the grid connection's measured import alone: power a site battery discharges does not count toward either. Battery discharge counts as import for surplus: while the battery discharges no load's surplus-drawn power is raised, and surplus-drawn power is reduced as it would be for the same grid import.
+rationale: |
+  ## Context
+  The battery decision treats draw a battery covers as import for control, and the import limit and peak-import cap are stated in terms of measured import, so whether battery discharge counts toward the caps was open.
+
+  ## Trade-offs
+  The import limit protects the grid connection (its fuse and supply agreement) and the peak-import cap protects the tariff's demand charge, which is billed on the meter; battery discharge loads neither. Counting it would cut runs, such as a forced hot-water run the battery covers in the evening, that the connection and the bill would never see. Counting discharge as import for surplus keeps loads from draining the battery on surplus-drawn power, which is what the battery decision guards against.
+
+  ## Reversibility
+  A later battery device type that commands the battery can add a battery-protection limit of its own.
+
+  ## Consequences
+  A forced run covered by the battery is not cut by a cap; it shows as intended import in accounting, as the battery decision already says.
+options_considered:
+  - option: Caps judge metered grid import; discharge counts as import for surplus only
+    reason_rejected: ""
+  - option: Caps count grid import plus battery discharge
+    reason_rejected: cuts runs the connection and the demand charge never see
+chosen: Caps judge metered grid import; discharge counts as import for surplus only
+links:
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: OBL-SAFETY-001.C9
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C1
+    type: addresses

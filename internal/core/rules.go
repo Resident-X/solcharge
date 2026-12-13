@@ -13,11 +13,12 @@ import (
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). The protection rules are the
 // protect layer's own, which the gate reads directly.
 
-// SiteFresh reports whether the site's grid reading is fresh at now by the
-// core's own rule ([site.Bounds.Fresh]), which never reads a source's clock
-// (DEF-STALE-MEASUREMENT).
-func (cfg Config) SiteFresh(grid site.Reading, now time.Time) bool {
-	return cfg.Site.Fresh(site.Inputs{Grid: grid}, now)
+// SiteFresh reports whether the site's measurements surplus rests on (the
+// grid's, and a declared battery's power) are fresh at now by the core's own
+// rule ([site.Config.Fresh]), which never reads a source's clock
+// (DEF-STALE-MEASUREMENT, REQ-BATTERY-SURPLUS-001.C3).
+func (cfg Config) SiteFresh(in site.Inputs, now time.Time) bool {
+	return cfg.Site.Fresh(in, now)
 }
 
 // DrawFresh reports whether the load's own draw reading is fresh at now by the

@@ -1,0 +1,23 @@
+id: EVD-SOL-RUN-SITE-MEASUREMENT-LINK-C1-TEST
+type: evidence
+title: test evidence for SOL-RUN-SITE-MEASUREMENT-LINK.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-13T21:34:48.705073Z"
+artifact:
+  kind: external
+  references:
+    - internal/binding/binding_test.go::TestReadAsBindingDescribes,TestUnusablePayloadIsStaleNeverZero,TestSourceTimeRecordedNotJudged
+    - internal/sitelink/sitelink_test.go::TestMeasurementsReadAsConfigured,TestSourceClockNeverJudged,TestBrokerDrawIsTheLoadsDraw,TestBatteryReadAsConfigured
+    - internal/config/broker_test.go::TestBrokerReadStrictly,TestBrokerPasswordFromFileOrEnvironment,TestDrawTopicRefusedWhereDeviceReportsDraw,TestBindingTopicWildcardRefused
+    - internal/config/example_test.go::TestDependenciesAndImports
+    - cmd/solcharge/main_test.go::TestRunReadsTheSiteFromTheBroker,TestValidateReportsUnreadablePasswordFile,TestValidateNamesPasswordFileWithOtherProblems,TestRunStartsWithBrokerUnreachable
+    - internal/broker/broker_test.go::TestUnreachableBrokerRetriedAndReported
+    - internal/config/battery_test.go::TestBatteryBindingsRead,TestBatteryBindingRefusals
+  artifact_version: 57f0c3065e303de058f8c412740dc6cceeb3a300
+attested_by: crun-b46235d270b198ec
+links:
+  - target: SOL-RUN-SITE-MEASUREMENT-LINK.C1
+    type: satisfies

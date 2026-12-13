@@ -1444,3 +1444,40 @@ func TestRunRecordIsReconciledLevelWise(t *testing.T) {
 		t.Errorf("a stop followed late: %v, want no failure", errs)
 	}
 }
+
+// REQ-BATTERY-SURPLUS-001.C3: where the
+// site declares a battery, a raise while its power measurement is stale fails
+// the check, judged as the core judges it (DEF-STALE-MEASUREMENT): at its
+// freshness bound, missing, replayed or implausible. Just short of its bound
+// it is fresh, and a stale state of charge, or any battery reading at a site
+// that declares none, never fails a raise.
+func TestRaiseOnStaleBatteryFails(t *testing.T) {
+	now := coretest.At(time.Minute)
+	declared := coretest.BatteryCfg(coretest.Cfg)
+	for _, c := range []struct {
+		name    string
+		cfg     core.Config
+		battery site.Reading
+		soc     site.Reading
+		fails   bool
+	}{
+		{"at its bound", declared, coretest.R(-500, now.Add(-60*time.Second)), coretest.R(50, now), true},
+		{"missing", declared, site.Reading{}, coretest.R(50, now), true},
+		{"replayed", declared, site.Reading{Value: -500, Received: now, Replayed: true}, coretest.R(50, now), true},
+		{"implausible", declared, coretest.R(-20000, now), coretest.R(50, now), true},
+		{"just short of its bound", declared, coretest.R(-500, now.Add(-60*time.Second+time.Nanosecond)), coretest.R(50, now), false},
+		{"state of charge stale", declared, coretest.R(-500, now), site.Reading{}, false},
+		{"no battery declared", coretest.Cfg, site.Reading{}, site.Reading{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := &recorder{}
+			in := coretest.Fresh(now)
+			in.Site.Battery, in.Site.SoC = c.battery, c.soc
+			New(rec).Judge(c.cfg, in, now, w(1400)) // a start from off
+			failed := len(rec.errs) == 1 && strings.Contains(rec.errs[0], "the battery's power measurement is")
+			if failed != c.fails || len(rec.errs) > 1 || !c.fails && len(rec.errs) > 0 {
+				t.Errorf("failures %v, want the stale battery named: %v", rec.errs, c.fails)
+			}
+		})
+	}
+}

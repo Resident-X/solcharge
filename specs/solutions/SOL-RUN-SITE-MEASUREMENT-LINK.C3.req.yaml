@@ -2,11 +2,11 @@ id: SOL-RUN-SITE-MEASUREMENT-LINK.C3
 type: criterion
 title: An optional measurement never makes surplus stale
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The staleness or absence of any measurement surplus does not depend on (for example solar generation) never makes surplus stale or zero, checked for every optional measurement the configuration accepts. Out of scope: measurements of loads the system does not control, which are house load and not configured.
+text: |
+  The staleness or absence of any measurement surplus does not depend on never makes surplus stale or zero, checked for every optional measurement the configuration accepts: the configuration accepts an optional solar generation binding, and a solar reading that is missing, stale, non-numeric or out of range changes no decision a site without one would make. Out of scope: measurements of loads the system does not control, which are house load and not configured.
 links:
   - target: SOL-RUN-SITE-MEASUREMENT-LINK
     type: criterion-of

@@ -139,10 +139,13 @@ func TestReportInPlainWords(t *testing.T) {
 	}
 }
 
-// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the module's dependencies are the
-// YAML library and the WebSocket library, each named in go.mod with why the
-// standard library lacks it; no production package imports the parity
-// harness or the oracle.
+// DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS: the module requires only the
+// WebSocket library, the MQTT client, the MQTT broker run inside tests and the
+// YAML library, each named in go.mod with why the standard library does not
+// cover it. Only the broker link imports the MQTT client; only the in-test
+// broker package imports the broker, and no package but a test imports that,
+// so the broker never reaches the artefact. No production package imports the
+// parity harness or the oracle.
 func TestDependenciesAndImports(t *testing.T) {
 	mod, err := os.ReadFile("../../go.mod")
 	if err != nil {
@@ -157,14 +160,15 @@ func TestDependenciesAndImports(t *testing.T) {
 			inBlock = true
 		case inBlock && l == ")":
 			inBlock = false
-		case inBlock && l != "" && !strings.HasPrefix(l, "//"):
+		case inBlock && l != "" && !strings.HasPrefix(l, "//") && !strings.HasSuffix(l, "// indirect"):
 			reqs = append(reqs, strings.Fields(l)[0])
 		case strings.HasPrefix(l, "require "):
 			reqs = append(reqs, strings.Fields(l)[1])
 		}
 	}
-	if !slices.Equal(reqs, []string{"github.com/coder/websocket", "go.yaml.in/yaml/v3"}) {
-		t.Errorf("the module requires %q, want only github.com/coder/websocket and go.yaml.in/yaml/v3", reqs)
+	const client, server = "github.com/eclipse/paho.mqtt.golang", "github.com/mochi-mqtt/server/v2"
+	if !slices.Equal(reqs, []string{"github.com/coder/websocket", client, server, "go.yaml.in/yaml/v3"}) {
+		t.Errorf("the module requires %q, want only the WebSocket library, the MQTT client, the in-test MQTT broker and the YAML library", reqs)
 	}
 	// Comments read as one text, however they wrap.
 	var text strings.Builder
@@ -173,28 +177,45 @@ func TestDependenciesAndImports(t *testing.T) {
 			text.WriteString(strings.TrimSpace(strings.TrimPrefix(l, "//")) + " ")
 		}
 	}
-	for _, why := range []string{"the Go standard library has no YAML reader", "the Go standard library has no WebSocket implementation"} {
+	for _, why := range []string{"the Go standard library has no YAML reader", "the Go standard library has no WebSocket implementation",
+		"the Go standard library has no MQTT client", "the Go standard library has no MQTT broker"} {
 		if !strings.Contains(text.String(), why) {
 			t.Errorf("go.mod does not say %q", why)
 		}
 	}
-	for _, dir := range []string{".", "../device", "../../cmd/solcharge"} {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
-		for _, f := range files {
-			if strings.HasSuffix(f, "_test.go") {
-				continue
-			}
-			af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ImportsOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, im := range af.Imports {
-				path, _ := strconv.Unquote(im.Path.Value)
-				if strings.HasSuffix(path, "internal/parity") || strings.HasSuffix(path, "internal/oracle") {
-					t.Errorf("%s imports %s", f, path)
-				}
+	err = filepath.WalkDir("../..", func(f string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "engine" || strings.HasPrefix(d.Name(), ".") && f != "../..") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(f, ".go") || strings.HasSuffix(f, "_test.go") {
+			return nil
+		}
+		af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		dir := filepath.ToSlash(filepath.Dir(f))
+		for _, im := range af.Imports {
+			path, _ := strconv.Unquote(im.Path.Value)
+			switch {
+			case strings.HasPrefix(path, client) && !strings.HasSuffix(dir, "internal/broker"):
+				t.Errorf("%s imports the MQTT client; only the broker link may", f)
+			case strings.HasPrefix(path, server) && !strings.HasSuffix(dir, "internal/broker/brokertest"):
+				t.Errorf("%s imports the in-test MQTT broker outside a test", f)
+			case strings.HasSuffix(path, "internal/broker/brokertest"):
+				t.Errorf("%s imports the in-test broker outside a test", f)
+			case strings.HasPrefix(dir, "../../internal/oracle") || strings.HasPrefix(dir, "../../internal/parity"):
+			case strings.HasSuffix(path, "internal/parity") || strings.HasSuffix(path, "internal/oracle"):
+				t.Errorf("%s imports %s", f, path)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -205,4 +226,63 @@ func mustNode(t *testing.T, s string) *yaml.Node {
 		t.Fatal(err)
 	}
 	return doc.Content[0]
+}
+
+// uncomment is the example with the commented-out block that opens with the
+// line opener (its own indent, then "# key:") made live: the block's lines
+// lose their leading "# ", keeping their comments as comments.
+func uncomment(t *testing.T, ex, opener string) string {
+	t.Helper()
+	lines := strings.Split(ex, "\n")
+	indent := opener[:strings.Index(opener, "#")]
+	at := slices.Index(lines, opener)
+	if at < 0 {
+		t.Fatalf("the example has no commented-out block %q", opener)
+	}
+	for i := at; i < len(lines) && strings.HasPrefix(lines[i], indent+"#"); i++ {
+		lines[i] = indent + strings.TrimPrefix(lines[i], indent+"# ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+// the example shows the battery declaration, with its power and optional
+// state of charge, and the standing-policy section with the battery
+// threshold, each commented out and saying what leaving it unset means. As
+// shipped the site has no battery and no threshold; made live, the blocks
+// validate and declare a battery with its state of charge and an 80 %
+// threshold, and the battery alone, without the policy, validates too.
+func TestExampleShowsBatteryAndThreshold(t *testing.T) {
+	ex := readExample(t)
+	for _, says := range []string{
+		"Leave it out where the site has no battery",
+		"use sign: inverted where the\n  #   # battery reports charging as positive",
+		"Left out, or while its\n  #   # reading is missing or stale, the state of charge is unknown, which\n  #   # never stops a load",
+		"a value left out constrains\n# nothing",
+		"Left out, the battery claims no surplus: its\n#   # charging goes to loads whether or not its state of charge is known",
+		"a load's guaranteed\n#   # draw is served whatever the state of charge",
+	} {
+		if !strings.Contains(ex, says) {
+			t.Errorf("the example does not say %q", says)
+		}
+	}
+	shipped, err := ReadFile(examplePath, device.Compiled())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shipped.Site().Battery.Topic != "" || shipped.Policy().BatteryThresholdSet {
+		t.Error("the example as shipped declares a battery or a threshold")
+	}
+	live := uncomment(t, uncomment(t, ex, "  # battery:"), "# standing_policy:")
+	in, rep := Parse([]byte(live), device.Compiled())
+	if len(rep) > 0 {
+		t.Fatalf("the example's battery and standing-policy blocks, made live, are refused:\n%s", rep.Error())
+	}
+	st, p := in.Site(), in.Policy()
+	if st.Battery.Topic == "" || st.BatterySoC.Topic == "" || st.BatterySoC.Unit != "percent" || !p.BatteryThresholdSet || p.BatteryThresholdPct != 80 {
+		t.Errorf("made live, the example reads as battery %+v, state of charge %+v, policy %+v", st.Battery, st.BatterySoC, p)
+	}
+	if _, rep := Parse([]byte(uncomment(t, ex, "  # battery:")), device.Compiled()); len(rep) > 0 {
+		t.Errorf("the example's battery block alone, made live, is refused:\n%s", rep.Error())
+	}
 }

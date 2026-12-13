@@ -64,6 +64,12 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		MaxGap: t.MaxGap,
 		Smooth: t.SmoothWindow,
 	}
+	if b := in.site.Battery; b.Topic != "" {
+		soc := in.site.BatterySoC
+		sc.BatteryDeclared = true
+		sc.Battery = site.Bounds{MaxAge: b.Freshness, Min: b.MinW, Max: b.MaxW}
+		sc.SoC = site.Bounds{MaxAge: soc.Freshness, Min: soc.MinW, Max: soc.MaxW}
+	}
 	return core.Config{
 		Site: sc,
 		Load: core.Load{

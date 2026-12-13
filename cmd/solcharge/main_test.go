@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -29,6 +31,7 @@ const example = "../../examples/ocpp-charger.yaml"
 // the file and its place in it. It controls nothing: it reads the one file and
 // writes nothing beside it.
 func TestValidateCommand(t *testing.T) {
+	passwordSet(t)
 	var out, errOut bytes.Buffer
 	if code := run([]string{"validate", example}, &out, &errOut); code != exitOK {
 		t.Fatalf("the example: exit %d, want %d\n%s%s", code, exitOK, out.String(), errOut.String())
@@ -146,6 +149,7 @@ func TestRunRefusesWhatValidateRefuses(t *testing.T) {
 // loads, through their compiled drivers, until it is stopped; with no driver
 // for a load's device type it controls nothing and says why.
 func TestRunControlsThroughDrivers(t *testing.T) {
+	passwordSet(t)
 	var out, errOut bytes.Buffer
 	was := drivers["ocpp-charger"]
 	defer func() { drivers["ocpp-charger"] = was }()
@@ -158,6 +162,8 @@ func TestRunControlsThroughDrivers(t *testing.T) {
 	drivers["ocpp-charger"] = func(inst *config.Installation, _ clock.Clock, _ string, _ io.Writer) (map[string]load.Driver, func(), error) {
 		return map[string]load.Driver{inst.Loads()[0].Name: m}, func() {}, nil
 	}
+	fakeBroker(t, nil)
+	getenv = func(k string) (string, bool) { return "pw", k == config.PasswordEnv }
 	wait := stopped
 	defer func() { stopped = wait }()
 	stopped = func() {}
@@ -172,6 +178,190 @@ func TestRunControlsThroughDrivers(t *testing.T) {
 		if p.Command().W > 0 {
 			t.Errorf("the control mode, with no commissioning pass and no site reading, passed %+v", p.Command())
 		}
+	}
+}
+
+// link is a broker connection the control mode was given in a test.
+type link struct{ closed bool }
+
+func (l *link) Close() { l.closed = true }
+
+// fakeBroker stands in for the site's message broker for one test: each
+// connection is recorded and, where deliver is set, handed messages before
+// connect returns; the password environment variable reads as unset.
+func fakeBroker(t *testing.T, deliver func(func(broker.Message))) (*[]broker.Options, *link) {
+	t.Helper()
+	var seen []broker.Options
+	l := &link{}
+	was, wasEnv := connect, getenv
+	t.Cleanup(func() { connect, getenv = was, wasEnv })
+	getenv = func(string) (string, bool) { return "", false }
+	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
+		seen = append(seen, o)
+		if deliver != nil {
+			deliver(handle)
+		}
+		return l, nil
+	}
+	return &seen, l
+}
+
+// DEC-SITE-MEASUREMENTS-FROM-THE-BROKER, REQ-DECISION-TIMING-001.C1: the control mode connects to the broker
+// the installation configuration names, with its username and the password
+// from the environment or the password file, subscribes to every bound
+// measurement's topic, and hands each measurement that arrives to the control
+// loop, which decides on it at once; it disconnects when it stops. An
+// unreadable password file refuses the run.
+func TestRunReadsTheSiteFromTheBroker(t *testing.T) {
+	pw := filepath.Join(t.TempDir(), "pw")
+	if err := os.WriteFile(pw, []byte("s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := writeEdited(t, "  password_file: /etc/solcharge/broker-password\n", "  password_file: "+pw+"\n")
+	m := loadtest.New(load.Report{})
+	runs := 0
+	stubDriver(t, func() load.Driver {
+		if runs++; runs > 1 {
+			return loadtest.New(load.Report{}) // a later run's own
+		}
+		return m
+	})
+	var deliver func(broker.Message)
+	seen, l := fakeBroker(t, func(h func(broker.Message)) { deliver = h })
+	wait := stopped
+	defer func() { stopped = wait }()
+	before := 0
+	stopped = func() {
+		before = len(m.Sent())
+		deliver(broker.Message{Topic: "site/grid", Payload: []byte(`{"power": -500}`)})
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", path}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("%d connections, want 1", len(*seen))
+	}
+	o := (*seen)[0]
+	if o.URL != "tcp://broker.example:1883" || o.Username != "solcharge" || o.Password != "s3cret" || len(o.Topics) != 1 || o.Topics[0] != "site/grid" {
+		t.Errorf("connected with %+v", o)
+	}
+	if len(m.Sent()) != before+1 {
+		t.Errorf("a measurement that arrived was not decided on at once: %d commands before it, %d after", before, len(m.Sent()))
+	}
+	if !l.closed {
+		t.Error("the broker connection was not closed when the control mode stopped")
+	}
+
+	getenv = func(k string) (string, bool) { return "from-env", k == config.PasswordEnv }
+	stopped = func() {}
+	if code := run([]string{"run", path}, &out, &errOut); code != exitOK || (*seen)[1].Password != "from-env" {
+		t.Errorf("exit %d; the password from the environment was not used: %+v", code, (*seen)[1])
+	}
+
+	getenv = func(string) (string, bool) { return "", false }
+	errOut.Reset()
+	bad := writeEdited(t, "  password_file: /etc/solcharge/broker-password\n", "  password_file: "+pw+".absent\n")
+	out.Reset()
+	if code := run([]string{"run", bad}, &out, &errOut); code != exitRefused || !strings.Contains(out.String(), "broker password file") {
+		t.Errorf("an unreadable password file: exit %d, %q", code, out.String())
+	}
+}
+
+// passwordSet makes the password environment variable read as set, so the
+// example's password file, which a test host lacks, is not consulted.
+func passwordSet(t *testing.T) {
+	t.Helper()
+	was := getenv
+	t.Cleanup(func() { getenv = was })
+	getenv = func(k string) (string, bool) { return "x", k == config.PasswordEnv }
+}
+
+// JRN-CONFIGURE-SITE-001.C2: the validate command reports a broker password
+// file that cannot be read, like any other problem, when the password
+// environment variable is unset, and passes it where the variable is set.
+func TestValidateReportsUnreadablePasswordFile(t *testing.T) {
+	was := getenv
+	defer func() { getenv = was }()
+	getenv = func(string) (string, bool) { return "", false }
+	var out, errOut bytes.Buffer
+	if code := run([]string{"validate", example}, &out, &errOut); code != exitRefused || !strings.Contains(out.String(), "broker.password_file") {
+		t.Errorf("exit %d, %q: an unreadable password file was not reported", code, out.String())
+	}
+	out.Reset()
+	passwordSet(t)
+	if code := run([]string{"validate", example}, &out, &errOut); code != exitOK {
+		t.Errorf("exit %d, %q: with the password in the environment", code, out.String())
+	}
+}
+
+// JRN-CONFIGURE-SITE-001.C2: an unreadable password file is named in the same
+// report as every other problem, and counted with them.
+func TestValidateNamesPasswordFileWithOtherProblems(t *testing.T) {
+	was := getenv
+	defer func() { getenv = was }()
+	getenv = func(string) (string, bool) { return "", false }
+	raw, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Replace(string(raw), "  hard_limit_a: 63\n", "  hard_limit_a: 63\n  no_such_key: 1\n", 1)
+	if bad == string(raw) {
+		t.Fatal("example changed: cannot inject a problem")
+	}
+	path := filepath.Join(t.TempDir(), "site.yaml")
+	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"validate", path}, &out, &errOut); code != exitRefused {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(out.String(), "no_such_key") || !strings.Contains(out.String(), "broker.password_file") || !strings.Contains(errOut.String(), "2 problem(s)") {
+		t.Errorf("out %q err %q: want both problems named and counted 2", out.String(), errOut.String())
+	}
+}
+
+// REQ-FRESHNESS-001.C2, DEC-SITE-MEASUREMENTS-FROM-THE-BROKER: a broker that
+// cannot be reached at the start does not stop the run: the control loop runs
+// with no site reading, so no load is raised; when the broker appears the
+// readings arrive and the loop acts on them.
+func TestRunStartsWithBrokerUnreachable(t *testing.T) {
+	passwordSet(t)
+	addr := brokertest.FreeAddress(t)
+	path := writeEdited(t, "tcp://broker.example:1883", "tcp://"+addr)
+	m := loadtest.New(load.Report{})
+	stubDriver(t, func() load.Driver { return m })
+	wasRetry, wait := brokerRetry, stopped
+	defer func() { brokerRetry, stopped = wasRetry, wait }()
+	brokerRetry = 20 * time.Millisecond
+	var before, after int
+	stopped = func() {
+		time.Sleep(300 * time.Millisecond) // several failed attempts, loop running
+		for _, p := range m.Sent() {
+			if p.Command().W > 0 {
+				t.Errorf("with no broker, the loop passed %+v", p.Command())
+			}
+		}
+		before = len(m.Sent())
+		b := brokertest.StartAt(t, addr)
+		for end := time.Now().Add(10 * time.Second); len(m.Sent()) == before && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			b.Publish(t, "site/grid", []byte(`{"power": -500}`), false)
+		}
+		after = len(m.Sent())
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", path}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if before == 0 {
+		t.Error("the control loop did not run while the broker was unreachable")
+	}
+	if after == before {
+		t.Error("the loop did not act on readings once the broker appeared")
+	}
+	if !strings.Contains(errOut.String(), "Connect failed") {
+		t.Errorf("failed attempts were not logged: %q", errOut.String())
 	}
 }
 
@@ -205,6 +395,7 @@ func freePort(t *testing.T) string {
 // smart charging, so the system, which cannot command it, reports it and
 // leaves it drawing its own 32 A.
 func TestSimulateRunsASimulatedChargerAgainstTheSystem(t *testing.T) {
+	passwordSet(t)
 	port := freePort(t)
 	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+port+`"`)
 	was, wasEvery, wasSim := startSimulators, meterEvery, simulated
@@ -246,6 +437,8 @@ func TestSimulateRunsASimulatedChargerAgainstTheSystem(t *testing.T) {
 // DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT: the control mode never starts a
 // simulator.
 func TestControlModeNeverStartsASimulator(t *testing.T) {
+	fakeBroker(t, nil)
+	passwordSet(t)
 	path := writeEdited(t, `  listen: ":8887"`, `  listen: "127.0.0.1:`+freePort(t)+`"`)
 	was := startSimulators
 	defer func() { startSimulators = was }()
@@ -270,6 +463,7 @@ func TestControlModeNeverStartsASimulator(t *testing.T) {
 // artefact runs, and the example, with every commented-out setting outside
 // the tuning section set as shown, is accepted.
 func TestShippedDocsNameRealCommandsAndSettings(t *testing.T) {
+	passwordSet(t)
 	b, err := os.ReadFile(example)
 	if err != nil {
 		t.Fatal(err)
@@ -331,4 +525,16 @@ func (s *safeBuf) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+// stubDriver compiles, for one test, a charger driver that gives every
+// installation's first load the driver mk makes; the compiled driver is
+// restored after.
+func stubDriver(t *testing.T, mk func() load.Driver) {
+	t.Helper()
+	was := drivers["ocpp-charger"]
+	t.Cleanup(func() { drivers["ocpp-charger"] = was })
+	drivers["ocpp-charger"] = func(inst *config.Installation, _ clock.Clock, _ string, _ io.Writer) (map[string]load.Driver, func(), error) {
+		return map[string]load.Driver{inst.Loads()[0].Name: mk()}, func() {}, nil
+	}
 }

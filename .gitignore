@@ -23,3 +23,4 @@ CLAUDE.local.md
 # stage0-build scratch (readiness reports, prompts, dispatch outputs) and its shared metrics log
 .stage0/
 .staircase/stage0-metrics.jsonl
+/solcharge

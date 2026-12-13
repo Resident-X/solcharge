@@ -74,6 +74,39 @@ type Config struct {
 	// Smooth is the span of the recent mean of surplus: each sample's mean
 	// covers the samples received no more than Smooth before it.
 	Smooth time.Duration
+	// BatteryDeclared is set where the site declares a battery
+	// (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED): its power measurement is
+	// then required, bounded by Battery, and SoC bounds its optional state of
+	// charge, in percent.
+	BatteryDeclared bool
+	Battery, SoC    Bounds
+}
+
+// Threshold is the standing policy's battery threshold, a state of charge in
+// percent; Set is false while the policy sets none, which constrains nothing
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+type Threshold struct {
+	Set     bool
+	Percent float64
+}
+
+// Offered reports whether the standing policy offers a declared battery's
+// charging to surplus-drawn power at now: always where it sets no threshold,
+// and otherwise only while the state of charge is fresh and at or above it. A
+// state of charge that is stale or missing is unknown, and an unknown one is
+// below every threshold (REQ-BATTERY-PRIORITY-001.C3); it never makes surplus
+// stale.
+func (c Config) Offered(th Threshold, soc Reading, now time.Time) bool {
+	return !th.Set || c.SoC.Fresh(soc, now) && soc.Value >= th.Percent
+}
+
+// Offer is what the decision step tells the window about a declared battery's
+// charging for one tick: whether the standing policy offers it to
+// surplus-drawn power ([Config.Offered]), and the load's guaranteed draw
+// (DEF-GUARANTEED-DRAW), the import it entitles.
+type Offer struct {
+	Charging    bool
+	GuaranteedW float64
 }
 
 // Inputs are the site measurements injected for one tick.
@@ -84,12 +117,23 @@ type Inputs struct {
 	// freshness never depend on it, so a stale or absent PV reading changes
 	// nothing.
 	PV Reading
+	// Battery is a declared site battery's power in watts, positive while it
+	// discharges and negative while it charges, and SoC its state of charge
+	// in percent, which is optional. Both are ignored where the site declares
+	// no battery.
+	Battery, SoC Reading
+	// Offer is the decision step's word on the battery's charging for this
+	// tick; it is no measurement.
+	Offer Offer
 }
 
 // Fresh reports whether the site's required measurements are fresh at now,
-// judged for the site as a whole.
+// judged for the site as a whole: the grid's, and a declared battery's power,
+// so a stale battery measurement makes surplus stale
+// (REQ-BATTERY-SURPLUS-001.C3). The battery's state of charge is not
+// required.
 func (c Config) Fresh(in Inputs, now time.Time) bool {
-	return c.Grid.Fresh(in.Grid, now)
+	return c.Grid.Fresh(in.Grid, now) && (!c.BatteryDeclared || c.Battery.Fresh(in.Battery, now))
 }
 
 // Run is the unbroken run of fresh site measurements that sustained surplus
@@ -172,6 +216,79 @@ type Sample struct {
 	// as a range: every rule reads the load's draw at a site measurement from
 	// it alone (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	Draw Range
+	// BatteryW is a declared battery's power when the site measurement was
+	// taken, positive while it discharges: the higher of its measurements
+	// just before and after it, so its charging is counted at the lowest and
+	// its discharge at the highest they allow
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). CountW is
+	// what the battery adds to the grid reading as import ([Sample.ImportW]),
+	// which the cut and the floor hold's import read, and OffW what it takes
+	// off surplus (W). All three are zero where no battery is declared. See
+	// [Config.count].
+	BatteryW, CountW, OffW float64
+}
+
+// ImportW is the import the site measurement shows for control: its grid
+// reading, with a declared battery's discharge counted as import and the
+// charging that counts as surplus taken off (Sample.CountW). The import caps
+// never read it: they judge the grid reading alone
+// (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT).
+func (x Sample) ImportW() float64 { return x.GridW + x.CountW }
+
+// GridSurplusW is the surplus the grid reading alone shows, with the load
+// counted as W counts it: what the headroom under an import cap reads
+// (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT).
+func (x Sample) GridSurplusW() float64 { return x.W + x.OffW }
+
+// entitledW is the grid import the load's guaranteed draw entitles at the
+// site measurement under offer o: the lower of the load's draw and its
+// guaranteed draw, never below zero. The draw is the lowest its range allows
+// (the lower end, as the ends can cross while the measurement awaits the
+// load's next reading), so the entitlement is never counted larger than it
+// can have been (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+// It is the one condition on which a declared battery's charging counts as
+// surplus ([Config.count], DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+func (x Sample) entitledW(o Offer) float64 {
+	return math.Max(math.Min(math.Min(x.Draw.LowW, x.Draw.HighW), o.GuaranteedW), 0)
+}
+
+// count is x with what a declared battery adds to its import and takes off
+// its surplus, from the battery's power at the measurement (BatteryW) and the
+// offer, and its surplus W from them: the load's draw at the low end of its
+// range less the grid reading and what the battery takes off. It is the one
+// rule for counting the battery
+// (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED, REQ-BATTERY-SURPLUS-001):
+//
+//   - Discharge counts as import (CountW), and never as surplus: surplus is
+//     at most the load's draw less the discharge, whatever the grid
+//     exports, so no surplus-drawn power is raised while the battery
+//     discharges, and a cut reduces it as for the same grid import
+//     (REQ-BATTERY-SURPLUS-001.C2, DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT).
+//   - Charging counts as surplus only where the standing policy offers it
+//     (Offer.Charging) and the grid shows no import beyond entitlement: its
+//     import is no more than the import the load's guaranteed draw entitles,
+//     the lower of the load's draw and its guaranteed draw, never below
+//     zero ([Sample.entitledW]). With no guaranteed draw any import means the
+//     charging does not count, so a battery that keeps charging from the
+//     grid never makes surplus for a start or a rise
+//     (REQ-BATTERY-SURPLUS-001.C1, REQ-BATTERY-PRIORITY-001.C3). Charging not offered is left to the
+//     battery: it restrains only surplus-drawn power, since the guaranteed
+//     draw is taken whatever the surplus (REQ-BATTERY-PRIORITY-001.C4).
+//
+// With no battery declared nothing is counted, so W is the load's draw less
+// the grid reading, as before.
+func (c Config) count(x Sample, o Offer) Sample {
+	x.CountW, x.OffW = 0, 0
+	if c.BatteryDeclared {
+		switch b := x.BatteryW; {
+		case b > 0:
+			x.CountW, x.OffW = b, b+math.Max(-x.GridW, 0)
+		case b < 0 && o.Charging && x.GridW <= x.entitledW(o):
+			x.CountW, x.OffW = b, b
+		}
+	}
+	x.W = x.Draw.LowW - x.GridW - x.OffW
+	return x
 }
 
 // Range is the load's draw at a site measurement: the lowest and the highest
@@ -325,11 +442,23 @@ func (c Commands) FollowedBy(taken time.Time, drawW float64) bool {
 // mid-change and the commands given after it are read again when it is
 // paired, so a cut made on it never lifts its cap. BeforeAt is when the
 // measurement just before it, BeforeW, was taken.
+//
+// Where the site declares a battery, a site measurement also waits for the
+// battery's next measurement after it, so its battery power is counted from
+// its measurements either side (Sample.BatteryW): Drawn is set once the
+// load's draw is paired (or found unmeasured) and its Sample.Draw final, and
+// BatteryPaired once the battery's is. Until then BatteryW is the battery's
+// measurement just before it (BatteryBeforeW, where BatteryBefore is set),
+// the most surplus it can show. It becomes a sample once both are paired.
 type Awaiting struct {
 	Sample
 	BeforeW  float64
 	BeforeAt time.Time
 	Commands Commands
+
+	Drawn, BatteryPaired bool
+	BatteryBefore        bool
+	BatteryBeforeW       float64
 }
 
 // Window is the bounded window of surplus samples since the site's
@@ -349,14 +478,20 @@ type Window struct {
 	Awaiting []Awaiting
 	// Draw is the newest fresh measurement of the load's draw seen at an
 	// earlier tick, the draw just before a site measurement that arrives
-	// after it; zero once a tick sees the draw stale.
-	Draw Reading
+	// after it; zero once a tick sees the draw stale. Battery is the same for
+	// a declared battery's power.
+	Draw, Battery Reading
 	// EvidenceSince is the receive time of the oldest site measurement that
 	// counts as evidence for a start or rise: the current run's start, or,
 	// with no run in progress, a time later than every site measurement the
 	// window holds, so none does. Entries received before it are kept for
 	// estimation only. Zero: every entry counts.
 	EvidenceSince time.Time
+	// Offer is the offer a declared battery's entries are counted under, and
+	// OfferSince the tick at which it last changed how they count; no entry
+	// received before OfferSince counts as evidence (see [NextWindow]).
+	Offer      Offer
+	OfferSince time.Time
 }
 
 // Evidence is the window as evidence for a start or rise, for the swing of a
@@ -370,7 +505,7 @@ func (w Window) Evidence() Window {
 	if w.EvidenceSince.IsZero() {
 		return w
 	}
-	e := Window{Draw: w.Draw, EvidenceSince: w.EvidenceSince}
+	e := Window{Draw: w.Draw, Battery: w.Battery, EvidenceSince: w.EvidenceSince}
 	for _, x := range w.Samples {
 		if !x.At.Before(w.EvidenceSince) {
 			e.Samples = append(e.Samples, x)
@@ -423,12 +558,27 @@ func (w Window) Latest() (s Sample, ok bool) {
 // only lower a start or rise, never justify one. ok is false when none
 // awaits.
 func (w Window) Ceiling() (ceilW float64, ok bool) {
+	return w.lowestAwaiting(func(x Sample) float64 { return x.W })
+}
+
+// GridCeiling is [Window.Ceiling] over the surplus the grid reading alone
+// shows ([Sample.GridSurplusW]): what the headroom under an import cap reads
+// of the awaiting site measurements
+// (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT). ok is false when none awaits.
+func (w Window) GridCeiling() (ceilW float64, ok bool) {
+	return w.lowestAwaiting(Sample.GridSurplusW)
+}
+
+// lowestAwaiting is the lowest of the awaiting site measurements' surplus as
+// of reads it, each counted at the most it can show once paired: the one
+// pairing rule both ceilings read. ok is false when none awaits.
+func (w Window) lowestAwaiting(of func(Sample) float64) (lowW float64, ok bool) {
 	for i, a := range w.Awaiting {
-		if x := a.W; i == 0 || x < ceilW {
-			ceilW = x
+		if x := of(a.Sample); i == 0 || x < lowW {
+			lowW = x
 		}
 	}
-	return ceilW, len(w.Awaiting) > 0
+	return lowW, len(w.Awaiting) > 0
 }
 
 // At is the entry for the site measurement received at the given time: its
@@ -455,7 +605,7 @@ func (w Window) At(at time.Time) (s Sample, ok bool) {
 // evidence: it tells what the load's next measurement could at most make of
 // the window.
 func (w Window) Provisional() Window {
-	p := Window{Samples: append([]Sample(nil), w.Samples...), Draw: w.Draw, EvidenceSince: w.EvidenceSince}
+	p := Window{Samples: append([]Sample(nil), w.Samples...), Draw: w.Draw, Battery: w.Battery, EvidenceSince: w.EvidenceSince}
 	for _, a := range w.Awaiting {
 		p.Samples = append(p.Samples, a.Sample)
 	}
@@ -530,6 +680,24 @@ func (w Window) Provisional() Window {
 // bridged, within that bound. A sample's recent mean covers the samples of
 // the run it was paired in only.
 //
+// It is also the one place a site measurement is combined with a declared
+// battery's: each counts the battery's power at the higher of its
+// measurements just before and after it (Sample.BatteryW), so a start or
+// rise counts its charging at the lowest and a cut its discharge at the
+// highest they allow, and waits as an awaiting measurement until the
+// battery's next measurement arrives, counted meanwhile at the one before. The
+// battery is then counted by the one rule, [Config.count], as the tick's offer
+// says; while it is declared every sample is counted again on each tick, so
+// none rests on charging the offer no longer makes. Where the offer changes
+// how the battery counts (charging becomes offered or stops being offered,
+// as the threshold is crossed or the state of charge becomes known or
+// unknown, or the entitlement changes the count of an entry held), only site
+// measurements received from that tick on count as evidence: a start or rise
+// never rests on a measurement taken under a different offer, so it waits
+// the configured sustain time from the change. A stale battery
+// measurement makes the site's measurements stale ([Config.Fresh]), so the
+// window is empty.
+//
 // A sample is mid-change when its site measurement was mid-change when first
 // seen or is when paired: a later change can leave its site measurement
 // before that change.
@@ -545,100 +713,233 @@ func NextWindow(cfg Config, prev Window, run Run, in Inputs, draw Reading, drawB
 	drawFresh := drawB.Fresh(draw, now)
 	ss := append([]Sample(nil), prev.Samples...)
 	aw := append([]Awaiting(nil), prev.Awaiting...)
-	// since: the oldest site measurement that counts as evidence, the run's
-	// start; with no run, none does.
-	since := run.Last.Add(time.Nanosecond)
-	if run.Active() {
-		since = run.Start
+	since := runSince(run)
+	offerSince := prev.OfferSince
+	if cfg.BatteryDeclared {
+		// The offer can change between ticks (the threshold, the state of
+		// charge, the guaranteed draw). Where it changes how any entry held
+		// counts, evidence restarts at this tick, so no start or rise rests
+		// on a measurement taken under a different offer.
+		if cfg.offerChanged(ss, aw, prev.Offer, in.Offer) {
+			offerSince = now
+		}
+		if offerSince.After(since) {
+			since = offerSince
+		}
+		// Every sample counts the battery as it is offered now: none rests
+		// on charging no longer offered.
+		for i := range ss {
+			ss[i] = cfg.withMean(ss[:i], cfg.count(ss[i], in.Offer), since)
+		}
 	}
 	at := in.Grid.Received
-	// first: a site measurement of the run seen for the first time.
+	unmeasuredW := unmeasured(drawB)
+	pairDraw(aw, draw, drawFresh, unmeasuredW, commands)
+	bat := in.Battery
+	cfg.pairBattery(aw, bat)
+	if firstSeen(run, at, ss, aw) {
+		e := newAwaiting(at, in.Grid.Value, prev.Draw, draw, drawFresh, drawB, unmeasuredW, commands(at))
+		e.BatteryPaired = !cfg.BatteryDeclared
+		if cfg.BatteryDeclared {
+			cfg.batteryAround(&e, prev.Battery, bat)
+		}
+		aw = append(aw, e)
+	}
+	ss, aw = cfg.settle(ss, aw, in.Offer, since)
+	if !drawFresh {
+		draw = Reading{}
+	}
+	w := trim(ss, aw, draw, keep)
+	if cfg.BatteryDeclared {
+		w.Battery = bat
+	}
+	w.EvidenceSince = since
+	if cfg.BatteryDeclared {
+		w.Offer, w.OfferSince = in.Offer, offerSince
+	}
+	return w
+}
+
+// runSince is the oldest site measurement that counts as evidence, the run's
+// start; with no run, none does.
+func runSince(run Run) time.Time {
+	if run.Active() {
+		return run.Start
+	}
+	return run.Last.Add(time.Nanosecond)
+}
+
+// offerChanged tells whether the offer changing from was to now changes how
+// any entry held counts: the one rule by which evidence restarts on an offer
+// change.
+func (c Config) offerChanged(ss []Sample, aw []Awaiting, was, now Offer) bool {
+	changed := len(ss)+len(aw) > 0 && was.Charging != now.Charging
+	for _, x := range ss {
+		changed = changed || c.count(x, was).CountW != c.count(x, now).CountW
+	}
+	for _, a := range aw {
+		changed = changed || c.count(a.Sample, was).CountW != c.count(a.Sample, now).CountW
+	}
+	return changed
+}
+
+// firstSeen tells whether the site measurement received at at is one of the
+// run seen for the first time.
+func firstSeen(run Run, at time.Time, ss []Sample, aw []Awaiting) bool {
 	first := run.Active() && !at.Before(run.Start)
 	if n := len(aw); n > 0 {
 		first = first && at.After(aw[n-1].At)
 	} else if n := len(ss); n > 0 {
 		first = first && at.After(ss[n-1].At)
 	}
-	// unmeasuredW is the load's draw counted where no measurement bounds it.
-	unmeasuredW := 0.0
+	return first
+}
+
+// unmeasured is the load's draw counted where no measurement bounds it: the
+// lower bound of its plausible range, or zero if that bound is not below zero.
+func unmeasured(drawB Bounds) float64 {
 	if drawB.Min < 0 {
-		unmeasuredW = drawB.Min
+		return drawB.Min
 	}
-	// pair makes a site measurement whose grid reading is gridW a sample, the
-	// load's draw counted at lowW at the low end of its range and at the
-	// greatest of measured, the measurements of its draw either side (the one
-	// before as Commands.highOf counts it), at the high end. followed tells whether measured holds one taken at or after
-	// the site measurement that follows it (see Commands.FollowedBy); where
-	// none does, or the site measurement was taken mid-change, the commands
-	// raise the high end too.
-	pair := func(at time.Time, c Commands, gridW, lowW float64, followed bool, measured ...float64) {
-		r := Range{LowW: lowW}
-		if !followed || c.MidChange {
-			r.HighW = c.HighW
-		}
-		for _, m := range measured {
-			r.HighW = math.Max(r.HighW, m)
-		}
-		ss = append(ss, cfg.withMean(ss, Sample{At: at, GridW: gridW, W: lowW - gridW, MidChange: c.MidChange, Draw: r}, since))
+	return 0
+}
+
+// drawn is the range of the load's draw at a site measurement, counted at
+// lowW at the low end and at the greatest of measured, the measurements of
+// its draw either side (the one before as Commands.highOf counts it), at the
+// high end. followed tells whether measured holds one taken at or after the
+// site measurement that follows it (see Commands.FollowedBy); where none
+// does, or the site measurement was taken mid-change, the commands raise the
+// high end too.
+func drawn(c Commands, lowW float64, followed bool, measured ...float64) Range {
+	r := Range{LowW: lowW}
+	if !followed || c.MidChange {
+		r.HighW = c.HighW
 	}
-	// The load's draw measured at or after an awaiting site measurement
-	// pairs it at the lower of before and after; with the draw stale, none
-	// will, so each counts the draw at its lowest.
-	k := 0
-	for ; k < len(aw); k++ {
-		a := aw[k]
+	for _, m := range measured {
+		r.HighW = math.Max(r.HighW, m)
+	}
+	return r
+}
+
+// pairDraw pairs the awaiting site measurements with the load's draw: its
+// measurement at or after an awaiting site measurement pairs it at the lower
+// of before and after; with the draw stale, none will, so each counts the
+// draw at its lowest.
+func pairDraw(aw []Awaiting, draw Reading, drawFresh bool, unmeasuredW float64, commands func(time.Time) Commands) {
+	for k := range aw {
+		a := &aw[k]
+		if a.Drawn {
+			continue
+		}
 		c, cur := a.Commands, commands(a.At)
 		c.MidChange, c.Later = a.MidChange || cur.MidChange, cur.Later
 		beforeHighW := c.highOf(a.BeforeAt, a.BeforeW)
 		if !drawFresh {
-			pair(a.At, c, a.GridW, unmeasuredW, false, beforeHighW)
+			a.Draw = drawn(c, unmeasuredW, false, beforeHighW)
 		} else if !draw.Received.Before(a.At) {
-			pair(a.At, c, a.GridW, math.Min(a.BeforeW, draw.Value), c.FollowedBy(draw.Received, draw.Value), beforeHighW, draw.Value)
+			a.Draw = drawn(c, math.Min(a.BeforeW, draw.Value), c.FollowedBy(draw.Received, draw.Value), beforeHighW, draw.Value)
 		} else {
 			break
 		}
+		a.MidChange, a.Drawn = c.MidChange, true
+	}
+}
+
+// pairBattery pairs the awaiting site measurements with a declared battery's
+// measurement at or after each. The battery is fresh here: a stale one
+// empties the window.
+func (c Config) pairBattery(aw []Awaiting, bat Reading) {
+	for k := range aw {
+		a := &aw[k]
+		if a.BatteryPaired || !c.BatteryDeclared {
+			a.BatteryPaired = true
+			continue
+		}
+		if bat.Received.Before(a.At) {
+			break
+		}
+		a.pairBatteryWith(bat.Value)
+	}
+}
+
+// pairBatteryWith pairs a with the battery's measurement after it, counting
+// the battery's power at the higher of its measurements just before and after
+// the site measurement: the one battery pairing rule.
+func (a *Awaiting) pairBatteryWith(afterW float64) {
+	a.BatteryW, a.BatteryPaired = afterW, true
+	if a.BatteryBefore {
+		a.BatteryW = math.Max(a.BatteryBeforeW, afterW)
+	}
+}
+
+// newAwaiting is the entry for a site measurement of gridW received at at,
+// seen for the first time, with the load's draw paired as far as this tick's
+// measurement draw (and prevDraw, the one an earlier tick saw) allow; c is
+// what the load's commands say about its draw then.
+func newAwaiting(at time.Time, gridW float64, prevDraw, draw Reading, drawFresh bool, drawB Bounds, unmeasuredW float64, c Commands) Awaiting {
+	e := Awaiting{Sample: Sample{At: at, GridW: gridW, MidChange: c.MidChange}}
+	// The load's draw just before the site measurement: this tick's
+	// reading when it is no newer, else the one an earlier tick saw.
+	before := draw
+	if draw.Received.After(at) {
+		before = prevDraw
+	}
+	// after: the load's draw measured at or after the site measurement,
+	// where this tick has one.
+	after := drawFresh && !draw.Received.Before(at)
+	switch {
+	case !drawFresh || before.Received.IsZero() || before.Received.After(at) || at.Sub(before.Received) >= drawB.MaxAge:
+		if after {
+			e.Draw = drawn(c, unmeasuredW, c.FollowedBy(draw.Received, draw.Value), draw.Value)
+		} else {
+			e.Draw = drawn(c, unmeasuredW, false)
+		}
+		e.Drawn = true
+	case after:
+		e.Draw = drawn(c, math.Min(before.Value, draw.Value), c.FollowedBy(draw.Received, draw.Value),
+			c.highOf(before.Received, before.Value), draw.Value)
+		e.Drawn = true
+	default:
+		e.Draw = Range{LowW: before.Value, HighW: math.Max(c.highOf(before.Received, before.Value), c.HighW)}
+		e.BeforeW, e.BeforeAt, e.Commands = before.Value, before.Received, c
+	}
+	return e
+}
+
+// batteryAround records on e, a site measurement seen for the first time, a
+// declared battery's measurement just before it, as for the load's draw (this
+// tick's bat when no newer, else prevBat, the one an earlier tick saw), and
+// pairs it with bat where bat is at or after it.
+func (c Config) batteryAround(e *Awaiting, prevBat, bat Reading) {
+	bb := bat
+	if bat.Received.After(e.At) {
+		bb = prevBat
+	}
+	if !bb.Received.IsZero() && !bb.Received.After(e.At) && e.At.Sub(bb.Received) < c.Battery.MaxAge {
+		e.BatteryBefore, e.BatteryBeforeW, e.BatteryW = true, bb.Value, bb.Value
+	}
+	if !bat.Received.Before(e.At) {
+		e.pairBatteryWith(bat.Value)
+	}
+}
+
+// settle makes a sample of each site measurement, oldest first, once every
+// measurement it waits for is paired, and counts each awaiting one under the
+// offer with its mean taken over the samples and the awaiting measurements
+// before it.
+func (c Config) settle(ss []Sample, aw []Awaiting, offer Offer, since time.Time) ([]Sample, []Awaiting) {
+	k := 0
+	for ; k < len(aw) && aw[k].Drawn && aw[k].BatteryPaired; k++ {
+		ss = append(ss, c.withMean(ss, c.count(aw[k].Sample, offer), since))
 	}
 	aw = append([]Awaiting(nil), aw[k:]...)
-	if first {
-		c := commands(at)
-		// The load's draw just before the site measurement: this tick's
-		// reading when it is no newer, else the one an earlier tick saw.
-		before := draw
-		if draw.Received.After(at) {
-			before = prev.Draw
-		}
-		// after: the load's draw measured at or after the site measurement,
-		// where this tick has one.
-		after := drawFresh && !draw.Received.Before(at)
-		switch {
-		case !drawFresh || before.Received.IsZero() || before.Received.After(at) || at.Sub(before.Received) >= drawB.MaxAge:
-			if after {
-				pair(at, c, in.Grid.Value, unmeasuredW, c.FollowedBy(draw.Received, draw.Value), draw.Value)
-			} else {
-				pair(at, c, in.Grid.Value, unmeasuredW, false)
-			}
-		case after:
-			pair(at, c, in.Grid.Value, math.Min(before.Value, draw.Value), c.FollowedBy(draw.Received, draw.Value),
-				c.highOf(before.Received, before.Value), draw.Value)
-		default:
-			r := Range{LowW: before.Value, HighW: math.Max(c.highOf(before.Received, before.Value), c.HighW)}
-			s := Sample{At: at, GridW: in.Grid.Value, W: before.Value - in.Grid.Value, MidChange: c.MidChange, Draw: r}
-			aw = append(aw, Awaiting{Sample: s, BeforeW: before.Value, BeforeAt: before.Received, Commands: c})
-		}
-	}
-	// An awaiting measurement's mean is taken over the samples and the
-	// awaiting measurements before it.
 	prior := append([]Sample(nil), ss...)
 	for i := range aw {
-		aw[i].Sample = cfg.withMean(prior, aw[i].Sample, since)
+		aw[i].Sample = c.withMean(prior, c.count(aw[i].Sample, offer), since)
 		prior = append(prior, aw[i].Sample)
 	}
-	if !drawFresh {
-		draw = Reading{}
-	}
-	w := trim(ss, aw, draw, keep)
-	w.EvidenceSince = since
-	return w
+	return ss, aw
 }
 
 // withMean returns s with its recent mean over the samples before it,

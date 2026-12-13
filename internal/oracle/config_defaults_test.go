@@ -86,7 +86,9 @@ func TestTuningDefaultsMatchPredecessor(t *testing.T) {
 		"DRAW_MAX", ftoa(maxPlausibleEVW),
 		"CAP_TIME", CeilingHold.String(),
 		"GRACE", p.StaleGrace.String(),
-	).Replace(`site:
+	).Replace(`broker:
+  url: tcp://broker.invalid:1883
+site:
   hard_limit_a: 63
   import_limit_w: 0
   import_limit_time: CAP_TIME
