@@ -28,3 +28,7 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-LEVELS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 brief reviewer (crun-8c8a526da58b3198)
+  fingerprint: 3e704d2e81886926798ce0c911f29f735a619a80fc1db2c72f8f881d8e4097a8
+  gating_profile: ""
