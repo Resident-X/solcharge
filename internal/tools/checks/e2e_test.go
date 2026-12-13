@@ -1,11 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fixture writes files into dir.
@@ -22,20 +26,19 @@ func fixture(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// gitIsolated keeps the host's git configuration out of every git the test
-// runs, its own and the tool's, so a maintainer's settings (diff.renames=false,
-// core.quotePath=false) cannot mask a regression.
-// SOL-CORE-FOUNDATION.C1: the change detection is proven against git's defaults.
-var gitIsolated = []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
-
-func git(t *testing.T, dir string, args ...string) {
+// buildChecks builds the tool into a temporary directory.
+func buildChecks(t *testing.T) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), gitIsolated...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
+	for _, tool := range []string{"go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not installed", tool)
+		}
 	}
+	bin := filepath.Join(t.TempDir(), "checks")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("building the tool: %v\n%s", err, out)
+	}
+	return bin
 }
 
 // checks runs the built tool in dir and returns its output and exit code.
@@ -43,7 +46,7 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(append(os.Environ(), "GOWORK=off", "GOFLAGS="), gitIsolated...), env...)
+	cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS="), env...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -55,139 +58,260 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 }
 
 // SOL-CORE-FOUNDATION.C1, .C2: end to end in a throwaway module, round runs
-// only the fast tests of the packages a branch affects, compiles every test
-// (slow and unaffected ones included) without running slow ones, fails a fast
-// test over the per-test budget naming it, fails checks over the build
-// budget, selects both packages of a rename, selects the package of a
-// test-data file whose name git would quote or a space would cut, committed
-// or untracked, and selects everything on a module-file change; full runs the slow tests too
-// and names each failure with its platform in the log and the run summary.
-// Slow: it builds and runs go and git many times.
+// the fast tests, compiles every test (slow ones included) without running
+// slow ones, fails a fast test over the per-test budget naming it, and fails
+// checks over the build budget; full runs the slow tests too and names each
+// failure with its platform in the log and the run summary.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C2: the round fails a fast suite over the
+// suite budget, naming its total and its slowest tests.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C4: the tool refuses to run without its
+// tuning flags, and takes no comparison base.
+// Slow: it builds and runs go many times.
 // PER-MAINTAINER-001.C5
 func TestChecksEndToEnd(t *testing.T) {
 	if testing.Short() {
-		t.Skip("slow: runs go and git in a throwaway module")
+		t.Skip("slow: runs go in a throwaway module")
 	}
-	for _, tool := range []string{"git", "go"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s not installed", tool)
-		}
-	}
-	bin := filepath.Join(t.TempDir(), "checks")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("building the tool: %v\n%s", err, out)
-	}
+	bin := buildChecks(t)
 	dir := t.TempDir()
 	fixture(t, dir, map[string]string{
-		"go.mod":             "module example.com/fx\n\ngo 1.26\n",
-		"a/a.go":             "package a\n\nfunc A() int { return 1 }\n",
-		"a/testdata/day.txt": "a recorded day\n",
+		"go.mod": "module example.com/fx\n\ngo 1.26\n",
+		"a/a.go": "package a\n\nfunc A() int { return 1 }\n",
 		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\n" +
 			"func TestSlowA(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n\tt.Fatal(\"slow test ran\")\n}\n",
 		"b/b.go":      "package b\n\nimport \"example.com/fx/a\"\n\nfunc B() int { return a.A() }\n",
 		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
 		"c/c.go":      "package c\n",
-		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { t.Fatal(\"unaffected package ran\") }\n",
+		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {\n\tif !testing.Short() {\n\t\tt.Fatal(\"slow part ran\")\n\t}\n}\n",
 	})
-	git(t, dir, "init", "-q", "-b", "main")
-	git(t, dir, "add", ".")
-	git(t, dir, "commit", "-q", "-m", "base")
-	git(t, dir, "checkout", "-q", "-b", "change")
+	round := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}
+	p := platform()
 
-	round := []string{"round", "-base", "main", "-build-budget", "60s", "-test-budget", "1s"}
-
-	// SOL-CORE-FOUNDATION.C1: a committed rename of a test-data file out of a
-	// into b changes both packages: a, which lost the file, is selected
-	// along with b, not only the destination's package.
-	fixture(t, dir, map[string]string{"b/testdata/day.txt": "a recorded day\n"})
-	if err := os.Remove(filepath.Join(dir, "a/testdata/day.txt")); err != nil {
-		t.Fatal(err)
-	}
-	git(t, dir, "add", "-A")
-	git(t, dir, "commit", "-q", "-m", "move a's test data to b")
+	// The fast tests pass; a's slow test is skipped.
 	out, code := checks(t, bin, dir, nil, round...)
-	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
-		t.Fatalf("rename out of a: exit %d\n%s", code, out)
-	}
-	git(t, dir, "branch", "-f", "main", "HEAD") // the rename is no longer part of the change
-
-	// SOL-CORE-FOUNDATION.C1: a test-data file whose name has non-ASCII bytes
-	// and a space (git quotes the one by default, a space splits the other)
-	// selects its package, untracked and then committed.
-	fixture(t, dir, map[string]string{"a/testdata/café day.json": "{}\n"})
-	out, code = checks(t, bin, dir, nil, round...)
-	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
-		t.Fatalf("untracked café day.json in a: exit %d\n%s", code, out)
-	}
-	git(t, dir, "add", "-A")
-	git(t, dir, "commit", "-q", "-m", "a recorded day with a quoted name")
-	out, code = checks(t, bin, dir, nil, round...)
-	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
-		t.Fatalf("committed café day.json in a: exit %d\n%s", code, out)
-	}
-	git(t, dir, "branch", "-f", "main", "HEAD") // the new file is no longer part of the change
-
-	// A change to a: a and b are tested, c is not, a's slow test is skipped.
-	fixture(t, dir, map[string]string{"a/a.go": "package a\n\nfunc A() int { return 2 }\n"})
-	out, code = checks(t, bin, dir, nil, round...)
-	if code != 0 || !strings.Contains(out, "affected packages (2 of 3): example.com/fx/a example.com/fx/b\n") {
-		t.Fatalf("change to a: exit %d\n%s", code, out)
+	if code != 0 || !strings.Contains(out, "Build checks: all passed on "+p) {
+		t.Fatalf("clean round: exit %d\n%s", code, out)
 	}
 
-	// A compile error in a slow test of an unaffected package fails the
-	// checks: every build compiles every test.
+	// SOL-MAINT-CACHED-BUILD-CHECKS.C4: a missing tuning flag, or the
+	// comparison base the round no longer takes, refuses to run.
+	for _, args := range [][]string{
+		{"round", "-build-budget", "60s", "-test-budget", "1s"},
+		append([]string{"round", "-base", "main"}, round[1:]...),
+		{"daily"},
+	} {
+		if out, code := checks(t, bin, dir, nil, args...); code != 2 || strings.Contains(out, "== go") {
+			t.Errorf("%q: exit %d, want a refusal before any check\n%s", args, code, out)
+		}
+	}
+
+	// A compile error in a slow test fails the checks: every build compiles
+	// every test.
 	fixture(t, dir, map[string]string{"c/slow_test.go": "package c\n\nimport \"testing\"\n\nfunc TestSlowC(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tundefined()\n}\n"})
-	git(t, dir, "add", "c/slow_test.go")
-	git(t, dir, "commit", "-q", "-m", "broken slow test") // a/a.go stays an uncommitted change
-	git(t, dir, "branch", "-f", "main", "HEAD")           // so c is not part of the change
 	out, code = checks(t, bin, dir, nil, round...)
-	if code == 0 || !strings.Contains(out, "affected packages (2 of 3)") || !strings.Contains(out, "(go vet ./... failed)") {
-		t.Fatalf("broken slow test in an unaffected package: exit %d\n%s", code, out)
+	if code == 0 || !strings.Contains(out, marker+p+" (go vet ./... failed)") {
+		t.Fatalf("broken slow test: exit %d\n%s", code, out)
 	}
-	if err := os.Remove(filepath.Join(dir, "c/slow_test.go")); err != nil {
-		t.Fatal(err)
-	}
+	fixture(t, dir, map[string]string{"c/slow_test.go": "package c\n\nimport \"testing\"\n\nfunc TestSlowC(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tt.Fatal(\"slow test ran\")\n}\n"})
 
 	// A fast test over the per-test budget fails, named with its time.
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n"})
-	out, code = checks(t, bin, dir, nil, "round", "-base", "main", "-test-budget", "100ms")
+	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms")
 	if code == 0 || !strings.Contains(out, "over budget: b TestB took") || !strings.Contains(out, "over the per-test budget of 100ms") {
 		t.Fatalf("test over budget: exit %d\n%s", code, out)
 	}
 
-	// Checks over the build budget fail.
-	out, code = checks(t, bin, dir, nil, "round", "-base", "main", "-build-budget", "1ms")
-	if code == 0 || !strings.Contains(out, "over the build budget of 1ms") {
-		t.Fatalf("build budget: exit %d\n%s", code, out)
+	// SOL-MAINT-CACHED-BUILD-CHECKS.C2: a fast suite over the suite budget
+	// fails, naming its total and its slowest tests, slowest first.
+	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s")
+	if code == 0 || !strings.Contains(out, "over the suite budget of 200ms; slowest: b.TestB 3") ||
+		!strings.Contains(out, marker+p+" (the fast suite took ") || !strings.Contains(out, "Build checks: 1 failing on "+p) {
+		t.Fatalf("suite over budget: exit %d\n%s", code, out)
 	}
 
-	// A module-file change selects every package (c's failing test runs).
-	fixture(t, dir, map[string]string{"go.mod": "module example.com/fx\n\ngo 1.26.0\n"})
-	out, code = checks(t, bin, dir, nil, round...)
-	if code == 0 || !strings.Contains(out, "every package is affected") || !strings.Contains(out, "affected packages (3 of 3)") ||
-		!strings.Contains(out, "c.TestC") {
-		t.Fatalf("go.mod change: exit %d\n%s", code, out)
+	// Checks over the build budget fail.
+	out, code = checks(t, bin, dir, nil, "round", "-build-budget", "1ms", "-suite-budget", "30s", "-test-budget", "1s")
+	if code == 0 || !strings.Contains(out, "over the build budget of 1ms") {
+		t.Fatalf("build budget: exit %d\n%s", code, out)
 	}
 
 	// The full run runs slow tests too and names each failure with its
 	// platform, in the log and the run summary.
 	summary := filepath.Join(t.TempDir(), "summary.md")
 	out, code = checks(t, bin, dir, []string{"GITHUB_STEP_SUMMARY=" + summary}, "full")
-	p := platform()
-	for _, want := range []string{marker + p + " a.TestSlowA", marker + p + " c.TestC"} {
+	for _, want := range []string{marker + p + " a.TestSlowA", marker + p + " c.TestSlowC", marker + p + " c.TestC"} {
 		if code == 0 || !strings.Contains(out, want) {
 			t.Errorf("full run: exit %d, want %q\n%s", code, want, out)
 		}
 	}
-	got := FailuresInLog(out)
-	if len(got) != 2 {
+	if got := FailuresInLog(out); len(got) != 3 {
 		t.Errorf("failures read back from the log: %v", got)
 	}
 	b, err := os.ReadFile(summary)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "`"+p+"` `a.TestSlowA`") || !strings.Contains(string(b), "`"+p+"` `c.TestC`") {
+	if !strings.Contains(string(b), "`"+p+"` `a.TestSlowA`") || !strings.Contains(string(b), "`"+p+"` `c.TestSlowC`") {
 		t.Errorf("run summary:\n%s", b)
+	}
+}
+
+// SOL-MAINT-CACHED-BUILD-CHECKS.C1: in a throwaway module with a warm cache,
+// the check round runs the whole fast suite and re-runs, and fails where it
+// should, exactly the tests affected by a new package importing a guarded
+// package (the guard walks every Go file), a deleted file a test looks up by
+// pattern, and an edit to a Go file in another package; every other result is
+// reused from the cache.
+// SOL-MAINT-CACHED-BUILD-CHECKS.C8: on that warm cache the full run re-runs
+// every test.
+//
+// Every fixture test calls a tripwire that fails while a sentinel file
+// exists. It checks the file through syscall, which the test cache does not
+// record, so a cached result never sees it: with the sentinel in place, the
+// round's failure lines name exactly the tests that re-ran. The fixture's
+// files are dated well in the past, since the toolchain does not cache a test
+// that read a file changed in the last few seconds, and the module path is
+// unique to the run, so no earlier run's cache entries answer for it.
+// Slow: it runs the checks in a throwaway module ten times.
+// PER-MAINTAINER-001.C5
+func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go in a throwaway module")
+	}
+	bin := buildChecks(t)
+	dir := t.TempDir()
+	sentinel := filepath.Join(t.TempDir(), "re-run")
+	module := fmt.Sprintf("example.com/cache%d", time.Now().UnixNano())
+	dated := time.Now().Add(-2 * time.Hour)
+	write := func(files map[string]string) {
+		t.Helper()
+		fixture(t, dir, files)
+		for name := range files {
+			dated = dated.Add(time.Minute) // each write a new, old time
+			if err := os.Chtimes(filepath.Join(dir, name), dated, dated); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	remove := func(name string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trip := func(on bool) {
+		t.Helper()
+		if !on {
+			if err := os.Remove(sentinel); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			return
+		}
+		if err := os.WriteFile(sentinel, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	test := func(name, body string) string {
+		return "package " + name + "\n\nimport (\n" + body[:strings.Index(body, ")\n")] + "\t\"testing\"\n\n\t\"" + module + "/internal/trip\"\n)\n" + body[strings.Index(body, ")\n")+2:]
+	}
+	aGo := "package a\n\nfunc A() int { return 1 }\n"
+	write(map[string]string{
+		"go.mod": "module " + module + "\n\ngo 1.26\n",
+		"internal/trip/trip.go": "package trip\n\nimport (\n\t\"syscall\"\n\t\"testing\"\n)\n\n" +
+			"// Wire fails a test that runs while the sentinel exists.\nfunc Wire(t *testing.T) {\n\tvar st syscall.Stat_t\n" +
+			"\tif syscall.Stat(" + strconv.Quote(sentinel) + ", &st) == nil {\n\t\tt.Error(\"re-ran\")\n\t}\n}\n",
+		"internal/guarded/guarded.go": "package guarded\n\nfunc G() int { return 1 }\n",
+		"internal/guarded/guard_test.go": test("guarded", "\t\"io/fs\"\n\t\"os\"\n\t\"path/filepath\"\n\t\"strings\"\n)\n"+
+			"\n// TestGuard walks every Go file under internal/: none outside the guarded package imports it.\n"+
+			"func TestGuard(t *testing.T) {\n\ttrip.Wire(t)\n"+
+			"\terr := filepath.WalkDir(\"..\", func(path string, d fs.DirEntry, err error) error {\n"+
+			"\t\tif err != nil || d.IsDir() || !strings.HasSuffix(path, \".go\") || strings.HasPrefix(filepath.ToSlash(path), \"../guarded/\") {\n\t\t\treturn err\n\t\t}\n"+
+			"\t\tb, err := os.ReadFile(path)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n"+
+			"\t\tif strings.Contains(string(b), `\""+module+"/internal/guarded\"`) {\n\t\t\tt.Errorf(\"%s imports the guarded package\", path)\n\t\t}\n\t\treturn nil\n\t})\n"+
+			"\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n"),
+		"internal/a/a.go":      aGo,
+		"internal/a/a_test.go": test("a", ")\n\nfunc TestA(t *testing.T) {\n\ttrip.Wire(t)\n\tt.Logf(\"A() = %d\", A())\n}\n"),
+		"internal/b/b.go":      "package b\n\nimport \"" + module + "/internal/a\"\n\nfunc B() int { return a.A() }\n",
+		"internal/b/b_test.go": test("b", ")\n\nfunc TestB(t *testing.T) {\n\ttrip.Wire(t)\n\tif B() != 1 {\n\t\tt.Errorf(\"B() = %d, want 1\", B())\n\t}\n}\n"),
+		"internal/c/c.go":      "package c\n",
+		"internal/c/c_test.go": test("c", ")\n\nfunc TestC(t *testing.T) { trip.Wire(t) }\n"),
+		"days/days.go":         "package days\n",
+		"days/days_test.go": test("days", "\t\"path/filepath\"\n)\n\nfunc TestDays(t *testing.T) {\n\ttrip.Wire(t)\n"+
+			"\tdays, err := filepath.Glob(\"testdata/*.day\")\n\tif err != nil || len(days) != 2 {\n\t\tt.Errorf(\"found %d days (%v), want 2\", len(days), err)\n\t}\n}\n"),
+		"days/testdata/one.day": "one\n",
+		"days/testdata/two.day": "two\n",
+	})
+	all := []string{"days.TestDays", "internal/a.TestA", "internal/b.TestB", "internal/c.TestC", "internal/guarded.TestGuard"}
+	p := platform()
+
+	// checksRun runs a check and returns the tests (or checks) its marker
+	// lines name as failing, sorted.
+	checksRun := func(args ...string) ([]string, string, int) {
+		t.Helper()
+		out, code := checks(t, bin, dir, nil, args...)
+		var failed []string
+		for _, f := range FailuresInLog(out) {
+			failed = append(failed, strings.TrimPrefix(f, p+" "))
+		}
+		slices.Sort(failed)
+		return failed, out, code
+	}
+	round := []string{"round", "-build-budget", "10m", "-suite-budget", "10m", "-test-budget", "1m"}
+	// warm runs the round with no sentinel, so every test passes and its
+	// result is cached, then sets the sentinel.
+	warm := func(step string) {
+		t.Helper()
+		trip(false)
+		if failed, out, code := checksRun(round...); code != 0 || failed != nil {
+			t.Fatalf("%s: warming round: exit %d, failed %v\n%s", step, code, failed, out)
+		}
+		trip(true)
+	}
+	// expect runs the round with the sentinel set and wants exactly want to
+	// re-run, with each of the outputs showing a real failure.
+	expect := func(step string, want []string, outputs ...string) {
+		t.Helper()
+		failed, out, code := checksRun(round...)
+		if !slices.Equal(failed, want) {
+			t.Errorf("%s: re-ran %v, want exactly %v\n%s", step, failed, want, out)
+		}
+		if want != nil && (code != 1 || !strings.Contains(out, "Build checks: "+strconv.Itoa(len(want))+" failing on "+p)) {
+			t.Errorf("%s: exit %d without its failing line\n%s", step, code, out)
+		}
+		for _, o := range outputs {
+			if !strings.Contains(out, o) {
+				t.Errorf("%s: output lacks %q\n%s", step, o, out)
+			}
+		}
+	}
+
+	warm("first round")
+	expect("no change: every result reused", nil)
+
+	// A new package imports the guarded package: only the guard re-runs.
+	write(map[string]string{"internal/intruder/intruder.go": "package intruder\n\nimport \"" + module + "/internal/guarded\"\n\nvar X = guarded.G()\n"})
+	expect("new package importing the guarded one", []string{"internal/guarded.TestGuard"}, "intruder.go imports the guarded package")
+	remove("internal/intruder")
+	warm("after the new package")
+
+	// A file a test looks up by pattern is deleted: only that test re-runs.
+	remove("days/testdata/two.day")
+	expect("deleted file looked up by pattern", []string{"days.TestDays"}, "found 1 days")
+	write(map[string]string{"days/testdata/two.day": "two\n"})
+	warm("after the deleted file")
+
+	// An edit to a's Go file re-runs a's tests, b's (b imports a), and the
+	// guard, which reads every Go file; c and days are reused.
+	write(map[string]string{"internal/a/a.go": strings.Replace(aGo, "1", "2", 1)})
+	expect("edit to a Go file in another package", []string{"internal/a.TestA", "internal/b.TestB", "internal/guarded.TestGuard"}, "B() = 2, want 1")
+	write(map[string]string{"internal/a/a.go": aGo})
+	warm("after the edit")
+	expect("warm again: every result reused", nil)
+
+	// SOL-MAINT-CACHED-BUILD-CHECKS.C8: the full run reuses none of the
+	// cached results: every test re-runs.
+	failed, out, code := checksRun("full")
+	if code != 1 || !slices.Equal(failed, all) {
+		t.Errorf("full run on a warm cache: exit %d, re-ran %v, want every test %v\n%s", code, failed, all, out)
 	}
 }

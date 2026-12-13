@@ -32,6 +32,31 @@ type Results struct {
 	Output map[string]string
 	// Packages is how many packages reported a result.
 	Packages int
+	// Suite is the sum of the times the top-level tests reported, passing,
+	// failing or skipped; a subtest's time is already in its parent's. A
+	// cached result replays its test's original time, so the sum is the same
+	// with a warm or a cold cache.
+	Suite time.Duration
+	// Times holds each top-level test's reported time, in the order reported.
+	Times []TestTime
+}
+
+// TestTime is one top-level test's reported time.
+type TestTime struct {
+	Name string // package.TestName, the package relative to the module
+	Took time.Duration
+}
+
+// Slowest names the n top-level tests that took longest, slowest first, each
+// with its time.
+func (r Results) Slowest(n int) []string {
+	times := append([]TestTime(nil), r.Times...)
+	sort.SliceStable(times, func(i, j int) bool { return times[i].Took > times[j].Took })
+	var out []string
+	for i := 0; i < n && i < len(times); i++ {
+		out = append(out, fmt.Sprintf("%s %s", times[i].Name, times[i].Took))
+	}
+	return out
 }
 
 // ParseResults reads `go test -json` output. Package paths are shown relative
@@ -56,6 +81,11 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 		if e.Test != "" {
 			name = pkg + "." + e.Test
 		}
+		d := time.Duration(e.Elapsed * float64(time.Second))
+		if top := e.Test != "" && !strings.Contains(e.Test, "/"); top && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip") {
+			res.Suite += d
+			res.Times = append(res.Times, TestTime{Name: name, Took: d})
+		}
 		switch e.Action {
 		case "output":
 			if out[name] == nil {
@@ -79,7 +109,7 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 				res.Packages++
 				continue
 			}
-			if d := time.Duration(e.Elapsed * float64(time.Second)); budget > 0 && !strings.Contains(e.Test, "/") && d > budget {
+			if budget > 0 && !strings.Contains(e.Test, "/") && d > budget {
 				res.OverBudget = append(res.OverBudget, fmt.Sprintf("%s %s took %s, over the per-test budget of %s (mark it slow if it cannot fit)", pkg, e.Test, d, budget))
 			}
 		case "skip":

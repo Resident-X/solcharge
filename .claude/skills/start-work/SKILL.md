@@ -120,7 +120,7 @@ file holds only the session steps and the operator's pause policy, never a copy 
   `git fetch` and look at what has merged to `main` since the worktree was cut. Another session may already have
   fixed it, and a rebase clears it. Only if `main` still carries it, find or author the maintenance-lane solution
   that owns it, and have the blocked solution `depends-on` it.
-- **Fast checks only.** A build runs the fast tests of the packages it affects, never whole suites; slow tests run
+- **Fast checks only.** A build runs the whole fast suite through the test cache, so only affected tests re-run; slow tests run
   on demand for the area being changed (AGENTS.md, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Hard stops** (`/stage0-build`): a finding class that recurs in a later review round, and the end of fix
   round 3 without a clean review. These signal a design problem: step back, work out the general pattern, record

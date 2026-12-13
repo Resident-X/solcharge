@@ -10,13 +10,17 @@ OCPP, a heat pump hot water system, …) by priority, while keeping grid import 
 Go standard library only; `go test -short ./...` runs every fast test with nothing else installed.
 The checks run through [task](https://taskfile.dev), locally and in CI alike:
 
-- `task check:round` — a build's checks, run on every pull request on Linux amd64 and macOS arm64: vet and
-  compile everything (slow tests included), build the static linux/amd64 binary, and run the fast tests of the
-  packages the change affects relative to `origin/main`. Fails a fast test over the per-test budget and checks
-  over the build budget (both in `Taskfile.yml`).
-- `task check:full` — every test, slow ones included; the scheduled daily run on `main` runs this.
-- `task check:daily` — the latest scheduled run's verdict: `green`, `red` (with the run link and the failing
-  tests), `none` or `unknown`. Needs an authenticated `gh`.
+- `task check:round` — a build's checks, run on every pull request and every push to `main` on Linux amd64
+  and macOS arm64: vet and compile everything (slow tests included), build the static linux/amd64 binary, and
+  run the whole fast suite through Go's test cache, which re-runs only the tests whose code, imports or the
+  files they read changed. Fails a fast test over the per-test budget, a fast suite over the suite budget (its
+  tests' reported times added up) and checks over the build budget (all in `Taskfile.yml`). CI keeps the
+  cache: each push to `main` saves it, and pull requests start from the newest one `main` saved.
+- `task check:full` — every test, slow ones included, with no cached result reused; the daily run on `main`
+  runs this.
+- `task check:daily` — the verdict of the latest full run on `main`, scheduled or started by hand (so a
+  re-run after a fix clears a red one): `green`, `red` (with the run link and the failing tests), `none` or
+  `unknown`. Needs an authenticated `gh`.
 - `task test:slow PKG=./internal/tools/...` — an area's slow tests, on demand.
 
 A slow test skips under `testing.Short()`. Tests that need recorded site days read them only from

@@ -218,7 +218,7 @@ The attestations are commits in this build's PR, not a separate one. Report to t
 
 ## Step 6 — Close out
 
-A push runs no gate: the pre-merge verification is the build round's gate and the pull request's CI gate (`task check:round` on the self-hosted gate runner). A failing pull-request gate is a gate failure: it re-enters the build through the Step 5 loop. Evidence is already elevated by then, so first revert the elevation commit (the build is unmerged, so nothing durable is lost); the new round's drafts are elevated only after the loop ends clean again. The full verification is not run before push: it runs daily against `main` (`task check:daily`), and a red daily result is fixed through a corrective solution under the maintenance epic. Otherwise `/staircase-build` Phases D–E unchanged. Log the operator session itself as one `orchestrator` row:
+A push runs no gate: the pre-merge verification is the build round's gate and the pull request's CI gate (`task check:round` on the GitHub-hosted runners). A failing pull-request gate is a gate failure: it re-enters the build through the Step 5 loop. Evidence is already elevated by then, so first revert the elevation commit (the build is unmerged, so nothing durable is lost); the new round's drafts are elevated only after the loop ends clean again. The full verification is not run before push: it runs daily against `main` (`task check:daily`), and a red daily result is fixed through a corrective solution under the maintenance epic. Otherwise `/staircase-build` Phases D–E unchanged. Log the operator session itself as one `orchestrator` row:
 
 ```bash
 .claude/skills/stage0-build/references/session-usage.sh <session-transcript.jsonl> <build-start-ts>

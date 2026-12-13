@@ -11,30 +11,43 @@ type Run struct {
 	DatabaseID int64  `json:"databaseId"`
 	Conclusion string `json:"conclusion"`
 	URL        string `json:"url"`
+	Event      string `json:"event"`
+	HeadBranch string `json:"headBranch"`
+}
+
+// counts reports whether a run is a full run of main: started by the
+// schedule or by hand (workflow_dispatch) with main as its branch. A run
+// started by hand from another branch reports that branch and never counts.
+func (r Run) counts() bool {
+	return r.HeadBranch == "main" && (r.Event == "schedule" || r.Event == "workflow_dispatch")
 }
 
 // Gh runs a gh command and returns its standard output.
 type Gh func(args ...string) (string, error)
 
-// Daily gives the latest completed scheduled run's verdict on main, one line
-// each: first green, red, none (no run yet) or unknown (the runs cannot be
-// read); on red, the run's link and one line per failing test naming its
-// platform, package and test name. A run that was cancelled or skipped has no
-// verdict and is passed over for the one before it.
+// Daily gives the verdict of the latest completed full run on main, started
+// by the schedule or by hand, one line each: first green, red, none (no run
+// yet) or unknown (the runs cannot be read); on red, the run's link and one
+// line per failing test naming its platform, package and test name. A run
+// that was cancelled or skipped has no verdict and is passed over for the one
+// before it, so a run started by hand after a fix clears a red verdict.
 func Daily(gh Gh, workflow string) []string {
-	out, err := gh("run", "list", "--workflow", workflow, "--branch", "main", "--event", "schedule",
-		"--status", "completed", "--limit", "20", "--json", "databaseId,conclusion,url")
+	out, err := gh("run", "list", "--workflow", workflow, "--branch", "main",
+		"--status", "completed", "--limit", "20", "--json", "databaseId,conclusion,url,event,headBranch")
 	if err != nil && strings.Contains(err.Error(), "not found on the default branch") {
-		return []string{"none", "the scheduled workflow " + workflow + " is not on main yet"}
+		return []string{"none", "the full-run workflow " + workflow + " is not on main yet"}
 	}
 	if err != nil {
-		return []string{"unknown", "cannot read the scheduled runs: " + firstLine(err.Error())}
+		return []string{"unknown", "cannot read the full runs: " + firstLine(err.Error())}
 	}
 	var runs []Run
 	if err := json.Unmarshal([]byte(out), &runs); err != nil {
-		return []string{"unknown", "cannot read the scheduled runs: " + err.Error()}
+		return []string{"unknown", "cannot read the full runs: " + err.Error()}
 	}
 	for _, r := range runs {
+		if !r.counts() {
+			continue
+		}
 		switch r.Conclusion {
 		case "success":
 			return []string{"green", r.URL}
@@ -51,7 +64,7 @@ func Daily(gh Gh, workflow string) []string {
 			return append(lines, failed...)
 		}
 	}
-	return []string{"none", "no completed scheduled run of " + workflow + " on main"}
+	return []string{"none", "no completed full run of " + workflow + " on main, scheduled or started by hand"}
 }
 
 // FailuresInLog finds the failure lines a run's log holds, without
