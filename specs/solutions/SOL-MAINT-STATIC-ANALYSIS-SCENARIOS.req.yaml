@@ -24,3 +24,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-STATIC-ANALYSIS-GATE
     type: depends-on
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer (run crun-fa53676239372928)
+  fingerprint: ca4ceff3bcf0f2347adc827f6a04ea3133cc3f30746cff294cbc43602fc6e209
+  gating_profile: ""
