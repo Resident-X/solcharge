@@ -33,12 +33,12 @@ links:
     type: uses-term
   - target: OBL-LOCAL-CORE-001.C3
     type: targets
-  - target: SOL-RUN-COMMISSIONING-VALIDITY
-    type: depends-on
   - target: SOL-RUN-SITE-MEASUREMENT-LINK
     type: depends-on
   - target: DEC-ONE-SIMULATED-SITE
     type: justified-by
+  - target: SOL-RUN-COMMISSIONING-CHECK
+    type: depends-on
 design_question_answers:
   - answered_by: SOL-RUN-RELEASE-END-TO-END.C3
     class: whole-set

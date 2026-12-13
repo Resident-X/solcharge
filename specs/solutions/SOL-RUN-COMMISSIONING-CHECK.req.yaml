@@ -1,11 +1,11 @@
 id: SOL-RUN-COMMISSIONING-CHECK
 type: deliverable
 category: solution
-title: A commissioning check steps a load across its range and lets its fail-safe engage, within every limit, and reports each result against the declaration
+title: A commissioning check steps a load across its range within every limit and proves its fail-safe, and only a load its kept pass covers is controlled
 status: active
 version: 1
-text: |-
-  Provides the installer's commissioning check for a load: it commands steps across the configured range, compares each response, the load's reported draw against the site measurement and its reported energy against integrated draw with the declaration, lets the fail-safe engage by stopping refresh, stays within every limit, always ends at no more than the floor, and passes on a well-behaved simulated charger in virtual time.
+text: |
+  Provides the installer's commissioning check for a load and the pass it earns. The check commands steps across the configured range, compares each response, the load's reported draw against the site measurement and its reported energy against integrated draw with the declaration, lets the fail-safe engage by stopping refresh, stays within every limit, always ends at no more than the floor, and passes on a well-behaved simulated charger in virtual time. Its result is kept in the one atomically written state file in a documented, structured form readable by tools; a pass survives restarts and is withdrawn by any configuration change other than tightening, a changed device type or a different reported device identity, and a load without a covering pass is neither started nor raised by the control mode.
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
@@ -51,6 +51,16 @@ links:
     type: justified-by
   - target: REQ-DEVICE-SIMULATOR-001.C2
     type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C5
+    type: targets
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+  - target: DEF-INSTALLATION-CONFIGURATION
+    type: uses-term
 design_question_answers:
   - answered_by: SOL-RUN-COMMISSIONING-CHECK.C3
     class: new-condition

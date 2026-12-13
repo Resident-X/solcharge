@@ -1,4 +1,4 @@
-id: SOL-RUN-COMMISSIONING-VALIDITY.C4
+id: SOL-RUN-COMMISSIONING-CHECK.C8
 type: criterion
 title: Only a covered load is controlled, and an unreadable state file falls safe
 status: active
@@ -8,5 +8,5 @@ verification: test
 text: |
   A load without a pass covering its current device and configuration is neither started nor raised by the control mode and is reported as uncommissioned; a missing or unreadable state file starts the system from empty state with every load uncommissioned, so none is started or raised, and the fault is reported. The state file restores no command and no request. Out of scope: presenting these reports in the home-automation system (TSK-HOME-AUTOMATION).
 links:
-  - target: SOL-RUN-COMMISSIONING-VALIDITY
+  - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of

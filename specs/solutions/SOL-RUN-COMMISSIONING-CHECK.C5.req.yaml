@@ -1,12 +1,12 @@
-id: SOL-RUN-COMMISSIONING-VALIDITY.C1
+id: SOL-RUN-COMMISSIONING-CHECK.C5
 type: criterion
 title: Results and findings are kept in a documented, structured form
 status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
+text: |
   Each commissioning result, with its findings, is written to the one state file in the configured state directory, apart from the installation configuration, in a structured form whose fields are documented for installers and their tools; the file carries a schema version, writes replace it atomically off the decision path, and deciding never waits on them. Out of scope: energy totals and records, which later work adds to the same file.
 links:
-  - target: SOL-RUN-COMMISSIONING-VALIDITY
+  - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of
