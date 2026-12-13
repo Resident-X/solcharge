@@ -4,13 +4,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/coretest"
 	. "github.com/Resident-X/solcharge/internal/core/protect"
 )
 
-var (
-	t0       = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	declared = Declared{MaxStops: 5, StopPeriod: time.Hour}
-)
+var declared = Declared{MaxStops: 5, StopPeriod: time.Hour}
 
 // step is one thing the record is told at a tick.
 type step struct {
@@ -30,6 +28,7 @@ var (
 	left        = step{"left its running state", func(s State, now time.Time) State { return s.Left(declared, now) }}
 	lost        = step{"lost", func(s State, _ time.Time) State { return s.Lost() }}
 	unknown     = step{"returned unknown", func(s State, now time.Time) State { return s.Unknown(now) }}
+	enforced    = step{"alternative enforces", func(s State, now time.Time) State { return s.Enforced(declared, now) }}
 )
 
 // REQ-PROTECTION-STATE-UNKNOWN-001.C3, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
@@ -63,10 +62,15 @@ func TestEveryMarkedStopCountsOnce(t *testing.T) {
 		{"lost again while unknown, seen stopped", Running, []step{lost, unknown, lost, seenStopped}, 1},
 		{"stopped by the record, lost, returned unknown, lost again, seen stopped", Stopped,
 			[]step{lost, unknown, lost, seenStopped}, 1},
+		{"commanded off, still seen running, lost, seen running on its return", Running,
+			[]step{seenRunning, commandOff, seenRunning, lost, seenRunning}, 1},
+		{"commanded off, alternative enforces, seen stopped", Running, []step{commandOff, enforced, seenStopped}, 1},
+		{"lost while running, seen running, alternative engaged, commanded off, seen stopped", Running,
+			[]step{lost, seenRunning, enforced, commandOff, seenStopped}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := Begin(t0, c.begin, c.begin)
-			now := t0
+			s := Begin(coretest.T0, c.begin, c.begin)
+			now := coretest.T0
 			for _, st := range c.steps {
 				now = now.Add(time.Minute)
 				s = st.do(s, now)
@@ -101,8 +105,54 @@ func TestMayRun(t *testing.T) {
 		f    Found
 		want bool
 	}{{Running, true}, {Stopped, false}, {Unknown, true}} {
-		if got := Begin(t0, c.f, c.f).MayRun(); got != c.want {
+		if got := Begin(coretest.T0, c.f, c.f).MayRun(); got != c.want {
 			t.Errorf("begun %v: MayRun %v, want %v", c.f, got, c.want)
 		}
+	}
+}
+
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the alternative reduction
+// enforces only the core's own commanded stop. A possible stop of a load that
+// may run (lost while running, or its run state unknown) stays pending and
+// uncounted; a commanded stop counts once, and again changes nothing.
+func TestEnforcedCountsOnlyTheCommandedStop(t *testing.T) {
+	now := coretest.At(time.Minute)
+	for _, c := range []struct {
+		name        string
+		s           State
+		want        int
+		wantPending bool
+	}{
+		{"possible stop, lost while running", Begin(coretest.T0, Running, Running).Lost(), 0, true},
+		{"possible stop, run state unknown", Begin(coretest.T0, Running, Running).Unknown(coretest.T0), 0, true},
+		{"commanded stop", Begin(coretest.T0, Running, Running).Stopped(coretest.T0), 1, false},
+		{"nothing pending", Begin(coretest.T0, Stopped, Stopped), 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := c.s
+			for range 3 {
+				s = s.Enforced(declared, now)
+				if len(s.Stops) != c.want || s.StopPending != c.wantPending {
+					t.Fatalf("stops %v pending %v, want %d pending %v", s.Stops, s.StopPending, c.want, c.wantPending)
+				}
+			}
+		})
+	}
+}
+
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, OBL-SAFETY-001.C6: a load seen
+// running on its return from a lost link while the record holds it stopped
+// has started then, so its minimum on time runs from the return.
+func TestSeenRunningOnReturnWhileHeldStoppedHasStarted(t *testing.T) {
+	d := Declared{MinOn: 10 * time.Minute, StopPeriod: time.Hour}
+	s := Begin(coretest.T0, Running, Running).Stopped(coretest.At(time.Minute)).Lost()
+	back := coretest.At(5 * time.Minute)
+	s = s.Observe(d, Running, back)
+	if !s.Known || !s.Running || !s.StartedAt.Equal(back) || s.StopPending || len(s.Stops) != 1 {
+		t.Fatalf("got known %v running %v started %v pending %v stops %v; want started at the return, the stop counted",
+			s.Known, s.Running, s.StartedAt, s.StopPending, s.Stops)
+	}
+	if d.MayStop(s, back.Add(d.MinOn-time.Second)) || !d.MayStop(s, back.Add(d.MinOn)) {
+		t.Fatal("the minimum on time does not run from the return")
 	}
 }

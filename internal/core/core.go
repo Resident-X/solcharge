@@ -642,24 +642,28 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 		next.StaleSince = now
 	}
 
-	// foundRunning: found running at the first decision, not yet commanded,
-	// by its report or by its draw alike, so at no more than its floor on
-	// that decision (OBL-SAFETY-001.C7); raises follow from the next.
-	foundRunning := false
+	// foundRunning: found running with no command to run of the core's
+	// holding at it, by its report or by its draw alike, so at no more than
+	// its floor on that decision (OBL-SAFETY-001.C7); raises follow from the
+	// next. It is found so at the first decision, or seen running on its
+	// return from a lost stretch, where its device fail-safe, not the core,
+	// commanded it: it has started, and a command to off is a stop the
+	// protections hold (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	found := seen
 	if prev.Protect.Begun.IsZero() {
-		found := seen
 		if cmdW > 0 && !prev.Command.Keep {
 			found = protect.Running
 		}
 		next.Protect = protect.Begin(now, found, seen)
-		if found == protect.Running && !(cmdW > 0) {
-			foundRunning = true
-			if in.RunState == protect.Running {
-				cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
-			}
-		}
 	} else {
 		next.Protect = prev.Protect.Observe(cfg.Load.Protections, seen, now)
+	}
+	foundRunning := false
+	if (prev.Protect.Begun.IsZero() || lapsed) && found == protect.Running && !(cmdW > 0) {
+		foundRunning = true
+		if in.RunState == protect.Running {
+			cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
+		}
 	}
 	// REQ-PROTECTION-STATE-UNKNOWN-001: where its run state is unknown on its
 	// return from a lost stretch, it is taken as having both just started and
@@ -754,12 +758,17 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	case !on && d.Command.W > 0:
 		next.Protect = next.Protect.Started(cfg.Load.Protections, now)
 	}
-	// SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2: a stop counts once, when it
-	// takes effect: the load is seen stopped (by its report, by its measured
-	// draw, or by leaving its running state by itself), the alternative
-	// reduction engages, or the load is next started ([protect.State.Started]).
-	if seen == protect.Stopped || next.Alternative {
+	// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the one pending stop counts
+	// once, when the load is seen stopped (by its report, by its measured
+	// draw, or by leaving its running state by itself), when it is next
+	// started ([protect.State.Started]), or, only where it is the core's own
+	// commanded stop, when the alternative reduction enforces it
+	// ([protect.State.Enforced]); never while the load runs by the record.
+	if seen == protect.Stopped {
 		next.Protect = next.Protect.TookEffect(cfg.Load.Protections, now)
+	}
+	if next.Alternative {
+		next.Protect = next.Protect.Enforced(cfg.Load.Protections, now)
 	}
 	if !(d.Command.W > 0) {
 		next.Control = next.Control.Stopped()

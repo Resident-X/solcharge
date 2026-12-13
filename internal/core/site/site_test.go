@@ -34,7 +34,8 @@ func TestFreshnessIgnoresSourceClock(t *testing.T) {
 		}
 	}
 	// Over a sequence of ticks the run and surplus see no difference either.
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	cfg := coretest.Cfg.Site
+	cfg.Smooth = 0
 	var rightRun, wrongRun Run
 	for i := range 40 {
 		now := coretest.At(time.Duration(i) * 5 * time.Second)
@@ -72,7 +73,8 @@ func TestReplayedReadingNeverFresh(t *testing.T) {
 			t.Errorf("replayed reading with a current source time fresh %s after arrival", d)
 		}
 	}
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	cfg := coretest.Cfg.Site
+	cfg.Smooth = 0
 	in := Inputs{Grid: coretest.Sourced(-2000, coretest.T0)}
 	in.Grid.Replayed = true
 	if s := netSurplus(cfg, in, coretest.Sourced(500, coretest.T0), coretest.Cfg.Site.Grid, coretest.T0); s.Valid || s.GridFresh {
@@ -154,7 +156,9 @@ func TestImplausibleReadingsAreStale(t *testing.T) {
 // fresh measured draw taken out, positive grid meaning import, whatever the
 // load was commanded.
 func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid}
+	cfg := coretest.Cfg.Site
+	cfg.MaxGap = 0
+	cfg.Smooth = 0
 	draw := coretest.Cfg.Load.Draw
 	cases := []struct{ gridW, drawW, want float64 }{
 		{-2000, 0, 2000},    // exporting, load off
@@ -174,7 +178,9 @@ func TestSurplusIsGridNetOfMeasuredDraw(t *testing.T) {
 // load's own draw is stale; while only the draw is unknown the fresh grid
 // reading stays available beside it.
 func TestSurplusValidity(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid}
+	cfg := coretest.Cfg.Site
+	cfg.MaxGap = 0
+	cfg.Smooth = 0
 	drawB := coretest.Cfg.Load.Draw
 	now := coretest.At(40 * time.Second)
 	freshGrid := Inputs{Grid: coretest.Sourced(-2000, now)}
@@ -203,7 +209,8 @@ func TestSurplusValidity(t *testing.T) {
 // PV, never makes surplus invalid or zero, or breaks the run, by being stale,
 // absent or implausible.
 func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	cfg := coretest.Cfg.Site
+	cfg.Smooth = 0
 	drawB := coretest.Cfg.Load.Draw
 	pvs := []Reading{
 		coretest.Sourced(4000, coretest.T0), // fresh
@@ -241,7 +248,8 @@ func TestPVNeverAffectsSurplusOrRun(t *testing.T) {
 // first fresh measurement after the staleness.
 // REQ-SUSTAINED-SURPLUS-001.C1
 func TestStalenessRestartsTheRun(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	cfg := coretest.Cfg.Site
+	cfg.Smooth = 0
 	var run Run
 	for k := range 13 { // fresh every 5 s for a minute
 		now := coretest.At(time.Duration(k) * 5 * time.Second)
@@ -275,7 +283,9 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 	// Staleness by age, with a gap bound wider than the freshness bound: the
 	// run ends when the last reading goes stale, and a new one starts only at
 	// the next fresh reading.
-	wide := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 2 * time.Minute}
+	wide := coretest.Cfg.Site
+	wide.MaxGap = 2 * time.Minute
+	wide.Smooth = 0
 	r := NextRun(wide, run, Inputs{Grid: coretest.Sourced(-3000, coretest.At(time.Minute))}, coretest.At(2*time.Minute))
 	if r.Active() {
 		t.Errorf("run survives a stale grid reading: %+v", r)
@@ -291,7 +301,8 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 // does not, and an unchanged reading does not extend it.
 // REQ-SUSTAINED-SURPLUS-001.C2
 func TestGapEndsTheRun(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	cfg := coretest.Cfg.Site
+	cfg.Smooth = 0
 	step := func(run Run, received, now time.Duration) Run {
 		return NextRun(cfg, run, Inputs{Grid: coretest.Sourced(-3000, coretest.At(received))}, coretest.At(now))
 	}
@@ -329,7 +340,9 @@ func TestGapEndsTheRun(t *testing.T) {
 // stale, even when no tick fell inside that window.
 // REQ-SUSTAINED-SURPLUS-001.C2
 func TestGapBoundNeverExceedsFreshness(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
+	cfg := coretest.Cfg.Site
+	cfg.MaxGap = 2 * time.Minute // grid.MaxAge is 60 s
+	cfg.Smooth = 0
 	run := NextRun(cfg, Run{}, Inputs{Grid: coretest.Sourced(-3000, coretest.T0)}, coretest.T0)
 	// The next reading arrives 90 s later and is sampled only at its own
 	// tick: the run must restart there, not carry on from t0.
@@ -349,7 +362,9 @@ func TestGapBoundNeverExceedsFreshness(t *testing.T) {
 // exactly MaxGap, below the freshness bound, is survived.
 // REQ-SUSTAINED-SURPLUS-001.C2
 func TestGapOfExactlyFreshnessBoundRestartsRun(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 2 * time.Minute} // grid.MaxAge is 60 s
+	cfg := coretest.Cfg.Site
+	cfg.MaxGap = 2 * time.Minute // grid.MaxAge is 60 s
+	cfg.Smooth = 0
 	run := NextRun(cfg, Run{}, Inputs{Grid: coretest.Sourced(-3000, coretest.T0)}, coretest.T0)
 	run = NextRun(cfg, run, Inputs{Grid: coretest.Sourced(-3000, coretest.At(time.Minute))}, coretest.At(time.Minute))
 	if run.Start != coretest.At(time.Minute) || run.Duration() != 0 {
@@ -361,7 +376,8 @@ func TestGapOfExactlyFreshnessBoundRestartsRun(t *testing.T) {
 	if run = NextRun(cfg, run, Inputs{Grid: coretest.Sourced(-3000, coretest.T0)}, coretest.At(time.Minute)); run.Active() {
 		t.Errorf("tick exactly MaxAge after the last reading: %+v, want no run", run)
 	}
-	inclusive := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second}
+	inclusive := coretest.Cfg.Site
+	inclusive.Smooth = 0
 	run = NextRun(inclusive, Run{}, Inputs{Grid: coretest.Sourced(-3000, coretest.T0)}, coretest.T0)
 	run = NextRun(inclusive, run, Inputs{Grid: coretest.Sourced(-3000, coretest.At(12*time.Second))}, coretest.At(12*time.Second))
 	if run.Start != coretest.T0 || run.Duration() != 12*time.Second {
@@ -389,7 +405,7 @@ func windowStep(cfg Config, run *Run, w Window, surplusW float64, received, now 
 // shows; and time passing with no new sample adds nothing.
 // REQ-START-SUSTAINED-001.C1, REQ-RAISE-BOUND-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C2
 func TestWindowSustainedFor(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	cfg := coretest.Cfg.Site
 	var w Window
 	var run Run
 	values := []float64{3000, 3000, 900, 3000, 3000, 3000, 3000, 3000}
@@ -448,7 +464,8 @@ var gaps = []time.Duration{12 * time.Second, 30 * time.Second, 60 * time.Second}
 func TestMidChangeSampleEndsTheStretch(t *testing.T) {
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
 	for _, maxGap := range gaps {
-		cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+		cfg := coretest.Cfg.Site
+		cfg.MaxGap = maxGap
 		for _, c := range []struct {
 			name    string
 			midW    float64 // what the mid-change samples show
@@ -506,7 +523,8 @@ func TestUnmeasuredDrawCountsAtItsLowest(t *testing.T) {
 	above := func(l float64) func(Sample) bool { return func(s Sample) bool { return s.W >= l } }
 	for _, maxGap := range gaps {
 		t.Run(fmt.Sprintf("gap bound %s", maxGap), func(t *testing.T) {
-			cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+			cfg := coretest.Cfg.Site
+			cfg.MaxGap = maxGap
 			var w Window
 			var run Run
 			for i := range 5 { // 0..20 s: the load draws 1000 W, measured, on 3000 W of surplus
@@ -568,7 +586,8 @@ func TestUnmeasuredSiteMeasurementIsASampleAtOnce(t *testing.T) {
 			{"empty window", false, 0, -time.Minute},
 		} {
 			t.Run(fmt.Sprintf("%s/gap bound %s", c.name, maxGap), func(t *testing.T) {
-				cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: maxGap, Smooth: 30 * time.Second}
+				cfg := coretest.Cfg.Site
+				cfg.MaxGap = maxGap
 				var w Window
 				var run Run
 				for i := range 5 {
@@ -615,7 +634,7 @@ type pairer struct {
 }
 
 func newPairer(t *testing.T) *pairer {
-	return &pairer{t: t, cfg: Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second},
+	return &pairer{t: t, cfg: coretest.Cfg.Site,
 		mid: midChange(false)}
 }
 
@@ -805,7 +824,7 @@ func TestMissingDrawCountsAtItsLowest(t *testing.T) {
 // is still fresh, the window still holds its entry, the load's draw at it.
 // REQ-SUSTAINED-SURPLUS-001.C1, REQ-SUSTAINED-SURPLUS-001.C2
 func TestWindowFollowsTheRun(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	cfg := coretest.Cfg.Site
 	var w Window
 	var run Run
 	for i := range 4 {
@@ -870,7 +889,7 @@ func TestWindowFollowsTheRun(t *testing.T) {
 // configuration makes an unmeasured load add to surplus.
 // REQ-NO-OVERSTATED-SURPLUS-001.C4
 func TestUnmeasuredDrawNeverCountsAboveZero(t *testing.T) {
-	cfg := Config{Grid: coretest.Cfg.Site.Grid, MaxGap: 12 * time.Second, Smooth: 30 * time.Second}
+	cfg := coretest.Cfg.Site
 	for _, c := range []struct {
 		min, wantW float64
 	}{{-50, 2950}, {-200, 2800}, {0, 3000}, {100, 3000}, {math.NaN(), 3000}} {

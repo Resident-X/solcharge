@@ -52,9 +52,18 @@ type State struct {
 	// Stops are the times of the load's stops within the stop period, oldest
 	// first, each counted when it took effect.
 	Stops []time.Time
-	// StopPending is whether the last stop is recorded but has not yet been
-	// seen to take effect, so it is not yet counted. It is counted no later
-	// than the load's next start.
+	// StopPending is whether a stop is pending: the one stop the load may
+	// have made since it was last counted, not yet counted. There is at most
+	// one, whatever caused it, and [State.MayRun] reads which it is: where
+	// the record holds the load stopped (!MayRun), it is the core's own
+	// commanded stop ([State.Stopped]); where the load may run, it is a
+	// possible stop, one its fail-safe may make while lost ([State.Lost]) or
+	// the one assumed when its run state became unknown ([State.Unknown]). It
+	// counts once, when the load is next seen stopped, seen leaving its
+	// running state ([State.Left]) or started ([State.Started]), and, where it
+	// is the core's own commanded stop, when the alternative reduction
+	// enforces it ([State.Enforced]); never while the load runs by the record
+	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	StopPending bool
 	// Seen is the run state last observed, Unknown until one is: a change of
 	// it is a transition the load made ([State.Observe]).
@@ -96,9 +105,10 @@ func Begin(now time.Time, f, seen Found) State {
 //
 // A transition the core's record already holds, a start or stop it decided,
 // is that one, so nothing is recorded twice. An Unknown observation is no
-// transition. Where nothing has been observed since the core began but the
-// state is known (from a command in force then), the change is judged
-// against whether the load runs by the core's record.
+// transition. Where nothing has been observed since the core began (the
+// state known from a command in force then) or since its link was lost
+// ([State.Lost]), the change is judged against whether the load runs by the
+// core's record.
 func (s State) Observe(d Declared, f Found, now time.Time) State {
 	if f == Unknown {
 		return s
@@ -141,16 +151,19 @@ func (s State) Left(d Declared, now time.Time) State {
 
 // Lost records that the load's link is lost at now while it may run
 // ([State.MayRun]): its device fail-safe, not the core, now commands it and
-// may stop it, so a stop is pending from now. Like a stop the core commands,
-// it counts once, when the load is seen stopped or next started, whatever is
-// known of it on its return (REQ-PROTECTION-STATE-UNKNOWN-001.C3); a load
-// seen running on its return has made no stop yet, and the pending stop is
-// the next one it makes. The record keeps it as it was until it is seen
-// otherwise.
+// may stop it, so a stop is pending from now. It counts once, when the load
+// is seen stopped, seen leaving its running state or started
+// (REQ-PROTECTION-STATE-UNKNOWN-001.C3); a load seen running on its return
+// has made no stop yet, and the pending stop is the next one it makes. The
+// load is not seen while lost, so its last sighting is forgotten: its return
+// sighting is judged against the record, and a load seen running on its
+// return while the record holds it stopped has started, a commanded stop
+// still pending counted then (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 func (s State) Lost() State {
 	if s.MayRun() {
 		s.StopPending = true
 	}
+	s.Seen = Unknown
 	return s
 }
 
@@ -206,6 +219,18 @@ func (s State) TookEffect(d Declared, now time.Time) State {
 	}
 	s.Stops, s.StopPending = append(keep, now), false
 	return s
+}
+
+// Enforced counts, at now, the stop the declared alternative reduction
+// enforces: only the core's own commanded stop, pending while the record
+// holds the load stopped. A possible stop of a load that may run is not
+// the one the alternative enforces, so it is left pending
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+func (s State) Enforced(d Declared, now time.Time) State {
+	if s.MayRun() {
+		return s
+	}
+	return s.TookEffect(d, now)
 }
 
 // StopsIn is the number of stops counted in the stop period up to now. The
