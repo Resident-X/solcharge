@@ -1,0 +1,30 @@
+id: EVD-REQ-CHANGE-CONFIRMATION-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-CHANGE-CONFIRMATION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-13T05:58:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CHANGE-CONFIRMATION-001.C1","synthesised_at":"2026-12-13T05:58:35.778353Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-CORE-STATE-AND-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"4c653a8d8501f53a26e7f9810f6a9feba0824a2c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 re-attestation of REQ-CHANGE-CONFIRMATION-001.C1: the composition gained SOL-MAINT-CORE-STATE-AND-BOUNDARIES.
+
+  Final-state intent: a load reading taken less than the declared response time after a change never confirms it.
+
+  Composition: SOL-CORE-RAISE-AND-START, SOL-MAINT-CORE-STATE-AND-BOUNDARIES, TSK-CORE-PARITY, all satisfied.
+
+  Intent fit: every rule now reads the boundary through one strictly-after test (continuous.Config.Responded). TestEveryRuleReadsTheResponseTimeBoundaryAlike drives each rule one nanosecond before, exactly at, and one nanosecond after the response time (near-miss, boundary, positive). TestMeasurementInsideResponseTimeNeverConfirms, TestResponseTimeHoldsWithASlowSiteMeter and TestLateResponseHoldsFurtherRaises cover the closed loop. TestTakeoverOnReturnIsAChangeEvenAtTheLostLevel covers a return from a lost stretch. Every change, including a takeover, a return and a resume, starts a new response-time span.
+
+  Independent refute pass: upheld. A reading exactly at the response time does not confirm, which is stricter than the criterion and its parent's "at least" require.
+
+  Decision: attest.
+links:
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
