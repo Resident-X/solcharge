@@ -3,15 +3,22 @@ type: deliverable
 category: solution
 title: Code comments cite living requirements and decisions, enforced by a fast test
 status: active
-version: 1
+version: 2
 text: |
   Brings existing code in line with DEC-CODE-CITES-LIVING-NODES (PER-MAINTAINER-001.C7).
 
-  - Every comment in product code and tests that cites a solution, task, epic or roadmap ID (about 30 in product code and 300 in tests when the review counted on 2026-12-13) is rewritten to cite the requirement, obligation, journey criterion, decision or definition the rule implements or the test verifies, found from the cited solution's targets and justifications; the solution reference is dropped, since the commit that added the line already cites it.
-  - A comment whose rule has no living node behind it is either left without a citation (plain helper code) or raised in the graph as a missing decision or requirement, named in the pull request.
-  - A fast test, beside the existing purity and decision-step guards, fails on a delivery-chain ID inside a Go comment. Delivery-chain IDs in string data the code reads (the parity registry's owners) are allowed.
+  - Every comment in product code and tests that cites a solution, task, epic or roadmap ID (338 comment lines when the readiness pass counted on 2026-12-13, all solution IDs, none in block comments) is rewritten to cite the requirement, obligation, journey criterion, decision or definition the rule implements or the test verifies, found from the cited solution's targets and justifications; the solution reference is dropped, since the commit that added the line already cites it. A trace comment of the form `// SOL-X.Cn: …`, and its `.Cn` shorthands, is rewritten as a whole. Where a comment already names the living node beside the solution ID, the solution ID is simply dropped. A comment that names a test fixture shaped like a solution ID (the parity registry tests' done and half fixtures) is reworded to describe the fixture, not exempted.
+  - A comment whose rule has no living node behind it is either left without a citation (plain helper code) or raised in the graph as a missing decision or requirement, named in the pull request. The recorded-day parity comments cite the parity and divergence decisions.
+  - A fast test, written in the style of the existing purity and decision-step guards, fails on a delivery-chain ID inside a Go comment. Delivery-chain IDs in string data the code reads (the parity registry's owners, test fixtures, embedded source) are allowed.
 
-  Out of scope: changing any behaviour or test assertion; the parity registry's data, which SOL-MAINT-PARITY-REGISTRY-ONE-RULE reshapes.
+  Settled design:
+  - Placement: a new test-only package `internal/tools/citecheck`, walking every `.go` file from the module root as the safety-check guard does, skipping `testdata/` and `engine/`. Not in `internal/core` or `internal/core/safetycheck`: a test that reads every file would re-run that package's whole suite on any change anywhere, against DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY. Not in `tools/checks`, which holds the heavier end-to-end tests. Nothing existing reads comments, so this is a new seam reusing the established walk pattern.
+  - Reading comments: the standard library parser with comments kept, scanning every comment group (leading and trailing). String literals are never comments, so string data is excluded by construction. A line regex was rejected because it flags comment-like text inside string fixtures.
+  - Pattern: the four delivery-chain categories this graph declares (roadmap `RM-`, epic `DEL-`, task `TSK-`, solution `SOL-`), hard-coded beside a citation of the rule. Reading the schema file was rejected: it adds a YAML reader for a list that changes only with the schema.
+  - The copied predecessor files under `internal/oracle` are walked like any other code; they carry no hits and are not special-cased.
+  - The guard's own proof uses in-memory sources: one with the ID in a comment (fails), one with the same ID in a string literal (passes).
+
+  Out of scope: changing any behaviour or test assertion; the parity registry's data, which SOL-MAINT-PARITY-REGISTRY-ONE-RULE reshapes; non-Go files.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -20,4 +27,8 @@ links:
   - target: DEC-CODE-CITES-LIVING-NODES
     type: justified-by
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
     type: justified-by
