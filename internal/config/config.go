@@ -22,6 +22,10 @@ import (
 	"strings"
 	"time"
 
+	// The zone database is carried inside the artefact, so a host with none
+	// reads a site's zone all the same (DEC-SUPPORTED-PLATFORMS).
+	_ "time/tzdata"
+
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Resident-X/solcharge/internal/core/protect"
@@ -61,6 +65,9 @@ type Site struct {
 	// entitled to grid draw is stopped.
 	FallbackGrace time.Duration
 	Grid          Binding
+	// Zone is the site's local time zone, which local windows and local days
+	// are reckoned in (REQ-LOCAL-TIME-001).
+	Zone *time.Location
 }
 
 // Load is one controlled load (DEF-CONTROLLED-LOAD).
@@ -97,7 +104,7 @@ type Installation struct {
 // The keys each section knows.
 var (
 	topKeys        = []string{"site", "loads", "tuning"}
-	siteKeys       = []string{"hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
+	siteKeys       = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid"}
 	bindingKeys    = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	plausibleKeys  = []string{"min_w", "max_w"}
 	loadKeys       = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections"}
@@ -190,7 +197,27 @@ func readSite(s *section) Site {
 		s.missing("fallback_grace", "how long data may stay stale before a load is stopped"+noDefault)
 	}
 	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set")
+	st.Zone = readZone(s)
 	return st
+}
+
+// readZone reads the site's local time zone: a name from the standard zone
+// database, which has no default (REQ-LOCAL-TIME-001). The database is read
+// from inside the artefact where the host has none.
+func readZone(s *section) *time.Location {
+	name, ok := s.text("zone")
+	if !ok {
+		if !s.has("zone") {
+			s.missing("zone", "the site's local time zone, named as the standard time zone database names it (such as Europe/London); it has no default and must be set")
+		}
+		return nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil || name == "Local" {
+		s.r.add(s.vals["zone"], join(s.path, "zone"), "%q is not a time zone of the standard time zone database; name the site's zone as the database does, such as Europe/London or Australia/Sydney", name)
+		return nil
+	}
+	return loc
 }
 
 // readBinding reads a measurement binding. Its freshness bound and plausible

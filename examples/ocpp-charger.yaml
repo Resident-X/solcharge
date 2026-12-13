@@ -12,6 +12,11 @@
 # watts. Nothing in this file can be changed while the system runs.
 
 site:
+  # The site's local time zone, named as the standard time zone database
+  # names it (for example Europe/London or Australia/Sydney). Local windows
+  # and days keep their wall-clock times across daylight-saving changes.
+  # Required, no default.
+  zone: Europe/London
   # The site's hard limit: the most current, in amps, the site's supply may
   # carry (the main fuse or breaker rating). Required, no default.
   hard_limit_a: 63
@@ -118,3 +123,6 @@ loads:
 #   retry_count: 1
 #   # How often the charger reports its draw.
 #   report_interval: 10s
+#   # How soon after a new site reading, or a timer falling due, a decision
+#   # is taken; a longer gap in deciding is reported as a stall.
+#   decision_bound: 5s

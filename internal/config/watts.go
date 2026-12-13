@@ -118,3 +118,16 @@ func stepDown(x, step float64) float64 {
 	}
 	return n * step
 }
+
+// AmpsAt is the current a draw of w watts by load i is counted at against
+// the hard limits at a decision at now: at the voltage [Installation.Voltage]
+// chooses from the reported one, or, for a load commanded only in watts, at
+// the low end of its variant's plausible range, so its current is never
+// undercounted (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+func (in *Installation) AmpsAt(i int, w float64, reported site.Reading, now time.Time) float64 {
+	l := in.Loads[i]
+	if l.Declaration.Unit == device.Watts {
+		return w / l.Variant.MinV
+	}
+	return w / in.Voltage(i, reported, now)
+}

@@ -26,6 +26,7 @@ const validFile = `site:
     plausible:
       min_w: -20000
       max_w: 20000
+  zone: Europe/London
 loads:
   - name: car
     type: ocpp-charger
@@ -414,8 +415,8 @@ func TestNeverRunnableCombinationRefused(t *testing.T) {
 				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n")
 			rep := refused(t, file, [2]string{c.path, "can never run"})
 			for _, p := range rep {
-				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 19") &&
-					strings.Contains(p.Message, "loads[0].hard_limit_a, line 18") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
+				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 20") &&
+					strings.Contains(p.Message, "loads[0].hard_limit_a, line 19") && strings.Contains(p.Message, "site.hard_limit_a, line 2")) {
 					t.Errorf("the refusal does not name the step and both limits by their place: %s", p)
 				}
 			}

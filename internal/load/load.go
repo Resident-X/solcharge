@@ -1,0 +1,190 @@
+// Package load is the one load interface: every component above the drivers
+// commands and reads every load through it, whatever its kind, never through
+// a device's own protocol (DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND). It
+// holds the one registry of loads, built only from an installation
+// configuration the validate command accepts, and the one gate every command
+// to any load passes, whichever path issued it, so no path guards itself
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). A driver accepts only a
+// command the gate passed, a value only the gate can make.
+package load
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
+)
+
+// Kind is which kind of instruction a command is.
+type Kind int
+
+// The command kinds.
+const (
+	// None: nothing is sent, so the load's own device fail-safe governs it.
+	None Kind = iota
+	// Level: run at a level, in watts; zero is off.
+	Level
+	// OnOff: on, at its on draw, or off at zero.
+	OnOff
+	// Keep: leave whether the load runs unchanged, and a load that runs at no
+	// more than the level.
+	Keep
+)
+
+// Command is one instruction to a load: its kind and its level in watts.
+type Command struct {
+	Kind Kind
+	W    float64
+}
+
+// draw is the most the command lets the load draw: none for nothing sent.
+func (c Command) draw() float64 {
+	if c.Kind == None || !(c.W > 0) {
+		return 0
+	}
+	return c.W
+}
+
+// runs reports whether the command is one to run.
+func (c Command) runs() bool { return (c.Kind == Level || c.Kind == OnOff) && c.W > 0 }
+
+// at is the command of the same kind at a lower level w.
+func (c Command) at(w float64) Command { return Command{Kind: c.Kind, W: w} }
+
+// FromCore is the decision core's command as a command of the interface.
+func FromCore(c core.Command) Command {
+	switch {
+	case c.None:
+		return Command{Kind: None}
+	case c.Keep:
+		return Command{Kind: Keep, W: c.W}
+	}
+	return Command{Kind: Level, W: c.W}
+}
+
+// Core is the command as the decision core holds it.
+func (c Command) Core() core.Command {
+	switch c.Kind {
+	case None:
+		return core.Command{None: true}
+	case Keep:
+		return core.Command{W: c.W, Keep: true}
+	}
+	return core.Command{W: c.W}
+}
+
+// Report is what a load reports of itself.
+type Report struct {
+	// Draw is its own measured draw, Energy its cumulative energy in
+	// watt-hours and Voltage the voltage it reports, each as received.
+	Draw, Energy, Voltage site.Reading
+	// Available is whether it can take power at all (for example a charger
+	// with a vehicle plugged in).
+	Available bool
+	// RunState is whether it reports running, Unknown when it does not say.
+	RunState protect.Found
+	// Fault, Satisfied and Refused are the states it reports: a fault, that
+	// it needs no more energy, and that it refused the command in force.
+	Fault, Satisfied, Refused bool
+	// Device is the device's identity as it gives it.
+	Device string
+	// Link is when its current link was established, zero while it has
+	// none; FailSafeArmed is the link establishment its device fail-safe was
+	// last confirmed armed on, zero for none.
+	Link, FailSafeArmed time.Time
+	// LastReport is when it last reported; zero for never.
+	LastReport time.Time
+}
+
+// FailSafeConfirmed reports whether the load's device fail-safe is confirmed
+// armed for its current link (REQ-LINK-ESTABLISHMENT-001).
+func (r Report) FailSafeConfirmed() bool { return !r.Link.IsZero() && r.FailSafeArmed.Equal(r.Link) }
+
+// Inputs are the decision core's inputs for a load with this report, on the
+// site's grid reading, running on surplus alone.
+func (r Report) Inputs(grid site.Reading) core.Inputs {
+	return core.Inputs{
+		Site:              site.Inputs{Grid: grid},
+		LoadDraw:          r.Draw,
+		Available:         r.Available,
+		RunState:          r.RunState,
+		Fault:             r.Fault,
+		LastReport:        r.LastReport,
+		Satisfied:         r.Satisfied,
+		Refused:           r.Refused,
+		FailSafeConfirmed: r.FailSafeConfirmed(),
+	}
+}
+
+// Driver drives one load of the registry. It accepts only a command the gate
+// passed ([Passed.Valid]) and forwards it to the device; it never originates
+// a command above the load's floor.
+type Driver interface {
+	Send(Passed) error
+	Report() Report
+}
+
+// Interface is the one load interface: the registry of loads, each with its
+// driver, and the gate every command to them passes.
+type Interface struct {
+	inst  *config.Installation
+	names []string
+	byKey map[string]int
+	drv   []Driver
+
+	mu   sync.Mutex // one pass at a time: every path's commands pass in turn
+	gate []gateState
+}
+
+// New is the load interface for an accepted installation configuration, with
+// a driver for each of its loads by name. A configuration the validate
+// command refused gives no installation, so it builds no interface and
+// commands no load.
+func New(inst *config.Installation, drivers map[string]Driver) (*Interface, error) {
+	if inst == nil {
+		return nil, errors.New("no accepted installation configuration, so no load can be commanded")
+	}
+	f := &Interface{inst: inst, byKey: map[string]int{}}
+	for i, l := range inst.Loads {
+		d, ok := drivers[l.Name]
+		if !ok || d == nil {
+			return nil, fmt.Errorf("load %s has no driver", l.Name)
+		}
+		f.byKey[l.Name] = i
+		f.names = append(f.names, l.Name)
+		f.drv = append(f.drv, d)
+	}
+	for name := range drivers {
+		if _, ok := f.byKey[name]; !ok {
+			return nil, fmt.Errorf("a driver is given for %s, which the configuration does not describe", name)
+		}
+	}
+	f.gate = make([]gateState, len(inst.Loads))
+	return f, nil
+}
+
+// Names are the loads in the configuration's order.
+func (f *Interface) Names() []string { return append([]string(nil), f.names...) }
+
+// Report is the named load's report.
+func (f *Interface) Report(name string) (Report, bool) {
+	i, ok := f.byKey[name]
+	if !ok {
+		return Report{}, false
+	}
+	return f.drv[i].Report(), true
+}
+
+// Config is the decision core's configuration for the named load at now, at
+// the voltage its report gives.
+func (f *Interface) Config(name string, r Report, now time.Time) core.Config {
+	return f.inst.CoreConfig(f.byKey[name], r.Voltage, now)
+}
+
+// Zone is the site's local time zone.
+func (f *Interface) Zone() *time.Location { return f.inst.Site.Zone }

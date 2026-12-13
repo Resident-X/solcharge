@@ -96,6 +96,7 @@ func TestTuningDefaultsMatchPredecessor(t *testing.T) {
     unit: W
     freshness: GRID_AGE
     plausible: {min_w: -GRID_MAX, max_w: GRID_MAX}
+  zone: UTC
 loads:
   - name: charger
     type: ocpp-charger

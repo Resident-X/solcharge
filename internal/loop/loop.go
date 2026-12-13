@@ -1,0 +1,335 @@
+// Package loop is the control mode's control loop: the one place the clock and
+// the inputs are read. It runs the pure decision core for every load on each
+// new site measurement, and on a timer with no inputs arriving, within the
+// configured decision bound (REQ-DECISION-TIMING-001); it hands each
+// decision's commands to the loads only through the one load interface and
+// its gate, and writes what the gate passed back into the core's state
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). A gap in deciding longer than
+// the bound is reported as a stall of the system, and while it lasts no
+// command is sent, so each load's own fail-safe takes over (OBL-SAFETY-001.C4).
+package loop
+
+import (
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
+)
+
+// Step is the decision step for one load, and what is told what the load
+// received.
+type Step interface {
+	// Decide is the decision step.
+	Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State)
+	// Passed is told the command the gate passed for the decision just
+	// taken, and whether it went as a resume.
+	Passed(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, resume bool)
+	// Dropped is told the decision just taken was too late and sent nothing.
+	Dropped()
+}
+
+// Core is the decision core as the control mode's decision step.
+type Core struct{}
+
+// Decide is the decision core's decision step, with the clock and inputs
+// injected (DEC-LAYERED-PURE-DECISION-CORE).
+func (Core) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
+	return core.Decide(cfg, in, prev, now)
+}
+
+// Passed needs nothing: the loop writes the command back into the core's
+// state itself.
+func (Core) Passed(core.Config, core.Inputs, time.Time, core.Command, bool) {}
+
+// Dropped needs nothing.
+func (Core) Dropped() {}
+
+// Options are what a loop runs on.
+type Options struct {
+	Clock clock.Clock
+	Loads *load.Interface
+	// Bound is the decision bound: a decision follows each new site
+	// measurement, and each time-dependent condition falling due, within it.
+	Bound time.Duration
+	// Log is where the stall is reported, one line as it begins and one as it
+	// ends, for the installer on the host.
+	Log io.Writer
+	// Steps gives a load's decision step; nil gives the core for every load.
+	Steps func(load string) Step
+	// Passes are the commissioning passes the control mode holds, by load.
+	// The control mode holds none until commissioning supplies them, so it
+	// starts and raises no load.
+	Passes map[string]bool
+}
+
+// Stall is the loop's record of its latest stall: a gap in deciding longer
+// than the bound.
+type Stall struct {
+	// Active is whether it lasts now.
+	Active bool
+	// Began is when the gap began: the last decision taken within the bound
+	// before it.
+	Began time.Time
+	// Ended is the first decision taken within the bound again, and Lasted
+	// how long the gap lasted; both zero while it is active.
+	Ended  time.Time
+	Lasted time.Duration
+}
+
+// Loop is one control loop.
+type Loop struct {
+	o Options
+
+	mu      sync.Mutex // one decision at a time
+	grid    site.Reading
+	states  map[string]core.State
+	steps   map[string]Step
+	tick    clock.Timer
+	stopped bool
+
+	smu   sync.Mutex // the stall record; never held while deciding
+	last  time.Time  // the last decision taken within the bound
+	stall Stall
+	watch clock.Timer
+	log   *reporter
+}
+
+// New is a loop on the given options; it decides nothing until started.
+func New(o Options) *Loop {
+	l := &Loop{o: o, states: map[string]core.State{}, steps: map[string]Step{}, log: newReporter(o.Log)}
+	for _, n := range o.Loads.Names() {
+		var s Step = Core{}
+		if o.Steps != nil {
+			s = o.Steps(n)
+		}
+		l.steps[n] = s
+	}
+	return l
+}
+
+// Start takes the first decision and keeps deciding. The gap in deciding is
+// measured from the start, so a first decision that never completes is a
+// stall too.
+func (l *Loop) Start() {
+	l.smu.Lock()
+	l.last = l.o.Clock.Now()
+	l.watch = l.o.Clock.AfterFunc(l.o.Bound+time.Millisecond, l.watchdog)
+	l.smu.Unlock()
+	l.decide()
+}
+
+// Stop stops deciding and reporting.
+func (l *Loop) Stop() {
+	l.mu.Lock()
+	l.stopped = true
+	if l.tick != nil {
+		l.tick.Stop()
+	}
+	l.mu.Unlock()
+	l.smu.Lock()
+	if l.watch != nil {
+		l.watch.Stop()
+	}
+	l.smu.Unlock()
+	l.log.close()
+}
+
+// Measured takes a new site measurement and decides on it at once, without
+// waiting for the timer (REQ-DECISION-TIMING-001.C1).
+func (l *Loop) Measured(grid site.Reading) {
+	l.mu.Lock()
+	l.grid = grid
+	l.mu.Unlock()
+	l.decide()
+}
+
+// Stall is the loop's latest stall, for later readers.
+func (l *Loop) Stall() Stall {
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	return l.stall
+}
+
+// interval is how long the loop waits, with no inputs arriving, before it
+// decides again: half the bound, so a time-dependent condition takes effect
+// within the bound of falling due (REQ-DECISION-TIMING-001.C2), and the
+// watchdog, at the bound, never mistakes the wait for a stall.
+func (l *Loop) interval() time.Duration { return l.o.Bound / 2 }
+
+// pending is one load's decision awaiting the gate.
+type pending struct {
+	name string
+	cfg  core.Config
+	in   core.Inputs
+	prev core.State
+	d    core.Decision
+}
+
+// decide takes one decision for every load and hands its commands to them
+// through the gate, unless it was taken too late to act on.
+func (l *Loop) decide() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.stopped {
+		return
+	}
+	now := l.o.Clock.Now()
+	var ps []pending
+	var issued []load.Issued
+	for _, n := range l.o.Loads.Names() {
+		rep, _ := l.o.Loads.Report(n)
+		p := pending{name: n, cfg: l.o.Loads.Config(n, rep, now), in: rep.Inputs(l.grid), prev: l.states[n]}
+		// The core runs on surplus alone here: the inputs carry no demand,
+		// no standing policy and no request.
+		p.d, _ = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
+		ps = append(ps, p)
+		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command)})
+	}
+	l.arm()
+	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
+	// bound, so a load is refreshed only while decisions are current.
+	if done := l.o.Clock.Now(); done.Sub(now) > l.o.Bound {
+		for _, p := range ps {
+			l.steps[p.name].Dropped()
+		}
+		l.stalled(done)
+		return
+	}
+	passed := l.o.Loads.Pass(load.Control, issued, load.Site{Grid: l.grid}, l.o.Passes, now)
+	for i, p := range ps {
+		cmd := passed[i].Command().Core()
+		l.states[p.name] = core.Received(p.cfg, p.in, p.prev, now, cmd)
+		l.steps[p.name].Passed(p.cfg, p.in, now, cmd, p.d.Resume && cmd == p.d.Command)
+	}
+	l.current(now)
+}
+
+// arm sets the timer for the next decision with no inputs arriving.
+func (l *Loop) arm() {
+	if l.tick != nil {
+		l.tick.Stop()
+	}
+	l.tick = l.o.Clock.AfterFunc(l.interval(), l.decide)
+}
+
+// current records a decision taken within the bound at now: a gap since the
+// last one longer than the bound was a stall, reported now if the watchdog
+// has not reported it, and any stall ends here (REQ-DECISION-TIMING-001.C3).
+func (l *Loop) current(now time.Time) {
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	if now.Sub(l.last) > l.o.Bound {
+		l.begin()
+	}
+	if l.stall.Active {
+		l.stall = Stall{Began: l.stall.Began, Ended: now, Lasted: now.Sub(l.stall.Began)}
+		l.log.say("deciding has resumed at %s after a stall: it began at %s and lasted %s; the loads are refreshed again",
+			l.at(now), l.at(l.stall.Began), l.stall.Lasted)
+	}
+	l.last = now
+	if l.watch != nil {
+		l.watch.Stop()
+	}
+	l.watch = l.o.Clock.AfterFunc(l.o.Bound+time.Millisecond, l.watchdog)
+}
+
+// stalled records a decision finished at now too late to act on.
+func (l *Loop) stalled(time.Time) {
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	l.begin()
+}
+
+// watchdog reports a stall once no decision has been taken within the bound,
+// without waiting for deciding to resume.
+func (l *Loop) watchdog() {
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	if l.o.Clock.Now().Sub(l.last) > l.o.Bound {
+		l.begin()
+	}
+}
+
+// begin starts a stall, once however many causes overlap; the caller holds
+// smu.
+func (l *Loop) begin() {
+	if l.stall.Active {
+		return
+	}
+	l.stall = Stall{Active: true, Began: l.last}
+	l.log.say("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes",
+		l.at(l.last), l.o.Bound)
+}
+
+// at is a time as the installer reads it: in the site's local time.
+func (l *Loop) at(t time.Time) string {
+	if z := l.o.Loads.Zone(); z != nil {
+		t = t.In(z)
+	}
+	return t.Format("2006-01-02 15:04:05 MST")
+}
+
+// reporter writes log lines in its own goroutine, so reporting never makes
+// deciding wait.
+type reporter struct {
+	mu    sync.Mutex
+	lines []string
+	wake  chan struct{}
+	done  chan struct{}
+	shut  bool
+}
+
+func newReporter(w io.Writer) *reporter {
+	r := &reporter{wake: make(chan struct{}, 1), done: make(chan struct{})}
+	go r.run(w)
+	return r
+}
+
+// say queues one line and returns at once.
+func (r *reporter) say(format string, a ...any) {
+	r.mu.Lock()
+	r.lines = append(r.lines, fmt.Sprintf(format, a...))
+	r.mu.Unlock()
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (r *reporter) run(w io.Writer) {
+	defer close(r.done)
+	for {
+		r.mu.Lock()
+		lines, shut := r.lines, r.shut
+		r.lines = nil
+		r.mu.Unlock()
+		for _, s := range lines {
+			if w != nil {
+				_, _ = fmt.Fprintln(w, s)
+			}
+		}
+		if shut && len(lines) == 0 {
+			return
+		}
+		if !shut {
+			<-r.wake
+		}
+	}
+}
+
+// close writes every queued line and stops.
+func (r *reporter) close() {
+	r.mu.Lock()
+	r.shut = true
+	r.mu.Unlock()
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+	<-r.done
+}

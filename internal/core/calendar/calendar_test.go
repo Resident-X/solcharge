@@ -1,0 +1,95 @@
+package calendar_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/calendar"
+)
+
+func zone(t *testing.T, name string) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
+}
+
+// The changes in each direction: clocks go forward at 01:00 on 29 March 2026
+// and back at 02:00 on 25 October 2026 in London, and back at 03:00 on 5
+// April 2026 and forward at 02:00 on 4 October 2026 in Sydney.
+var changes = []struct {
+	zone      string
+	day       time.Time // a local noon on the change day
+	hours     float64   // the change day's length
+	direction string
+}{
+	{"Europe/London", time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), 23, "forward"},
+	{"Europe/London", time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC), 25, "back"},
+	{"Australia/Sydney", time.Date(2026, 4, 5, 2, 0, 0, 0, time.UTC), 25, "back"},
+	{"Australia/Sydney", time.Date(2026, 10, 4, 2, 0, 0, 0, time.UTC), 23, "forward"},
+}
+
+// REQ-LOCAL-TIME-001.C2: a local day on a change day runs from local
+// midnight to local midnight, 23 or 25 hours, and the days either side are 24.
+func TestLocalDayAcrossClockChange(t *testing.T) {
+	for _, c := range changes {
+		loc := zone(t, c.zone)
+		for _, d := range []struct {
+			offset int
+			hours  float64
+		}{{-1, 24}, {0, c.hours}, {1, 24}} {
+			at := c.day.AddDate(0, 0, d.offset)
+			start, end := calendar.Day(loc, at)
+			if got := end.Sub(start).Hours(); got != d.hours {
+				t.Errorf("%s, clocks %s, day %+d: %v hours, want %v", c.zone, c.direction, d.offset, got, d.hours)
+			}
+			for _, b := range []time.Time{start, end} {
+				if l := b.In(loc); l.Hour() != 0 || l.Minute() != 0 {
+					t.Errorf("%s, clocks %s, day %+d: a bound at %s, not local midnight", c.zone, c.direction, d.offset, l)
+				}
+			}
+			if at.Before(start) || !at.Before(end) {
+				t.Errorf("%s day %+d [%s, %s) does not hold %s", c.zone, d.offset, start, end, at)
+			}
+		}
+	}
+}
+
+// REQ-LOCAL-TIME-001.C1: a window stated in local times starts and ends at
+// those local times on the days either side of a change and on the change
+// day itself, in both directions; one spanning the change is an hour shorter
+// or longer, and one running past midnight ends on the next local day.
+func TestWindowKeepsWallClockAcrossClockChange(t *testing.T) {
+	morning := calendar.Window{Start: calendar.Clock{Hour: 6}, End: calendar.Clock{Hour: 9, Minute: 30}}
+	night := calendar.Window{Start: calendar.Clock{Hour: 22}, End: calendar.Clock{Hour: 7}}
+	for _, c := range changes {
+		loc := zone(t, c.zone)
+		for _, offset := range []int{-1, 0, 1} {
+			at := c.day.AddDate(0, 0, offset)
+			for _, w := range []calendar.Window{morning, night} {
+				start, end := w.On(loc, at)
+				if s := start.In(loc); s.Hour() != w.Start.Hour || s.Minute() != w.Start.Minute {
+					t.Errorf("%s day %+d: window %s-%s starts at %s", c.zone, offset, w.Start, w.End, s.Format("15:04"))
+				}
+				if e := end.In(loc); e.Hour() != w.End.Hour || e.Minute() != w.End.Minute {
+					t.Errorf("%s day %+d: window %s-%s ends at %s", c.zone, offset, w.Start, w.End, e.Format("15:04"))
+				}
+				if !w.Contains(loc, start) || w.Contains(loc, end) || !w.Contains(loc, end.Add(-time.Minute)) ||
+					w.Contains(loc, start.Add(-time.Minute)) {
+					t.Errorf("%s day %+d: window %s-%s does not hold exactly [start, end)", c.zone, offset, w.Start, w.End)
+				}
+			}
+		}
+	}
+	// Spanning the change itself: 00:30 to 04:00 local.
+	span := calendar.Window{Start: calendar.Clock{Minute: 30}, End: calendar.Clock{Hour: 4}}
+	for _, c := range changes[:2] {
+		loc := zone(t, c.zone)
+		start, end := span.On(loc, c.day)
+		if got, want := end.Sub(start).Hours(), c.hours-24+3.5; got != want {
+			t.Errorf("%s, clocks %s: 00:30-04:00 lasts %v hours, want %v", c.zone, c.direction, got, want)
+		}
+	}
+}

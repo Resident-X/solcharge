@@ -130,6 +130,10 @@ type Check struct {
 	// in force is voided at the loss itself (see last).
 	lapsed bool
 	over   overStretch
+	// gated: the check judges the command the load gate passed for each
+	// decision ([Check.Gated]); awaiting: a decision's passed command is not
+	// judged yet.
+	gated, awaiting bool
 }
 
 // overStretch is the check's own record of a stretch of fresh site readings
@@ -206,8 +210,41 @@ func (c *Check) Decide(cfg core.Config, in core.Inputs, prev core.State, now tim
 			now.Format(time.RFC3339), prev.Command.W, c.sent.W)
 	}
 	d, next := core.Decide(cfg, in, prev, now)
+	if c.gated {
+		if c.awaiting {
+			c.tb.Errorf("safetycheck: at %s a decision is taken before the command the gate passed for the last one was judged",
+				now.Format(time.RFC3339))
+		}
+		c.awaiting = true
+		return d, next
+	}
 	c.judgeSent(cfg, in, now, d.Command, d.Resume)
 	return d, next
+}
+
+// Gated makes the check judge, for each decision, the command the load gate
+// passed for it, the one the load receives, in place of the decision's own
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE): [Check.Passed] judges and
+// records it by every rule. A command the gate lowered never reaches the
+// load, so every command a load receives is judged; a decision whose passed
+// command is not judged before the next decision fails the test.
+func (c *Check) Gated() { c.gated = true }
+
+// Dropped records that the decision just taken was dropped unsent, as one
+// taken too late to act on is: nothing reached the load, so there is nothing
+// to judge.
+func (c *Check) Dropped() { c.awaiting = false }
+
+// Passed judges and records the command the gate passed for the decision
+// just taken, sent as a resume where resume is set, as [Check.Decide] judges
+// a decision's own command when the check is not gated.
+func (c *Check) Passed(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, resume bool) {
+	c.tb.Helper()
+	if !c.awaiting {
+		c.tb.Errorf("safetycheck: at %s a passed command is judged with no gated decision awaiting it", now.Format(time.RFC3339))
+	}
+	c.awaiting = false
+	c.judgeSent(cfg, in, now, cmd, resume)
 }
 
 // judge checks one command, sent as no resume, against the check's own
