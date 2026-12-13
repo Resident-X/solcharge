@@ -3,22 +3,24 @@ type: decision
 category: tactical
 title: The installation configuration is one strictly read YAML file
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
-  The installation configuration is one YAML file that the installer edits by hand. It is read strictly: an unknown key, a repeated key or an out-of-range value refuses the whole file, and every problem found is named in one report rather than stopping at the first. The release ships a commented example file for every device type served by a compiled driver.
+  The installation configuration is one YAML file that the installer edits by hand. It is read strictly: an unknown key, a repeated key or an out-of-range value refuses the whole file, and every problem found is named in one report rather than stopping at the first. Every value that bounds safety (hard limits, the site's import limit and how long import may stay above it, measurement freshness bounds and plausible ranges, fallback grace, fail-safe confirmation time) must be set explicitly in the file; a control tuning value the file leaves out takes the built-in default from the tuning record. A limit is written in the unit the device is commanded and rated in (amps for a current-commanded device), as the device's declaration states. The release ships a commented example file for every device type served by a compiled driver, in which every tuning value appears as a commented-out line at its built-in default with a short explanation, so an installer, or an assistant helping one, sees every setting it may change without reading the source; a test keeps those commented defaults equal to the built-in ones.
 rationale: |
   ## Context
-  The installer sets a site up from the shipped configuration and documentation alone and edits the file by hand. The home-automation tools that installer already uses (Home Assistant, ESPHome, Zigbee2MQTT) and the nearest comparable controller (evcc) are all configured in YAML, and the predecessor was too. The owner chose YAML on 2026-12-13 when offered YAML or JSON.
+  The installer sets a site up from the shipped configuration and documentation alone and edits the file by hand, possibly helped by an AI assistant. The home-automation tools that installer already uses (Home Assistant, ESPHome, Zigbee2MQTT) and the nearest comparable controller (evcc) are all configured in YAML, and the predecessor was too. The owner chose YAML on 2026-12-13 when offered YAML or JSON.
+
+  On 2026-12-13 the owner also chose built-in defaults for tuning values, with a reference template listing every default commented out. This is the common pattern in comparable tools (Home Assistant and ESPHome components, Telegraf's sample configuration, redis.conf): a short file of site facts, with the full set of settings visible in the template. Safety-bounding values have no defaults (OBL-SAFETY-001.C3, REQ-CONFIG-REFUSED-001.C2). Limits are written in the device's own unit because that is what the breaker, cable and charger label state, as in the predecessor.
 
   ## Trade-offs
-  One parsing dependency beyond the Go standard library, against a format the installer already knows and examples that can explain each limit in comments. Strictness costs nothing: a typo in a safety limit must never be ignored.
+  One parsing dependency beyond the Go standard library, against a format the installer already knows and examples that can explain each limit in comments. Strictness costs nothing: a typo in a safety limit must never be ignored. Tuning defaults mean the file does not show every value in force, but the template does, and a tuning improvement in a later release reaches every site that has not pinned that value. Requiring every tuning value was rejected: about fifty values most installers do not understand, and pinned old values never benefit from later tuning.
 
   ## Reversibility
   Moderate: a format change rewrites every site's file and every shipped example.
 
   ## Consequences
-  The parser rejects unknown and duplicate keys itself; the predecessor's file carries over with edits for the new multi-load shape.
+  The parser rejects unknown and duplicate keys itself; the predecessor's file carries over with edits for the new multi-load shape. The commented template is checked against the built-in defaults by a test, so it cannot drift.
 options_considered:
   - option: One YAML file, strictly read
     reason_rejected: ""

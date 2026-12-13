@@ -3,9 +3,22 @@ type: deliverable
 category: solution
 title: The installation configuration is read strictly and refused whole when it is incomplete, ambiguous or unusable, and the charger's device type is declared in full
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Reads the installer's one YAML installation configuration strictly into the decision core's configuration, refuses a file with any unrecognised, repeated, out-of-range, missing-hard-limit, unsupported-type, unmeasured-load or never-runnable item while naming every problem in one report, declares the charger device type completely, and gives the artefact a command that validates a file without controlling anything.
+
+  Settled before build:
+  - Defaults: every safety-bounding value (hard limits, the site's import limit and how long import may stay above it, measurement freshness bounds and plausible ranges, fallback grace, fail-safe confirmation time) must be set in the file; a control tuning value left out takes its built-in default from the tuning record.
+  - Units: a limit is written in the unit the device is commanded and rated in, as its declaration states (amps for the charger). An amp limit is enforced on the commanded current itself, so a voltage swing never takes the draw past it; converting to watts for the core uses the measured voltage, as the predecessor did.
+  - Out of range means structural rules only: finite numbers of the right type and sign, positive durations, values inside the declaration's commandable range, and cross-field checks that the load could ever run. A value that would loosen a declared protection is refused. The predecessor's judgement ranges are not carried over.
+  - The charger declares one variant now (single phase, as the predecessor ran); three phase is a later variant.
+  - The site measurement binding's keys (topic, field, unit, scale, sign, plausible range, freshness bound) are defined here so the measurement-link slice only consumes them.
+
+  Placement (new seams; nothing to reuse):
+  - internal/config: strict read, then one validation returning every problem with its place in the file, then an installation value that embeds the core's configuration plus the items the core does not hold (site hard limit, measurement bindings, device type and variant, fail-safe confirmation time). The core's types are not changed. Validation is a library function that the command, the run mode and the command gate all call. Later slices add their own sections to this one reader rather than starting a second.
+  - internal/device: the device-type declaration, one registry and one completeness check that serves compiled drivers now and device profiles later, with the charger's declaration entered.
+  - cmd/solcharge: the validate subcommand.
+  - Rejected: copying the predecessor's config package (it defaults hard limits and uses judgement ranges); generalising the parity harness's mapping (test-only, maps the predecessor's units).
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
