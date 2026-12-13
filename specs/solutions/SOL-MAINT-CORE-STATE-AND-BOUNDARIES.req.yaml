@@ -30,3 +30,7 @@ links:
     type: justified-by
   - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer)
+  fingerprint: d31600df4386c54c3151a9b714f0b3e27d2d77418ddecba59ef36f96f39a891a
+  gating_profile: ""
