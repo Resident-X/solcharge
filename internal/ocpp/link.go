@@ -55,11 +55,15 @@ type link struct {
 	// for the one it was made for.
 	gen int
 
-	// booted: a boot notification has arrived on it; bootAsked: one has been
-	// asked for, so the next is no new boot.
-	booted, bootAsked bool
+	// booted: a boot notification has arrived on it; begun: its
+	// establishment has begun, so any boot not asked for is the charger
+	// restarting; bootAsked: the establishment asked for a boot and is still
+	// waiting on it, until bootDue once the charger accepted the request
+	// (zero while the request is unanswered).
+	booted, begun, bootAsked bool
+	bootDue                  time.Time
 	// clockSet: the charger's clock was set from the system's on it;
-	// skewSeen: a timestamp within the tolerated skew has arrived;
+	// skewSeen: a timestamp within the tolerated skew has arrived since;
 	// skewed: the latest timestamp was outside it.
 	clockSet, skewSeen, skewed bool
 	// established: its establishment has run; armed: the charger accepted
@@ -122,9 +126,11 @@ func (l *link) readable() bool { return l.statusSeen && l.drawSeen }
 
 // confirmed reports whether the fail-safe is confirmed armed on this link:
 // the charger accepted it here, and its clock, which every command's lapse is
-// reckoned by, is known to within the tolerated skew. The caller holds the
-// driver's mutex.
-func (l *link) confirmed() bool { return l.armed && !l.skewed && (l.clockSet || l.skewSeen) }
+// reckoned by, is known to within the tolerated skew: it was set from the
+// system's and a timestamp within the skew has arrived since, so a charger
+// that ignores the time it is given, or sends no timestamp that can be read,
+// is never confirmed. The caller holds the driver's mutex.
+func (l *link) confirmed() bool { return l.armed && l.clockSet && l.skewSeen && !l.skewed }
 
 // unconfirmedWhy says why the fail-safe is not confirmed. The caller holds
 // the driver's mutex.
@@ -136,8 +142,10 @@ func (l *link) unconfirmedWhy() string {
 		return "the charger has not accepted it"
 	case l.skewed:
 		return fmt.Sprintf("the charger's clock is more than %s from the system's, so when its limits lapse cannot be bounded", l.d.skew)
-	default:
+	case !l.clockSet:
 		return "the charger's clock has not been set, so when its limits lapse cannot be bounded"
+	default:
+		return fmt.Sprintf("no timestamp within %s of the system's clock has arrived since the charger's clock was set, so when its limits lapse cannot be bounded", l.d.skew)
 	}
 }
 
@@ -333,12 +341,15 @@ func (l *link) answer(m ocppj.Message) []byte {
 		l.wmu.Lock()
 		d.mu.Lock()
 		d.vendor, d.model, d.serial = req.ChargePointVendor, req.ChargePointModel, req.ChargePointSerialNumber
-		// REQ-LINK-ESTABLISHMENT-001.C3: a boot on a link that has booted
-		// already, unasked, is the charger restarting: a new establishment.
-		if l.booted && !l.bootAsked {
+		// REQ-LINK-ESTABLISHMENT-001.C3, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE:
+		// any boot after the establishment began is the charger restarting, a
+		// new establishment, unless it answers a boot the establishment asked
+		// for and is still waiting on.
+		asked := l.bootAsked && (l.bootDue.IsZero() || !now.After(l.bootDue))
+		if l.begun && !asked {
 			l.renewLocked()
 		}
-		l.booted, l.bootAsked, l.clockSet = true, false, true
+		l.booted, l.bootAsked, l.bootDue, l.clockSet = true, false, time.Time{}, true
 		d.mu.Unlock()
 		l.wmu.Unlock()
 		interval := max(1, int(d.c.tuning.LinkTimeout/3/time.Second))
@@ -411,7 +422,8 @@ func (l *link) answer(m ocppj.Message) []byte {
 func (l *link) renewLocked() {
 	l.gen++
 	l.at = l.d.nextLinkLocked()
-	l.booted, l.bootAsked, l.clockSet, l.skewSeen, l.skewed = false, false, false, false, false
+	l.booted, l.begun, l.bootAsked, l.bootDue = false, false, false, time.Time{}
+	l.clockSet, l.skewSeen, l.skewed = false, false, false
 	l.established, l.armed, l.failSafeWhy, l.triedAt, l.missing = false, false, "", time.Time{}, ""
 	l.status, l.errorCode, l.statusSeen, l.fault0 = "", "", false, false
 	l.draw, l.voltage, l.energy, l.drawSeen, l.tx = site.Reading{}, site.Reading{}, site.Reading{}, false, 0
@@ -420,7 +432,10 @@ func (l *link) renewLocked() {
 }
 
 // stamp judges the charger's clock by a timestamp it sent, against the
-// system's at receipt. The caller holds the driver's mutex.
+// system's at receipt. Only a timestamp that can be read, within the
+// tolerated skew, after the charger's clock was set, counts as proof its
+// clock is bounded; a missing or unreadable one proves nothing. The caller
+// holds the driver's mutex.
 func (l *link) stamp(ts string, now time.Time) {
 	t, ok := ocppj.ParseTime(ts)
 	if !ok {
@@ -428,21 +443,23 @@ func (l *link) stamp(ts string, now time.Time) {
 	}
 	skew := t.Sub(now)
 	l.skewed = skew > l.d.skew || skew < -l.d.skew
-	l.skewSeen = l.skewSeen || !l.skewed
+	l.skewSeen = l.skewSeen || !l.skewed && l.clockSet
 }
 
 // meter reads a charger's sampled values, received at now: its own draw
 // (power, or current at the voltage it gives), the voltage and the energy
-// register. A value that is not a finite number is not a reading.
-// The caller holds the driver's mutex.
+// register. A value that is not a finite number is not a reading. Where a
+// charger samples a measurand both as a total and per phase, the total is
+// taken; where only per phase, the draw is the sum over the phases and the
+// voltage their mean, so a charger that reports per phase is never counted at
+// one phase's draw. The caller holds the driver's mutex.
 func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 	if req.TransactionID != nil && *req.TransactionID > 0 {
 		l.tx = int(*req.TransactionID)
 	}
 	for _, mv := range req.MeterValue {
 		l.stamp(mv.Timestamp, now)
-		var power, current, volts float64
-		var havePower, haveCurrent, haveVolts bool
+		var power, current, volts sample
 		for _, sv := range mv.SampledValue {
 			if !sv.Value.Valid {
 				continue
@@ -453,11 +470,11 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 				if sv.Unit == "kW" {
 					v *= 1000
 				}
-				power, havePower = v, true
+				power.add(sv.Phase, v)
 			case ocppj.Current:
-				current, haveCurrent = v, true
+				current.add(sv.Phase, v)
 			case ocppj.Voltage:
-				volts, haveVolts = v, true
+				volts.add(sv.Phase, v)
 			case ocppj.Energy, "":
 				if sv.Unit == "kWh" {
 					v *= 1000
@@ -465,16 +482,63 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 				l.energy = reading(v, now)
 			}
 		}
+		v, haveVolts := volts.mean()
 		if haveVolts {
-			l.voltage = reading(volts, now)
+			l.voltage = reading(v, now)
 		}
-		switch {
-		case havePower:
-			l.draw, l.drawSeen = reading(power, now), true
-		case haveCurrent && haveVolts:
-			l.draw, l.drawSeen = reading(current*volts, now), true
+		if p, ok := power.sum(); ok {
+			l.draw, l.drawSeen = reading(p, now), true
+		} else if a, ok := current.sum(); ok && haveVolts {
+			l.draw, l.drawSeen = reading(a*v, now), true
 		}
 	}
+}
+
+// sample is one measurand of one meter value: its unphased total, where
+// given, and its per-phase values.
+type sample struct {
+	total     float64
+	haveTotal bool
+	phases    map[string]float64
+}
+
+// add takes a value sampled on phase, empty for the total. Only the line
+// phases (L1, L2, L3, alone or to neutral) are phases of the draw; a neutral
+// or line-to-line value is not one.
+func (s *sample) add(phase string, v float64) {
+	if phase == "" {
+		s.total, s.haveTotal = v, true
+		return
+	}
+	line := strings.TrimSuffix(phase, "-N")
+	if line != "L1" && line != "L2" && line != "L3" {
+		return
+	}
+	if s.phases == nil {
+		s.phases = map[string]float64{}
+	}
+	s.phases[line] = v
+}
+
+// sum is the total, else the sum over the phases.
+func (s *sample) sum() (float64, bool) {
+	if s.haveTotal {
+		return s.total, true
+	}
+	t := 0.0
+	for _, v := range s.phases {
+		t += v
+	}
+	return t, len(s.phases) > 0
+}
+
+// mean is the total, else the mean over the phases.
+func (s *sample) mean() (float64, bool) {
+	t, ok := s.sum()
+	if ok && !s.haveTotal {
+		t /= float64(len(s.phases))
+	}
+	return t, ok
 }
 
 // work establishes the link, then sends each command in turn until it ends.
@@ -515,16 +579,14 @@ func (l *link) establish() {
 	d := l.d
 	d.mu.Lock()
 	gen, booted := l.gen, l.booted
+	l.begun = true
 	l.triedAt = d.c.clk.Now()
 	d.mu.Unlock()
 	same := func() bool { return l.gen == gen }
 	one := 1
 	l.arm(gen)
 	if !booted {
-		d.mu.Lock()
-		l.bootAsked = true
-		d.mu.Unlock()
-		_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.BootNotification}, nil, same)
+		l.askBoot(gen)
 	}
 	interval := strconv.Itoa(max(1, int(d.c.tuning.ReportInterval/time.Second)))
 	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValueSampleInterval, Value: interval}, nil, same)
@@ -537,6 +599,36 @@ func (l *link) establish() {
 		l.established = true
 	}
 	d.mu.Unlock()
+}
+
+// askBoot asks the charger for a boot notification on the establishment gen,
+// for its clock and identity. While the request is unanswered, and for the
+// call timeout after the charger accepts it, the next boot is the one asked
+// for; a request refused, failed or unanswered asks for nothing, so a later
+// boot is the charger restarting (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+func (l *link) askBoot(gen int) {
+	d := l.d
+	d.mu.Lock()
+	if l.gen != gen {
+		d.mu.Unlock()
+		return
+	}
+	l.bootAsked, l.bootDue = true, time.Time{}
+	d.mu.Unlock()
+	var conf ocppj.StatusConf
+	err := l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.BootNotification}, &conf,
+		func() bool { return l.gen == gen })
+	now := d.c.clk.Now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if l.gen != gen || !l.bootAsked {
+		return // renewed, or the boot asked for has arrived
+	}
+	if err != nil || conf.Status != "Accepted" {
+		l.bootAsked = false
+		return
+	}
+	l.bootDue = now.Add(d.c.tuning.CallTimeout)
 }
 
 // failed records a call of the establishment that failed: an action the
@@ -712,21 +804,25 @@ func (l *link) apply() {
 	if !wanted || !readable || d.AcceptsOn(p, at) != nil {
 		return
 	}
+	// The binding judges the command again as each frame goes out, so a
+	// command superseded or past its deadline while this one waited is never
+	// sent (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+	ok := func() bool { return d.AcceptsOn(p, at) == nil }
 	cmd := p.Command()
 	if floorA, hold := p.HoldAtFloor(); hold {
 		// DEC-CHARGER-ADMISSION-AND-PAUSE: the one case the driver applies
 		// other than as passed: a pause for want of surplus, held at the floor.
-		l.limit(gen, at, floorA, false)
+		l.limit(gen, at, floorA, ok)
 		return
 	}
 	switch cmd.Kind {
 	case load.None:
 		// Nothing is sent: the fail-safe governs once the last limit lapses.
 	case load.Keep:
-		l.limit(gen, at, p.Level(), false)
+		l.limit(gen, at, p.Level(), ok)
 	default:
 		if !(cmd.W > 0) {
-			l.pause(gen, at)
+			l.pause(gen, at, ok)
 			return
 		}
 		// DEC-CHARGER-ADMISSION-AND-PAUSE: a start is withheld with the
@@ -741,8 +837,8 @@ func (l *link) apply() {
 		if withhold {
 			return
 		}
-		l.start(gen, at)
-		l.limit(gen, at, p.Level(), false)
+		l.start(gen, at, ok)
+		l.limit(gen, at, p.Level(), ok)
 	}
 }
 
@@ -751,15 +847,16 @@ func (l *link) apply() {
 func (l *link) on(gen int, at time.Time) bool { return l.gen == gen && l.at.Equal(at) }
 
 // limit sends a limit of a amps on the establishment gen, made at at, where
-// it differs from the last sent, or the last is due a refresh; force sends it
-// regardless. Every limit lapses to the fail-safe within the declared
+// it differs from the last sent, or the last is due a refresh, and only while
+// passed, the binding's judgement of the command it carries, holds as it goes
+// out. Every limit lapses to the fail-safe within the declared
 // fail-safe time unless refreshed. A limit above the floor is sent only while
 // the fail-safe is confirmed on this link, judged again as it goes out: one
 // that is not is never sent nor turned into a lower one, but reported as not
 // delivered, and the charger stays at its fail-safe, at no more than the floor
 // (DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2). It reports
 // whether the charger accepted it.
-func (l *link) limit(gen int, at time.Time, a float64, force bool) bool {
+func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool {
 	d := l.d
 	now := d.c.clk.Now()
 	d.mu.Lock()
@@ -768,7 +865,7 @@ func (l *link) limit(gen int, at time.Time, a float64, force bool) bool {
 		d.mu.Unlock()
 		return false
 	}
-	due := force || !l.sent || l.sentA != a || now.Sub(l.sentAt) >= d.refresh()
+	due := !l.sent || l.sentA != a || now.Sub(l.sentAt) >= d.refresh()
 	accepted := !l.refused
 	d.mu.Unlock()
 	if !due {
@@ -782,7 +879,7 @@ func (l *link) limit(gen int, at time.Time, a float64, force bool) bool {
 			ChargingSchedule: ocppj.ChargingSchedule{StartSchedule: ocppj.Time(now), ChargingRateUnit: "A",
 				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: a},
 					{StartPeriod: lapse, Limit: d.failSafeA}}}}}, &conf,
-		func() bool { return l.on(gen, at) && (a <= d.floorA || l.confirmed()) })
+		func() bool { return l.on(gen, at) && (a <= d.floorA || l.confirmed()) && passed() })
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if errors.Is(err, errWithheld) {
@@ -816,8 +913,8 @@ func (l *link) withheldLocked(gen int, at time.Time) {
 // honour that, by stopping its transaction (DEC-CHARGER-ADMISSION-AND-PAUSE).
 // Not honoured is its refusing or erroring the zero limit; a charger that
 // accepts it but keeps drawing is left to the core's measured-draw judgement.
-func (l *link) pause(gen int, at time.Time) {
-	if l.limit(gen, at, 0, false) {
+func (l *link) pause(gen int, at time.Time, passed func() bool) {
+	if l.limit(gen, at, 0, passed) {
 		return
 	}
 	d := l.d
@@ -829,7 +926,7 @@ func (l *link) pause(gen int, at time.Time) {
 	}
 	var conf ocppj.StatusConf
 	if err := l.call(ocppj.RemoteStopTransaction, ocppj.RemoteStopTransactionReq{TransactionID: tx}, &conf,
-		func() bool { return l.on(gen, at) }); err != nil {
+		func() bool { return l.on(gen, at) && passed() }); err != nil {
 		return
 	}
 	d.mu.Lock()
@@ -842,7 +939,7 @@ func (l *link) pause(gen int, at time.Time) {
 // start starts a transaction again after the fallback of a pause stopped it:
 // the command to run that asks for it is a start the core and the gate
 // judged like any other.
-func (l *link) start(gen int, at time.Time) {
+func (l *link) start(gen int, at time.Time, passed func() bool) {
 	d := l.d
 	d.mu.Lock()
 	stopped := l.stopped
@@ -853,7 +950,7 @@ func (l *link) start(gen int, at time.Time) {
 	var conf ocppj.StatusConf
 	one := 1
 	if err := l.call(ocppj.RemoteStartTransaction, ocppj.RemoteStartTransactionReq{ConnectorID: &one, IDTag: "solcharge"}, &conf,
-		func() bool { return l.on(gen, at) }); err != nil {
+		func() bool { return l.on(gen, at) && passed() }); err != nil {
 		return
 	}
 	d.mu.Lock()

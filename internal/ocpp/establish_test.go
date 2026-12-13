@@ -22,12 +22,28 @@ func actions(cp *simcp.ChargePoint, k int) []string {
 
 // failSafeFirst reports whether got, the calls of an establishment, begin
 // with the fail-safe's install, then the read of the charger's configuration,
-// then clears of the profiles it kept.
+// then clears of the profiles it kept. The charger's own boot on connecting
+// may arrive once the establishment has begun, which renews it
+// (REQ-LINK-ESTABLISHMENT-001.C3): the establishment is then run again from
+// the fail-safe's install, so every establishment in got is judged, and no
+// clear may come before the fail-safe of the establishment it belongs to.
 func failSafeFirst(got []string) bool {
-	if len(got) < 3 || got[0] != ocppj.SetChargingProfile || got[1] != ocppj.GetConfiguration {
+	if len(got) == 0 || got[0] != ocppj.SetChargingProfile {
 		return false
 	}
-	return got[2] == ocppj.ClearChargingProfile
+	installed, cleared := false, false
+	for i, a := range got {
+		switch a {
+		case ocppj.GetConfiguration:
+			installed = i > 0 && got[i-1] == ocppj.SetChargingProfile
+		case ocppj.ClearChargingProfile:
+			if !installed {
+				return false
+			}
+			cleared = true
+		}
+	}
+	return cleared
 }
 
 // REQ-LINK-ESTABLISHMENT-001.C2, DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM,
@@ -115,7 +131,7 @@ func TestUnboundedClockSkewLeavesFailSafeUnconfirmed(t *testing.T) {
 	r := newRig(t)
 	r.cp.SetClockSkew(-3 * time.Minute)
 	r.connect(r.cp)
-	r.advance(r.inst.Loads()[0].FailSafeConfirmTime, 5*time.Second)
+	r.advance(r.inst.Loads()[0].FailSafeConfirmTime+5*time.Second, 5*time.Second)
 	rep := r.d.Report()
 	if rep.FailSafeConfirmed() || !has(rep, load.FailSafeUnconfirmed) {
 		t.Fatalf("with a skewed clock: %+v", rep)

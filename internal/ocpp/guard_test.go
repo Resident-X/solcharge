@@ -169,3 +169,32 @@ func TestReplacedLinkWriteFinishesBeforeSwap(t *testing.T) {
 		t.Errorf("the replaced link received %v once it was being replaced", actions(old, oldCalls))
 	}
 }
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a copy of a command the gate
+// passed earlier, replayed after a later one (a cut), is refused as
+// superseded within its deadline and on the same link: nothing is sent, and
+// the cut stays in force.
+func TestOlderPassedReplayedAfterCutRefused(t *testing.T) {
+	r := newRig(t)
+	r.running(16)
+	raise := r.pass(amps(16), core.BindingLatest)
+	cut := r.pass(amps(0), core.BindingImportCut)
+	if cut.Command().W != 0 || !cut.Link().Equal(raise.Link()) {
+		t.Fatalf("the cut passed %+v (%s) on link %v, want 0 on the raise's link %v", cut.Command(), cut.Reason(), cut.Link(), raise.Link())
+	}
+	r.settle()
+	if a := r.cp.LimitA(); a != 0 {
+		t.Fatalf("after the cut the charger's limit is %v A, want 0", a)
+	}
+	k := len(r.cp.Calls())
+	if err := r.d.Send(raise); !errors.Is(err, load.ErrSuperseded) {
+		t.Fatalf("the earlier raise replayed after the cut: %v, want it refused as superseded", err)
+	}
+	r.settle()
+	if got := limits(t, r.cp, k); len(got) != 0 {
+		t.Errorf("the replay sent %v A", got)
+	}
+	if a := r.cp.LimitA(); a != 0 {
+		t.Errorf("after the replay the charger's limit is %v A, want the cut's 0", a)
+	}
+}

@@ -28,3 +28,7 @@ func (d *Driver) Replacing() bool {
 	defer d.mu.Unlock()
 	return d.cur != nil && d.cur.replaced
 }
+
+// BeforeAttach makes f run between each connection's admission and its
+// attach.
+func (c *Central) BeforeAttach(f func()) { c.beforeAttach = f }

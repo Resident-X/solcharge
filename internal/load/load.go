@@ -174,7 +174,7 @@ type SiteSource interface {
 // Driver drives one load of the registry. It is bound to one load interface
 // when that interface is built ([New]), through the [Binding] it embeds, and
 // accepts only a command its own interface's gate passed
-// ([Binding.Accepts]), which it forwards to the device; it never originates a
+// ([Binding.AcceptsOn]), which it forwards to the device; it never originates a
 // command above the load's floor. Send and Report never wait on the device:
 // the driver queues the command and reports from its latest reading.
 type Driver interface {
@@ -185,18 +185,23 @@ type Driver interface {
 }
 
 // Binding binds a driver to the one load interface of its installation. A
-// driver embeds it; only [New] binds it, so a driver accepts only what that
-// interface's gate passed ([Binding.Accepts]).
+// driver embeds it; only [New] binds it, to one load of that interface, so a
+// driver accepts only what that interface's gate passed for its own load
+// ([Binding.AcceptsOn]).
 type Binding struct {
-	mu sync.Mutex
-	to *Interface
+	mu   sync.Mutex
+	to   *Interface
+	load string
+	// newest is the decision sequence of the newest command accepted for the
+	// load: an older one is never accepted after it.
+	newest uint64
 }
 
 // Bound is the binding itself, so a driver that embeds it is a [Driver].
 func (b *Binding) Bound() *Binding { return b }
 
 // ErrNotPassed is the error for a command the driver's own interface's gate
-// did not pass.
+// did not pass for the driver's own load.
 var ErrNotPassed = errors.New("the command did not pass this load's gate")
 
 // ErrExpired is the error for a command whose deadline has passed by the
@@ -204,59 +209,61 @@ var ErrNotPassed = errors.New("the command did not pass this load's gate")
 // than the decision bound, so it is never sent or re-sent (OBL-SAFETY-001.C4).
 var ErrExpired = errors.New("the command's decision is older than the decision bound")
 
-// Accepts is nil for a command the gate of the interface the driver is bound
-// to passed and whose deadline has not passed by that interface's clock;
-// [ErrNotPassed] for any other command, one made outside the gate or passed
-// by another interface's gate; and [ErrExpired] for one past its deadline, so
-// a driver never replays an old command.
-func (b *Binding) Accepts(p Passed) error {
-	b.mu.Lock()
-	to := b.to
-	b.mu.Unlock()
-	if to == nil || p.by != to {
-		return ErrNotPassed
-	}
-	if to.clock.Now().After(p.deadline) {
-		return ErrExpired
-	}
-	return nil
-}
-
 // ErrStaleLink is the error for a command the gate judged against a link
 // establishment that is no longer the load's current one: it is never sent,
 // since the confirmation it was judged on does not hold for the link it would
 // reach (DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2).
 var ErrStaleLink = errors.New("the command was judged against an earlier link establishment of the load")
 
-// AcceptsOn is [Binding.Accepts] for a load whose current link was
-// established at link, and [ErrStaleLink] for a command the gate judged
-// against any other ([Passed.Link]). A driver checks it each time it would
-// send, re-sends included, against the link the send would go out on.
+// ErrSuperseded is the error for a command older than the newest the driver
+// has accepted for its load: a copy of an earlier command is never replayed
+// after a later one, such as a cut (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+var ErrSuperseded = errors.New("a later command for the load has been accepted")
+
+// AcceptsOn is the one judgement of whether a driver may deliver a passed
+// command on a link of its load established at link
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE): nil only for a command the
+// gate of the interface the driver is bound to passed for the driver's own
+// load ([ErrNotPassed] otherwise), within its deadline by that interface's
+// clock ([ErrExpired]), judged against that link ([ErrStaleLink], [Passed.Link])
+// and no older than the newest command accepted for the load
+// ([ErrSuperseded]). A command it accepts becomes the newest. A driver asks
+// it each time it would send, re-sends included, against the link the send
+// would go out on, and judges no part of it itself.
 func (b *Binding) AcceptsOn(p Passed, link time.Time) error {
-	if err := b.Accepts(p); err != nil {
-		return err
-	}
-	if !p.link.Equal(link) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	to := b.to
+	switch {
+	case to == nil || p.by != to || p.load != b.load:
+		return ErrNotPassed
+	case to.clock.Now().After(p.deadline):
+		return ErrExpired
+	case !p.link.Equal(link):
 		return ErrStaleLink
+	case p.seq < b.newest:
+		return ErrSuperseded
 	}
+	b.newest = p.seq
 	return nil
 }
 
-// bind binds the driver to f, refusing one already bound to an interface.
-func (b *Binding) bind(f *Interface) bool {
+// bind binds the driver to load name of f, refusing one already bound to an
+// interface.
+func (b *Binding) bind(f *Interface, name string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.to != nil {
 		return false
 	}
-	b.to = f
+	b.to, b.load, b.newest = f, name, 0
 	return true
 }
 
 func (b *Binding) unbind() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.to = nil
+	b.to, b.load, b.newest = nil, "", 0
 }
 
 // Interface is the one load interface: the registry of loads, each with its
@@ -358,7 +365,7 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 		}
 	}
 	for i, d := range f.drv {
-		if !d.Bound().bind(f) {
+		if !d.Bound().bind(f, f.names[i]) {
 			for _, b := range f.drv[:i] {
 				b.Bound().unbind()
 			}

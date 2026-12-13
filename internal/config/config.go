@@ -636,6 +636,14 @@ func (f *file) checkRunnable(s *section, l Load) {
 	if see := d.ResponseTime + t.ReportInterval; l.FailSafeAfter > 0 && l.FailSafeAfter <= see {
 		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "the device fail-safe would engage after %s, before the load can be seen to follow a command (its response time %s plus its reporting interval, tuning.report_interval, %s), so it could never be seen to leave its fail-safe", l.FailSafeAfter, d.ResponseTime, t.ReportInterval)
 	}
+	// A charger's command lapses to its fail-safe the fail-safe time less the
+	// tolerated clock skew after it is sent, given to the charger in whole
+	// seconds; under a second it would lapse as it is sent
+	// (DEC-CHARGER-ADMISSION-AND-PAUSE).
+	if lapse := l.FailSafeAfter - time.Duration(float64(l.FailSafeAfter)*t.ClockSkewShare); d.Protocol == device.OCPP16 &&
+		l.FailSafeAfter > 0 && lapse < time.Second {
+		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "a command would lapse to the device fail-safe %s after it is sent (the fail-safe time %s less the tolerated clock skew, tuning.clock_skew_share %v of it), under the one second a charger can be given, so every command would lapse as it is sent", lapse, l.FailSafeAfter, t.ClockSkewShare)
+	}
 	f.checkCore(s, l, who)
 }
 

@@ -44,7 +44,7 @@ type Issued struct {
 
 // Passed is a command the gate passed: the command actually sent to the load,
 // the command issued, and the reason it was lowered. Only the gate makes one
-// its drivers accept ([Binding.Accepts]), so a driver forwards only what its
+// its drivers accept ([Binding.AcceptsOn]), so a driver forwards only what its
 // own interface's gate passed.
 type Passed struct {
 	load            string
@@ -63,6 +63,10 @@ type Passed struct {
 	// link is the link establishment of the load the gate judged the command
 	// against: the snapshot's report of it ([Report.Link]).
 	link time.Time
+	// seq is the load's decision sequence the gate stamped it with: later
+	// commands for a load carry higher ones, so a driver refuses a copy of an
+	// earlier command after a later one ([ErrSuperseded]).
+	seq uint64
 }
 
 // Load is the load it is for.
@@ -106,7 +110,7 @@ func (p Passed) Link() time.Time { return p.link }
 
 // Deadline is the latest time, by the gate's clock, the command may be sent:
 // its decision's time plus the configured decision bound, worked out by the
-// gate. A driver refuses it after that ([Binding.Accepts]).
+// gate. A driver refuses it after that ([Binding.AcceptsOn]).
 func (p Passed) Deadline() time.Time { return p.deadline }
 
 // Held reports whether the gate held the command back unsent, because its
@@ -119,6 +123,8 @@ func (p Passed) Held() bool { return p.reason == ReasonLate || p.reason == Reaso
 // ([core.Config.Track]); and, while it is lost and on its return, the command
 // it was counted at when its link was lost.
 type gateState struct {
+	// seq is the decision sequence of the last command passed to it.
+	seq     uint64
 	inForce Command
 	rec     core.Record
 	lostW   float64
@@ -218,6 +224,8 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes map[string]bool) []Pa
 		cmd, reason, running := p.judge(i, is.Command, h.commissioning, passes[is.Load])
 		pd := Passed{load: is.Load, issued: is.Command, command: cmd, binding: is.Binding, reason: reason, by: f,
 			deadline: deadline, link: p.loads[i].rep.Link}
+		f.gate[i].seq++
+		pd.seq = f.gate[i].seq
 		p.holdAtFloor(i, &pd, running)
 		out = append(out, f.deliver(i, pd, running, now, p.loads[i]))
 	}

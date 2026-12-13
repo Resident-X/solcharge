@@ -281,6 +281,8 @@ type SampledValue struct {
 	Value     Value  `json:"value"`
 	Measurand string `json:"measurand,omitempty"`
 	Unit      string `json:"unit,omitempty"`
+	// Phase is the phase it was sampled on, empty for the total.
+	Phase string `json:"phase,omitempty"`
 }
 
 // MeterValue is the values sampled at one time.

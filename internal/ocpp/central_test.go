@@ -207,3 +207,19 @@ func TestSilentLinkDroppedAfterLinkTimeout(t *testing.T) {
 		t.Errorf("the log does not say the link was dropped for silence:\n%s", r.log.String())
 	}
 }
+
+// DEC-CHARGER-ADMISSION-AND-PAUSE: a connection admitted just before the
+// central system closes, and attached once its Close has run, is dropped,
+// never left open and read.
+func TestLinkAttachedDuringCloseDropped(t *testing.T) {
+	r := newRig(t)
+	r.c.BeforeAttach(r.c.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = r.cp.Connect(ctx)
+	eventually(t, "the charge point's link is dropped", func() bool { return !r.cp.Connected() })
+	eventually(t, "the driver has no link", func() bool { return r.d.Report().Link.IsZero() })
+	if got := r.cp.Calls(); len(got) != 0 {
+		t.Errorf("a link attached after Close was commanded: %v", actions(r.cp, 0))
+	}
+}

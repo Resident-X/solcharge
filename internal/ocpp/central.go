@@ -54,6 +54,10 @@ type Central struct {
 
 	mu     sync.Mutex
 	closed bool
+
+	// beforeAttach, where set, runs between a connection's admission and its
+	// attach, for tests of a Close that runs in between.
+	beforeAttach func()
 }
 
 // New is the central system for every load of the installation whose device
@@ -113,10 +117,7 @@ func (c *Central) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	c.mu.Lock()
-	closed := c.closed
-	c.mu.Unlock()
-	if closed {
+	if c.isClosed() {
 		http.Error(w, "shutting down", http.StatusServiceUnavailable)
 		return
 	}
@@ -129,12 +130,23 @@ func (c *Central) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.SetReadLimit(readLimit)
+	if c.beforeAttach != nil {
+		c.beforeAttach()
+	}
 	l := d.attach(ws)
 	c.say("charger %s (load %s) connected from %s", id, d.name, r.RemoteAddr)
 	l.read()
 }
 
-// Close drops every charger's link and refuses new ones.
+// isClosed reports whether the central system has closed.
+func (c *Central) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+// Close drops every charger's link and refuses new ones; a link attached
+// while it runs drops itself ([Driver.attach]).
 func (c *Central) Close() {
 	c.mu.Lock()
 	c.closed = true

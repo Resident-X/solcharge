@@ -87,7 +87,7 @@ func (d *Driver) lapse() time.Duration { return d.failSafeAfter - d.skew }
 func (d *Driver) refresh() time.Duration { return d.lapse() / 2 }
 
 // attach makes ws the charger's current link: a new establishment, whatever
-// came before it. A link it replaces is closed and is never read or commanded
+// came before it, unless the central system has closed. A link it replaces is closed and is never read or commanded
 // again (REQ-LINK-ESTABLISHMENT-001.C3): it is marked replaced and cancelled,
 // and any frame it is part way through writing is finished, before the new
 // link becomes current, so no frame goes out on it afterwards.
@@ -114,6 +114,13 @@ func (d *Driver) attach(ws *websocket.Conn) *link {
 		d.c.say("charger %s (load %s): a new connection replaces the one before it", d.id, d.name)
 		old.close()
 	}
+	// Judged after the link became current: either the central system's
+	// Close finds it, or it finds the central system closed and drops it, so
+	// no link attached during shutdown is left open.
+	if d.c.isClosed() {
+		l.close()
+		return l
+	}
 	go l.work()
 	return l
 }
@@ -131,22 +138,25 @@ func (d *Driver) nextLinkLocked() time.Time {
 }
 
 // Send queues a command the load interface's gate passed and returns at once;
-// the link sends it in turn. It refuses a command the gate did not pass, or
-// one past its deadline ([load.Binding.Accepts]), or one the gate judged
-// against a link establishment other than the current one
-// ([load.ErrStaleLink], DEC-CHARGER-ADMISSION-AND-PAUSE), and sends nothing
-// to a charger that is not connected, cannot be read, or lacks a capability
-// its declaration relies on (REQ-LINK-ESTABLISHMENT-001.C1).
+// the link sends it in turn. Whether it may be delivered is the binding's one
+// judgement ([load.Binding.AcceptsOn]), made against the current link
+// establishment, so a command for another load, past its deadline, judged on
+// another link or older than one already accepted is refused
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). Nothing is sent to a charger
+// that is not connected, cannot be read, or lacks a capability its
+// declaration relies on (REQ-LINK-ESTABLISHMENT-001.C1).
 func (d *Driver) Send(p load.Passed) error {
 	d.mu.Lock()
 	l := d.cur
-	var err error
-	if l == nil || l.replaced {
-		if err = d.Accepts(p); err == nil {
-			err = errNotConnected
-		}
-	} else if err = d.AcceptsOn(p, l.at); err == nil {
+	var at time.Time
+	if l != nil && !l.replaced {
+		at = l.at
+	}
+	err := d.AcceptsOn(p, at)
+	if err == nil {
 		switch {
+		case l == nil || l.replaced:
+			err = errNotConnected
 		case l.missing != "":
 			err = errMissing
 		case !l.readable():

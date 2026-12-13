@@ -378,6 +378,8 @@ func TestNeverRunnableRefused(t *testing.T) {
 		{"step off the resolution", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    step_a: 0.7\n"), "loads[0].step_a", "whole multiple"},
 		{"fail-safe before a response is seen", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    fail_safe_after: 20s\n"), "loads[0].fail_safe_after", "never be seen to leave"},
 		{"fail-safe default before a response is seen", validFile + "  report_interval: 5m\n", "loads[0].fail_safe_after", "never be seen to leave"},
+		{"charger command lapse under a second", validFile + "  clock_skew_share: 0.999\n", "loads[0].fail_safe_after", "lapse as it is sent"},
+		{"charger command lapse under a second, set", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    fail_safe_after: 40s\n") + "  clock_skew_share: 0.98\n", "loads[0].fail_safe_after", "lapse as it is sent"},
 		{"zero fail-safe confirmation", edit(t, "fail_safe_confirm_time: 90s", "fail_safe_confirm_time: 0s"), "loads[0].fail_safe_confirm_time", "out of range"},
 		{"load limit below the floor", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 5\n"), "loads[0].hard_limit_a", "can never run"},
 		{"site limit below the floor", edit(t, "  hard_limit_a: 40\n", "  hard_limit_a: 5.5\n"), "site.hard_limit_a", "can never run"},
@@ -389,6 +391,8 @@ func TestNeverRunnableRefused(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) { refused(t, c.file, [2]string{c.path, c.msg}) })
 	}
+	// A charger command that lapses a second after it is sent is accepted.
+	accepted(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    fail_safe_after: 50s\n")+"  clock_skew_share: 0.98\n")
 	// Usable values at their edges are accepted.
 	in := accepted(t, edit(t,
 		"    hard_limit_a: 20\n", "    hard_limit_a: 6\n    step_a: 1\n    fail_safe_after: 21s\n",

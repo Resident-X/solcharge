@@ -53,6 +53,14 @@ type Options struct {
 	// configuration values, whatever it actually takes or has: a charger that
 	// reports a value outside any sane range.
 	ReportedStackLevel, ReportedConnectors string
+	// Unbooted: it sends no boot notification by itself when it connects, so
+	// the central system has to ask for one.
+	Unbooted bool
+	// PhaseSamples, where above zero, is how many phases (L1 up) it samples
+	// its power, current and voltage on, the draw split evenly between them,
+	// with no unphased total unless PhaseTotals is set too.
+	PhaseSamples int
+	PhaseTotals  bool
 }
 
 // Reaction is how it treats one call from the central system, for the
@@ -133,6 +141,11 @@ type ChargePoint struct {
 	// seen is the limit in force after each frame it received and each call
 	// it answered or ignored, for tests that check its limit between frames.
 	seen []float64
+	// bootTrigger, where set, is its answer to a request for a boot
+	// notification, which it then never sends ([ChargePoint.AnswerBootTrigger]).
+	bootTrigger string
+	// stampText, where set, gives the text of every timestamp it sends.
+	stampText func(time.Time) string
 }
 
 // Call is one call the central system made to the charge point.
@@ -187,6 +200,13 @@ func (cp *ChargePoint) Connect(ctx context.Context) error {
 	cp.ws, cp.ctx, cp.end = ws, lctx, end
 	cp.mu.Unlock()
 	go cp.read(ws, lctx)
+	if cp.o.Unbooted {
+		cp.mu.Lock()
+		cp.reconcileLocked(true)
+		cp.mu.Unlock()
+		cp.meterTick()
+		return nil
+	}
 	cp.send(ocppj.BootNotification, ocppj.BootNotificationReq{ChargePointVendor: cp.o.Vendor,
 		ChargePointModel: cp.o.Model, ChargePointSerialNumber: cp.o.Serial}, func(m ocppj.Message) {
 		var conf ocppj.BootNotificationConf
@@ -228,6 +248,44 @@ func (cp *ChargePoint) DropLink() {
 func (cp *ChargePoint) Reboot() {
 	cp.send(ocppj.BootNotification, ocppj.BootNotificationReq{ChargePointVendor: cp.o.Vendor,
 		ChargePointModel: cp.o.Model, ChargePointSerialNumber: cp.o.Serial}, nil)
+}
+
+// Beat sends one heartbeat now, and takes the time the central system gives
+// in its answer as a charger does.
+func (cp *ChargePoint) Beat() {
+	cp.send(ocppj.Heartbeat, struct{}{}, func(m ocppj.Message) {
+		var conf ocppj.HeartbeatConf
+		if ocppj.Decode(m.Payload, &conf) == nil {
+			cp.setClock(conf.CurrentTime)
+		}
+	})
+}
+
+// AnswerBootTrigger makes it answer each later request for a boot
+// notification with status (such as Rejected, NotImplemented, or Accepted)
+// and never send the boot it was asked for; empty answers and boots as it
+// would.
+func (cp *ChargePoint) AnswerBootTrigger(status string) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.bootTrigger = status
+}
+
+// ReplaceTimestamps makes every timestamp it sends the text f gives for the
+// time it would have sent, such as none or one that is not a time; nil sends
+// them as they are.
+func (cp *ChargePoint) ReplaceTimestamps(f func(time.Time) string) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.stampText = f
+}
+
+// stampLocked is the text of the timestamp for t.
+func (cp *ChargePoint) stampLocked(t time.Time) string {
+	if cp.stampText != nil {
+		return cp.stampText(t)
+	}
+	return ocppj.Time(t)
 }
 
 // Close drops its link.
@@ -510,7 +568,7 @@ func (cp *ChargePoint) reconcileLocked(force bool) {
 		code = "OtherError"
 	}
 	cp.sendLocked(ocppj.StatusNotification, ocppj.StatusNotificationReq{ConnectorID: 1, ErrorCode: code, Status: status,
-		Timestamp: ocppj.Time(at)}, nil)
+		Timestamp: cp.stampLocked(at)}, nil)
 }
 
 // accrueLocked adds the energy drawn since it was last counted.
@@ -524,7 +582,7 @@ func (cp *ChargePoint) accrueLocked(at time.Time) {
 func (cp *ChargePoint) startTxLocked() {
 	cp.txPending = true
 	cp.sendLocked(ocppj.StartTransaction, ocppj.StartTransactionReq{ConnectorID: 1, IDTag: "simulated",
-		MeterStart: ocppj.Num(cp.energyWh), Timestamp: ocppj.Time(cp.now())}, func(m ocppj.Message) {
+		MeterStart: ocppj.Num(cp.energyWh), Timestamp: cp.stampLocked(cp.now())}, func(m ocppj.Message) {
 		var conf ocppj.StartTransactionConf
 		cp.mu.Lock()
 		defer cp.mu.Unlock()
@@ -540,7 +598,7 @@ func (cp *ChargePoint) stopTxLocked(reason string) {
 	tx := cp.tx
 	cp.tx = 0
 	cp.sendLocked(ocppj.StopTransaction, ocppj.StopTransactionReq{TransactionID: ocppj.Num(tx),
-		MeterStop: ocppj.Num(cp.energyWh), Timestamp: ocppj.Time(cp.now()), Reason: reason}, nil)
+		MeterStop: ocppj.Num(cp.energyWh), Timestamp: cp.stampLocked(cp.now()), Reason: reason}, nil)
 }
 
 // meterTick sends its sampled values now and every interval after.
@@ -569,13 +627,32 @@ func (cp *ChargePoint) meterLocked() {
 	case NonNumeric:
 		power, current = ocppj.Value{V: math.NaN()}, ocppj.Value{V: math.NaN()}
 	}
-	req := ocppj.MeterValuesReq{ConnectorID: 1, MeterValue: []ocppj.MeterValue{{Timestamp: ocppj.Time(at),
-		SampledValue: []ocppj.SampledValue{
-			{Value: power, Measurand: ocppj.Power, Unit: "W"},
-			{Value: current, Measurand: ocppj.Current, Unit: "A"},
-			{Value: ocppj.V(cp.o.VoltageV), Measurand: ocppj.Voltage, Unit: "V"},
-			{Value: ocppj.V(math.Round(cp.energyWh)), Measurand: ocppj.Energy, Unit: "Wh"},
-		}}}}
+	volts := ocppj.V(cp.o.VoltageV)
+	var sampled []ocppj.SampledValue
+	if n := cp.o.PhaseSamples; n > 0 {
+		share := func(v ocppj.Value) ocppj.Value {
+			if !v.Valid {
+				return v
+			}
+			return ocppj.V(v.V / float64(n))
+		}
+		for i := 1; i <= n; i++ {
+			ph := "L" + strconv.Itoa(i)
+			sampled = append(sampled,
+				ocppj.SampledValue{Value: share(power), Measurand: ocppj.Power, Unit: "W", Phase: ph},
+				ocppj.SampledValue{Value: share(current), Measurand: ocppj.Current, Unit: "A", Phase: ph},
+				ocppj.SampledValue{Value: volts, Measurand: ocppj.Voltage, Unit: "V", Phase: ph + "-N"})
+		}
+	}
+	if cp.o.PhaseSamples <= 0 || cp.o.PhaseTotals {
+		sampled = append(sampled,
+			ocppj.SampledValue{Value: power, Measurand: ocppj.Power, Unit: "W"},
+			ocppj.SampledValue{Value: current, Measurand: ocppj.Current, Unit: "A"},
+			ocppj.SampledValue{Value: volts, Measurand: ocppj.Voltage, Unit: "V"})
+	}
+	sampled = append(sampled, ocppj.SampledValue{Value: ocppj.V(math.Round(cp.energyWh)), Measurand: ocppj.Energy, Unit: "Wh"})
+	req := ocppj.MeterValuesReq{ConnectorID: 1, MeterValue: []ocppj.MeterValue{{Timestamp: cp.stampLocked(at),
+		SampledValue: sampled}}}
 	if cp.tx != 0 {
 		n := ocppj.Num(cp.tx)
 		req.TransactionID = &n
@@ -835,6 +912,9 @@ func (cp *ChargePoint) triggerLocked(m ocppj.Message) ([]byte, func()) {
 	_ = ocppj.Decode(m.Payload, &req)
 	switch req.RequestedMessage {
 	case ocppj.BootNotification:
+		if cp.bootTrigger != "" {
+			return status(m, cp.bootTrigger), nil
+		}
 		return status(m, "Accepted"), func() {
 			cp.sendLocked(ocppj.BootNotification, ocppj.BootNotificationReq{ChargePointVendor: cp.o.Vendor,
 				ChargePointModel: cp.o.Model, ChargePointSerialNumber: cp.o.Serial}, func(m ocppj.Message) {

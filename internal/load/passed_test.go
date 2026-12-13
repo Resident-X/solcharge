@@ -1,6 +1,7 @@
 package load_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -167,5 +168,55 @@ func TestPassedCarriesItsLinkAndIsRefusedOnAnother(t *testing.T) {
 	}
 	if ps[0].Reason() != load.ReasonNotDelivered || ps[0].Command() != p.Command() {
 		t.Errorf("passed %+v (%s), want the command in force %+v, not delivered", ps[0].Command(), ps[0].Reason(), p.Command())
+	}
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a copy of an earlier passed
+// command replayed after a later one for the same load (a cut) is refused as
+// superseded, within its deadline and on the same link, and nothing reaches
+// the load; the later command itself may still be re-sent.
+func TestOlderPassedRefusedAfterNewer(t *testing.T) {
+	inst := installation(t, "ocpp-charger", "40", "0")
+	m := loadtest.New(report(3000, t0))
+	f := gate(t, inst, m)
+	raise := passOne(t, f, m, control, level(3450), grid(-6000, t0), covered, t0)
+	at := t0.Add(time.Second)
+	cut := passOne(t, f, m, control, level(0), grid(-6000, at), covered, at)
+	if cut.Command().W != 0 || !cut.Link().Equal(raise.Link()) || at.After(raise.Deadline()) {
+		t.Fatalf("the cut passed %+v (%s), want 0 on the raise's link within its deadline", cut.Command(), cut.Reason())
+	}
+	before := len(m.Sent())
+	if err := m.Send(raise); !errors.Is(err, load.ErrSuperseded) {
+		t.Errorf("the earlier raise replayed after the cut: %v, want it refused as superseded", err)
+	}
+	if sent := m.Sent(); len(sent) != before || sent[len(sent)-1].Command() != cut.Command() {
+		t.Errorf("after the replay the load received %+v, want the cut in force", sent[before-1:])
+	}
+	if err := m.Send(cut); err != nil {
+		t.Errorf("a re-send of the newest command was refused: %v", err)
+	}
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a command the gate passed for
+// one load is refused by another load's driver on the same interface, even
+// where the two loads' links were established at the same instant of the
+// virtual clock, so the link check alone would not tell them apart.
+func TestPassedForAnotherLoadRefused(t *testing.T) {
+	inst := installation(t, "ocpp-charger", "40", "0")
+	car := loadtest.New(report(3000, t0))
+	van := loadtest.New(report(3000, t0))
+	f := gate(t, inst, car)
+	if !load.BindAnother(f, "van", van) {
+		t.Fatal("the second driver could not be bound")
+	}
+	p := passOne(t, f, car, control, level(3450), grid(-6000, t0), covered, t0)
+	if vr := van.Report(); !vr.Link.Equal(p.Link()) {
+		t.Fatalf("the van's link %v does not coincide with the car's command's %v", vr.Link, p.Link())
+	}
+	if err := van.Send(p); !errors.Is(err, load.ErrNotPassed) {
+		t.Errorf("the car's command was accepted by the van's driver: %v", err)
+	}
+	if got := van.Sent(); len(got) != 0 {
+		t.Errorf("the van received %+v", got)
 	}
 }
