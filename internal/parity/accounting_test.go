@@ -209,7 +209,7 @@ func TestHarnessSessionTotals(t *testing.T) {
 	}
 }
 
-// DEC-REBUILD-WITH-PREDECESSOR-PARITY, SOL-ACCT-SESSIONS-COST-AND-PARITY.C4:
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY, REQ-SESSION-RECORD-001.C1:
 // a test whose entry is marked as comparing accounting but which opens no
 // accounting stream, by no energy on its ticks or by running under Follow, is
 // reported, not skipped.

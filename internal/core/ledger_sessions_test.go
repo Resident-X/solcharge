@@ -352,7 +352,7 @@ func TestDailyTotalCoversExactlyOneLocalDayAcrossClockChanges(t *testing.T) {
 	}
 }
 
-// SOL-ACCT-SESSIONS-COST-AND-PARITY.C1, REQ-SESSION-RECORD-001.C1: a saved open
+// REQ-SESSION-RECORD-001.C1: a saved open
 // session of a load no longer configured, or now always available, is dropped
 // at the restart or its first decision, while one of a configured available load still resumes.
 func TestRestoreDropsOpenSessionsOfLoadsWithNone(t *testing.T) {

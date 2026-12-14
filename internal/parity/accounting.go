@@ -75,7 +75,6 @@ type acctStream struct {
 	shares []Share
 	// session is true for a stream of session updates.
 	session bool
-	tariff  [2]float64
 }
 
 // accounted is the predecessor's totals at the latest call.
@@ -300,7 +299,7 @@ func (h *Harness) finishAccounting(tb testing.TB) {
 	if ok && entry.Accounts && len(at.order) == 0 {
 		// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a test marked as comparing its
 		// accounting that opened no accounting stream compared nothing.
-		tb.Error(fmt.Sprintf("parity: oracle test %s is marked as comparing its energy accounting but opened no accounting stream (no energy on its ticks, or run following the predecessor)", name))
+		tb.Errorf("parity: oracle test %s is marked as comparing its energy accounting but opened no accounting stream (no energy on its ticks, or run following the predecessor)", name)
 		return
 	}
 	refusal, divergence := "", "none; this difference rests on no listed divergence"
