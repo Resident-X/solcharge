@@ -645,7 +645,10 @@ func TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart(t *testing.T) {
 	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 10m\n")
 	r.settle()
 	r.stopLoad(t)
-	r.sleep(30 * time.Second) // as the sibling test: the load is seen stopped before the check begins
+	// The load is seen stopped before the check begins. A check begun within about a second of the stop,
+	// before the reports show it stopped, still sends a floor-level hold through the gate (a pre-existing gap
+	// in how a refused start is delivered, OBL-SAFETY-001.C6; the gate fix is its own maintenance solution).
+	r.sleep(30 * time.Second)
 	setup := len(commandsAt(t, r.cp))
 	rec := r.check(context.Background(), nil)
 	r.settle()

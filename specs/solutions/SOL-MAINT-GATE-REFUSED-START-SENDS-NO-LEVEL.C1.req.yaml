@@ -1,0 +1,12 @@
+id: SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL.C1
+type: criterion
+title: A start refused for the minimum off time delivers no level above off before the load's reports show it stopped
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A start refused for the minimum off time sends the load no level at or above its floor, including in the seconds after the system commanded the stop and before the load's reports show it stopped; a start offered once the protection allows it is delivered. Scope: the load interface's handling of a refused start and its tests.
+links:
+  - target: SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL
+    type: criterion-of
