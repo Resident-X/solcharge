@@ -162,3 +162,90 @@ func TestHouseholdStateAndRealClock(t *testing.T) {
 		}
 	}
 }
+
+// REQ-SCENARIO-GENERATOR-001.C2, DEC-ONE-SIMULATED-SITE: the one simulated
+// site delivers each measurement fault in its schedule and clean readings
+// outside it: a silent meter delivers nothing and its last reading ages, a
+// missing reading has no value and an unavailable source, a repeated one is
+// the previous reading with its own source time, an implausible one lies far
+// outside any range, and a late one arrives after the time it was taken
+// carrying the site's value as of then.
+func TestMeterDeliversEachScheduledFault(t *testing.T) {
+	minute := time.Minute
+	for _, k := range []simsite.FaultKind{simsite.FaultSilent, simsite.FaultMissing, simsite.FaultRepeated,
+		simsite.FaultImplausible, simsite.FaultLate} {
+		c := simsite.NewVirtual(t0)
+		s := simsite.New(c)
+		// the house load rises 1000 W each minute, so a late or repeated value shows
+		s.SetHouse(func(at time.Time) float64 { return 1000 * float64(at.Sub(t0)/minute) })
+		// the meter delivers each minute; the fault covers the delivery at minute 2
+		s.SetMeterFaults([]simsite.MeterFault{{Kind: k, From: t0.Add(2 * minute), To: t0.Add(3 * minute), Lag: 30 * time.Second}})
+		var got []site.Reading
+		stop := s.Meter(minute, func(r site.Reading) { got = append(got, r) })
+		c.Advance(4 * minute)
+		stop()
+		clean := func(r site.Reading, want float64) {
+			t.Helper()
+			if r.Value != want || !r.SourceAvailable || !r.SourceTime.Equal(r.Received) {
+				t.Errorf("kind %d: reading %+v, want a clean %v W", k, r, want)
+			}
+		}
+		if k == simsite.FaultSilent {
+			if len(got) != 3 {
+				t.Fatalf("a meter silent for one delivery of four gave %d readings, want 3", len(got))
+			}
+			clean(got[0], 1000)
+			clean(got[1], 3000)
+			clean(got[2], 4000)
+			continue
+		}
+		if len(got) != 4 {
+			t.Fatalf("kind %d: %d readings, want 4", k, len(got))
+		}
+		clean(got[0], 1000)
+		clean(got[2], 3000)
+		clean(got[3], 4000)
+		r := got[1]
+		at := t0.Add(2 * minute)
+		switch k {
+		case simsite.FaultMissing:
+			if r.SourceAvailable || !math.IsNaN(r.Value) || !r.Received.Equal(at) {
+				t.Errorf("missing: %+v", r)
+			}
+		case simsite.FaultRepeated:
+			if r.Value != 1000 || !r.SourceTime.Equal(t0.Add(minute)) || !r.Received.Equal(at) {
+				t.Errorf("repeated: %+v, want the minute-1 reading received at minute 2", r)
+			}
+		case simsite.FaultImplausible:
+			if r.Value != simsite.ImplausibleW || !r.Received.Equal(at) {
+				t.Errorf("implausible: %+v", r)
+			}
+		case simsite.FaultLate:
+			if r.Value != 1000 || !r.SourceTime.Equal(at.Add(-30*time.Second)) || !r.Received.Equal(at) {
+				t.Errorf("late: %+v, want the value as of 30 s before, received now", r)
+			}
+		}
+	}
+}
+
+// REQ-SCENARIO-GENERATOR-001.C2: a silent meter leaves the latest reading to
+// age, and a repeated reading before any reading delivers nothing.
+func TestSilentMeterLeavesLastReadingToAge(t *testing.T) {
+	c := simsite.NewVirtual(t0)
+	s := simsite.New(c)
+	s.SetHouse(simsite.Constant(500))
+	s.Measure()
+	s.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, From: t0, To: t0.Add(time.Hour)}})
+	c.Advance(10 * time.Minute)
+	if z := s.Measure(); z != (site.Reading{}) {
+		t.Errorf("a silent meter gave %+v", z)
+	}
+	if g := s.Grid(); !g.Received.Equal(t0) || g.Value != 500 {
+		t.Errorf("the latest reading is %+v, want the one from before the silence", g)
+	}
+	s2 := simsite.New(simsite.NewVirtual(t0))
+	s2.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultRepeated, From: t0, To: t0.Add(time.Hour)}})
+	if z := s2.Measure(); z != (site.Reading{}) {
+		t.Errorf("a repeat with nothing to repeat gave %+v", z)
+	}
+}
