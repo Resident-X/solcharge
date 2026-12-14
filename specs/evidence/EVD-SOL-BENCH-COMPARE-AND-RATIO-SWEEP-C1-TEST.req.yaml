@@ -1,0 +1,19 @@
+id: EVD-SOL-BENCH-COMPARE-AND-RATIO-SWEEP-C1-TEST
+type: evidence
+title: test evidence for SOL-BENCH-COMPARE-AND-RATIO-SWEEP.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T23:25:08.715051Z"
+artifact:
+  kind: external
+  references:
+    - internal/bench/bench_test.go::TestEveryScoreIsReportedPerScenarioAndInTotal,TestStaleBaselineIsReportedNotCompared,TestScoreFileRoundTripAndStrictRead,TestConditionsMismatchIsStaleNotCompared,TestDuplicatesAndMissingCandidateDaysAreStale,TestScoreFileConditionsAndDuplicates
+    - internal/tools/bench/main_test.go::TestTuningSetsAreComparedAndEveryRowIsComplete,TestStoredBaselineAndStaleBaseline,TestStoredBaselineConditionsAndDuplicates
+    - internal/scenariorun/run_test.go::TestRunUnderTuningValues
+  artifact_version: 63dd0ebccad36bc10a594931828d9c82c8236926
+attested_by: crun-b0dc4950cac275da
+links:
+  - target: SOL-BENCH-COMPARE-AND-RATIO-SWEEP.C1
+    type: satisfies
