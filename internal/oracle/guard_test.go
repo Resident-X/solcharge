@@ -19,6 +19,17 @@ const (
 	parityPath = "github.com/Resident-X/solcharge/internal/parity"
 )
 
+const (
+	// replayFile is the one file of the daemon's command package that may
+	// import the oracle, and replayEntry the oracle's one non-test file that
+	// may reach the predecessor's decision step, in the one function
+	// replayHook, for the whole-day accounting comparison
+	// (DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD).
+	replayFile  = "cmd/solcharge/accounting_replay_test.go"
+	replayEntry = "internal/oracle/replay.go"
+	replayHook  = "replayAccounting"
+)
+
 // within reports whether p is the path root or a path under it.
 func within(p, root string) bool { return p == root || strings.HasPrefix(p, root+"/") }
 
@@ -46,7 +57,13 @@ func within(p, root string) bool { return p == root || strings.HasPrefix(p, root
 // half is removed with the oracle.
 func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string {
 	var out []string
+	admitted := rel == replayFile
 	for _, imp := range f.Imports {
+		if p, _ := strconv.Unquote(imp.Path.Value); p == oraclePath && admitted && (imp.Name == nil || imp.Name.Name == "oracle") {
+			// The one admitted file imports it under its own name, so its
+			// uses below are all selectors on that name.
+			continue
+		}
 		if p, _ := strconv.Unquote(imp.Path.Value); p == oraclePath {
 			out = append(out, fset.Position(imp.Pos()).String()+": imports the oracle, whose decision step is reached only through parityStep")
 		}
@@ -56,6 +73,20 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 			}
 		}
 	}
+	if admitted {
+		// Everything it takes from the oracle is the replay's own type and
+		// constructor: no other name of the oracle's package is named.
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == "oracle" && !replayAPI[sel.Sel.Name] {
+				out = append(out, fset.Position(sel.Pos()).String()+": the replay file reaches oracle."+sel.Sel.Name+", not part of the accounting replay")
+			}
+			return true
+		})
+	}
 	if path.Dir(rel) != "internal/oracle" || f.Name.Name != "oracle" {
 		return out
 	}
@@ -63,10 +94,14 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 	for _, decl := range f.Decls {
 		fd, _ := decl.(*ast.FuncDecl)
 		for name, hook := range guardedCalls {
+			hook := hook
 			if name != "Step" && !isTest {
 				continue // the predecessor's own code calls its own functions
 			}
 			called := map[ast.Expr]bool{}
+			if rel == replayEntry && name == "Step" {
+				hook = replayHook // the replay's file has its own sanctioned caller
+			}
 			if fd != nil && fd.Recv == nil && fd.Name.Name == hook {
 				called = callFuns(decl) // the one sanctioned caller, calls only
 			}
@@ -98,6 +133,10 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 // in every file of the oracle's package; the other two in its tests, since its
 // own code calls them from inside the decision step.
 var guardedCalls = map[string]string{"Step": "parityStep", "solarShareW": "parityShare", "updateSession": "parityUpdateSession"}
+
+// replayAPI is what the admitted replay file may name from the oracle: the
+// accounting replay, never the decision step or anything else.
+var replayAPI = map[string]bool{"Replay": true, "NewReplay": true, "ReplayReading": true}
 
 var guardedWhat = map[string]string{"Step": "decision step", "solarShareW": "solar-share function", "updateSession": "session update"}
 
@@ -225,6 +264,20 @@ func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 		{"the share hook calls the session update", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityShare(a, b, c int) { updateSession(a) }", 1},
 		{"the session hook calls the session update", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityUpdateSession(a int) { updateSession(a) }", 0},
 		{"the predecessor's own session code calls its functions", "internal/oracle/session.go", "package oracle\nfunc updateSession(a int) { solarShareW(a) }", 0},
+		{"the replay entry calls the step in its one function", "internal/oracle/replay.go", "package oracle\nfunc replayAccounting(p, s, in, st, now int) { Step(p, s, in, st, now) }\n", 0},
+		{"the replay entry calls the step in another function", "internal/oracle/replay.go", "package oracle\nfunc replayAccounting(p, s, in, st, now int) { Step(p, s, in, st, now) }\nfunc (r *Replay) Feed() { Step(p, s, in, st, now) }\n", 1},
+		{"the replay entry holds the step as a value", "internal/oracle/replay.go", "package oracle\nfunc replayAccounting(p, s, in, st, now int) { keep(Step) }\n", 1},
+		{"the replay entry's function in another oracle file", "internal/oracle/run.go", "package oracle\nfunc replayAccounting(p, s, in, st, now int) { Step(p, s, in, st, now) }\n", 1},
+		{"the replay entry's function named in the parity hook's file", "internal/oracle/parity_hook_test.go", "package oracle\nfunc replayAccounting(p, s, in, st, now int) { Step(p, s, in, st, now) }\n", 1},
+		{"the parity hook in the replay entry's file", "internal/oracle/replay.go", "package oracle\nfunc parityStep(p, s, in, st, now int) { Step(p, s, in, st, now) }\n", 1},
+		{"the admitted replay file imports the oracle for the replay", replayFile, "package main\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = oracle.NewReplay(nil)\nvar _ oracle.ReplayReading\nvar _ *oracle.Replay\n", 0},
+		{"the admitted replay file reaches the decision step", replayFile, "package main\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = oracle.Step\n", 1},
+		{"the admitted replay file reaches another name of the oracle", replayFile, "package main\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = oracle.Params{}\n", 1},
+		{"the admitted replay file imports the oracle under another name", replayFile, "package main\nimport o \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = o.NewReplay(nil)\n", 1},
+		{"the admitted replay file dot-imports the oracle", replayFile, "package main\nimport . \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = Step\n", 1},
+		{"another file of the daemon's package imports the oracle", "cmd/solcharge/release_test.go", "package main\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = oracle.NewReplay(nil)\n", 1},
+		{"a file named like the replay file in another package", "internal/x/accounting_replay_test.go", "package x\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = oracle.NewReplay(nil)\n", 1},
+		{"the daemon's non-test file imports the oracle", "cmd/solcharge/main.go", "package main\nimport \"github.com/Resident-X/solcharge/internal/oracle\"\nvar g = oracle.NewReplay(nil)\n", 1},
 		{"Step's own declaration", "internal/oracle/engine.go", "package oracle\nfunc Step(p, s, in, st, now int) {}", 0},
 		{"other steps and fields", "internal/oracle/x_test.go", "package oracle\nfunc f(s *site) { s.step() }\nfunc g() { r.Step = 1 }", 0},
 	}
