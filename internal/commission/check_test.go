@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/simcp"
 )
 
@@ -393,6 +395,11 @@ func TestCheckCommandsHonourDeclaredProtections(t *testing.T) {
 			started = c.at
 		}
 	}
+	for _, c := range cmds {
+		if c.a < floorA {
+			t.Errorf("a command of %v A at %s is a stop, which the check never commands, so no protection can be breached by it", c.a, c.at.Sub(t0))
+		}
+	}
 	if len(stops) > maxStops {
 		t.Errorf("%d stops in %s, want at most %d", len(stops), stopPeriod, maxStops)
 	}
@@ -401,5 +408,177 @@ func TestCheckCommandsHonourDeclaredProtections(t *testing.T) {
 	}
 	if got := r.cp.LimitA(); got > floorA {
 		t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C3: the sweep is cut at the hard limit of the
+// load and of the site whichever is lower: where the configured range
+// reaches above it the check commands no more than the limit, and its top step
+// is exactly the limit. A limit between two steps cuts at the step below it.
+func TestSweepNeverCommandsAboveTheHardLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	for _, c := range []struct {
+		name   string
+		edits  []string
+		limitA float64 // the hard limit in force
+		topA   float64 // the top step, the limit cut to a whole step
+	}{
+		{"load limit on a step", []string{"    hard_limit_a: 32\n", "    hard_limit_a: 16\n"}, 16, 16},
+		{"load limit between steps", []string{"    hard_limit_a: 32\n", "    hard_limit_a: 16.4\n"}, 16.4, 16},
+		{"site limit below the load's", []string{"  hard_limit_a: 63\n", "  hard_limit_a: 20\n"}, 20, 20},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, c.edits...)
+			rec := r.check(context.Background(), nil)
+			r.settle()
+			if !rec.Passed || rec.Unreached != nil {
+				t.Fatalf("a sweep to the top of a range cut by the hard limit did not pass: %v %+v", kinds(rec), rec.Unreached)
+			}
+			top := rec.Steps[len(rec.Steps)-1]
+			if want := c.topA * volts; top.RequestedW != want || top.CommandedW != want || top.HeldBackBy != "" {
+				t.Errorf("the top step is %+v, want it requested and commanded at exactly %v W", top, want)
+			}
+			cmds := commands(t, r.cp)
+			if m := slices.Max(cmds); m != c.topA || m > c.limitA {
+				t.Errorf("the highest command was %v A, want exactly %v A and never above the hard limit of %v A", m, c.topA, c.limitA)
+			}
+			if got := cmds[len(cmds)-1]; got > floorA {
+				t.Errorf("the last command was %v A, want no more than the floor of %v A", got, floorA)
+			}
+		})
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C3: with no solar and a house drawing 500 W, the
+// import limit leaves the load its limit less 500 W. A level that lands
+// exactly on that is commanded (the 3335 W step, 14.5 A, at a limit of
+// 3835 W); one watt less of limit and it is never commanded, the sweep
+// stopping a step short; one watt more changes nothing. No command ever puts
+// import above the limit, and the load is left at its floor.
+func TestSweepAtTheImportLimitBoundary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	const houseW = 500.0
+	for _, c := range []struct {
+		name   string
+		limitW int
+		topW   float64 // the highest level commanded
+		held   bool    // whether a step was held back by the import limit
+	}{
+		{"level exactly at the limit", 3835, 3335, true},
+		{"one watt of limit short of the level", 3834, 1495, true},
+		{"one watt of limit over the level", 3836, 3335, true},
+		{"limit above the whole range", 9000, 7360, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, "  import_limit_w: 0\n", "  import_limit_w: "+strconv.Itoa(c.limitW)+"\n")
+			r.site.SetSolar(simsite0)
+			rec := r.check(context.Background(), nil)
+			r.settle()
+			if !rec.Passed {
+				t.Fatalf("the check did not pass: %v\n%+v", kinds(rec), rec.Findings)
+			}
+			cmds := commands(t, r.cp)
+			for _, a := range cmds {
+				if a*volts+houseW > float64(c.limitW) {
+					t.Errorf("a command of %v A (%v W) puts import at %v W, above the limit of %d W", a, a*volts, a*volts+houseW, c.limitW)
+				}
+			}
+			if got := slices.Max(cmds) * volts; got != c.topW {
+				t.Errorf("the highest level commanded was %v W, want %v W", got, c.topW)
+			}
+			last := rec.Steps[len(rec.Steps)-1]
+			if c.held != (last.HeldBackBy == "the site's import limit") || c.held != (rec.Unreached != nil) {
+				t.Errorf("held by the import limit: last step %+v, unreached %+v, want held %v", last, rec.Unreached, c.held)
+			}
+			if got := cmds[len(cmds)-1]; got > floorA {
+				t.Errorf("the last command was %v A, want no more than the floor of %v A", got, floorA)
+			}
+		})
+	}
+}
+
+// stopLoad commands the load off through the check's own handle on the one
+// gate, as a stop of the load by the system: the gate records the stop at the
+// current time.
+func (r *rig) stopLoad(t *testing.T) time.Time {
+	t.Helper()
+	snap := r.paths.Commissioning.Snapshot()
+	p := r.paths.Commissioning.Pass([]load.Issued{{Load: "charger", Command: load.Command{Kind: load.Level, W: 0}}}, snap, nil)[0]
+	if p.Command().W != 0 || p.Reason() != "" {
+		t.Fatalf("the setup stop was not passed: %v %q", p.Command(), p.Reason())
+	}
+	at := r.clk.Now()
+	r.settle()
+	return at
+}
+
+// REQ-COMMISSIONING-CHECK-001.C3: the only device protection that can bind a
+// check, which commands no stop, is the minimum off time of a load found
+// stopped. A check begun inside it commands nothing above off, names the
+// device protection as what held each step, and still ends with the load off;
+// one begun once it has passed starts the load and sweeps. Either way no
+// command at or above the floor is sent before the minimum off time has
+// passed since the stop. Whether a check begun inside the time passes is not
+// asserted.
+func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	const minOff = time.Minute
+	for _, c := range []struct {
+		name  string
+		after time.Duration // how long after the stop the check begins
+		bound bool          // the protection binds the whole check
+	}{
+		{"well inside the minimum off time", 30 * time.Second, true},
+		{"one second short of the minimum off time", minOff - time.Second, false},
+		{"just past the minimum off time", minOff + time.Second, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 1m\n")
+			r.settle()
+			stopAt := r.stopLoad(t)
+			r.sleep(c.after)
+			rec := r.check(context.Background(), nil)
+			r.settle()
+			held := 0
+			for _, s := range rec.Steps {
+				if s.HeldBackBy != "" {
+					held++
+					if s.HeldBackBy != "a device protection" {
+						t.Errorf("a step was held back by %q, want the device protection", s.HeldBackBy)
+					}
+				}
+			}
+			if c.bound && (held != len(rec.Steps) || held == 0) {
+				t.Errorf("%d of %d steps held back, want every step held back by the device protection: %+v", held, len(rec.Steps), rec.Steps)
+			}
+			if !c.bound && c.after > minOff && (held != 0 || !rec.Passed) {
+				t.Errorf("a check begun after the minimum off time held %d steps and passed %v: %v", held, rec.Passed, kinds(rec))
+			}
+			sent := 0
+			for _, x := range commandsAt(t, r.cp) {
+				if x.a < floorA {
+					continue
+				}
+				sent++
+				if c.bound {
+					t.Errorf("a command of %v A was sent inside the minimum off time of a load stopped %s earlier", x.a, x.at.Sub(stopAt))
+				}
+				if x.at.Sub(stopAt) < minOff && x.a > floorA {
+					t.Errorf("a command of %v A, above the floor, was sent %s after the stop, inside the minimum off time of %s", x.a, x.at.Sub(stopAt), minOff)
+				}
+			}
+			if !c.bound && c.after > minOff && sent == 0 {
+				t.Error("a check begun after the minimum off time commanded nothing")
+			}
+			if got := r.cp.LimitA(); got > floorA {
+				t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
+			}
+		})
 	}
 }
