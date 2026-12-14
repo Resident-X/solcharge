@@ -33,3 +33,7 @@ links:
     type: justified-by
   - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: eab5231ac6ec3ff80d5708868d846504e367b39043e2ee74286f855c2e4bc684
+  gating_profile: ""
