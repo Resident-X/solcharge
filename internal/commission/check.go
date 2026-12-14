@@ -28,6 +28,9 @@ type Env struct {
 	// Poll is how often the check reads the load and the site and repeats its
 	// command; one second where zero.
 	Poll time.Duration
+	// Notify, where set, is given one line when the check begins to wait for
+	// a device protection to allow a start.
+	Notify func(line string)
 }
 
 // RealSleep is a Sleep for the real clock: it waits d on clk.
@@ -315,23 +318,52 @@ func wholeStep(w, step float64) float64 {
 // level asked for, which ends the sweep (REQ-COMMISSIONING-CHECK-001.C1,
 // REQ-COMMISSIONING-CHECK-001.C7, DEC-LIMIT-CUT-SWEEP-STILL-PASSES).
 func (c *check) step(w float64) (held bool, err error) {
-	snap := c.Path.Snapshot()
-	if err := c.observe(snap); err != nil {
-		return false, err
+	var waitFrom time.Time
+	var snap load.Snapshot
+	var before, gridBefore site.Reading
+	var t0 time.Time
+	var p load.Passed
+	for {
+		snap = c.Path.Snapshot()
+		if err := c.observe(snap); err != nil {
+			return false, err
+		}
+		// The baseline the change is judged from: the load's draw and a grid
+		// measurement taken since it, so neither carries an earlier change.
+		if _, err := c.awaitGrid(c.rep.Draw.Received, snap.Time().Add(c.cfg.Site.Grid.MaxAge)); err != nil {
+			return false, err
+		}
+		snap = c.Path.Snapshot()
+		if err := c.observe(snap); err != nil {
+			return false, err
+		}
+		before, gridBefore, t0 = c.rep.Draw, c.grid, snap.Time()
+		p = c.send(snap, w)
+		if p.Reason() != load.ReasonProtection || c.cur > eps {
+			break
+		}
+		// The gate refuses a start the load's device protection does not yet
+		// allow: keep the load off and offer the level again until it does,
+		// within the bound (REQ-PROTECTION-STATE-UNKNOWN-001.C2,
+		// REQ-COMMISSIONING-CHECK-001.C1).
+		minOff := time.Duration(c.rec.Entry.MinOff)
+		if waitFrom.IsZero() {
+			waitFrom = t0
+			if c.Notify != nil {
+				c.Notify(fmt.Sprintf("load %s: waiting up to %s for its minimum off time before starting it; interrupting the command ends the check without starting the load",
+					c.Load, (minOff + 2*c.report).Round(time.Second)))
+			}
+		}
+		if waited := t0.Sub(waitFrom); waited > minOff+2*c.report {
+			return false, c.end(KindNotReady, "a device protection did not allow the load to start within %s (its minimum off time of %s and two report intervals)",
+				waited.Round(time.Second), minOff)
+		}
+		if err := c.tick(); err != nil {
+			return false, err
+		}
 	}
 	n := len(c.rec.Steps) + 1
-	// The baseline the change is judged from: the load's draw and a grid
-	// measurement taken since it, so neither carries an earlier change.
-	if _, err := c.awaitGrid(c.rep.Draw.Received, snap.Time().Add(c.cfg.Site.Grid.MaxAge)); err != nil {
-		return false, err
-	}
-	snap = c.Path.Snapshot()
-	if err := c.observe(snap); err != nil {
-		return false, err
-	}
-	before, gridBefore := c.rep.Draw, c.grid
-	t0, resp := snap.Time(), c.cfg.Control.ResponseTime
-	p := c.send(snap, w)
+	resp := c.cfg.Control.ResponseTime
 	st := Step{RequestedW: w, CommandedW: p.Command().W}
 	limit := limitName(p.Reason())
 	switch {

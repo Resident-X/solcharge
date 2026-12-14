@@ -143,3 +143,10 @@ func (r *rig) check(ctx context.Context, sleep func(time.Duration)) commission.R
 	}
 	return commission.Run(ctx, commission.Env{Path: r.paths.Commissioning, Load: "charger", Sleep: sleep})
 }
+
+// checkNotify runs the check as [rig.check] does, giving each waiting line to
+// notify.
+func (r *rig) checkNotify(ctx context.Context, notify func(string)) commission.Record {
+	r.t.Helper()
+	return commission.Run(ctx, commission.Env{Path: r.paths.Commissioning, Load: "charger", Sleep: r.sleep, Notify: notify})
+}
