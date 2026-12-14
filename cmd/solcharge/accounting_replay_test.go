@@ -19,6 +19,10 @@ type replayReading struct {
 	gridW           float64
 	gridAt          time.Time
 	restartedBefore bool
+	// staleIntake is a decision taken on a stale draw or site reading: the
+	// daemon counts its interval as import whole, which the predecessor does
+	// not, so the interval is left out of the comparison.
+	staleIntake bool
 }
 
 // predecessorStream is the predecessor's accounting taking one decision's
@@ -39,7 +43,7 @@ func newPredecessorStream(loc *time.Location, gridFresh, drawFresh time.Duration
 // (DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD, DEC-PREDECESSOR-DIVERGENCES:
 // energy-from-device-meter).
 func (s *predecessorStream) feed(r replayReading) {
-	if r.restartedBefore {
+	if r.restartedBefore || r.staleIntake {
 		s.rp.Break()
 	}
 	s.rp.Feed(oracle.ReplayReading{At: r.at, Observed: r.observed, DrawW: r.drawW, DrawAt: r.drawAt,

@@ -41,6 +41,26 @@ func meterAt(samples []relSample, t time.Time) float64 {
 	return samples[i-1].energyWh
 }
 
+// staleSpan is one interval taken on a stale reading.
+type staleSpan struct {
+	from time.Time
+	dt   time.Duration
+}
+
+// staleBeforeWh is the most a stale estimate in the intervals that began before
+// t can be out by: the peak draw over their length. What a later fresh reading
+// settles it by is taken from later energy, so a split of the totals at t
+// holds the estimate, not the energy.
+func (f dayFigures) staleBeforeWh(t time.Time) float64 {
+	var d time.Duration
+	for _, sp := range f.staleSpans {
+		if sp.from.Before(t) {
+			d += sp.dt
+		}
+	}
+	return f.peakW * d.Hours()
+}
+
 // dayFigures are what an accounted simulated day gives to judge.
 type dayFigures struct {
 	// readings are the daemon's decisions, as far as the state file holds
@@ -57,7 +77,12 @@ type dayFigures struct {
 	// the predecessor integrates; meterWh is the meter's increase from the
 	// first decision to the last the state file holds.
 	integratedWh, meterWh float64
-	zone                  *time.Location
+	// peakW is the highest draw any decision held.
+	peakW float64
+	// staleSpans are the intervals the daemon took on a stale reading, whose
+	// energy it estimates until the next fresh meter reading settles it.
+	staleSpans []staleSpan
+	zone       *time.Location
 }
 
 // accountedDay reads the readings a played day's daemon decided on, up to what
@@ -90,10 +115,12 @@ func accountedDay(t *testing.T, p *playedDay) dayFigures {
 			}
 			rd := replayReading{at: d.at, gridW: d.grid.Value, gridAt: d.grid.Received}
 			// The load is observed unless the core takes it as lost: it has
-			// never reported or its last report is the loss bound old.
+			// never reported or its last report is the loss bound old. A
+			// load that reports without a fresh draw is observed all the
+			// same, its draw stale (below).
 			bound := p.inst.CoreConfig(0, d.rep.Voltage, d.at).LossBound
 			lr := d.rep.LastReport
-			rd.observed = !(lr.IsZero() || lr.After(d.at) || d.at.Sub(lr) >= bound) && !d.rep.Draw.Received.IsZero()
+			rd.observed = !(lr.IsZero() || lr.After(d.at) || d.at.Sub(lr) >= bound)
 			if rd.observed {
 				rd.drawW, rd.drawAt = d.rep.Draw.Value, d.rep.Draw.Received
 			}
@@ -114,8 +141,18 @@ func accountedDay(t *testing.T, p *playedDay) dayFigures {
 					f.baselineAt = d.at
 				}
 			}
-			if !rd.restartedBefore && !prevAt.IsZero() && d.at.Sub(prevAt) <= time.Minute {
+			// An interval the daemon took on a stale reading is import whole,
+			// never solar (REQ-INTENDED-IMPORT-001.C4); the predecessor
+			// reads stale data its own way, so the interval is outside the
+			// comparison on both sides, and which decisions meet one depends
+			// on how late the links ran, not on the daemon.
+			rd.staleIntake = rd.observed && (!fresh(rd.drawAt, d.at, p.inst.Load(0).Draw.Freshness) || !fresh(rd.gridAt, d.at, p.inst.Site().Grid.Freshness))
+			if !rd.restartedBefore && !rd.staleIntake && !prevAt.IsZero() && d.at.Sub(prevAt) <= time.Minute {
 				f.integratedWh += math.Max(0, rd.drawW) * d.at.Sub(prevAt).Hours()
+			}
+			f.peakW = math.Max(f.peakW, rd.drawW)
+			if rd.staleIntake && !prevAt.IsZero() {
+				f.staleSpans = append(f.staleSpans, staleSpan{from: prevAt, dt: d.at.Sub(prevAt)})
 			}
 			wasObserved = rd.observed
 			prevAt = d.at
@@ -123,8 +160,41 @@ func accountedDay(t *testing.T, p *playedDay) dayFigures {
 		}
 	}
 	_ = restarting
-	f.meterWh = meterAt(p.r.sample, p.end.At) - meterAt(p.r.sample, f.baselineAt)
+	f.meterWh = daemonMeterWh(t, p, f, p.end, "at the end")
 	return f
+}
+
+// daemonMeterWh is the increase of the load's device meter as the daemon holds
+// it in the ledger l: the reading it last took as a baseline, less the
+// meter at the day's first decision, plus the energy it has counted from
+// measured power since, which the next fresh reading settles. A snapshot
+// can fall in a stretch of stale readings, whose energy is estimated until
+// then, so the simulated meter at the snapshot's own instant is not what the
+// ledger can hold. The baseline reading is held to the simulated meter: it
+// is a value the meter had, no older than the load's draw freshness, and the
+// energy counted since cannot exceed the peak draw over the time since.
+func daemonMeterWh(t *testing.T, p *playedDay, f dayFigures, l core.Ledger, what string) float64 {
+	t.Helper()
+	m := l.Meters[accountingLoadName]
+	if !m.Valid {
+		return meterAt(p.r.sample, l.At) - meterAt(p.r.sample, f.baselineAt)
+	}
+	fresh := p.inst.Load(0).Draw.Freshness
+	if lo, hi := meterAt(p.r.sample, m.At.Add(-fresh)), meterAt(p.r.sample, m.At); m.Wh < lo-accountingRoundingWh || m.Wh > hi+accountingRoundingWh {
+		t.Errorf("%s the meter reading the ledger took as its baseline, %.2f Wh, is not one the simulated meter had in the %s before %s (%.2f to %.2f Wh)", what, m.Wh, fresh, m.At.Format("15:04:05"), lo, hi)
+	}
+	since := l.Loads[accountingLoadName].Total.Sum() - m.AccountedWh
+	if limit := f.peakW*l.At.Sub(m.At).Hours() + accountingRoundingWh; since > limit {
+		t.Errorf("%s the ledger counted %.2f Wh from measured power since its last meter reading, more than the %.2f Wh the peak draw gives in %s", what, since, limit, l.At.Sub(m.At))
+	}
+	return m.Wh + since - meterAt(p.r.sample, f.baselineAt)
+}
+
+// fresh is the core's test of a reading's age: received, not in the future,
+// and younger than the bound.
+func fresh(received, now time.Time, bound time.Duration) bool {
+	age := now.Sub(received)
+	return !received.IsZero() && age >= 0 && age < bound
 }
 
 // held is a load's totals as the ledger holds them less the credit held
@@ -243,7 +313,7 @@ func checkAddsUpAndClosed(t *testing.T, p *playedDay, f dayFigures) {
 		t.Errorf("the state file at the restart was %s behind, more than the %s write interval", lost, p.inst.Tuning().StateWriteInterval)
 	}
 	midSum, _ := held(p.mid)
-	if got, want := midSum-startSum, meterAt(p.r.sample, p.mid.At)-meterAt(p.r.sample, f.baselineAt); !near(got, want) {
+	if got, want := midSum-startSum, daemonMeterWh(t, p, f, p.mid, "at the restart"); !near(got, want) {
 		t.Errorf("the state file at the restart holds %.2f Wh less its credit, its own time's meter shows %.2f Wh", got, want)
 	}
 	// no load is attributed import beyond its own draw
@@ -309,13 +379,14 @@ func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]
 		// the meter's increase since local midnight, with any credit measured
 		// power over-counted held beside it
 		credit := c.l.Meters[accountingLoadName].CreditWh
-		want := meterAt(p.r.sample, c.l.At) - meterAt(p.r.sample, from)
-		if got := c.l.Site.Today.Sum(); got < want-accountingRoundingWh || got > want+credit+accountingRoundingWh {
+		want := daemonMeterWh(t, p, f, c.l, c.what) + meterAt(p.r.sample, f.baselineAt) - meterAt(p.r.sample, from)
+		slack := f.staleBeforeWh(start.Add(time.Minute))
+		if got := c.l.Site.Today.Sum(); got < want-accountingRoundingWh-slack || got > want+credit+accountingRoundingWh {
 			t.Errorf("%s today's total is %.2f Wh, the meter's increase since local midnight is %.2f Wh (credit %.2f Wh)", c.what, got, want, credit)
 		}
 		// today is the total less the total at midnight
 		atMidnight := meterAt(p.r.sample, from) - meterAt(p.r.sample, f.baselineAt)
-		if got := c.l.Site.Total.Sum() - p.start.Site.Total.Sum() - c.l.Site.Today.Sum(); got < atMidnight-accountingRoundingWh-credit || got > atMidnight+accountingRoundingWh+credit {
+		if got := c.l.Site.Total.Sum() - p.start.Site.Total.Sum() - c.l.Site.Today.Sum(); got < atMidnight-accountingRoundingWh-credit || got > atMidnight+accountingRoundingWh+credit+slack {
 			t.Errorf("%s the total less today's is %.2f Wh, the total at midnight was %.2f Wh (credit %.2f Wh)", c.what, got, atMidnight, credit)
 		}
 	}
