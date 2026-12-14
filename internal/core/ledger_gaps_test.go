@@ -507,7 +507,7 @@ func checkGapFigures(t *testing.T, before, r core.Ledger, wantIntended float64, 
 	neverBack(t, before, r)
 }
 
-// SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1: a guarantee that lapses at a
+// REQ-UNOBSERVED-ENERGY-001.C2: a guarantee that lapses at a
 // decision inside a lost-link gap is credited only for the time it was in
 // force, the rest is unintended import under the lost-link binding, never
 // solar.
@@ -535,7 +535,7 @@ func TestLapseInsideGapCreditsOnlyTheTimeInForce(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1: a lapse seen before a
+// REQ-UNOBSERVED-ENERGY-001.C2: a lapse seen before a
 // restart in the middle of a gap is still counted after it, from the state
 // file; one written before the record existed falls back to the lesser of the
 // guarantee before and after.
@@ -597,7 +597,7 @@ func stale(t *testing.T, before, r core.Ledger, wantIntended float64, binding co
 	neverBack(t, before, r)
 }
 
-// SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1: a lapse at an observed
+// REQ-UNOBSERVED-ENERGY-001.C2: a lapse at an observed
 // decision whose meter reading cannot settle the gap is booked like one at an
 // unobserved decision, through the same stretch bookkeeping.
 func TestLapseAtObservedStaleDecisionsInsideGapIsCounted(t *testing.T) {
@@ -624,7 +624,7 @@ func TestLapseAtObservedStaleDecisionsInsideGapIsCounted(t *testing.T) {
 	stale(t, before, r, 2000.0*10*60/3600, core.BindingFailSafe)
 }
 
-// SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1: a restart's downtime
+// REQ-UNOBSERVED-ENERGY-001.C2: a restart's downtime
 // credits the lesser guarantee before and after, an observed stale decision
 // after it books the lapse once, and a restart in the middle of stale
 // decisions keeps what they recorded.
