@@ -39,32 +39,69 @@ func play(t *testing.T, id string) scenariorun.Result {
 // delivered is how many readings of the fault kind the day's meter delivered.
 func delivered(r scenariorun.Result, k scenario.FaultKind) int { return r.Delivered[k] }
 
-// REQ-SCENARIO-GENERATOR-001.C2, DEC-ONE-SIMULATED-SITE: a scenario runs to the end of its day on the
-// one simulated site with the real core and its ledger on the virtual clock,
-// and the site delivers the scenario's measurement faults and no others.
-func TestFastSubsetRunsToEndOfDayWithItsFaults(t *testing.T) {
-	for _, c := range []string{"clear-summer", "overcast-winter", "meter-stale", "meter-missing", "meter-repeated",
-		"meter-implausible", "meter-late"} {
-		id := c + "/1"
-		r := play(t, id)
-		sc, _ := scenario.Generate(id)
-		for _, k := range []scenario.FaultKind{scenario.Stale, scenario.Missing, scenario.Repeated, scenario.Implausible, scenario.Late} {
-			want := len(sc.Faults) > 0 && sc.Faults[0].Kind == k
-			if got := delivered(r, k) > 0; got != want {
-				t.Errorf("%s: %d %s readings delivered, scenario has %s faults: %v", id, delivered(r, k), k, k, want)
-			}
+// onlyItsFaults checks the site delivered the scenario's measurement faults
+// and no others.
+func onlyItsFaults(t *testing.T, id string, r scenariorun.Result) {
+	t.Helper()
+	sc, err := scenario.Generate(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []scenario.FaultKind{scenario.Stale, scenario.Missing, scenario.Repeated, scenario.Implausible, scenario.Late} {
+		want := len(sc.Faults) > 0 && sc.Faults[0].Kind == k
+		if got := delivered(r, k) > 0; got != want {
+			t.Errorf("%s: %d %s readings delivered, scenario has %s faults: %v", id, delivered(r, k), k, k, want)
 		}
 	}
 }
 
-// DEC-ONE-SIMULATED-SITE, REQ-SCENARIO-GENERATOR-001.C1: on a clear summer day the real core serves
-// the load from the surplus: the ledger shows its energy, and a replay of the
-// same identifier gives the same ledger.
-func TestRealCoreServesTheLoadAndReplaysIdentically(t *testing.T) {
-	a, b := play(t, "clear-summer/2"), play(t, "clear-summer/2")
+// Each fast test below runs one scenario, a whole virtual day, well inside the
+// per-test budget; the fault kinds are spread across them so the subset
+// exercises each kind once, and the full set is the slow test further down.
+
+// REQ-SCENARIO-GENERATOR-001.C2, DEC-ONE-SIMULATED-SITE: a scenario runs to the end of its day on the
+// one simulated site with the real core and its ledger on the virtual clock,
+// and the site delivers the scenario's measurement faults and no others.
+func TestFastSubsetClearDayRunsWithNoFaults(t *testing.T) {
+	onlyItsFaults(t, "clear-summer/1", play(t, "clear-summer/1"))
+}
+
+func TestFastSubsetStaleMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-stale/1", play(t, "meter-stale/1"))
+}
+
+func TestFastSubsetMissingMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-missing/1", play(t, "meter-missing/1"))
+}
+
+func TestFastSubsetRepeatedMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-repeated/1", play(t, "meter-repeated/1"))
+}
+
+func TestFastSubsetImplausibleMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-implausible/1", play(t, "meter-implausible/1"))
+}
+
+func TestFastSubsetLateMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-late/1", play(t, "meter-late/1"))
+}
+
+// DEC-ONE-SIMULATED-SITE: on a clear summer day the real core serves the load
+// from the surplus: the ledger shows its energy.
+func TestRealCoreServesTheLoad(t *testing.T) {
+	a := play(t, "clear-summer/2")
 	if got := a.Ledger.Loads["car"].Total.Sum(); !(got > 500) {
 		t.Errorf("the load's day total shows %v Wh", got)
 	}
+}
+
+// REQ-SCENARIO-GENERATOR-001.C1, DEC-ONE-SIMULATED-SITE: a replay of the same
+// identifier gives the same ledger. It runs the day twice, so it is slow.
+func TestReplayGivesTheSameLedger(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: two whole days; runs in the daily full run and on demand")
+	}
+	a, b := play(t, "clear-summer/2"), play(t, "clear-summer/2")
 	if a.Ledger.Site.Total != b.Ledger.Site.Total || a.Ledger.Loads["car"].Total != b.Ledger.Loads["car"].Total || a.Decisions != b.Decisions {
 		t.Errorf("one identifier gave two different days: %+v / %+v", a.Ledger.Site.Total, b.Ledger.Site.Total)
 	}
@@ -106,7 +143,8 @@ func TestEveryClassRunsToEndOfDay(t *testing.T) {
 	}
 	for _, c := range scenario.Classes() {
 		for seed := 1; seed <= 3; seed++ {
-			play(t, c.Name+"/"+strconv.Itoa(seed))
+			id := c.Name + "/" + strconv.Itoa(seed)
+			onlyItsFaults(t, id, play(t, id))
 		}
 	}
 }

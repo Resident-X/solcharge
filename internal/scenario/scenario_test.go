@@ -59,7 +59,11 @@ func TestDigestsMatchStoredOnEveryPlatform(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	stored := map[string]string{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
