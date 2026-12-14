@@ -1,0 +1,12 @@
+id: SOL-ACCT-LOAD-LEDGER.C5
+type: criterion
+title: The ledger reuses the core's existing seams rather than a parallel path
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The accounting phase reads the same per-decision inputs, guaranteed-draw entitlement, staleness judgement and surplus net of controlled loads that the core already computes, rather than recomputing them on a parallel path, and exposes per-load and site totals in the core's decision output in the three named classes so the benchmark and the home-automation view can read them without the core's internals. Publishing the totals over MQTT is not part of this slice.
+links:
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: criterion-of

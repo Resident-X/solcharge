@@ -1,0 +1,12 @@
+id: SOL-ACCT-LOAD-LEDGER.C2
+type: criterion
+title: Guaranteed draw is fed from surplus first and only its uncovered part is intended import
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For every load, the import attributed to it is intended only up to the part of its guaranteed draw (DEF-GUARANTEED-DRAW) that surplus did not cover after guaranteed draw's first claim on surplus; the rest of its attributed import is unintended, so a load held at its minimum-power allowance with too little surplus has that import classed intended. Remaining unintended import is attributed to controlled loads before house load, each up to its own draw, to surplus-drawn power before guaranteed draw, lowest priority first (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST). No setting relabels import. Does not cover how the allocator shares surplus, which the core already decides.
+links:
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: criterion-of

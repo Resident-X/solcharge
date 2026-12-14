@@ -1,0 +1,12 @@
+id: SOL-ACCT-SESSIONS-COST-AND-PARITY.C2
+type: criterion
+title: Cost is reported in components at every scale and past energy is not revalued
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each load's cost is reported as its intended and unintended import each valued at the site's configured import value and its solar valued at the configured export value, for today, in total and for each session; a change in a configured value applies only to energy drawn after the change. Does not cover time-of-use tariffs (DEC-ASSUME-FLAT-TARIFF).
+links:
+  - target: SOL-ACCT-SESSIONS-COST-AND-PARITY
+    type: criterion-of

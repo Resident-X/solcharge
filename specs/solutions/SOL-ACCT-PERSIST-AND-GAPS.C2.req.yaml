@@ -1,0 +1,12 @@
+id: SOL-ACCT-PERSIST-AND-GAPS.C2
+type: criterion
+title: Cumulative totals never go backwards and a lost record restarts counting visibly
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every cumulative total only increases. If its stored record is missing or unreadable, counting restarts from zero, the time counting restarted is reported where the totals are read, and control proceeds; the condition ends with the next successful write. Does not cover the commissioning section, whose missing-file behaviour is already built.
+links:
+  - target: SOL-ACCT-PERSIST-AND-GAPS
+    type: criterion-of

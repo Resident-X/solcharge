@@ -1,13 +1,13 @@
 id: TSK-MULTI-LOAD-CONTROL.C2
 type: criterion
-title: Predecessor schedule tests give the same active windows from the new demand windows, apart from listed divergences
+title: Predecessor schedule and session-target tests give the same outcomes from the new demand windows and requests, apart from listed divergences
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 closes_by: cascade
 text: |
-  On every predecessor engine test of schedules, including their validation and daylight-saving changes, the new demand windows give the same accept or reject outcome on validation and the same highest-ranked active window at the same instants as the predecessor's schedules, with the predecessor's rule order taken as demand priority, the first rule ranked highest, apart from the divergences listed as intentional.
+  On every predecessor engine test of schedules, including their validation and daylight-saving changes, the new demand windows give the same accept or reject outcome on validation and the same highest-ranked active window at the same instants as the predecessor's schedules, with the predecessor's rule order taken as demand priority, the first rule ranked highest, apart from the divergences listed as intentional. On every predecessor engine test of a session's target outcome (a target reached, surviving a transaction end, a night session, a calibration overruled by safety), the new requests give the same outcome apart from the divergences listed as intentional.
 links:
   - target: TSK-MULTI-LOAD-CONTROL
     type: criterion-of

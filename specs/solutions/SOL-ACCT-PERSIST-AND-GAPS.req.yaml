@@ -1,0 +1,50 @@
+id: SOL-ACCT-PERSIST-AND-GAPS
+type: deliverable
+category: solution
+title: Energy totals survive restarts and energy drawn while unobserved reaches the totals from the device meter
+status: active
+version: 1
+text: |-
+  Energy totals and records are kept in the one state file, restored after a restart losing at most the configured interval, never go backwards, and energy drawn across a restart or lost link is added from the device's cumulative meter as import, or reported as an unaccountable gap.
+links:
+  - target: TSK-ENERGY-ACCOUNTING.C1
+    type: derives-from
+  - target: REQ-RECORDS-PERSIST-001.C1
+    type: targets
+  - target: REQ-RECORDS-PERSIST-001.C2
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C1
+    type: targets
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+  - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
+    type: justified-by
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C2
+    class: new-condition
+  - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C1
+    class: whole-set
+  - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C3
+    class: served-statement
+  - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C1
+    class: existing-capability
+  - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C2
+    class: consumer-intent
+interfaces:
+  - internal/state
+  - internal/device cumulative energy reading
+  - internal/loop restart path
+locus:
+  - marking: created
+    ref: energy accounting section of the state file
+plan_provenance:
+  approved_plan_id: PLAN-TSK-ENERGY-ACCOUNTING-1
+  target: TSK-ENERGY-ACCOUNTING

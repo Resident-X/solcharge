@@ -1,0 +1,12 @@
+id: SOL-ACCT-PERSIST-AND-GAPS.C3
+type: criterion
+title: Energy across a gap reaches the totals from the device meter and is never solar
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After a restart of the system or a lost link, a load whose device type reports cumulative energy has its total rise by the meter's increase over the gap; energy drawn while unobserved is import, intended only up to a guaranteed draw that was in force throughout the gap, and any residual between the meter and the measured-power split is import, never solar (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). For a device type with no cumulative reading, each interval whose energy could not be accounted is reported with its start and end. Out of scope: device types not yet built.
+links:
+  - target: SOL-ACCT-PERSIST-AND-GAPS
+    type: criterion-of

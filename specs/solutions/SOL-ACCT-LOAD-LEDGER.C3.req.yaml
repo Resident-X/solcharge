@@ -1,0 +1,12 @@
+id: SOL-ACCT-LOAD-LEDGER.C3
+type: criterion
+title: Stale site data changes the source, not the entitlement
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  While site measurements are stale, every load's energy is counted as import, never solar: its guaranteed draw is intended import and the rest of its draw unintended import. Out of scope: energy drawn while the load itself was unobserved (restart or lost link), which the persistence and gap slice covers.
+links:
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: criterion-of

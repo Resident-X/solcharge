@@ -1,0 +1,12 @@
+id: SOL-ACCT-PERSIST-AND-GAPS.C1
+type: criterion
+title: A restart loses at most the configured interval of energy accounting
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Energy totals are written to the one state file (DEC-STATE-IN-ONE-ATOMIC-FILE) in their own section, off the decision path, at least once per configured interval; after a restart every total reflects all energy accounted up to no more than that interval before the stop. A simulated day with a restart in it gives per-load totals before and after the restart that agree within the configured interval. Out of scope: session records, which the sessions slice persists, and what the system has learned about each load, which is not accounting.
+links:
+  - target: SOL-ACCT-PERSIST-AND-GAPS
+    type: criterion-of

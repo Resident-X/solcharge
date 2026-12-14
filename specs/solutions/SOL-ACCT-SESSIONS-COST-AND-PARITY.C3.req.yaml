@@ -1,0 +1,12 @@
+id: SOL-ACCT-SESSIONS-COST-AND-PARITY.C3
+type: criterion
+title: A daily total covers exactly one local day, clock changes included
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Daily totals roll over at local midnight in the site's configured time zone, reusing the existing local-calendar reckoning, so on a day with a daylight-saving change the total covers exactly local midnight to local midnight. Out of scope: schedule and deadline reckoning, already built.
+links:
+  - target: SOL-ACCT-SESSIONS-COST-AND-PARITY
+    type: criterion-of

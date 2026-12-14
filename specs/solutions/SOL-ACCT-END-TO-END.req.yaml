@@ -1,0 +1,35 @@
+id: SOL-ACCT-END-TO-END
+type: deliverable
+category: solution
+title: A simulated day through the whole system accounts every load's energy, across a restart and a gap
+status: active
+version: 1
+text: |
+  Proves, on the released system as a whole, that each load's energy is split by source, attributed by constraint and kept across restarts, rather than proving the parts one by one. A simulated day runs through the real daemon against the one simulated site and a simulated charger with a cumulative meter, with a restart in the middle of the day, a stretch where the meter link is lost, a day that crosses a clock change, and only the minimum measurement set configured. The same synthetic scenario is run through the predecessor's accounting for the comparison. A short day runs in the fast suite; the full day is marked slow.
+links:
+  - target: TSK-ENERGY-ACCOUNTING.C1
+    type: derives-from
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C2
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C3
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C3
+    type: targets
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: depends-on
+  - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
+    type: depends-on
+  - target: SOL-ACCT-PERSIST-AND-GAPS
+    type: depends-on
+  - target: SOL-ACCT-SESSIONS-COST-AND-PARITY
+    type: depends-on
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by

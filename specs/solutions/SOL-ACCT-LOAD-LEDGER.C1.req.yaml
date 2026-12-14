@@ -1,0 +1,12 @@
+id: SOL-ACCT-LOAD-LEDGER.C1
+type: criterion
+title: Every load's energy splits into three classes that add up to its measured energy
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For every controlled load and every decision interval, the energy the load drew (its measured draw integrated over the interval) is split into solar, intended import and unintended import, and the three sum to that energy within the configured rounding, for today and in total. The split is computed by a pure accounting phase of the decision step with clock and inputs injected, so a deterministic test drives it; it runs with only the minimum site measurement set (grid connection, each load's draw, any site battery). Out of scope: totals across a restart or a gap in observation, sessions, cost values and per-constraint breakdown, which other slices cover.
+links:
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: criterion-of

@@ -1,0 +1,51 @@
+id: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
+type: deliverable
+category: solution
+title: Unintended import and missed surplus are totalled per load by the binding constraint that caused them
+status: active
+version: 1
+text: |-
+  The ledger counts missed surplus against the room of eligible loads, bounded by export, and breaks each load's unintended import and missed surplus down by the binding constraint of the decision in force, closing with no remainder.
+links:
+  - target: TSK-ENERGY-ACCOUNTING.C1
+    type: derives-from
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: DEC-MISSED-SURPLUS-UPPER-BOUND
+    type: justified-by
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEF-MISSED-SURPLUS
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: depends-on
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C1
+    type: targets
+design_question_answers:
+  - answered_by: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3
+    class: whole-set
+  - answered_by: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3
+    class: served-statement
+  - answered_by: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3
+    class: existing-capability
+  - answered_by: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3
+    class: consumer-intent
+interfaces:
+  - internal/core decision binding constraint
+  - the per-load ledger from SOL-ACCT-LOAD-LEDGER
+locus:
+  - marking: created
+    ref: 'the decision core''s accounting phase: missed surplus and per-constraint breakdown'
+plan_provenance:
+  approved_plan_id: PLAN-TSK-ENERGY-ACCOUNTING-1
+  target: TSK-ENERGY-ACCOUNTING
