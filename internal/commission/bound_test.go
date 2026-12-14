@@ -27,3 +27,14 @@ func TestWaitForAStartIsBoundedAtMinOffAndTwoReportIntervals(t *testing.T) {
 		}
 	}
 }
+
+// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-COMMISSIONING-CHECK-001.C1: the range not reached starts at the
+// highest level the check commanded, not at the level it holds the load at,
+// which is zero while a restart after the fail-safe stop is held off.
+func TestUnreachedStartsAtTheReachedLevelNotTheHeldLevel(t *testing.T) {
+	c := &check{cur: 0, reached: 3000}
+	c.unreached("the site's import limit")
+	if c.rec.Unreached == nil || c.rec.Unreached.FromW != 3000 {
+		t.Fatalf("unreached %+v, want it from the reached level of 3000 W", c.rec.Unreached)
+	}
+}

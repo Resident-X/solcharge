@@ -631,3 +631,37 @@ func TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime(t *testing.T) {
 		t.Errorf("the check did not pass: %v\n%+v", kinds(rec), rec.Findings)
 	}
 }
+
+// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-COMMISSIONING-CHECK-001.C1: a protection that does not allow
+// the start within the bound ends the check as not ready, naming the device
+// protection and the time waited, with nothing at or above the floor
+// commanded. The bound is shortened so the real wait reaches it; the load,
+// gate and waiting loop are the shipped ones.
+func TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a check over a real OCPP link to a simulated charger; runs in the daily full run and on demand")
+	}
+	defer commission.SetWaitBound(func(_, _ time.Duration) time.Duration { return 5 * time.Second })()
+	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 10m\n")
+	r.settle()
+	r.stopLoad(t)
+	r.sleep(time.Second)
+	setup := len(commandsAt(t, r.cp))
+	rec := r.check(context.Background(), nil)
+	r.settle()
+	if rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindNotReady {
+		t.Fatalf("want one %s finding, got passed=%v %v", commission.KindNotReady, rec.Passed, rec.Findings)
+	}
+	m := rec.Findings[0].Message
+	if !strings.Contains(m, "device protection") || !strings.Contains(m, "within 6s") || !strings.Contains(m, "10m0s") {
+		t.Errorf("the finding %q does not name the device protection, the time waited (6s) and the minimum off time", m)
+	}
+	for _, x := range commandsAt(t, r.cp)[setup:] {
+		if x.a > floorA {
+			t.Errorf("a command of %v A was sent although the protection never allowed a start", x.a)
+		}
+	}
+	if got := r.cp.LimitA(); got > floorA {
+		t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
+	}
+}
