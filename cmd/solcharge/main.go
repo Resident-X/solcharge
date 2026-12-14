@@ -396,6 +396,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	mu.Lock()
 	deciding = true
 	mu.Unlock()
+	say(stderr, "controlling the simulated chargers from the simulated site\n")
 	stopped()
 	l.Stop()
 	return exitOK

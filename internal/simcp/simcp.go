@@ -136,6 +136,7 @@ type ChargePoint struct {
 	// settle; calls records each call the central system made, by action.
 	sentN, recvN int
 	calls        []Call
+	metered      []Metering
 	// react decides how each call is treated, nil to answer every one.
 	react func(Call) Reaction
 	// seen is the limit in force after each frame it received and each call
@@ -609,6 +610,32 @@ func (cp *ChargePoint) DrawW(time.Time) float64 {
 	return w
 }
 
+// Metering is one set of meter values it sent: its own record of what it
+// told the central system, by its own clock.
+type Metering struct {
+	At       time.Time
+	PowerW   float64
+	EnergyWh float64
+	Status   string
+}
+
+// Metered is every set of meter values it has sent, in order.
+func (cp *ChargePoint) Metered() []Metering {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return append([]Metering(nil), cp.metered...)
+}
+
+// EnergyWh is the energy it has delivered, in watt-hours, by its own clock, as
+// its meter counts it: the simulated site's own record of the load's energy
+// (DEC-ONE-SIMULATED-SITE).
+func (cp *ChargePoint) EnergyWh() float64 {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.accrueLocked(cp.now())
+	return cp.energyWh
+}
+
 // reconcileLocked brings its transaction and its status up to its state and
 // reports a changed status; force reports it whatever it was.
 func (cp *ChargePoint) reconcileLocked(force bool) {
@@ -706,6 +733,7 @@ func (cp *ChargePoint) meterLocked() {
 	case NonNumeric:
 		power, current = ocppj.Value{V: math.NaN()}, ocppj.Value{V: math.NaN()}
 	}
+	cp.metered = append(cp.metered, Metering{At: at, PowerW: a * cp.o.VoltageV, EnergyWh: math.Round(cp.energyWh), Status: cp.status})
 	volts := ocppj.V(cp.o.VoltageV)
 	var sampled []ocppj.SampledValue
 	if n := cp.o.PhaseSamples; n > 0 {

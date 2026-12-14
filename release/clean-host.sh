@@ -46,8 +46,10 @@ until grep -q "commissioning check PASSED" "$log"; do
 done
 say "the simulated charger passed its commissioning check after about ${waited}s"
 
-# Controlled from the simulated site: the control loop runs on the pass, and nothing reports it stalled, lost
-# or uncommissioned over the next minute.
+# Controlled from the simulated site: the control loop starts on the pass (a line the log must carry, with the
+# simulated charger's connection), and nothing reports it stalled, lost or uncommissioned over the next minute.
+grep -q "controlling the simulated chargers from the simulated site" "$log" || fail "the control loop never started on the pass"
+grep -q "charger .* connected from " "$log" || fail "no simulated charger was seen connecting"
 sleep 60
 kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped while controlling the simulated charger"
 for bad in "stalled" "uncommissioned" "cannot be read"; do
@@ -57,11 +59,14 @@ say "the simulation mode kept controlling the simulated charger for a minute wit
 cat "$log"
 
 say "the process's open sockets: only loopback listeners and connections"
-# /proc/net/tcp and tcp6 list every TCP socket of the host, which here is this one process's and its
-# children's. Addresses are hex; 7F is the first octet of 127.x.x.x, and the IPv6 loopback is ::1. A listener's
-# remote address is empty (0.0.0.0:0), so only its own address is judged.
+# /proc/net/tcp and tcp6 list every TCP socket of the network namespace, so they are filtered to the process's
+# own: the inodes of the socket descriptors it holds (/proc/PID/fd). Addresses are hex; 7F is the first octet of
+# 127.x.x.x, and the IPv6 loopback is ::1. A listener's remote address is empty (0.0.0.0:0), so only its own
+# address is judged.
+ls -l "/proc/$pid/fd" | sed -n 's/.*socket:\[\([0-9]*\)\].*/\1/p' >"$W/inodes.txt"
+[ -s "$W/inodes.txt" ] || fail "the process holds no socket"
 for f in /proc/net/tcp /proc/net/tcp6; do
-	awk -v f="$f" 'NR > 1 { printf "%s local %s remote %s state %s\n", f, $2, $3, $4 }' "$f"
+	awk -v f="$f" 'NR == FNR { mine[$1] = 1; next } FNR > 1 && ($10 in mine) { printf "%s local %s remote %s state %s\n", f, $2, $3, $4 }' "$W/inodes.txt" "$f"
 done | tee "$W/sockets.txt"
 bad=$(awk '
 	function loop(a) { sub(/:.*/, "", a); return (length(a) == 8 && substr(a, 7, 2) == "7F") || a == "00000000000000000000000001000000" || (length(a) == 32 && substr(a, 17) == "FFFF00000100007F") }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -117,6 +119,8 @@ type relSample struct {
 	gridW    float64 // the simulated site's grid power
 	surplusW float64 // solar less house, the surplus the scripted day offers
 	limitA   float64
+	status   string  // the simulated charger's connector state
+	energyWh float64 // the simulated charger's meter
 }
 
 // relRig is the whole scripted site.
@@ -292,7 +296,7 @@ func (r *relRig) advance(d time.Duration) {
 		r.settle()
 		now := r.vclk.Now()
 		r.sample = append(r.sample, relSample{at: now, drawW: r.cp.DrawW(now), gridW: r.site.GridW(),
-			surplusW: r.solar(now) - relHouseW, limitA: r.cp.LimitA()})
+			surplusW: r.solar(now) - relHouseW, limitA: r.cp.LimitA(), status: r.cp.Status(), energyWh: r.cp.EnergyWh()})
 	}
 }
 
@@ -791,11 +795,34 @@ func (r *relRig) checkInputs(tap *relTap, got []replayed, samples []relSample) {
 			r.t.Errorf("the decision at %s used grid power %v W from %s, the site published %v W from %s", d.at, d.grid.Value, d.grid.SourceTime, p.gridW, p.at)
 		}
 	}
-	byTime := map[time.Time]relSample{}
-	for _, s := range samples {
-		byTime[s.at] = s
+	// The driver stamps a reading with when it received it, not with when the
+	// charger made it, and the frame crosses a real link while the clock is
+	// virtual. So each report is matched to a set of meter values the simulated
+	// charger itself recorded sending, in the interval before it was received:
+	// draw and energy must be those of one such set, and a report that matches
+	// none is a failure, not a skip. The state must be one the charger's record
+	// held in the half minute before the decision (a status change crosses the
+	// same real link).
+	const lag = 10 * time.Second
+	sent := r.cp.Metered()
+	nearest := func(t time.Time) int {
+		best, bestD := -1, time.Duration(1<<62)
+		for i, s := range samples {
+			d := s.at.Sub(t)
+			if d < 0 {
+				d = -d
+			}
+			if d < bestD {
+				best, bestD = i, d
+			}
+		}
+		if bestD > time.Second {
+			return -1
+		}
+		return best
 	}
 	identity, confirmed := "", false
+	var drawJudged, drawLive, energyGrew, charging int
 	for _, d := range got {
 		confirmed = confirmed || d.rep.FailSafeConfirmed()
 		if d.rep.Identity != "" {
@@ -804,19 +831,48 @@ func (r *relRig) checkInputs(tap *relTap, got []replayed, samples []relSample) {
 			}
 			identity = d.rep.Identity
 		}
-		src := d.rep.Draw.SourceTime
-		if d.rep.Draw.Received.IsZero() || src.IsZero() || byTime[src].at.IsZero() && byTime[src.Add(-time.Second)].at.IsZero() && byTime[src.Add(time.Second)].at.IsZero() {
-			continue
-		}
-		ok := false
-		for _, off := range []time.Duration{-2 * time.Second, -time.Second, 0, time.Second, 2 * time.Second} {
-			if s, found := byTime[src.Add(off)]; found && math.Abs(s.drawW-d.rep.Draw.Value) < 1 {
-				ok = true
+		if rc := d.rep.Draw.Received; !rc.IsZero() {
+			drawJudged++
+			ok := false
+			for _, m := range sent {
+				if m.At.After(rc) || !m.At.After(rc.Add(-lag)) {
+					continue
+				}
+				if math.Abs(d.rep.Draw.Value-m.PowerW) < 1 && math.Abs(d.rep.Energy.Value-m.EnergyWh) <= 1 {
+					ok = true
+					drawLive += map[bool]int{true: 1}[m.PowerW > 0]
+					energyGrew += map[bool]int{true: 1}[m.EnergyWh > 0]
+					break
+				}
+			}
+			if !ok {
+				r.t.Errorf("at %s the artefact took the charger's draw as %v W and energy as %v Wh (received %s), which the simulated charger sent in no set of meter values in the %s before", d.at, d.rep.Draw.Value, d.rep.Energy.Value, rc, lag)
 			}
 		}
-		if !ok {
-			r.t.Errorf("at %s the artefact took the charger's draw as %v W at %s, which the simulated charger never drew", d.at, d.rep.Draw.Value, src)
+		if d.rep.LastReport.IsZero() || d.rep.RunState == protect.Unknown || d.at.Sub(d.rep.Link) < lag {
+			continue // it does not know its state yet, or the link is fresh and the charger's state is settling on it
 		}
+		okState, j := false, nearest(d.at)
+		if j < 0 {
+			r.t.Errorf("at %s the decision is no instant of the simulated charger's record", d.at)
+			continue
+		}
+		for k := j; k >= 0 && samples[k].at.After(d.at.Add(-3*lag)); k-- {
+			plugged := slices.Contains([]string{"Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing"}, samples[k].status)
+			if d.rep.Available == plugged && (d.rep.RunState == protect.Running) == (samples[k].status == "Charging") {
+				okState = true
+				break
+			}
+		}
+		if !okState {
+			r.t.Errorf("at %s the artefact took the charger as available %v, running %v; the simulated charger was %q", d.at, d.rep.Available, d.rep.RunState, samples[j].status)
+		}
+		if samples[j].status == "Charging" {
+			charging++
+		}
+	}
+	if drawJudged == 0 || drawLive == 0 || energyGrew == 0 || charging == 0 {
+		r.t.Errorf("the load's reports were not judged across the day: draw %d (of which drawing %d), energy counted in %d, state charging in %d", drawJudged, drawLive, energyGrew, charging)
 	}
 	if identity == "" {
 		r.t.Error("the artefact never read the charger's identity")
