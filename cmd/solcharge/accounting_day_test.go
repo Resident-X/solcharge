@@ -433,6 +433,10 @@ func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 func accountingShortDay() relDay {
 	d := shortDay()
 	d.step = 4 * time.Second
+	// The state file is written, and synced to disk, once an interval; a
+	// longer one keeps the day to a few writes, and the restart check holds
+	// the lost accounting to whatever the interval is.
+	d.tuning += "\nstate_write_interval: 5m"
 	// the first decision is a little over six minutes after the start, so
 	// midnight falls in the steady stretch of the first run
 	d.start = time.Date(2027, 3, 27, 23, 51, 10, 0, time.UTC)
@@ -443,7 +447,7 @@ func accountingShortDay() relDay {
 	skip := func(r *relRig) { r.vclk.Skip(55 * time.Minute) }
 	d.run2 = append(d.run2,
 		relSeg{d: time.Minute, solar: 0, step: 20 * time.Second, mark: "quiet"},
-		relSeg{d: 8 * time.Minute, solar: 0, step: 60 * time.Second, do: skip})
+		relSeg{d: 2 * time.Minute, solar: 0, step: 60 * time.Second, do: skip})
 	return d
 }
 
