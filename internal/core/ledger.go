@@ -23,10 +23,43 @@ func (c Classes) plus(o Classes, scale float64) Classes {
 	return Classes{c.SolarWh + o.SolarWh*scale, c.IntendedWh + o.IntendedWh*scale, c.UnintendedWh + o.UnintendedWh*scale}
 }
 
+// Losses are unintended import and missed surplus in watt-hours, each broken
+// down by the binding constraint of the decision in force when the energy was
+// drawn or exported (REQ-LOSS-BY-CONSTRAINT-001, DEC-LOSSES-BY-BINDING-CONSTRAINT).
+// The breakdowns add up to the class totals with no remainder
+// (REQ-LOSS-BY-CONSTRAINT-001.C2): UnintendedByBinding to the unintended
+// class and MissedByBinding to MissedWh.
+type Losses struct {
+	MissedWh            float64
+	UnintendedByBinding map[Binding]float64
+	MissedByBinding     map[Binding]float64
+}
+
+// plus is l with o, scaled, added; l's maps are not changed.
+func (l Losses) plus(o Losses, scale float64) Losses {
+	out := Losses{MissedWh: l.MissedWh + o.MissedWh*scale, UnintendedByBinding: map[Binding]float64{}, MissedByBinding: map[Binding]float64{}}
+	for b, w := range l.UnintendedByBinding {
+		out.UnintendedByBinding[b] = w
+	}
+	for b, w := range l.MissedByBinding {
+		out.MissedByBinding[b] = w
+	}
+	for b, w := range o.UnintendedByBinding {
+		out.UnintendedByBinding[b] += w * scale
+	}
+	for b, w := range o.MissedByBinding {
+		out.MissedByBinding[b] += w * scale
+	}
+	return out
+}
+
 // Totals are a load's or the site's energy for the local day so far and in
-// total.
+// total, with its losses by binding constraint.
 type Totals struct {
 	Today, Total Classes
+	// TodayLosses and TotalLosses are the unintended import and missed
+	// surplus of Today and Total, by binding constraint.
+	TodayLosses, TotalLosses Losses
 }
 
 // SiteTotals are the site-level class totals, each the sum of that class over
@@ -46,6 +79,13 @@ type entitlement struct {
 	guaranteedW float64
 	rank        int
 	group       string
+	// binding is the binding constraint of the decision in force; roomW the
+	// load's room below its maximum draw (its configured maximum less the
+	// command in force); eligible whether the load could have taken surplus
+	// (DEF-MISSED-SURPLUS).
+	binding  Binding
+	roomW    float64
+	eligible bool
 }
 
 // Ledger is the accounting phase's memory between decisions and its result:
@@ -74,6 +114,26 @@ type LedgerLoad struct {
 	// the group's first. Weights play no part.
 	Rank  int
 	Group string
+	// Decision is the decision in force for the load: its binding constraint
+	// and command, which the interval that follows is attributed to.
+	Decision Decision
+	// NoSurplusDemand is set when the load has no unmet demand that permits
+	// surplus draw. The core has no demand model yet, so its caller supplies
+	// this; the zero value is a load that could take surplus. A load that
+	// reports itself satisfied is also not eligible.
+	NoSurplusDemand bool
+}
+
+// eligible is whether the load could have taken surplus over the interval its
+// decision starts (REQ-MISSED-SURPLUS-001.C2): it is available, not faulted,
+// not stopped or forced by a request, not at its target, has a demand
+// permitting surplus, and is not drawing less than offered by its own
+// choice (the controller's capped state).
+func (l LedgerLoad) eligible() bool {
+	in := l.In
+	return in.Available && !in.Fault && !in.Satisfied && !l.NoSurplusDemand &&
+		in.Request.Kind != RequestStop && in.Request.Kind != RequestForced &&
+		!l.Next.Control.Capped && !l.Decision.Command.None
 }
 
 // meterWh is the energy of w watts held for d.
@@ -118,10 +178,10 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 	if !next.Day.Equal(dayStart) {
 		next.Day = dayStart
 		for n, t := range next.Loads {
-			t.Today = Classes{}
+			t.Today, t.TodayLosses = Classes{}, Losses{}
 			next.Loads[n] = t
 		}
-		next.Site.Today = Classes{}
+		next.Site.Today, next.Site.TodayLosses = Classes{}, Losses{}
 		next.Site.BatteryImportWh.Today = 0
 	}
 
@@ -141,7 +201,10 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		if _, ok := next.Loads[l.Name]; !ok {
 			next.Loads[l.Name] = Totals{}
 		}
-		next.start[l.Name] = entitlement{l.Cfg.guaranteedDraw(l.In), l.Rank, l.Group}
+		next.start[l.Name] = entitlement{
+			guaranteedW: l.Cfg.guaranteedDraw(l.In), rank: l.Rank, group: l.Group,
+			binding: l.Decision.Binding, roomW: math.Max(0, l.Cfg.MaxW()-l.Decision.Command.W), eligible: l.eligible(),
+		}
 		if !known || dt == 0 || l.Cfg.lost(l.In, now) {
 			continue
 		}
@@ -167,6 +230,11 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		}
 	}
 	split(acc, siteFresh, importW+batteryW)
+	var exportW float64
+	if siteFresh {
+		exportW = math.Max(0, -si.Grid.Value)
+	}
+	missed(acc, exportW)
 
 	for _, a := range acc {
 		e := Classes{
@@ -174,12 +242,17 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 			UnintendedWh: meterWh(a.unintendedW, dt),
 		}
 		e.SolarWh = meterWh(a.drawW, dt) - e.IntendedWh - e.UnintendedWh // the three sum to the energy by construction
+		loss := Losses{
+			MissedWh:            meterWh(a.missedW, dt),
+			UnintendedByBinding: map[Binding]float64{a.ent.binding: e.UnintendedWh},
+			MissedByBinding:     map[Binding]float64{a.ent.binding: meterWh(a.missedW, dt)},
+		}
 		t := next.Loads[a.name]
-		t.Total = t.Total.plus(e, 1)
-		t.Today = t.Today.plus(e, today)
+		t.Total, t.TotalLosses = t.Total.plus(e, 1), t.TotalLosses.plus(loss, 1)
+		t.Today, t.TodayLosses = t.Today.plus(e, today), t.TodayLosses.plus(loss, today)
 		next.Loads[a.name] = t
-		next.Site.Total = next.Site.Total.plus(e, 1)
-		next.Site.Today = next.Site.Today.plus(e, today)
+		next.Site.Total, next.Site.TotalLosses = next.Site.Total.plus(e, 1), next.Site.TotalLosses.plus(loss, 1)
+		next.Site.Today, next.Site.TodayLosses = next.Site.Today.plus(e, today), next.Site.TodayLosses.plus(loss, today)
 	}
 	if siteFresh && importW+batteryW > 0 {
 		// Only the fresh loads' attributed import is the battery's share of
@@ -204,6 +277,7 @@ type accounted struct {
 	drawW, guaranteedW     float64
 	fresh                  bool
 	intendedW, unintendedW float64
+	missedW                float64
 }
 
 // split attributes the interval's import to the loads, in watts, by
@@ -294,4 +368,56 @@ func blame(rest float64, ranks []int, bySlot map[int][]*accounted, room func(*ac
 		rest -= take
 	}
 	return rest
+}
+
+// missed attributes the interval's missed surplus to the eligible loads, in
+// watts (DEF-MISSED-SURPLUS, DEC-MISSED-SURPLUS-UPPER-BOUND). It is the
+// export, up to the summed room of the eligible loads, assigned in priority
+// order, each load up to its room below its maximum, whatever held it back
+// (REQ-MISSED-SURPLUS-001.C1). A share group holds the rank of its first
+// member and its members take their part in proportion to their room, never
+// by weight. A load's own draw plays no part: the room is measured from the
+// command in force, so export before the controller's capped state sets
+// still counts.
+func missed(acc []accounted, exportW float64) {
+	if exportW <= 0 {
+		return
+	}
+	groupRank := map[string]int{}
+	for i := range acc {
+		if g := acc[i].ent.group; g != "" {
+			if r, ok := groupRank[g]; !ok || acc[i].ent.rank < r {
+				groupRank[g] = acc[i].ent.rank
+			}
+		}
+	}
+	bySlot := map[int][]*accounted{}
+	var ranks []int
+	for i := range acc {
+		a := &acc[i]
+		if !a.ent.eligible || a.ent.roomW <= 0 {
+			continue
+		}
+		r := a.ent.rank
+		if g := a.ent.group; g != "" {
+			r = groupRank[g]
+		}
+		if _, ok := bySlot[r]; !ok {
+			ranks = append(ranks, r)
+		}
+		bySlot[r] = append(bySlot[r], a)
+	}
+	sort.Ints(ranks)
+	rest := exportW
+	for _, r := range ranks {
+		var room float64
+		for _, a := range bySlot[r] {
+			room += a.ent.roomW
+		}
+		take := math.Min(rest, room)
+		for _, a := range bySlot[r] {
+			a.missedW += take * a.ent.roomW / room
+		}
+		rest -= take
+	}
 }
