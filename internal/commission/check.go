@@ -295,8 +295,6 @@ func limitName(r load.Reason) string {
 		return "the load's hard limit"
 	case load.ReasonSiteHardLimit:
 		return "the site's hard limit"
-	case load.ReasonProtection:
-		return "a device protection"
 	case load.ReasonHeadroom:
 		return "the site's import limit"
 	}
@@ -356,8 +354,7 @@ func (c *check) step(w float64) (held bool, err error) {
 		}
 		// The gate refuses the start with the load's device protection, which
 		// is the gate's own judgement that the load is stopped (at the first
-		// start, after the fail-safe stop, or after the load stopped on its
-		// own): keep the load off and offer the level again until the
+		// start or after the fail-safe stop): keep the load off and offer the level again until the
 		// protection allows it, within the bound (REQ-PROTECTION-STATE-UNKNOWN-001.C2,
 		// REQ-COMMISSIONING-CHECK-001.C1).
 		minOff := time.Duration(c.rec.Entry.MinOff)

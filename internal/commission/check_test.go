@@ -645,7 +645,7 @@ func TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart(t *testing.T) {
 	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 10m\n")
 	r.settle()
 	r.stopLoad(t)
-	r.sleep(time.Second)
+	r.sleep(30 * time.Second) // as the sibling test: the load is seen stopped before the check begins
 	setup := len(commandsAt(t, r.cp))
 	rec := r.check(context.Background(), nil)
 	r.settle()
@@ -657,11 +657,11 @@ func TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart(t *testing.T) {
 		t.Errorf("the finding %q does not name the device protection, the time waited (6s) and the minimum off time", m)
 	}
 	for _, x := range commandsAt(t, r.cp)[setup:] {
-		if x.a > floorA {
+		if x.a >= floorA {
 			t.Errorf("a command of %v A was sent although the protection never allowed a start", x.a)
 		}
 	}
-	if got := r.cp.LimitA(); got > floorA {
-		t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
+	if got := r.cp.LimitA(); got >= floorA {
+		t.Errorf("the charge point is left with a limit of %v A, want below the floor", got)
 	}
 }
