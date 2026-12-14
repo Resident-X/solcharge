@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |
-  A change to the load's installation configuration other than tightening, a change of its device type, or a different reported device identity withdraws the pass until the check is run again; a tightening keeps it. Out of scope: who adopts a commissioning proposal and how (TSK-DEVICE-ONBOARDING).
+text: |-
+  A pass records the load's validated configuration entry without its credentials, its device type and its reported device identity; nothing derived from a credential is kept. A pass covers the load when the device type and the identity are the same and every recorded field of the entry is either equal or changed only in the tightening direction (hard limit lower, fail-safe time shorter, protections tighter); any other change withdraws it until the check is run again, and a change of credentials alone does not. The comparison is always against the values at pass time, and site-level settings outside the load's entry do not withdraw it. Out of scope: who adopts a commissioning proposal and how (TSK-DEVICE-ONBOARDING).
 links:
   - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of

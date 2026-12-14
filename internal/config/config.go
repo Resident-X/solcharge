@@ -181,6 +181,8 @@ type Installation struct {
 	loads  []Load
 	tuning Tuning
 	policy Policy
+	// stateDir is the directory the one state file is kept in.
+	stateDir string
 	// accepted is set only by [Parse] on a configuration with no problem, so
 	// an installation built by hand is never taken for one the validate
 	// command accepted (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
@@ -217,6 +219,10 @@ type Policy struct {
 
 // Tuning is a copy of the control tuning.
 func (in *Installation) Tuning() Tuning { return in.tuning }
+
+// StateDir is the directory the system keeps its one state file in, apart
+// from the installation configuration (DEC-STATE-IN-ONE-ATOMIC-FILE).
+func (in *Installation) StateDir() string { return in.stateDir }
 
 // Loads is a copy of every controlled load, in the file's order; changing it
 // changes nothing of the installation.
@@ -263,7 +269,7 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys     = []string{"broker", "site", "ocpp", "loads", "tuning", "standing_policy"}
+	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy"}
 	ocppKeys    = []string{"listen"}
 	policyKeys  = []string{"battery_threshold_pct"}
 	batteryKeys = []string{"power", "state_of_charge"}
@@ -341,6 +347,7 @@ func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)
 		}
 	}
 	in.policy = readPolicy(top, in.site)
+	in.stateDir = readStateDir(top)
 	in.loads = f.readLoads(top, reg)
 	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)
 	if rep := r.sorted(); len(rep) > 0 {
@@ -981,6 +988,17 @@ func readCharger(s *section, l *Load) {
 	if m, ok := s.oneOf("pause_method", string(PauseZeroLimit), string(PauseHoldFloor)); ok {
 		l.PauseMethod = PauseMethod(m)
 	}
+}
+
+// readStateDir reads the directory the one state file is kept in. It has no
+// default: the file holds what the system must not lose across a restart, so
+// where it lives is the installer's choice (DEC-STATE-IN-ONE-ATOMIC-FILE).
+func readStateDir(top *section) string {
+	dir, ok := top.text("state_dir")
+	if !ok && !top.has("state_dir") {
+		top.missing("state_dir", "the directory the system keeps its state file in, apart from this file (such as \"/var/lib/solcharge\"); it has no default and must be set")
+	}
+	return dir
 }
 
 // readOCPP reads where the OCPP central system listens. It must be set where

@@ -1,0 +1,34 @@
+id: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
+type: decision
+category: tactical
+title: A site trial commissions each simulated device with the real check before controlling it
+status: active
+version: 1
+decided_by: david
+text: |
+  When the system runs in its simulation mode, it runs the real commissioning check on each simulated device before controlling it. The device is then covered exactly as a real one would be, so a site trial exercises the same commissioning path a real site uses. The commissioning command itself never starts a simulator.
+rationale: |
+  ## Context
+  Simulation is a separate mode of the artefact, and the control mode controls only a load a kept pass covers. A site trial would otherwise control nothing.
+
+  ## Trade-offs
+  The trial exercises commissioning and the pass rule, against an extra step at the start of every trial run. Simulated devices need no special case in the pass rule.
+
+  ## Reversibility
+  Cheap: it is one call at simulation start.
+
+  ## Consequences
+  The commissioning command stays real-device only, consistent with simulation being a separate mode of the artefact. The owner chose this.
+options_considered:
+  - option: Simulation mode runs the real check on each simulated device
+    reason_rejected: ""
+  - option: Treat simulated devices as covered without a check
+    reason_rejected: bypasses the pass rule, so the trial never exercises commissioning
+  - option: A separate manual commissioning step on every trial
+    reason_rejected: adds an installer step and the trial controls nothing until then
+chosen: Simulation mode runs the real check on each simulated device
+links:
+  - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: addresses
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: addresses

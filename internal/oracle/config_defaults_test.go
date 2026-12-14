@@ -101,6 +101,7 @@ site:
   zone: UTC
 ocpp:
   listen: ":8887"
+state_dir: /var/lib/solcharge
 loads:
   - name: charger
     type: ocpp-charger

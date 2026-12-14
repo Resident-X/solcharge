@@ -65,7 +65,7 @@ func TestCommandJudgedOnEarlierLinkNeverSent(t *testing.T) {
 				t.Fatalf("the new establishment's fail-safe is confirmed though refused: %+v", rep)
 			}
 			ps := r.paths.Control.Pass([]load.Issued{{Load: "charger", Command: amps(16), Binding: core.BindingLatest}},
-				snap, map[string]bool{"charger": true})
+				snap, load.Passes{"charger": true})
 			r.settle()
 			if ps[0].Reason() != load.ReasonNotDelivered || ps[0].Command().W > floorA*volts {
 				t.Errorf("passed %+v (%s), want it not delivered", ps[0].Command(), ps[0].Reason())
@@ -120,7 +120,7 @@ func TestDriverRefusesAboveFloorOnUnconfirmedFailSafe(t *testing.T) {
 	}
 	k := len(r.cp.Calls())
 	ps := r.paths.Control.Pass([]load.Issued{{Load: "charger", Command: amps(16), Binding: core.BindingLatest}},
-		snap, map[string]bool{"charger": true})
+		snap, load.Passes{"charger": true})
 	r.settle()
 	if ps[0].Command().W != 16*volts {
 		t.Fatalf("the gate passed %+v (%s), want 16 A on the snapshot's confirmed fail-safe", ps[0].Command(), ps[0].Reason())

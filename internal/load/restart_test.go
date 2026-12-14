@@ -40,7 +40,7 @@ func newRestartRig(t *testing.T) *restartRig {
 // report with a forced run at w. It returns what passed and the core's
 // decision and next state.
 func (g *restartRig) tick(d time.Duration, r load.Report, by caller, w float64, siteFresh bool,
-	passes map[string]bool) (load.Passed, core.Decision, core.State) {
+	passes load.Passes) (load.Passed, core.Decision, core.State) {
 	g.t.Helper()
 	now := t0.Add(d)
 	g.m.Set(func(x *load.Report) { *x = r })
@@ -247,7 +247,7 @@ type rigStep struct {
 	r   load.Report
 	by  caller
 	w   float64
-	cov map[string]bool
+	cov load.Passes
 }
 
 // DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, DEC-LAYERED-PURE-DECISION-CORE,

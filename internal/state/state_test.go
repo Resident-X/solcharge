@@ -1,0 +1,151 @@
+package state
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// REQ-COMMISSIONING-CHECK-001.C5, REQ-COMMISSIONING-VALIDITY-001.C1: the file
+// carries a schema version and named sections, and what is written is read
+// back whole, each section by its name.
+func TestSectionsRoundTripWithASchemaVersion(t *testing.T) {
+	dir := t.TempDir()
+	f, err := Empty().With("alpha", map[string]int{"n": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err = f.With("beta", []string{"x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(Path(dir))
+	if !strings.Contains(string(b), `"schema_version": 1`) {
+		t.Errorf("the file carries no schema version:\n%s", b)
+	}
+	got, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a map[string]int
+	var bb []string
+	if ok, err := got.Get("alpha", &a); !ok || err != nil || a["n"] != 1 {
+		t.Errorf("section alpha: %v %v %v", ok, err, a)
+	}
+	if ok, _ := got.Get("beta", &bb); !ok || len(bb) != 1 {
+		t.Errorf("section beta: %v", bb)
+	}
+	if ok, _ := got.Get("gamma", &bb); ok {
+		t.Error("a section never written is found")
+	}
+}
+
+// DEC-STATE-IN-ONE-ATOMIC-FILE, DEC-STATE-IN-ONE-ATOMIC-FILE: a missing,
+// corrupt or newer-versioned file reads as empty, with the reason.
+func TestUnreadableFilesReadAsEmptyWithTheReason(t *testing.T) {
+	for _, c := range []struct {
+		name, content string
+		want          error
+	}{
+		{"missing", "", ErrMissing},
+		{"corrupt", "{not json", ErrCorrupt},
+		{"empty object", "{}", ErrCorrupt},
+		{"newer", `{"schema_version": 2, "sections": {}}`, ErrNewer},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if c.content != "" {
+				if err := os.WriteFile(Path(dir), []byte(c.content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f, err := Read(dir)
+			if !errors.Is(err, c.want) {
+				t.Fatalf("error %v, want %v", err, c.want)
+			}
+			if len(f.Sections) != 0 {
+				t.Errorf("a file that cannot be read gives sections: %v", f.Sections)
+			}
+		})
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C5: a write replaces the file atomically: a
+// failed write leaves the old file whole and no stray file behind.
+func TestWriteReplacesAtomically(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := Empty().With("a", 1)
+	if err := Write(dir, old); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(Path(dir))
+	// A directory where the rename must put the file makes the write fail
+	// after the content was written beside it.
+	bad := filepath.Join(t.TempDir(), "d")
+	if err := os.MkdirAll(Path(bad), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(bad, old); err == nil {
+		t.Fatal("a write over a directory succeeded")
+	}
+	if entries, _ := os.ReadDir(bad); len(entries) != 1 {
+		t.Errorf("a failed write left %d entries, want the one directory", len(entries))
+	}
+	next, _ := Empty().With("a", 2)
+	if err := Write(dir, next); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(Path(dir))
+	if string(after) == string(before) {
+		t.Error("the file was not replaced")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("a write left %d files, want the one state file", len(entries))
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C5: writes run off the caller's path, so
+// putting content never waits on storage, and only the newest content waiting
+// is written; close writes what is pending.
+func TestWriterNeverMakesThePutterWait(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var written []int
+	w := newWriter(t.TempDir(), func(_ string, f File) error {
+		<-release
+		mu.Lock()
+		defer mu.Unlock()
+		var n int
+		_, _ = f.Get("n", &n)
+		written = append(written, n)
+		return nil
+	})
+	done := make(chan struct{})
+	go func() {
+		for i := 1; i <= 5; i++ {
+			f, _ := Empty().With("n", i)
+			w.Put(f)
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("putting content waited on a write that was blocked")
+	}
+	close(release)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(written) == 0 || written[len(written)-1] != 5 {
+		t.Errorf("the writes were %v, want the last to be the newest content", written)
+	}
+}

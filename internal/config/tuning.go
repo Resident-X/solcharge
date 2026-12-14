@@ -52,6 +52,14 @@ type Tuning struct {
 	// further off has its fail-safe reported unconfirmed
 	// (DEC-CHARGER-ADMISSION-AND-PAUSE). Below one, so a limit still lasts.
 	ClockSkewShare float64
+
+	// CommissionSiteToleranceW is how far, in watts, the change in a load's
+	// reported draw may differ from the change at the site's grid measurement
+	// when the commissioning check commands a change, and
+	// CommissionEnergyTolerance how far, as a share, the increase in its
+	// reported cumulative energy may differ from its measured draw integrated
+	// over the check (REQ-COMMISSIONING-CHECK-001.C7, .C10).
+	CommissionSiteToleranceW, CommissionEnergyTolerance float64
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
@@ -104,6 +112,8 @@ var tuningRecord = []tuningEntry{
 	{"call_timeout", 10 * time.Second, false, func(t *Tuning) any { return &t.CallTimeout }},
 	{"link_timeout", 90 * time.Second, false, func(t *Tuning) any { return &t.LinkTimeout }},
 	{"clock_skew_share", 0.2, false, func(t *Tuning) any { return &t.ClockSkewShare }},
+	{"commission_site_tolerance_w", 300.0, false, func(t *Tuning) any { return &t.CommissionSiteToleranceW }},
+	{"commission_energy_tolerance", 0.1, false, func(t *Tuning) any { return &t.CommissionEnergyTolerance }},
 }
 
 // TuningKeys are the keys of every tuning value, in the record's order.

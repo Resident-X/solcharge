@@ -58,3 +58,5 @@ links:
     type: targets
   - target: REQ-LINK-ESTABLISHMENT-001.C4
     type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: targets

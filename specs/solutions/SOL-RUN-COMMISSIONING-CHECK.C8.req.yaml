@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |
-  A load without a pass covering its current device and configuration is neither started nor raised by the control mode and is reported as uncommissioned; a missing or unreadable state file starts the system from empty state with every load uncommissioned, so none is started or raised, and the fault is reported. The state file restores no command and no request. Out of scope: presenting these reports in the home-automation system (TSK-HOME-AUTOMATION).
+text: |-
+  Coverage is judged per decision, extending the gate's existing pass input, because the device identity arrives only after the device connects; until the device reports its identity the load is uncovered. A load without a pass covering its current device and configuration is neither started nor raised by the control mode and is reported as uncommissioned: until the home-automation view exists, the report is one log line per uncommissioned load that names the commissioning command to run. A missing, corrupt or unknown-newer-version state file is reported once and the system starts with no passes, so no load is started or raised. The state file restores no command and no request. Out of scope: presenting these reports in the home-automation system (TSK-HOME-AUTOMATION).
 links:
   - target: SOL-RUN-COMMISSIONING-CHECK
     type: criterion-of

@@ -1,0 +1,98 @@
+# The state file
+
+The system keeps what it must not lose across a restart in one file,
+`state.json`, in the directory the installation configuration names as
+`state_dir`. It is separate from the installation configuration, which the
+system never changes. It is JSON, written whole and replaced atomically, so a
+reader sees the whole old file or the whole new one. Tools may read it; do not
+edit it by hand: a file that cannot be read is reported once at start and the
+system then starts with no commissioning passes, so no load is started or
+raised until each is commissioned again. A file of a newer schema version than
+the system reads is never overwritten.
+
+Today the file holds one section, `commissioning`: the latest check of each
+load, written by `solcharge commission <configuration file> [load]`. Later
+records join the same file as further named sections.
+
+## Fields
+
+Durations are text such as `30s`; powers are watts; times are RFC 3339. `<load>`
+stands for a load's name.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | The version of this layout. |
+| `sections` | The named sections. |
+| `sections.commissioning` | The commissioning section. |
+| `sections.commissioning.loads` | The latest check of each load, by name. |
+| `sections.commissioning.loads.<load>.device_type` | The load's device type when it was checked. |
+| `sections.commissioning.loads.<load>.identity` | The identity its device reported (vendor / model / serial). |
+| `sections.commissioning.loads.<load>.entry` | The load's validated configuration entry when it was checked. |
+| `sections.commissioning.loads.<load>.entry.variant` | Its variant. |
+| `sections.commissioning.loads.<load>.entry.hard_limit_a` | Its hard limit, in amps. |
+| `sections.commissioning.loads.<load>.entry.fail_safe_after` | How soon its device fail-safe engages. |
+| `sections.commissioning.loads.<load>.entry.fail_safe_confirm_time` | The time allowed to confirm its fail-safe. |
+| `sections.commissioning.loads.<load>.entry.step_a` | The step it is commanded in, in amps. |
+| `sections.commissioning.loads.<load>.entry.draw_freshness` | How old a reading of its draw may be. |
+| `sections.commissioning.loads.<load>.entry.draw_min_w` | The lowest plausible draw reading. |
+| `sections.commissioning.loads.<load>.entry.draw_max_w` | The highest plausible draw reading. |
+| `sections.commissioning.loads.<load>.entry.min_on` | Its minimum on time. |
+| `sections.commissioning.loads.<load>.entry.min_off` | Its minimum off time. |
+| `sections.commissioning.loads.<load>.entry.max_stops` | Its most stops within `stop_period`; 0 for no limit. |
+| `sections.commissioning.loads.<load>.entry.stop_period` | The period `max_stops` is counted in. |
+| `sections.commissioning.loads.<load>.entry.charge_point_id` | The charge point id it admits. |
+| `sections.commissioning.loads.<load>.entry.pause_method` | How it pauses. |
+| `sections.commissioning.loads.<load>.entry.declared` | What its device type declares. |
+| `sections.commissioning.loads.<load>.entry.declared.min` | The lowest level it is commanded at, its floor. |
+| `sections.commissioning.loads.<load>.entry.declared.max` | The highest level it is commanded at. |
+| `sections.commissioning.loads.<load>.entry.declared.resolution` | The step it resolves a command to. |
+| `sections.commissioning.loads.<load>.entry.declared.response_time` | How long after a change its draw may take to follow. |
+| `sections.commissioning.loads.<load>.entry.declared.fail_safe_time` | How soon its fail-safe engages once refreshing stops. |
+| `sections.commissioning.loads.<load>.entry.declared.fail_safe_max` | The most it draws under its fail-safe. |
+| `sections.commissioning.loads.<load>.checked_at` | When the check ended. |
+| `sections.commissioning.loads.<load>.passed` | Whether it passed. Only a passed check covers the load. |
+| `sections.commissioning.loads.<load>.steps` | The steps the check commanded, in order. |
+| `sections.commissioning.loads.<load>.steps[].requested_w` | The level asked of the gate. |
+| `sections.commissioning.loads.<load>.steps[].commanded_w` | The level the gate passed. |
+| `sections.commissioning.loads.<load>.steps[].expected_w` | The draw the load should settle at. |
+| `sections.commissioning.loads.<load>.steps[].held_back_by` | The limit that held the step below the level asked; absent where none did. |
+| `sections.commissioning.loads.<load>.steps[].measured_w` | Its draw at the first reading once the declared response time had passed. |
+| `sections.commissioning.loads.<load>.steps[].followed` | Whether that draw was within the declared resolution of `expected_w`. |
+| `sections.commissioning.loads.<load>.steps[].load_change_w` | The change in its reported draw across the step. |
+| `sections.commissioning.loads.<load>.steps[].site_change_w` | The change at the site's grid measurement across the step. |
+| `sections.commissioning.loads.<load>.steps[].site_agrees` | Whether the two changes agree within `commission_site_tolerance_w`. |
+| `sections.commissioning.loads.<load>.fail_safe` | What the check saw of the device's own fail-safe. |
+| `sections.commissioning.loads.<load>.fail_safe.observed` | Whether it engaged within the declared time after refreshing stopped. |
+| `sections.commissioning.loads.<load>.fail_safe.after` | How long after refreshing stopped it was seen to have engaged. |
+| `sections.commissioning.loads.<load>.fail_safe.draw_w` | The draw it fell to. |
+| `sections.commissioning.loads.<load>.energy` | Its reported energy against its measured draw integrated. |
+| `sections.commissioning.loads.<load>.energy.reported_wh` | The increase in its reported cumulative energy over the check. |
+| `sections.commissioning.loads.<load>.energy.integrated_wh` | Its measured draw integrated over the same time. |
+| `sections.commissioning.loads.<load>.energy.agrees` | Whether they agree within `commission_energy_tolerance`. |
+| `sections.commissioning.loads.<load>.unreached` | Present when a limit stopped the sweep short of the top of the range. |
+| `sections.commissioning.loads.<load>.unreached.from_w` | The level the sweep reached. |
+| `sections.commissioning.loads.<load>.unreached.to_w` | The top of the configured range. |
+| `sections.commissioning.loads.<load>.unreached.limit` | The limit that held it back. |
+| `sections.commissioning.loads.<load>.findings` | Every mismatch or fault found; empty for a clean pass. |
+| `sections.commissioning.loads.<load>.findings[].kind` | One of the kinds below. |
+| `sections.commissioning.loads.<load>.findings[].step` | The step it is about, from 1; absent where it is about none. |
+| `sections.commissioning.loads.<load>.findings[].measured_w` | The measured draw it names, where it is about a draw. |
+| `sections.commissioning.loads.<load>.findings[].message` | It in plain words. |
+
+## Finding kinds
+
+`not-ready`, `interrupted`, `slow-response`, `coarse-resolution`, `no-reading`,
+`site-draw-disagrees`, `energy-disagrees`, `fail-safe-not-engaged`,
+`no-step-above-floor`.
+
+## What a pass covers
+
+A pass covers a load while its device type and its reported identity are those
+it had, and every field of `entry` is equal or changed only in the tightening
+direction: a lower `hard_limit_a`, a shorter `fail_safe_after`, tighter
+protections. Any other change withdraws the pass until the check is run again.
+A sweep a limit stopped short of the top of the range still passes; `unreached`
+and each step's `held_back_by` say what was not checked.
+
+Passes are read once as `run` starts: a pass earned while `run` is running takes
+effect when `run` next starts.

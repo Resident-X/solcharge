@@ -11,6 +11,12 @@
 # written with their unit (30s, 2m, 1h). Hard limits are in amps; power is in
 # watts. Nothing in this file can be changed while the system runs.
 #
+# Commission each load before the system controls it: the check steps the load
+# across its range, compares its response with its device type's declaration,
+# proves its own fail-safe engages, and keeps the pass in the state file:
+#
+#   solcharge commission <your file> [load]
+#
 # Run the system with:
 #
 #   solcharge run <your file>
@@ -135,6 +141,12 @@ ocpp:
   # charger is described, no default.
   listen: ":8887"
 
+# The directory the system keeps its one state file in (what it must not lose
+# across a restart, such as each load's commissioning pass), apart from this
+# file. The commission command writes it and run reads it; it is documented in
+# docs/STATE.md. Required, no default.
+state_dir: /var/lib/solcharge
+
 # The controlled loads. This version controls exactly one.
 loads:
   - # A name for the load, used in reports.
@@ -251,3 +263,10 @@ loads:
 #   # fail-safe time: each limit is set to end that much early, and a charger
 #   # whose clock is further off is held at its floor.
 #   clock_skew_share: 0.2
+#   # How far, in watts, the change in the load's reported draw may differ from
+#   # the change at the site's grid measurement when the commissioning check
+#   # commands a change.
+#   commission_site_tolerance_w: 300
+#   # How far, as a share, the increase in the load's reported cumulative
+#   # energy may differ from its measured draw integrated over the check.
+#   commission_energy_tolerance: 0.1

@@ -43,6 +43,7 @@ site:
 SOLAR
 ocpp:
   listen: ":8887"
+state_dir: /var/lib/solcharge
 loads:
   - name: car
     type: ocpp-charger
@@ -315,7 +316,7 @@ func newRun(t *testing.T, inst *config.Installation, viaBroker bool) *run {
 	check.Gated()
 	r.step = &step{check: check}
 	r.loop = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Steps: func(string) loop.Step { return r.step },
-		Passes: map[string]bool{"car": true}})
+		Passes: load.Passes{"car": true}})
 	t.Cleanup(r.loop.Stop)
 	return r
 }
@@ -500,7 +501,7 @@ func TestRetainedReadingNeverActedOn(t *testing.T) {
 	check.Gated()
 	r.step = &step{check: check}
 	r.loop = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Steps: func(string) loop.Step { return r.step },
-		Passes: map[string]bool{"car": true}})
+		Passes: load.Passes{"car": true}})
 	t.Cleanup(r.loop.Stop)
 	r.start()
 	r.clk.Advance(5 * time.Minute)

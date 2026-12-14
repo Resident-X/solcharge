@@ -1,0 +1,222 @@
+// Package state is the one state file: what the system keeps across restarts
+// (commissioning passes now, energy totals and records later) in one file in
+// the configured state directory, apart from the installation configuration
+// (DEC-STATE-IN-ONE-ATOMIC-FILE). The file carries a schema version and named
+// sections, each owned by the package that writes it. A write replaces the file
+// atomically and runs off the decision path ([Writer]), so deciding never waits
+// on storage. A missing, corrupt or newer-versioned file reads as an error the
+// caller reports once and starts from empty state.
+package state
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// SchemaVersion is the version of the file's layout this package reads and
+// writes. A file of a newer version is never read or overwritten.
+const SchemaVersion = 1
+
+// FileName is the name of the state file in the state directory.
+const FileName = "state.json"
+
+// The reasons a state file reads as empty.
+var (
+	// ErrMissing: there is no state file in the directory.
+	ErrMissing = errors.New("there is no state file")
+	// ErrCorrupt: the file cannot be read as a state file.
+	ErrCorrupt = errors.New("the state file cannot be read")
+	// ErrNewer: the file is of a newer schema version than this system reads.
+	ErrNewer = errors.New("the state file is of a newer version than this system reads")
+)
+
+// File is the content of the state file: its schema version and its named
+// sections.
+type File struct {
+	SchemaVersion int                        `json:"schema_version"`
+	Sections      map[string]json.RawMessage `json:"sections"`
+}
+
+// Path is the state file in dir.
+func Path(dir string) string { return filepath.Join(dir, FileName) }
+
+// Empty is a file with no section.
+func Empty() File { return File{SchemaVersion: SchemaVersion, Sections: map[string]json.RawMessage{}} }
+
+// Read reads the state file in dir. It gives an empty file, with the reason as
+// the error, for a missing ([ErrMissing]), unreadable or malformed
+// ([ErrCorrupt]) or newer-versioned ([ErrNewer]) file, so a caller that
+// reports the error once and goes on starts from empty state.
+func Read(dir string) (File, error) {
+	b, err := os.ReadFile(Path(dir))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return Empty(), ErrMissing
+	case err != nil:
+		return Empty(), fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	var f File
+	if err := dec.Decode(&f); err != nil {
+		return Empty(), fmt.Errorf("%w: %v", ErrCorrupt, err)
+	}
+	switch {
+	case f.SchemaVersion > SchemaVersion:
+		return Empty(), fmt.Errorf("%w: it is version %d and this system reads version %d", ErrNewer, f.SchemaVersion, SchemaVersion)
+	case f.SchemaVersion < 1 || f.Sections == nil:
+		return Empty(), fmt.Errorf("%w: it has no schema version or no sections", ErrCorrupt)
+	}
+	return f, nil
+}
+
+// Get reads the named section into v, and reports whether the file holds it. A
+// section that cannot be read as v is an error.
+func (f File) Get(section string, v any) (bool, error) {
+	raw, ok := f.Sections[section]
+	if !ok {
+		return false, nil
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		return false, fmt.Errorf("%w: section %s: %v", ErrCorrupt, section, err)
+	}
+	return true, nil
+}
+
+// With is a copy of the file with the named section set to v.
+func (f File) With(section string, v any) (File, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return f, err
+	}
+	out := File{SchemaVersion: SchemaVersion, Sections: map[string]json.RawMessage{}}
+	for k, s := range f.Sections {
+		out.Sections[k] = s
+	}
+	out.Sections[section] = raw
+	return out, nil
+}
+
+// Write replaces the state file in dir with f atomically: it is written whole
+// to a file beside it, flushed, then renamed over it, so a reader sees the
+// whole old file or the whole new one and a crash leaves one of them.
+func Write(dir string, f File) error {
+	f.SchemaVersion = SchemaVersion
+	if f.Sections == nil {
+		f.Sections = map[string]json.RawMessage{}
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, FileName+".*.tmp")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	fail := func(err error) error {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+		return err
+	}
+	if _, err := tmp.Write(append(b, '\n')); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, Path(dir)); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return nil
+}
+
+// Writer writes the state file off the caller's path: [Writer.Put] hands it the
+// latest content and returns at once, and a goroutine of its own writes it, so
+// the caller never waits on storage. Content put while a write is under way
+// replaces any waiting, so only the newest is written next.
+type Writer struct {
+	dir   string
+	write func(dir string, f File) error
+
+	mu      sync.Mutex
+	pending *File
+	err     error
+	wake    chan struct{}
+	done    chan struct{}
+	closed  bool
+}
+
+// NewWriter is a writer of the state file in dir.
+func NewWriter(dir string) *Writer { return newWriter(dir, Write) }
+
+// newWriter is a writer that writes with write, which a test replaces.
+func newWriter(dir string, write func(string, File) error) *Writer {
+	w := &Writer{dir: dir, write: write, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	go w.run()
+	return w
+}
+
+// Put hands the writer the content the state file is to hold next, and
+// returns at once.
+func (w *Writer) Put(f File) {
+	w.mu.Lock()
+	if !w.closed {
+		w.pending = &f
+	}
+	w.mu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Writer) run() {
+	defer close(w.done)
+	for {
+		w.mu.Lock()
+		f, closed := w.pending, w.closed
+		w.pending = nil
+		w.mu.Unlock()
+		if f != nil {
+			if err := w.write(w.dir, *f); err != nil {
+				w.mu.Lock()
+				w.err = err
+				w.mu.Unlock()
+			}
+			continue
+		}
+		if closed {
+			return
+		}
+		<-w.wake
+	}
+}
+
+// Close writes whatever is pending, stops the writer, and gives the last
+// error a write met.
+func (w *Writer) Close() error {
+	w.mu.Lock()
+	w.closed = true
+	w.mu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+	<-w.done
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.err
+}

@@ -1,0 +1,53 @@
+package commission
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Report is the human report of one load's check: what each step commanded
+// and the load's response, the fail-safe, the energy, the part of the range
+// not reached, and every finding, with the verdict first.
+func Report(load string, r Record) string {
+	var b strings.Builder
+	verdict := "PASSED"
+	if !r.Passed {
+		verdict = "FAILED"
+	}
+	fmt.Fprintf(&b, "load %s: commissioning check %s\n", load, verdict)
+	if r.Identity != "" {
+		fmt.Fprintf(&b, "  device: %s (%s)\n", r.Identity, r.DeviceType)
+	}
+	for i, s := range r.Steps {
+		held := ""
+		if s.HeldBackBy != "" {
+			held = fmt.Sprintf(", held back from %.0f W by %s", s.RequestedW, s.HeldBackBy)
+		}
+		fmt.Fprintf(&b, "  step %d: commanded %.0f W%s; drew %.0f W (expected %.0f W, %s); its draw changed %+.0f W, the site's grid %+.0f W (%s)\n",
+			i+1, s.CommandedW, held, s.MeasuredW, s.ExpectedW, yes(s.Followed, "followed", "did not follow"),
+			s.LoadChangeW, s.SiteChangeW, yes(s.SiteAgrees, "agree", "do not agree"))
+	}
+	if r.FailSafe.Observed {
+		fmt.Fprintf(&b, "  fail-safe: engaged %s after refreshing stopped, the load falling to %.0f W\n",
+			time.Duration(r.FailSafe.After), r.FailSafe.DrawW)
+	} else {
+		fmt.Fprintf(&b, "  fail-safe: not observed to engage\n")
+	}
+	fmt.Fprintf(&b, "  energy: reported %.1f Wh, measured draw integrates to %.1f Wh (%s)\n",
+		r.Energy.ReportedWh, r.Energy.IntegratedWh, yes(r.Energy.Agrees, "agree", "do not agree"))
+	if u := r.Unreached; u != nil {
+		fmt.Fprintf(&b, "  range not reached: %.0f W to %.0f W, held back by %s; it is not yet commissioned\n", u.FromW, u.ToW, u.Limit)
+	}
+	for _, f := range r.Findings {
+		fmt.Fprintf(&b, "  finding [%s]: %s\n", f.Kind, f.Message)
+	}
+	return b.String()
+}
+
+func yes(ok bool, y, n string) string {
+	if ok {
+		return y
+	}
+	return n
+}

@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: A commissioning check steps a load across its range within every limit and proves its fail-safe, and only a load its kept pass covers is controlled
 status: active
-version: 1
-text: |
-  Provides the installer's commissioning check for a load and the pass it earns. The check commands steps across the configured range, compares each response, the load's reported draw against the site measurement and its reported energy against integrated draw with the declaration, lets the fail-safe engage by stopping refresh, stays within every limit, always ends at no more than the floor, and passes on a well-behaved simulated charger in virtual time. Its result is kept in the one atomically written state file in a documented, structured form readable by tools; a pass survives restarts and is withdrawn by any configuration change other than tightening, a changed device type or a different reported device identity, and a load without a covering pass is neither started nor raised by the control mode.
+version: 2
+text: |-
+  Provides the installer's commissioning check for a load and the pass it earns. The check commands steps across the configured range, compares each response, the load's reported draw against the site measurement and its reported energy against integrated draw with the declaration, lets the fail-safe engage by stopping refresh, stays within every limit, always ends at no more than the floor, and passes on a well-behaved simulated charger in virtual time. A sweep that limits cut short still passes, recording the unreached range and the limit that held it. It is run by `commission <configuration file> [load]`, standalone, with a human report and a structured result in the state file; simulation mode runs it on each simulated charger before controlling it. Its result is kept in the one atomically written state file, a new reusable versioned state-file package with named sections, in a documented, structured form readable by tools. The gate's pass input becomes a per-decision coverage judgement, because device identity arrives only after the device connects; a commissioning package drives the load's commissioning handle with the injected clock; the OCPP link gains a stop-refreshing switch reachable only through that handle; and the simulated charge point gains the deviations the check must detect. So that tests in other packages can wait for a simulated exchange deterministically, never on a quiet window, the OCPP driver exposes its link traffic counters as a read-only diagnostic and the simulated charge point reports the calls it awaits an answer to; a call counts as under way from its arrival until its answer is written or the link drops. Neither changes what is commanded or when. A pass survives restarts and is withdrawn by any configuration change other than tightening, a changed device type or a different reported device identity, and a load without a covering pass is neither started nor raised by the control mode.
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
@@ -61,6 +61,26 @@ links:
     type: justified-by
   - target: DEF-INSTALLATION-CONFIGURATION
     type: uses-term
+  - target: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
+    type: justified-by
+  - target: DEC-LIMIT-CUT-SWEEP-STILL-PASSES
+    type: justified-by
+  - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: justified-by
+  - target: DEC-INSTALLATION-CONFIG-STRICT-YAML
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-STATE-HOLDS-NO-CREDENTIALS
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 02fa0cbccfd2bcbc23d90ff780fda8c205d45f0437ed9d98d3f36247b7c11ec5
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-COMMISSIONING-CHECK.C3
     class: new-condition

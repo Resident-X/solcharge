@@ -1,0 +1,34 @@
+id: DEC-LIMIT-CUT-SWEEP-STILL-PASSES
+type: decision
+category: tactical
+title: A sweep the limits cut short still passes, recording the unreached range and the limit that held it
+status: active
+version: 1
+decided_by: david
+text: |
+  A check whose sweep the site import limit or a hard limit stopped short of the top of the configured range passes, provided every step it did command behaved as declared and the fail-safe was observed. Its result records which part of the range was not reached and the limit that held each step back, so the installer's view can show that there was not enough headroom to run the full sweep. The unreached part is calibrated later, when headroom allows.
+rationale: |
+  ## Context
+  Limits can lower a step so the top of the range is never commanded, for example an evening visit under a tight import cap.
+
+  ## Trade-offs
+  The device and the vehicle protect themselves, and the hard limits and the gate still bound every command. Failing the check only because headroom is short sends the installer away for no safety gain. The cost is that the unreached range is unproven until calibrated later.
+
+  ## Reversibility
+  Moderate: the result already records the unreached range, so a stricter rule can be applied to kept results later.
+
+  ## Consequences
+  The result structure carries the unreached range and the holding limit per step. The owner chose this.
+options_considered:
+  - option: Pass, and record the unreached range and the holding limit
+    reason_rejected: ""
+  - option: Incomplete, rerun later
+    reason_rejected: too costly for the installer for no safety gain
+  - option: Cap control at the highest step proven
+    reason_rejected: adds a commissioned-ceiling concept that limits charging
+chosen: Pass, and record the unreached range and the holding limit
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: addresses
+  - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: addresses

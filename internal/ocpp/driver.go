@@ -59,6 +59,10 @@ type Driver struct {
 	// establishment.
 	lastFrame, lastLink time.Time
 	nextTx              int
+	// unrefreshed is set while the commissioning check has the driver stop
+	// repeating the limit it last sent, so the charger's own fail-safe can be
+	// seen to engage (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
+	unrefreshed bool
 	// in and out count the frames received and sent, busy the calls under
 	// way and those queued, for tests that wait for the link to settle.
 	in, out, busy int
@@ -85,6 +89,20 @@ func (d *Driver) lapse() time.Duration { return d.failSafeAfter - d.skew }
 // refresh is how old a command may be before it is sent again: half its
 // lapse, so a command refreshed by a running system never lapses.
 func (d *Driver) refresh() time.Duration { return d.lapse() / 2 }
+
+// SetRefreshing turns the repeating of the last limit sent off (false) or on
+// (true); a limit of another level is sent whichever it is. It is reached only
+// through the load interface's commissioning handle ([load.Path.StopRefresh]),
+// never by the control path.
+func (d *Driver) SetRefreshing(on bool) {
+	d.mu.Lock()
+	d.unrefreshed = !on
+	l := d.cur
+	d.mu.Unlock()
+	if on && l != nil {
+		l.kick()
+	}
+}
 
 // attach makes ws the charger's current link: a new establishment, whatever
 // came before it, unless the central system has closed. A link it replaces is closed and is never read or commanded
@@ -179,7 +197,7 @@ func (d *Driver) Report() load.Report {
 	now := d.c.clk.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	r := load.Report{Device: d.identityLocked(), LastReport: d.lastFrame, RunState: protect.Unknown}
+	r := load.Report{Device: d.identityLocked(), Identity: d.reportedLocked(), LastReport: d.lastFrame, RunState: protect.Unknown}
 	l := d.cur
 	if l == nil {
 		r.Conditions = []load.Condition{{Kind: load.Unreadable, Cause: "the charger is not connected"}}
@@ -220,6 +238,15 @@ func (d *Driver) Report() load.Report {
 			Cause: fmt.Sprintf("%s after its connection at %s: %s", d.confirmTime, l.at.Format(time.RFC3339), l.unconfirmedWhy())})
 	}
 	return r
+}
+
+// reportedLocked is the identity the charger reported of itself, vendor,
+// model and serial number, empty until it has reported it.
+func (d *Driver) reportedLocked() string {
+	if d.vendor == "" && d.model == "" && d.serial == "" {
+		return ""
+	}
+	return d.vendor + " / " + d.model + " / " + d.serial
 }
 
 // identityLocked is the charger's identity as it gives it, with the charge

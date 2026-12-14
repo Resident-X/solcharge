@@ -154,7 +154,7 @@ func TestStopByOnePathHoldsStartByAnother(t *testing.T) {
 		m.Set(func(r *load.Report) { r.Voltage.Received = now })
 		return now
 	}
-	step := func(by caller, w float64, passes map[string]bool, d time.Duration) load.Passed {
+	step := func(by caller, w float64, passes load.Passes, d time.Duration) load.Passed {
 		n := at(d)
 		return passOne(t, f, m, by, level(w), grid(-4000, n), passes, n)
 	}

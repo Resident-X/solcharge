@@ -2,7 +2,9 @@
 // checks an installation configuration without controlling anything: it
 // prints every problem, one per line, and exits with failure when the file is
 // refused (DEC-INSTALLATION-CONFIG-STRICT-YAML, JRN-CONFIGURE-SITE-001.C1).
-// Its run command is the control mode: it refuses the same files with the
+// Its commission command checks one or every load of the file against its
+// device type's declaration, keeps the result in the state file and prints a
+// report (REQ-COMMISSIONING-CHECK-001). Its run command is the control mode: it refuses the same files with the
 // same report, and otherwise runs the control loop on the real clock over the
 // loads' compiled drivers, on the site's measurements as the site's message
 // broker delivers them, until it is stopped. Its simulate command is the
@@ -28,6 +30,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -37,6 +40,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/simcp"
 	"github.com/Resident-X/solcharge/internal/simsite"
 	"github.com/Resident-X/solcharge/internal/sitelink"
+	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // Exit statuses.
@@ -52,10 +56,16 @@ func main() {
 
 // usage is the commands, as the artefact tells an installer.
 const usage = `usage: solcharge validate <configuration file>
+       solcharge commission <configuration file> [load]
        solcharge run <configuration file>
        solcharge simulate <configuration file>
 
 validate  checks the file and lists every problem in it, controlling nothing
+commission  checks each load (or the one named) against its device type's
+          declaration, proves its own fail-safe engages, and keeps the result
+          in the state file; the system starts and raises only a commissioned
+          load. It listens for the loads' devices as run does, so stop run
+          first, and it exits 0 when every load checked passed and 1 otherwise
 run       controls the site's loads as the file describes them
 simulate  runs the system on the same file against a simulated charger for
           each charger load and a simulated site meter, for a site trial: it
@@ -63,10 +73,11 @@ simulate  runs the system on the same file against a simulated charger for
           port of ocpp.listen, so it never controls a real device`
 
 // commands are the command words.
-var commands = map[string]bool{"validate": true, "run": true, "simulate": true}
+var commands = map[string]bool{"validate": true, "commission": true, "run": true, "simulate": true}
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 || !commands[args[0]] {
+	// commission takes the load to check as an optional third word.
+	if len(args) < 2 || len(args) > 3 || !commands[args[0]] || len(args) == 3 && args[0] != "commission" {
 		if len(args) > 0 && !commands[args[0]] {
 			say(stderr, "unknown command %q\n", args[0])
 		}
@@ -77,8 +88,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if inst == nil || args[0] == "validate" {
 		return code
 	}
-	if args[0] == "simulate" {
+	switch args[0] {
+	case "simulate":
 		return simulate(args[1], inst, stderr)
+	case "commission":
+		only := ""
+		if len(args) == 3 {
+			only = args[2]
+		}
+		return commissionLoads(args[1], inst, only, stdout, stderr)
 	}
 	return control(args[1], inst, stderr)
 }
@@ -203,9 +221,10 @@ func makeDrivers(path string, inst *config.Installation, clk clock.Clock, listen
 }
 
 // control runs the control loop over an accepted installation until it is
-// stopped, on the site's measurements as the broker delivers them. The control
-// mode holds no commissioning pass, so it starts and raises no load. It never
-// starts a simulator (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT).
+// stopped, on the site's measurements as the broker delivers them. It reads the
+// commissioning passes the state file kept, so it starts and raises only a load
+// a pass still covers. It never starts a simulator
+// (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT).
 func control(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
 	b := inst.Broker()
@@ -225,7 +244,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Log: stderr})
+	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path})
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
 	src.OnArrival(l.Measured)
@@ -298,15 +317,26 @@ var startSimulators = func(inst *config.Installation, clk clock.Clock, s *simsit
 	return stop, nil
 }
 
+// simulationClock is the clock the simulation mode runs on, with how it waits
+// on it: the real clock, which a test replaces by a virtual one.
+var simulationClock = func() (clock.Clock, func(time.Duration)) {
+	c := clock.Real{}
+	return c, commission.RealSleep(c)
+}
+
 // simulate is the simulation mode: the control loop over the same drivers as
 // the control mode, listening on the loopback address only, with a simulated
 // device for each load dialling it over the device's own interface and a
 // simulated site meter, whose reading counts the simulated devices' draw, as
 // the site measurement (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT,
-// DEC-ONE-SIMULATED-SITE).
+// DEC-ONE-SIMULATED-SITE). Before the loop controls them it runs the real
+// commissioning check on each simulated charger, so each is covered as a real
+// one would be (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE); the passes it
+// earns are held for this run only, so a trial never rewrites the site's state
+// file.
 func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
-	clk := clock.Real{}
+	clk, sleep := simulationClock()
 	addr := loopback(inst.OCPP().Listen)
 	ds, stop, ok := makeDrivers(path, inst, clk, addr, stderr)
 	if !ok {
@@ -321,7 +351,8 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr})
+	sec := commission.Section{Loads: map[string]commission.Record{}}
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
 	stopSims, err := startSimulators(inst, clk, s, addr)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
@@ -329,9 +360,39 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	defer stopSims()
 	say(stderr, "simulating %s: simulated chargers dial %s; the site meter reads every %s\n", path, addr, meterEvery)
-	stopMeter := s.Meter(meterEvery, func(site.Reading) { l.Measured() })
+	// The control loop decides only once every simulated charger has been
+	// checked: until then the meter keeps the site's reading current for the
+	// check alone.
+	var mu sync.Mutex
+	deciding := false
+	stopMeter := s.Meter(meterEvery, func(site.Reading) {
+		mu.Lock()
+		on := deciding
+		mu.Unlock()
+		if on {
+			l.Measured()
+		}
+	})
 	defer stopMeter()
+	s.Measure()
+	ctx, cancel := interrupted()
+	defer cancel()
+	for _, ld := range inst.Loads() {
+		if ld.Declaration.Protocol != device.OCPP16 {
+			continue
+		}
+		say(stderr, "commissioning the simulated charger of load %s before controlling it\n", ld.Name)
+		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep})
+		say(stderr, "%s", commission.Report(ld.Name, rec))
+		sec.Loads[ld.Name] = rec
+	}
+	if ctx.Err() != nil {
+		return exitOK
+	}
 	l.Start()
+	mu.Lock()
+	deciding = true
+	mu.Unlock()
 	stopped()
 	l.Stop()
 	return exitOK
@@ -354,4 +415,110 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // anywhere else, so the exit status alone carries the verdict.
 func say(w io.Writer, format string, a ...any) {
 	_, _ = fmt.Fprintf(w, format, a...)
+}
+
+// keptPasses is the coverage of the commissioning passes the state file kept,
+// read once as the system starts. A missing, unreadable or newer-versioned
+// state file is reported once, and the system starts with no passes, so no load
+// is started or raised until it is commissioned (REQ-COMMISSIONING-VALIDITY-001.C1,
+// DEC-STATE-IN-ONE-ATOMIC-FILE).
+func keptPasses(path string, inst *config.Installation, stderr io.Writer) *commission.Coverage {
+	sec, _, err := commission.Read(inst.StateDir())
+	if err != nil {
+		say(stderr, "%s: state file %s: %v; starting with no commissioning passes, so no load is started or raised until it is commissioned\n",
+			path, state.Path(inst.StateDir()), err)
+	}
+	return commission.NewCoverage(inst, sec)
+}
+
+// checkLoad runs one load's commissioning check; a test replaces it.
+var checkLoad = commission.Run
+
+// interrupted is the context the commission command runs under, ended when the
+// artefact is told to stop; a test replaces it.
+var interrupted = func() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+// commissionLoads is the commission command: it checks each load of the file,
+// or the one named, on the real clock against the devices as they connect and
+// the site's measurements as the broker delivers them, prints a report of each,
+// and keeps the results in the state file. It exits 0 when every load it
+// checked passed and 1 otherwise. It never starts a simulator, and however a
+// check ends its load is left at no more than its floor
+// (REQ-COMMISSIONING-CHECK-001.C3, DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
+func commissionLoads(path string, inst *config.Installation, only string, stdout, stderr io.Writer) int {
+	stderr = &lockedWriter{w: stderr}
+	names := []string{}
+	for _, l := range inst.Loads() {
+		if only == "" || l.Name == only {
+			names = append(names, l.Name)
+		}
+	}
+	if len(names) == 0 {
+		say(stderr, "%s: there is no load %s to commission\n", path, only)
+		return exitRefused
+	}
+	dir := inst.StateDir()
+	sec, file, err := commission.Read(dir)
+	switch {
+	case errors.Is(err, state.ErrNewer):
+		say(stderr, "%s: state file %s: %v; it is not overwritten\n", path, state.Path(dir), err)
+		return exitRefused
+	case err != nil && !errors.Is(err, state.ErrMissing):
+		say(stderr, "%s: state file %s: %v; it is replaced by this check's result\n", path, state.Path(dir), err)
+	}
+	b := inst.Broker()
+	password, err := b.Password(getenv)
+	if err != nil {
+		say(stderr, "%s: %v\n", path, err)
+		return exitRefused
+	}
+	clk := clock.Real{}
+	ds, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
+	if !ok {
+		return exitRefused
+	}
+	defer stop()
+	src := sitelink.New(inst, clk)
+	loads, err := load.New(inst, clk, src, ds)
+	if err != nil {
+		say(stderr, "%s: %v\n", path, err)
+		return exitRefused
+	}
+	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
+		ClientID: clientID(), Topics: src.Topics(), Retry: brokerRetry, Log: stderr}, src.Receive)
+	if err != nil {
+		say(stderr, "%s: %v\n", path, err)
+		return exitRefused
+	}
+	defer link.Close()
+	ctx, cancel := interrupted()
+	defer cancel()
+	code := exitOK
+	for _, name := range names {
+		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: name, Sleep: commission.RealSleep(clk)})
+		say(stdout, "%s", commission.Report(name, rec))
+		sec.Loads[name] = rec
+		if !rec.Passed {
+			code = exitRefused
+		}
+	}
+	if err := keep(dir, file, sec); err != nil {
+		say(stderr, "%s: the result could not be kept in %s: %v\n", path, state.Path(dir), err)
+		return exitRefused
+	}
+	return code
+}
+
+// keep writes the commissioning section into the state file in dir, off the
+// caller's path, and waits for it to be written.
+func keep(dir string, file state.File, sec commission.Section) error {
+	f, err := file.With(commission.SectionName, sec)
+	if err != nil {
+		return err
+	}
+	w := state.NewWriter(dir)
+	w.Put(f)
+	return w.Close()
 }
