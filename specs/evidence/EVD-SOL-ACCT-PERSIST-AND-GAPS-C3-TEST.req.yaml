@@ -1,0 +1,16 @@
+id: EVD-SOL-ACCT-PERSIST-AND-GAPS-C3-TEST
+type: evidence
+title: test evidence for SOL-ACCT-PERSIST-AND-GAPS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T07:36:33.427473Z"
+artifact:
+  kind: external
+  reference: internal/core/ledger_gaps_test.go::TestRestartGapFollowsMeterAsUnintendedImport,TestRestartGapIntendedOnlyUpToGuaranteedDrawInForce,TestLostLinkGapFollowsMeterUnderLostBinding,TestGapWithoutMeterIsReportedInBoundedList,TestOpenGapIsSettledOnceFromTheFirstUsableReading,TestOpenLostGapKeepsItsBinding,TestResetDuringOpenGapIsReportedOnce
+  artifact_version: b5f61cabd9ea7f481f2b2b21336d4298f612ba4d
+attested_by: crun-cdd2a835dea91392
+links:
+  - target: SOL-ACCT-PERSIST-AND-GAPS.C3
+    type: satisfies
