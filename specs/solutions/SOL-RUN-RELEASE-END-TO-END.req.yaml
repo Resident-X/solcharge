@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: The released artefact commissions and controls a simulated charger end to end in virtual time, runs on a clean host, and keeps every site datum on site
 status: active
-version: 1
-text: |-
-  Proves the whole running system: the self-contained artefact, given an installation configuration, connects to the simulated OCPP charger, passes its commissioning check and controls it from simulated site measurements in virtual time as a cheap ongoing test; builds the release contents for every deployment platform; demonstrates the binary on a clean host; and shows no site data leaves the site.
+version: 2
+text: |
+  Proves the whole running system: the self-contained artefact, given an installation configuration, connects to the simulated OCPP charger, passes its commissioning check and controls it from simulated site measurements in virtual time as a cheap ongoing test; builds the release contents for the deployment platform; demonstrates the binary on a clean host; and shows no site data leaves the site.
+
+  Settled before building:
+  - The one black-box test lives beside the entry point's own tests and drives the same entry point the binary runs. The only seam added is a single test-replaceable clock shared by the control, commissioning and charger-side paths, following the way the simulation mode already takes its clock; no flag, setting or mode is added to the product.
+  - The simulated site's measurements are published to the test-only broker by a helper inside the test; the simulated site and the artefact gain no broker publisher. The input and command recordings are test wrappers around the site-measurement intake and the load interface.
+  - The simulation mode is one process on loopback with no broker (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT), so the clean-host demonstration runs validate and simulate, and the broker-connected run belongs to the site trial.
+  - The deployment platform is linux/amd64 alone (DEC-SUPPORTED-PLATFORMS): the release carries that artefact, with darwin/arm64 built and tested only.
+  - The release is a directory of the static binary, the commented example configuration of each device type a compiled driver serves, and the setup documentation, with a checksum file; a test guards that every compiled device type has an example and that the documentation names only real commands and settings. The setup documentation for the simulation mode is the existing one, extended rather than repeated.
+  - The open-socket listing in the demonstration is a structural check of peers, not a judgement of meaning.
 links:
   - target: TSK-RUNNING-SYSTEM.C1
     type: derives-from
