@@ -93,6 +93,7 @@ type Loop struct {
 
 	mu      sync.Mutex // one decision at a time
 	states  map[string]core.State
+	ledger  core.Ledger                              // the energy ledger, held in memory between decisions
 	conds   map[string]map[load.ConditionKind]string // each load's conditions as last reported
 	uncomm  map[string]bool                          // the loads last reported uncommissioned
 	steps   map[string]Step
@@ -177,6 +178,7 @@ type pending struct {
 	in   core.Inputs
 	prev core.State
 	d    core.Decision
+	next core.State
 }
 
 // decide takes one decision for every load and hands its commands to them
@@ -199,7 +201,7 @@ func (l *Loop) decide() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.states[n]}
 		// The inputs carry no demand and no request: the core runs on the
 		// site's measurements alone.
-		p.d, _ = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
+		p.d, p.next = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
 		ps = append(ps, p)
 		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command), Binding: p.d.Binding})
 		if r, ok := snap.Report(n); ok {
@@ -207,6 +209,7 @@ func (l *Loop) decide() {
 			l.commissioned(n, r)
 		}
 	}
+	l.account(snap, ps, now)
 	l.arm()
 	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
 	// bound, so a load is refreshed only while decisions are current.
@@ -238,6 +241,28 @@ func (l *Loop) decide() {
 		return
 	}
 	l.current(now)
+}
+
+// Ledger is the energy ledger as of the latest decision: each load's and the
+// site's energy in the three classes (REQ-INTENDED-IMPORT-001).
+func (l *Loop) Ledger() core.Ledger {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ledger
+}
+
+// account runs the core's accounting phase once over all loads, after their
+// decisions. Ranks follow the configuration's order, with no share groups,
+// until an allocator supplies them. The caller holds mu.
+func (l *Loop) account(snap load.Snapshot, ps []pending, now time.Time) {
+	if len(ps) == 0 {
+		return
+	}
+	loads := make([]core.LedgerLoad, len(ps))
+	for i, p := range ps {
+		loads[i] = core.LedgerLoad{Name: p.name, Cfg: p.cfg, In: p.in, Next: p.next, Rank: i}
+	}
+	l.ledger = core.Account(l.ledger, ps[0].cfg.Site, ps[0].in.Site, loads, l.bound, l.o.Loads.Zone(), now)
 }
 
 // conditions reports, in the control mode's log, each condition the load's
