@@ -3,9 +3,14 @@ type: deliverable
 category: solution
 title: Battery scenarios prove battery cover is never solar and is reported per load
 status: active
-version: 1
+version: 2
 text: |
   Generated battery scenarios prove the ledger never counts battery-covered energy as solar and reports it per load for today and in total.
+
+  Settled before the build:
+  - Battery cover is the part of a load's import that the site battery's discharge supplied. Solar that covers another part of the same draw is still solar; only the battery-covered part is never solar.
+  - The per-load battery-covered figure is a part of the load's import, reported alongside its energy classes (not a fourth class). The site's battery-covered import is shared among the loads in proportion to each load's attributed import, so the per-load figures sum to the site figure. A load whose draw is stale, and energy settled from a device meter over a gap, receive no battery share.
+  - Today and total follow the ledger's existing local-day rollover and persistence. The ledger is extended in the pure core; the scenario runner gains a per-decision view if the proof needs one.
 links:
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
