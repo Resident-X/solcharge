@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -360,10 +361,18 @@ func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 // clock, with a long quiet stretch after it that crosses the change.
 func accountingShortDay() relDay {
 	d := shortDay()
+	d.step = 4 * time.Second
 	// the first decision is a little over six minutes after the start, so
 	// midnight falls in the steady stretch of the first run
 	d.start = time.Date(2027, 3, 27, 23, 51, 10, 0, time.UTC)
-	d.run2 = append(d.run2, relSeg{d: 70 * time.Minute, solar: 0, step: 20 * time.Second, mark: "quiet"})
+	// The quiet stretch is a minute of the daemon running, then the host
+	// suspended ([simsite.Virtual.Skip]) until a few minutes short of the
+	// change, then the daemon running across it: the virtual clock's timers
+	// make a running hour cost far more than the test's budget allows.
+	skip := func(r *relRig) { r.vclk.Skip(55 * time.Minute) }
+	d.run2 = append(d.run2,
+		relSeg{d: time.Minute, solar: 0, step: 20 * time.Second, mark: "quiet"},
+		relSeg{d: 8 * time.Minute, solar: 0, step: 60 * time.Second, do: skip})
 	return d
 }
 
@@ -378,12 +387,32 @@ func accountingFullDay() relDay {
 	return d
 }
 
+var (
+	shortDayOnce sync.Once
+	shortDayPlay *playedDay
+)
+
+// sharedShortDay is the fast suite's short day, played once for the three fast
+// tests that judge it: the first caller pays the play. The day is read-only to
+// the tests; each gets its own copy of the rig, reporting to its own test.
+func sharedShortDay(t *testing.T) *playedDay {
+	t.Helper()
+	shortDayOnce.Do(func() { shortDayPlay = playReleaseDay(t, accountingShortDay()) })
+	if shortDayPlay == nil {
+		t.Fatal("the short day was not played")
+	}
+	p, r := *shortDayPlay, *shortDayPlay.r
+	r.t = t
+	p.r = &r
+	return &p
+}
+
 // REQ-SITE-MEASUREMENTS-001.C1, JRN-UNATTENDED-DAY-001.C2, REQ-IMPORT-CONSERVATION-001.C3:
 // a simulated day through the daemon, with house load, a cloud, a lost
 // link, a gap in the site's measurements and a restart in the middle of it,
 // adds up, closes by constraint and survives the restart.
 func TestAccountedDayAddsUpClosesAndSurvivesARestart(t *testing.T) {
-	p := playReleaseDay(t, accountingShortDay())
+	p := sharedShortDay(t)
 	checkAddsUpAndClosed(t, p, accountedDay(t, p))
 }
 
@@ -391,7 +420,7 @@ func TestAccountedDayAddsUpClosesAndSurvivesARestart(t *testing.T) {
 // day, energy drawn while the daemon did not observe the load is import, and
 // the day that crosses local midnight and the clock change is one local day.
 func TestAccountedDayGapEnergyIsImportAndTheClockChangeDayIsOneLocalDay(t *testing.T) {
-	p := playReleaseDay(t, accountingShortDay())
+	p := sharedShortDay(t)
 	checkGapsAndLocalDay(t, p, accountedDay(t, p), [2]time.Duration{23 * time.Hour, 23 * time.Hour})
 }
 
@@ -399,7 +428,7 @@ func TestAccountedDayGapEnergyIsImportAndTheClockChangeDayIsOneLocalDay(t *testi
 // daemon's solar, import and energy agree with the predecessor's accounting of
 // the same readings, replayed at each of the daemon's decisions.
 func TestAccountedDayAgreesWithThePredecessor(t *testing.T) {
-	p := playReleaseDay(t, accountingShortDay())
+	p := sharedShortDay(t)
 	checkAgreesWithPredecessor(t, p, accountedDay(t, p))
 }
 
