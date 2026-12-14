@@ -29,6 +29,10 @@ links:
     type: depends-on
   - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
     type: depends-on
+  - target: REQ-UNOBSERVED-ENERGY-001.C2
+    type: targets
+  - target: REQ-UNOBSERVED-ENERGY-001.C3
+    type: targets
 design_question_answers:
   - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C2
     class: new-condition

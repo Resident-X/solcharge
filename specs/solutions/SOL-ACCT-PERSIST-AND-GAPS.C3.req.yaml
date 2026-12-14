@@ -2,11 +2,11 @@ id: SOL-ACCT-PERSIST-AND-GAPS.C3
 type: criterion
 title: Energy across a gap reaches the totals from the device meter and is never solar
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  After a restart of the system or a lost link, a load whose device type reports cumulative energy has its total rise by the meter's increase over the gap; energy drawn while unobserved is import, intended only up to a guaranteed draw that was in force throughout the gap, and any residual between the meter and the measured-power split is import, never solar (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). For a device type with no cumulative reading, each interval whose energy could not be accounted is reported with its start and end. Out of scope: device types not yet built.
+text: |
+  After a restart of the system or a lost link, a load whose device type reports cumulative energy has its total rise by the meter's increase over the gap; energy drawn while unobserved is import, intended only up to a guaranteed draw that was in force throughout the gap, and any residual between the meter and the measured-power split is import, never solar (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). The guaranteed draw counts as in force throughout a restart gap only up to the lesser of the one persisted with the last write and the first one after the restart, times the gap's length, and only when both are non-zero. Unintended import from a lost-link gap is filed under the lost-link binding constraint; from a restart gap or a meter residual, under the fail-safe binding constraint, so the per-constraint totals still add up to the unintended import. Each interval the meter cannot cover (no fresh reading on either side, a reset device, or a device type with no cumulative reading) is reported with its start and end, in a bounded list whose length is a configured value. Out of scope: device types not yet built.
 links:
   - target: SOL-ACCT-PERSIST-AND-GAPS
     type: criterion-of
