@@ -50,6 +50,7 @@ func TestCommissioningCommandsMeetTheGuards(t *testing.T) {
 	t.Run("the load's own draw stale", func(t *testing.T) {
 		f, m := running(t)
 		r := report(2300, now.Add(-time.Minute))
+		r.LastReport = now // its link is live: only its own draw reading is stale
 		m.Set(func(x *load.Report) { *x = r })
 		want(t, passOne(t, f, m, commissioning, level(3000), grid(-4000, now), nil, now), floorW, load.ReasonDrawStale)
 	})

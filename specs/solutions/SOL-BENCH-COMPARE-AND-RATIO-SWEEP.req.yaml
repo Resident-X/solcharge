@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: Benchmark scores a candidate against a baseline with noise reported as no change and a ratio sweep
 status: active
-version: 1
+version: 2
 text: |
   The benchmark scores each scenario from the ledger, compares a candidate and a baseline given as tuning values or a stored score file, reports no change within tolerance, and checks ranking across a range of import-to-export ratios.
+
+  Settled design (maintainer-facing; no site owner sees it):
+  - Placement: a new pure benchmark package holds scoring, comparison, the ratio sweep, the score file and the report writer; the scenario runner is extended to run a day under a given tuning set by placing the candidate's values in the installation's tuning section, so the existing tuning record is reused and no parallel tuning struct or per-knob environment override exists. The entry point is a maintainer tool beside the existing checks tool, not a subcommand of the shipped daemon. A few-scenario subset runs in the fast suite; the full sweep and the ratio sweep are marked slow.
+  - Scores: unintended load-caused import, intended load-caused import, solar used by loads, missed surplus, and net cost at the reference import and export values. Deadlines met is added when demands with deadlines exist. Rows are keyed by a day identifier, not by the generator's scenario type, so recorded days reuse the same comparison.
+  - Tolerance: one absolute tolerance per score, from the benchmark's configuration; a per-scenario difference within it (inclusive) is no change; the total is judged against the tolerance times the number of scenarios. Default values are tuning values.
+  - Ratio sweep: the day is not re-run; the ledger's energy classes are repriced, holding the export value at the reference and varying the import value over the configured minimum, maximum and step of the import-to-export ratio (exact because pricing is linear at constant values). Ranking is the three-way outcome better, worse or tie within tolerance on net cost, per scenario and in total; the net-cost row's verdict is ranking differs when any ratio's outcome differs from the outcome at the reference, and lists those ratios. Other score rows are change or no change only.
+  - Stored score file: JSON, one entry per scenario holding its identifier, the generator digest and every score; a digest mismatch or missing scenario is reported on its row as a stale baseline and never compared. Committed files hold synthetic scenarios only.
+  - Report: a plain tab-separated table with a header, one row per scenario and score (day identifier, score, baseline, candidate, difference, verdict), total rows under the identifier total, then one line per flipped ratio. Exit status 0 whenever a report is produced, whatever the verdicts; 1 for bad configuration, unreadable input or a stale baseline; 2 for bad usage.
 links:
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
@@ -27,3 +35,7 @@ links:
     type: depends-on
   - target: TSK-BENCHMARK.C1
     type: derives-from
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: c75abfba3fc8b423fe2c89157957b55e6e2fbe7742cdf34e0bb64d118b8fab00
+  gating_profile: ""

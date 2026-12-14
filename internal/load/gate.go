@@ -28,6 +28,7 @@ const (
 	ReasonLate          Reason = "decision-too-old"
 	ReasonForeign       Reason = "not-this-gates-snapshot"
 	ReasonUnknownLoad   Reason = "unknown-load"
+	ReasonLost          Reason = "load-lost"
 	// ReasonHeldAtFloor: a pause the core issued for want of sustained
 	// surplus was applied by holding the load at its floor, as its pause
 	// method is configured (DEC-CHARGER-ADMISSION-AND-PAUSE).
@@ -183,8 +184,11 @@ type pass struct {
 // stale, gets no more than its floor. Every rule is the decision core's own. A
 // load runs, for the gate, only while the one record the core's run-state step
 // keeps holds it running ([core.Record.Held]); any command to run a load it
-// does not hold running is a start. A refused start leaves the load off, or,
-// where its run state is unknown, as it is at no more than its floor. A
+// does not hold running is a start. A lost load is passed nothing; a refused
+// start leaves the load off where the record holds it stopped, seen stopped or
+// still answering a stop the gate commanded, and, only where its run state is
+// unknown and its link is not lost, as it is at no more than its floor
+// (OBL-SAFETY-001.C6, DEC-DEVICES-OWN-THEIR-FAIL-SAFE). A
 // command is handed to its load only while the gate's clock has not passed
 // its deadline, judged immediately before each send (OBL-SAFETY-001.C4).
 // It returns each command passed with the reason it was lowered, which the
@@ -291,6 +295,13 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 	// holds it running; any other is off, so a command to run it is a start,
 	// judged from zero.
 	running := st.rec.Held()
+	// OBL-SAFETY-001.C6, DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is
+	// passed nothing, whatever was issued and whatever rule would have
+	// refused it: its device fail-safe commands it, and a stop or a level
+	// the gate sent it would be one no rule has judged.
+	if st.rec.Lost {
+		return Command{Kind: None}, ReasonLost, false
+	}
 	base := 0.0
 	if running {
 		base = math.Max(in.draw(), floor)
@@ -341,12 +352,15 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 			back = in.at(base)
 		case running:
 			back = back.at(base)
-		case !st.rec.Protect.Known, v.seen != protect.Stopped:
-			// It may run (its run state is unknown, or it is still seen
-			// running, answering a stop it was commanded): a command to off
-			// would be a stop no rule has judged,
-			// so whether it runs is left unchanged, at no more than its
-			// floor, as the core's own protection gate leaves it.
+		case !st.rec.HeldStopped():
+			// Its link is not lost (a lost load is passed nothing above) and
+			// its run state is unknown, so it may be running: a command to
+			// off would be a stop no rule has judged, so whether it runs is
+			// left unchanged, at no more than its floor, as the core's own
+			// protection gate leaves it. A load the record holds stopped,
+			// even one still reporting running while it answers the stop the
+			// gate commanded, is passed off, never a level that would resume
+			// it (OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 			back = Command{Kind: Keep, W: floor}
 		}
 		if back.draw() > w {
@@ -460,6 +474,11 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 		p.command, p.reason, p.level = Command{Kind: Level, W: v.cfg.Load.FloorW}, ReasonHeldAtFloor, p.floor
 	}
 	cmd := p.command
+	if cmd.Kind == None && st.rec.Lost {
+		// A lost load is passed nothing: the command in force and the
+		// protection record stay as they are (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
+		return p
+	}
 	decl := f.inst.Load(i).Protections
 	pr := &st.rec.Protect
 	switch {

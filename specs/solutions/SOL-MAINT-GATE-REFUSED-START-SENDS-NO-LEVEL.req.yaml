@@ -3,11 +3,11 @@ type: deliverable
 category: solution
 title: A start refused for the minimum off time reaches the load as no level above off
 status: active
-version: 1
+version: 2
 text: |
-  Restores the device-protection guarantee at the load interface for a refused start. When the gate has commanded a stop and the load's reports have not yet shown it stopped, a start refused for the minimum off time is substituted by a hold at the floor level and delivered to the load; a charger that has already paused then resumes inside its minimum off time (found by the cold review of the commissioning wait, which saw a 6 A command reach the charger one second after the stop). A fresh process that finds the load stopped is unaffected; the window is a few seconds after the system itself commands a stop.
+  Restores the device-protection guarantee at the load interface for a refused start. When the gate has commanded a stop and the load's reports have not yet shown it stopped, a start refused for the minimum off time is substituted by a hold at the floor level and delivered to the load; a charger that has already paused then resumes inside its minimum off time (found by the cold review of the commissioning wait, which saw a 6 A command reach the charger one second after the stop). A fresh process that finds the load stopped is unaffected; the window is a few seconds after the system itself commands a stop. A load whose run state is unknown keeps the hold at the floor the unknown-state requirement decides; a load whose link is lost is passed nothing, as the decision core commands nothing to it and its device fail-safe commands it.
 
-  Placement: in the gate's judgement of a refused start (internal/core load interface, the branch that substitutes a hold at the floor for a load whose run state is not yet seen stopped), a refusal for the protection never delivers a level above off; a load still answering its stop is sent the stop again. Whether a start is allowed stays judged only by the one gate. Tests: a start offered one second after a commanded stop, before the reports show it stopped, delivers no level at or above the floor (positive); the same start offered once the protection allows it is delivered (near-miss); a start offered exactly at the minimum off time is delivered (boundary). Out of scope: the commissioning check's own wait.
+  Placement: in the gate's judgement (internal/load gate), a lost load is passed nothing before any refusal is judged; in the judgement of a refused start, the hold at the floor applies only to a load whose protection state is unknown and whose link is not lost, as the decision core's own protection gate judges it; a load the record holds stopped (not lost and not allowed to run), whether seen stopped or still answering a stop the system commanded, is sent off again. The core's protection gate and the load interface judge "the record holds the load stopped" by one shared predicate on the record. Whether a start is allowed stays judged only by the one gate. Tests, each re-judged on the same readings to show nothing changes and each passed through the independent safety check: a start offered one second after a commanded stop, before the reports show it stopped, delivers no level at or above the floor (positive); the same start offered once the protection allows it is delivered (near-miss); a start offered exactly at the minimum off time is delivered (boundary); a start refused for any reason after link loss, whether the load was running or stopped when lost, and a start not refused while lost, send nothing; an unknown run state, fresh or back from a lost link, keeps the hold at the floor. Out of scope: the commissioning check's own wait, and a load that started by itself being judged by the core as not on.
 rationale: |-
   ## Why
   OBL-SAFETY-001.C6 requires device protections to hold under every input sequence; a refused start must never resume a load that was just stopped.
@@ -22,3 +22,7 @@ links:
     type: justified-by
   - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: a050dd75d26fa4af6a619acc0b5d4643d9372f0ff6ee362724891a4c0ce45408
+  gating_profile: ""
