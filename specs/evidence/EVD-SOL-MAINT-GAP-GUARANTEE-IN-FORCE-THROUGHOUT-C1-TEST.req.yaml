@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T21:28:36.984324Z"
+artifact:
+  kind: external
+  reference: internal/core/ledger_gaps_test.go::TestLapseInsideGapCreditsOnlyTheTimeInForce,TestLapseBeforeARestartInTheGapIsStillCounted,TestLapseAtObservedStaleDecisionsInsideGapIsCounted,TestLapseAfterARestartAtObservedStaleDecisionsIsCounted
+  artifact_version: 03d8c175cfe2b984da7a1938d61a0ec5366d5ac2
+attested_by: crun-60a998523366e304
+links:
+  - target: SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1
+    type: satisfies
