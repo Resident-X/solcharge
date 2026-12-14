@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,6 +98,33 @@ func TestScanTextFindsAddressesHardwareAddressesAndHosts(t *testing.T) {
 	}
 }
 
+// REQ-RECORDED-DATA-PRIVATE-001.C2: an IPv6 literal outside loopback and the
+// documentation prefix, and a host in a snake_case or kebab-case key, are found;
+// the allowed forms stay clean.
+func TestScanTextFindsIPv6AndPrefixedHostKeys(t *testing.T) {
+	// Built from parts so this file holds no literal the scan would flag.
+	v6a := strings.Join([]string{"fe80", "", "1234", "5678", "9abc", "def0"}, ":")
+	v6b := strings.Join([]string{"2a01", "4f8", "", "1"}, ":")
+	hA, hB, hC := "foo", "bar", "baz"
+	for _, c := range []struct{ text, want string }{
+		{"link " + v6a + " here", "address " + v6a},
+		{"site " + v6b + " here", "address " + v6b},
+		{"url http://[" + v6b + "]:80/x", "address " + v6b},
+		{"MQTT_HOST=" + hA + ".lan", "host " + hA + ".lan"},
+		{"mqtt_host: " + hB + ".lan", "host " + hB + ".lan"},
+		{"broker-host: " + hC + ".lan", "host " + hC + ".lan"},
+	} {
+		if f := ScanText("t.txt", c.text); !has(f, c.want) {
+			t.Errorf("%q: not found %q in %v", c.text, c.want, f)
+		}
+	}
+	for _, ok := range []string{"::1", "[::1]:8887", "2001:db8::1", "2001:db8:1:2::3", "std::vector and a::b_c", "12:34:56", "mqtt_host: broker.example.com", "broker-host: localhost"} {
+		if f := ScanText("t.txt", ok); len(f) != 0 {
+			t.Errorf("%q flagged: %v", ok, f)
+		}
+	}
+}
+
 // REQ-RECORDED-DATA-PRIVATE-001.C2: loopback, the documentation ranges and the reserved
 // names are clean, and so are version strings, placeholders and prose.
 func TestScanTextAllowsLoopbackDocumentationAndReservedNames(t *testing.T) {
@@ -121,6 +149,13 @@ func TestScanTextAllowsLoopbackDocumentationAndReservedNames(t *testing.T) {
 // synthetic fixture directory is recorded site data; inside one it is not,
 // and the engine's event log is exempt by path.
 func TestScanFileFlagsRecordedDataOutsideSyntheticFixtures(t *testing.T) {
+	gz := func(b []byte) []byte {
+		var buf bytes.Buffer
+		w := gzip.NewWriter(&buf)
+		w.Write(b)
+		w.Close()
+		return buf.Bytes()
+	}
 	export := []byte("time,epoch_s,grid_w,pv_w,home_w,meter_w,voltage_v\n")
 	rec := []byte(`{"received":"2026-01-02T03:04:05Z","source":null,"role":"site","name":"grid","origin":"real","value":1}` + "\n")
 	for name, c := range map[string]struct {
@@ -135,6 +170,13 @@ func TestScanFileFlagsRecordedDataOutsideSyntheticFixtures(t *testing.T) {
 		"recording line":           {"data/day.txt", rec, true},
 		"synthetic export":         {"internal/realdays/testdata/synthetic/feed.csv", export, false},
 		"synthetic recording":      {"internal/x/testdata/synthetic/day.jsonl", rec, false},
+		"reordered keys":           {"data/day.json", []byte(`{"origin":"real","value":1,"received":"2026-01-02T03:04:05Z"}` + "\n"), true},
+		"blank first line":         {"data/day.txt", append([]byte("\n\n"), rec...), true},
+		"recording after prose":    {"data/day.dat", append([]byte("notes\n"), rec...), true},
+		"gzip under a plain name":  {"data/day.bin", gz(rec), true},
+		"gzip of nothing real":     {"data/day.bin", gz([]byte("hello\n")), false},
+		"other binary plain name":  {"data/day.bin", []byte{0, 1, 2}, false},
+		"json without recording":   {"data/x.json", []byte(`{"received":1}` + "\n"), false},
 		"engine event log":         {"specs/.events/lifecycle_events.jsonl", rec, false},
 		"source naming the header": {"internal/realdays/realdays.go", []byte("package realdays\n// epoch_s, grid_w\n"), false},
 	} {

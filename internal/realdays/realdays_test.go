@@ -88,7 +88,10 @@ func TestDaysReadsEveryFeedFile(t *testing.T) {
 	if want := []string{"2026-01-02/feed.csv", "2026-01-02/feed_full.csv", "2026-01-03/feed.csv"}; !slices.Equal(names, want) {
 		t.Fatalf("days %q, want %q", names, want)
 	}
-	s := days[0].Samples
+	s, err := days[0].Samples()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(s) != 2 {
 		t.Fatalf("%d samples, want 2", len(s))
 	}

@@ -24,7 +24,7 @@ import (
 //	origin    "real" for a measurement taken at the site, "simulated" for the draw of a simulated load
 //	value     the reading in watts (volts for "voltage"), or null when it is missing
 //
-// A missing value is null, never zero. A site measurement is always real: a
+// A missing value is null, never zero; a line with no value member is a missing value too, as null. A site measurement is always real: a
 // simulated device's draw is a load line with origin "simulated", kept apart
 // from what the site measured. An unknown member, a value of another type, a
 // role, name or origin not listed, lines out of order of receipt and a file

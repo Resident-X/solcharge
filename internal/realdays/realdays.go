@@ -57,12 +57,27 @@ type Sample struct {
 // name, and its samples in the order recorded.
 type Day struct {
 	Name    string
-	Samples []Sample
+	samples []Sample
 	// Recording is the day's measurements when it is a recording; nil
-	// otherwise. A recording day leaves Samples empty: its grid power carries
-	// the recorded control's draw, so it is used only through
-	// [UncontrolledPower] and the replay, never as a stream of site samples.
+	// otherwise. A recording day holds no sample stream: its grid power
+	// carries the recorded control's draw, so it is used only through
+	// [UncontrolledPower] and the replay, never as a stream of site samples,
+	// and [Day.Samples] refuses it.
 	Recording []Measurement
+}
+
+// NewDay is a day in the export form, with the given samples.
+func NewDay(name string, samples []Sample) Day { return Day{Name: name, samples: samples} }
+
+// Samples is the day's stream of site samples. It is an error, naming the
+// day and its recording form, for a recording day: its grid power carries the
+// recorded control's draw, so reading it as a plain stream would hand a
+// consumer control-contaminated data as if it were the site's.
+func (d Day) Samples() ([]Sample, error) {
+	if d.Recording != nil {
+		return nil, fmt.Errorf("recorded day %s is in the recording form: its grid power carries the recorded control's draw, so it is no stream of site samples; use UncontrolledPower or the replay", d.Name)
+	}
+	return d.samples, nil
 }
 
 // Days lists and reads every recorded day in dir, in name order. It is an
@@ -96,7 +111,7 @@ func Days(dir string) ([]Day, error) {
 				}
 			}
 		} else {
-			day.Samples, err = Read(f)
+			day.samples, err = Read(f)
 		}
 		err = errors.Join(err, f.Close())
 		if err != nil {

@@ -146,11 +146,15 @@ func TestDaysReadsRecordingsAndNamesAnUnknownFormat(t *testing.T) {
 		t.Fatalf("Days: %v, %d days", err, len(days))
 	}
 	d := days[1]
-	if len(d.Recording) != 3 || len(d.Samples) != 0 {
+	if len(d.Recording) != 3 {
 		t.Errorf("recording day %+v", d)
 	}
-	if days[0].Recording != nil || days[0].Samples[0].GridW != 5 {
-		t.Errorf("export day changed: %+v", days[0])
+	// SOL-BENCH-SITE-RECORDING-AND-REPLAY.C3: a recording day is no sample stream.
+	if s, err := d.Samples(); err == nil || s != nil || !strings.Contains(err.Error(), "recording form") {
+		t.Errorf("recording day Samples: %v, %v; want an error naming the recording form", s, err)
+	}
+	if s, err := days[0].Samples(); days[0].Recording != nil || err != nil || len(s) == 0 || s[0].GridW != 5 {
+		t.Errorf("export day changed: %+v, %v", days[0], err)
 	}
 	write("d2", "feed.bin", "\x00\x01")
 	if _, err := Days(dir); err == nil || !strings.Contains(err.Error(), "d2/feed.bin") {

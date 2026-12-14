@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,9 +34,14 @@ var (
 	macRe  = regexp.MustCompile(`(?i)(?:^|[^0-9a-f:-])((?:[0-9a-f]{2}:){5}[0-9a-f]{2}|(?:[0-9a-f]{2}-){5}[0-9a-f]{2})(?:$|[^0-9a-f:-])`)
 	urlRe  = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^\s/"'<>)\]\\` + "`" + `]+)`)
 	// hostFieldRe finds a host given as a field: host: x, "hostname": "x", broker = x.
-	hostFieldRe = regexp.MustCompile(`(?i)\b(?:host|hostname|server|broker)["']?\s*[:=]\s*(?:["']([A-Za-z0-9][A-Za-z0-9.-]*)["']|([A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+))`)
+	// A key may carry a prefix in any style: mqtt_host, broker-host, MQTT_HOST.
+	hostFieldRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:host|hostname|server|broker)["']?\s*[:=]\s*(?:["']([A-Za-z0-9][A-Za-z0-9.-]*)["']|([A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+))`)
+
+	// ipv6Re finds a run that may be an IPv6 literal; it is one only when it parses as one.
+	ipv6Re = regexp.MustCompile(`(?i)[0-9a-f:]*:[0-9a-f:]*:[0-9a-f:.]*`)
 
 	documentationNets = []netip.Prefix{
+		netip.MustParsePrefix("2001:db8::/32"),
 		netip.MustParsePrefix("192.0.2.0/24"),
 		netip.MustParsePrefix("198.51.100.0/24"),
 		netip.MustParsePrefix("203.0.113.0/24"),
@@ -126,6 +133,16 @@ func ScanText(where, text string) []Leak {
 			}
 			out = append(out, Leak{at, "address " + s + " is outside loopback and the documentation ranges"})
 		}
+		for _, m := range ipv6Re.FindAllStringIndex(ln, -1) {
+			if m[0] > 0 && isWordByte(ln[m[0]-1]) || m[1] < len(ln) && isWordByte(ln[m[1]]) {
+				continue // inside a word (std::vector), not a literal
+			}
+			a, err := netip.ParseAddr(ln[m[0]:m[1]])
+			if err != nil || !a.Is6() || allowedAddr(a) {
+				continue
+			}
+			out = append(out, Leak{at, "address " + a.String() + " is outside loopback and the documentation ranges"})
+		}
 		for _, m := range macRe.FindAllStringSubmatch(ln, -1) {
 			out = append(out, Leak{at, "hardware address " + m[1]})
 		}
@@ -155,6 +172,10 @@ func ScanText(where, text string) []Leak {
 		}
 	}
 	return dedupe(out)
+}
+
+func isWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
 }
 
 func dedupe(f []Leak) []Leak {
@@ -193,32 +214,93 @@ func syntheticFixture(p string) bool {
 }
 
 var exportHeadRe = regexp.MustCompile(`(?i)\bepoch_s\b.*\bgrid_w\b|\bgrid_w\b.*\bepoch_s\b`)
-var recordingLineRe = regexp.MustCompile(`^\s*\{.*"received"\s*:.*"origin"\s*:`)
 
-// ScanFile scans one tracked file's content: recorded site data (a file named
-// as a recording or feed, in the recording format, or opening with the
-// home-automation export header) outside a synthetic fixture directory, and
-// then the text.
+const (
+	recordingProbeLines = 20       // non-blank lines probed for a recording line
+	gzipLimit           = 64 << 20 // bytes read from a compressed file
+)
+
+// recordingLine reports whether ln is a JSON object holding both the
+// "received" and "origin" members, in any order: the recording format's line
+// (realdays.ReadRecording), recognised by content so the scan and the reader
+// agree on what a recording is whatever the file is called.
+func recordingLine(ln []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(bytes.TrimSpace(ln), &m) != nil {
+		return false
+	}
+	_, r := m["received"]
+	_, o := m["origin"]
+	return r && o
+}
+
+// decompressed returns content gunzipped, bounded, when it opens with the
+// gzip magic; otherwise content itself.
+func decompressed(content []byte) ([]byte, bool) {
+	if !bytes.HasPrefix(content, []byte{0x1f, 0x8b}) {
+		return content, false
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(content))
+	if err != nil {
+		return content, false
+	}
+	defer zr.Close()
+	b, _ := io.ReadAll(io.LimitReader(zr, gzipLimit))
+	return b, true
+}
+
+// ScanFile scans one tracked file's content: recorded site data outside a
+// synthetic fixture directory, and then the text. Recorded site data is
+// recognised by content, never by name or key order: a file named as a
+// recording or feed, one that opens with the home-automation export header,
+// or one with a recording line among its first lines; a compressed file is
+// decompressed first, whatever it is called.
 func ScanFile(p string, content []byte) []Leak {
-	if exempt(p) || bytes.IndexByte(content, 0) >= 0 && !isRecordingName(p) {
+	if exempt(p) {
 		return nil
 	}
+	body, _ := decompressed(content)
+	binary := bytes.IndexByte(body, 0) >= 0
 	var out []Leak
 	if !syntheticFixture(p) {
-		first, _, _ := bytes.Cut(content, []byte("\n"))
 		switch {
 		case isRecordingName(p):
 			out = append(out, Leak{p, "recorded site data: a recording or feed file outside a synthetic fixture directory"})
-		case exportHeadRe.Match(first):
+		case !binary && firstLineIsExportHeader(body):
 			out = append(out, Leak{p, "recorded site data: a home-automation export header outside a synthetic fixture directory"})
-		case recordingLineRe.Match(first):
+		case !binary && hasRecordingLine(body):
 			out = append(out, Leak{p, "recorded site data: a recording line outside a synthetic fixture directory"})
 		}
 	}
-	if bytes.IndexByte(content, 0) >= 0 {
+	if binary {
 		return out
 	}
-	return append(out, ScanText(p, string(content))...)
+	return append(out, ScanText(p, string(body))...)
+}
+
+func firstLineIsExportHeader(b []byte) bool {
+	for _, ln := range bytes.SplitN(b, []byte("\n"), 21) {
+		if len(bytes.TrimSpace(ln)) > 0 {
+			return exportHeadRe.Match(ln)
+		}
+	}
+	return false
+}
+
+func hasRecordingLine(b []byte) bool {
+	n := 0
+	for _, ln := range bytes.Split(b, []byte("\n")) {
+		if len(bytes.TrimSpace(ln)) == 0 {
+			continue
+		}
+		if n++; n > recordingProbeLines {
+			return false
+		}
+		if recordingLine(ln) {
+			return true
+		}
+	}
+	return false
 }
 
 func isRecordingName(p string) bool {
@@ -329,8 +411,8 @@ func ScanStaged(dir string, names []string) ([]Leak, error) {
 
 func scanContent(p string, b []byte, names []string) []Leak {
 	out := ScanFile(p, b)
-	if len(names) > 0 && bytes.IndexByte(b, 0) < 0 {
-		out = append(out, ScanPrivate(p, string(b), names)...)
+	if body, _ := decompressed(b); len(names) > 0 && bytes.IndexByte(body, 0) < 0 {
+		out = append(out, ScanPrivate(p, string(body), names)...)
 	}
 	return out
 }
