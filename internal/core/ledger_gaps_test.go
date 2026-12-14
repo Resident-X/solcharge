@@ -592,7 +592,14 @@ func stale(t *testing.T, before, r core.Ledger, wantIntended float64, binding co
 	t.Helper()
 	b, a := before.Loads["car"], r.Loads["car"]
 	near(t, "intended import", a.Total.IntendedWh-b.Total.IntendedWh, wantIntended)
-	near(t, "unintended import under the gap's binding", a.TotalLosses.UnintendedByBinding[binding], 4000-(a.Total.SolarWh-b.Total.SolarWh)-wantIntended)
+	solar := a.Total.SolarWh - b.Total.SolarWh
+	// Never solar: the meter's 4000 Wh is the whole rise, and solar takes only
+	// what the measured 1000 W gave over at most 41 minutes (about 683 Wh).
+	if solar > 700 {
+		t.Errorf("solar rose by %.1f Wh: unobserved energy was booked as solar", solar)
+	}
+	near(t, "total's rise", a.Total.Sum()-b.Total.Sum(), 4000)
+	near(t, "unintended import under the gap's binding", a.TotalLosses.UnintendedByBinding[binding], 4000-solar-wantIntended)
 	bindingsClose(t, r)
 	neverBack(t, before, r)
 }
