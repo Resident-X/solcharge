@@ -14,24 +14,35 @@ import (
 	"github.com/Resident-X/solcharge/internal/scenariorun"
 )
 
-func play(t *testing.T, id string) scenariorun.Result {
+// The fast tests play the morning window of the day, which holds every
+// generated fault; the full set plays the whole day.
+const (
+	windowFrom = 6*time.Hour + 30*time.Minute
+	windowTo   = 11 * time.Hour
+)
+
+func play(t *testing.T, id string) scenariorun.Result { return playFor(t, id, windowFrom, windowTo) }
+
+func playDay(t *testing.T, id string) scenariorun.Result { return playFor(t, id, 0, scenariorun.Day) }
+
+func playFor(t *testing.T, id string, from, to time.Duration) scenariorun.Result {
 	t.Helper()
 	sc, err := scenario.Generate(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := scenariorun.Run(sc)
+	r, err := scenariorun.RunWindow(sc, from, to)
 	if err != nil {
 		t.Fatalf("%s: %v", id, err)
 	}
-	if got := r.End.Sub(r.Start); got != scenariorun.Day {
-		t.Errorf("%s: the day ran %s, want %s", id, got, scenariorun.Day)
+	if got := r.End.Sub(r.Start); got != to-from {
+		t.Errorf("%s: the run lasted %s, want %s", id, got, to-from)
 	}
 	if r.Ledger.At.Before(r.End.Add(-time.Minute)) {
 		t.Errorf("%s: the ledger stopped at %s, before the day's end %s", id, r.Ledger.At, r.End)
 	}
-	if r.Decisions < int(scenariorun.Day/scenariorun.MeterEvery)/2 {
-		t.Errorf("%s: only %d decisions in a day", id, r.Decisions)
+	if r.Decisions < int((to-from)/scenariorun.MeterEvery)/2 {
+		t.Errorf("%s: only %d decisions in the run", id, r.Decisions)
 	}
 	return r
 }
@@ -55,8 +66,8 @@ func onlyItsFaults(t *testing.T, id string, r scenariorun.Result) {
 	}
 }
 
-// Each fast test below runs one scenario, a whole virtual day, well inside the
-// per-test budget; the fault kinds are spread across them so the subset
+// Each fast test below runs one scenario, the morning window of a virtual day that holds
+// every fault, well inside the per-test budget; the fault kinds are spread across them so the subset
 // exercises each kind once, and the full set is the slow test further down.
 
 // REQ-SCENARIO-GENERATOR-001.C2, DEC-ONE-SIMULATED-SITE: a scenario runs to the end of its day on the
@@ -101,7 +112,7 @@ func TestReplayGivesTheSameLedger(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: two whole days; runs in the daily full run and on demand")
 	}
-	a, b := play(t, "clear-summer/2"), play(t, "clear-summer/2")
+	a, b := playDay(t, "clear-summer/2"), playDay(t, "clear-summer/2")
 	if a.Ledger.Site.Total != b.Ledger.Site.Total || a.Ledger.Loads["car"].Total != b.Ledger.Loads["car"].Total || a.Decisions != b.Decisions {
 		t.Errorf("one identifier gave two different days: %+v / %+v", a.Ledger.Site.Total, b.Ledger.Site.Total)
 	}
@@ -144,7 +155,7 @@ func TestEveryClassRunsToEndOfDay(t *testing.T) {
 	for _, c := range scenario.Classes() {
 		for seed := 1; seed <= 3; seed++ {
 			id := c.Name + "/" + strconv.Itoa(seed)
-			onlyItsFaults(t, id, play(t, id))
+			onlyItsFaults(t, id, playDay(t, id))
 		}
 	}
 }

@@ -93,18 +93,25 @@ func Start(sc scenario.Scenario) time.Time {
 }
 
 // Run plays the scenario from the start of its day to the end of it.
-func Run(sc scenario.Scenario) (Result, error) {
+func Run(sc scenario.Scenario) (Result, error) { return RunWindow(sc, 0, Day) }
+
+// RunWindow plays the part of the scenario's day from offset from to offset to
+// (both from the start of the day), with the scenario's faults, visits and
+// weather at their day times. The full-day Run is the window 0 to Day; a
+// shorter window keeps a few-scenario subset inside the fast suite.
+func RunWindow(sc scenario.Scenario, from, to time.Duration) (Result, error) {
 	inst, rep := config.Parse([]byte(installation), device.Compiled())
 	if len(rep) > 0 {
 		return Result{}, fmt.Errorf("the simulated installation: %s", rep.Error())
 	}
-	start := Start(sc)
-	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	day := Start(sc)
+	start := day.Add(from)
+	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
 	c := simsite.NewVirtual(start)
 	s := simsite.New(c)
 
-	s.SetHouse(house(sc, start))
-	s.SetSolar(solar(sc, start))
+	s.SetHouse(house(sc, day))
+	s.SetSolar(solar(sc, day))
 	if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
 		s.SetBatteryFollowing(float64(sc.BatteryChargeW), float64(sc.BatteryDischargeW))
 	}
@@ -134,7 +141,14 @@ func Run(sc scenario.Scenario) (Result, error) {
 			return step{minimumPower: sc.Allowance == scenario.MinimumPower, n: n}
 		}})
 	for _, v := range sc.Visits {
-		c.AfterFunc(at(v.ArriveS).Sub(start), func() { car.Set(func(r *load.Report) { r.Available = true }) })
+		if !at(v.DepartS).After(start) {
+			continue // left before the window opens
+		}
+		if arrive := at(v.ArriveS).Sub(start); arrive > 0 {
+			c.AfterFunc(arrive, func() { car.Set(func(r *load.Report) { r.Available = true }) })
+		} else {
+			car.Set(func(r *load.Report) { r.Available = true }) // already there when the window opens
+		}
 		c.AfterFunc(at(v.DepartS).Sub(start), func() {
 			car.Set(func(r *load.Report) { r.Available, r.Draw.Value = false, 0 })
 		})
@@ -161,13 +175,13 @@ func Run(sc scenario.Scenario) (Result, error) {
 		lp.Measured()
 	})
 	lp.Start()
-	c.Advance(Day)
+	c.Advance(to - from)
 	stop()
 	res.End = c.Now()
 	res.Ledger = lp.Ledger()
 	lp.Stop()
 	res.Decisions = int(n.Load())
-	if silent := int(Day/MeterEvery) - delivered; silent > 0 {
+	if silent := int((to-from)/MeterEvery) - delivered; silent > 0 {
 		res.Delivered[scenario.Stale] = silent
 	}
 	return res, nil
