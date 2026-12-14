@@ -274,3 +274,61 @@ func TestScoreFileConditionsAndDuplicates(t *testing.T) {
 		t.Error("a row without its reference values was read")
 	}
 }
+
+// netRows is a report of one day and a total whose net cost moves by diff.
+func netReport(totalID string, diffs ...float64) bench.Report {
+	var b, k []bench.Row
+	for i, d := range diffs {
+		id := string(rune('a'+i)) + "/1"
+		b = append(b, row(id, 1000, 0, 5000, 0))
+		k = append(k, row(id, 1000+d/0.30*1000, 0, 5000, 0))
+	}
+	return bench.CompareTotal(b, k, bench.DefaultConfig(), totalID)
+}
+
+// JRN-TUNE-CONTROL-001.C4: generated and recorded totals ranking the change
+// the same way agree; opposite rankings differ and name both outcomes, and each
+// recorded day that ranks otherwise than the generated total is listed.
+func TestJudgeAgreesOnTheSameRankingAndNamesADifference(t *testing.T) {
+	better := netReport("total", -1, -1)
+	worse := netReport("recorded total", 1, 1)
+	tie := netReport("recorded total", 0.01)
+
+	a := bench.Judge(better, netReport("recorded total", -2))
+	if !a.Judged || !a.Agree || a.Generated != "better" || len(a.Differing) != 0 {
+		t.Errorf("same ranking: %+v", a)
+	}
+	if got := a.Text(); got != "real and generated days\tagree\tnet cost: better\n" {
+		t.Errorf("agree text %q", got)
+	}
+	a = bench.Judge(better, worse)
+	if a.Agree || a.Generated != "better" || a.Recorded != "worse" || len(a.Differing) != 2 {
+		t.Errorf("opposite ranking: %+v", a)
+	}
+	if got := a.Text(); !strings.HasPrefix(got, "real and generated days\tranking differs\tgenerated: better\trecorded: worse\n") ||
+		!strings.Contains(got, "recorded day differs\ta/1\tworse\t(generated total: better)\n") {
+		t.Errorf("differs text %q", got)
+	}
+	// near miss: a tie within tolerance is not agreement with better
+	if a := bench.Judge(better, tie); a.Agree || a.Recorded != "tie" {
+		t.Errorf("tie against better: %+v", a)
+	}
+	// a total missing on either side is not judged
+	if a := bench.Judge(bench.Report{}, worse); a.Judged || !strings.Contains(a.Text(), "not judged") {
+		t.Errorf("no generated total: %+v", a)
+	}
+}
+
+// The recorded total never mixes with the generated one: it carries its own
+// identifier.
+func TestCompareTotalKeepsItsOwnTotalIdentifier(t *testing.T) {
+	r := netReport("recorded total", 1)
+	if find(t, r, "recorded total", bench.NetCost).Outcome != "worse" {
+		t.Error("the recorded total's outcome is missing")
+	}
+	for _, x := range r.Rows {
+		if x.ID == "total" {
+			t.Errorf("a row under the generated total's identifier: %+v", x)
+		}
+	}
+}

@@ -2,11 +2,16 @@ package bench
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/realdays"
 	"github.com/Resident-X/solcharge/internal/scenario"
 	"github.com/Resident-X/solcharge/internal/scenariorun"
 )
@@ -126,4 +131,42 @@ func Play(ids []string, from, to time.Duration, tuning map[string]string, c Conf
 		rows = append(rows, r)
 	}
 	return rows, nil
+}
+
+// RecordedPrefix starts the identifier of every recorded day's row, keeping
+// recorded rows distinct from generated ones in any score file.
+const RecordedPrefix = "recorded:"
+
+// PlayRecorded runs each recorded day whole under the tuning values and
+// scores it from its ledger. A row's identifier is the day's name under
+// [RecordedPrefix], its digest a hash of the day's measurements, and its
+// window the day's own length, so a stored row that no longer matches the day
+// is stale.
+func PlayRecorded(days []realdays.Day, tuning map[string]string, c Config) ([]Row, error) {
+	var rows []Row
+	for _, d := range days {
+		ms := d.Measurements()
+		res, err := scenariorun.RunRecordedTuned(ms, tuning)
+		if err != nil {
+			return nil, fmt.Errorf("recorded day %s: %w", d.Name, err)
+		}
+		r := FromLedger(RecordedPrefix+d.Name, digest(ms), res.Ledger, c)
+		r.Cond.ToS = res.End.Sub(res.Start).Seconds()
+		rows = append(rows, r)
+	}
+	return rows, nil
+}
+
+// digest hashes a day's measurements.
+func digest(ms []realdays.Measurement) string {
+	h := sha256.New()
+	var b [8]byte
+	put := func(v uint64) { binary.BigEndian.PutUint64(b[:], v); h.Write(b[:]) }
+	for _, m := range ms {
+		put(uint64(m.Received.UnixNano()))
+		put(uint64(m.Source.UnixNano()))
+		put(math.Float64bits(m.Value))
+		h.Write([]byte(m.Role + "\x00" + m.Name + "\x00" + m.Origin + "\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
 }
