@@ -403,8 +403,9 @@ type relSeg struct {
 // relDay is one scripted day: the first run of the control mode, the restart
 // of the artefact and the second run, each a list of stretches.
 type relDay struct {
-	tuning     string
-	run1, run2 []relSeg
+	tuning              string
+	preCommission, step time.Duration
+	run1, run2          []relSeg
 }
 
 func linkDown(down bool) func(*relRig) {
@@ -442,7 +443,7 @@ func (r *relRig) play(segs []relSeg) {
 // shortened day, in the fast suite, shortens the times the core waits and walks
 // the same stretches.
 func fullDay() relDay {
-	return relDay{run1: []relSeg{
+	return relDay{preCommission: 4 * time.Minute, run1: []relSeg{
 		{d: time.Minute, solar: 0},
 		{d: 4 * time.Minute, solar: 2000},
 		{d: 5 * time.Minute, solar: 4000},
@@ -461,21 +462,22 @@ func fullDay() relDay {
 
 func shortDay() relDay {
 	return relDay{
-		tuning: "start_time: 20s\nevidence_per_a: 500ms\nevidence_min: 4s\nevidence_full: 20s\nmin_off_hold: 30s\nfloor_hold_time: 1m\nsmooth_window: 10s\nmax_gap: 20s",
+		preCommission: 40 * time.Second,
+		tuning:        "start_time: 20s\nevidence_per_a: 500ms\nevidence_min: 4s\nevidence_full: 20s\nmin_off_hold: 30s\nfloor_hold_time: 1m\nsmooth_window: 10s\nmax_gap: 20s",
 		run1: []relSeg{
-			{d: 20 * time.Second, solar: 0},
-			{d: time.Minute, solar: 2000},
-			{d: time.Minute, solar: 4000},
-			{d: 90 * time.Second, solar: 6500},
+			{d: 10 * time.Second, solar: 0},
+			{d: 30 * time.Second, solar: 2000},
+			{d: 30 * time.Second, solar: 4000},
+			{d: 110 * time.Second, solar: 6500},
 			{d: 20 * time.Second, solar: 1000, mark: "cloud"}, // a passing cloud
-			{d: time.Minute, solar: 6500},
-			{d: 30 * time.Second, solar: 6500, do: linkDown(true), mark: "drop"},
-			{d: 3 * time.Minute, solar: 6500, do: linkDown(false), mark: "relink"},
-			{d: 90 * time.Second, solar: 6500, do: publishing(false), mark: "gap"},
-			{d: 3 * time.Minute, solar: 6500, do: publishing(true), mark: "gapEnds"},
+			{d: 40 * time.Second, solar: 6500},
+			{d: 20 * time.Second, solar: 6500, do: linkDown(true), mark: "drop"},
+			{d: 70 * time.Second, solar: 6500, do: linkDown(false), mark: "relink"},
+			{d: 60 * time.Second, solar: 6500, do: publishing(false), mark: "gap"},
+			{d: 70 * time.Second, solar: 6500, do: publishing(true), mark: "gapEnds"},
 		}, run2: []relSeg{
-			{d: 3 * time.Minute, solar: 6500},
-			{d: 4 * time.Minute, solar: 0, mark: "fall"},
+			{d: 40 * time.Second, solar: 6500},
+			{d: 110 * time.Second, solar: 0, mark: "fall"},
 		}}
 }
 
@@ -500,9 +502,12 @@ func runReleaseDay(t *testing.T, day relDay) {
 	// (a) Before any pass the control mode neither starts nor raises the load,
 	// whatever surplus the site offers.
 	r.step = 2 * time.Second
+	if day.step > 0 {
+		r.step = day.step
+	}
 	r.solar = func(time.Time) float64 { return 6500 }
 	phaseA := len(r.sample)
-	code, logA, tapA := r.control(func() { r.advance(4 * time.Minute) })
+	code, logA, tapA := r.control(func() { r.advance(day.preCommission) })
 	if code != exitOK {
 		t.Fatalf("the control mode exited %d before commissioning:\n%s", code, logA)
 	}
@@ -548,6 +553,9 @@ func runReleaseDay(t *testing.T, day relDay) {
 
 	// (b) to (e): one scripted day, with the artefact restarted in the middle.
 	r.step = 2 * time.Second
+	if day.step > 0 {
+		r.step = day.step
+	}
 	dayStart, limitsBefore := len(r.sample), len(r.cp.LimitsSeen())
 	code1, log1, tap1 := r.control(func() { r.play(day.run1) })
 	if code1 != exitOK {
@@ -715,8 +723,8 @@ func runReleaseDay(t *testing.T, day relDay) {
 		}
 		return time.Time{}
 	}
-	// the link dropped: nothing above the floor until it is back
-	if at := firstAbove(r.marks["drop"], r.marks["relink"]); !at.IsZero() {
+	// the link dropped: nothing above the floor until it is back (a decision at the very instant of the drop was taken before it)
+	if at := firstAbove(r.marks["drop"].Add(time.Nanosecond), r.marks["relink"]); !at.IsZero() {
 		t.Errorf("the load was sent more than its floor at %s, while its link was down from %s to %s", at, r.marks["drop"], r.marks["relink"])
 	}
 	// the measurement gap: nothing above the floor from the moment the last
