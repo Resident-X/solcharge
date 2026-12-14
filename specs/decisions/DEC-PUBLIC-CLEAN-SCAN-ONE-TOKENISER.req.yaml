@@ -1,0 +1,28 @@
+id: DEC-PUBLIC-CLEAN-SCAN-ONE-TOKENISER
+type: decision
+category: tactical
+title: The repository check finds addresses and hosts through one tokeniser that every judge shares
+status: active
+version: 1
+decided_by: david
+risk_level: low
+text: |-
+  The check splits text once into candidate tokens, trying each suffix after a key separator, and every address, host and identifier judge reads those candidates; a pattern never carries its own word boundary. A host key is any key whose lower-cased name ends in host, hostname, broker, server or addr, however it is cased or joined.
+rationale: |
+  ## Context
+  Three review rounds on the repository check each found a shape the check missed (key order, an address glued to a key's colon, camelCase host keys), because each pattern drew its own word boundary.
+
+  ## Trade-offs
+  One tokeniser means a few more candidates are examined and judged, so a few more benign strings are looked at; a leak shaped like an unusual token no longer passes by boundary luck.
+
+  ## Reversibility
+  Reversible; the check's interface (a list of findings per file) does not change.
+
+  ## Consequences
+  New pattern kinds are added as judges over the shared candidates and never as their own boundary-anchored expression. The owner's private list of real names stays the backstop for what no shape reveals.
+options_considered:
+  - option: One shared tokeniser feeding per-kind judges
+    reason_rejected: ""
+  - option: A boundary-anchored expression per kind
+    reason_rejected: each new shape escaped through its own boundary three times
+chosen: One shared tokeniser feeding per-kind judges
