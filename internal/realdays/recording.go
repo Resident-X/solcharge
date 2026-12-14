@@ -68,7 +68,7 @@ func ReadRecording(r io.Reader) ([]Measurement, error) {
 		if err != nil {
 			return nil, fmt.Errorf("not a readable recording: %w", err)
 		}
-		defer zr.Close()
+		defer func() { _ = zr.Close() }() // read-only reader: nothing to flush
 		br = bufio.NewReader(zr)
 	}
 	var out []Measurement

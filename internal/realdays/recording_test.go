@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-const t0 = "2026-01-02T03:04:05Z"
-
 func line(received, source, role, name, origin, value string) string {
 	return `{"received":"` + received + `","source":` + source + `,"role":"` + role + `","name":"` + name + `","origin":"` + origin + `","value":` + value + `}`
 }
@@ -149,7 +147,7 @@ func TestDaysReadsRecordingsAndNamesAnUnknownFormat(t *testing.T) {
 	if len(d.Recording) != 3 {
 		t.Errorf("recording day %+v", d)
 	}
-	// SOL-BENCH-SITE-RECORDING-AND-REPLAY.C3: a recording day is no sample stream.
+	// REQ-LIVE-SIMULATION-001.C6: a recording day is no sample stream.
 	if s, err := d.Samples(); err == nil || s != nil || !strings.Contains(err.Error(), "recording form") {
 		t.Errorf("recording day Samples: %v, %v; want an error naming the recording form", s, err)
 	}

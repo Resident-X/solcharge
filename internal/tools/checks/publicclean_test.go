@@ -153,8 +153,12 @@ func TestScanFileFlagsRecordedDataOutsideSyntheticFixtures(t *testing.T) {
 	gz := func(b []byte) []byte {
 		var buf bytes.Buffer
 		w := gzip.NewWriter(&buf)
-		w.Write(b)
-		w.Close()
+		if _, err := w.Write(b); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
 		return buf.Bytes()
 	}
 	export := []byte("time,epoch_s,grid_w,pv_w,home_w,meter_w,voltage_v\n")

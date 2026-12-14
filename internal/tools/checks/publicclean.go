@@ -349,7 +349,7 @@ func decompressed(content []byte) ([]byte, bool) {
 	if err != nil {
 		return content, false
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }() // read-only reader: nothing to flush
 	b, _ := io.ReadAll(io.LimitReader(zr, gzipLimit))
 	return b, true
 }
