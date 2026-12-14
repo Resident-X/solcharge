@@ -259,22 +259,7 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 	missed(acc, exportW)
 
 	for _, a := range acc {
-		e := Classes{
-			IntendedWh:   meterWh(a.intendedW, dt),
-			UnintendedWh: meterWh(a.unintendedW, dt),
-		}
-		e.SolarWh = meterWh(a.drawW, dt) - e.IntendedWh - e.UnintendedWh // the three sum to the energy by construction
-		loss := Losses{
-			MissedWh:            meterWh(a.missedW, dt),
-			UnintendedByBinding: map[Binding]float64{a.ent.binding: e.UnintendedWh},
-			MissedByBinding:     map[Binding]float64{a.ent.binding: meterWh(a.missedW, dt)},
-		}
-		t := next.Loads[a.name]
-		t.Total, t.TotalLosses = t.Total.plus(e, 1), t.TotalLosses.plus(loss, 1)
-		t.Today, t.TodayLosses = t.Today.plus(e, today), t.TodayLosses.plus(loss, today)
-		next.Loads[a.name] = t
-		next.Site.Total, next.Site.TotalLosses = next.Site.Total.plus(e, 1), next.Site.TotalLosses.plus(loss, 1)
-		next.Site.Today, next.Site.TodayLosses = next.Site.Today.plus(e, today), next.Site.TodayLosses.plus(loss, today)
+		next.record(a, dt, today)
 	}
 	if siteFresh && importW+batteryW > 0 {
 		// Only the fresh loads' attributed import is the battery's share of
@@ -290,6 +275,27 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		next.Site.BatteryImportWh.Today += wh * today
 	}
 	return next
+}
+
+// record adds one load's attributed interval to its totals and the site's;
+// today is the share of the interval on today's side of local midnight.
+func (l *Ledger) record(a accounted, dt time.Duration, today float64) {
+	e := Classes{
+		IntendedWh:   meterWh(a.intendedW, dt),
+		UnintendedWh: meterWh(a.unintendedW, dt),
+	}
+	e.SolarWh = meterWh(a.drawW, dt) - e.IntendedWh - e.UnintendedWh // the three sum to the energy by construction
+	loss := Losses{
+		MissedWh:            meterWh(a.missedW, dt),
+		UnintendedByBinding: map[Binding]float64{a.ent.binding: e.UnintendedWh},
+		MissedByBinding:     map[Binding]float64{a.ent.binding: meterWh(a.missedW, dt)},
+	}
+	t := l.Loads[a.name]
+	t.Total, t.TotalLosses = t.Total.plus(e, 1), t.TotalLosses.plus(loss, 1)
+	t.Today, t.TodayLosses = t.Today.plus(e, today), t.TodayLosses.plus(loss, today)
+	l.Loads[a.name] = t
+	l.Site.Total, l.Site.TotalLosses = l.Site.Total.plus(e, 1), l.Site.TotalLosses.plus(loss, 1)
+	l.Site.Today, l.Site.TodayLosses = l.Site.Today.plus(e, today), l.Site.TodayLosses.plus(loss, today)
 }
 
 // accounted is one load's draw in the interval and its attribution in watts.

@@ -70,7 +70,7 @@ func sumMap(m map[core.Binding]float64) float64 {
 
 var maxW = Cfg.MaxW()
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C1, REQ-MISSED-SURPLUS-001.C1: missed
+// REQ-MISSED-SURPLUS-001.C1: missed
 // surplus is the export up to the summed room, never more than either, in
 // priority order each load up to its room below its maximum.
 func TestMissedSurplusIsBoundedByExportAndRoom(t *testing.T) {
@@ -101,7 +101,7 @@ func TestMissedSurplusIsBoundedByExportAndRoom(t *testing.T) {
 	}
 }
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C1: the members of a share group take missed surplus
+// REQ-MISSED-SURPLUS-001.C1: the members of a share group take missed surplus
 // in proportion to their room, never by weight.
 func TestMissedSurplusSharedInProportionToRoom(t *testing.T) {
 	a := lossLeg{name: "a", drawW: 0, cmdW: maxW - 3000, binding: core.BindingNoSustainedSurplus, rank: 0, group: "g"}
@@ -114,7 +114,7 @@ func TestMissedSurplusSharedInProportionToRoom(t *testing.T) {
 	near(t, "c", missedOf(l, "c"), 0)
 }
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C2, REQ-MISSED-SURPLUS-001.C2: a load that could not take surplus counts
+// REQ-MISSED-SURPLUS-001.C2: a load that could not take surplus counts
 // nothing, and nothing is counted while the site measurements are stale.
 func TestIneligibleLoadsCountNoMissedSurplus(t *testing.T) {
 	base := lossLeg{name: "x", drawW: 0, cmdW: 0, binding: core.BindingNoSustainedSurplus}
@@ -154,7 +154,7 @@ func TestIneligibleLoadsCountNoMissedSurplus(t *testing.T) {
 	near(t, "lost", missedOf(lossRun(core.Ledger{}, -3000, false, lost), "x"), 0)
 }
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C1, DEC-MISSED-SURPLUS-UPPER-BOUND: the room is measured from the command in
+// REQ-MISSED-SURPLUS-001.C1, DEC-MISSED-SURPLUS-UPPER-BOUND: the room is measured from the command in
 // force, so export before the controller's capped state sets still counts,
 // and room is the configured maximum less the command, not less the draw.
 func TestMissedSurplusCountsTheUnderdrawWindow(t *testing.T) {
@@ -169,7 +169,7 @@ func TestMissedSurplusCountsTheUnderdrawWindow(t *testing.T) {
 	near(t, "capped", missedOf(lossRun(core.Ledger{}, -20000, false, l), "ev"), 0)
 }
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3, REQ-LOSS-BY-CONSTRAINT-001.C2: each
+// REQ-LOSS-BY-CONSTRAINT-001.C2: each
 // load's unintended import and missed surplus are attributed to the binding of
 // the decision in force at the interval's start, and the per-binding totals
 // equal the class totals with no remainder, today and in total, across local
@@ -260,7 +260,7 @@ func midnightLedger(t *testing.T) core.Ledger {
 	return l
 }
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3, REQ-LOSS-BY-CONSTRAINT-001.C1: every decision the core takes names one
+// REQ-LOSS-BY-CONSTRAINT-001.C1: every decision the core takes names one
 // binding from the documented set, so the breakdown never meets another key.
 func TestLedgerKeysAreDecisionBindings(t *testing.T) {
 	set := core.Bindings()
@@ -292,7 +292,7 @@ func TestLedgerKeysAreDecisionBindings(t *testing.T) {
 	}
 }
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3, DEC-LOSSES-BY-BINDING-CONSTRAINT: a
+// REQ-LOSS-BY-CONSTRAINT-001.C2, DEC-LOSSES-BY-BINDING-CONSTRAINT: a
 // decision whose binding is empty or undocumented is filed under fail-safe, so
 // the keys stay in the documented set and the per-binding sums close.
 func TestUndocumentedBindingIsAttributedToFailSafe(t *testing.T) {
@@ -327,7 +327,7 @@ func TestUndocumentedBindingIsAttributedToFailSafe(t *testing.T) {
 	}
 }
 
-// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C2: a load lost at the interval's start
+// REQ-MISSED-SURPLUS-001.C2: a load lost at the interval's start
 // that reports again at its end counts no missed surplus.
 func TestLostAtIntervalStartCountsNoMissedSurplus(t *testing.T) {
 	start, end := At(0), At(10*time.Second)
