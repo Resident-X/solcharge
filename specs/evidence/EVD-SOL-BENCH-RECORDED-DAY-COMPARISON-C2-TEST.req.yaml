@@ -1,0 +1,16 @@
+id: EVD-SOL-BENCH-RECORDED-DAY-COMPARISON-C2-TEST
+type: evidence
+title: test evidence for SOL-BENCH-RECORDED-DAY-COMPARISON.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T23:52:41.523394Z"
+artifact:
+  kind: external
+  reference: internal/tools/bench/main_test.go::TestWithoutALocationRecordedRunsAreSkippedAndReported
+  artifact_version: ad13f68c9a155f053cb22a836fb976e9d7fd17b0
+attested_by: crun-2dad5212adf56b6b
+links:
+  - target: SOL-BENCH-RECORDED-DAY-COMPARISON.C2
+    type: satisfies
