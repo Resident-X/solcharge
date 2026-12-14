@@ -253,14 +253,16 @@ func (l *Loop) Ledger() core.Ledger {
 
 // account runs the core's accounting phase once over all loads, after their
 // decisions. Ranks follow the configuration's order, with no share groups,
-// until an allocator supplies them. The caller holds mu.
+// until an allocator supplies them. Every load counts as one that could take
+// surplus until a demand model supplies otherwise (REQ-MISSED-SURPLUS-001.C2).
+// The caller holds mu.
 func (l *Loop) account(snap load.Snapshot, ps []pending, now time.Time) {
 	if len(ps) == 0 {
 		return
 	}
 	loads := make([]core.LedgerLoad, len(ps))
 	for i, p := range ps {
-		loads[i] = core.LedgerLoad{Name: p.name, Cfg: p.cfg, In: p.in, Next: p.next, Rank: i}
+		loads[i] = core.LedgerLoad{Name: p.name, Cfg: p.cfg, In: p.in, Next: p.next, Rank: i, Decision: p.d}
 	}
 	l.ledger = core.Account(l.ledger, ps[0].cfg.Site, ps[0].in.Site, loads, l.bound, l.o.Loads.Zone(), now)
 }

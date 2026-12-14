@@ -2,11 +2,11 @@ id: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C1
 type: criterion
 title: Missed surplus is bounded by export and by the room of eligible loads
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Missed surplus never exceeds the measured export or the summed room below their maximum draw of the loads whose unmet demand permits surplus draw, and is assigned to those eligible loads in priority order, each up to its room, counted as an upper bound whatever held each back (DEC-MISSED-SURPLUS-UPPER-BOUND). Out of scope: judging which part was avoidable, which the reader does from the breakdown.
+text: |
+  Missed surplus never exceeds the measured export or the summed room of the loads whose unmet demand permits surplus draw, where a load's room is its configured maximum draw less the command in force at the start of the interval. It is assigned to those eligible loads in priority order, each up to its room, with members of a share group taking it in proportion to their room, and counted as an upper bound whatever held each back (DEC-MISSED-SURPLUS-UPPER-BOUND). Out of scope: judging which part was avoidable, which the reader does from the breakdown.
 links:
   - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
     type: criterion-of

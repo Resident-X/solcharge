@@ -1,0 +1,16 @@
+id: EVD-SOL-ACCT-LOSSES-AND-MISSED-SURPLUS-C1-TEST
+type: evidence
+title: test evidence for SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T06:48:04.119618Z"
+artifact:
+  kind: external
+  reference: internal/core/ledger_losses_test.go::TestMissedSurplusIsBoundedByExportAndRoom,TestMissedSurplusSharedInProportionToRoom,TestMissedSurplusCountsTheUnderdrawWindow
+  artifact_version: 52b702b2a8ce6fcfe4de6a249c90524062517987
+attested_by: crun-cf9eac9972e84c05
+links:
+  - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C1
+    type: satisfies
