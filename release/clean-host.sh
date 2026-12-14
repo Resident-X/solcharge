@@ -16,6 +16,19 @@ cd "$W"
 say() { printf '== %s\n' "$*"; }
 fail() { printf 'FAILED: %s\n' "$*" >&2; [ -f "$log" ] && cat "$log" >&2; exit 1; }
 
+# The overrides of the demonstration's timings are judged before anything runs, so a malformed one is refused
+# at once (REQ-SELF-CONTAINED-ARTEFACT-001.C1).
+fail_safe_after=${SC_DEMO_FAIL_SAFE_AFTER:-20s}
+report_interval=${SC_DEMO_REPORT_INTERVAL:-2s}
+commission_bound=${SC_DEMO_COMMISSION_BOUND:-300}
+for v in "$fail_safe_after" "$report_interval"; do
+	case "$v" in
+	[1-9]*s) case "${v%s}" in *[!0-9]*) fail "a timing override must be whole seconds such as 20s, not $v" ;; esac ;;
+	*) fail "a timing override must be whole seconds such as 20s, not $v" ;;
+	esac
+done
+case "$commission_bound" in '' | *[!0-9]*) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac
+
 say "the release, checked against its checksum file"
 (cd "$R" && sha256sum -c SHA256SUMS) || fail "the release does not match its checksum file"
 
@@ -37,16 +50,6 @@ mkdir -p "$W/state"
 # by validation and 12s with 1s leaves the charger's refresh little slack on a loaded runner, while the commissioning
 # sweep, not the fail-safe wait, is most of the time, so a lower value saves only seconds. SC_DEMO_FAIL_SAFE_AFTER and SC_DEMO_REPORT_INTERVAL (whole seconds, such as 20s) and
 # SC_DEMO_COMMISSION_BOUND (seconds) override them for injected-fault runs.
-fail_safe_after=${SC_DEMO_FAIL_SAFE_AFTER:-20s}
-report_interval=${SC_DEMO_REPORT_INTERVAL:-2s}
-commission_bound=${SC_DEMO_COMMISSION_BOUND:-300}
-for v in "$fail_safe_after" "$report_interval"; do
-	case "$v" in
-	[1-9]*s) case "${v%s}" in *[!0-9]*) fail "a timing override must be whole seconds such as 20s, not $v" ;; esac ;;
-	*) fail "a timing override must be whole seconds such as 20s, not $v" ;;
-	esac
-done
-case "$commission_bound" in '' | *[!0-9]*) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac
 awk -v sd="$W/state" -v fs="$fail_safe_after" '
 	{ sub(/state_dir: \/var\/lib\/solcharge/, "state_dir: " sd); print }
 	/^ *fail_safe_confirm_time: / { match($0, /^ */); printf "%*sfail_safe_after: %s\n", RLENGTH, "", fs }' "$R/examples/ocpp-charger.yaml" > site.yaml
