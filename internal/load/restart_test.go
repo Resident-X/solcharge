@@ -372,3 +372,87 @@ func TestRestartAtExactlyMinimumOffTimeIsDelivered(t *testing.T) {
 	exact := cut + 5*time.Minute
 	want(t, firstOf(g.tick(exact, at(exact, 0, protect.Stopped), control, runW, true, covered)), runW, "")
 }
+
+// lostRig starts the rig's load, then has it lost: its last report is the one
+// at 7 minutes (running at runW, or stopped where stopped), and the gate
+// judges at 9 minutes, past the loss bound.
+func lostRig(t *testing.T, runW float64, stopped bool) (*restartRig, load.Report) {
+	t.Helper()
+	g := newRestartRig(t)
+	startAt6(g, runW)
+	r := at(7*time.Minute, runW, protect.Running)
+	if stopped {
+		r = at(7*time.Minute, 0, protect.Stopped)
+	}
+	g.tick(9*time.Minute, r, control, -1, true, covered)
+	return g, r
+}
+
+// OBL-SAFETY-001.C6, DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load, one the
+// record kept running when its link went or one it held stopped, is passed
+// nothing whatever is issued, a start refused for the minimum off time, a
+// start no rule refuses, or a stop included; the independent safety check
+// (run by the rig on each pass) fails any command sent to a lost load, and
+// re-judging the same readings changes nothing.
+func TestLostLoadIsPassedNothing(t *testing.T) {
+	const runW = 2300.0
+	for _, c := range []struct {
+		name    string
+		stopped bool
+		fresh   bool // site reading fresh: a start no rule refuses
+	}{
+		{"running when lost, start refused", false, false},
+		{"stopped when lost, start refused", true, false},
+		{"running when lost, start offered", false, true},
+		{"stopped when lost, start offered", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g, r := lostRig(t, runW, c.stopped)
+			for _, d := range []time.Duration{10 * time.Minute, 10 * time.Minute, 11 * time.Minute} {
+				p, _, _ := g.tick(d, r, control, runW, c.fresh, covered)
+				if p.Command().Kind != load.None || p.Command().W != 0 || p.Reason() != load.ReasonLost {
+					t.Errorf("at %s a lost load was passed %+v (%q), want nothing", d, p.Command(), p.Reason())
+				}
+			}
+		})
+	}
+}
+
+// OBL-SAFETY-001.C6: near-miss. Back from the lost link with its run state
+// unknown, a refused start holds the load at no more than its floor, and
+// seen stopped inside the minimum off time it is passed off: the lost guard
+// ends with the loss.
+func TestBackFromLostLinkRefusedStartIsJudgedByRunState(t *testing.T) {
+	const runW = 2300.0
+	g, _ := lostRig(t, runW, false)
+	unknown := func(d time.Duration) load.Report {
+		r := at(d, 0, protect.Unknown)
+		r.Draw.Received = t0.Add(d - time.Hour)
+		return r
+	}
+	for range 3 {
+		p := firstOf(g.tick(10*time.Minute, unknown(10*time.Minute), control, runW, true, covered))
+		if p.Command().Kind != load.Keep || p.Command().W > floorW || p.Reason() != load.ReasonProtection {
+			t.Errorf("unknown after the loss: passed %+v (%q), want a floor hold", p.Command(), p.Reason())
+		}
+	}
+	g, _ = lostRig(t, runW, true)
+	for range 3 {
+		want(t, firstOf(g.tick(10*time.Minute, at(10*time.Minute, 0, protect.Stopped), control, runW, true, covered)), 0, load.ReasonProtection)
+	}
+}
+
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1, OBL-SAFETY-001.C6: a gate that has
+// never seen the load, finding its run state unknown, holds a refused start
+// at no more than the floor, not off.
+func TestUnknownAtFreshStartHoldsFloor(t *testing.T) {
+	g := newRestartRig(t)
+	r := at(0, 0, protect.Unknown)
+	r.Draw.Received = t0.Add(-time.Hour)
+	for range 3 {
+		p := firstOf(g.tick(0, r, control, 2300, true, covered))
+		if p.Command().Kind != load.Keep || p.Command().W > floorW || p.Reason() != load.ReasonProtection {
+			t.Errorf("passed %+v (%q), want a floor hold", p.Command(), p.Reason())
+		}
+	}
+}
