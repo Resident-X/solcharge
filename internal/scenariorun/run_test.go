@@ -159,3 +159,24 @@ func TestEveryClassRunsToEndOfDay(t *testing.T) {
 		}
 	}
 }
+
+// REQ-BENCH-COMPARE-001.C1: a day runs under tuning values given as data,
+// read by the tuning record; a key the record lacks is refused, and a value
+// that changes the control changes the ledger.
+func TestRunUnderTuningValues(t *testing.T) {
+	sc, err := scenario.Generate("clear-summer/2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scenariorun.RunWindowTuned(sc, windowFrom, windowFrom+time.Hour, map[string]string{"no_such_key": "1"}); err == nil {
+		t.Error("an unknown tuning key was accepted")
+	}
+	base := play(t, "clear-summer/2")
+	tuned, err := scenariorun.RunWindowTuned(sc, windowFrom, windowTo, map[string]string{"export_margin_w": "2000", "hysteresis_a": "3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tuned.Ledger.Site.Total == base.Ledger.Site.Total {
+		t.Error("tuning the control left the ledger unchanged")
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"sort"
 	"sync/atomic"
 	"time"
 
@@ -100,7 +101,28 @@ func Run(sc scenario.Scenario) (Result, error) { return RunWindow(sc, 0, Day) }
 // weather at their day times. The full-day Run is the window 0 to Day; a
 // shorter window keeps a few-scenario subset inside the fast suite.
 func RunWindow(sc scenario.Scenario, from, to time.Duration) (Result, error) {
-	inst, rep := config.Parse([]byte(installation), device.Compiled())
+	return RunWindowTuned(sc, from, to, nil)
+}
+
+// RunWindowTuned is [RunWindow] with the given tuning values in force: each
+// key and value is placed in the installation's tuning section, so it is read,
+// checked and defaulted by the one tuning record
+// (REQ-BENCH-COMPARE-001.C1: tuning chosen without changing code). A key the
+// record does not hold, or a value it refuses, is an error.
+func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[string]string) (Result, error) {
+	text := installation
+	if len(tuning) > 0 {
+		keys := make([]string, 0, len(tuning))
+		for k := range tuning {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		text += "tuning:\n"
+		for _, k := range keys {
+			text += "  " + k + ": " + tuning[k] + "\n"
+		}
+	}
+	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
 		return Result{}, fmt.Errorf("the simulated installation: %s", rep.Error())
 	}

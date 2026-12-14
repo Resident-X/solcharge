@@ -1,0 +1,263 @@
+// Package bench scores generated days from the energy ledger, compares a
+// candidate with a baseline, reports noise as no change and checks that the
+// ranking holds across a range of import-to-export ratios
+// (REQ-BENCH-COMPARE-001, JRN-TUNE-CONTROL-001.C6). Comparison takes rows
+// keyed by a day identifier, not by the generator's scenario type, so recorded
+// days can use it too. This file is pure: no I/O, no clock.
+package bench
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/Resident-X/solcharge/internal/core"
+)
+
+// Score names, in the order a report lists them (JRN-TUNE-CONTROL-001.C2).
+const (
+	Unintended = "unintended-import-wh"
+	Intended   = "intended-import-wh"
+	Solar      = "solar-used-wh"
+	Missed     = "missed-surplus-wh"
+	NetCost    = "net-cost"
+)
+
+// Names are the scores of a row, in report order.
+func Names() []string { return []string{Unintended, Intended, Solar, Missed, NetCost} }
+
+// Verdicts are the fixed set of words a row's verdict is one of.
+const (
+	Change       = "change"
+	NoChange     = "no change"
+	RankingFlips = "ranking differs"
+)
+
+// Row is one day's scores. Digest identifies the conditions the day was
+// generated from, so a stored row that no longer matches is stale.
+type Row struct {
+	ID     string
+	Digest string
+	// Scores are the day's scores by name: unintended, intended, solar and
+	// missed energy in watt-hours and the net cost at the reference values.
+	Scores map[string]float64
+}
+
+// Config is the benchmark's configuration: the reference import and export
+// values per kilowatt-hour, the tolerance per score, and the ratio range.
+type Config struct {
+	ImportValue, ExportValue float64
+	// Tolerance is the most a per-scenario difference may be and still be no
+	// change, per score name; the total's is this times the scenario count.
+	Tolerance map[string]float64
+	// RatioMin, RatioMax and RatioStep give the import-to-export ratios the
+	// ranking is repeated over, both ends included.
+	RatioMin, RatioMax, RatioStep float64
+}
+
+// DefaultConfig is the benchmark's built-in configuration: the reference
+// values are the simulated site's, the tolerances the predecessor's noise
+// (about 0.2 kWh of energy).
+func DefaultConfig() Config {
+	return Config{ImportValue: 0.30, ExportValue: 0.05,
+		Tolerance: map[string]float64{Unintended: 200, Intended: 200, Solar: 200, Missed: 200, NetCost: 0.05},
+		RatioMin:  2, RatioMax: 12, RatioStep: 2}
+}
+
+// Validate names every problem with the configuration.
+func (c Config) Validate() error {
+	var p []string
+	if !(c.ImportValue > 0) || !(c.ExportValue > 0) {
+		p = append(p, "the reference import and export values must be above zero")
+	}
+	for _, n := range Names() {
+		if t, ok := c.Tolerance[n]; !ok || !(t >= 0) {
+			p = append(p, fmt.Sprintf("tolerance for %s must be set and not below zero", n))
+		}
+	}
+	for n := range c.Tolerance {
+		if !contains(Names(), n) {
+			p = append(p, fmt.Sprintf("tolerance names no score %q", n))
+		}
+	}
+	if !(c.RatioMin > 0) || c.RatioMax < c.RatioMin || !(c.RatioStep > 0) {
+		p = append(p, "the ratio range needs 0 < min <= max and a step above zero")
+	}
+	if len(p) > 0 {
+		return fmt.Errorf("benchmark configuration: %s", strings.Join(p, "; "))
+	}
+	return nil
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Ratios are the import-to-export ratios of the configured range.
+func (c Config) Ratios() []float64 {
+	n := int(math.Floor((c.RatioMax-c.RatioMin)/c.RatioStep + 1e-9))
+	out := make([]float64, 0, n+1)
+	for i := 0; i <= n; i++ {
+		out = append(out, c.RatioMin+float64(i)*c.RatioStep)
+	}
+	return out
+}
+
+// netCost is unintended import valued at the import value less the solar the
+// loads used valued at the export value (OBL-OBJECTIVE-001.C1).
+func netCost(unintendedWh, solarWh, importValue, exportValue float64) float64 {
+	return unintendedWh/1000*importValue - solarWh/1000*exportValue
+}
+
+// FromLedger is the row of a day's ledger: the site's totals over the
+// controlled loads, with the net cost at the configuration's reference values.
+func FromLedger(id, digest string, l core.Ledger, c Config) Row {
+	t := l.Site.Total
+	return Row{ID: id, Digest: digest, Scores: map[string]float64{
+		Unintended: t.UnintendedWh, Intended: t.IntendedWh, Solar: t.SolarWh,
+		Missed:  l.Site.TotalLosses.MissedWh,
+		NetCost: netCost(t.UnintendedWh, t.SolarWh, c.ImportValue, c.ExportValue)}}
+}
+
+// outcome is the three-way ranking of a candidate against a baseline on a
+// cost: lower by more than the tolerance is better, higher by more is worse.
+func outcome(diff, tol float64) string {
+	switch {
+	case math.Abs(diff) <= tol:
+		return "tie"
+	case diff < 0:
+		return "better"
+	}
+	return "worse"
+}
+
+// ReportRow is one line of a report: a day (or the total) and a score.
+type ReportRow struct {
+	ID, Score                 string
+	Baseline, Candidate, Diff float64
+	Verdict                   string
+	// Flipped are the ratios at which the net-cost ranking differs from the
+	// reference's; only a net-cost row has any.
+	Flipped []Flip
+}
+
+// Flip is a ratio whose ranking differs from the reference's.
+type Flip struct {
+	Ratio          float64
+	Outcome, AtRef string
+}
+
+// Stale is a baseline row that could not be compared.
+type Stale struct{ ID, Reason string }
+
+// Report is a comparison: rows per scenario, then the total's, and the
+// baseline rows that could not be compared.
+type Report struct {
+	Rows  []ReportRow
+	Stale []Stale
+}
+
+// Compare reports the candidate against the baseline for every score of every
+// day, per day and in total, and the ranking across the configured ratios.
+// Days are paired by identifier; a baseline whose digest differs from the
+// candidate's, or that holds no such day, is stale and never compared
+// (DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES).
+func Compare(baseline, candidate []Row, c Config) Report {
+	base := map[string]Row{}
+	for _, r := range baseline {
+		base[r.ID] = r
+	}
+	var rep Report
+	var pairs [][2]Row
+	for _, cand := range candidate {
+		b, ok := base[cand.ID]
+		switch {
+		case !ok:
+			rep.Stale = append(rep.Stale, Stale{cand.ID, "the baseline holds no such scenario"})
+		case b.Digest != cand.Digest:
+			rep.Stale = append(rep.Stale, Stale{cand.ID, "the baseline was taken from different conditions (digest differs): regenerate it"})
+		default:
+			pairs = append(pairs, [2]Row{b, cand})
+		}
+	}
+	ratios, ref := c.Ratios(), c.ImportValue/c.ExportValue
+	n := float64(len(pairs))
+	var total [2]Row
+	total[0].Scores, total[1].Scores = map[string]float64{}, map[string]float64{}
+	for _, p := range pairs {
+		for _, name := range Names() {
+			total[0].Scores[name] += p[0].Scores[name]
+			total[1].Scores[name] += p[1].Scores[name]
+		}
+		rep.Rows = append(rep.Rows, rows(p[0], p[1], p[0].ID, 1, c, ratios, ref)...)
+	}
+	if len(pairs) > 0 {
+		rep.Rows = append(rep.Rows, rows(total[0], total[1], "total", n, c, ratios, ref)...)
+	}
+	return rep
+}
+
+// rows are one day's (or the total's) rows, tolerance scaled by scale.
+func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref float64) []ReportRow {
+	var out []ReportRow
+	for _, name := range Names() {
+		d := k.Scores[name] - b.Scores[name]
+		r := ReportRow{ID: id, Score: name, Baseline: b.Scores[name], Candidate: k.Scores[name], Diff: d, Verdict: Change}
+		tol := c.Tolerance[name] * scale
+		if math.Abs(d) <= tol {
+			r.Verdict = NoChange
+		}
+		if name == NetCost {
+			at := func(ratio float64) string {
+				ev := func(x Row) float64 {
+					return netCost(x.Scores[Unintended], x.Scores[Solar], ratio*c.ExportValue, c.ExportValue)
+				}
+				return outcome(ev(k)-ev(b), tol)
+			}
+			want := at(ref)
+			for _, ratio := range ratios {
+				if got := at(ratio); got != want {
+					r.Flipped = append(r.Flipped, Flip{ratio, got, want})
+				}
+			}
+			if len(r.Flipped) > 0 {
+				r.Verdict = RankingFlips
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// Text is the report as a plain tab-separated table: a header, one row per
+// scenario and score (the total's under the identifier total), then one line
+// per stale baseline row and one per flipped ratio.
+func (r Report) Text() string {
+	var b strings.Builder
+	b.WriteString("scenario\tscore\tbaseline\tcandidate\tdifference\tverdict\n")
+	for _, x := range r.Rows {
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\n", x.ID, x.Score, num(x.Baseline), num(x.Candidate), num(x.Diff), x.Verdict)
+	}
+	for _, s := range r.Stale {
+		fmt.Fprintf(&b, "stale baseline\t%s\t%s\n", s.ID, s.Reason)
+	}
+	for _, x := range r.Rows {
+		for _, f := range x.Flipped {
+			fmt.Fprintf(&b, "ranking differs at ratio\t%s\t%s\t%s\t(reference ranking: %s)\n", x.ID, num(f.Ratio), f.Outcome, f.AtRef)
+		}
+	}
+	return b.String()
+}
+
+func num(v float64) string {
+	if v == 0 {
+		v = 0 // no negative zero
+	}
+	return strconv.FormatFloat(v, 'f', 3, 64)
+}
