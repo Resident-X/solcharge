@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  A start refused for the minimum off time sends a load the system holds stopped no level at or above its floor, including in the seconds after the system commanded the stop and before the load's reports show it stopped; a start offered once the protection allows it is delivered. Scope: the load interface's handling of a refused start and its tests; a load of unknown run state is out of scope.
+  A start refused for the minimum off time sends a load the system holds stopped no level at or above its floor, including in the seconds after the system commanded the stop and before the load's reports show it stopped; a start offered once the protection allows it is delivered; a load whose link is lost is passed nothing whatever the reason a start was refused; a load of unknown run state keeps the hold at the floor. Scope: the load interface's handling of a refused start and its tests.
 links:
   - target: SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL
     type: criterion-of
