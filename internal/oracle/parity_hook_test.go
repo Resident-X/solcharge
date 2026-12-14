@@ -85,6 +85,7 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		PrevA:          prevA,
 		PrevChange:     st.LastChange,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
+		Energy:         predecessorEnergy(next),
 		Hold:           string(r.Hold),
 		SpansChange:    evidenceSpansChange(p, st, next, r, capA, now),
 		Measured:       measuredRunMetNeed(p, st, next, r, capA, now),
@@ -94,6 +95,48 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		t.Error(msg)
 	}
 	return r, next
+}
+
+// predecessorEnergy is the predecessor's cumulative energy accounting after a
+// decision: all the energy its load drew, the part from solar and the
+// load-caused import, which its lag, floor and intended classes make up
+// between them. The classes themselves are not compared.
+func predecessorEnergy(next State) *parity.Energy {
+	l := next.Ledger.Total
+	imp := l.LagWh + l.FloorWh + l.IntendedWh
+	return &parity.Energy{EnergyWh: l.SolarWh + imp, SolarWh: l.SolarWh, ImportWh: imp, MaxInterval: maxIntegrateDt}
+}
+
+// parityShare is the predecessor's solar-share function routed through the
+// parity harness: every call in the predecessor's tests comes here. It
+// returns exactly what solarShareW returns.
+func parityShare(t testing.TB, evW, gridW float64, gridFresh bool) float64 {
+	t.Helper()
+	got := solarShareW(evW, gridW, gridFresh)
+	parity.Default.ObserveShare(t, parity.Share{EVW: evW, GridW: gridW, GridFresh: gridFresh, SolarW: got})
+	return got
+}
+
+// parityUpdateSession is the predecessor's session update routed through the
+// parity harness: every call in the predecessor's tests comes here. It
+// returns exactly what updateSession returns, and gives the harness what it
+// was fed and the session it gave, or the record of the session it ended.
+// stream names the sequence of calls the session belongs to. A charger that is
+// not connected, or whose status is not known, keeps its session open.
+func parityUpdateSession(t testing.TB, stream any, p Params, acc SessionAcc, c ChargerState, evW, gridW float64, gridFresh, gone bool, now time.Time) (SessionAcc, *SessionRecord) {
+	t.Helper()
+	next, fin := updateSession(p, acc, c, evW, gridW, gridFresh, gone, now)
+	st := sessionStatus(p, next)
+	if fin != nil {
+		st = SessionStatus{Active: true, KWh: fin.KWh, SolarKWh: fin.SolarKWh, Cost: fin.Cost}
+	}
+	parity.Default.ObserveSession(t, stream, parity.SessionTick{
+		Now: now, Connected: c.Connected, Known: c.Status != StatusUnknown, Plugged: c.Plugged(),
+		EVW: evW, GridW: gridW, GridFresh: gridFresh,
+		TariffImport: p.TariffImport, TariffFeedIn: p.TariffFeedIn, MaxInterval: maxIntegrateDt,
+		Active: st.Active, EnergyWh: st.KWh * 1000, SolarWh: st.SolarKWh * 1000, Cost: st.Cost,
+	})
+	return next, fin
 }
 
 // predecessorFixed are the predecessor's fixed values and rules the parity

@@ -79,7 +79,12 @@ type Config struct {
 	// then required, bounded by Battery, and SoC bounds its optional state of
 	// charge, in percent.
 	BatteryDeclared bool
-	Battery, SoC    Bounds
+	// ImportValue and ExportValue are the site's configured value of a
+	// kilowatt-hour imported and of one exported or forgone, in the site's
+	// currency, which cost is reported at (REQ-COST-COMPONENTS-001.C1,
+	// DEC-ASSUME-FLAT-TARIFF).
+	ImportValue, ExportValue float64
+	Battery, SoC             Bounds
 }
 
 // Threshold is the standing policy's battery threshold, a state of charge in

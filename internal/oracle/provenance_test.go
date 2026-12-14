@@ -13,7 +13,8 @@ import (
 )
 
 // substitution is one line of a predecessor test file changed to route a
-// decision-step call through parityStep.
+// call of its decision step, its solar-share function or its session update
+// through the hook the parity harness observes.
 type substitution struct {
 	file     string
 	line     int
@@ -29,6 +30,19 @@ var substitutions = []substitution{
 	{"review_test.go", 29, "\t\tr, st = Step(p, s, in, st, now)", "\t\tr, st = parityStep(t, &st, p, s, in, st, now)"},
 	{"review_test.go", 53, "\t\t\tr, st = Step(p, s, in, st, now)", "\t\t\tr, st = parityStep(t, &st, p, s, in, st, now)"},
 	{"review_test.go", 102, "\tr, _ := Step(s.p, s.s, s.in, s.st, s.now)", "\tr, _ := parityStep(t, s, s.p, s.s, s.in, s.st, s.now)"},
+	{"session_test.go", 22, "		if got := solarShareW(c.ev, c.grid, c.fresh); got != c.want {", "		if got := parityShare(t, c.ev, c.grid, c.fresh); got != c.want {"},
+	{"session_test.go", 33, "	acc, fin := updateSession(p, acc, c, 2300, 300, true, false, t0)", "	acc, fin := parityUpdateSession(t, \"session\", p, acc, c, 2300, 300, true, false, t0)"},
+	{"session_test.go", 42, "		acc, _ = updateSession(p, acc, c, 2300, 300, true, false, now)", "		acc, _ = parityUpdateSession(t, \"session\", p, acc, c, 2300, 300, true, false, now)"},
+	{"session_test.go", 53, "	acc2, _ := updateSession(p, acc, c, 2300, 300, true, false, now.Add(10*time.Minute))", "	acc2, _ := parityUpdateSession(t, \"session\", p, acc, c, 2300, 300, true, false, now.Add(10*time.Minute))"},
+	{"session_test.go", 60, "	acc, fin = updateSession(p, acc2, c, 0, 0, true, false, now.Add(11*time.Minute))", "	acc, fin = parityUpdateSession(t, \"session\", p, acc2, c, 0, 0, true, false, now.Add(11*time.Minute))"},
+	{"session_test.go", 66, "	acc, _ = updateSession(p, acc, c, 2300, 0, true, false, now.Add(12*time.Minute))", "	acc, _ = parityUpdateSession(t, \"session\", p, acc, c, 2300, 0, true, false, now.Add(12*time.Minute))"},
+	{"session_test.go", 68, "	acc, _ = updateSession(p, acc, c, 2300, 0, true, false, now.Add(12*time.Minute+5*time.Second))", "	acc, _ = parityUpdateSession(t, \"session\", p, acc, c, 2300, 0, true, false, now.Add(12*time.Minute+5*time.Second))"},
+	{"session_test.go", 73, "	acc, fin = updateSession(p, acc, ChargerState{Connected: true, Status: StatusUnknown}, 0, 0, true, false, now.Add(13*time.Minute))", "	acc, fin = parityUpdateSession(t, \"session\", p, acc, ChargerState{Connected: true, Status: StatusUnknown}, 0, 0, true, false, now.Add(13*time.Minute))"},
+	{"session_test.go", 78, "	acc, fin = updateSession(p, acc, ChargerState{}, 0, 0, true, false, now.Add(14*time.Minute))", "	acc, fin = parityUpdateSession(t, \"session\", p, acc, ChargerState{}, 0, 0, true, false, now.Add(14*time.Minute))"},
+	{"session_test.go", 84, "	acc, fin = updateSession(p, acc, ChargerState{Connected: true, Status: StatusAvailable}, 0, 0, true, true, end)", "	acc, fin = parityUpdateSession(t, \"session\", p, acc, ChargerState{Connected: true, Status: StatusAvailable}, 0, 0, true, true, end)"},
+	{"session_test.go", 94, "	acc, _ := updateSession(p, SessionAcc{}, c, 0, 0, true, false, t0)", "	acc, _ := parityUpdateSession(t, \"session\", p, SessionAcc{}, c, 0, 0, true, false, t0)"},
+	{"session_test.go", 96, "	acc, _ = updateSession(p, acc, c, 0, 0, true, false, t0.Add(time.Minute))", "	acc, _ = parityUpdateSession(t, \"session\", p, acc, c, 0, 0, true, false, t0.Add(time.Minute))"},
+	{"session_test.go", 101, "	acc, _ = updateSession(p, acc, c, 0, 0, true, false, t0.Add(2*time.Minute))", "	acc, _ = parityUpdateSession(t, \"session\", p, acc, c, 0, 0, true, false, t0.Add(2*time.Minute))"},
 }
 
 // provenance reads the recorded commit, the predecessor files' hashes and the
@@ -143,14 +157,28 @@ func TestProvenance(t *testing.T) {
 	}
 }
 
-// DEC-REBUILD-WITH-PREDECESSOR-PARITY: each substitution only routes a decision-step call
-// through parityStep, adding the test and the stream and changing nothing else.
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY: each substitution only routes a
+// call through its hook, adding the test and the stream and changing nothing
+// else.
 func TestSubstitutionsOnlyRouteTheDecisionStep(t *testing.T) {
-	route := regexp.MustCompile(`^(.*)parityStep\((s\.t|t), (s|&st), (.*)$`)
+	routes := []struct {
+		re   *regexp.Regexp
+		name string // the predecessor function the hook routes
+		rest int    // the submatch holding the call's own arguments
+	}{
+		{regexp.MustCompile(`^(.*)parityStep\((s\.t|t), (s|&st), (.*)$`), "Step", 4},
+		{regexp.MustCompile(`^(.*)parityShare\(t, (.*)$`), "solarShareW", 2},
+		{regexp.MustCompile(`^(.*)parityUpdateSession\(t, "session", (.*)$`), "updateSession", 2},
+	}
 	for _, s := range substitutions {
-		m := route.FindStringSubmatch(s.routed)
-		if m == nil || m[1]+"Step("+m[4] != s.original || strings.Count(s.original, "Step(") != 1 {
-			t.Errorf("%s:%d: %q is not %q routed through parityStep", s.file, s.line, s.routed, s.original)
+		ok := false
+		for _, r := range routes {
+			if m := r.re.FindStringSubmatch(s.routed); m != nil && m[1]+r.name+"("+m[r.rest] == s.original && strings.Count(s.original, r.name+"(") == 1 {
+				ok = true
+			}
+		}
+		if !ok {
+			t.Errorf("%s:%d: %q is not %q routed through its hook", s.file, s.line, s.routed, s.original)
 		}
 	}
 }

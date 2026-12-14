@@ -12,7 +12,8 @@ import (
 )
 
 // predecessorTests parses the copied test files and returns, for every
-// predecessor test, whether it calls the decision step: directly or through
+// predecessor test, whether it calls the decision step or one of the
+// accounting hooks: directly or through
 // any function or method of the test files that does. The analysis is by name
 // and so over-approximates, which only ever counts a test as calling.
 func predecessorTests(t *testing.T) map[string]bool {
@@ -48,7 +49,9 @@ func predecessorTests(t *testing.T) map[string]bool {
 			})
 		}
 	}
-	calls := map[string]bool{"parityStep": true}
+	// The hooks of the decision step and of the accounting calls: a test that
+	// reaches either is compared with the core.
+	calls := map[string]bool{"parityStep": true, "parityShare": true, "parityUpdateSession": true}
 	for changed := true; changed; {
 		changed = false
 		for fn, names := range refs {
@@ -126,6 +129,14 @@ func TestRegistryEntriesAreValid(t *testing.T) {
 			continue // reported by TestRegistryCoversEveryPredecessorTest
 		}
 		name = key
+		if len(e.AccountKeys) > 0 && !e.Accounts {
+			t.Errorf("%s cites accounting divergences but does not compare its accounting", name)
+		}
+		for _, k := range e.AccountKeys {
+			if !listed[k] {
+				t.Errorf("%s rests its accounting on %q, which DEC-PREDECESSOR-DIVERGENCES does not list", name, k)
+			}
+		}
 		switch e.Status {
 		case parity.Compared:
 			if !calls {

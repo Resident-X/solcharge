@@ -23,6 +23,48 @@ func (c Classes) plus(o Classes, scale float64) Classes {
 	return Classes{c.SolarWh + o.SolarWh*scale, c.IntendedWh + o.IntendedWh*scale, c.UnintendedWh + o.UnintendedWh*scale}
 }
 
+// Cost is money in the site's configured currency, in the components it is
+// reported in: a load's intended and unintended import each valued at the
+// site's configured import value, and its solar at the configured export
+// value (REQ-COST-COMPONENTS-001.C1). It accumulates interval by interval at
+// the values in force for each interval, so a later change of a value never
+// revalues past energy (REQ-COST-COMPONENTS-001.C2).
+type Cost struct {
+	IntendedImport, UnintendedImport, Solar float64
+}
+
+// Sum is the cost of all three components.
+func (c Cost) Sum() float64 { return c.IntendedImport + c.UnintendedImport + c.Solar }
+
+func (c Cost) plus(o Cost, scale float64) Cost {
+	return Cost{c.IntendedImport + o.IntendedImport*scale, c.UnintendedImport + o.UnintendedImport*scale, c.Solar + o.Solar*scale}
+}
+
+// priced is the cost of e at the given values per kilowatt-hour.
+func priced(e Classes, importValue, exportValue float64) Cost {
+	return Cost{
+		IntendedImport:   e.IntendedWh / 1000 * importValue,
+		UnintendedImport: e.UnintendedWh / 1000 * importValue,
+		Solar:            e.SolarWh / 1000 * exportValue,
+	}
+}
+
+// Session is the energy of one session of a load (DEF-SESSION), in the three
+// classes and as cost; the classes add up to the session's energy
+// (REQ-SESSION-RECORD-001.C1). End is zero while the session is open.
+type Session struct {
+	Load       string
+	Start, End time.Time
+	Energy     Classes
+	Cost       Cost
+}
+
+// EnergyWh is the session's energy in watt-hours, the sum of its classes.
+func (s Session) EnergyWh() float64 { return s.Energy.Sum() }
+
+// DefaultSessions is the length of [Ledger.Sessions] when none is configured.
+const DefaultSessions = 20
+
 // Losses are unintended import and missed surplus in watt-hours, each broken
 // down by the binding constraint of the decision in force when the energy was
 // drawn or exported (REQ-LOSS-BY-CONSTRAINT-001, DEC-LOSSES-BY-BINDING-CONSTRAINT).
@@ -57,6 +99,9 @@ func (l Losses) plus(o Losses, scale float64) Losses {
 // total, with its losses by binding constraint.
 type Totals struct {
 	Today, Total Classes
+	// TodayCost and TotalCost are the cost of Today and Total
+	// (REQ-COST-COMPONENTS-001.C1).
+	TodayCost, TotalCost Cost
 	// TodayLosses and TotalLosses are the unintended import and missed
 	// surplus of Today and Total, by binding constraint.
 	TodayLosses, TotalLosses Losses
@@ -129,6 +174,14 @@ type Ledger struct {
 	// MaxUnaccounted is the configured length of Unaccounted; a value
 	// below one gives [DefaultUnaccounted].
 	MaxUnaccounted int `json:"-"`
+	// Open is each load's session in progress and Sessions the ended ones,
+	// the newest last, at most MaxSessions of them (REQ-SESSION-RECORD-001.C1).
+	// They are kept with the totals, so a session survives a restart.
+	Open     map[string]Session
+	Sessions []Session
+	// MaxSessions is the configured length of Sessions; a value below one
+	// gives [DefaultSessions].
+	MaxSessions int `json:"-"`
 	// RestartedAt is when counting restarted from zero because the stored
 	// record was missing or unreadable, zero otherwise
 	// (REQ-RECORDS-PERSIST-001.C2). It is set by the caller that read the
@@ -137,6 +190,9 @@ type Ledger struct {
 
 	start map[string]entitlement
 	seen  map[string]bool
+	// importValue and exportValue are the site's values per kilowatt-hour in
+	// force at the decision last accounted (REQ-COST-COMPONENTS-001.C2).
+	importValue, exportValue float64
 }
 
 // LedgerLoad is one controlled load's part of an accounting step.
@@ -208,6 +264,7 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 	}
 	next := account(prev, sc, si, loads, bound, loc, now)
 	next.settleMeters(prev, loads, now, loc)
+	next.updateSessions(loads, now)
 	return next
 }
 
@@ -218,7 +275,12 @@ func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		loc = time.UTC
 	}
 	next := Ledger{At: now, Day: prev.Day, Loads: map[string]Totals{}, Site: prev.Site, start: map[string]entitlement{},
-		seen: map[string]bool{}, MaxUnaccounted: prev.MaxUnaccounted}
+		seen: map[string]bool{}, MaxUnaccounted: prev.MaxUnaccounted,
+		Open: map[string]Session{}, Sessions: prev.Sessions, MaxSessions: prev.MaxSessions,
+		importValue: sc.ImportValue, exportValue: sc.ExportValue}
+	for n, o := range prev.Open {
+		next.Open[n] = o
+	}
 	for n, t := range prev.Loads {
 		next.Loads[n] = t
 	}
@@ -229,10 +291,10 @@ func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 	if !next.Day.Equal(dayStart) {
 		next.Day = dayStart
 		for n, t := range next.Loads {
-			t.Today, t.TodayLosses = Classes{}, Losses{}
+			t.Today, t.TodayCost, t.TodayLosses = Classes{}, Cost{}, Losses{}
 			next.Loads[n] = t
 		}
-		next.Site.Today, next.Site.TodayLosses = Classes{}, Losses{}
+		next.Site.Today, next.Site.TodayCost, next.Site.TodayLosses = Classes{}, Cost{}, Losses{}
 		next.Site.BatteryImportWh.Today = 0
 	}
 
@@ -320,12 +382,54 @@ func (l *Ledger) record(a accounted, dt time.Duration, today float64) {
 		UnintendedByBinding: map[Binding]float64{a.ent.binding: e.UnintendedWh},
 		MissedByBinding:     map[Binding]float64{a.ent.binding: meterWh(a.missedW, dt)},
 	}
-	t := l.Loads[a.name]
-	t.Total, t.TotalLosses = t.Total.plus(e, 1), t.TotalLosses.plus(loss, 1)
-	t.Today, t.TodayLosses = t.Today.plus(e, today), t.TodayLosses.plus(loss, today)
-	l.Loads[a.name] = t
-	l.Site.Total, l.Site.TotalLosses = l.Site.Total.plus(e, 1), l.Site.TotalLosses.plus(loss, 1)
-	l.Site.Today, l.Site.TodayLosses = l.Site.Today.plus(e, today), l.Site.TodayLosses.plus(loss, today)
+	l.add(a.name, e, loss, today)
+}
+
+// add adds energy e and its losses to a load's totals, the site's and the
+// load's open session, and its cost at the values in force
+// (REQ-COST-COMPONENTS-001.C2). today is the share of it on today's side of
+// local midnight; a session is one record, whole.
+func (l *Ledger) add(name string, e Classes, loss Losses, today float64) {
+	c := priced(e, l.importValue, l.exportValue)
+	t := l.Loads[name]
+	t.Total, t.TotalCost, t.TotalLosses = t.Total.plus(e, 1), t.TotalCost.plus(c, 1), t.TotalLosses.plus(loss, 1)
+	t.Today, t.TodayCost, t.TodayLosses = t.Today.plus(e, today), t.TodayCost.plus(c, today), t.TodayLosses.plus(loss, today)
+	l.Loads[name] = t
+	l.Site.Total, l.Site.TotalCost, l.Site.TotalLosses = l.Site.Total.plus(e, 1), l.Site.TotalCost.plus(c, 1), l.Site.TotalLosses.plus(loss, 1)
+	l.Site.Today, l.Site.TodayCost, l.Site.TodayLosses = l.Site.Today.plus(e, today), l.Site.TodayCost.plus(c, today), l.Site.TodayLosses.plus(loss, today)
+	if s, ok := l.Open[name]; ok {
+		s.Energy, s.Cost = s.Energy.plus(e, 1), s.Cost.plus(c, 1)
+		l.Open[name] = s
+	}
+}
+
+// updateSessions opens a session for a load that is available and has none,
+// and ends the session of one that is not, at this decision. A load that is
+// lost keeps its session as it is, and one declared always available has none
+// (REQ-SESSION-RECORD-001.C1, DEF-SESSION). Ended sessions are kept newest
+// last, at most the configured length.
+func (l *Ledger) updateSessions(loads []LedgerLoad, now time.Time) {
+	for _, ld := range loads {
+		if ld.Cfg.Load.AlwaysAvailable || ld.Cfg.lost(ld.In, now) {
+			continue
+		}
+		s, open := l.Open[ld.Name]
+		switch {
+		case ld.In.Available && !open:
+			l.Open[ld.Name] = Session{Load: ld.Name, Start: now}
+		case !ld.In.Available && open:
+			s.End = now
+			delete(l.Open, ld.Name)
+			l.Sessions = append(append([]Session(nil), l.Sessions...), s)
+			n := l.MaxSessions
+			if n < 1 {
+				n = DefaultSessions
+			}
+			if len(l.Sessions) > n {
+				l.Sessions = append([]Session(nil), l.Sessions[len(l.Sessions)-n:]...)
+			}
+		}
+	}
 }
 
 // accounted is one load's draw in the interval and its attribution in watts.

@@ -26,6 +26,8 @@ site:
   import_limit_w: LIMIT_W
   import_limit_time: 45s
   fallback_grace: 3m
+  import_value: 0.30
+  export_value: 0.05
   grid:
     topic: meter/grid
     unit: W

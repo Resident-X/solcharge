@@ -68,7 +68,11 @@ type Site struct {
 	// FallbackGrace is how long data may stay stale before a load not
 	// entitled to grid draw is stopped.
 	FallbackGrace time.Duration
-	Grid          Binding
+	// ImportValue and ExportValue are the site's value of a kilowatt-hour
+	// imported and of one exported, in its currency, which cost is reported
+	// at (REQ-COST-COMPONENTS-001.C2, DEC-ASSUME-FLAT-TARIFF).
+	ImportValue, ExportValue float64
+	Grid                     Binding
 	// Solar is the site's solar generation, an optional measurement: its
 	// Topic is empty when the file binds none. Surplus never depends on it
 	// (REQ-SITE-MEASUREMENTS-001.C2).
@@ -275,7 +279,7 @@ var (
 	batteryKeys = []string{"power", "state_of_charge"}
 	socKeys     = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
 	brokerKeys  = []string{"url", "username", "password_file"}
-	siteKeys    = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "grid", "solar", "battery"}
+	siteKeys    = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "import_value", "export_value", "grid", "solar", "battery"}
 	sourceKeys  = []string{"topic", "field", "unit", "scale", "sign"}
 	bindingKeys = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	loadKeys    = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
@@ -285,6 +289,10 @@ var (
 
 // noDefault is why a safety-bounding value must be set (OBL-SAFETY-001.C3).
 const noDefault = "; it bounds safety, so it has no default and must be set in the file"
+
+// tariffNoDefault is why the site's tariff must be set: it is the site's own
+// figure.
+const tariffNoDefault = "; it is the site's own tariff, so it has no default and must be set in the file"
 
 // ReadFile reads and checks the file at path against the device types in reg.
 // The error is a [Report] when the file was read but refused.
@@ -393,6 +401,14 @@ func readSite(s *section) Site {
 	}
 	if st.FallbackGrace, ok = s.duration("fallback_grace", false); !ok && !s.has("fallback_grace") {
 		s.missing("fallback_grace", "how long data may stay stale before a load is stopped"+noDefault)
+	}
+	// The tariff is the site's own figure, not a tuning value: both are
+	// required, each zero or more, and neither has a default.
+	if st.ImportValue, ok = s.atLeast("import_value", 0, false); !ok && !s.has("import_value") {
+		s.missing("import_value", "the value of a kilowatt-hour imported, in the site's currency (0 or more)"+tariffNoDefault)
+	}
+	if st.ExportValue, ok = s.atLeast("export_value", 0, false); !ok && !s.has("export_value") {
+		s.missing("export_value", "the value of a kilowatt-hour exported, in the site's currency (0 or more)"+tariffNoDefault)
 	}
 	st.Grid = readBinding(s.sub("grid", bindingKeys), "the broker topic the site's grid measurement is read from must be set", "")
 	if s.has("solar") {

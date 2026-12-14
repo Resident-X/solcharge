@@ -63,6 +63,9 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		Grid:   site.Bounds{MaxAge: in.site.Grid.Freshness, Min: in.site.Grid.MinW, Max: in.site.Grid.MaxW},
 		MaxGap: t.MaxGap,
 		Smooth: t.SmoothWindow,
+
+		ImportValue: in.site.ImportValue,
+		ExportValue: in.site.ExportValue,
 	}
 	if b := in.site.Battery; b.Topic != "" {
 		soc := in.site.BatterySoC

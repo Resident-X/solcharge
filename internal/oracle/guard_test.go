@@ -37,6 +37,11 @@ func within(p, root string) bool { return p == root || strings.HasPrefix(p, root
 // it, from a non-test file outside the parity and oracle packages: product code
 // never depends on the harness, while any test may.
 //
+// The solar-share function and the session update, which the oracle's tests
+// reach only through parityShare and parityUpdateSession, are guarded the same
+// way in its test files, so no accounting test is left outside the comparison
+// (REQ-INTENDED-IMPORT-001, DEC-REBUILD-WITH-PREDECESSOR-PARITY).
+//
 // The guard on the core's decision step is in internal/core/safetycheck; this
 // half is removed with the oracle.
 func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []string {
@@ -54,32 +59,47 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 	if path.Dir(rel) != "internal/oracle" || f.Name.Name != "oracle" {
 		return out
 	}
+	isTest := strings.HasSuffix(rel, "_test.go")
 	for _, decl := range f.Decls {
 		fd, _ := decl.(*ast.FuncDecl)
-		called := map[ast.Expr]bool{}
-		if fd != nil && fd.Recv == nil && fd.Name.Name == "parityStep" {
-			called = callFuns(decl) // the one sanctioned caller, calls only
-		}
-		own := (*ast.Ident)(nil)
-		if fd != nil && fd.Recv == nil && fd.Name.Name == "Step" && !strings.HasSuffix(rel, "_test.go") {
-			own = fd.Name
-		}
-		sels := map[*ast.Ident]bool{}
-		ast.Inspect(decl, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok {
-				sels[sel.Sel] = true
-				return true
+		for name, hook := range guardedCalls {
+			if name != "Step" && !isTest {
+				continue // the predecessor's own code calls its own functions
 			}
-			id, ok := n.(*ast.Ident)
-			if !ok || id.Name != "Step" || id == own || sels[id] || called[id] || id.Obj != nil && id.Obj.Kind != ast.Fun {
-				return true
+			called := map[ast.Expr]bool{}
+			if fd != nil && fd.Recv == nil && fd.Name.Name == hook {
+				called = callFuns(decl) // the one sanctioned caller, calls only
 			}
-			out = append(out, fset.Position(id.Pos()).String()+": calls the predecessor's decision step other than through parityStep")
-			return true
-		})
+			own := (*ast.Ident)(nil)
+			if fd != nil && fd.Recv == nil && fd.Name.Name == name && !isTest {
+				own = fd.Name
+			}
+			sels := map[*ast.Ident]bool{}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					sels[sel.Sel] = true
+					return true
+				}
+				id, ok := n.(*ast.Ident)
+				if !ok || id.Name != name || id == own || sels[id] || called[id] || id.Obj != nil && id.Obj.Kind != ast.Fun {
+					return true
+				}
+				out = append(out, fset.Position(id.Pos()).String()+": calls the predecessor's "+guardedWhat[name]+" other than through "+hook)
+				return true
+			})
+		}
 	}
 	return out
 }
+
+// guardedCalls are the predecessor's functions the oracle's tests may reach
+// only through a hook the parity harness observes: its decision step, its
+// solar-share function and its session update. Its decision step is guarded
+// in every file of the oracle's package; the other two in its tests, since its
+// own code calls them from inside the decision step.
+var guardedCalls = map[string]string{"Step": "parityStep", "solarShareW": "parityShare", "updateSession": "parityUpdateSession"}
+
+var guardedWhat = map[string]string{"Step": "decision step", "solarShareW": "solar-share function", "updateSession": "session update"}
 
 // callFuns collects every expression that is the function of a call within
 // the node: the only position in which parityStep may name Step.
@@ -197,6 +217,14 @@ func TestDecisionStepGuardCatchesBypasses(t *testing.T) {
 		{"an external test package imports the harness", "internal/x/x_test.go", "package x_test\nimport \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = parity.Default", 0},
 		{"an oracle file imports the harness", "internal/oracle/x.go", "package oracle\nimport \"github.com/Resident-X/solcharge/internal/parity\"\nvar g = parity.Default", 0},
 		{"the hook", "internal/oracle/parity_hook_test.go", "package oracle\n" + hook, 0},
+		{"a direct solar-share call in an oracle test", "internal/oracle/x_test.go", "package oracle\nfunc f() { solarShareW(1, 2, true) }", 1},
+		{"a direct session update in an oracle test", "internal/oracle/x_test.go", "package oracle\nfunc f() { updateSession(p, a, c, 1, 2, true, false, now) }", 1},
+		{"the session update held as a value in an oracle test", "internal/oracle/x_test.go", "package oracle\nvar g = updateSession", 1},
+		{"the share hook calls the share function", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityShare(a, b, c int) { solarShareW(a, b, c) }", 0},
+		{"the share hook holds the share function as a value", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityShare(a, b, c int) { keep(solarShareW) }", 1},
+		{"the share hook calls the session update", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityShare(a, b, c int) { updateSession(a) }", 1},
+		{"the session hook calls the session update", "internal/oracle/parity_hook_test.go", "package oracle\nfunc parityUpdateSession(a int) { updateSession(a) }", 0},
+		{"the predecessor's own session code calls its functions", "internal/oracle/session.go", "package oracle\nfunc updateSession(a int) { solarShareW(a) }", 0},
 		{"Step's own declaration", "internal/oracle/engine.go", "package oracle\nfunc Step(p, s, in, st, now int) {}", 0},
 		{"other steps and fields", "internal/oracle/x_test.go", "package oracle\nfunc f(s *site) { s.step() }\nfunc g() { r.Step = 1 }", 0},
 	}

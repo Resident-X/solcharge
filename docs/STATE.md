@@ -21,9 +21,11 @@ further named sections.
 
 `sections.energy` is the energy ledger: `At` (the last decision it counts),
 `Loads` and `Site` (each load's and the site's energy in watt-hours by class,
-for today and in total, with unintended import and missed surplus by binding
+for today and in total, with their cost and unintended import and missed surplus by binding
 constraint), `Meters` (each load's device meter baseline, and the guaranteed
-draw in force, `guaranteed_w`) and `Unaccounted` (the latest
+draw in force, `guaranteed_w`), `Open` and `Sessions` (each load's session in
+progress and its ended sessions, the latest `session_history_len` of them, each
+with its energy by class and its cost) and `Unaccounted` (the latest
 `unaccounted_list_len` intervals no device meter could cover, each with its
 load, start, end and reason). A missing or unreadable record restarts counting
 from zero, which the system reports once in its log.
