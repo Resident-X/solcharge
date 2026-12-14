@@ -446,3 +446,111 @@ func TestReportedGapsOfAMeterlessDeviceSurviveARestart(t *testing.T) {
 		t.Errorf("the restart's gap is %+v, want from the last decision before it", last)
 	}
 }
+
+// lostRun is a lost-link gap of the load "car" after a steady forced run of
+// 2000 W: a lost decision every 10 minutes from its last observed one, the
+// forced guarantee at decision i given by guarantee[i] (a lapse is a zero),
+// settled 10 s after the last by a decision whose guarantee is after, with
+// 3000 Wh on the meter over the gap. A decision 10 s later closes the
+// interval. The system restarts after decision restartAfter (none when
+// negative), with forget applied to the saved ledger first. It gives the
+// ledger before the gap and the one after.
+func lostRun(t *testing.T, guarantee []float64, after float64, restartAfter int, forget func(*core.Meter)) (core.Ledger, core.Ledger) {
+	t.Helper()
+	l, at, meter := steady(core.Ledger{}, 0, 0, 4, 1000, 2000)
+	before := l
+	at += 10*time.Minute - 10*time.Second // 10 minutes after the last observed decision
+	for i, g := range guarantee {
+		l = account(l, gapTick{at: at, drawW: 1000, lost: true, forcedW: g})
+		if i == restartAfter {
+			if forget != nil {
+				m := l.Meters["car"]
+				forget(&m)
+				l.Meters["car"] = m
+			}
+			l = restarted(t, l)
+		}
+		at += 10 * time.Minute
+	}
+	at -= 10*time.Minute - 10*time.Second
+	meter += 3000 + wh(1000)
+	r := account(l, gapTick{at: at, drawW: 1000, meterWh: meter, forcedW: after})
+	meter += wh(1000)
+	r = account(r, gapTick{at: at + 10*time.Second, drawW: 1000, meterWh: meter, forcedW: after})
+	return before, r
+}
+
+// wantGapIntended is the energy a gap's guarantee covers: the last observed
+// guarantee (2000 W) for the first 10 minutes, each lost decision's for the 10
+// minutes after it and the last one's for the 10 s to the settling decision,
+// capped by the 3000 Wh the meter showed.
+func wantGapIntended(guarantee ...float64) float64 {
+	w := 2000.0
+	for i, g := range guarantee {
+		if i == len(guarantee)-1 {
+			w += g / 60
+		} else {
+			w += g
+		}
+	}
+	return min(3000, w/6)
+}
+
+func checkGapFigures(t *testing.T, before, r core.Ledger, wantIntended float64, binding core.Binding) {
+	t.Helper()
+	b, a := before.Loads["car"], r.Loads["car"]
+	near(t, "intended import", a.Total.IntendedWh-b.Total.IntendedWh, wantIntended)
+	near(t, "total's rise", a.Total.Sum()-b.Total.Sum(), 3000+2*wh(1000))
+	near(t, "solar's rise", a.Total.SolarWh-b.Total.SolarWh, 2*wh(1000))
+	near(t, "unintended import under the gap's binding", a.TotalLosses.UnintendedByBinding[binding], 3000-wantIntended)
+	bindingsClose(t, r)
+	neverBack(t, before, r)
+}
+
+// SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1: a guarantee that lapses at a
+// decision inside a lost-link gap is credited only for the time it was in
+// force, the rest is unintended import under the lost-link binding, never
+// solar.
+func TestLapseInsideGapCreditsOnlyTheTimeInForce(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		guarantee []float64
+	}{
+		{"lapses at the second decision and stays lapsed (the probe)", []float64{2000, 0, 0, 0}},
+		{"lapses and returns inside the gap", []float64{2000, 0, 2000, 2000}},
+		{"steady across the gap keeps its figures", []float64{2000, 2000, 2000, 2000}},
+		{"covered at every decision up to the settling one", []float64{2000, 2000}},
+		{"lapsed at the first decision", []float64{0, 0, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, r := lostRun(t, tc.guarantee, 2000, -1, nil)
+			checkGapFigures(t, before, r, wantGapIntended(tc.guarantee...), core.BindingLost)
+		})
+	}
+	// boundary: the settling decision's own guarantee starts the next
+	// interval, not the gap, so it neither adds to nor takes from the gap
+	for _, after := range []float64{0, 2000, 5000} {
+		before, r := lostRun(t, []float64{2000, 0, 0}, after, -1, nil)
+		checkGapFigures(t, before, r, wantGapIntended(2000, 0, 0), core.BindingLost)
+	}
+}
+
+// SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1: a lapse seen before a
+// restart in the middle of a gap is still counted after it, from the state
+// file; one written before the record existed falls back to the lesser of the
+// guarantee before and after.
+func TestLapseBeforeARestartInTheGapIsStillCounted(t *testing.T) {
+	// the lapse is at the second decision and the system restarts after it
+	before, r := lostRun(t, []float64{2000, 0, 2000, 2000}, 2000, 1, nil)
+	checkGapFigures(t, before, r, wantGapIntended(2000, 0, 0, 2000), core.BindingFailSafe)
+	// near miss: a guarantee steady across a restart in the middle is credited
+	// as if there had been none
+	before, r = lostRun(t, []float64{2000, 2000, 2000, 2000}, 2000, 1, nil)
+	checkGapFigures(t, before, r, wantGapIntended(2000, 2000, 2000, 2000), core.BindingFailSafe)
+	// boundary: a file without the in-gap record keeps the lesser of the
+	// guarantee before and after over the whole gap
+	before, r = lostRun(t, []float64{2000, 0, 2000, 2000}, 2000, 1, func(m *core.Meter) {
+		m.GapAt, m.GapGuaranteedW, m.GapCoveredWh = time.Time{}, 0, 0
+	})
+	checkGapFigures(t, before, r, min(3000, 2000.0*(40+1.0/6)/60), core.BindingFailSafe)
+}

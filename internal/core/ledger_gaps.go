@@ -39,10 +39,41 @@ type Meter struct {
 	// LastSeen is the load's last observed decision.
 	LastSeen time.Time `json:"last_seen"`
 
+	// The open gap's record of the decisions inside it, kept in the state
+	// file so a restart in the middle of a gap still counts a lapse seen
+	// before it (REQ-UNOBSERVED-ENERGY-001.C2). GapAt is the last decision
+	// inside the gap (zero when none), GapGuaranteedW the guaranteed draw it
+	// set, and GapCoveredWh the energy the guarantee in force at the start of
+	// each earlier stretch covers, up to GapAt. A file written before these
+	// existed holds zero, and the gap is judged by the lesser of the draw
+	// before and after.
+	GapAt          time.Time `json:"gap_at"`
+	GapGuaranteedW float64   `json:"gap_guaranteed_w"`
+	GapCoveredWh   float64   `json:"gap_covered_wh"`
+
 	// The open gap: the load not observed since GapStart. A restart opens
-	// one for every load ([Restore]).
-	gap, gapLost, gapRestart bool
-	gapStart                 time.Time
+	// one for every load ([Restore]); gapDowntime is that restart's downtime
+	// not yet credited.
+	gap, gapLost, gapRestart, gapDowntime bool
+	gapStart                              time.Time
+}
+
+// gapStretch is the stretch of the open gap that ends at a decision: where it
+// starts and the guarantee in force at its start. g is the guaranteed draw
+// that decision sets. The stretch before the first decision inside the gap
+// starts at the last observed decision with the last observed guarantee; one
+// across a restart's downtime, or a whole gap with no decision inside it that
+// ends at the settling decision (settling), takes the lesser of the guarantee
+// before and after (REQ-UNOBSERVED-ENERGY-001.C2).
+func (m Meter) gapStretch(g float64, settling bool) (time.Time, float64) {
+	from, w := m.GapAt, m.GapGuaranteedW
+	if m.GapAt.IsZero() {
+		from, w = m.gapStart, m.GuaranteedW
+	}
+	if settling && m.GapAt.IsZero() || m.gapDowntime {
+		w = math.Min(w, g)
+	}
+	return from, math.Max(0, w)
 }
 
 // Interval is a stretch of time the device meter could not account for.
@@ -79,7 +110,7 @@ func Restore(saved Ledger, maxUnaccounted, maxSessions int, sessionLoads []strin
 	l.Meters = map[string]Meter{}
 	for n, m := range saved.Meters {
 		if !m.LastSeen.IsZero() {
-			m.gap, m.gapRestart, m.gapStart = true, true, m.LastSeen
+			m.gap, m.gapRestart, m.gapDowntime, m.gapStart = true, true, true, m.LastSeen
 		}
 		l.Meters[n] = m
 	}
@@ -131,6 +162,17 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
 		if m.gap && ld.Cfg.lost(ld.In, now) {
 			m.gapLost = true
 		}
+		if m.gap {
+			from, w := m.gapStretch(g, false)
+			m.GapCoveredWh += w * math.Max(0, now.Sub(from).Hours())
+			// Across a restart's downtime nothing shows when the guarantee
+			// ended, so the lesser figure goes on until a decision sees more.
+			next := g
+			if m.gapDowntime {
+				next = w
+			}
+			m.GapAt, m.GapGuaranteedW, m.gapDowntime = now, next, false
+		}
 		l.Meters[name] = m
 		return
 	}
@@ -162,14 +204,19 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
 	if usable {
 		m.Valid, m.Wh, m.At, m.AccountedWh = true, ld.Energy.Value, now, l.Loads[name].Total.Sum()
 	}
-	m.gap, m.gapLost, m.gapRestart, m.gapStart = false, false, false, time.Time{}
+	m.gap, m.gapLost, m.gapRestart, m.gapDowntime, m.gapStart = false, false, false, false, time.Time{}
+	m.GapAt, m.GapGuaranteedW, m.GapCoveredWh = time.Time{}, 0, 0
 	m.GuaranteedW = g
 	l.Meters[name] = m
 }
 
 // settleResidual adds the meter's increase not explained by measured power as
-// import. A gap's residual counts as intended up to the lesser of the
-// guaranteed draw before and after, both non-zero, times the gap's length.
+// import. A gap's residual counts as intended only up to what the guarantee
+// covered: each stretch of the gap at the guarantee in force at its start,
+// the first at the last observed one, so a guarantee that lapsed inside the
+// gap is credited only for the time it was in force; a gap with no decision
+// inside it keeps the lesser of the guarantee before and after
+// (REQ-UNOBSERVED-ENERGY-001.C2).
 func (l *Ledger) settleResidual(ld LedgerLoad, m *Meter, g float64, now, dayStart, from time.Time) {
 	residual := (ld.Energy.Value - m.Wh) - (l.Loads[ld.Name].Total.Sum() - m.AccountedWh)
 	if residual < 0 {
@@ -188,9 +235,9 @@ func (l *Ledger) settleResidual(ld LedgerLoad, m *Meter, g float64, now, dayStar
 		if m.gapLost && !m.gapRestart {
 			binding = BindingLost
 		}
-		if m.GuaranteedW > 0 && g > 0 {
-			intended = math.Min(residual, math.Min(m.GuaranteedW, g)*now.Sub(from).Hours())
-		}
+		last, w := m.gapStretch(g, true)
+		covered := m.GapCoveredWh + w*math.Max(0, now.Sub(last).Hours())
+		intended = math.Min(residual, covered)
 	}
 	today := 1.0
 	if span := now.Sub(from); span > 0 && from.Before(dayStart) {
