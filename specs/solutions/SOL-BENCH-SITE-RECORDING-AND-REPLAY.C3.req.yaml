@@ -1,0 +1,12 @@
+id: SOL-BENCH-SITE-RECORDING-AND-REPLAY.C3
+type: criterion
+title: Real measurements stay apart from simulated draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A recording made while loads are simulated stores real site measurements separately from simulated draw, so a replay is never given simulated draw as measured site data; out of scope: the live simulation itself, which this criterion does not cover.
+links:
+  - target: SOL-BENCH-SITE-RECORDING-AND-REPLAY
+    type: criterion-of

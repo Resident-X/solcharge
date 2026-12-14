@@ -1,0 +1,12 @@
+id: SOL-BENCH-COMPARE-AND-RATIO-SWEEP.C4
+type: criterion
+title: The report gives every scenario row its values and a verdict
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A test fails unless the report gives, for every scenario row, the scenario identifier, score name, baseline value, candidate value, difference and one verdict word from the fixed set change, no change and ranking differs, so a maintainer or AI agent can act on it without reading the source. Does not cover a graphical view.
+links:
+  - target: SOL-BENCH-COMPARE-AND-RATIO-SWEEP
+    type: criterion-of

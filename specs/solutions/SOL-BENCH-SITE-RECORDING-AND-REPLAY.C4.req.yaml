@@ -1,0 +1,12 @@
+id: SOL-BENCH-SITE-RECORDING-AND-REPLAY.C4
+type: criterion
+title: The repository holds no recorded site data
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A fast test scans the repository for recorded site data and for address, hostname and device-identifier patterns and finds none; fixtures are synthetic only. Not applicable to data outside the repository.
+links:
+  - target: SOL-BENCH-SITE-RECORDING-AND-REPLAY
+    type: criterion-of

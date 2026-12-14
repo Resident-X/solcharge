@@ -1,0 +1,23 @@
+id: SOL-BENCH-RECORDED-DAY-COMPARISON
+type: deliverable
+category: solution
+title: The benchmark compares a candidate and baseline on private recorded days and skips without them
+status: active
+version: 1
+text: |
+  Recorded days from the location supplied at run time join the comparison and the check that real and generated days rank a change alike; without them those runs skip and report as skipped.
+links:
+  - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C1
+    type: targets
+  - target: SOL-BENCH-COMPARE-AND-RATIO-SWEEP
+    type: depends-on
+  - target: SOL-BENCH-SITE-RECORDING-AND-REPLAY
+    type: depends-on
+  - target: TSK-BENCHMARK.C1
+    type: derives-from

@@ -1,0 +1,12 @@
+id: SOL-BENCH-BATTERY-SURPLUS-SCENARIOS.C2
+type: criterion
+title: Discharge prompts reduction and never a raise
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  While the battery discharges in a scenario, no load's surplus-drawn power is raised and it is reduced as for the same grid import. Does not cover house-load cycling.
+links:
+  - target: SOL-BENCH-BATTERY-SURPLUS-SCENARIOS
+    type: criterion-of

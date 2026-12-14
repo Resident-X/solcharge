@@ -1,0 +1,12 @@
+id: SOL-BENCH-COMPARE-AND-RATIO-SWEEP.C1
+type: criterion
+title: Per-scenario and total differences are reported for each score
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For a candidate and baseline, each either a set of tuning values run in-process or a stored per-scenario score file, the per-scenario and total difference in every benchmark score is reported, with tuning chosen without code changes and scores taken from the ledger. Out of scope: comparison with the predecessor's engine, which stays in the parity area.
+links:
+  - target: SOL-BENCH-COMPARE-AND-RATIO-SWEEP
+    type: criterion-of

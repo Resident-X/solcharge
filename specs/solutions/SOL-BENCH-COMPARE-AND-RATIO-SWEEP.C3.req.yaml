@@ -1,0 +1,12 @@
+id: SOL-BENCH-COMPARE-AND-RATIO-SWEEP.C3
+type: criterion
+title: Ranking is compared across the configured ratio range
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The benchmark scores at the stated reference ratio, repeats the ranking over every import-to-export ratio in the configured range, and reports each ratio where the ranking differs. Not in scope: recorded days.
+links:
+  - target: SOL-BENCH-COMPARE-AND-RATIO-SWEEP
+    type: criterion-of

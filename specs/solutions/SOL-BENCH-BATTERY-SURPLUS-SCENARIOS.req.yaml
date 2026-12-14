@@ -1,0 +1,35 @@
+id: SOL-BENCH-BATTERY-SURPLUS-SCENARIOS
+type: deliverable
+category: solution
+title: Battery scenarios prove charging counts as surplus and discharge as import
+status: active
+version: 1
+text: |
+  Generated battery scenarios, including a battery that follows the meter and one that does not yield, prove the core's battery surplus rules over whole days.
+links:
+  - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: REQ-BATTERY-SURPLUS-001.C1
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C2
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C3
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C4
+    type: targets
+  - target: SOL-BENCH-SCENARIO-GENERATOR
+    type: depends-on
+  - target: TSK-BENCHMARK.C1
+    type: derives-from

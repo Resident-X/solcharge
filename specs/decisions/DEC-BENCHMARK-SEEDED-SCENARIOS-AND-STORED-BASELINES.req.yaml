@@ -1,0 +1,35 @@
+id: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
+type: decision
+category: tactical
+title: Benchmark scenarios are seeded and self-contained, and a baseline is a tuning set or a stored score file
+status: active
+version: 1
+text: |
+  A benchmark scenario is identified by its condition class and an integer seed and is generated with a self-contained, fixed-order random sequence, so the same identifier gives the same scenario on every platform. A candidate and a baseline are each either a set of tuning values run in the same process, or a stored per-scenario score file made earlier by another version of the control, so any control version can be scored against another. The benchmark is a harness over the existing core and ledger: its scores come from the ledger. The full sweep, the import-to-export ratio sweep and the recorded-day runs are slow; a few-scenario subset stays in the fast suite. Comparison with the predecessor's engine stays inside the parity area.
+rationale: |
+  ## Context
+  The maintainer must score a control change against another without a real site (PER-MAINTAINER-001.C1), and the next phase (multi-load control) is judged on the same benchmark. Scenario identity and the baseline interface are the two choices a later session would otherwise reopen.
+
+  ## Trade-offs
+  A self-contained sequence costs a few lines of code but removes any dependence on a standard-library generator whose stream may change between releases or differ by platform. Allowing a stored score file as a baseline lets a change in code, not only in tuning values, be scored, at the cost of keeping score files per scenario set. Keeping the oracle comparison in the parity area leaves the oracle-import guard unamended.
+
+  ## Reversibility
+  Reversible while no score files are stored; after that, changing the generator invalidates stored baselines, which is reported rather than hidden.
+
+  ## Consequences
+  Scenario identifiers are stable across machines. Tolerances, sweep ranges and the import and export values are configured, not fixed here.
+options_considered:
+  - option: Seeded self-contained generator; baseline is a tuning set or a stored score file
+    reason_rejected: ""
+  - option: Standard-library random generator
+    reason_rejected: its stream can change between releases or platforms
+  - option: Baseline only as in-process tuning values
+    reason_rejected: cannot score a change in code
+chosen: Seeded self-contained generator; baseline is a tuning set or a stored score file
+links:
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: addresses
+  - target: RM-FIRST-RELEASE.C2
+    type: addresses
+  - target: JRN-TUNE-CONTROL-001.C6
+    type: addresses

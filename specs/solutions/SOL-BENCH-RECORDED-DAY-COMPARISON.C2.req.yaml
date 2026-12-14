@@ -1,0 +1,12 @@
+id: SOL-BENCH-RECORDED-DAY-COMPARISON.C2
+type: criterion
+title: Without a location every recorded-data run is skipped and reported
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With no recorded-data location supplied, every test and benchmark run that needs recorded data is skipped and reported as skipped, and the rest run; recorded-day runs are slow-marked. Does not cover the real-days content itself.
+links:
+  - target: SOL-BENCH-RECORDED-DAY-COMPARISON
+    type: criterion-of
