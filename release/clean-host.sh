@@ -42,7 +42,7 @@ report_interval=${SC_DEMO_REPORT_INTERVAL:-2s}
 commission_bound=${SC_DEMO_COMMISSION_BOUND:-300}
 for v in "$fail_safe_after" "$report_interval"; do
 	case "$v" in
-	[0-9]*s) case "${v%s}" in *[!0-9]*) fail "a timing override must be whole seconds such as 20s, not $v" ;; esac ;;
+	[1-9]*s) case "${v%s}" in *[!0-9]*) fail "a timing override must be whole seconds such as 20s, not $v" ;; esac ;;
 	*) fail "a timing override must be whole seconds such as 20s, not $v" ;;
 	esac
 done
@@ -53,6 +53,7 @@ awk -v sd="$W/state" -v fs="$fail_safe_after" '
 printf 'tuning:\n  report_interval: %s\n' "$report_interval" >> site.yaml
 # The rewrite must have landed: an example that dropped the anchor key would otherwise run with the default
 # five-minute fail-safe and fail only on the bound, with no hint why.
+grep -q "state_dir: $W/state" site.yaml || fail "the example has no state_dir line at the shipped path to point at the scratch directory"
 grep -q "fail_safe_after: $fail_safe_after" site.yaml || fail "the example has no fail_safe_confirm_time line to set the shortened fail-safe time after"
 SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" validate site.yaml || fail "validate refused the example"
 
