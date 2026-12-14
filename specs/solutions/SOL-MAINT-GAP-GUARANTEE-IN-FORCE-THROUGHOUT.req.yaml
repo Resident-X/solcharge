@@ -1,0 +1,19 @@
+id: SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT
+type: deliverable
+category: solution
+title: A guarantee that lapses inside an unobserved gap is credited only for the time it was in force
+status: active
+version: 1
+text: |
+  Restores the unobserved-energy guarantee rule (REQ-UNOBSERVED-ENERGY-001.C2): energy a load draws while unobserved is import, intended only up to a guaranteed draw that was in force throughout the gap. A probe in the end-to-end accounting tests found that the core credits the lesser of the guarantee before and after a gap, never looking at decisions inside it: with a 2000 W forced run before and after a lost-link gap, lapsing at the lost decision 20 minutes in, and 3000 Wh from the meter over about 40 minutes, it books 1344 Wh intended where a guarantee not in force throughout can credit at most the covered time (about 667 Wh).
+
+  Placement. Extend the gap settling in the core ledger (settleResidual and the gap state it reads): the guarantee in force during a gap is judged from the decisions seen inside it, so a lapse inside the gap limits the intended part to the time it was in force. The unobserved part stays import and never solar. The failing case from the probe becomes a committed test with positive, near-miss (lapse and return inside the gap) and boundary (gap ends as the guarantee ends) cases. Out of scope: how an unobserved stretch is detected, and the reporting of an unaccountable gap.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-UNOBSERVED-ENERGY-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
