@@ -265,6 +265,9 @@ func TestFailSafeLaterThanDeclaredFailsNamingIt(t *testing.T) {
 					if f.Kind == commission.KindFailSafe && !strings.Contains(f.Message, "fail-safe") {
 						t.Errorf("the finding does not name the fail-safe: %+v", f)
 					}
+					if f.Kind == commission.KindFailSafe && !strings.Contains(f.Message, "it still drew") {
+						t.Errorf("the finding does not show the load still drew, so the cause is not the late fail-safe: %+v", f)
+					}
 				}
 			}
 		})

@@ -1084,8 +1084,10 @@ func TestImportCutGoesAheadOnAnUncertainOrStaleLoadDraw(t *testing.T) {
 				t.Errorf("with 1300 W of import and a draw not fresh: %+v, want the cut to go ahead, at most 2900 W", d)
 			}
 			// No import (200 W exported): no cut.
-			if d := decide(4500); d.Binding == core.BindingImportCut {
-				t.Errorf("with no import: %+v, want no cut", d)
+			// A fresh draw leaves the command held at 4300 W; a draw that is
+			// not fresh may be met by other safety rules, never by this cut.
+			if d := decide(4500); d.Binding == core.BindingImportCut || c.fresh && d.Command.W != 4300 {
+				t.Errorf("with no import: %+v, want no cut, and a fresh draw's command held at 4300 W", d)
 			}
 		})
 	}

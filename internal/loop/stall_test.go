@@ -381,7 +381,6 @@ func TestSlowDecisionOfExactlyTheBoundIsNotAStall(t *testing.T) {
 func TestDecisionInProgressIsNotAStallWithinItsOwnBound(t *testing.T) {
 	r := newRig(t, load.Passes{"car": true})
 	r.loop.Start()
-	before := len(r.car.Sent())
 	r.rec.slow, r.rec.timed = bound-100*time.Millisecond, true
 	r.clock.Advance(bound / 2) // the periodic decision, begun half a bound after the last, runs for nearly a bound
 	r.rec.slow = 0
@@ -395,5 +394,50 @@ func TestDecisionInProgressIsNotAStallWithinItsOwnBound(t *testing.T) {
 	if lines := r.lines(); len(lines) != 0 {
 		t.Errorf("the log holds %q, want no stall reported", lines)
 	}
-	_ = before
+}
+
+// REQ-DECISION-TIMING-001.C3: a decision that begins part-way through the gap
+// since the last one and never returns is no stall until a bound has passed
+// since it began, and is reported then, not later: the watchdog looks again
+// from the start of the decision in progress. The stall is held as begun at
+// the last decision taken.
+func TestHungDecisionBegunMidGapIsReportedAtItsOwnBound(t *testing.T) {
+	r := newRig(t, load.Passes{"car": true})
+	r.loop.Start() // the last decision taken: at t0
+	block := make(chan struct{})
+	r.rec.mu.Lock()
+	r.rec.block = block
+	r.rec.mu.Unlock()
+	done := make(chan struct{})
+	go func() { // the periodic decision, begun half a bound after the last, never returns
+		defer close(done)
+		r.clock.Advance(bound / 2)
+	}()
+	for end := time.Now().Add(3 * time.Second); len(r.rec.decisions()) < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the periodic decision did not begin")
+		}
+	}
+	began := t0.Add(bound / 2)
+	r.clock.Advance(bound/2 + time.Millisecond) // a bound and a millisecond after the last decision
+	if s := r.loop.Stall(); s.Active {
+		t.Errorf("at the last decision plus the bound the loop holds %+v, want no stall: the hung decision began only half a bound ago", s)
+	}
+	r.clock.Advance(bound/2 - time.Millisecond) // a bound since the hung decision began
+	if s := r.loop.Stall(); s.Active {
+		t.Errorf("a bound after the hung decision began the loop holds %+v, want no stall yet", s)
+	}
+	r.clock.Advance(time.Millisecond)
+	if now := r.clock.Now(); !now.Equal(began.Add(bound + time.Millisecond)) {
+		t.Fatalf("the clock reads %s, want a bound and a millisecond after the hung decision began", now)
+	}
+	if s := r.loop.Stall(); !s.Active || !s.Began.Equal(t0) {
+		t.Errorf("a bound and a millisecond after the hung decision began the loop holds %+v, want an active stall begun at the last good decision", s)
+	}
+	r.rec.mu.Lock()
+	r.rec.block = nil
+	r.rec.mu.Unlock()
+	close(block)
+	<-done
+	r.loop.Stop()
 }
