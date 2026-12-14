@@ -48,7 +48,7 @@ say "the simulated charger passed its commissioning check after about ${waited}s
 
 # Controlled from the simulated site: the control loop starts on the pass (a line the log must carry, with the
 # simulated charger's connection), and nothing reports it stalled, lost or uncommissioned over the next minute.
-grep -q "controlling the simulated chargers from the simulated site" "$log" || fail "the control loop never started on the pass"
+grep -q "controlling the simulated chargers from the simulated site" "$log" || fail "the control loop never started on the pass (it starts only when every simulated charger passed)"
 grep -q "charger .* connected from " "$log" || fail "no simulated charger was seen connecting"
 sleep 60
 kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped while controlling the simulated charger"
@@ -68,6 +68,16 @@ ls -l "/proc/$pid/fd" | sed -n 's/.*socket:\[\([0-9]*\)\].*/\1/p' >"$W/inodes.tx
 for f in /proc/net/tcp /proc/net/tcp6; do
 	awk -v f="$f" 'NR == FNR { mine[$1] = 1; next } FNR > 1 && ($10 in mine) { printf "%s local %s remote %s state %s\n", f, $2, $3, $4 }' "$W/inodes.txt" "$f"
 done | tee "$W/sockets.txt"
+# UDP sockets (DNS, for one) are listed the same way; a UDP socket has no listener state, so any non-loopback
+# local or remote address fails (an unconnected one has remote 0.0.0.0:0, which is not judged).
+for f in /proc/net/udp /proc/net/udp6; do
+	awk -v f="$f" 'NR == FNR { mine[$1] = 1; next } FNR > 1 && ($10 in mine) { printf "%s local %s remote %s state %s\n", f, $2, $3, $4 }' "$W/inodes.txt" "$f"
+done >"$W/udp.txt"
+cat "$W/udp.txt"
+badudp=$(awk '
+	function loop(a) { sub(/:.*/, "", a); return (length(a) == 8 && (substr(a, 7, 2) == "7F" || a == "00000000")) || a == "00000000000000000000000001000000" || a == "00000000000000000000000000000000" || (length(a) == 32 && substr(a, 17) == "FFFF00000100007F") }
+	{ if (!loop($3) || !loop($5)) print }' "$W/udp.txt")
+[ -z "$badudp" ] || fail "a UDP socket is not on the loopback address: $badudp"
 bad=$(awk '
 	function loop(a) { sub(/:.*/, "", a); return (length(a) == 8 && substr(a, 7, 2) == "7F") || a == "00000000000000000000000001000000" || (length(a) == 32 && substr(a, 17) == "FFFF00000100007F") }
 	{ if (!loop($3)) print; else if ($7 != "0A" && !loop($5)) print }' "$W/sockets.txt")

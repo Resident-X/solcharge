@@ -380,6 +380,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	s.Measure()
 	ctx, cancel := interrupted()
 	defer cancel()
+	allPassed := true
 	for _, ld := range inst.Loads() {
 		if ld.Declaration.Protocol != device.OCPP16 {
 			continue
@@ -388,6 +389,9 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep})
 		say(stderr, "%s", commission.Report(ld.Name, rec))
 		sec.Loads[ld.Name] = rec
+		if !rec.Passed {
+			allPassed = false
+		}
 	}
 	if ctx.Err() != nil {
 		return exitOK
@@ -396,7 +400,11 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	mu.Lock()
 	deciding = true
 	mu.Unlock()
-	say(stderr, "controlling the simulated chargers from the simulated site\n")
+	if allPassed {
+		say(stderr, "controlling the simulated chargers from the simulated site\n")
+	} else {
+		say(stderr, "a simulated charger failed its commissioning check: it is held at its floor, not controlled\n")
+	}
 	stopped()
 	l.Stop()
 	return exitOK

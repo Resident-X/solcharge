@@ -719,6 +719,20 @@ func runReleaseDay(t *testing.T, day relDay) {
 	if at := firstAbove(r.marks["drop"], r.marks["relink"]); !at.IsZero() {
 		t.Errorf("the load was sent more than its floor at %s, while its link was down from %s to %s", at, r.marks["drop"], r.marks["relink"])
 	}
+	// the measurement gap: nothing above the floor from the moment the last
+	// reading before the gap is no longer fresh until the first decision on a
+	// reading received after the gap ended (a decision in the freshness window
+	// after the gap began still rests on a fresh reading)
+	gapEnd := r.vclk.Now().Add(time.Hour)
+	for _, d := range all {
+		if !d.at.Before(r.marks["gapEnds"]) && !d.grid.Received.IsZero() && !d.grid.Received.Before(r.marks["gapEnds"]) {
+			gapEnd = d.at
+			break
+		}
+	}
+	if at := firstAbove(r.marks["gap"].Add(fresh), gapEnd); !at.IsZero() {
+		t.Errorf("the load was sent more than its floor at %s, during the measurement gap from %s until the first fresh reading at %s", at, r.marks["gap"], gapEnd)
+	}
 	// the restart carries nothing across but the pass: the first command is at
 	// the floor, and a raise waits for fresh evidence
 	restart := r.marks["restart"]
