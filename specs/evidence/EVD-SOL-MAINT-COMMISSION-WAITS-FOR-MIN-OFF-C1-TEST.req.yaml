@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T21:42:47.179166Z"
+artifact:
+  kind: external
+  references:
+    - internal/commission/check_test.go::TestCheckStartsNoSoonerThanTheMinimumOffTime,TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime,TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart
+    - internal/commission/bound_test.go::TestWaitForAStartIsBoundedAtMinOffAndTwoReportIntervals,TestUnreachedStartsAtTheReachedLevelNotTheHeldLevel
+  artifact_version: f369a679d708db3c61eec283467e5965f7f7d4c1
+attested_by: crun-36854370bd767e5d
+links:
+  - target: SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1
+    type: satisfies

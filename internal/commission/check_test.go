@@ -516,14 +516,12 @@ func (r *rig) stopLoad(t *testing.T) time.Time {
 	return at
 }
 
-// REQ-COMMISSIONING-CHECK-001.C3: the only device protection that can bind a
-// check, which commands no stop, is the minimum off time of a load found
-// stopped. A check begun inside it commands nothing above off, names the
-// device protection as what held each step, and still ends with the load off;
-// one begun once it has passed starts the load and sweeps. Either way no
+// REQ-COMMISSIONING-CHECK-001.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C2: a load
+// found stopped is taken as just stopped, so a check begun inside its minimum
+// off time waits for the protection to allow the start instead of ending: no
 // command at or above the floor is sent before the minimum off time has
-// passed since the stop. Whether a check begun inside the time passes is not
-// asserted.
+// passed since the stop, and the check then passes with the load off at the
+// end.
 func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
@@ -532,53 +530,141 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		after time.Duration // how long after the stop the check begins
-		bound bool          // the protection binds the whole check
 	}{
-		{"well inside the minimum off time", 30 * time.Second, true},
-		{"one second short of the minimum off time", minOff - time.Second, false},
-		{"just past the minimum off time", minOff + time.Second, false},
+		{"well inside the minimum off time", 30 * time.Second},
+		{"one second short of the minimum off time", minOff - time.Second},
+		{"just past the minimum off time", minOff + time.Second},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 1m\n")
 			r.settle()
 			stopAt := r.stopLoad(t)
 			r.sleep(c.after)
-			rec := r.check(context.Background(), nil)
+			var lines []string
+			rec := r.checkNotify(context.Background(), nil, func(l string) { lines = append(lines, l) })
 			r.settle()
-			held := 0
+			if !rec.Passed {
+				t.Fatalf("the check did not pass: %v\n%+v", kinds(rec), rec.Findings)
+			}
 			for _, s := range rec.Steps {
 				if s.HeldBackBy != "" {
-					held++
-					if s.HeldBackBy != "a device protection" {
-						t.Errorf("a step was held back by %q, want the device protection", s.HeldBackBy)
-					}
+					t.Errorf("a step was held back by %q: a protection may only delay a start", s.HeldBackBy)
 				}
 			}
-			if c.bound && (held != len(rec.Steps) || held == 0) {
-				t.Errorf("%d of %d steps held back, want every step held back by the device protection: %+v", held, len(rec.Steps), rec.Steps)
+			if rec.Unreached != nil {
+				t.Errorf("the sweep was cut short: %+v", rec.Unreached)
 			}
-			if !c.bound && c.after > minOff && (held != 0 || !rec.Passed) {
-				t.Errorf("a check begun after the minimum off time held %d steps and passed %v: %v", held, rec.Passed, kinds(rec))
+			if wait := c.after < minOff; wait != (len(lines) == 1) {
+				t.Errorf("%d waiting lines printed, want one exactly when the check waits (%v): %q", len(lines), wait, lines)
+			} else if wait && (!strings.Contains(lines[0], "load charger") || !strings.Contains(lines[0], "minimum off time of "+minOff.String()) || !strings.Contains(lines[0], "at most "+(minOff+20*time.Second).String())) {
+				t.Errorf("the waiting line %q does not name the load, its minimum off time of %s and the bound", lines[0], minOff)
 			}
 			sent := 0
+			var first time.Time
 			for _, x := range commandsAt(t, r.cp) {
 				if x.a < floorA {
 					continue
 				}
-				sent++
-				if c.bound {
-					t.Errorf("a command of %v A was sent inside the minimum off time of a load stopped %s earlier", x.a, x.at.Sub(stopAt))
+				if sent++; sent == 1 {
+					first = x.at
 				}
-				if x.at.Sub(stopAt) < minOff && x.a > floorA {
-					t.Errorf("a command of %v A, above the floor, was sent %s after the stop, inside the minimum off time of %s", x.a, x.at.Sub(stopAt), minOff)
+				if x.at.Sub(stopAt) < minOff {
+					t.Errorf("a command of %v A was sent %s after the stop, inside the minimum off time of %s", x.a, x.at.Sub(stopAt), minOff)
 				}
 			}
-			if !c.bound && c.after > minOff && sent == 0 {
-				t.Error("a check begun after the minimum off time commanded nothing")
+			if sent == 0 {
+				t.Fatal("the check commanded nothing")
+			}
+			// The first start lands at the first poll at or after the protection
+			// allows it.
+			if late := first.Sub(stopAt.Add(minOff)); c.after < minOff && late > time.Second {
+				t.Errorf("the first start came %s after the protection allowed it, want at the next poll, within one", late)
 			}
 			if got := r.cp.LimitA(); got > floorA {
 				t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
 			}
 		})
+	}
+}
+
+// REQ-PROTECTION-STATE-UNKNOWN-001.C2: the load the fail-safe has
+// stopped is a stopped load again, so the restart waits for the minimum off
+// time like the first start and the check passes.
+func TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	// The example charger's fail-safe holds its floor, so the fail-safe stop
+	// is made by the vehicle suspending while the check does not refresh: the
+	// draw falls below the floor, the load is stopped, and the restart is a
+	// start the minimum off time may refuse.
+	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 10m\n")
+	r.settle()
+	r.stopLoad(t)
+	r.sleep(time.Second)
+	var lines []string
+	suspended := false
+	rec := r.checkNotify(context.Background(), func(d time.Duration) {
+		r.sleep(d)
+		raised := false
+		for _, x := range commandsAt(t, r.cp) {
+			raised = raised || x.a > floorA
+		}
+		switch {
+		case len(lines) == 1 && !suspended && raised && r.cp.LimitA() == floorA:
+			// the device's fail-safe has engaged, at the floor
+			r.cp.Suspend(true)
+			suspended = true
+		case len(lines) == 2 && suspended:
+			r.cp.Suspend(false)
+			suspended = false
+		}
+	}, func(l string) { lines = append(lines, l) })
+	r.settle()
+	if !rec.FailSafe.Observed {
+		t.Fatalf("the fail-safe was not observed (%v), so the restart after it was not exercised", kinds(rec))
+	}
+	if len(lines) != 2 {
+		t.Errorf("%d waiting lines, want two, the first start's and the restart's after the fail-safe stop: %q", len(lines), lines)
+	}
+	if !rec.Passed {
+		t.Errorf("the check did not pass: %v\n%+v", kinds(rec), rec.Findings)
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C1: a protection that does not allow
+// the start within the bound ends the check as not ready, naming the device
+// protection and the time waited, with nothing at or above the floor
+// commanded. The bound is shortened so the real wait reaches it; the load,
+// gate and waiting loop are the shipped ones.
+func TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a check over a real OCPP link to a simulated charger; runs in the daily full run and on demand")
+	}
+	defer commission.SetWaitBound(func(_, _ time.Duration) time.Duration { return 5 * time.Second })()
+	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 10m\n")
+	r.settle()
+	r.stopLoad(t)
+	// The load is seen stopped before the check begins. A check begun within about a second of the stop,
+	// before the reports show it stopped, still sends a floor-level hold through the gate (a pre-existing gap
+	// in how a refused start is delivered, OBL-SAFETY-001.C6; the gate fix is its own maintenance solution).
+	r.sleep(30 * time.Second)
+	setup := len(commandsAt(t, r.cp))
+	rec := r.check(context.Background(), nil)
+	r.settle()
+	if rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindNotReady {
+		t.Fatalf("want one %s finding, got passed=%v %v", commission.KindNotReady, rec.Passed, rec.Findings)
+	}
+	m := rec.Findings[0].Message
+	if !strings.Contains(m, "device protection") || !strings.Contains(m, "within 6s") || !strings.Contains(m, "10m0s") {
+		t.Errorf("the finding %q does not name the device protection, the time waited (6s) and the minimum off time", m)
+	}
+	for _, x := range commandsAt(t, r.cp)[setup:] {
+		if x.a >= floorA {
+			t.Errorf("a command of %v A was sent although the protection never allowed a start", x.a)
+		}
+	}
+	if got := r.cp.LimitA(); got >= floorA {
+		t.Errorf("the charge point is left with a limit of %v A, want below the floor", got)
 	}
 }
