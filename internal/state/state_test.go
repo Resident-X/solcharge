@@ -149,3 +149,63 @@ func TestWriterNeverMakesThePutterWait(t *testing.T) {
 		t.Errorf("the writes were %v, want the last to be the newest content", written)
 	}
 }
+
+// SOL-ACCT-PERSIST-AND-GAPS.C1: a section put to the writer replaces only
+// that section of the file as it is when written and keeps every other section
+// exactly as read; the outcome of each write is told.
+func TestPutSectionReplacesOnlyItsSection(t *testing.T) {
+	dir := t.TempDir()
+	f, _ := Empty().With("commissioning", map[string]int{"n": 1})
+	if err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	was, _ := Read(dir)
+	var outcomes []error
+	var mu sync.Mutex
+	w := NewNotifyingWriter(dir, func(err error) { mu.Lock(); outcomes = append(outcomes, err); mu.Unlock() })
+	_ = w.PutSection("energy", map[string]int{"wh": 5})
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Sections["commissioning"]) != string(was.Sections["commissioning"]) {
+		t.Errorf("the commissioning section changed: %s, was %s", got.Sections["commissioning"], was.Sections["commissioning"])
+	}
+	var e map[string]int
+	if ok, _ := got.Get("energy", &e); !ok || e["wh"] != 5 {
+		t.Errorf("energy section = %v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(outcomes) == 0 || outcomes[len(outcomes)-1] != nil {
+		t.Errorf("write outcomes = %v, want a successful write told", outcomes)
+	}
+}
+
+// DEC-STATE-IN-ONE-ATOMIC-FILE: a file of a newer version is never overwritten
+// by a section put, and the refusal is told.
+func TestPutSectionNeverOverwritesNewerFile(t *testing.T) {
+	dir := t.TempDir()
+	const newer = `{"schema_version": 9, "sections": {"x": 1}}`
+	if err := os.WriteFile(Path(dir), []byte(newer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var told error
+	var mu sync.Mutex
+	w := NewNotifyingWriter(dir, func(err error) { mu.Lock(); told = err; mu.Unlock() })
+	_ = w.PutSection("energy", 1)
+	if err := w.Close(); !errors.Is(err, ErrNewer) {
+		t.Errorf("close = %v, want %v", err, ErrNewer)
+	}
+	if b, _ := os.ReadFile(Path(dir)); string(b) != newer {
+		t.Errorf("the newer file was overwritten: %s", b)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !errors.Is(told, ErrNewer) {
+		t.Errorf("told %v, want %v", told, ErrNewer)
+	}
+}

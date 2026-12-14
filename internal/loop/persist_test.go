@@ -1,0 +1,190 @@
+package loop_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/state"
+)
+
+const writeEvery = time.Minute
+
+// persistRig is a rig whose loop keeps its energy totals in the state file in
+// dir, with the writes it made counted.
+func persistRig(t *testing.T, start time.Time, dir string) (*rig, *atomic.Int32) {
+	t.Helper()
+	var writes atomic.Int32
+	r := newRigAt(t, start, fixture, load.Passes{"car": true}, nil, func(o *loop.Options) {
+		o.StateDir, o.WriteInterval, o.MaxUnaccounted = dir, writeEvery, 4
+		o.OnWrite = func(error) { writes.Add(1) }
+	})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(4000))
+	return r, &writes
+}
+
+// run starts the loop, meters the site every second for d and stops it, which
+// writes whatever is waiting.
+func (r *rig) run(d time.Duration) {
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	r.clock.Advance(d)
+	stop()
+	r.loop.Stop()
+}
+
+func saved(t *testing.T, dir string) core.Ledger {
+	t.Helper()
+	f, err := state.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var l core.Ledger
+	if ok, err := f.Get(loop.EnergySection, &l); !ok || err != nil {
+		t.Fatalf("the state file holds no energy section: %v %v", ok, err)
+	}
+	return l
+}
+
+// REQ-RECORDS-PERSIST-001.C1, SOL-ACCT-PERSIST-AND-GAPS.C1: the energy totals
+// are written to the state file at least once and at most once per write
+// interval, and after a restart the totals reflect all energy accounted up to
+// no more than that interval before the stop; a day with a restart in it
+// gives per-load totals before and after that agree within the interval.
+func TestRestartLosesAtMostTheWriteInterval(t *testing.T) {
+	dir := t.TempDir()
+	r, writes := persistRig(t, t0, dir)
+	r.run(10 * time.Minute)
+	before := r.loop.Ledger()
+	if n := writes.Load(); n < 1 || n > 11 {
+		t.Errorf("%d writes in ten minutes at one a minute, want at least one and at most eleven", n)
+	}
+	file := saved(t, dir)
+	if lag := before.At.Sub(file.At); lag < 0 || lag > writeEvery+r.loop.Bound() {
+		t.Errorf("the record is %s behind the last decision, want within the %s interval", lag, writeEvery)
+	}
+	lostWh := before.Loads["car"].Total.Sum() - file.Loads["car"].Total.Sum()
+	if maxWh := 7400 * (writeEvery + r.loop.Bound()).Hours(); lostWh < 0 || lostWh > maxWh {
+		t.Errorf("the record lost %.2f Wh of the load's energy, want at most %.2f Wh (the interval at its highest draw)", lostWh, maxWh)
+	}
+
+	r2, _ := persistRig(t, t0.Add(30*time.Minute), dir)
+	if got := r2.loop.Ledger().Loads["car"].Total; got != file.Loads["car"].Total {
+		t.Errorf("after the restart the totals are %+v, want those written %+v", got, file.Loads["car"].Total)
+	}
+	if !r2.loop.Ledger().RestartedAt.IsZero() {
+		t.Error("a restart from a readable record reports counting restarted")
+	}
+	r2.run(10 * time.Minute)
+	after := r2.loop.Ledger()
+	if after.Loads["car"].Total.Sum() <= file.Loads["car"].Total.Sum() {
+		t.Errorf("totals after the restart %+v did not carry on from %+v", after.Loads["car"].Total, file.Loads["car"].Total)
+	}
+	// The device here reports no cumulative energy, so the restart gap is
+	// reported as an interval no meter covered, with its start and end.
+	if len(after.Unaccounted) == 0 || !after.Unaccounted[0].Start.Equal(file.Meters["car"].LastSeen) {
+		t.Errorf("the restart gap is not reported from where the load was last seen: %+v", after.Unaccounted)
+	}
+}
+
+// REQ-RECORDS-PERSIST-001.C2, SOL-ACCT-PERSIST-AND-GAPS.C2: a missing or
+// unreadable record restarts counting from zero, reports when counting
+// restarted where the totals are read together with one log line, control
+// carries on, and the condition ends with the next successful write.
+func TestLostRecordRestartsCountingVisibly(t *testing.T) {
+	for name, content := range map[string]string{"missing": "", "unreadable": "{not json", "no energy section": `{"schema_version":1,"sections":{}}`} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if content != "" {
+				if err := os.WriteFile(state.Path(dir), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, _ := persistRig(t, t0, dir)
+			if got := r.loop.Ledger().RestartedAt; !got.Equal(t0) {
+				t.Errorf("counting restarted at %v, want %v reported with the totals", got, t0)
+			}
+			r.run(5 * time.Minute)
+			if n := len(r.rec.decisions()); n < 10 {
+				t.Errorf("only %d decisions were taken: control did not proceed", n)
+			}
+			if r.loop.Ledger().Loads["car"].Total.Sum() <= 0 {
+				t.Error("nothing was counted after counting restarted")
+			}
+			var said int
+			for _, line := range strings.Split(r.log.String(), "\n") {
+				if strings.Contains(line, "restart from zero") {
+					said++
+				}
+			}
+			if said != 1 {
+				t.Errorf("%d log lines report the restart, want one:\n%s", said, r.log.String())
+			}
+			if !r.loop.Ledger().RestartedAt.IsZero() {
+				t.Error("the restart is still reported after a successful write")
+			}
+		})
+	}
+}
+
+// DEC-STATE-IN-ONE-ATOMIC-FILE: the write replaces only the energy section and
+// keeps every other section as read, beside a sibling for session records.
+func TestEnergyWriteKeepsOtherSectionsAsRead(t *testing.T) {
+	dir := t.TempDir()
+	f, _ := state.Empty().With("commissioning", map[string]any{"loads": map[string]any{"car": map[string]any{"passed": true}}})
+	f, _ = f.With("sessions", []string{"s1"})
+	if err := state.Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := persistRig(t, t0, dir)
+	r.run(3 * time.Minute)
+	got, err := state.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sec := range []string{"commissioning", "sessions"} {
+		var a, b any
+		_ = json.Unmarshal(f.Sections[sec], &a)
+		_ = json.Unmarshal(got.Sections[sec], &b)
+		aj, _ := json.Marshal(a)
+		bj, _ := json.Marshal(b)
+		if string(aj) != string(bj) {
+			t.Errorf("section %s changed: %s, was %s", sec, bj, aj)
+		}
+	}
+	if _, ok := got.Sections[loop.EnergySection]; !ok {
+		t.Error("the energy section was not written")
+	}
+}
+
+// SOL-ACCT-PERSIST-AND-GAPS.C1: a failed write is reported once and never
+// affects control.
+func TestFailedWriteReportedOnceAndNeverAffectsControl(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "plain")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := persistRig(t, t0, filepath.Join(file, "state")) // a directory cannot be made under a file
+	r.run(10 * time.Minute)
+	var said int
+	for _, line := range strings.Split(r.log.String(), "\n") {
+		if strings.Contains(line, "cannot be written") {
+			said++
+		}
+	}
+	if said != 1 {
+		t.Errorf("%d lines report the failed writes, want one:\n%s", said, r.log.String())
+	}
+	if n := len(r.rec.decisions()); n < 20 || r.loop.Ledger().Loads["car"].Total.Sum() <= 0 {
+		t.Errorf("control was affected: %d decisions, totals %+v", n, r.loop.Ledger().Loads["car"].Total)
+	}
+}

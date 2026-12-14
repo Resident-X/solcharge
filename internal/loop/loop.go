@@ -18,6 +18,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // Step is the decision step for one load, and what is told what the load
@@ -63,6 +64,17 @@ type Options struct {
 	// (REQ-COMMISSIONING-VALIDITY-001). Nil covers none, so no load is
 	// started or raised.
 	Passes load.Coverage
+	// StateDir is the directory of the one state file the energy totals are
+	// kept in; empty keeps them for the run only, as the simulation mode
+	// does (DEC-STATE-IN-ONE-ATOMIC-FILE). WriteInterval is how often they
+	// are written, and MaxUnaccounted the length of the list of intervals no
+	// device meter covered.
+	StateDir       string
+	WriteInterval  time.Duration
+	MaxUnaccounted int
+	// OnWrite, where set, is told the outcome of each write of the state
+	// file, from the writer's own goroutine.
+	OnWrite func(error)
 	// ConfigFile is the installation configuration file the system runs on,
 	// named in the report of an uncommissioned load.
 	ConfigFile string
@@ -100,6 +112,13 @@ type Loop struct {
 	tick    clock.Timer
 	stopped bool
 
+	saver   *state.Writer // writes the energy section; nil keeps totals for the run only
+	lastPut time.Time     // when the energy section was last handed to the saver
+
+	pmu       sync.Mutex // the persistence record; never held while deciding
+	restarted time.Time  // when counting restarted from zero, until a write succeeds
+	failing   bool       // whether a write failure has been reported and not cleared
+
 	smu   sync.Mutex // the stall record; never held while deciding
 	last  time.Time  // the last decision taken within the bound
 	stall Stall
@@ -111,6 +130,11 @@ type Loop struct {
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log)}
+	l.ledger.MaxUnaccounted = o.MaxUnaccounted
+	if o.StateDir != "" {
+		l.restore()
+		l.saver = state.NewNotifyingWriter(o.StateDir, l.written)
+	}
 	for _, n := range o.Loads.Names() {
 		var s Step = Core{}
 		if o.Steps != nil {
@@ -149,6 +173,9 @@ func (l *Loop) Stop() {
 		l.watch.Stop()
 	}
 	l.smu.Unlock()
+	if l.saver != nil {
+		_ = l.saver.Close() // each failure was reported as it happened
+	}
 	l.log.close()
 }
 
@@ -247,8 +274,73 @@ func (l *Loop) decide() {
 // site's energy in the three classes (REQ-INTENDED-IMPORT-001).
 func (l *Loop) Ledger() core.Ledger {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.ledger
+	out := l.ledger
+	l.mu.Unlock()
+	l.pmu.Lock()
+	out.RestartedAt = l.restarted
+	l.pmu.Unlock()
+	return out
+}
+
+// EnergySection is the section of the state file the energy ledger is kept in,
+// beside the sections of other records (DEC-STATE-IN-ONE-ATOMIC-FILE).
+const EnergySection = "energy"
+
+// restore resumes the energy ledger from the state file. A record that is
+// missing or unreadable starts counting from zero: the time it restarted is
+// kept for the totals to report, one line is logged, and control goes on
+// (REQ-RECORDS-PERSIST-001.C2).
+func (l *Loop) restore() {
+	f, err := state.Read(l.o.StateDir)
+	var saved core.Ledger
+	ok := false
+	if err == nil {
+		ok, err = f.Get(EnergySection, &saved)
+		if err == nil && !ok {
+			err = state.ErrMissing
+		}
+	}
+	if err != nil {
+		l.restarted = l.o.Clock.Now()
+		l.log.say("energy totals restart from zero at %s: no readable record: %v", l.restarted.Format(time.RFC3339), err)
+		return
+	}
+	l.ledger = core.Restore(saved, l.o.MaxUnaccounted)
+}
+
+// persist hands the energy section to the writer once per write interval,
+// off the decision path: the write runs on the writer's goroutine and a
+// failure is reported once and never reaches control
+// (DEC-STATE-IN-ONE-ATOMIC-FILE). The caller holds mu.
+func (l *Loop) persist(now time.Time) {
+	if l.saver == nil || (!l.lastPut.IsZero() && now.Sub(l.lastPut) < l.o.WriteInterval) {
+		return
+	}
+	l.lastPut = now
+	if err := l.saver.PutSection(EnergySection, l.ledger); err != nil {
+		l.written(err)
+	}
+}
+
+// written is told the outcome of each write of the state file.
+func (l *Loop) written(err error) {
+	if l.o.OnWrite != nil {
+		defer l.o.OnWrite(err)
+	}
+	l.pmu.Lock()
+	defer l.pmu.Unlock()
+	if err == nil {
+		l.restarted = time.Time{}
+		if l.failing {
+			l.failing = false
+			l.log.say("the state file can be written again")
+		}
+		return
+	}
+	if !l.failing {
+		l.failing = true
+		l.log.say("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err)
+	}
 }
 
 // account runs the core's accounting phase once over all loads, after their
@@ -262,9 +354,11 @@ func (l *Loop) account(snap load.Snapshot, ps []pending, now time.Time) {
 	}
 	loads := make([]core.LedgerLoad, len(ps))
 	for i, p := range ps {
-		loads[i] = core.LedgerLoad{Name: p.name, Cfg: p.cfg, In: p.in, Next: p.next, Rank: i, Decision: p.d}
+		r, _ := snap.Report(p.name)
+		loads[i] = core.LedgerLoad{Name: p.name, Cfg: p.cfg, In: p.in, Next: p.next, Rank: i, Decision: p.d, Energy: r.Energy}
 	}
 	l.ledger = core.Account(l.ledger, ps[0].cfg.Site, ps[0].in.Site, loads, l.bound, l.o.Loads.Zone(), now)
+	l.persist(now)
 }
 
 // conditions reports, in the control mode's log, each condition the load's

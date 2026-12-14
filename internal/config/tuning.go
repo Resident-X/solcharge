@@ -60,6 +60,14 @@ type Tuning struct {
 	// reported cumulative energy may differ from its measured draw integrated
 	// over the check (REQ-COMMISSIONING-CHECK-001.C7, .C10).
 	CommissionSiteToleranceW, CommissionEnergyTolerance float64
+
+	// StateWriteInterval is how often the energy totals are written to the
+	// state file, so a restart loses at most this much accounting
+	// (REQ-RECORDS-PERSIST-001.C1), and UnaccountedListLen how many of the
+	// latest intervals no device meter could cover are kept for reporting
+	// (REQ-UNOBSERVED-ENERGY-001.C3).
+	StateWriteInterval time.Duration
+	UnaccountedListLen int
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
@@ -114,6 +122,8 @@ var tuningRecord = []tuningEntry{
 	{"clock_skew_share", 0.2, false, func(t *Tuning) any { return &t.ClockSkewShare }},
 	{"commission_site_tolerance_w", 300.0, false, func(t *Tuning) any { return &t.CommissionSiteToleranceW }},
 	{"commission_energy_tolerance", 0.1, false, func(t *Tuning) any { return &t.CommissionEnergyTolerance }},
+	{"state_write_interval", time.Minute, false, func(t *Tuning) any { return &t.StateWriteInterval }},
+	{"unaccounted_list_len", 20, false, func(t *Tuning) any { return &t.UnaccountedListLen }},
 }
 
 // TuningKeys are the keys of every tuning value, in the record's order.

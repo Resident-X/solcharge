@@ -151,16 +151,30 @@ type Writer struct {
 	dir   string
 	write func(dir string, f File) error
 
+	// onWrite, where set, is told the outcome of each write.
+	onWrite func(error)
+
 	mu      sync.Mutex
 	pending *File
-	err     error
-	wake    chan struct{}
-	done    chan struct{}
-	closed  bool
+	// sections wait to replace only their own section of the file as it is
+	// when written ([Writer.PutSection]).
+	sections map[string]json.RawMessage
+	err      error
+	wake     chan struct{}
+	done     chan struct{}
+	closed   bool
 }
 
 // NewWriter is a writer of the state file in dir.
 func NewWriter(dir string) *Writer { return newWriter(dir, Write) }
+
+// NewNotifyingWriter is a writer of the state file in dir that tells onWrite
+// the outcome of each write, from its own goroutine.
+func NewNotifyingWriter(dir string, onWrite func(error)) *Writer {
+	w := newWriter(dir, Write)
+	w.onWrite = onWrite
+	return w
+}
 
 // newWriter is a writer that writes with write, which a test replaces.
 func newWriter(dir string, write func(string, File) error) *Writer {
@@ -183,18 +197,78 @@ func (w *Writer) Put(f File) {
 	}
 }
 
+// PutSection hands the writer the content one section is to hold next, and
+// returns at once. The write reads the file as it is then and replaces only
+// that section, so every other section stays exactly as read; a file of a
+// newer version is never overwritten ([ErrNewer]). Content put while a write
+// is under way replaces any waiting for the same section.
+func (w *Writer) PutSection(section string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	if !w.closed {
+		if w.sections == nil {
+			w.sections = map[string]json.RawMessage{}
+		}
+		w.sections[section] = raw
+	}
+	w.mu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// merged is the file in the writer's directory with the waiting sections set,
+// or the error that refuses the write.
+func (w *Writer) merged(sections map[string]json.RawMessage) (File, error) {
+	f, err := Read(w.dir)
+	if errors.Is(err, ErrNewer) {
+		return f, err
+	}
+	out := File{SchemaVersion: SchemaVersion, Sections: map[string]json.RawMessage{}}
+	for k, s := range f.Sections {
+		out.Sections[k] = s
+	}
+	for k, s := range sections {
+		out.Sections[k] = s
+	}
+	return out, nil
+}
+
 func (w *Writer) run() {
 	defer close(w.done)
 	for {
 		w.mu.Lock()
-		f, closed := w.pending, w.closed
-		w.pending = nil
+		f, closed, secs := w.pending, w.closed, w.sections
+		w.pending, w.sections = nil, nil
 		w.mu.Unlock()
-		if f != nil {
-			if err := w.write(w.dir, *f); err != nil {
+		if f != nil || secs != nil {
+			var err error
+			if f == nil {
+				var m File
+				if m, err = w.merged(secs); err == nil {
+					f = &m
+				}
+			} else {
+				for k, s := range secs {
+					g, _ := f.With(k, s)
+					f = &g
+				}
+			}
+			if err == nil {
+				err = w.write(w.dir, *f)
+			}
+			if err != nil {
 				w.mu.Lock()
 				w.err = err
 				w.mu.Unlock()
+			}
+			if w.onWrite != nil {
+				w.onWrite(err)
 			}
 			continue
 		}

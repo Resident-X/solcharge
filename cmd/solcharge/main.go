@@ -245,7 +245,8 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path})
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path,
+		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen})
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
 	src.OnArrival(l.Measured)

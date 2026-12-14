@@ -134,6 +134,13 @@ func newRigWith(t *testing.T, passes load.Passes, wrap func(*loadtest.Memory) lo
 // newRigOn is [newRigWith] on the installation configured by text.
 func newRigOn(t *testing.T, text string, passes load.Passes, wrap func(*loadtest.Memory) load.Driver) *rig {
 	t.Helper()
+	return newRigAt(t, t0, text, passes, wrap, nil)
+}
+
+// newRigAt is [newRigOn] on a virtual clock starting at start, with the loop's
+// options changed by tweak, where set.
+func newRigAt(t *testing.T, start time.Time, text string, passes load.Passes, wrap func(*loadtest.Memory) load.Driver, tweak func(*loop.Options)) *rig {
+	t.Helper()
 	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
@@ -141,9 +148,9 @@ func newRigOn(t *testing.T, text string, passes load.Passes, wrap func(*loadtest
 	if inst.Tuning().DecisionBound != bound {
 		t.Fatalf("the decision bound's default is %s, want %s", inst.Tuning().DecisionBound, bound)
 	}
-	c := simsite.NewVirtual(t0)
+	c := simsite.NewVirtual(start)
 	s := simsite.New(c)
-	car := loadtest.Following(c.Now, t0.Add(-time.Hour))
+	car := loadtest.Following(c.Now, start.Add(-time.Hour))
 	s.Register(car)
 	var drv load.Driver = car
 	if wrap != nil {
@@ -157,8 +164,12 @@ func newRigOn(t *testing.T, text string, passes load.Passes, wrap func(*loadtest
 	check.Gated()
 	rec := &recorder{check: check, clock: c}
 	r := &rig{clock: c, site: s, car: car, loads: loads, rec: rec, log: &bytes.Buffer{}}
-	r.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: r.log,
-		Steps: func(string) loop.Step { return rec }, Passes: passes})
+	o := loop.Options{Clock: c, Loads: loads.Control, Log: r.log,
+		Steps: func(string) loop.Step { return rec }, Passes: passes}
+	if tweak != nil {
+		tweak(&o)
+	}
+	r.loop = loop.New(o)
 	return r
 }
 

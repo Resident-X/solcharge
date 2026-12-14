@@ -10,9 +10,23 @@ system then starts with no commissioning passes, so no load is started or
 raised until each is commissioned again. A file of a newer schema version than
 the system reads is never overwritten.
 
-Today the file holds one section, `commissioning`: the latest check of each
-load, written by `solcharge commission <configuration file> [load]`. Later
-records join the same file as further named sections.
+The file holds the `commissioning` section: the latest check of each load,
+written by `solcharge commission <configuration file> [load]`; and the `energy`
+section: the energy totals, written by the running system once per
+`state_write_interval`, so a restart loses at most that much accounting. The
+simulation mode never writes the file. Later records join the same file as
+further named sections.
+
+## The energy section
+
+`sections.energy` is the energy ledger: `At` (the last decision it counts),
+`Loads` and `Site` (each load's and the site's energy in watt-hours by class,
+for today and in total, with unintended import and missed surplus by binding
+constraint), `Meters` (each load's device meter baseline, and the guaranteed
+draw in force, `guaranteed_w`) and `Unaccounted` (the latest
+`unaccounted_list_len` intervals no device meter could cover, each with its
+load, start, end and reason). A missing or unreadable record restarts counting
+from zero, which the system reports once in its log.
 
 ## Fields
 
