@@ -150,7 +150,7 @@ func TestWriterNeverMakesThePutterWait(t *testing.T) {
 	}
 }
 
-// SOL-ACCT-PERSIST-AND-GAPS.C1: a section put to the writer replaces only
+// REQ-RECORDS-PERSIST-001.C1: a section put to the writer replaces only
 // that section of the file as it is when written and keeps every other section
 // exactly as read; the outcome of each write is told.
 func TestPutSectionReplacesOnlyItsSection(t *testing.T) {
@@ -210,7 +210,7 @@ func TestPutSectionNeverOverwritesNewerFile(t *testing.T) {
 	}
 }
 
-// SOL-ACCT-PERSIST-AND-GAPS.C1: a section put keeps the file's other sections;
+// REQ-RECORDS-PERSIST-001.C1: a section put keeps the file's other sections;
 // a missing file is written fresh, a malformed one has nothing to keep and is
 // replaced, and one that is there but cannot be read is left untouched and the
 // failed write is told.

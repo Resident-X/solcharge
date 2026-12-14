@@ -57,7 +57,7 @@ func saved(t *testing.T, dir string) core.Ledger {
 	return l
 }
 
-// REQ-RECORDS-PERSIST-001.C1, SOL-ACCT-PERSIST-AND-GAPS.C1: the energy totals
+// REQ-RECORDS-PERSIST-001.C1: the energy totals
 // are written to the state file at least once and at most once per write
 // interval, and after a restart the totals reflect all energy accounted up to
 // no more than that interval before the stop; a day with a restart in it
@@ -98,7 +98,7 @@ func TestRestartLosesAtMostTheWriteInterval(t *testing.T) {
 	}
 }
 
-// REQ-RECORDS-PERSIST-001.C2, SOL-ACCT-PERSIST-AND-GAPS.C2: a missing or
+// REQ-RECORDS-PERSIST-001.C2: a missing or
 // unreadable record restarts counting from zero, reports when counting
 // restarted where the totals are read together with one log line, control
 // carries on, and the condition ends with the next successful write.
@@ -168,7 +168,7 @@ func TestEnergyWriteKeepsOtherSectionsAsRead(t *testing.T) {
 	}
 }
 
-// SOL-ACCT-PERSIST-AND-GAPS.C1: a failed write is reported once and never
+// REQ-RECORDS-PERSIST-001.C1: a failed write is reported once and never
 // affects control.
 func TestFailedWriteReportedOnceAndNeverAffectsControl(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "plain")
@@ -213,7 +213,7 @@ func (m *meteredCar) Report() load.Report {
 }
 
 // REQ-UNOBSERVED-ENERGY-001.C1, REQ-RECORDS-PERSIST-001.C1,
-// SOL-ACCT-PERSIST-AND-GAPS.C1, .C2: with a device that meters its energy, the
+// REQ-RECORDS-PERSIST-001.C1, .C2 and REQ-UNOBSERVED-ENERGY-001.C1: with a device that meters its energy, the
 // ledger is written to the state file with its meter baseline, and after a
 // restart the energy the device metered while the system was down is taken
 // into the totals as import from that persisted baseline, with no interval
