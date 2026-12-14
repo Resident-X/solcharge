@@ -3,9 +3,13 @@ type: deliverable
 category: solution
 title: Each load's energy is split into solar, intended and unintended import, and the site's load-caused import is shared between loads without double counting
 status: active
-version: 1
-text: |-
-  A pure accounting phase of the decision step integrates each load's measured draw against the site measurements into solar, intended import and unintended import, with guaranteed draw fed from surplus first, stale-data energy counted as import, and attributed import conserved against the site's.
+version: 2
+text: |
+  A pure accounting step of the decision, run once per decision over all loads together (not a per-load phase, because a per-load phase cannot share import across loads), integrates each load's measured draw against the site measurements into solar, intended import and unintended import. The allocator hands it each load's current rank and share group, so it needs no tie-break. Guaranteed draws claim surplus in rank order; stale-data energy counts as import; attributed import is conserved against the site's.
+
+  Site import for accounting is the metered grid import plus any battery discharge. It is not the sample's net import figure, which nets off battery charging and would understate the import to attribute.
+
+  The three classes sum to a load's measured energy exactly by construction. There is no configured rounding; the only tolerance is a float tolerance in tests.
 links:
   - target: TSK-ENERGY-ACCOUNTING.C1
     type: derives-from
@@ -43,6 +47,14 @@ links:
     type: uses-term
   - target: DEF-CONTROLLED-LOAD
     type: uses-term
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C3
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C5
+    type: targets
 design_question_answers:
   - answered_by: SOL-ACCT-LOAD-LEDGER.C2
     class: whole-set

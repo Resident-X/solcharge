@@ -1,0 +1,38 @@
+id: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+type: decision
+category: tactical
+title: Demand priority is one ordered list whose entries may be share groups with optional weights
+status: active
+version: 1
+decided_by: david
+text: |
+  The standing policy ranks demands as one strictly ordered list: position is the priority, so a tie cannot arise by accident. An entry is either a single demand or a share group of demands, possibly on different loads, that hold one rank together. Within a group, spare surplus is split equally by default; a member may carry a weight (default 1) to change its share, and a share a member cannot use (at its maximum, or below its minimum) goes to the others. Weights affect only spare surplus, never guaranteed draw or the energy ledger. A site battery holds a place in the same list. A group does not rotate loads: a load starts only when surplus sustains its floor alongside those running, so sharing is exact when surplus covers every member's minimum and approximate below that. A load's rank for allocation and accounting is the rank of the demand it is currently serving, so it can change between ticks. The allocator hands the ledger each load's current rank and group.
+rationale: |
+  ## Context
+  Owner ruling. Two equal cars, or a car and a water heater the household values alike, need to share surplus without one starving the other, while a plain ordered list must stay unambiguous.
+
+  ## Trade-offs
+  Share groups add a concept beyond a plain list, but explicit grouping avoids accidental ties and arbitrary tie-breaks. Weights only touch spare surplus so guaranteed draw, safety and the ledger stay independent of them. Not rotating loads protects device protections (short cycling) at the cost of approximate sharing below members' minimums.
+
+  ## Reversibility
+  Configuration shape (list editing, groups, weights) is easy to change; allocation and ledger rank inputs are load-bearing.
+
+  ## Consequences
+  The allocator splits spare surplus within a group and redistributes unusable shares. The ledger takes rank and group per load from the allocator and needs no tie-break. Editing belongs to site configuration and the home-automation view.
+options_considered:
+  - option: One strictly ordered list whose entries are single demands or share groups with optional weights affecting only spare surplus
+    reason_rejected: ""
+  - option: Numeric priorities with ties
+    reason_rejected: accidental ties need an arbitrary tie-break
+  - option: Strict order only
+    reason_rejected: two equal loads cannot share
+  - option: Rotating chargers within a tier
+    reason_rejected: short-cycles device protections
+chosen: One strictly ordered list whose entries are single demands or share groups with optional weights affecting only spare surplus
+links:
+  - target: OBL-OBJECTIVE-001.C5
+    type: addresses
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term

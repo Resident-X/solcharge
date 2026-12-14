@@ -4,7 +4,7 @@ category: task
 title: Demands across loads are served in priority order and meet their deadlines
 status: active
 level: task
-version: 5
+version: 8
 text: |
   Decide, across several loads and their demands, who gets the surplus and when the grid must step in to meet a deadline, so needs are met without daily attention and import stays as low as the policy allows. This covers on/off loads, demands and their windows, predicting time to target and the latest start, one-off requests and targets, and sharing surplus by priority. Every load kind's commands pass through the shared device-protection gate, so an on/off load's declared protections hold as a continuous load's do. It is judged on the benchmark's multi-load scenarios. It also runs live at the site with the simulated charger and water heater, so the release's purpose is shown on real solar.
 rationale: |
@@ -134,4 +134,10 @@ links:
   - target: DEC-CORE-PER-KIND-CONTROLLER
     type: justified-by
   - target: OBL-SAFETY-001.C6
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C4
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C3
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C5
     type: targets

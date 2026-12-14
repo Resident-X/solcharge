@@ -1,0 +1,12 @@
+id: REQ-GUARANTEED-DRAW-FIRST-001.C4
+type: criterion
+title: Demands holding one rank share spare surplus by their weights
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Spare surplus offered to demands that hold one rank together is split among them equally unless the standing policy gives members weights, in which case in proportion to the weights; a share a member cannot use goes to the other members, and weights never change any load's guaranteed draw.
+links:
+  - target: REQ-GUARANTEED-DRAW-FIRST-001
+    type: criterion-of

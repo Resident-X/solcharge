@@ -1,0 +1,13 @@
+id: TSK-MULTI-LOAD-CONTROL.C4
+type: criterion
+title: Loads whose demands hold one rank share spare surplus by weight without being rotated
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  On the benchmark's multi-load scenarios with two loads whose demands hold one rank, spare surplus is split between them equally or by their configured weights, a share one cannot use passes to the other, and neither load is started or stopped in turn to achieve the split.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL
+    type: criterion-of

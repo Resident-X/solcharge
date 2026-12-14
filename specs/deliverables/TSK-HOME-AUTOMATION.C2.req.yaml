@@ -1,0 +1,13 @@
+id: TSK-HOME-AUTOMATION.C2
+type: criterion
+title: The owner can order demands and group and weight them from the home-automation system
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  The owner orders demands, lets demands of different loads hold one rank with weighted shares, and changes either from the home-automation system; the allocator applies the change without a restart and refuses an invalid grouping with each problem named.
+links:
+  - target: TSK-HOME-AUTOMATION
+    type: criterion-of

@@ -2,11 +2,11 @@ id: SOL-ACCT-LOAD-LEDGER.C2
 type: criterion
 title: Guaranteed draw is fed from surplus first and only its uncovered part is intended import
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  For every load, the import attributed to it is intended only up to the part of its guaranteed draw (DEF-GUARANTEED-DRAW) that surplus did not cover after guaranteed draw's first claim on surplus; the rest of its attributed import is unintended, so a load held at its minimum-power allowance with too little surplus has that import classed intended. Remaining unintended import is attributed to controlled loads before house load, each up to its own draw, to surplus-drawn power before guaranteed draw, lowest priority first (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST). No setting relabels import. Does not cover how the allocator shares surplus, which the core already decides.
+text: |
+  Guaranteed draws (DEF-GUARANTEED-DRAW) claim surplus in rank order, the load's current rank and share group being inputs from the allocator: the earlier rank is covered first, and the uncovered part of a lower rank's guaranteed draw is that load's intended import. Within a share group the uncovered guaranteed draw is shared in proportion to each member's guaranteed draw, weights ignored. Example: a car forced at 2 kW at a higher rank, hot water at a 1 kW minimum, surplus 1.5 kW gives the car all solar and hot water 0.5 kW solar and 0.5 kW intended import; two cars in one group each guaranteed 2 kW with surplus 2 kW each get 1 kW solar and 1 kW intended import. The rest of a load's attributed import is unintended. Unintended import is blamed to surplus-drawn power before guaranteed draw, lowest rank first, to controlled loads before house load, each up to its own draw (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST). No setting relabels import. Does not cover how the allocator shares surplus.
 links:
   - target: SOL-ACCT-LOAD-LEDGER
     type: criterion-of

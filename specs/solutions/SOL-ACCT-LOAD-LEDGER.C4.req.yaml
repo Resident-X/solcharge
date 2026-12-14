@@ -1,12 +1,12 @@
 id: SOL-ACCT-LOAD-LEDGER.C4
 type: criterion
-title: Attributed import is conserved against the site's and no load is blamed beyond its draw
+title: Attributed import is conserved against the site's, with battery discharge counted, and no load is blamed beyond its draw
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  With fresh site measurements, the import attributed to all controlled loads together equals the lesser of the site's import, counting any site battery's discharge as import, and their total measured draw, for any number of loads; over any interval no load's attributed import exceeds its measured energy; and each site-level class total equals the sum of that class over the controlled loads, for today and in total. A test checks these over a simulated day with house load, cloud and a battery. Out of scope: missed surplus and losses by constraint, which a sibling slice covers.
+text: |
+  With fresh site measurements, the import attributed to all controlled loads together equals the lesser of the site's import (metered grid import plus any site battery's discharge, not the sample's net import figure, which nets off battery charging) and their total measured draw, for any number of loads, including loads sharing a rank; over any interval no load's attributed import exceeds its measured energy; and each site-level class total equals the sum of that class over the controlled loads, for today and in total. A test checks these over a simulated day with house load, cloud and a battery. Out of scope: missed surplus and losses by constraint, which a sibling slice covers.
 links:
   - target: SOL-ACCT-LOAD-LEDGER
     type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-START-SUSTAINED-001.C3
+type: criterion
+title: Sharing a rank does not rotate loads
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Loads whose demands hold one rank are not stopped and started in turn to share surplus; a load starts only when the surplus sustains its floor alongside those already running.
+links:
+  - target: REQ-START-SUSTAINED-001
+    type: criterion-of
