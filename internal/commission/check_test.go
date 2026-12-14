@@ -516,7 +516,7 @@ func (r *rig) stopLoad(t *testing.T) time.Time {
 	return at
 }
 
-// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-COMMISSIONING-CHECK-001.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C2: a load
+// REQ-COMMISSIONING-CHECK-001.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C2: a load
 // found stopped is taken as just stopped, so a check begun inside its minimum
 // off time waits for the protection to allow the start instead of ending: no
 // command at or above the floor is sent before the minimum off time has
@@ -587,7 +587,7 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C2: the load the fail-safe has
+// REQ-PROTECTION-STATE-UNKNOWN-001.C2: the load the fail-safe has
 // stopped is a stopped load again, so the restart waits for the minimum off
 // time like the first start and the check passes.
 func TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime(t *testing.T) {
@@ -632,7 +632,7 @@ func TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-COMMISSIONING-CHECK-001.C1: a protection that does not allow
+// REQ-COMMISSIONING-CHECK-001.C1: a protection that does not allow
 // the start within the bound ends the check as not ready, naming the device
 // protection and the time waited, with nothing at or above the floor
 // commanded. The bound is shortened so the real wait reaches it; the load,

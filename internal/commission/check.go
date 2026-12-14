@@ -320,6 +320,28 @@ func wholeStep(w, step float64) float64 {
 	return math.Floor(w/step+eps) * step
 }
 
+// waitProtection handles a start the gate refused with the load's device
+// protection, which is the gate's own judgement that the load is stopped (at
+// the first start or after the fail-safe stop): it keeps the load off, lets
+// the next report arrive and has the caller offer the level again, until the
+// protection allows it, within the bound (REQ-PROTECTION-STATE-UNKNOWN-001.C2,
+// REQ-COMMISSIONING-CHECK-001.C1).
+func (c *check) waitProtection(waitFrom *time.Time, t0 time.Time) error {
+	minOff := time.Duration(c.rec.Entry.MinOff)
+	if waitFrom.IsZero() {
+		*waitFrom = t0
+		if c.Notify != nil {
+			c.Notify(fmt.Sprintf("load %s: waiting for its minimum off time of %s before starting it, for at most %s; interrupting the command ends the check without starting the load",
+				c.Load, minOff.Round(time.Second), waitBound(minOff, c.report).Round(time.Second)))
+		}
+	}
+	if waited := t0.Sub(*waitFrom); waitExpired(waited, minOff, c.report) {
+		return c.end(KindNotReady, "a device protection did not allow the load to start within %s (its minimum off time of %s and two report intervals)",
+			waited.Round(time.Second), minOff)
+	}
+	return c.tick()
+}
+
 // step commands one level and compares the load's response with its
 // declaration: the draw at the first reading taken once the declared response
 // time has passed is within the declared resolution of the commanded level,
@@ -352,24 +374,7 @@ func (c *check) step(w float64) (held bool, err error) {
 		if p.Reason() != load.ReasonProtection {
 			break
 		}
-		// The gate refuses the start with the load's device protection, which
-		// is the gate's own judgement that the load is stopped (at the first
-		// start or after the fail-safe stop): keep the load off and offer the level again until the
-		// protection allows it, within the bound (REQ-PROTECTION-STATE-UNKNOWN-001.C2,
-		// REQ-COMMISSIONING-CHECK-001.C1).
-		minOff := time.Duration(c.rec.Entry.MinOff)
-		if waitFrom.IsZero() {
-			waitFrom = t0
-			if c.Notify != nil {
-				c.Notify(fmt.Sprintf("load %s: waiting for its minimum off time of %s before starting it, for at most %s; interrupting the command ends the check without starting the load",
-					c.Load, minOff.Round(time.Second), waitBound(minOff, c.report).Round(time.Second)))
-			}
-		}
-		if waited := t0.Sub(waitFrom); waitExpired(waited, minOff, c.report) {
-			return false, c.end(KindNotReady, "a device protection did not allow the load to start within %s (its minimum off time of %s and two report intervals)",
-				waited.Round(time.Second), minOff)
-		}
-		if err := c.tick(); err != nil {
+		if err := c.waitProtection(&waitFrom, t0); err != nil {
 			return false, err
 		}
 	}

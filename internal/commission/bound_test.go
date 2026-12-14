@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-COMMISSIONING-CHECK-001.C1: the wait for a device protection to
+// REQ-COMMISSIONING-CHECK-001.C1: the wait for a device protection to
 // allow a start is bounded at the minimum off time and two report intervals:
 // at the bound it goes on, one nanosecond past it the check ends as not
 // ready.
@@ -28,7 +28,7 @@ func TestWaitForAStartIsBoundedAtMinOffAndTwoReportIntervals(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-COMMISSIONING-CHECK-001.C1: the range not reached starts at the
+// REQ-COMMISSIONING-CHECK-001.C1: the range not reached starts at the
 // highest level the check commanded, not at the level it holds the load at,
 // which is zero while a restart after the fail-safe stop is held off.
 func TestUnreachedStartsAtTheReachedLevelNotTheHeldLevel(t *testing.T) {
