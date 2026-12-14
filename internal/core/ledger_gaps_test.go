@@ -345,3 +345,104 @@ func TestRestartWhileGapOpenStillSettlesOnce(t *testing.T) {
 	near(t, "import over both restarts", r.Loads["car"].TotalLosses.UnintendedByBinding[core.BindingFailSafe], 700)
 	bindingsClose(t, r)
 }
+
+// lostGap runs one gap of a load with no cumulative reading, in decisions 10 s
+// apart: observed at base (a gap that follows another begins at the decision
+// that ended it), lost from base+10 s, observed again at base+30 s. It returns
+// the ledger and the interval the gap spans, from the last decision that
+// observed the load to the first that observed it again.
+func lostGap(l core.Ledger, base time.Duration, max int) (core.Ledger, core.Interval) {
+	if l.At.IsZero() { // the first decision only begins the load's record
+		l = account(l, gapTick{at: base - 10*time.Second, drawW: 1000, noMeter: true, max: max})
+		l = account(l, gapTick{at: base, drawW: 1000, noMeter: true})
+	}
+	l = account(l, gapTick{at: base + 10*time.Second, drawW: 1000, noMeter: true, lost: true})
+	l = account(l, gapTick{at: base + 20*time.Second, drawW: 1000, noMeter: true, lost: true})
+	l = account(l, gapTick{at: base + 30*time.Second, drawW: 1000, noMeter: true})
+	return l, core.Interval{Load: "car", Start: At(base), End: At(base + 30*time.Second), Reason: core.ReasonNoReading}
+}
+
+func sameInterval(a, b core.Interval) bool {
+	return a.Load == b.Load && a.Reason == b.Reason && a.Start.Equal(b.Start) && a.End.Equal(b.End)
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C3: the interval reported for a gap carries its
+// actual start, the last decision that observed the load, and its end, the
+// first that observed it again, for a lost link and for a restart alike.
+// Swapping the two, or reporting the settling decision as both, fails.
+func TestReportedGapIntervalIsTheGapsActualStartAndEnd(t *testing.T) {
+	l, want := lostGap(core.Ledger{}, time.Minute, 3)
+	if len(l.Unaccounted) != 1 || !sameInterval(l.Unaccounted[0], want) {
+		t.Errorf("lost link: unaccounted = %+v, want exactly %+v", l.Unaccounted, want)
+	}
+
+	var m core.Ledger
+	for i := 0; i < 3; i++ {
+		m = account(m, gapTick{at: time.Duration(i) * 10 * time.Second, drawW: 1000, noMeter: true})
+	}
+	m = restarted(t, m)
+	m = account(m, gapTick{at: time.Hour, drawW: 1000, noMeter: true})
+	m = account(m, gapTick{at: time.Hour + 10*time.Second, drawW: 1000, noMeter: true}) // the first decision after a gap is the one that is not integrated
+	wantRestart := core.Interval{Load: "car", Start: At(20 * time.Second), End: At(time.Hour + 10*time.Second), Reason: core.ReasonNoReading}
+	if len(m.Unaccounted) != 1 || !sameInterval(m.Unaccounted[0], wantRestart) {
+		t.Errorf("restart: unaccounted = %+v, want exactly %+v", m.Unaccounted, wantRestart)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C3: the list of reported intervals keeps exactly
+// the configured number, the newest last: the gaps up to that number are all
+// kept, and the next one evicts exactly the oldest and nothing else. An
+// off-by-one in the length, or evicting the newest, fails.
+func TestUnaccountedListKeepsExactlyTheConfiguredNumberOfGaps(t *testing.T) {
+	const max = 3
+	var l core.Ledger
+	var want []core.Interval
+	for i := 0; i < max+2; i++ {
+		var gap core.Interval
+		l, gap = lostGap(l, time.Minute+time.Duration(i)*30*time.Second, max)
+		want = append(want, gap)
+		kept := want
+		if len(kept) > max {
+			kept = kept[len(kept)-max:]
+		}
+		if len(l.Unaccounted) != len(kept) {
+			t.Fatalf("after %d gaps the list has %d intervals, want %d: %+v", i+1, len(l.Unaccounted), len(kept), l.Unaccounted)
+		}
+		for j := range kept {
+			if !sameInterval(l.Unaccounted[j], kept[j]) {
+				t.Errorf("after %d gaps entry %d is %+v, want %+v", i+1, j, l.Unaccounted[j], kept[j])
+			}
+		}
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C3, REQ-RECORDS-PERSIST-001.C2: the intervals
+// reported for a device with no cumulative reading are kept in the saved
+// record, so after a restart the list still holds them, unchanged and in
+// order, ahead of the restart's own gap. A record that dropped the list fails.
+func TestReportedGapsOfAMeterlessDeviceSurviveARestart(t *testing.T) {
+	var l core.Ledger
+	var want []core.Interval
+	for i := 0; i < 2; i++ {
+		var gap core.Interval
+		l, gap = lostGap(l, time.Minute+time.Duration(i)*30*time.Second, 5)
+		want = append(want, gap)
+	}
+	r := restarted(t, l)
+	if len(r.Unaccounted) != len(want) {
+		t.Fatalf("after the restart the list has %d intervals, want the %d saved: %+v", len(r.Unaccounted), len(want), r.Unaccounted)
+	}
+	r = account(r, gapTick{at: 2 * time.Hour, drawW: 1000, noMeter: true})
+	r = account(r, gapTick{at: 2*time.Hour + 10*time.Second, drawW: 1000, noMeter: true})
+	if len(r.Unaccounted) != len(want)+1 {
+		t.Fatalf("after the restart's own gap the list has %d intervals, want %d: %+v", len(r.Unaccounted), len(want)+1, r.Unaccounted)
+	}
+	for i := range want {
+		if !sameInterval(r.Unaccounted[i], want[i]) {
+			t.Errorf("saved entry %d is %+v after the restart, want %+v", i, r.Unaccounted[i], want[i])
+		}
+	}
+	if last := r.Unaccounted[len(want)]; !last.End.Equal(At(2*time.Hour+10*time.Second)) || !last.Start.Equal(At(2*time.Minute)) {
+		t.Errorf("the restart's gap is %+v, want from the last decision before it", last)
+	}
+}

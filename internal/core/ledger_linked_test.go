@@ -273,9 +273,24 @@ func TestSiteTotalsAreTheSumOfTheLoadsAcrossAGapAndMidnight(t *testing.T) {
 // a documented constraint, whichever way the interval came to be import: stale
 // data, a lost link, a restart's gap, or a binding the ledger does not know.
 func TestAllLoadCausedImportIsIntendedOrFiledUnderADocumentedConstraint(t *testing.T) {
+	// the documented binding constraints, written out: a binding added to the
+	// core without being documented here fails the check below
+	documentedList := []core.Binding{"stale-measurements", "unavailable", "no-sustained-surplus", "latest-measurement",
+		"rise-hysteresis", "load-maximum", "unconfirmed-change", "underdraw-headroom", "awaiting-load-reading", "import-cap",
+		"import-cut", "cycling-house-load", "request", "device-protection", "alternative-reduction", "lost-link", "fault",
+		"fail-safe-unconfirmed"}
 	documented := map[core.Binding]bool{}
-	for _, b := range core.Bindings() {
+	for _, b := range documentedList {
 		documented[b] = true
+	}
+	if got := core.Bindings(); len(got) != len(documentedList) {
+		t.Errorf("the core names %d binding constraints %v, the documented set has %d", len(got), got, len(documentedList))
+	} else {
+		for _, b := range got {
+			if !documented[b] {
+				t.Errorf("the core names the binding %q, which is not documented", b)
+			}
+		}
 	}
 	acct := func(prev core.Ledger, g gapTick, bind core.Binding, staleGrid bool) core.Ledger {
 		now := At(g.at)

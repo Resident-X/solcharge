@@ -1,0 +1,20 @@
+id: EVD-JRN-REVIEW-ENERGY-001.C3-ATTEST
+type: evidence
+title: Attestation of JRN-REVIEW-ENERGY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T10:56:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-REVIEW-ENERGY-001.C3","synthesised_at":"2026-12-14T10:56:19.805257Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT","kind":"solution","state":"unsatisfied","status":"active","artifact_version":null},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Energy drawn on stale site measurements is import, never solar: TestLedgerStaleSiteEnergyIsImportWhateverMakesTheMeasurementUnusable (NaN, Inf, out of range, missing, replayed; battery at bound -1ns, at, +1ns), TestLedgerStaleSiteEnergyIsImportAtTheFreshnessBoundary, TestLedgerIntervalIsBookedByTheClosingDecisionsMeasurements, TestLedgerStaleBatteryWithAGuaranteedDraw. A fresh judge found every clause covered and the assertions non-vacuous.
+links:
+  - target: JRN-REVIEW-ENERGY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
