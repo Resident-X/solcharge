@@ -1,0 +1,12 @@
+id: SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET.C1
+type: criterion
+title: A test result served from the cache is not judged against the per-test budget
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A check round does not fail on a test whose result was served from the toolchain's test cache, whatever elapsed time that result recorded; a test the round actually ran is judged against the configured per-test budget. Scope: the checks tool's per-test budget judgement and its tests.
+links:
+  - target: SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET
+    type: criterion-of

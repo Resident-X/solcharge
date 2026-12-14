@@ -1,0 +1,24 @@
+id: SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET
+type: deliverable
+category: solution
+title: A cached slow test time does not fail later builds
+status: active
+version: 1
+text: |
+  Restores trustworthy per-test budget checks (PER-MAINTAINER-001.C5). The check round judges each test against the per-test budget by the elapsed time the test result carries, and a result served from the toolchain's test cache carries the elapsed time of the run that produced it. One slow run (found while building the commissioning wait: a test that takes 0.12 s alone was recorded at 2.13 s once, under machine load) is therefore replayed on every later build, which fails each of them on a test nothing touched until the cache is cleared by hand; the gate's own re-entry bound was spent on it.
+
+  Placement: in the checks tool's per-test budget judgement (internal/tools/checks): a result served from the cache is not judged against the per-test budget, since the build did not run it; the daily uncached full run on main still judges every test. Tests: a cached result whose recorded elapsed time exceeds the budget does not fail the round (positive); the same result freshly run fails it (near-miss); a fresh run at exactly the budget passes (boundary).
+rationale: |-
+  ## Why
+  A build must fail on what it ran, not on a stale elapsed time replayed from the cache; otherwise one loaded run blocks every build until the cache is cleared by hand.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
