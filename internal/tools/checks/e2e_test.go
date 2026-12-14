@@ -125,6 +125,21 @@ func TestChecksEndToEnd(t *testing.T) {
 		t.Fatalf("test over budget: exit %d\n%s", code, out)
 	}
 
+	// PER-MAINTAINER-001.C5: a test slow only in the suite (it sleeps unless
+	// run by name) passes after its solo re-run; the next round replays the
+	// slow time from the cache and does not judge it.
+	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) {\n\tfor _, a := range os.Args {\n\t\tif strings.HasPrefix(a, \"-test.run\") {\n\t\t\treturn\n\t\t}\n\t}\n\ttime.Sleep(300 * time.Millisecond)\n}\n"})
+	loaded := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms"}
+	out, code = checks(t, bin, dir, nil, loaded...)
+	if code != 0 || !strings.Contains(out, "under budget alone: b TestB") || !strings.Contains(out, "-count=1 -run ^TestB$") {
+		t.Fatalf("test slow only in the suite: exit %d\n%s", code, out)
+	}
+	out, code = checks(t, bin, dir, nil, loaded...)
+	if code != 0 || !strings.Contains(out, "not judged: b TestB took") || strings.Contains(out, "-run ^TestB$") {
+		t.Fatalf("cached slow time: exit %d\n%s", code, out)
+	}
+	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n"})
+
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast suite over the suite budget
 	// fails, naming its total and its slowest tests, slowest first.
 	out, code = checks(t, bin, dir, nil, []string{"round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s"}...)
