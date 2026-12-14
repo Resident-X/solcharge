@@ -320,3 +320,55 @@ func TestEveryRunStatePathIsAFixedPoint(t *testing.T) {
 		})
 	}
 }
+
+// cutRig starts the rig's load, draws it, and has the gate cut it at the
+// returned time while it still draws.
+func cutRig(t *testing.T, runW float64) (*restartRig, time.Duration) {
+	t.Helper()
+	g := newRestartRig(t)
+	startAt6(g, runW)
+	cut := 17 * time.Minute // past the minimum on time from the start at 6 min
+	want(t, firstOf(g.tick(cut, at(cut, runW, protect.Running), control, 0, true, covered)), 0, "")
+	return g, cut
+}
+
+// OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a start
+// refused for the minimum off time, offered while the load still reports
+// running as it answers the stop the gate commanded, is passed off, never a
+// level at or above the floor that would resume it; re-judging the same
+// readings changes nothing.
+func TestRefusedStartWhileAnsweringACommandedStopPassesNoLevel(t *testing.T) {
+	const runW = 2300.0
+	g, cut := cutRig(t, runW)
+	d := cut + time.Second
+	for range 3 {
+		p := firstOf(g.tick(d, at(d, runW, protect.Running), control, runW, true, covered))
+		want(t, p, 0, load.ReasonProtection)
+		if p.Command().Kind != load.Level {
+			t.Errorf("passed kind %v, want a Level 0 stop", p.Command().Kind)
+		}
+	}
+}
+
+// OBL-SAFETY-001.C6: near-miss. Once seen stopped and past the minimum off
+// time the start is delivered, so the narrowed refusal does not hold a load
+// off beyond its protection.
+func TestRestartPastMinimumOffTimeIsDeliveredAfterCommandedStop(t *testing.T) {
+	const runW = 2300.0
+	g, cut := cutRig(t, runW)
+	over := cut + 5*time.Minute + time.Second
+	want(t, firstOf(g.tick(cut+time.Second, at(cut+time.Second, runW, protect.Running), control, runW, true, covered)), 0, load.ReasonProtection)
+	want(t, firstOf(g.tick(over, at(over, 0, protect.Stopped), control, runW, true, covered)), runW, "")
+}
+
+// OBL-SAFETY-001.C6: boundary. A start at exactly the minimum off time from
+// the commanded stop is delivered (the bar is >=), and one second before it
+// is refused off.
+func TestRestartAtExactlyMinimumOffTimeIsDelivered(t *testing.T) {
+	const runW = 2300.0
+	g, cut := cutRig(t, runW)
+	before := cut + 5*time.Minute - time.Second
+	want(t, firstOf(g.tick(before, at(before, 0, protect.Stopped), control, runW, true, covered)), 0, load.ReasonProtection)
+	exact := cut + 5*time.Minute
+	want(t, firstOf(g.tick(exact, at(exact, 0, protect.Stopped), control, runW, true, covered)), runW, "")
+}
