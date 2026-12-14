@@ -8,7 +8,8 @@
 # judgement of what is sent. Started by `task release:clean-host`.
 set -eu
 
-R=/release
+# SC_DEMO_RELEASE points the script at another release directory (the test of its input guards uses a missing one).
+R=${SC_DEMO_RELEASE:-/release}
 W=$(mktemp -d)
 log="$W/simulate.log"
 cd "$W"
@@ -27,7 +28,7 @@ for v in "$fail_safe_after" "$report_interval"; do
 	*) fail "a timing override must be whole seconds such as 20s, not $v" ;;
 	esac
 done
-case "$commission_bound" in '' | *[!0-9]*) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac
+case "$commission_bound" in [1-9]*) case "$commission_bound" in *[!0-9]*) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac ;; *) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac
 
 say "the release, checked against its checksum file"
 (cd "$R" && sha256sum -c SHA256SUMS) || fail "the release does not match its checksum file"

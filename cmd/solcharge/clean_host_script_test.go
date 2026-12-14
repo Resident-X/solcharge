@@ -21,7 +21,15 @@ func runCleanHostScript(t *testing.T, env ...string) (string, bool) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(sh, script)
-	cmd.Env = append(os.Environ(), env...)
+	// The demonstration's own overrides are the test's to set, never the host's, and the release directory is a
+	// path that does not exist so the script stops at its first check whatever the host holds.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "SC_DEMO_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "SC_DEMO_RELEASE="+filepath.Join(t.TempDir(), "no-release"))
+	cmd.Env = append(cmd.Env, env...)
 	out, runErr := cmd.CombinedOutput()
 	return string(out), runErr != nil
 }
@@ -45,7 +53,13 @@ func TestCleanHostScriptRefusesMalformedTimingOverrides(t *testing.T) {
 		{"fail-safe fraction", "SC_DEMO_FAIL_SAFE_AFTER=2.5s", overrideMsg},
 		{"fail-safe doubled unit", "SC_DEMO_FAIL_SAFE_AFTER=20ss", overrideMsg},
 		{"report interval in milliseconds", "SC_DEMO_REPORT_INTERVAL=500ms", overrideMsg},
+		{"fail-safe with a letter in the number", "SC_DEMO_FAIL_SAFE_AFTER=5xs", overrideMsg},
+		{"fail-safe with a sign", "SC_DEMO_FAIL_SAFE_AFTER=+20s", overrideMsg},
+		{"fail-safe a bare unit", "SC_DEMO_FAIL_SAFE_AFTER=s", overrideMsg},
 		{"bound with a unit", "SC_DEMO_COMMISSION_BOUND=30s", boundMsg},
+		{"bound zero", "SC_DEMO_COMMISSION_BOUND=0", boundMsg},
+		{"bound leading zero", "SC_DEMO_COMMISSION_BOUND=007", boundMsg},
+		{"bound fraction", "SC_DEMO_COMMISSION_BOUND=1.5", boundMsg},
 		{"bound negative", "SC_DEMO_COMMISSION_BOUND=-1", boundMsg},
 	}
 	for _, c := range cases {
@@ -70,6 +84,7 @@ func TestCleanHostScriptRefusesMalformedTimingOverrides(t *testing.T) {
 func TestCleanHostScriptAcceptsWellFormedTimingOverrides(t *testing.T) {
 	for _, env := range [][]string{
 		nil,
+		{"SC_DEMO_FAIL_SAFE_AFTER=", "SC_DEMO_REPORT_INTERVAL=", "SC_DEMO_COMMISSION_BOUND="},
 		{"SC_DEMO_FAIL_SAFE_AFTER=1s", "SC_DEMO_REPORT_INTERVAL=1s", "SC_DEMO_COMMISSION_BOUND=1"},
 		{"SC_DEMO_FAIL_SAFE_AFTER=600s", "SC_DEMO_REPORT_INTERVAL=10s", "SC_DEMO_COMMISSION_BOUND=900"},
 	} {
