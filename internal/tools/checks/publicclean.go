@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -30,15 +31,10 @@ type Leak struct {
 func (f Leak) String() string { return f.Where + ": " + f.What }
 
 var (
-	ipv4Re = regexp.MustCompile(`(?:^|[^0-9.])((?:\d{1,3}\.){3}\d{1,3})(?:$|[^0-9.]|\.(?:$|[^0-9]))`)
-	macRe  = regexp.MustCompile(`(?i)(?:^|[^0-9a-f:-])((?:[0-9a-f]{2}:){5}[0-9a-f]{2}|(?:[0-9a-f]{2}-){5}[0-9a-f]{2})(?:$|[^0-9a-f:-])`)
-	urlRe  = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^\s/"'<>)\]\\` + "`" + `]+)`)
-	// hostFieldRe finds a host given as a field: host: x, "hostname": "x", broker = x.
-	// A key may carry a prefix in any style: mqtt_host, broker-host, MQTT_HOST.
-	hostFieldRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:host|hostname|server|broker)["']?\s*[:=]\s*(?:["']([A-Za-z0-9][A-Za-z0-9.-]*)["']|([A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+))`)
-
-	// ipv6Re finds a run that may be an IPv6 literal; it is one only when it parses as one.
-	ipv6Re = regexp.MustCompile(`(?i)[0-9a-f:]*:[0-9a-f:]*:[0-9a-f:.]*`)
+	// urlRe finds the authority part of a URL.
+	urlRe = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://([^\s/"'<>)\]\\` + "`" + `]+)`)
+	// keyValueRe finds key: value and key=value pairs; the key is a run of letters, digits, _ and -.
+	keyValueRe = regexp.MustCompile(`([A-Za-z0-9_-]+)["']?\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^\s,;}"']+))`)
 
 	documentationNets = []netip.Prefix{
 		netip.MustParsePrefix("2001:db8::/32"),
@@ -118,56 +114,162 @@ func hostLike(h string) bool {
 	return true
 }
 
-// ScanText finds, in text read from where, an IPv4 address outside loopback
-// and the documentation ranges, a hardware address, and a host in a URL or
-// host field outside the reserved names.
+// hostKeySuffixes end the lower-cased name of a host field, however it is
+// cased or joined: mqttHost, MQTT_HOST, broker-host.
+var hostKeySuffixes = []string{"host", "hostname", "broker", "server", "addr"}
+
+func isHostKey(k string) bool {
+	k = strings.ToLower(k)
+	for _, s := range hostKeySuffixes {
+		if strings.HasSuffix(k, s) {
+			return true
+		}
+	}
+	return false
+}
+
+const maxRun = 256 // a longer run is judged whole only: no literal hides in it
+
+func isTokenByte(b byte) bool {
+	return isWordByte(b) || b == '.' || b == ':' || b == '-' || b == '[' || b == ']' || b == '%'
+}
+
+// candidates is the ONE tokeniser (DEC-PUBLIC-CLEAN-SCAN-ONE-TOKENISER): it
+// splits a line into maximal runs of letters, digits and . : _ - [ ] %, and
+// yields for each run the run itself, then its suffixes after every ':' '_' or
+// '-', then its prefixes before every ':'. A key separator other than those
+// ('=', a space, a quote) ends a run, so what follows it is a run of its own.
+// Every address and identifier judge reads these candidates and none draws a
+// word boundary of its own.
+func candidates(ln string) [][]string {
+	var out [][]string
+	for i := 0; i < len(ln); {
+		if !isTokenByte(ln[i]) {
+			i++
+			continue
+		}
+		j := i
+		for j < len(ln) && isTokenByte(ln[j]) {
+			j++
+		}
+		run := ln[i:j]
+		c := []string{run}
+		if len(run) <= maxRun {
+			for k := 0; k < len(run); k++ {
+				if run[k] == ':' || run[k] == '_' || run[k] == '-' {
+					c = append(c, run[k+1:])
+				}
+			}
+			for k := 0; k < len(run); k++ {
+				if run[k] == ':' {
+					c = append(c, run[:k])
+				}
+			}
+		}
+		out = append(out, c)
+		i = j
+	}
+	return out
+}
+
+// bare reduces a candidate to the literal it may hold: inside brackets when
+// bracketed, without a trailing full stop and edge - or _.
+func bare(c string) string {
+	if i, j := strings.IndexByte(c, '['), strings.IndexByte(c, ']'); i >= 0 && i < j {
+		c = c[i+1 : j]
+	}
+	return strings.Trim(strings.TrimRight(c, "."), "-_[]")
+}
+
+// judges read candidates; each returns whether the candidate is a literal of
+// its kind, and what it finds wrong with it ("" when allowed). The first
+// candidate of a run that is a literal decides the run, so an allowed address
+// is not re-judged through one of its own suffixes.
+var judges = []func(c string) (literal bool, what string){judgeAddress, judgeHardware}
+
+func judgeAddress(c string) (bool, string) {
+	a, err := netip.ParseAddr(bare(c))
+	if err != nil {
+		return false, ""
+	}
+	if allowedAddr(a) {
+		return true, ""
+	}
+	return true, "address " + a.WithZone("").String() + " is outside loopback and the documentation ranges"
+}
+
+func judgeHardware(c string) (bool, string) {
+	c = bare(c)
+	if strings.Count(c, ":") != 5 && strings.Count(c, "-") != 5 {
+		return false, ""
+	}
+	if m, err := net.ParseMAC(c); err == nil && len(m) == 6 {
+		return true, "hardware address " + c
+	}
+	return false, ""
+}
+
+// judgeHost judges a host value against the reserved names; an address is left
+// to the address judge, which reads the same text as candidates.
+func judgeHost(h string) string {
+	if !hostLike(h) {
+		return ""
+	}
+	if _, err := netip.ParseAddr(h); err == nil {
+		return ""
+	}
+	if !strings.Contains(h, ".") && !strings.ContainsAny(h, "0123456789") && len(h) < 3 {
+		return ""
+	}
+	if reservedHost(h) {
+		return ""
+	}
+	return "host " + h + " is outside the reserved names (localhost, example.*, *.test, *.invalid)"
+}
+
+// ScanText finds, in text read from where, an address outside loopback and
+// the documentation ranges, a hardware address, and a host in a URL or host
+// field outside the reserved names. Addresses and hardware addresses are read
+// from the shared candidates; a host field is a key whose name ends as
+// isHostKey says, its value judged against the reserved names.
 func ScanText(where, text string) []Leak {
 	var out []Leak
 	for i, ln := range strings.Split(text, "\n") {
 		at := fmt.Sprintf("%s:%d", where, i+1)
-		for _, m := range ipv4Re.FindAllStringSubmatchIndex(ln, -1) {
-			s := ln[m[2]:m[3]]
-			a, err := netip.ParseAddr(s)
-			if err != nil || allowedAddr(a) {
-				continue
+		for _, run := range candidates(ln) {
+			for _, j := range judges {
+				for _, c := range run {
+					if lit, w := j(c); lit {
+						if w != "" {
+							out = append(out, Leak{at, w})
+						}
+						break
+					}
+				}
 			}
-			out = append(out, Leak{at, "address " + s + " is outside loopback and the documentation ranges"})
-		}
-		for _, m := range ipv6Re.FindAllStringIndex(ln, -1) {
-			if m[0] > 0 && isWordByte(ln[m[0]-1]) || m[1] < len(ln) && isWordByte(ln[m[1]]) {
-				continue // inside a word (std::vector), not a literal
-			}
-			a, err := netip.ParseAddr(ln[m[0]:m[1]])
-			if err != nil || !a.Is6() || allowedAddr(a) {
-				continue
-			}
-			out = append(out, Leak{at, "address " + a.String() + " is outside loopback and the documentation ranges"})
-		}
-		for _, m := range macRe.FindAllStringSubmatch(ln, -1) {
-			out = append(out, Leak{at, "hardware address " + m[1]})
 		}
 		var hosts []string
 		for _, m := range urlRe.FindAllStringSubmatch(ln, -1) {
 			hosts = append(hosts, hostOf(m[1]))
 		}
-		for _, m := range hostFieldRe.FindAllStringSubmatch(ln, -1) {
-			hosts = append(hosts, m[1]+m[2])
+		for _, m := range keyValueRe.FindAllStringSubmatch(ln, -1) {
+			if !isHostKey(m[1]) {
+				continue
+			}
+			v := m[2] + m[3]
+			if v == "" {
+				if v = m[4]; !strings.Contains(v, ".") {
+					continue // an unquoted word with no dot is prose, not a host
+				}
+			}
+			if _, err := netip.ParseAddr(v); err != nil {
+				v = hostOf(v)
+			}
+			hosts = append(hosts, v)
 		}
 		for _, h := range hosts {
-			if !hostLike(h) {
-				continue
-			}
-			if a, err := netip.ParseAddr(h); err == nil {
-				if !allowedAddr(a) && !strings.Contains(ln, h+".") { // an address is reported by the address rule
-					out = append(out, Leak{at, "address " + h + " is outside loopback and the documentation ranges"})
-				}
-				continue
-			}
-			if !strings.Contains(h, ".") && !strings.ContainsAny(h, "0123456789") && len(h) < 3 {
-				continue
-			}
-			if !reservedHost(h) {
-				out = append(out, Leak{at, "host " + h + " is outside the reserved names (localhost, example.*, *.test, *.invalid)"})
+			if w := judgeHost(h); w != "" {
+				out = append(out, Leak{at, w})
 			}
 		}
 	}
@@ -216,7 +318,10 @@ func syntheticFixture(p string) bool {
 var exportHeadRe = regexp.MustCompile(`(?i)\bepoch_s\b.*\bgrid_w\b|\bgrid_w\b.*\bepoch_s\b`)
 
 const (
-	recordingProbeLines = 20       // non-blank lines probed for a recording line
+	// recordingProbeLines bounds the probe: only the first 20 non-blank lines
+	// are looked at for a recording line, so a recording behind 20 or more
+	// leading non-recording lines is not recognised by content.
+	recordingProbeLines = 20
 	gzipLimit           = 64 << 20 // bytes read from a compressed file
 )
 

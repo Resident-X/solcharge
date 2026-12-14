@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -302,5 +303,41 @@ func TestEventLogIsStillScannedForPrivateNames(t *testing.T) {
 	f := scanContent("specs/.events/x.jsonl", body, []string{"garage-charger"})
 	if len(f) != 1 {
 		t.Fatalf("event log findings %+v, want the private name alone", f)
+	}
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: every judge reads the shared candidates, so each
+// shape is found through every separator style and a new judge cannot draw its own boundary.
+func TestScanTextEveryJudgeEveryShapeEverySeparator(t *testing.T) {
+	// Built from parts so this file holds no literal the scan would flag.
+	v6 := strings.Join([]string{"2a01", "4f8", "", "1"}, ":")
+	v6ll := strings.Join([]string{"fe80", "", "1"}, ":")
+	v4 := strings.Join([]string{"10", "9", "8", "7"}, ".")
+	mac := strings.Join([]string{"02", "aa", "bb", "cc", "dd", "ee"}, ":")
+	shapes := []struct{ lit, want string }{
+		{v6, "address " + v6}, {v6ll, "address " + v6ll}, {v4, "address " + v4}, {mac, "hardware address " + mac},
+	}
+	seps := []string{"ip:", "addr:", "host:", "ip=", "ip: ", "ip = ", `"ip": "`, "x-", "x_", "(", "[", " ", "@", "//"}
+	for _, s := range shapes {
+		for _, sep := range seps {
+			text := sep + s.lit
+			if f := ScanText("t.txt", text); !has(f, s.want) {
+				t.Errorf("%q: not found %q in %v", text, s.want, f)
+			}
+		}
+	}
+	h := "foo"
+	for _, key := range []string{"mqttHost", "brokerHost", "MQTT_HOST", "mqtt_host", "broker-host", "mqtt-server", "hostname", "deviceAddr"} {
+		for _, form := range []string{`%s: %s.lan`, `%s: "%s.lan"`, `%s=%s.lan`, `"%s": "%s.lan"`} {
+			text := fmt.Sprintf(form, key, h)
+			if f := ScanText("t.txt", text); !has(f, "host "+h+".lan") {
+				t.Errorf("%q: host not found in %v", text, f)
+			}
+		}
+	}
+	for _, ok := range []string{"ip:::1", "addr:2001:db8::1", "mqttHost: example.com", "brokerHost: localhost", "ip=127.0.0.1", "std::vector", "12:34:56"} {
+		if f := ScanText("t.txt", ok); len(f) != 0 {
+			t.Errorf("%q flagged: %v", ok, f)
+		}
 	}
 }
