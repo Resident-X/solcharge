@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: A site recording keeps real measurements apart from control and simulated draw and replays in order
 status: active
-version: 1
+version: 2
 text: |
-  A recording format keeps each load's draw apart from the site's measurements, keeps real measurements apart from simulated draw, replays at recorded times and order, and holds no site data in the repository.
+  A recording format keeps each load's draw apart from the site's measurements, keeps real measurements apart from simulated draw, replays at recorded times and order, and holds no site data in the repository. The format is a documented line-per-measurement structured file, optionally compressed, read with the standard library only. Each line carries the receive time, the source time, the role (a site measurement or a named load's draw), the origin (real or simulated) and a value; a missing value is empty, never zero. The reader extends the existing recorded-day reader and keeps the home-automation export reader; an unknown format fails by name. The replay drives the one simulated site on the virtual clock, presenting each reading at its receive time, equal times in file order, with the source time kept; the site's uncontrolled power is the site's grid power net of each recorded load's latest draw at or before it, and is missing, not zero, for a load that never reported. A replayed reading is never marked as a retained broker message. The repository check is structural: recording-format files and export headers outside synthetic fixtures, addresses outside loopback and the documentation ranges, hardware addresses, and hosts outside the reserved names; it also reads the owner's private list of real hostnames and device identifiers when its environment variable is set, and reports that part skipped otherwise. A pre-commit hook runs the same check on staged changes and commit messages. The process that writes recordings on site is delivered with the live simulation, not here.
 links:
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
