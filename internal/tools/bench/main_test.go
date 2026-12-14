@@ -106,7 +106,9 @@ func TestStoredBaselineConditionsAndDuplicates(t *testing.T) {
 	}
 	cfg := filepath.Join(dir, "c.json")
 	for name, body := range map[string]string{"import": `{"import_value":0.4}`, "export": `{"export_value":0.1}`} {
-		os.WriteFile(cfg, []byte(body), 0o644)
+		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		code, out, _ := play(t, "-baseline-file="+f, "-config="+cfg)
 		if code != 1 || !strings.Contains(out, "stale baseline\tclear-summer/2") || strings.Contains(out, "clear-summer/2\tnet-cost") {
 			t.Errorf("wrong %s value: exit %d\n%s", name, code, out)
@@ -131,7 +133,9 @@ func TestStoredBaselineConditionsAndDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	dup, _ := json.Marshal(map[string]any{"scenarios": append(doc.Scenarios, doc.Scenarios...)})
-	os.WriteFile(f, dup, 0o644)
+	if err := os.WriteFile(f, dup, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if code, _, errs := play(t, "-baseline-file="+f); code != 1 || !strings.Contains(errs, "more than once") {
 		t.Errorf("duplicate id: exit %d %q", code, errs)
 	}
@@ -152,7 +156,9 @@ func TestBadUsageAndBadInputExitCodes(t *testing.T) {
 		t.Errorf("unreadable baseline: exit %d", c)
 	}
 	bad := filepath.Join(t.TempDir(), "c.json")
-	os.WriteFile(bad, []byte(`{"ratio_step":0}`), 0o644)
+	if err := os.WriteFile(bad, []byte(`{"ratio_step":0}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if c, _, _ := play(t, "-config="+bad); c != 1 {
 		t.Errorf("bad configuration: exit %d", c)
 	}

@@ -45,12 +45,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() > 0 || *scen == "" || (*bSet != "" && *bFile != "") || (*cSet != "" && *cFile != "") || *to <= *from {
-		fmt.Fprintln(stderr, "usage: bench -scenarios all|<id>,... [-from d -to d] [-config f] [-baseline-set k=v,...|-baseline-file f] [-candidate-set k=v,...|-candidate-file f] [-write f]")
+		_, _ = fmt.Fprintln(stderr, "usage: bench -scenarios all|<id>,... [-from d -to d] [-config f] [-baseline-set k=v,...|-baseline-file f] [-candidate-set k=v,...|-candidate-file f] [-write f]")
 		return 2
 	}
 	c, err := bench.ReadConfig(*cfgPath)
 	if err != nil {
-		fmt.Fprintln(stderr, "bench:", err)
+		_, _ = fmt.Fprintln(stderr, "bench:", err)
 		return 1
 	}
 	ids := ids(*scen)
@@ -70,12 +70,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	base, err := side(*bSet, *bFile)
 	if err != nil {
-		fmt.Fprintln(stderr, "bench: baseline:", err)
+		_, _ = fmt.Fprintln(stderr, "bench: baseline:", err)
 		return 1
 	}
 	cand, err := side(*cSet, *cFile)
 	if err != nil {
-		fmt.Fprintln(stderr, "bench: candidate:", err)
+		_, _ = fmt.Fprintln(stderr, "bench: candidate:", err)
 		return 1
 	}
 	if *write != "" {
@@ -84,12 +84,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			err = os.WriteFile(*write, append(b, '\n'), 0o644)
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, "bench:", err)
+			_, _ = fmt.Fprintln(stderr, "bench:", err)
 			return 1
 		}
 	}
 	rep := bench.Compare(base, cand, c)
-	fmt.Fprint(stdout, rep.Text())
+	_, _ = fmt.Fprint(stdout, rep.Text())
 	if len(rep.Stale) > 0 {
 		return 1
 	}
