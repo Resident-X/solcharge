@@ -3,7 +3,11 @@
 Solar-aware scheduler for household loads: shares spare solar between controllable loads (an EV charger over
 OCPP, a heat pump hot water system, …) by priority, while keeping grid import to a minimum.
 
-**Status:** work in progress; nothing usable yet.
+**Status:** work in progress. The single-charger system runs end to end in simulation: it validates a site's
+configuration, commissions an EV charger over OCPP, and controls it from the site's measurements on a message
+broker. It is not yet trialled at a real site. [`docs/SETUP.md`](docs/SETUP.md) is the setup guide; `task release`
+builds the release directory (the static linux/amd64 binary, the example configuration, the setup documentation
+and a checksum file).
 
 ## Build checks
 

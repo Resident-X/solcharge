@@ -1,0 +1,339 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/commission"
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/device"
+)
+
+// REQ-SELF-CONTAINED-ARTEFACT-001.C2: every device type a compiled driver serves has
+// a commented example installation configuration in the release, that the
+// validate command accepts, and the release task puts the examples, the setup
+// documentation and the state file's documentation beside the static binary
+// with a checksum file.
+func TestEveryCompiledDeviceTypeHasAnExampleInTheRelease(t *testing.T) {
+	passwordSet(t)
+	files, err := filepath.Glob("../../examples/*.yaml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no example configuration: %v", err)
+	}
+	have := map[string]bool{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(b), "\n#") < 20 {
+			t.Errorf("%s is not commented", f)
+		}
+		var out, errOut bytes.Buffer
+		if code := run([]string{"validate", f}, &out, &errOut); code != exitOK {
+			t.Errorf("the example %s is refused:\n%s", f, out.String())
+		}
+		for _, m := range regexp.MustCompile(`(?m)^\s+type: ([a-z0-9-]+)$`).FindAllStringSubmatch(string(b), -1) {
+			have[m[1]] = true
+		}
+	}
+	for _, d := range device.Compiled().All() {
+		if drivers[d.Type] != nil && !have[d.Type] {
+			t.Errorf("device type %s is served by a compiled driver but has no example configuration", d.Type)
+		}
+	}
+	task, err := os.ReadFile("../../Taskfile.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := strings.Index(string(task), "\n  release:\n")
+	if i < 0 {
+		t.Fatal("the Taskfile has no release task")
+	}
+	rel := string(task)[i:]
+	if j := strings.Index(rel, "\n\n"); j >= 0 {
+		rel = rel[:j]
+	}
+	for _, want := range []string{"CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build", "cp examples/*.yaml", "docs/SETUP.md", "docs/STATE.md", "SHA256SUMS"} {
+		if !strings.Contains(rel, want) {
+			t.Errorf("the release task does not do %q:\n%s", want, rel)
+		}
+	}
+}
+
+// REQ-SELF-CONTAINED-ARTEFACT-001.C2: the setup documentation covers the control,
+// validate, commissioning and simulation modes, and names only commands the
+// artefact runs, settings its installation configuration reads and the
+// environment variable it reads the broker password from.
+func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
+	b, err := os.ReadFile("../../docs/SETUP.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	ex, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c := range commands {
+		if !regexp.MustCompile("(?m)^## .*`" + c + "`").MatchString(doc) {
+			t.Errorf("the setup documentation has no section for the %s command", c)
+		}
+		if !strings.Contains(usage, "solcharge "+c+" <configuration file>") {
+			t.Errorf("the usage does not give the %s command", c)
+		}
+	}
+	for _, m := range regexp.MustCompile(`solcharge ([a-z]+) <`).FindAllStringSubmatch(doc, -1) {
+		if !commands[m[1]] {
+			t.Errorf("the setup documentation names the command %q, which does not exist", m[1])
+		}
+	}
+	// every setting path the documentation names is made of items the example
+	// shows, commented out or not
+	keys := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^[ #-]*([a-z_]+):`).FindAllStringSubmatch(string(ex), -1) {
+		keys[m[1]] = true
+	}
+	settings := 0
+	for _, m := range regexp.MustCompile("`([a-z_]+(?:\\.[a-z_]+)+|state_dir|loads)`").FindAllStringSubmatch(doc, -1) {
+		settings++
+		for _, seg := range strings.Split(m[1], ".") {
+			if !keys[seg] {
+				t.Errorf("the setup documentation names the setting %s, but the example has no %q", m[1], seg)
+			}
+		}
+	}
+	for _, m := range regexp.MustCompile("`(charge_point_id|hard_limit_a)`").FindAllStringSubmatch(doc, -1) {
+		if !keys[m[1]] {
+			t.Errorf("the setup documentation names %s, which the example does not have", m[1])
+		}
+	}
+	if settings < 8 {
+		t.Errorf("only %d settings recognised in the setup documentation", settings)
+	}
+	for _, m := range regexp.MustCompile("`(SOLCHARGE_[A-Z_]+)`").FindAllStringSubmatch(doc, -1) {
+		if m[1] != config.PasswordEnv {
+			t.Errorf("the setup documentation names the environment variable %s", m[1])
+		}
+	}
+	if !strings.Contains(doc, config.PasswordEnv) {
+		t.Errorf("the setup documentation does not name %s", config.PasswordEnv)
+	}
+	if !strings.Contains(doc, "STATE.md") || !strings.Contains(doc, "SHA256SUMS") {
+		t.Error("the setup documentation does not point to the files that ship beside it")
+	}
+}
+
+// OBL-LOCAL-CORE-001.C2, OBL-LOCAL-CORE-001.C3: no code of the artefact
+// contacts a peer the configuration does not name. Outside tests, the only
+// dials are the message broker link (the broker address the file names) and the
+// simulated charge point, which dials the loopback address the simulation mode
+// listens on; nothing else starts an outbound connection or request, so there is
+// no feature that sends site data off site.
+func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) {
+	dial := regexp.MustCompile(`net\.Dial|net\.Dialer|DialContext|DialTimeout|http\.Get|http\.Post|http\.Head|http\.NewRequest|http\.Client|http\.DefaultClient|websocket\.Dial|mqtt\.NewClient|net\.LookupHost|smtp\.|rpc\.Dial|tls\.Dial`)
+	allowed := map[string]bool{"internal/broker/broker.go": true, "internal/simcp/simcp.go": true}
+	found := map[string]bool{}
+	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel("../..", path)
+		if d.IsDir() && (rel == "engine" || rel == ".git" || rel == "dist" || rel == ".tools" || rel == "internal/broker/brokertest") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if dial.Match(b) {
+			found[rel] = true
+			if !allowed[rel] {
+				t.Errorf("%s starts an outbound connection: %s", rel, dial.FindString(string(b)))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for f := range allowed {
+		if !found[f] {
+			t.Errorf("%s no longer dials: update the guard", f)
+		}
+	}
+}
+
+// OBL-LOCAL-CORE-001.C2: the open sockets of the simulation mode's process are
+// only listeners and connections on the loopback address. This is a structural
+// check of each socket's own and peer address, as the clean-host
+// demonstration's listing is, not a judgement of what is sent. It reads the
+// sockets this process owns from /proc, so it runs on Linux.
+func TestSimulationOpensOnlyLoopbackSockets(t *testing.T) {
+	if _, err := os.Stat("/proc/self/net/tcp"); err != nil {
+		t.Skip("reads the process's sockets from /proc: Linux only")
+	}
+	passwordSet(t)
+	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+freePort(t)+`"`)
+	was := meterEvery
+	defer func() { meterEvery = was }()
+	meterEvery = 10 * time.Millisecond
+	wasCheck := checkLoad
+	defer func() { checkLoad = wasCheck }()
+	checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }
+	before := socketInodes(t)
+	var socks []procSocket
+	wait := stopped
+	defer func() { stopped = wait }()
+	stopped = func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			socks = socketsSince(t, before)
+			connected := 0
+			for _, s := range socks {
+				if s.state == "01" {
+					connected++
+				}
+			}
+			if connected >= 2 { // a charger's link: both its ends
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	var out bytes.Buffer
+	errOut := &safeBuf{}
+	if code := run([]string{"simulate", path}, &out, errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	listeners := 0
+	for _, s := range socks {
+		if s.state == "0A" {
+			listeners++
+		}
+		if !s.local.Addr().Unmap().IsLoopback() || (s.state != "0A" && !s.remote.Addr().Unmap().IsLoopback()) {
+			t.Errorf("a socket of the simulation mode is not on the loopback address: %+v", s)
+		}
+	}
+	if listeners == 0 || len(socks) < 3 {
+		t.Errorf("the listing does not show the simulation mode's listener and the charger's link: %+v", socks)
+	}
+}
+
+type procSocket struct {
+	local, remote netip.AddrPort
+	state         string
+}
+
+// socketInodes are the inodes of every socket this process holds open.
+func socketInodes(t *testing.T) map[string]bool {
+	t.Helper()
+	ents, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, e := range ents {
+		if l, err := os.Readlink("/proc/self/fd/" + e.Name()); err == nil && strings.HasPrefix(l, "socket:[") {
+			got[strings.TrimSuffix(strings.TrimPrefix(l, "socket:["), "]")] = true
+		}
+	}
+	return got
+}
+
+// socketsSince lists the TCP sockets this process opened since before was taken.
+func socketsSince(t *testing.T, before map[string]bool) []procSocket {
+	t.Helper()
+	now := socketInodes(t)
+	var out []procSocket
+	for _, f := range []string{"/proc/self/net/tcp", "/proc/self/net/tcp6"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, parseProcTCP(t, string(b), func(inode string) bool { return now[inode] && !before[inode] })...)
+	}
+	return out
+}
+
+// parseProcTCP reads the sockets of a /proc/net/tcp listing whose inode keep accepts.
+func parseProcTCP(t *testing.T, listing string, keep func(inode string) bool) []procSocket {
+	t.Helper()
+	var out []procSocket
+	for i, line := range strings.Split(listing, "\n") {
+		f := strings.Fields(line)
+		if i == 0 || len(f) < 10 || !keep(f[9]) {
+			continue
+		}
+		out = append(out, procSocket{local: hexAddr(t, f[1]), remote: hexAddr(t, f[2]), state: f[3]})
+	}
+	return out
+}
+
+// hexAddr reads an address as /proc/net/tcp writes it: each 32-bit word of the
+// address in the host's byte order, then the port.
+func hexAddr(t *testing.T, s string) netip.AddrPort {
+	t.Helper()
+	i := strings.IndexByte(s, ':')
+	h, port := s[:i], s[i+1:]
+	var raw []byte
+	for j := 0; j+2 <= len(h); j += 2 {
+		var v byte
+		for _, c := range h[j : j+2] {
+			v = v<<4 | byte(strings.IndexRune("0123456789ABCDEF", c))
+		}
+		raw = append(raw, v)
+	}
+	for j := 0; j+4 <= len(raw); j += 4 {
+		raw[j], raw[j+1], raw[j+2], raw[j+3] = raw[j+3], raw[j+2], raw[j+1], raw[j]
+	}
+	var p uint16
+	for _, c := range port {
+		p = p<<4 | uint16(strings.IndexRune("0123456789ABCDEF", c))
+	}
+	a, ok := netip.AddrFromSlice(raw)
+	if !ok {
+		t.Fatalf("cannot read the address %q", s)
+	}
+	return netip.AddrPortFrom(a, p)
+}
+
+// OBL-LOCAL-CORE-001.C2: the socket listing reads the addresses /proc writes
+// (loopback and not, IPv4 and IPv6) as the addresses they are, so the
+// structural check judges each peer by its address.
+func TestSocketListingReadsAddresses(t *testing.T) {
+	listing := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:22B7 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 11 1 0 100 0 0 10 0
+   1: 0800A8C0:D8E4 0900A8C0:01BB 01 00000000:00000000 00:00000000 00000000     0        0 12 1 0 100 0 0 10 0
+   2: 00000000000000000000000001000000:22B7 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 13 1 0 100 0 0 10 0
+   3: 0000000000000000FFFF00000100007F:22B7 0000000000000000FFFF0000C0A80008:D8E4 01 00000000:00000000 00:00000000 00000000     0        0 14 1 0 100 0 0 10 0
+`
+	got := parseProcTCP(t, listing, func(string) bool { return true })
+	if len(got) != 4 {
+		t.Fatalf("%d sockets read, want 4: %+v", len(got), got)
+	}
+	want := []struct {
+		loop, peerLoop bool
+		local          string
+	}{{true, true, "127.0.0.1:8887"}, {false, false, "192.168.0.8:55524"}, {true, true, "[::1]:8887"}, {true, false, "[::ffff:127.0.0.1]:8887"}}
+	for i, w := range want {
+		s := got[i]
+		if s.local.Addr().Unmap().IsLoopback() != w.loop || s.local.String() != w.local {
+			t.Errorf("socket %d: local %s, want %s (loopback %v)", i, s.local, w.local, w.loop)
+		}
+		if s.state != "0A" && s.remote.Addr().Unmap().IsLoopback() != w.peerLoop {
+			t.Errorf("socket %d: peer %s, loopback want %v", i, s.remote, w.peerLoop)
+		}
+	}
+}

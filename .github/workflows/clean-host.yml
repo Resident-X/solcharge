@@ -1,0 +1,26 @@
+# The clean-host demonstration of the release (SOL-RUN-RELEASE-END-TO-END): on a GitHub-hosted Linux amd64
+# runner, `task release:clean-host` builds the release and runs it in a container holding only a minimal
+# operating system, where the binary validates the example configuration, runs its simulation mode in real time
+# against its simulated charger through the commissioning check, and lists its open sockets. The run's log is the
+# demonstration's record. It takes about ten minutes, so it runs on a pull request or by hand, not in the check
+# round. The tool versions and cache are in the shared checks.yml.
+name: clean-host
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-host-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  clean-host:
+    uses: ./.github/workflows/checks.yml
+    with:
+      task: release:clean-host
+      platforms: '[{"platform":"linux/amd64","runner":"ubuntu-24.04"}]'
+      timeout-minutes: 25

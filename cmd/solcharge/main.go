@@ -233,18 +233,19 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	ds, stop, ok := makeDrivers(path, inst, clock.Real{}, inst.OCPP().Listen, stderr)
+	clk, _ := runClock()
+	ds, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
 	if !ok {
 		return exitRefused
 	}
 	defer stop()
-	src := sitelink.New(inst, clock.Real{})
-	loads, err := load.New(inst, clock.Real{}, src, ds)
+	src := sitelink.New(inst, clk)
+	loads, err := load.New(inst, clk, src, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clock.Real{}, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path})
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path})
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
 	src.OnArrival(l.Measured)
@@ -317,9 +318,11 @@ var startSimulators = func(inst *config.Installation, clk clock.Clock, s *simsit
 	return stop, nil
 }
 
-// simulationClock is the clock the simulation mode runs on, with how it waits
-// on it: the real clock, which a test replaces by a virtual one.
-var simulationClock = func() (clock.Clock, func(time.Duration)) {
+// runClock is the one clock the control, commissioning and simulation modes run
+// on, and the charger side with them, with how a check waits on it: the real
+// clock, which a test replaces by a virtual one. It is a test seam, not a
+// product setting.
+var runClock = func() (clock.Clock, func(time.Duration)) {
 	c := clock.Real{}
 	return c, commission.RealSleep(c)
 }
@@ -336,7 +339,7 @@ var simulationClock = func() (clock.Clock, func(time.Duration)) {
 // file.
 func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
-	clk, sleep := simulationClock()
+	clk, sleep := runClock()
 	addr := loopback(inst.OCPP().Listen)
 	ds, stop, ok := makeDrivers(path, inst, clk, addr, stderr)
 	if !ok {
@@ -474,7 +477,7 @@ func commissionLoads(path string, inst *config.Installation, only string, stdout
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	clk := clock.Real{}
+	clk, sleep := runClock()
 	ds, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
 	if !ok {
 		return exitRefused
@@ -497,7 +500,7 @@ func commissionLoads(path string, inst *config.Installation, only string, stdout
 	defer cancel()
 	code := exitOK
 	for _, name := range names {
-		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: name, Sleep: commission.RealSleep(clk)})
+		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: name, Sleep: sleep})
 		say(stdout, "%s", commission.Report(name, rec))
 		sec.Loads[name] = rec
 		if !rec.Passed {

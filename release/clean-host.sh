@@ -1,0 +1,72 @@
+#!/bin/sh
+# The clean-host demonstration: run inside a container that holds nothing but a minimal operating system
+# image, with the release directory mounted read-only at /release. It shows the release's statically linked
+# binary validates the example installation configuration, then runs the simulation mode in real time and as one
+# process, which connects its simulated charger, passes the commissioning check and controls it from the
+# simulated site; and it lists the process's open sockets, which are only listeners and connections on the
+# loopback address, none leading off the host. The listing is a structural check of the peers' addresses, not a
+# judgement of what is sent. Started by `task release:clean-host`.
+set -eu
+
+R=/release
+W=$(mktemp -d)
+log="$W/simulate.log"
+cd "$W"
+
+say() { printf '== %s\n' "$*"; }
+fail() { printf 'FAILED: %s\n' "$*" >&2; [ -f "$log" ] && cat "$log" >&2; exit 1; }
+
+say "the release, checked against its checksum file"
+(cd "$R" && sha256sum -c SHA256SUMS) || fail "the release does not match its checksum file"
+
+say "the binary is statically linked and needs nothing installed"
+if ldd "$R/solcharge" >/dev/null 2>&1; then fail "the binary is dynamically linked"; fi
+for tool in go gcc mosquitto; do
+	if command -v "$tool" >/dev/null 2>&1; then fail "this host is not clean: $tool is installed"; fi
+done
+
+say "validate the example installation configuration"
+mkdir -p "$W/state"
+sed -e "s|state_dir: /var/lib/solcharge|state_dir: $W/state|" "$R/examples/ocpp-charger.yaml" > site.yaml
+SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" validate site.yaml || fail "validate refused the example"
+
+say "simulate: one process, real time, a simulated charger and site on this host"
+SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" simulate site.yaml >"$log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+
+# The commissioning check runs on the real clock, so it takes minutes.
+waited=0
+until grep -q "commissioning check PASSED" "$log"; do
+	kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped before the commissioning check passed"
+	grep -q "commissioning check FAILED" "$log" && fail "the commissioning check failed"
+	[ "$waited" -lt 900 ] || fail "the commissioning check did not pass within 15 minutes"
+	sleep 5
+	waited=$((waited + 5))
+done
+say "the simulated charger passed its commissioning check after about ${waited}s"
+
+# Controlled from the simulated site: the control loop runs on the pass, and nothing reports it stalled, lost
+# or uncommissioned over the next minute.
+sleep 60
+kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped while controlling the simulated charger"
+for bad in "stalled" "uncommissioned" "cannot be read"; do
+	if grep -q "$bad" "$log"; then fail "the simulation mode reported: $bad"; fi
+done
+say "the simulation mode kept controlling the simulated charger for a minute with nothing reported"
+cat "$log"
+
+say "the process's open sockets: only loopback listeners and connections"
+# /proc/net/tcp and tcp6 list every TCP socket of the host, which here is this one process's and its
+# children's. Addresses are hex; 7F is the first octet of 127.x.x.x, and the IPv6 loopback is ::1. A listener's
+# remote address is empty (0.0.0.0:0), so only its own address is judged.
+for f in /proc/net/tcp /proc/net/tcp6; do
+	awk -v f="$f" 'NR > 1 { printf "%s local %s remote %s state %s\n", f, $2, $3, $4 }' "$f"
+done | tee "$W/sockets.txt"
+bad=$(awk '
+	function loop(a) { sub(/:.*/, "", a); return (length(a) == 8 && substr(a, 7, 2) == "7F") || a == "00000000000000000000000001000000" || (length(a) == 32 && substr(a, 17) == "FFFF00000100007F") }
+	{ if (!loop($3)) print; else if ($7 != "0A" && !loop($5)) print }' "$W/sockets.txt")
+[ -s "$W/sockets.txt" ] || fail "no socket was listed"
+grep -q "state 0A" "$W/sockets.txt" || fail "no listener was found"
+[ -z "$bad" ] || fail "a socket is not on the loopback address: $bad"
+say "every open socket is on the loopback address; none leads off this host"

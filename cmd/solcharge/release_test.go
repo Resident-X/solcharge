@@ -1,0 +1,869 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/broker/brokertest"
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/commission"
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/load/loadtest"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/simcp"
+	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/sitelink"
+	"github.com/Resident-X/solcharge/internal/state"
+)
+
+// The release test drives the artefact through the entry point its binary runs
+// (run), with only the clock replaced (runClock), over a real OCPP-J
+// WebSocket to a simulated charge point and a real MQTT connection to the
+// test-only broker. The simulated site's measurements are published to that
+// broker by this file's own publisher; the artefact and the simulated site
+// gain no publisher. The inputs and commands are recorded by test wrappers at
+// the site-measurement intake (connect) and the load interface (drivers).
+
+// relEvent is one thing the test tap saw, in the order it happened.
+type relEvent struct {
+	kind string // "msg", "report" or "send"
+	at   time.Time
+	msg  broker.Message
+	rep  load.Report
+	p    load.Passed
+	err  error // what the driver answered to a command
+}
+
+// relTap records the events of one run of the control mode.
+type relTap struct {
+	clk     clock.Clock
+	mu      sync.Mutex
+	ev      []relEvent
+	handled int
+	pubs    []relPub
+}
+
+func (t *relTap) add(e relEvent) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ev = append(t.ev, e)
+}
+
+func (t *relTap) handledN() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.handled
+}
+
+func (t *relTap) events() []relEvent {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]relEvent(nil), t.ev...)
+}
+
+// relPub is one measurement the simulated site published.
+type relPub struct {
+	at      time.Time
+	gridW   float64
+	payload string
+}
+
+// tapped is a driver whose reports and commands are recorded.
+type tapped struct {
+	in  load.Driver
+	tap func() *relTap
+}
+
+func (d *tapped) Send(p load.Passed) error {
+	t := d.tap()
+	err := d.in.Send(p)
+	t.add(relEvent{kind: "send", at: t.clk.Now(), p: p, err: err})
+	return err
+}
+
+func (d *tapped) Report() load.Report {
+	r := d.in.Report()
+	t := d.tap()
+	t.add(relEvent{kind: "report", at: t.clk.Now(), rep: r})
+	return r
+}
+
+func (d *tapped) Bound() *load.Binding { return d.in.Bound() }
+
+func (d *tapped) SetRefreshing(on bool) {
+	if r, ok := d.in.(load.Refresher); ok {
+		r.SetRefreshing(on)
+	}
+}
+
+// relSample is the simulated site's own record at one instant.
+type relSample struct {
+	at       time.Time
+	drawW    float64 // the simulated charger's draw
+	gridW    float64 // the simulated site's grid power
+	surplusW float64 // solar less house, the surplus the scripted day offers
+	limitA   float64
+}
+
+// relRig is the whole scripted site.
+type relRig struct {
+	t      *testing.T
+	vclk   *simsite.Virtual
+	b      *brokertest.Broker
+	site   *simsite.Site
+	cp     *simcp.ChargePoint
+	path   string
+	dir    string
+	tap    *relTap
+	solar  func(time.Time) float64
+	pubOn  bool
+	every  time.Duration
+	step   time.Duration
+	dial   bool
+	last   time.Time
+	sample []relSample
+	marks  map[string]time.Time
+	drv    *tapped
+}
+
+const relHouseW = 400
+
+func newRelRig(t *testing.T, tuning string) *relRig {
+	t.Helper()
+	passwordSet(t)
+	r := &relRig{t: t, vclk: simsite.NewVirtual(time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)), step: time.Second, every: 5 * time.Second,
+		dial: true, marks: map[string]time.Time{}}
+	r.b = brokertest.Start(t)
+	r.dir = t.TempDir()
+	port := freePort(t)
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := string(b)
+	for _, e := range [][2]string{
+		{"tcp://broker.example:1883", r.b.URL},
+		{"state_dir: /var/lib/solcharge", "state_dir: " + r.dir},
+		{`listen: ":8887"`, `listen: "127.0.0.1:` + port + `"`},
+		{"Required.\n    unit: W\n", "Required.\n    unit: kW\n"},
+		{"  import_limit_w: 0\n", "  import_limit_w: 500\n"},
+	} {
+		if !strings.Contains(cfg, e[0]) {
+			t.Fatalf("the example has no %q", e[0])
+		}
+		cfg = strings.Replace(cfg, e[0], e[1], 1)
+	}
+	if tuning != "" {
+		i := strings.Index(cfg, "\n# tuning:")
+		body := strings.Replace(cfg[i:], "\n# tuning:", "\ntuning:", 1)
+		for _, line := range strings.Split(tuning, "\n") {
+			k := strings.SplitN(strings.TrimSpace(line), ":", 2)[0]
+			j := strings.Index(body, "\n#   "+k+":")
+			if j < 0 {
+				t.Fatalf("no tuning %q", k)
+			}
+			end := strings.Index(body[j+1:], "\n") + j + 1
+			body = body[:j] + "\n  " + strings.TrimSpace(line) + body[end:]
+		}
+		cfg = cfg[:i] + body
+	}
+	r.path = t.TempDir() + "/site.yaml"
+	if err := os.WriteFile(r.path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.site = simsite.New(r.vclk)
+	r.site.SetHouse(simsite.Constant(relHouseW))
+	r.solar = func(time.Time) float64 { return 0 }
+	r.site.SetSolar(func(at time.Time) float64 { return r.solar(at) })
+	r.cp = simcp.New(simcp.Options{URL: "ws://127.0.0.1:" + port + "/ocpp", ID: "wallbox", Clock: r.vclk, MaxA: 32, MinA: 6})
+	r.site.Register(r.cp)
+	r.cp.Plug(true)
+	r.tap = &relTap{clk: r.vclk}
+
+	wasRun, wasStopped, wasConnect, wasDrv := runClock, stopped, connect, drivers["ocpp-charger"]
+	t.Cleanup(func() { runClock, stopped, connect, drivers["ocpp-charger"] = wasRun, wasStopped, wasConnect, wasDrv })
+	runClock = func() (clock.Clock, func(time.Duration)) { return r.vclk, r.advance }
+	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
+		tap := r.tap
+		return wasConnect(o, func(m broker.Message) {
+			tap.add(relEvent{kind: "msg", at: r.vclk.Now(), msg: m})
+			handle(m)
+			tap.mu.Lock()
+			tap.handled++
+			tap.mu.Unlock()
+		})
+	}
+	drivers["ocpp-charger"] = func(inst *config.Installation, clk clock.Clock, listen string, log io.Writer) (map[string]load.Driver, func(), error) {
+		ds, stop, err := wasDrv(inst, clk, listen, log)
+		for n, d := range ds {
+			r.drv = &tapped{in: d, tap: func() *relTap { return r.tap }}
+			ds[n] = r.drv
+		}
+		return ds, stop, err
+	}
+	return r
+}
+
+// settle waits, in real time, until the charge point has answered every call
+// the artefact sent it, on three polls running.
+func (r *relRig) settle() {
+	if !r.cp.Connected() {
+		time.Sleep(200 * time.Microsecond)
+		return
+	}
+	sent, recv := r.cp.Frames()
+	last, stable := [2]int{-1, -1}, 0
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		time.Sleep(50 * time.Microsecond)
+		sent, recv = r.cp.Frames()
+		if r.cp.Awaiting() == 0 && [2]int{sent, recv} == last {
+			if stable++; stable >= 3 {
+				return
+			}
+		} else {
+			stable = 0
+		}
+		last = [2]int{sent, recv}
+	}
+	r.t.Errorf("the charge point never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
+}
+
+// publish sends the simulated site's grid power to the broker, and waits for
+// the artefact to have handled it.
+func (r *relRig) publish() {
+	tap := r.tap
+	now := r.vclk.Now()
+	w := r.site.GridW()
+	payload := fmt.Sprintf(`{"power": %s, "time": %q}`, strconv.FormatFloat(w/1000, 'g', -1, 64), now.Format(time.RFC3339Nano))
+	tap.mu.Lock()
+	tap.pubs = append(tap.pubs, relPub{at: now, gridW: w, payload: payload})
+	want := len(tap.pubs)
+	tap.mu.Unlock()
+	for try := 0; ; try++ {
+		r.b.Publish(r.t, "site/grid", []byte(payload), false)
+		for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); time.Sleep(20 * time.Microsecond) {
+			if tap.handledN() >= want {
+				return
+			}
+		}
+		if try > 100 {
+			r.t.Fatalf("the artefact never handled the published measurement %s", payload)
+		}
+	}
+}
+
+// advance moves virtual time on by d, in steps; at each the simulated site
+// publishes its measurement when it is due, the charge point settles and the
+// site's own record is sampled.
+func (r *relRig) advance(d time.Duration) {
+	for done := time.Duration(0); done < d; {
+		step := min(r.step, d-done)
+		done += step
+		if r.dial && !r.cp.Connected() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			err := r.cp.Connect(ctx)
+			cancel()
+			if err == nil {
+				// The site's meter reads the charger's draw from the moment it
+				// connects.
+				r.settle()
+				r.last = time.Time{}
+			}
+		}
+		r.vclk.Advance(step)
+		if r.pubOn && !r.vclk.Now().Before(r.last.Add(r.every)) {
+			r.last = r.vclk.Now()
+			r.publish()
+		}
+		r.settle()
+		now := r.vclk.Now()
+		r.sample = append(r.sample, relSample{at: now, drawW: r.cp.DrawW(now), gridW: r.site.GridW(),
+			surplusW: r.solar(now) - relHouseW, limitA: r.cp.LimitA()})
+	}
+}
+
+// control runs the control mode on the file until script returns.
+func (r *relRig) control(script func()) (int, string, *relTap) {
+	r.t.Helper()
+	r.tap = &relTap{clk: r.vclk}
+	tap := r.tap
+	stopped = script
+	var out bytes.Buffer
+	errOut := &safeBuf{}
+	code := run([]string{"run", r.path}, &out, errOut)
+	return code, errOut.String(), tap
+}
+
+// replayed is one decision the core and the gate took again, offline, on the
+// inputs the artefact recorded.
+type replayed struct {
+	at     time.Time
+	rep    load.Report
+	grid   site.Reading
+	issued core.Decision
+	sent   load.Passed
+	shadow load.Passed
+}
+
+// relStep is the decision step the replay runs: the independent safety check,
+// keeping each decision for the replay's account of it.
+type relStep struct {
+	*safetycheck.Check
+	last core.Decision
+}
+
+func (s *relStep) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
+	d, st := s.Check.Decide(cfg, in, prev, now)
+	s.last = d
+	return d, st
+}
+
+// replay takes every decision of one run again over the recorded inputs: the
+// site's messages as the intake saw them, each load report as the driver gave
+// it, through the decision core and the one gate, the independent safety check
+// judging each command. It gives each decision with the command the load
+// received and the one the replay passed.
+func (r *relRig) replay(inst *config.Installation, ev []relEvent, sec commission.Section) []replayed {
+	r.t.Helper()
+	if len(ev) == 0 {
+		return nil
+	}
+	clk := simsite.NewVirtual(ev[0].at)
+	src := sitelink.New(inst, clk)
+	m := loadtest.New(load.Report{})
+	names := map[string]load.Driver{}
+	for _, l := range inst.Loads() {
+		names[l.Name] = m
+	}
+	paths, err := load.New(inst, clk, src, names)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	step := &relStep{Check: safetycheck.New(r.t)}
+	step.Gated()
+	lp := loop.New(loop.Options{Clock: clk, Loads: paths.Control, Log: io.Discard, Passes: commission.NewCoverage(inst, sec),
+		ConfigFile: r.path, Steps: func(string) loop.Step { return step }})
+	defer lp.Stop()
+	var out []replayed
+	var rep relEvent
+	for _, e := range ev {
+		if d := e.at.Sub(clk.Now()); d > 0 {
+			clk.Skip(d)
+		}
+		switch e.kind {
+		case "msg":
+			src.Receive(e.msg)
+		case "report":
+			rep = e
+			m.Set(func(r *load.Report) { *r = e.rep })
+		case "send":
+			if !rep.at.Equal(e.at) {
+				r.t.Fatalf("a command at %s was sent on a decision read at %s", e.at, rep.at)
+			}
+			before := len(m.Sent())
+			lp.Measured()
+			sent := m.Sent()
+			if len(sent) != before+1 {
+				r.t.Fatalf("the replay passed %d commands for the decision at %s, want 1", len(sent)-before, e.at)
+			}
+			out = append(out, replayed{at: e.at, rep: rep.rep, grid: src.Grid(), issued: step.last,
+				sent: e.p, shadow: sent[before]})
+		}
+	}
+	return out
+}
+
+// relSeg is one stretch of the scripted day: the solar generation the
+// simulated site has through it, and what the script does as it begins.
+type relSeg struct {
+	d     time.Duration
+	solar float64
+	do    func(r *relRig)
+	mark  string
+}
+
+// relDay is one scripted day: the first run of the control mode, the restart
+// of the artefact and the second run, each a list of stretches.
+type relDay struct {
+	tuning     string
+	run1, run2 []relSeg
+}
+
+func linkDown(down bool) func(*relRig) {
+	return func(r *relRig) {
+		r.dial = !down
+		if down {
+			r.cp.DropLink()
+			// the artefact has noticed the link is gone before time moves on
+			for end := time.Now().Add(5 * time.Second); r.drv.in.Report().Available && time.Now().Before(end); {
+				time.Sleep(50 * time.Microsecond)
+			}
+		}
+	}
+}
+
+func publishing(on bool) func(*relRig) { return func(r *relRig) { r.pubOn = on } }
+
+// play runs the stretches in order on the rig's clock.
+func (r *relRig) play(segs []relSeg) {
+	for _, s := range segs {
+		r.solar = func(time.Time) float64 { return s.solar }
+		if s.mark != "" {
+			r.marks[s.mark] = r.vclk.Now()
+		}
+		if s.do != nil {
+			s.do(r)
+		}
+		r.advance(s.d)
+	}
+}
+
+// The scripted day: the surplus rises in steps, a cloud passes, the charger's
+// link drops, the site's measurements stop for a while, the artefact restarts,
+// and the surplus falls away. The full day uses the built-in tuning; the
+// shortened day, in the fast suite, shortens the times the core waits and walks
+// the same stretches.
+func fullDay() relDay {
+	return relDay{run1: []relSeg{
+		{d: time.Minute, solar: 0},
+		{d: 4 * time.Minute, solar: 2000},
+		{d: 5 * time.Minute, solar: 4000},
+		{d: 6 * time.Minute, solar: 6500},
+		{d: time.Minute, solar: 1000, mark: "cloud"}, // a passing cloud
+		{d: 3 * time.Minute, solar: 6500},
+		{d: 30 * time.Second, solar: 6500, do: linkDown(true), mark: "drop"},
+		{d: 8 * time.Minute, solar: 6500, do: linkDown(false), mark: "relink"},
+		{d: 90 * time.Second, solar: 6500, do: publishing(false), mark: "gap"},
+		{d: 8 * time.Minute, solar: 6500, do: publishing(true), mark: "gapEnds"},
+	}, run2: []relSeg{
+		{d: 10 * time.Minute, solar: 6500},
+		{d: 12 * time.Minute, solar: 0, mark: "fall"},
+	}}
+}
+
+func shortDay() relDay {
+	return relDay{
+		tuning: "start_time: 20s\nevidence_per_a: 500ms\nevidence_min: 4s\nevidence_full: 20s\nmin_off_hold: 30s\nfloor_hold_time: 1m\nsmooth_window: 10s\nmax_gap: 20s",
+		run1: []relSeg{
+			{d: 20 * time.Second, solar: 0},
+			{d: time.Minute, solar: 2000},
+			{d: time.Minute, solar: 4000},
+			{d: 90 * time.Second, solar: 6500},
+			{d: 20 * time.Second, solar: 1000, mark: "cloud"}, // a passing cloud
+			{d: time.Minute, solar: 6500},
+			{d: 30 * time.Second, solar: 6500, do: linkDown(true), mark: "drop"},
+			{d: 3 * time.Minute, solar: 6500, do: linkDown(false), mark: "relink"},
+			{d: 90 * time.Second, solar: 6500, do: publishing(false), mark: "gap"},
+			{d: 3 * time.Minute, solar: 6500, do: publishing(true), mark: "gapEnds"},
+		}, run2: []relSeg{
+			{d: 3 * time.Minute, solar: 6500},
+			{d: 4 * time.Minute, solar: 0, mark: "fall"},
+		}}
+}
+
+const (
+	relFloorW = 6 * 230.0
+	relMaxW   = 32 * 230.0
+)
+
+// DEC-VERIFICATION-LEVELS, DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE, DEC-ONE-SIMULATED-SITE, OBL-SAFETY-001.C4: runReleaseDay is the one black-box test: the artefact, started through the
+// entry point its binary runs, on an installation configuration read from a
+// file, accepts the simulated charge point over a real OCPP-J 1.6 WebSocket,
+// reads the simulated site's measurements over a real MQTT connection to the
+// test-only broker, passes its commissioning check and controls the charger
+// through the scripted day in virtual time. Every decision is then taken again
+// offline from what was recorded at the site-measurement intake and the load
+// interface, through the core, the gate and the independent safety check.
+func runReleaseDay(t *testing.T, day relDay) {
+	t.Helper()
+	r := newRelRig(t, day.tuning)
+	r.pubOn = true
+
+	// (a) Before any pass the control mode neither starts nor raises the load,
+	// whatever surplus the site offers.
+	r.step = 2 * time.Second
+	r.solar = func(time.Time) float64 { return 6500 }
+	phaseA := len(r.sample)
+	code, logA, tapA := r.control(func() { r.advance(4 * time.Minute) })
+	if code != exitOK {
+		t.Fatalf("the control mode exited %d before commissioning:\n%s", code, logA)
+	}
+	if !strings.Contains(logA, "uncommissioned") {
+		t.Errorf("the control mode did not report the uncommissioned load:\n%s", logA)
+	}
+	sends := 0
+	for _, e := range tapA.events() {
+		if e.kind == "send" {
+			sends++
+			if e.p.Command().W > relFloorW {
+				t.Errorf("before a pass the load was sent %+v", e.p.Command())
+			}
+		}
+	}
+	for _, s := range r.sample[phaseA:] {
+		if s.drawW > relFloorW+1 {
+			t.Errorf("before a pass the simulated charger drew %v W at %s", s.drawW, s.at)
+		}
+	}
+	if sends == 0 {
+		t.Error("the control loop never decided before the pass")
+	}
+
+	// The commissioning check passes against the same charger and site, over
+	// the same links, in virtual time, and keeps its pass in the state file.
+	r.solar = func(time.Time) float64 { return 9000 }
+	r.step = time.Second
+	var out, errOut bytes.Buffer
+	r.tap = &relTap{clk: r.vclk}
+	if code := run([]string{"commission", r.path}, &out, &errOut); code != exitOK || !strings.Contains(out.String(), "load charger: commissioning check PASSED") ||
+		!strings.Contains(out.String(), "fail-safe: engaged") {
+		t.Fatalf("the commissioning check did not pass: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	inst, c := read(r.path, io.Discard, io.Discard)
+	if inst == nil {
+		t.Fatalf("the file is refused: %d", c)
+	}
+	sec, _, err := commission.Read(r.dir)
+	if err != nil || !sec.Loads["charger"].Passed || sec.Loads["charger"].Identity == "" {
+		t.Fatalf("the pass was not kept: %+v, %v", sec, err)
+	}
+
+	// (b) to (e): one scripted day, with the artefact restarted in the middle.
+	r.step = 2 * time.Second
+	dayStart, limitsBefore := len(r.sample), len(r.cp.LimitsSeen())
+	code1, log1, tap1 := r.control(func() { r.play(day.run1) })
+	if code1 != exitOK {
+		t.Fatalf("the first run exited %d:\n%s", code1, log1)
+	}
+	r.marks["restart"] = r.vclk.Now()
+	r.dial, r.pubOn = false, false
+	r.advance(20 * time.Second) // the artefact is down: nothing is commanded
+	r.dial, r.pubOn = true, true
+	code2, log2, tap2 := r.control(func() { r.play(day.run2) })
+	if code2 != exitOK {
+		t.Fatalf("the second run exited %d:\n%s", code2, log2)
+	}
+	for _, bad := range []string{"has not been commissioned", "did not pass", "has no commissioning pass"} {
+		if strings.Contains(log1+log2, bad) {
+			t.Errorf("the commissioned charger was reported %q:\n%s%s", bad, log1, log2)
+		}
+	}
+	samples := r.sample[dayStart:]
+	tuning := inst.Tuning()
+
+	var all []replayed
+	for i, tap := range []*relTap{tap1, tap2} {
+		got := r.replay(inst, tap.events(), sec)
+		if len(got) == 0 {
+			t.Fatalf("run %d took no decision", i+1)
+		}
+		r.checkInputs(tap, got, samples)
+		all = append(all, got...)
+	}
+
+	// (b) every command the charger received equals the core's decision, after
+	// the gate, on the same inputs, and was delivered within the decision bound.
+	for _, d := range all {
+		if d.sent.Command() != d.shadow.Command() || d.sent.Issued() != d.shadow.Issued() || d.sent.Reason() != d.shadow.Reason() ||
+			d.sent.Level() != d.shadow.Level() || d.sent.Binding() != d.shadow.Binding() {
+			t.Errorf("at %s the load received %+v (issued %+v, %q, level %v); the core and gate decide %+v (issued %+v, %q, level %v)", d.at,
+				d.sent.Command(), d.sent.Issued(), d.sent.Reason(), d.sent.Level(),
+				d.shadow.Command(), d.shadow.Issued(), d.shadow.Reason(), d.shadow.Level())
+		}
+		if d.sent.Deadline().Sub(d.at) != tuning.DecisionBound {
+			t.Errorf("the command at %s has deadline %s, want the decision bound %s after it", d.at, d.sent.Deadline(), tuning.DecisionBound)
+		}
+	}
+	for i, tap := range []*relTap{tap1, tap2} {
+		var readAt time.Time
+		for _, e := range tap.events() {
+			switch e.kind {
+			case "report":
+				readAt = e.at
+			case "send":
+				if e.at.Sub(readAt) > tuning.DecisionBound || e.at.After(e.p.Deadline()) {
+					t.Errorf("run %d: a command read at %s was delivered at %s, past the decision bound %s", i+1, readAt, e.at, tuning.DecisionBound)
+				}
+			}
+		}
+	}
+	// every limit the charger received is one the gate passed
+	passedLevels := map[float64]bool{0: true}
+	for _, d := range all {
+		passedLevels[d.sent.Level()] = true
+	}
+	for _, a := range r.cp.LimitsSeen()[limitsBefore:] {
+		if !passedLevels[a] {
+			t.Errorf("the charger received a limit of %v A, which the gate never passed (passed: %v)", a, passedLevels)
+			break
+		}
+	}
+
+	// The commands show the load started, raised, held, cut and stopped.
+	var start, raise, hold, cut, stop int
+	var lastW float64
+	for i, d := range all {
+		w := d.sent.Command().W
+		switch {
+		case i == 0:
+		case w == lastW && w > relFloorW:
+			hold++
+		case w > lastW && lastW <= relFloorW && w > relFloorW:
+			start++
+		case w > lastW:
+			raise++
+		case w == 0 && lastW > 0:
+			stop++
+		case w < lastW:
+			cut++
+		}
+		lastW = w
+	}
+	t.Logf("commands: start %d raise %d hold %d cut %d stop %d", start, raise, hold, cut, stop)
+	if start == 0 || raise == 0 || hold == 0 || cut == 0 || stop == 0 {
+		t.Errorf("the day did not show the load started, raised, held, cut and stopped: start %d raise %d hold %d cut %d stop %d", start, raise, hold, cut, stop)
+	}
+	r.checkFollows(t, samples)
+	if testing.Verbose() {
+		prev := -1.0
+		for _, d := range all {
+			if w := d.sent.Command().W; w != prev || d.sent.Reason() != "" {
+				t.Logf("%s send %v W (issued %v) reason %q binding %q failsafe %v err %v", d.at.Format("15:04:05"), w, d.sent.Issued().W, d.sent.Reason(), d.sent.Binding(), d.rep.FailSafeConfirmed(), nil)
+				prev = w
+			}
+		}
+		for i, s := range samples {
+			if i%15 == 0 {
+				t.Logf("%s solar-house %v draw %v grid %v limit %v", s.at.Format("15:04:05"), s.surplusW, s.drawW, s.gridW, s.limitA)
+			}
+		}
+	}
+
+	// (c) site import stays within the configured limit except as the core's
+	// own import rule allows: for the configured import time, then one cut each
+	// cap interval.
+	limit := float64(inst.Site().ImportLimitW)
+	allow := inst.Site().ImportLimitTime + tuning.CapInterval + 3*tuning.DecisionBound
+	var over time.Time
+	for _, s := range samples {
+		if s.gridW <= limit {
+			over = time.Time{}
+			continue
+		}
+		if over.IsZero() {
+			over = s.at
+		}
+		if s.at.Sub(over) > allow {
+			t.Errorf("site import stayed above its limit of %v W from %s to %s (%v W), longer than the %s the core allows", limit, over, s.at, s.gridW, allow)
+			break
+		}
+	}
+	for _, d := range all {
+		if d.sent.Command().W > relMaxW {
+			t.Errorf("a command of %v W is above the load's hard limit", d.sent.Command().W)
+		}
+	}
+
+	// (d) a dropped link, a gap in the site's measurements and a restart each
+	// leave the load at no more than its floor until it may be raised again.
+	fresh := inst.Site().Grid.Freshness
+	var unconfirmed, stale int
+	for _, d := range all {
+		w := d.sent.Command().W
+		if !d.rep.FailSafeConfirmed() {
+			unconfirmed++
+			if w > relFloorW {
+				t.Errorf("at %s the load was sent %v W with its fail-safe unconfirmed", d.at, w)
+			}
+		}
+		if !d.grid.Received.IsZero() && d.at.Sub(d.grid.Received) > fresh {
+			stale++
+			if w > relFloorW {
+				t.Errorf("at %s the load was sent %v W on a site reading %s old", d.at, w, d.at.Sub(d.grid.Received))
+			}
+		}
+	}
+	if stale == 0 {
+		t.Error("the gap in the site's measurements was never seen by a decision")
+	}
+	if unconfirmed == 0 {
+		t.Error("no decision was taken with the fail-safe unconfirmed")
+	}
+	firstAbove := func(from, to time.Time) time.Time {
+		for _, d := range all {
+			if !d.at.Before(from) && d.at.Before(to) && d.sent.Command().W > relFloorW {
+				return d.at
+			}
+		}
+		return time.Time{}
+	}
+	// the link dropped: nothing above the floor until it is back
+	if at := firstAbove(r.marks["drop"], r.marks["relink"]); !at.IsZero() {
+		t.Errorf("the load was sent more than its floor at %s, while its link was down from %s to %s", at, r.marks["drop"], r.marks["relink"])
+	}
+	// the restart carries nothing across but the pass: the first command is at
+	// the floor, and a raise waits for fresh evidence
+	restart := r.marks["restart"]
+	var firstRun2 time.Time
+	for _, d := range all {
+		if !d.at.Before(restart) {
+			firstRun2 = d.at
+			if d.sent.Command().W > relFloorW {
+				t.Errorf("the first command after the restart was %v W", d.sent.Command().W)
+			}
+			break
+		}
+	}
+	if at := firstAbove(restart, r.vclk.Now().Add(time.Hour)); !at.IsZero() && at.Sub(firstRun2) < tuning.EvidenceMin {
+		t.Errorf("the load was raised %s after the restart, with no evidence gathered", at.Sub(firstRun2))
+	}
+	if at := firstAbove(restart, r.vclk.Now().Add(time.Hour)); at.IsZero() {
+		t.Error("after the restart the load was never raised again: the kept pass did not survive it")
+	}
+	if after, err := state.Read(r.dir); err != nil || len(after.Sections) != 1 || after.Sections[commission.SectionName] == nil {
+		t.Errorf("the state file holds more than the commissioning pass: %+v, %v", after.Sections, err)
+	}
+
+	// (e) every decision carries its reason.
+	known := map[core.Binding]bool{}
+	for _, b := range core.Bindings() {
+		known[b] = true
+	}
+	for _, d := range all {
+		if !known[d.issued.Binding] || d.sent.Binding() != d.issued.Binding {
+			t.Errorf("the decision at %s carries the reason %q (passed with %q)", d.at, d.issued.Binding, d.sent.Binding())
+		}
+	}
+}
+
+// checkInputs shows each input the artefact decided on equals its source at
+// that instant: the site's readings what the simulated site published, the
+// load's reports what the simulated charger reported.
+func (r *relRig) checkInputs(tap *relTap, got []replayed, samples []relSample) {
+	r.t.Helper()
+	var seen []relEvent
+	for _, e := range tap.events() {
+		if e.kind != "msg" {
+			continue
+		}
+		if n := len(seen); n > 0 && string(seen[n-1].msg.Payload) == string(e.msg.Payload) {
+			continue // a redelivery
+		}
+		seen = append(seen, e)
+	}
+	tap.mu.Lock()
+	pubs := append([]relPub(nil), tap.pubs...)
+	tap.mu.Unlock()
+	if len(seen) != len(pubs) {
+		r.t.Fatalf("%d site measurements reached the intake, the site published %d", len(seen), len(pubs))
+	}
+	byAt := map[time.Time]relPub{}
+	for i, e := range seen {
+		if string(e.msg.Payload) != pubs[i].payload || !e.at.Equal(pubs[i].at) || e.msg.Replayed {
+			r.t.Errorf("measurement %d reached the intake as %q at %s, published as %q at %s", i, e.msg.Payload, e.at, pubs[i].payload, pubs[i].at)
+		}
+		byAt[pubs[i].at] = pubs[i]
+	}
+	for _, d := range got {
+		if d.grid.Received.IsZero() {
+			continue // before the first measurement
+		}
+		p, ok := byAt[d.grid.Received]
+		if !ok {
+			r.t.Errorf("the decision at %s used a reading received at %s, which the site never published", d.at, d.grid.Received)
+			continue
+		}
+		if math.Abs(d.grid.Value-p.gridW) > 1e-6 || !d.grid.SourceTime.Equal(p.at) {
+			r.t.Errorf("the decision at %s used grid power %v W from %s, the site published %v W from %s", d.at, d.grid.Value, d.grid.SourceTime, p.gridW, p.at)
+		}
+	}
+	byTime := map[time.Time]relSample{}
+	for _, s := range samples {
+		byTime[s.at] = s
+	}
+	identity, confirmed := "", false
+	for _, d := range got {
+		confirmed = confirmed || d.rep.FailSafeConfirmed()
+		if d.rep.Identity != "" {
+			if identity != "" && identity != d.rep.Identity {
+				r.t.Errorf("the charger's identity changed from %q to %q", identity, d.rep.Identity)
+			}
+			identity = d.rep.Identity
+		}
+		src := d.rep.Draw.SourceTime
+		if d.rep.Draw.Received.IsZero() || src.IsZero() || byTime[src].at.IsZero() && byTime[src.Add(-time.Second)].at.IsZero() && byTime[src.Add(time.Second)].at.IsZero() {
+			continue
+		}
+		ok := false
+		for _, off := range []time.Duration{-2 * time.Second, -time.Second, 0, time.Second, 2 * time.Second} {
+			if s, found := byTime[src.Add(off)]; found && math.Abs(s.drawW-d.rep.Draw.Value) < 1 {
+				ok = true
+			}
+		}
+		if !ok {
+			r.t.Errorf("at %s the artefact took the charger's draw as %v W at %s, which the simulated charger never drew", d.at, d.rep.Draw.Value, src)
+		}
+	}
+	if identity == "" {
+		r.t.Error("the artefact never read the charger's identity")
+	}
+	if !confirmed {
+		r.t.Error("the charger's fail-safe was never confirmed armed")
+	}
+}
+
+// checkFollows shows the charger's own draw follows the scripted surplus
+// within the core's response bound, judged against the simulated site's
+// record, not the artefact's: it draws what the site offers, less the export
+// margin, once the surplus has held for the bound, and nothing once there is
+// none.
+func (r *relRig) checkFollows(t *testing.T, samples []relSample) {
+	t.Helper()
+	const window = time.Minute
+	settled := 0
+	cloud := r.marks["cloud"]
+	for _, s := range samples {
+		if !s.at.Before(cloud.Add(-window)) && s.at.Before(cloud) {
+			settled++
+			if want := math.Min(relMaxW, s.surplusW-100); math.Abs(s.drawW-want) > 700 {
+				t.Errorf("at %s the surplus is %v W and the charger draws %v W, want about %v W", s.at, s.surplusW, s.drawW, want)
+			}
+		}
+		if !s.at.Before(samples[len(samples)-1].at.Add(-window)) {
+			settled++
+			if s.drawW != 0 {
+				t.Errorf("at %s, with no surplus, the charger still drew %v W", s.at, s.drawW)
+			}
+		}
+	}
+	if settled == 0 {
+		t.Error("no stretch of the day was settled enough to judge")
+	}
+}
+
+// DEC-VERIFICATION-LEVELS, REQ-DECISION-TIMING-001.C1: the shortened day, in the fast suite.
+func TestReleaseCommissionsAndControlsASimulatedChargerEndToEnd(t *testing.T) {
+	runReleaseDay(t, shortDay())
+}
+
+// DEC-VERIFICATION-LEVELS, REQ-DECISION-TIMING-001.C1: the full day on the built-in tuning.
+func TestReleaseCommissionsAndControlsASimulatedChargerForAFullDay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a full scripted day in virtual time over real links; runs in the daily full run and on demand")
+	}
+	runReleaseDay(t, fullDay())
+}

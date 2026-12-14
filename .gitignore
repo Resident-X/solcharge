@@ -24,3 +24,5 @@ CLAUDE.local.md
 .stage0/
 .staircase/stage0-metrics.jsonl
 /solcharge
+# the release directory `task release` builds
+/dist/
