@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROVE-UNPROVEN-CLAUSES-C7-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C7
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T12:01:55.36797Z"
+artifact:
+  kind: external
+  reference: internal/core/raise_test.go::TestTaperingBelowTheFloorIsNotSwitchedOff
+  artifact_version: 78aae6daf899620c0eaa9f54b731e5045324fa40
+attested_by: crun-d9d1bc7c290a5cb0
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C7
+    type: satisfies
