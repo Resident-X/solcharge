@@ -1,0 +1,20 @@
+id: EVD-REQ-COST-COMPONENTS-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-COST-COMPONENTS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T12:05:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COST-COMPONENTS-001.C1","synthesised_at":"2026-12-14T12:05:24.730655Z","entries":[{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COST-COMPONENTS-001.C1. Final-state intent: each cost component is reported per load, for today, in total and per session. Composition: SOL-ACCT-SESSIONS-COST-AND-PARITY, SOL-MAINT-PROVE-UNPROVEN-CLAUSES, TSK-ENERGY-ACCOUNTING with active passing evidence. Intent fit: TestCostIsReportedInComponentsAtEveryScale asserts unintended import and solar at load/site today/total and session scales; TestIntendedImportCostIsReportedAtEveryScale asserts intended import at every scale with surplus partly covering, short by one watt, exactly covering (zero) and exceeding. Acknowledged scope boundary: none. Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
