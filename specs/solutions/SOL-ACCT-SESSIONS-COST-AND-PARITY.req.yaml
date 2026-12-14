@@ -52,12 +52,13 @@ interfaces:
   - internal/parity
   - internal/oracle
   - internal/core/calendar
-  - internal/config site import and export values
 locus:
   - marking: created
     ref: session records and cost components of the energy accounting
   - marking: created
     ref: parity tests over the oracle's ledger and session tests
+  - marking: created
+    ref: the site's required import and export values in the site configuration
 plan_provenance:
   approved_plan_id: PLAN-TSK-ENERGY-ACCOUNTING-1
   target: TSK-ENERGY-ACCOUNTING
