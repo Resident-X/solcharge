@@ -39,9 +39,19 @@ const (
 type Row struct {
 	ID     string
 	Digest string
+	// Cond are the conditions the scores were taken under; a row taken under
+	// other conditions than the one it is compared with is stale.
+	Cond Conditions
 	// Scores are the day's scores by name: unintended, intended, solar and
 	// missed energy in watt-hours and the net cost at the reference values.
 	Scores map[string]float64
+}
+
+// Conditions are what a day's scores depend on besides the generator: the
+// window run (seconds from the day's start) and the reference import and
+// export values the net cost was priced at.
+type Conditions struct {
+	FromS, ToS, ImportValue, ExportValue float64
 }
 
 // Config is the benchmark's configuration: the reference import and export
@@ -119,7 +129,7 @@ func netCost(unintendedWh, solarWh, importValue, exportValue float64) float64 {
 // controlled loads, with the net cost at the configuration's reference values.
 func FromLedger(id, digest string, l core.Ledger, c Config) Row {
 	t := l.Site.Total
-	return Row{ID: id, Digest: digest, Scores: map[string]float64{
+	return Row{ID: id, Digest: digest, Cond: Conditions{ImportValue: c.ImportValue, ExportValue: c.ExportValue}, Scores: map[string]float64{
 		Unintended: t.UnintendedWh, Intended: t.IntendedWh, Solar: t.SolarWh,
 		Missed:  l.Site.TotalLosses.MissedWh,
 		NetCost: netCost(t.UnintendedWh, t.SolarWh, c.ImportValue, c.ExportValue)}}
@@ -165,25 +175,41 @@ type Report struct {
 
 // Compare reports the candidate against the baseline for every score of every
 // day, per day and in total, and the ranking across the configured ratios.
-// Days are paired by identifier; a baseline whose digest differs from the
-// candidate's, or that holds no such day, is stale and never compared
+// Days are paired by identifier. Every baseline, whether stored or run in
+// process, is judged by the one [staleness] check: a day whose digest or
+// conditions differ, that is missing from either side, or that is listed twice
+// is stale and never compared
 // (DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES).
 func Compare(baseline, candidate []Row, c Config) Report {
-	base := map[string]Row{}
-	for _, r := range baseline {
-		base[r.ID] = r
-	}
 	var rep Report
+	base, dupB := index(baseline)
+	cands, dupC := index(candidate)
+	for _, id := range dupB {
+		rep.Stale = append(rep.Stale, Stale{id, "the baseline lists this scenario more than once"})
+	}
+	for _, id := range dupC {
+		rep.Stale = append(rep.Stale, Stale{id, "the candidate lists this scenario more than once"})
+	}
 	var pairs [][2]Row
 	for _, cand := range candidate {
 		b, ok := base[cand.ID]
 		switch {
+		case contains(dupB, cand.ID) || contains(dupC, cand.ID):
+			// already reported as a duplicate
+			continue
 		case !ok:
 			rep.Stale = append(rep.Stale, Stale{cand.ID, "the baseline holds no such scenario"})
-		case b.Digest != cand.Digest:
-			rep.Stale = append(rep.Stale, Stale{cand.ID, "the baseline was taken from different conditions (digest differs): regenerate it"})
 		default:
-			pairs = append(pairs, [2]Row{b, cand})
+			if why := staleness(b, cand, c); why != "" {
+				rep.Stale = append(rep.Stale, Stale{cand.ID, why})
+			} else {
+				pairs = append(pairs, [2]Row{b, cand})
+			}
+		}
+	}
+	for _, b := range baseline {
+		if _, ok := cands[b.ID]; !ok && !contains(dupB, b.ID) {
+			rep.Stale = append(rep.Stale, Stale{b.ID, "the candidate holds no such scenario"})
 		}
 	}
 	ratios, ref := c.Ratios(), c.ImportValue/c.ExportValue
@@ -201,6 +227,39 @@ func Compare(baseline, candidate []Row, c Config) Report {
 		rep.Rows = append(rep.Rows, rows(total[0], total[1], "total", n, c, ratios, ref)...)
 	}
 	return rep
+}
+
+// index keys rows by identifier and names, once each in first-seen order, the
+// identifiers listed more than once.
+func index(rs []Row) (map[string]Row, []string) {
+	m := map[string]Row{}
+	var dup []string
+	for _, r := range rs {
+		if _, ok := m[r.ID]; ok {
+			if !contains(dup, r.ID) {
+				dup = append(dup, r.ID)
+			}
+		}
+		m[r.ID] = r
+	}
+	return m, dup
+}
+
+// staleness is why a baseline row cannot be compared with the candidate's
+// under the configuration, or empty when it can: the one check every baseline
+// passes through, whatever its source.
+func staleness(b, cand Row, c Config) string {
+	switch {
+	case b.Digest != cand.Digest:
+		return "the baseline was taken from different conditions (digest differs): regenerate it"
+	case b.Cond.FromS != cand.Cond.FromS || b.Cond.ToS != cand.Cond.ToS:
+		return "the baseline was taken over a different window: regenerate it"
+	case b.Cond.ImportValue != cand.Cond.ImportValue || b.Cond.ExportValue != cand.Cond.ExportValue:
+		return "the baseline was priced at different import or export values: regenerate it"
+	case b.Cond.ImportValue != c.ImportValue || b.Cond.ExportValue != c.ExportValue:
+		return "the scores were priced at import or export values other than the configured ones: regenerate them"
+	}
+	return ""
 }
 
 // rows are one day's (or the total's) rows, tolerance scaled by scale.

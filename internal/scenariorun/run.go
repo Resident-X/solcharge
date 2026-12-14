@@ -9,8 +9,10 @@ import (
 	"io"
 	"math"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
@@ -117,6 +119,11 @@ func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[str
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		for _, k := range keys {
+			if strings.ContainsFunc(k+tuning[k], unicode.IsControl) {
+				return Result{}, fmt.Errorf("tuning value %q: control characters are not allowed", k)
+			}
+		}
 		text += "tuning:\n"
 		for _, k := range keys {
 			text += "  " + k + ": " + tuning[k] + "\n"

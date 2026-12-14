@@ -171,6 +171,12 @@ func TestRunUnderTuningValues(t *testing.T) {
 	if _, err := scenariorun.RunWindowTuned(sc, windowFrom, windowFrom+time.Hour, map[string]string{"no_such_key": "1"}); err == nil {
 		t.Error("an unknown tuning key was accepted")
 	}
+	// a control character would splice extra keys into the installation text
+	for _, m := range []map[string]string{{"export_margin_w": "1\nlog_level: x"}, {"a\nb": "1"}, {"export_margin_w": "1\r"}} {
+		if _, err := scenariorun.RunWindowTuned(sc, windowFrom, windowFrom+time.Hour, m); err == nil || !strings.Contains(err.Error(), "control characters") {
+			t.Errorf("%q: want a control-character error, got %v", m, err)
+		}
+	}
 	base := play(t, "clear-summer/2")
 	tuned, err := scenariorun.RunWindowTuned(sc, windowFrom, windowTo, map[string]string{"export_margin_w": "2000", "hysteresis_a": "3"})
 	if err != nil {

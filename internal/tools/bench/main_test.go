@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,6 +86,54 @@ func TestStoredBaselineAndStaleBaseline(t *testing.T) {
 	code, out, _ = play(t, "-baseline-file="+f)
 	if code != 1 || !strings.Contains(out, "stale baseline\tclear-summer/2") || strings.Contains(out, "clear-summer/2\tnet-cost") {
 		t.Errorf("a stale baseline: exit %d\n%s", code, out)
+	}
+}
+
+// A stored baseline taken over another window or at other reference values is
+// stale on the same path as a digest mismatch: reported, exit 1, never compared.
+// A matching one is compared; a duplicate id in the file is a bad input.
+func TestStoredBaselineConditionsAndDuplicates(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "scores.json")
+	if code, _, errs := play(t, "-write="+f); code != 0 {
+		t.Fatalf("write: %d %s", code, errs)
+	}
+	// wrong window: the file was written over 6h30m-11h
+	var o, e bytes.Buffer
+	code := run([]string{"-scenarios=clear-summer/2", "-from=6h30m", "-to=10h", "-baseline-file=" + f}, &o, &e)
+	if code != 1 || !strings.Contains(o.String(), "stale baseline\tclear-summer/2") || strings.Contains(o.String(), "clear-summer/2\tnet-cost") {
+		t.Errorf("wrong window: exit %d\n%s", code, o.String())
+	}
+	cfg := filepath.Join(dir, "c.json")
+	for name, body := range map[string]string{"import": `{"import_value":0.4}`, "export": `{"export_value":0.1}`} {
+		os.WriteFile(cfg, []byte(body), 0o644)
+		code, out, _ := play(t, "-baseline-file="+f, "-config="+cfg)
+		if code != 1 || !strings.Contains(out, "stale baseline\tclear-summer/2") || strings.Contains(out, "clear-summer/2\tnet-cost") {
+			t.Errorf("wrong %s value: exit %d\n%s", name, code, out)
+		}
+	}
+	if code, out, _ := play(t, "-baseline-file="+f); code != 0 || !strings.Contains(out, "clear-summer/2\tnet-cost") {
+		t.Errorf("matching conditions: exit %d\n%s", code, out)
+	}
+	// a baseline day absent from the candidate is reported, exit 1
+	code, out, _ := play(t, "-baseline-file="+f, "-candidate-set=export_margin_w=100")
+	if code != 0 {
+		t.Fatalf("same day set: exit %d\n%s", code, out)
+	}
+	code = run([]string{"-scenarios=clear-summer/3", "-from=6h30m", "-to=11h", "-baseline-file=" + f}, &o, &e)
+	if code != 1 || !strings.Contains(o.String(), "stale baseline\tclear-summer/2\tthe candidate holds no such scenario") {
+		t.Errorf("missing candidate day: exit %d\n%s", code, o.String())
+	}
+	// duplicate id in the file
+	b, _ := os.ReadFile(f)
+	var doc struct{ Scenarios []json.RawMessage }
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	dup, _ := json.Marshal(map[string]any{"scenarios": append(doc.Scenarios, doc.Scenarios...)})
+	os.WriteFile(f, dup, 0o644)
+	if code, _, errs := play(t, "-baseline-file="+f); code != 1 || !strings.Contains(errs, "more than once") {
+		t.Errorf("duplicate id: exit %d %q", code, errs)
 	}
 }
 

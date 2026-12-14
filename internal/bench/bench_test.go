@@ -13,7 +13,7 @@ import (
 
 func row(id string, unint, intended, solar, missed float64) bench.Row {
 	c := bench.DefaultConfig()
-	return bench.Row{ID: id, Digest: "d-" + id, Scores: map[string]float64{
+	return bench.Row{ID: id, Digest: "d-" + id, Cond: bench.Conditions{FromS: 0, ToS: 86400, ImportValue: c.ImportValue, ExportValue: c.ExportValue}, Scores: map[string]float64{
 		bench.Unintended: unint, bench.Intended: intended, bench.Solar: solar, bench.Missed: missed,
 		bench.NetCost: unint/1000*c.ImportValue - solar/1000*c.ExportValue}}
 }
@@ -189,5 +189,88 @@ func TestNetCostEqualsTheLedgersAtTheReference(t *testing.T) {
 	tc := res.Ledger.Site.TotalCost
 	if want := tc.UnintendedImport - tc.Solar; math.Abs(got.Scores[bench.NetCost]-want) > 1e-9 || got.Scores[bench.Solar] < 500 {
 		t.Errorf("net cost %v, the ledger's %v, solar %v Wh", got.Scores[bench.NetCost], want, got.Scores[bench.Solar])
+	}
+}
+
+// DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES: a baseline taken over
+// another window or priced at other import or export values is stale on the
+// same path as a digest mismatch; matching conditions are compared.
+func TestConditionsMismatchIsStaleNotCompared(t *testing.T) {
+	c := bench.DefaultConfig()
+	for name, mod := range map[string]func(*bench.Row){
+		"window start": func(r *bench.Row) { r.Cond.FromS = 60 },
+		"window end":   func(r *bench.Row) { r.Cond.ToS = 3600 },
+		"import value": func(r *bench.Row) { r.Cond.ImportValue = 0.40 },
+		"export value": func(r *bench.Row) { r.Cond.ExportValue = 0.10 },
+	} {
+		b := []bench.Row{row("a/1", 100, 0, 100, 0)}
+		mod(&b[0])
+		r := bench.Compare(b, []bench.Row{row("a/1", 900, 0, 100, 0)}, c)
+		if len(r.Rows) != 0 || len(r.Stale) != 1 || r.Stale[0].ID != "a/1" {
+			t.Errorf("%s: rows %d stale %v, want stale and not compared", name, len(r.Rows), r.Stale)
+		}
+		// the same mismatch on the candidate side is stale too
+		r = bench.Compare([]bench.Row{row("a/1", 100, 0, 100, 0)}, b, c)
+		if len(r.Rows) != 0 || len(r.Stale) != 1 {
+			t.Errorf("%s (candidate side): rows %d stale %v", name, len(r.Rows), r.Stale)
+		}
+	}
+	// both sides priced alike but not as the configuration is: stale
+	b, k := row("a/1", 100, 0, 100, 0), row("a/1", 200, 0, 100, 0)
+	b.Cond.ImportValue, k.Cond.ImportValue = 0.40, 0.40
+	if r := bench.Compare([]bench.Row{b}, []bench.Row{k}, c); len(r.Rows) != 0 || len(r.Stale) != 1 {
+		t.Errorf("config mismatch: rows %d stale %v", len(r.Rows), r.Stale)
+	}
+	// near miss: matching conditions are compared
+	if r := bench.Compare([]bench.Row{row("a/1", 100, 0, 100, 0)}, []bench.Row{row("a/1", 900, 0, 100, 0)}, c); len(r.Stale) != 0 || len(r.Rows) == 0 {
+		t.Errorf("matching conditions: rows %d stale %v", len(r.Rows), r.Stale)
+	}
+}
+
+// A scenario listed twice on either side is refused in process, never doubled
+// or resolved to the last row; a baseline day the candidate lacks is reported.
+func TestDuplicatesAndMissingCandidateDaysAreStale(t *testing.T) {
+	c := bench.DefaultConfig()
+	one := []bench.Row{row("a/1", 100, 0, 100, 0), row("b/1", 100, 0, 100, 0)}
+	dup := append(append([]bench.Row{}, one...), row("a/1", 500, 0, 100, 0))
+	for name, rep := range map[string]bench.Report{
+		"baseline": bench.Compare(dup, one, c), "candidate": bench.Compare(one, dup, c)} {
+		if len(rep.Stale) != 1 || rep.Stale[0].ID != "a/1" || !strings.Contains(rep.Stale[0].Reason, "more than once") {
+			t.Errorf("duplicate in %s: stale %v", name, rep.Stale)
+		}
+		for _, x := range rep.Rows {
+			if x.ID == "a/1" {
+				t.Errorf("duplicate in %s: a/1 was compared", name)
+			}
+		}
+		if len(rep.Rows) == 0 {
+			t.Errorf("duplicate in %s: b/1 should still be compared", name)
+		}
+	}
+	r := bench.Compare(one, one[:1], c)
+	if len(r.Stale) != 1 || r.Stale[0].ID != "b/1" || !strings.Contains(r.Text(), "stale baseline\tb/1\tthe candidate holds no such scenario") {
+		t.Errorf("a baseline day missing from the candidate: %v", r.Stale)
+	}
+}
+
+// The score file keeps the conditions and refuses a duplicate id, or a row
+// without its conditions.
+func TestScoreFileConditionsAndDuplicates(t *testing.T) {
+	rows := []bench.Row{row("a/1", 1, 2, 3, 4)}
+	b, _ := bench.Encode(rows)
+	got, err := bench.Decode(b)
+	if err != nil || got[0].Cond != rows[0].Cond {
+		t.Fatalf("conditions did not round trip: %+v %v", got, err)
+	}
+	if _, err := bench.Encode(append(rows, row("a/1", 9, 9, 9, 9))); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := bench.Encode(append(rows, row("a/1", 9, 9, 9, 9)))
+	if _, err := bench.Decode(d); err == nil || !strings.Contains(err.Error(), "more than once") {
+		t.Errorf("duplicate id read: %v", err)
+	}
+	nocond := strings.Replace(string(b), `"import_value": 0.3`, `"import_value": 0`, 1)
+	if _, err := bench.Decode([]byte(nocond)); err == nil {
+		t.Error("a row without its reference values was read")
 	}
 }

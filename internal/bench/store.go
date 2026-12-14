@@ -12,22 +12,28 @@ import (
 )
 
 // stored is the score file: one entry per scenario holding its identifier,
-// the generator's digest and every score.
+// the generator's digest, the conditions the scores were taken under and every
+// score.
 type stored struct {
 	Scenarios []storedRow `json:"scenarios"`
 }
 
 type storedRow struct {
-	ID     string             `json:"id"`
-	Digest string             `json:"digest"`
-	Scores map[string]float64 `json:"scores"`
+	ID     string `json:"id"`
+	Digest string `json:"digest"`
+	// The conditions the scores were taken under.
+	WindowFromS float64            `json:"window_from_s"`
+	WindowToS   float64            `json:"window_to_s"`
+	ImportValue float64            `json:"import_value"`
+	ExportValue float64            `json:"export_value"`
+	Scores      map[string]float64 `json:"scores"`
 }
 
 // Encode is the score file of rows.
 func Encode(rows []Row) ([]byte, error) {
 	var s stored
 	for _, r := range rows {
-		s.Scenarios = append(s.Scenarios, storedRow{r.ID, r.Digest, r.Scores})
+		s.Scenarios = append(s.Scenarios, storedRow{r.ID, r.Digest, r.Cond.FromS, r.Cond.ToS, r.Cond.ImportValue, r.Cond.ExportValue, r.Scores})
 	}
 	return json.MarshalIndent(s, "", "  ")
 }
@@ -42,9 +48,17 @@ func Decode(b []byte) ([]Row, error) {
 		return nil, fmt.Errorf("score file: %w", err)
 	}
 	var rows []Row
+	seen := map[string]bool{}
 	for _, e := range s.Scenarios {
 		if e.ID == "" || e.Digest == "" {
 			return nil, fmt.Errorf("score file: a scenario lacks its id or digest")
+		}
+		if seen[e.ID] {
+			return nil, fmt.Errorf("score file: scenario %s is listed more than once", e.ID)
+		}
+		seen[e.ID] = true
+		if !(e.ImportValue > 0) || !(e.ExportValue > 0) || !(e.WindowToS > e.WindowFromS) {
+			return nil, fmt.Errorf("score file: scenario %s lacks its window or reference values", e.ID)
 		}
 		if len(e.Scores) != len(Names()) {
 			return nil, fmt.Errorf("score file: scenario %s holds %d scores, want %d", e.ID, len(e.Scores), len(Names()))
@@ -54,7 +68,7 @@ func Decode(b []byte) ([]Row, error) {
 				return nil, fmt.Errorf("score file: scenario %s lacks score %s", e.ID, n)
 			}
 		}
-		rows = append(rows, Row{e.ID, e.Digest, e.Scores})
+		rows = append(rows, Row{e.ID, e.Digest, Conditions{e.WindowFromS, e.WindowToS, e.ImportValue, e.ExportValue}, e.Scores})
 	}
 	return rows, nil
 }
@@ -107,7 +121,9 @@ func Play(ids []string, from, to time.Duration, tuning map[string]string, c Conf
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", id, err)
 		}
-		rows = append(rows, FromLedger(sc.ID(), sc.Digest(), res.Ledger, c))
+		r := FromLedger(sc.ID(), sc.Digest(), res.Ledger, c)
+		r.Cond.FromS, r.Cond.ToS = from.Seconds(), to.Seconds()
+		rows = append(rows, r)
 	}
 	return rows, nil
 }
