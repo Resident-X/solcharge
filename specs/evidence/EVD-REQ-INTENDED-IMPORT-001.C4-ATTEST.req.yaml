@@ -1,0 +1,30 @@
+id: EVD-REQ-INTENDED-IMPORT-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-INTENDED-IMPORT-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-INTENDED-IMPORT-001.C4","synthesised_at":"2026-12-14T11:31:02.046212Z","entries":[{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-INTENDED-IMPORT-001.C4.
+
+  Final-state intent: while site measurements are stale a load's guaranteed draw is intended import and the rest of its draw unintended import.
+
+  Composition: SOL-ACCT-LOAD-LEDGER (EVD C3) with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestLedgerStaleSiteDataIsImportWithGuaranteeIntended and TestLedgerStaleBatteryIsImportWithGuaranteeIntended assert classes (solar 0, intended = guaranteed, unintended = rest) for stale grid and stale battery; stale own-draw case also covered.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-INTENDED-IMPORT-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

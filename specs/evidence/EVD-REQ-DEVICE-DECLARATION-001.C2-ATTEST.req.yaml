@@ -1,0 +1,30 @@
+id: EVD-REQ-DEVICE-DECLARATION-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-DECLARATION-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:48Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-DECLARATION-001.C2","synthesised_at":"2026-12-14T11:30:48.237238Z","entries":[{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-DECLARATION-001.C2.
+
+  Final-state intent: a device type that cannot report a state declares so and the system treats that state as unconfirmed.
+
+  Composition: SOL-RUN-OCPP-CHARGER-AND-SIMULATOR with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestUnreportedStatesTakenAsUnconfirmed declares run state and fail-safe as not reported and asserts the run state is unknown, fail-safe unconfirmed and the command held at no more than the floor, against a control type that passes as issued.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-DECLARATION-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

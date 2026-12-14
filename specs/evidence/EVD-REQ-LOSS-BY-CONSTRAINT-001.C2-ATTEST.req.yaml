@@ -1,0 +1,20 @@
+id: EVD-REQ-LOSS-BY-CONSTRAINT-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-LOSS-BY-CONSTRAINT-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:53Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LOSS-BY-CONSTRAINT-001.C2","synthesised_at":"2026-12-14T11:32:53.982428Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LOSS-BY-CONSTRAINT-001.C2. Final-state intent: for every load and interval the per-constraint totals of unintended import and of missed surplus each equal the class total with no remainder. Composition: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS, TSK-ENERGY-ACCOUNTING. Intent fit: internal/core/ledger_losses_test.go TestLossesClosePerBindingAcrossMidnight (two loads, changing bindings, today and total, across local midnight, asserts both classes are exercised and keys are documented bindings), TestUndocumentedBindingIsAttributedToFailSafe (empty or unknown binding filed under fail-safe so sums still close), and stale_energy_boundary_test.go TestImportIsFiledUnderTheBindingInForceAtTheIntervalStart and TestImportFromRealDecisionsIsFiledUnderTheBindingsTheyNamed (exact figures through real decisions). Tests run green. Acknowledged scope boundary: none. Decision: attest. No unstated gap.
+links:
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

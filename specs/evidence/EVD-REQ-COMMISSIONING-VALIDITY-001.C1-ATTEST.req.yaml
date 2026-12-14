@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-VALIDITY-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-COMMISSIONING-VALIDITY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:29Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-VALIDITY-001.C1","synthesised_at":"2026-12-14T11:30:29.974809Z","entries":[{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-VALIDITY-001.C1. TestAPassSurvivesARestart writes a pass to the state file, reads it afresh and asserts it covers its load; TestUnreadableCommissioningSectionKeepsTheOtherSections and cmd TestRunReportsAnUnreadableStateFileOnce cover the unreadable-file path (nothing started). The restart test is slow-marked (daily full run). Scope boundary: none.
+links:
+  - target: REQ-COMMISSIONING-VALIDITY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

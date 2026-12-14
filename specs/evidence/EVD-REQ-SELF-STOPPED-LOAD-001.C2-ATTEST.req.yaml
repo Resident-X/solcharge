@@ -1,0 +1,20 @@
+id: EVD-REQ-SELF-STOPPED-LOAD-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-SELF-STOPPED-LOAD-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-STOPPED-LOAD-001.C2","synthesised_at":"2026-12-14T11:30:30.627259Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SELF-STOPPED-LOAD-001.C2. TestSelfStoppedLoadRetriedBoundedThenNotResponding asserts resumes at the configured interval and count, not-responding reported once they fail, cleared on following, count reset per session; TestSatisfiedLoadIsIdleAndSessionlessCountRestarts covers the sessionless restart of the count; TestResumeIsAGatedStart and TestRestartAfterLossIsNoResume cover resume semantics. Scope boundary: none.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

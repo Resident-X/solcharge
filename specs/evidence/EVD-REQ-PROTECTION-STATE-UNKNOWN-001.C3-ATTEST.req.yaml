@@ -1,0 +1,20 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:22Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C3","synthesised_at":"2026-12-14T11:32:22.420682Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-CORE-STATE-AND-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"4c653a8d8501f53a26e7f9810f6a9feba0824a2c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C3. Intent: every stop counts toward declared stop limits whatever caused it. Composition: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS, SOL-MAINT-CORE-STATE-AND-BOUNDARIES, TSK-CORE-PARITY. Intent fit: TestEveryStopCauseCountsOnce (surplus gone, peak cap, site limit, stale grace, fault, request, floor-hold time, lost load fail-safe; once each), TestStopSeenOnTheTickOfTheNextStartCounts, TestRefusedStopIsPursuedByTheAlternativeAndReleased, with a second stop inside the period held. Scope boundary: none. Decision: attest.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,20 @@
+id: EVD-REQ-SELF-CONTAINED-ARTEFACT-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:54Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-CONTAINED-ARTEFACT-001.C1","synthesised_at":"2026-12-14T11:32:54.262796Z","entries":[{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C1. Final-state intent: on a clean host of each deployment platform the artefact starts, validates its configuration and controls simulated loads with nothing else installed. Composition: SOL-RUN-RELEASE-END-TO-END (EVD C2 demonstration, GitHub clean-host run 49204829363 green; C1 black-box test), TSK-RUNNING-SYSTEM. Intent fit: release/clean-host.sh runs the release binary in a debian:12-slim container with only the operating system, validates the example configuration, runs simulation mode, waits for the commissioning check to pass and requires the control loop to start and report nothing stalled or lost. Acknowledged scope boundary: the only deployment platform is linux/amd64 (darwin/arm64 is build and test only per the project rules); a further deployment platform needs its own clean-host run. Decision: attest. No unstated gap.
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

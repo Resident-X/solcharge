@@ -1,0 +1,20 @@
+id: EVD-REQ-RECORDS-PERSIST-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-RECORDS-PERSIST-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:54Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDS-PERSIST-001.C1","synthesised_at":"2026-12-14T11:32:54.191978Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RECORDS-PERSIST-001.C1. Final-state intent: after a restart every total and record reflects all energy accounted up to no more than the configured interval before the stop, and a session in progress continues with its energy. Composition: SOL-ACCT-PERSIST-AND-GAPS, SOL-ACCT-SESSIONS-COST-AND-PARITY, TSK-ENERGY-ACCOUNTING. Intent fit: internal/loop/persist_test.go TestRestartLosesAtMostTheWriteInterval (write count bounds, lag and lost Wh within the interval at highest draw, totals carry on after restart), TestSessionInProgressSurvivesARestart, TestFailedWriteReportedOnceAndNeverAffectsControl; core ledger_sessions_test.go TestSessionSurvivesRestart (open and ended sessions round trip) and state_test.go atomic write tests. Tests run green. Acknowledged scope boundary: missing or unreadable record is C2. Decision: attest. No unstated gap.
+links:
+  - target: REQ-RECORDS-PERSIST-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

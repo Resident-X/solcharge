@@ -1,0 +1,20 @@
+id: EVD-OBL-LOCAL-CORE-001.C3-ATTEST
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:21Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C3","synthesised_at":"2026-12-14T11:32:21.944302Z","entries":[{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-LOCAL-CORE-001.C3. Enforcement: gate - TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName fails the fast suite if any non-test code outside the broker link and simulator dials a peer, so an off-site feature cannot be added without deliberately changing the guard; no off-site feature exists today, so nothing can wait on one. Enforcement: review-control for the design properties of any future off-site feature (acts only via standing policy and one-off requests within bounds, failure removes only what it adds); review must check these when the guard is changed. Composition: SOL-RUN-RELEASE-END-TO-END, TSK-RUNNING-SYSTEM. Acknowledged scope boundary: future off-site features. Decision: attest.
+links:
+  - target: OBL-LOCAL-CORE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

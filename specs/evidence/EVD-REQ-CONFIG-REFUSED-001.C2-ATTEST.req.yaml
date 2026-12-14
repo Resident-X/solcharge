@@ -1,0 +1,30 @@
+id: EVD-REQ-CONFIG-REFUSED-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-CONFIG-REFUSED-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:48Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CONFIG-REFUSED-001.C2","synthesised_at":"2026-12-14T11:30:48.109688Z","entries":[{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CONFIG-REFUSED-001.C2.
+
+  Final-state intent: a configuration with any unset site or load hard limit is refused.
+
+  Composition: SOL-RUN-INSTALLATION-CONFIG (EVD C2) with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestSafetyValuesHaveNoDefault removes each of site.hard_limit_a and loads[0].hard_limit_a (and other safety values) singly and together and asserts refusal naming each with no default filled.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-CONFIG-REFUSED-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

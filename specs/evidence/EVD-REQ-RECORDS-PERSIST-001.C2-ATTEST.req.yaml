@@ -1,0 +1,30 @@
+id: EVD-REQ-RECORDS-PERSIST-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-RECORDS-PERSIST-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDS-PERSIST-001.C2","synthesised_at":"2026-12-14T11:31:02.30875Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RECORDS-PERSIST-001.C2.
+
+  Final-state intent: a cumulative total only increases; a missing or unreadable record restarts from zero, reports the restart and control proceeds.
+
+  Composition: SOL-ACCT-PERSIST-AND-GAPS with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestLostRecordRestartsCountingVisibly (missing, unreadable, no section) asserts restart from zero, one log line, restart reported with the totals, control proceeding; neverBack asserts monotonic totals across gap, reset and shortfall tests in ledger_gaps_test.go.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-RECORDS-PERSIST-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

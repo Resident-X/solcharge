@@ -1,0 +1,30 @@
+id: EVD-REQ-IMPORT-CONSERVATION-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-IMPORT-CONSERVATION-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CONSERVATION-001.C2","synthesised_at":"2026-12-14T11:31:01.95763Z","entries":[{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-IMPORT-CONSERVATION-001.C2.
+
+  Final-state intent: over any interval the import attributed to a load never exceeds that load's measured energy.
+
+  Composition: SOL-ACCT-LOAD-LEDGER (EVD C4) with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestLedgerConservesImportOverASimulatedDay checks every 30 s step that each load's intended plus unintended import is within its drawn energy and classes sum to its energy; TestLedgerMixedFreshnessBlamesOnlyTheFreshLoad covers mixed freshness.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

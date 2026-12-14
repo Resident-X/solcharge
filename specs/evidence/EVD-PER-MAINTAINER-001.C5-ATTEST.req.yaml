@@ -1,0 +1,20 @@
+id: EVD-PER-MAINTAINER-001.C5-ATTEST
+type: evidence
+title: Attestation of PER-MAINTAINER-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:53Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-MAINTAINER-001.C5","synthesised_at":"2026-12-14T11:32:53.611167Z","entries":[{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"SOL-MAINT-CACHED-BUILD-CHECKS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b8dac5f1320117bd0501e3d4b70d9a65cfd92156"},{"input_id":"SOL-MAINT-DAILY-RUN-FIRES","kind":"solution","state":"satisfied","status":"active","artifact_version":"8221821aeece5fdf8269e4146314511b2ccc1963"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-MAINTAINER-001.C5. Final-state intent: a build's checks finish within the configured suite budget, and a regression in a test the build did not run is reported within the configured interval. Composition: SOL-MAINT-CACHED-BUILD-CHECKS (EVD C1 affected-only through the test cache, C2 fails on exceeding the suite budget, C8 daily run re-runs everything uncached), SOL-MAINT-DAILY-RUN-FIRES (EVD C1 daily full run green on both platforms with the verdict read, C2 PR restores main cache, C3 verdict names how the run started), SOL-CORE-FOUNDATION. Intent fit: the budget is enforced by a failing check round (tools/checks tests); the unrun-test regression path is the daily full run, and a scheduled (not hand-started) run fired on main on 2026-12-14 06:33Z and succeeded (workflow daily, event schedule), closing the firing gap SOL-MAINT-DAILY-RUN-FIRES named. Acknowledged scope boundary: the interval and budget are configured tuning values; a red daily run reporting a real regression has not yet occurred, its reading is covered by TestDailyVerdict. Decision: attest. No unstated gap.
+links:
+  - target: PER-MAINTAINER-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
