@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: Sessions carry their energy split, cost is reported in components over whole local days, and predecessor accounting tests agree
 status: active
-version: 1
-text: |-
-  Each ended session records its energy in the three classes, each load's cost is reported as import and solar components at the configured values for today, in total and per session over whole local days, and the predecessor's energy-accounting and session tests give the same totals apart from listed divergences.
+version: 2
+text: |
+  Each ended session records its energy in the three classes, each load's cost is reported as import and solar components at the configured values for today, in total and per session over whole local days, and the predecessor's energy-accounting and session tests give the same totals apart from listed divergences. The site's import and export values are required configuration with no default. The work extends the existing ledger, site configuration and parity harness rather than adding a parallel session accumulator.
+rationale: |
+  Placement: extend the ledger (cost components, open session and bounded ended-session history, cost priced per interval including unobserved energy), add the import and export values to the site configuration, and extend the parity harness and oracle hook for accounting. Rejected: a separate session accumulator beside the ledger as the predecessor had (duplicates the class split and can disagree with it); computing cost from energy times the current value at read time (revalues past energy); a parallel test file in place of the harness (the criterion says to use the harness).
 links:
   - target: TSK-ENERGY-ACCOUNTING.C2
     type: derives-from
@@ -34,6 +36,8 @@ links:
   - target: SOL-ACCT-PERSIST-AND-GAPS
     type: depends-on
   - target: REQ-RECORDS-PERSIST-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C2
     type: targets
 design_question_answers:
   - answered_by: SOL-ACCT-SESSIONS-COST-AND-PARITY.C4

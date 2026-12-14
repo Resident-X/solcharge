@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Daily totals roll over at local midnight in the site's configured time zone, reusing the existing local-calendar reckoning, so on a day with a daylight-saving change the total covers exactly local midnight to local midnight. Out of scope: schedule and deadline reckoning, already built.
+text: |
+  Daily totals roll over at local midnight in the site's configured time zone, reusing the existing local-calendar reckoning, so on a day with a daylight-saving change the total covers exactly local midnight to local midnight. Proven with a zone that has a daylight-saving change, on a day shortened by the change and a day lengthened by it, including an interval that straddles midnight; a session that crosses midnight is one record whose daily cost splits at midnight. Out of scope: schedule and deadline reckoning, already built.
 links:
   - target: SOL-ACCT-SESSIONS-COST-AND-PARITY
     type: criterion-of
