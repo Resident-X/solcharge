@@ -119,8 +119,24 @@ type Ledger struct {
 	At, Day time.Time
 	Loads   map[string]Totals
 	Site    SiteTotals
+	// Meters is each load's record of its device's cumulative energy and
+	// the guaranteed draw in force (REQ-UNOBSERVED-ENERGY-001); it is kept
+	// with the totals so a restart can follow the meter across its gap.
+	Meters map[string]Meter
+	// Unaccounted are the intervals the device meter could not cover, the
+	// newest last, at most MaxUnaccounted of them (REQ-UNOBSERVED-ENERGY-001.C3).
+	Unaccounted []Interval
+	// MaxUnaccounted is the configured length of Unaccounted; a value
+	// below one gives [DefaultUnaccounted].
+	MaxUnaccounted int `json:"-"`
+	// RestartedAt is when counting restarted from zero because the stored
+	// record was missing or unreadable, zero otherwise
+	// (REQ-RECORDS-PERSIST-001.C2). It is set by the caller that read the
+	// record, never by [Account].
+	RestartedAt time.Time `json:"-"`
 
 	start map[string]entitlement
+	seen  map[string]bool
 }
 
 // LedgerLoad is one controlled load's part of an accounting step.
@@ -144,6 +160,10 @@ type LedgerLoad struct {
 	// this; the zero value is a load that could take surplus. A load that
 	// reports itself satisfied is also not eligible.
 	NoSurplusDemand bool
+	// Energy is the load's cumulative energy in watt-hours as its device
+	// reports it; the zero reading is a device type with no cumulative
+	// reading (REQ-UNOBSERVED-ENERGY-001).
+	Energy site.Reading
 }
 
 // eligible is whether the load could have taken surplus over the interval its
@@ -183,13 +203,22 @@ func meterWh(w float64, d time.Duration) float64 { return w * d.Hours() }
 // (REQ-INTENDED-IMPORT-001.C4). The guaranteed part of a draw is the lesser of
 // the load's guaranteed draw (DEF-GUARANTEED-DRAW) and its draw.
 func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bound time.Duration, loc *time.Location, now time.Time) Ledger {
-	if loc == nil {
-		loc = time.UTC
-	}
 	if !prev.At.IsZero() && !now.After(prev.At) {
 		return prev
 	}
-	next := Ledger{At: now, Day: prev.Day, Loads: map[string]Totals{}, Site: prev.Site, start: map[string]entitlement{}}
+	next := account(prev, sc, si, loads, bound, loc, now)
+	next.settleMeters(prev, loads, now, loc)
+	return next
+}
+
+// account integrates the interval from measured power; the device meters are
+// settled after it ([Ledger.settleMeters]).
+func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bound time.Duration, loc *time.Location, now time.Time) Ledger {
+	if loc == nil {
+		loc = time.UTC
+	}
+	next := Ledger{At: now, Day: prev.Day, Loads: map[string]Totals{}, Site: prev.Site, start: map[string]entitlement{},
+		seen: map[string]bool{}, MaxUnaccounted: prev.MaxUnaccounted}
 	for n, t := range prev.Loads {
 		next.Loads[n] = t
 	}
@@ -238,6 +267,7 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		}
 		a.guaranteedW = math.Min(math.Max(0, start.guaranteedW), a.drawW)
 		acc = append(acc, a)
+		next.seen[l.Name] = true
 	}
 	if dt == 0 || len(acc) == 0 {
 		return next

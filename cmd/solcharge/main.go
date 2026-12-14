@@ -245,7 +245,8 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path})
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path,
+		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen})
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
 	src.OnArrival(l.Measured)
@@ -474,7 +475,7 @@ func commissionLoads(path string, inst *config.Installation, only string, stdout
 	dir := inst.StateDir()
 	sec, file, err := commission.Read(dir)
 	switch {
-	case errors.Is(err, state.ErrNewer):
+	case state.Protected(err):
 		say(stderr, "%s: state file %s: %v; it is not overwritten\n", path, state.Path(dir), err)
 		return exitRefused
 	case err != nil && !errors.Is(err, state.ErrMissing):

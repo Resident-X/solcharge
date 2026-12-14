@@ -149,3 +149,140 @@ func TestWriterNeverMakesThePutterWait(t *testing.T) {
 		t.Errorf("the writes were %v, want the last to be the newest content", written)
 	}
 }
+
+// REQ-RECORDS-PERSIST-001.C1: a section put to the writer replaces only
+// that section of the file as it is when written and keeps every other section
+// exactly as read; the outcome of each write is told.
+func TestPutSectionReplacesOnlyItsSection(t *testing.T) {
+	dir := t.TempDir()
+	f, _ := Empty().With("commissioning", map[string]int{"n": 1})
+	if err := Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	was, _ := Read(dir)
+	var outcomes []error
+	var mu sync.Mutex
+	w := NewNotifyingWriter(dir, func(err error) { mu.Lock(); outcomes = append(outcomes, err); mu.Unlock() })
+	_ = w.PutSection("energy", map[string]int{"wh": 5})
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Sections["commissioning"]) != string(was.Sections["commissioning"]) {
+		t.Errorf("the commissioning section changed: %s, was %s", got.Sections["commissioning"], was.Sections["commissioning"])
+	}
+	var e map[string]int
+	if ok, _ := got.Get("energy", &e); !ok || e["wh"] != 5 {
+		t.Errorf("energy section = %v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(outcomes) == 0 || outcomes[len(outcomes)-1] != nil {
+		t.Errorf("write outcomes = %v, want a successful write told", outcomes)
+	}
+}
+
+// DEC-STATE-IN-ONE-ATOMIC-FILE: a file of a newer version is never overwritten
+// by a section put, and the refusal is told.
+func TestPutSectionNeverOverwritesNewerFile(t *testing.T) {
+	dir := t.TempDir()
+	const newer = `{"schema_version": 9, "sections": {"x": 1}}`
+	if err := os.WriteFile(Path(dir), []byte(newer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var told error
+	var mu sync.Mutex
+	w := NewNotifyingWriter(dir, func(err error) { mu.Lock(); told = err; mu.Unlock() })
+	_ = w.PutSection("energy", 1)
+	if err := w.Close(); !errors.Is(err, ErrNewer) {
+		t.Errorf("close = %v, want %v", err, ErrNewer)
+	}
+	if b, _ := os.ReadFile(Path(dir)); string(b) != newer {
+		t.Errorf("the newer file was overwritten: %s", b)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !errors.Is(told, ErrNewer) {
+		t.Errorf("told %v, want %v", told, ErrNewer)
+	}
+}
+
+// REQ-RECORDS-PERSIST-001.C1: a section put keeps the file's other sections;
+// a missing file is written fresh, a malformed one has nothing to keep and is
+// replaced, and one that is there but cannot be read is left untouched and the
+// failed write is told.
+func TestPutSectionByReadFailure(t *testing.T) {
+	cases := []struct {
+		name    string
+		setup   func(t *testing.T, dir string)
+		wantErr error
+		written bool
+	}{
+		{"missing", func(*testing.T, string) {}, nil, true},
+		{"malformed", func(t *testing.T, dir string) {
+			if err := os.WriteFile(Path(dir), []byte("{not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, true},
+		{"a directory in place of the file", func(t *testing.T, dir string) {
+			if err := os.MkdirAll(filepath.Join(Path(dir), "sub"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrUnreadable, false},
+		{"permission denied", func(t *testing.T, dir string) {
+			if os.Getuid() == 0 {
+				t.Skip("root reads any file")
+			}
+			f, _ := Empty().With("commissioning", 1)
+			if err := Write(dir, f); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(Path(dir), 0o000); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrUnreadable, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			c.setup(t, dir)
+			var told error
+			var mu sync.Mutex
+			w := NewNotifyingWriter(dir, func(err error) { mu.Lock(); told = err; mu.Unlock() })
+			_ = w.PutSection("energy", 1)
+			err := w.Close()
+			mu.Lock()
+			defer mu.Unlock()
+			if c.wantErr != nil {
+				if !errors.Is(err, c.wantErr) || !errors.Is(told, c.wantErr) {
+					t.Errorf("close = %v, told = %v, want %v", err, told, c.wantErr)
+				}
+				if fi, e := os.Stat(Path(dir)); e != nil {
+					t.Errorf("the file is gone: %v", e)
+				} else if fi.IsDir() {
+					if _, e := os.Stat(filepath.Join(Path(dir), "sub")); e != nil {
+						t.Errorf("the directory in its place was replaced: %v", e)
+					}
+				} else if _ = os.Chmod(Path(dir), 0o600); true {
+					if b, _ := os.ReadFile(Path(dir)); !strings.Contains(string(b), "commissioning") {
+						t.Errorf("the file was overwritten: %s", b)
+					}
+				}
+				return
+			}
+			if err != nil || told != nil {
+				t.Fatalf("close = %v, told = %v, want a write", err, told)
+			}
+			got, rerr := Read(dir)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			if _, ok := got.Sections["energy"]; !ok {
+				t.Errorf("energy section not written")
+			}
+		})
+	}
+}

@@ -270,3 +270,9 @@ loads:
 #   # How far, as a share, the increase in the load's reported cumulative
 #   # energy may differ from its measured draw integrated over the check.
 #   commission_energy_tolerance: 0.1
+#   # How often the energy totals are written to the state file: a restart
+#   # loses at most this much accounting.
+#   state_write_interval: 1m
+#   # How many of the latest intervals no device meter could cover are kept
+#   # for reporting.
+#   unaccounted_list_len: 20

@@ -1,0 +1,213 @@
+package core
+
+import (
+	"math"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/calendar"
+)
+
+// DefaultUnaccounted is the length of [Ledger.Unaccounted] when none is
+// configured.
+const DefaultUnaccounted = 20
+
+// Reasons an interval is reported as one the device meter could not cover
+// (REQ-UNOBSERVED-ENERGY-001.C3).
+const (
+	ReasonNoReading = "no fresh cumulative reading on one side of the gap, or the device type has none"
+	ReasonReset     = "the device's cumulative reading fell: it was replaced or reset"
+)
+
+// Meter is a load's record of its device's cumulative energy: the reading
+// last taken as a baseline and what the ledger held then, so the energy the
+// measured power did not explain can be told from the meter
+// (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER).
+type Meter struct {
+	// Valid is whether Wh and At are a baseline.
+	Valid bool      `json:"valid"`
+	Wh    float64   `json:"wh"`
+	At    time.Time `json:"at"`
+	// AccountedWh is the load's total in the ledger at the baseline.
+	AccountedWh float64 `json:"accounted_wh"`
+	// CreditWh is the energy the measured power explained beyond the
+	// meter's increase, held against later positive residual so no class
+	// goes down (REQ-RECORDS-PERSIST-001.C2).
+	CreditWh float64 `json:"credit_wh"`
+	// GuaranteedW is the load's guaranteed draw (DEF-GUARANTEED-DRAW) as of
+	// its last observed decision.
+	GuaranteedW float64 `json:"guaranteed_w"`
+	// LastSeen is the load's last observed decision.
+	LastSeen time.Time `json:"last_seen"`
+
+	// The open gap: the load not observed since GapStart. A restart opens
+	// one for every load ([Restore]).
+	gap, gapLost, gapRestart bool
+	gapStart                 time.Time
+}
+
+// Interval is a stretch of time the device meter could not account for.
+type Interval struct {
+	Load   string    `json:"load"`
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
+	Reason string    `json:"reason"`
+}
+
+// Restore is the ledger a restart resumes from the saved one: its totals
+// stand, and every load's meter has an open restart gap from when the load
+// was last observed, so the first reading after the restart brings in the
+// energy drawn while the system was down (REQ-UNOBSERVED-ENERGY-001.C1).
+// maxUnaccounted is the configured length of the list of intervals no meter
+// covered.
+func Restore(saved Ledger, maxUnaccounted int) Ledger {
+	l := saved
+	l.MaxUnaccounted = maxUnaccounted
+	l.start, l.seen = nil, nil
+	l.Meters = map[string]Meter{}
+	for n, m := range saved.Meters {
+		if !m.LastSeen.IsZero() {
+			m.gap, m.gapRestart, m.gapStart = true, true, m.LastSeen
+		}
+		l.Meters[n] = m
+	}
+	return l
+}
+
+// usableEnergy is whether the load's cumulative reading is a fresh, finite,
+// non-negative reading by the load's own freshness bound.
+func (l LedgerLoad) usableEnergy(now time.Time) bool {
+	r := l.Energy
+	if r.Received.IsZero() || r.Replayed || math.IsNaN(r.Value) || math.IsInf(r.Value, 0) || r.Value < 0 {
+		return false
+	}
+	age := now.Sub(r.Received)
+	return age >= 0 && age < l.Cfg.Load.Draw.MaxAge
+}
+
+// settleMeters takes each load's device meter into the totals after the
+// interval is integrated: the meter's increase since its baseline less what
+// measured power already put in the ledger is import, never solar, intended
+// only up to a guaranteed draw in force throughout a gap
+// (REQ-UNOBSERVED-ENERGY-001.C1, .C2, DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER).
+// Where the meter cannot cover a gap, or reads below its baseline, the
+// interval is reported instead (REQ-UNOBSERVED-ENERGY-001.C3).
+func (l *Ledger) settleMeters(prev Ledger, loads []LedgerLoad, now time.Time, loc *time.Location) {
+	l.Meters = make(map[string]Meter, len(prev.Meters)+len(loads))
+	for n, m := range prev.Meters {
+		l.Meters[n] = m
+	}
+	l.Unaccounted = append([]Interval(nil), prev.Unaccounted...)
+	if loc == nil {
+		loc = time.UTC
+	}
+	dayStart, _ := calendar.Day(loc, now)
+	for _, ld := range loads {
+		l.settle(ld, prev.At, now, dayStart)
+	}
+}
+
+func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
+	name := ld.Name
+	m := l.Meters[name]
+	observed := l.seen[name]
+	g := l.start[name].guaranteedW
+	if !observed {
+		if !m.gap && !m.LastSeen.IsZero() {
+			m.gap, m.gapStart = true, m.LastSeen
+		}
+		if m.gap && ld.Cfg.lost(ld.In, now) {
+			m.gapLost = true
+		}
+		l.Meters[name] = m
+		return
+	}
+	usable := ld.usableEnergy(now)
+	from := m.At
+	// A gap lives exactly as long as the baseline it refers to: with a
+	// baseline and no usable reading yet it stays open, flags, start and
+	// guaranteed draw unchanged, so a stretch is either accounted from the
+	// meter or reported, never both (REQ-UNOBSERVED-ENERGY-001.C1, .C3).
+	if m.gap && m.Valid && !usable {
+		l.Meters[name] = m
+		return
+	}
+	m.LastSeen = now
+	switch {
+	case m.gap && !m.Valid:
+		l.report(name, m.gapStart, now, ReasonNoReading)
+	case !usable:
+	case !m.Valid:
+	case ld.Energy.Value < m.Wh:
+		start := m.At
+		if m.gap {
+			start = m.gapStart
+		}
+		l.report(name, start, now, ReasonReset)
+	default:
+		l.settleResidual(ld, &m, g, now, dayStart, from)
+	}
+	if usable {
+		m.Valid, m.Wh, m.At, m.AccountedWh = true, ld.Energy.Value, now, l.Loads[name].Total.Sum()
+	}
+	m.gap, m.gapLost, m.gapRestart, m.gapStart = false, false, false, time.Time{}
+	m.GuaranteedW = g
+	l.Meters[name] = m
+}
+
+// settleResidual adds the meter's increase not explained by measured power as
+// import. A gap's residual counts as intended up to the lesser of the
+// guaranteed draw before and after, both non-zero, times the gap's length.
+func (l *Ledger) settleResidual(ld LedgerLoad, m *Meter, g float64, now, dayStart, from time.Time) {
+	residual := (ld.Energy.Value - m.Wh) - (l.Loads[ld.Name].Total.Sum() - m.AccountedWh)
+	if residual < 0 {
+		m.CreditWh -= residual
+		return
+	}
+	use := math.Min(m.CreditWh, residual)
+	m.CreditWh -= use
+	residual -= use
+	if residual <= 0 {
+		return
+	}
+	binding, intended := BindingFailSafe, 0.0
+	if m.gap {
+		from = m.gapStart
+		if m.gapLost && !m.gapRestart {
+			binding = BindingLost
+		}
+		if m.GuaranteedW > 0 && g > 0 {
+			intended = math.Min(residual, math.Min(m.GuaranteedW, g)*now.Sub(from).Hours())
+		}
+	}
+	today := 1.0
+	if span := now.Sub(from); span > 0 && from.Before(dayStart) {
+		today = float64(now.Sub(dayStart)) / float64(span)
+	}
+	l.addImport(ld.Name, intended, residual-intended, binding, today)
+}
+
+// addImport adds import the meter found to a load's totals and the site's:
+// never solar, the unintended part filed under binding.
+func (l *Ledger) addImport(name string, intendedWh, unintendedWh float64, binding Binding, today float64) {
+	e := Classes{IntendedWh: intendedWh, UnintendedWh: unintendedWh}
+	loss := Losses{UnintendedByBinding: map[Binding]float64{binding: unintendedWh}, MissedByBinding: map[Binding]float64{}}
+	t := l.Loads[name]
+	t.Total, t.TotalLosses = t.Total.plus(e, 1), t.TotalLosses.plus(loss, 1)
+	t.Today, t.TodayLosses = t.Today.plus(e, today), t.TodayLosses.plus(loss, today)
+	l.Loads[name] = t
+	l.Site.Total, l.Site.TotalLosses = l.Site.Total.plus(e, 1), l.Site.TotalLosses.plus(loss, 1)
+	l.Site.Today, l.Site.TodayLosses = l.Site.Today.plus(e, today), l.Site.TodayLosses.plus(loss, today)
+}
+
+// report adds an interval no meter could cover, newest last, keeping the
+// configured length.
+func (l *Ledger) report(name string, start, end time.Time, why string) {
+	l.Unaccounted = append(l.Unaccounted, Interval{Load: name, Start: start, End: end, Reason: why})
+	n := l.MaxUnaccounted
+	if n < 1 {
+		n = DefaultUnaccounted
+	}
+	if len(l.Unaccounted) > n {
+		l.Unaccounted = append([]Interval(nil), l.Unaccounted[len(l.Unaccounted)-n:]...)
+	}
+}

@@ -767,8 +767,8 @@ func runReleaseDay(t *testing.T, day relDay) {
 	if at := firstAbove(restart, r.vclk.Now().Add(time.Hour)); at.IsZero() {
 		t.Error("after the restart the load was never raised again: the kept pass did not survive it")
 	}
-	if after, err := state.Read(r.dir); err != nil || len(after.Sections) != 1 || after.Sections[commission.SectionName] == nil {
-		t.Errorf("the state file holds more than the commissioning pass: %+v, %v", after.Sections, err)
+	if after, err := state.Read(r.dir); err != nil || len(after.Sections) != 2 || after.Sections[commission.SectionName] == nil || after.Sections[loop.EnergySection] == nil {
+		t.Errorf("the state file holds more than the commissioning pass and the energy totals: %v, %v", len(after.Sections), err)
 	}
 
 	// (e) every decision carries its reason.

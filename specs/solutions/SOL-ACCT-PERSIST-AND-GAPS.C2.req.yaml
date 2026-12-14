@@ -2,11 +2,11 @@ id: SOL-ACCT-PERSIST-AND-GAPS.C2
 type: criterion
 title: Cumulative totals never go backwards and a lost record restarts counting visibly
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Every cumulative total only increases. If its stored record is missing or unreadable, counting restarts from zero, the time counting restarted is reported where the totals are read, and control proceeds; the condition ends with the next successful write. Does not cover the commissioning section, whose missing-file behaviour is already built.
+text: |
+  Every cumulative total only increases. If its stored record is missing or unreadable, counting restarts from zero, the time counting restarted is reported where the totals are read together with one log line, and control proceeds; the condition ends with the next successful write. A device meter reading below the last one held (a replaced or reset device) takes a new baseline, adds nothing for that stretch, and reports it as an interval that could not be accounted. Where the energy integrated from measured power exceeds the meter's increase while the load was observed, no class is reduced: the shortfall is held as a credit against later positive residual, so the total follows the meter and never goes backwards. Does not cover the commissioning section, whose missing-file behaviour is already built.
 links:
   - target: SOL-ACCT-PERSIST-AND-GAPS
     type: criterion-of
