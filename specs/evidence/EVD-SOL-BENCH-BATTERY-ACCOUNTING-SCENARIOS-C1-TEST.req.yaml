@@ -1,0 +1,18 @@
+id: EVD-SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS-C1-TEST
+type: evidence
+title: test evidence for SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T23:52:13.479103Z"
+artifact:
+  kind: external
+  references:
+    - internal/scenariorun/battery_test.go::TestBatteryCoverIsNeverSolarAndReportedPerLoad,TestBatteryCoverEveryClassWholeDay
+    - internal/core/ledger_battery_test.go::TestLedgerBatteryCoverLeavesSolarAndIgnoresCharging
+  artifact_version: 87eb3efc7f76789286f44c0d151b7f7eeb15da40
+attested_by: crun-064362fb60417ba4
+links:
+  - target: SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS.C1
+    type: satisfies
