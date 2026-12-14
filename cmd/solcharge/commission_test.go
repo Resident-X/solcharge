@@ -114,6 +114,27 @@ func TestCommissionCommandKeepsANewerStateFile(t *testing.T) {
 	}
 }
 
+// DEC-STATE-IN-ONE-ATOMIC-FILE: a state file that is present but cannot be
+// read (here a directory in its place) is not replaced by the commission
+// command, which exits refused.
+func TestCommissionCommandKeepsAnUnreadableStateFile(t *testing.T) {
+	commissionRig(t, passed(true))
+	path, dir := stateSite(t)
+	if err := os.Mkdir(state.Path(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"commission", path}, &out, &errOut); code != exitRefused {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if fi, err := os.Stat(state.Path(dir)); err != nil || !fi.IsDir() {
+		t.Errorf("the unreadable state file was replaced: %v", err)
+	}
+	if !strings.Contains(errOut.String(), "not overwritten") {
+		t.Errorf("the refusal does not say the file is kept: %s", errOut.String())
+	}
+}
+
 // REQ-COMMISSIONING-VALIDITY-001.C1, DEC-STATE-IN-ONE-ATOMIC-FILE: the control
 // mode reads the kept passes as it starts; a missing, corrupt or newer state
 // file is reported once and nothing is started or raised.

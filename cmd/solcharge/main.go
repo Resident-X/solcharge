@@ -475,7 +475,7 @@ func commissionLoads(path string, inst *config.Installation, only string, stdout
 	dir := inst.StateDir()
 	sec, file, err := commission.Read(dir)
 	switch {
-	case errors.Is(err, state.ErrNewer):
+	case state.Protected(err):
 		say(stderr, "%s: state file %s: %v; it is not overwritten\n", path, state.Path(dir), err)
 		return exitRefused
 	case err != nil && !errors.Is(err, state.ErrMissing):

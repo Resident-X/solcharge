@@ -227,13 +227,22 @@ func (w *Writer) PutSection(section string, v any) error {
 	return nil
 }
 
+// Protected reports whether a failed [Read] left a file that must not be
+// replaced: one a newer version wrote or one that could not be read, either
+// of which may hold what a rewrite would lose. A missing file and a malformed
+// one hold nothing to keep. Every writer of the state file decides a failed
+// read through this one judgement (DEC-STATE-IN-ONE-ATOMIC-FILE).
+func Protected(err error) bool {
+	return errors.Is(err, ErrNewer) || errors.Is(err, ErrUnreadable)
+}
+
 // merged is the file in the writer's directory with the waiting sections set,
 // or the error that refuses the write.
 func (w *Writer) merged(sections map[string]json.RawMessage) (File, error) {
 	f, err := Read(w.dir)
 	// A missing file writes fresh and a malformed one holds nothing to keep;
 	// a newer file or one whose read failed may hold what a rewrite would lose.
-	if errors.Is(err, ErrNewer) || errors.Is(err, ErrUnreadable) {
+	if Protected(err) {
 		return f, err
 	}
 	out := File{SchemaVersion: SchemaVersion, Sections: map[string]json.RawMessage{}}
