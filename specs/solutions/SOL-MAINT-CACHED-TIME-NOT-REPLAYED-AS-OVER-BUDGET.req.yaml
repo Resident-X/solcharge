@@ -1,13 +1,13 @@
 id: SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET
 type: deliverable
 category: solution
-title: A cached slow test time does not fail later builds
+title: A test fails the per-test budget only when it is over it in a run of its own
 status: active
-version: 1
-text: |
-  Restores trustworthy per-test budget checks (PER-MAINTAINER-001.C5). The check round judges each test against the per-test budget by the elapsed time the test result carries, and a result served from the toolchain's test cache carries the elapsed time of the run that produced it. One slow run (found while building the commissioning wait: a test that takes 0.12 s alone was recorded at 2.13 s once, under machine load) is therefore replayed on every later build, which fails each of them on a test nothing touched until the cache is cleared by hand; the gate's own re-entry bound was spent on it.
+version: 2
+text: |-
+  Restores trustworthy per-test budget checks (PER-MAINTAINER-001.C5) under the rule DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY now states: a test fails the per-test budget only when it is over it in a run of its own. The check round judged each test by the elapsed time its result carried, measured under the load of the whole suite. Three failures were noise, not a slow test: a test that takes 0.12 s alone was recorded once at 2.13 s on a loaded machine and the toolchain's test cache replayed that time on every later build until it was cleared by hand, the gate's own re-entry bound was spent on it, and a test that takes 0.11 s locally took 1.35 s on a hosted runner and passed when the job was re-run.
 
-  Placement: in the checks tool's per-test budget judgement (internal/tools/checks): a result served from the cache is not judged against the per-test budget, since the build did not run it; the daily uncached full run on main still judges every test. Tests: a cached result whose recorded elapsed time exceeds the budget does not fail the round (positive); the same result freshly run fails it (near-miss); a fresh run at exactly the budget passes (boundary).
+  Placement: in the checks tool's per-test budget judgement and its run of the fast suite (internal/tools/checks). A result served from the cache is not judged, because nothing it depends on has changed and only the machine could have changed its time; the toolchain marks the cache hit per package after the test events, so the results are collected first and filtered after. A fresh result over the per-test budget is run again once, alone and with nothing else running, and fails the round only if it is over the budget again; the solo time replaces it in the suite total, so one loaded run cannot inflate the total either. The cached results and the slowest tests are reported, not judged. The suite budget is unchanged. The daily full run applies no per-test budget (it calls the test run with no budget), so it reports the slowest tests and does not judge them. Tests: a cached result over the budget does not fail the round, and the same result freshly run and still over alone fails it (near-miss); a fresh result over the budget that is under it alone passes (positive); a fresh run at exactly the budget alone passes (boundary). Out of scope: marking a test slow, and the suite budget.
 rationale: |-
   ## Why
   A build must fail on what it ran, not on a stale elapsed time replayed from the cache; otherwise one loaded run blocks every build until the cache is cleared by hand.
