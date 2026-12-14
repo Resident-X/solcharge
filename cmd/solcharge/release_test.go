@@ -147,10 +147,13 @@ type relRig struct {
 
 const relHouseW = 400
 
-func newRelRig(t *testing.T, tuning string) *relRig {
+func newRelRig(t *testing.T, tuning string, start time.Time) *relRig {
 	t.Helper()
 	passwordSet(t)
-	r := &relRig{t: t, vclk: simsite.NewVirtual(time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)), step: time.Second, every: 5 * time.Second,
+	if start.IsZero() {
+		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	}
+	r := &relRig{t: t, vclk: simsite.NewVirtual(start), step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
 	r.b = brokertest.Start(t)
 	r.dir = t.TempDir()
@@ -405,12 +408,21 @@ type relSeg struct {
 	solar float64
 	do    func(r *relRig)
 	mark  string
+	// step, where set, is the time step the rig moves in through the stretch;
+	// the day's own step resumes after it.
+	step time.Duration
+	// until, where set, makes the stretch last until that instant, whatever
+	// d says.
+	until time.Time
 }
 
 // relDay is one scripted day: the first run of the control mode, the restart
 // of the artefact and the second run, each a list of stretches.
 type relDay struct {
-	tuning              string
+	tuning string
+	// start is the instant the rig's clock starts at; zero is the default
+	// December morning.
+	start               time.Time
 	preCommission, step time.Duration
 	run1, run2          []relSeg
 }
@@ -439,6 +451,16 @@ func (r *relRig) play(segs []relSeg) {
 		}
 		if s.do != nil {
 			s.do(r)
+		}
+		if !s.until.IsZero() {
+			s.d = s.until.Sub(r.vclk.Now())
+		}
+		if s.step > 0 {
+			was, wasEvery := r.step, r.every
+			r.step, r.every = s.step, s.step
+			r.advance(s.d)
+			r.step, r.every = was, wasEvery
+			continue
 		}
 		r.advance(s.d)
 	}
@@ -493,17 +515,27 @@ const (
 	relMaxW   = 32 * 230.0
 )
 
-// DEC-VERIFICATION-LEVELS, DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE, DEC-ONE-SIMULATED-SITE, OBL-SAFETY-001.C4: runReleaseDay is the one black-box test: the artefact, started through the
-// entry point its binary runs, on an installation configuration read from a
-// file, accepts the simulated charge point over a real OCPP-J 1.6 WebSocket,
-// reads the simulated site's measurements over a real MQTT connection to the
-// test-only broker, passes its commissioning check and controls the charger
-// through the scripted day in virtual time. Every decision is then taken again
-// offline from what was recorded at the site-measurement intake and the load
-// interface, through the core, the gate and the independent safety check.
-func runReleaseDay(t *testing.T, day relDay) {
+type playedDay struct {
+	r                      *relRig
+	inst                   *config.Installation
+	sec                    commission.Section
+	tap1, tap2             *relTap
+	samples                []relSample
+	tuning                 config.Tuning
+	limitsBefore, dayStart int
+	// mid and end are the energy ledger in the state file after the first
+	// run and after the second.
+	mid, end core.Ledger
+	// start is the energy ledger in the state file when the first run
+	// begins: what the earlier runs left, zero where they left none.
+	start core.Ledger
+}
+
+// playReleaseDay plays one scripted day through the artefact: the uncommissioned
+// run, the commissioning check, the first run, the restart and the second run.
+func playReleaseDay(t *testing.T, day relDay) *playedDay {
 	t.Helper()
-	r := newRelRig(t, day.tuning)
+	r := newRelRig(t, day.tuning, day.start)
 	r.pubOn = true
 
 	// (a) Before any pass the control mode neither starts nor raises the load,
@@ -564,11 +596,13 @@ func runReleaseDay(t *testing.T, day relDay) {
 		r.step = day.step
 	}
 	dayStart, limitsBefore := len(r.sample), len(r.cp.LimitsSeen())
+	start := readLedgerIfAny(r.dir)
 	code1, log1, tap1 := r.control(func() { r.play(day.run1) })
 	if code1 != exitOK {
 		t.Fatalf("the first run exited %d:\n%s", code1, log1)
 	}
 	r.marks["restart"] = r.vclk.Now()
+	mid := readLedger(t, r.dir)
 	r.dial, r.pubOn = false, false
 	r.advance(20 * time.Second) // the artefact is down: nothing is commanded
 	r.dial, r.pubOn = true, true
@@ -582,8 +616,22 @@ func runReleaseDay(t *testing.T, day relDay) {
 		}
 	}
 	samples := r.sample[dayStart:]
-	tuning := inst.Tuning()
+	return &playedDay{start: start, mid: mid, end: readLedger(t, r.dir), r: r, inst: inst, sec: sec, tap1: tap1, tap2: tap2, samples: samples, tuning: inst.Tuning(), limitsBefore: limitsBefore, dayStart: dayStart}
 
+}
+
+// DEC-VERIFICATION-LEVELS, DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE, DEC-ONE-SIMULATED-SITE, OBL-SAFETY-001.C4: runReleaseDay is the one black-box test: the artefact, started through the
+// entry point its binary runs, on an installation configuration read from a
+// file, accepts the simulated charge point over a real OCPP-J 1.6 WebSocket,
+// reads the simulated site's measurements over a real MQTT connection to the
+// test-only broker, passes its commissioning check and controls the charger
+// through the scripted day in virtual time. Every decision is then taken again
+// offline from what was recorded at the site-measurement intake and the load
+// interface, through the core, the gate and the independent safety check.
+func runReleaseDay(t *testing.T, day relDay) {
+	t.Helper()
+	p := playReleaseDay(t, day)
+	r, inst, sec, tap1, tap2, samples, tuning, limitsBefore := p.r, p.inst, p.sec, p.tap1, p.tap2, p.samples, p.tuning, p.limitsBefore
 	var all []replayed
 	for i, tap := range []*relTap{tap1, tap2} {
 		got := r.replay(inst, tap.events(), sec)
@@ -951,4 +999,28 @@ func TestReleaseCommissionsAndControlsASimulatedChargerForAFullDay(t *testing.T)
 		t.Skip("slow: a full scripted day in virtual time over real links; runs in the daily full run and on demand")
 	}
 	runReleaseDay(t, fullDay())
+}
+
+// readLedger is the energy ledger the state file in dir holds.
+func readLedger(t *testing.T, dir string) core.Ledger {
+	t.Helper()
+	f, err := state.Read(dir)
+	if err != nil {
+		t.Fatalf("the state file cannot be read: %v", err)
+	}
+	var l core.Ledger
+	if ok, err := f.Get(loop.EnergySection, &l); !ok || err != nil {
+		t.Fatalf("the state file has no readable energy section: %v %v", ok, err)
+	}
+	return l
+}
+
+// readLedgerIfAny is the energy ledger the state file in dir holds, zero where
+// it holds none.
+func readLedgerIfAny(dir string) core.Ledger {
+	var l core.Ledger
+	if f, err := state.Read(dir); err == nil {
+		_, _ = f.Get(loop.EnergySection, &l)
+	}
+	return l
 }

@@ -1,0 +1,20 @@
+id: EVD-REQ-SITE-MEASUREMENTS-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-SITE-MEASUREMENTS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T09:34:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SITE-MEASUREMENTS-001.C1","synthesised_at":"2026-12-14T09:34:58.47398Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  The minimum measurement set runs control, safety and accounting: TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger (same decisions and ledger; no own draw never commands; battery power without state of charge still runs), TestStaleGridOnTheMinimumSetNeverStartsALoad and TestOwnDrawAsOldAsItsMaxAgeNeverRaisesTheLoad (freshness boundary cases on the minimum set), TestBatteryDischargeWithNoGenerationIsImportAndStartsNothing, and the played day through the daemon on the shipped minimum configuration. A fresh refute pass found three gaps, now filled by the added tests.
+links:
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

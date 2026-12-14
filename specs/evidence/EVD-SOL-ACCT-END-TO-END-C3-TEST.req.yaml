@@ -1,0 +1,18 @@
+id: EVD-SOL-ACCT-END-TO-END-C3-TEST
+type: evidence
+title: test evidence for SOL-ACCT-END-TO-END.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T09:29:54.931479Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/accounting_day_test.go::TestAccountedDayAgreesWithThePredecessor,TestAccountedFullLocalDay
+    - internal/oracle/guard_test.go::TestDecisionStepGuardCatchesBypasses,TestDecisionStepOnlyThroughParityStep
+  artifact_version: bcc02417bac557c53386dda9894de06bec275fdd
+attested_by: crun-6fbfbeccc0193207
+links:
+  - target: SOL-ACCT-END-TO-END.C3
+    type: satisfies
