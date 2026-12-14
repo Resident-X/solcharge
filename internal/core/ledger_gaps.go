@@ -76,6 +76,24 @@ func (m Meter) gapStretch(g float64, settling bool) (time.Time, float64) {
 	return from, math.Max(0, w)
 }
 
+// recordStretch is the one place a decision inside an open gap is booked, for
+// every path that handles one: an unobserved decision, an observed decision
+// whose meter reading cannot settle the gap, and the decision that does settle
+// it (settling). It adds the guarantee in force at the stretch's start times
+// the stretch's length to GapCoveredWh, records the guarantee g this decision
+// sets for the next stretch, and clears the restart's downtime flag. Across a
+// restart's downtime nothing shows when the guarantee ended, so the lesser
+// figure goes on until a decision sees more (REQ-UNOBSERVED-ENERGY-001.C2).
+func (m *Meter) recordStretch(g float64, now time.Time, settling bool) {
+	from, w := m.gapStretch(g, settling)
+	m.GapCoveredWh += w * math.Max(0, now.Sub(from).Hours())
+	next := g
+	if m.gapDowntime {
+		next = w
+	}
+	m.GapAt, m.GapGuaranteedW, m.gapDowntime = now, next, false
+}
+
 // Interval is a stretch of time the device meter could not account for.
 type Interval struct {
 	Load   string    `json:"load"`
@@ -163,15 +181,7 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
 			m.gapLost = true
 		}
 		if m.gap {
-			from, w := m.gapStretch(g, false)
-			m.GapCoveredWh += w * math.Max(0, now.Sub(from).Hours())
-			// Across a restart's downtime nothing shows when the guarantee
-			// ended, so the lesser figure goes on until a decision sees more.
-			next := g
-			if m.gapDowntime {
-				next = w
-			}
-			m.GapAt, m.GapGuaranteedW, m.gapDowntime = now, next, false
+			m.recordStretch(g, now, false)
 		}
 		l.Meters[name] = m
 		return
@@ -183,6 +193,7 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
 	// guaranteed draw unchanged, so a stretch is either accounted from the
 	// meter or reported, never both (REQ-UNOBSERVED-ENERGY-001.C1, .C3).
 	if m.gap && m.Valid && !usable {
+		m.recordStretch(g, now, false)
 		l.Meters[name] = m
 		return
 	}
