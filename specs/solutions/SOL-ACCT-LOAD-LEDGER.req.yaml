@@ -68,7 +68,8 @@ design_question_answers:
     class: consumer-intent
 interfaces:
   - internal/core decision step and its output
-  - internal/core/site surplus net of controlled loads
+  - internal/core guaranteed draw, staleness judgement and the local-day calendar
+  - the raw grid and battery readings (not the net-surplus figure)
 locus:
   - marking: created
     ref: the decision core's accounting phase (per-load and site ledger)
