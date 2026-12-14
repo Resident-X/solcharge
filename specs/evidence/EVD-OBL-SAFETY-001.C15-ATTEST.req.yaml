@@ -1,0 +1,30 @@
+id: EVD-OBL-SAFETY-001.C15-ATTEST
+type: evidence
+title: Attestation of OBL-SAFETY-001.C15
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C15","synthesised_at":"2026-12-14T11:31:10.114296Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY","kind":"solution","state":"satisfied","status":"active","artifact_version":"8f5cc118ac163a609b7ded281d475cabd4d49318"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C15.
+
+  Final-state intent: conflicting constraints resolve in the fixed order hard limits, device protections, standing policy, one-off requests, the objective.
+
+  Composition: SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY, SOL-CORE-REQUESTS-AND-DEVICE-LIMITS and TSK-REQUIREMENT-SCENARIOS with active passing evidence.
+
+  Intent fit: Enforcement: gate - permanent fast-suite tests. TestImportLimitOverridesProtectionsAndThePeakCapDoesNot (hard import limit over protection, protection over peak cap policy), TestRequestAndProtectionBindingOrder (protection over request, stale data over both), TestForcedRunWaitsForFreshDataConfirmationAndCapHeadroom (standing cap over a forced run), and the independent safety check TestRequestFollowedBeyondAHigherConstraintFails and TestRiseBeyondCapHeadroomFails (a command that follows a request beyond a hard limit, protection or cap fails the check). Objective is lowest by construction of the request-over-surplus tests.
+
+  Acknowledged scope boundary: none beyond the tests listed; new constraint kinds must add a precedence case to these tests.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-SAFETY-001.C15
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

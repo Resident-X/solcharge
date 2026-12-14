@@ -1,0 +1,20 @@
+id: EVD-OBL-LOCAL-CORE-001.C2-ATTEST
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:29Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C2","synthesised_at":"2026-12-14T11:30:29.672316Z","entries":[{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-LOCAL-CORE-001.C2. Enforcement: gate - TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName fails the build if any non-test code outside the broker link and the loopback simulated charger starts an outbound connection or request; TestSimulationOpensOnlyLoopbackSockets checks the simulation process opens only loopback sockets. No off-site feature exists, so none is on by default and no site data leaves. Scope boundary: any future opt-in off-site feature must add its own default-off and data-minimal test and extend the allowlist deliberately. Decision: attest.
+links:
+  - target: OBL-LOCAL-CORE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,20 @@
+id: EVD-REQ-UNDERDRAW-HEADROOM-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-UNDERDRAW-HEADROOM-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:54Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNDERDRAW-HEADROOM-001.C2","synthesised_at":"2026-12-14T11:32:54.403727Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-UNDERDRAW-HEADROOM-001.C2. Final-state intent: when the load again draws within the configured tolerance of its commanded level, raises resume under the normal rules. Composition: SOL-CORE-RAISE-AND-START, TSK-CORE-PARITY. Intent fit: raise_test.go TestRaisesResumeAfterUnderdraw (capped at 3000 W, then draws its command: cap clears 15 s after it took effect, the next rise needs a fresh 52 s of surplus and reaches 6000 W, no headroom binding afterwards), with boundary_test.go TestEveryRuleReadsTheToleranceBoundaryAlike pinning the shared tolerance edge (continuous.Observe clears the cap on the same Band test) and TestUnderdrawCapsTheOffer for the within-tolerance near-miss. Acknowledged scope boundary: the edge of the clearing test itself is covered through the shared band test, not a dedicated capped-state test. Decision: attest. No unstated gap.
+links:
+  - target: REQ-UNDERDRAW-HEADROOM-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

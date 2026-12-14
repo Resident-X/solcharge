@@ -1,0 +1,30 @@
+id: EVD-REQ-START-SUSTAINED-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-START-SUSTAINED-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-START-SUSTAINED-001.C2","synthesised_at":"2026-12-14T11:31:02.437361Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-START-SUSTAINED-001.C2.
+
+  Final-state intent: surplus that sustained the floor before the load became available counts, so a load available after surplus persisted starts at once.
+
+  Composition: SOL-CORE-RAISE-AND-START with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestSurplusBeforeAvailabilityCounts asserts start after the remaining time (at once when already sustained, including unmetered) and TestPlugInAgainAfterRunningStartsAtOnce asserts a start at the first tick.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-START-SUSTAINED-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

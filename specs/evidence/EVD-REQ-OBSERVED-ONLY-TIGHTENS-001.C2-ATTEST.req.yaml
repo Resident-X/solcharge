@@ -1,0 +1,20 @@
+id: EVD-REQ-OBSERVED-ONLY-TIGHTENS-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-OBSERVED-ONLY-TIGHTENS-001.C2","synthesised_at":"2026-12-14T11:30:30.430246Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-OBSERVED-ONLY-TIGHTENS-001.C2. TestLooserObservationsAreReportedNotApplied asserts a looser maximum, finer resolution, faster response and higher draw reading are each reported with observed and configured values and the commands are identical to those without the observation, while tighter observations are not reported as looser. Scope boundary: none.
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

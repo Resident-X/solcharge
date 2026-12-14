@@ -1,0 +1,30 @@
+id: EVD-PER-MAINTAINER-001.C7-ATTEST
+type: evidence
+title: Attestation of PER-MAINTAINER-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-MAINTAINER-001.C7","synthesised_at":"2026-12-14T11:31:10.180589Z","entries":[{"input_id":"SOL-MAINT-CITED-NODES-STAY-LIVE","kind":"solution","state":"satisfied","status":"active","artifact_version":"42ffe9e2d11d426f5fa79b35af176f6d7fe1bfbe"},{"input_id":"SOL-MAINT-CODE-CITES-LIVING-NODES","kind":"solution","state":"satisfied","status":"active","artifact_version":"62b6c45e90f479fb62eea90e658e0f7f92f83bad"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-MAINTAINER-001.C7.
+
+  Final-state intent: from any rule or test a maintainer can reach the requirement, obligation or decision it implements, and the reference stays true because it names a living node, not a work item.
+
+  Composition: SOL-MAINT-CODE-CITES-LIVING-NODES and SOL-MAINT-CITED-NODES-STAY-LIVE with active passing evidence.
+
+  Intent fit: Enforcement: gate - fast tests in internal/tools/citecheck (verified passing now): TestCommentsCiteActiveNodes fails the build when any Go comment, tests included, cites a node that is missing or deprecated, and the delivery-ID check fails any comment citing RM/DEL/TSK/SOL work items. The module's comments cite living IDs (cited count asserted non-zero).
+
+  Acknowledged scope boundary: the gate guarantees every citation present is a living node, not that every rule carries one; presence on new rules stays a review point.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: PER-MAINTAINER-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

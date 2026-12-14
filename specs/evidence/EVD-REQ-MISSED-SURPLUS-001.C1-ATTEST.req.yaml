@@ -1,0 +1,30 @@
+id: EVD-REQ-MISSED-SURPLUS-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-MISSED-SURPLUS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-MISSED-SURPLUS-001.C1","synthesised_at":"2026-12-14T11:31:02.11127Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-MISSED-SURPLUS-001.C1.
+
+  Final-state intent: missed surplus never exceeds measured export or the summed room of eligible loads and is assigned in priority order each up to its room.
+
+  Composition: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestMissedSurplusIsBoundedByExportAndRoom asserts export-limited, room-limited and priority-order (rank, not load order) cases and no export giving zero; TestMissedSurplusSharedInProportionToRoom covers share groups.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,30 @@
+id: EVD-REQ-SELF-STOPPED-LOAD-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-SELF-STOPPED-LOAD-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-STOPPED-LOAD-001.C1","synthesised_at":"2026-12-14T11:31:02.50239Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SELF-STOPPED-LOAD-001.C1.
+
+  Final-state intent: a load that reports itself satisfied is shown as idle, raises no alert and is not repeatedly commanded to resume.
+
+  Composition: SOL-CORE-LOST-LOADS-AND-FULL-PARITY with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestSatisfiedLoadIsIdleAndSessionlessCountRestarts asserts over 40 decisions Conditions.Idle set, no NotResponding condition and no Resume.
+
+  Acknowledged scope boundary: The decision carries the idle condition; its rendering and alerting in Home Assistant is REQ-HA-ALERTS-001 and the HA view work, not built yet.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

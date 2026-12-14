@@ -1,0 +1,30 @@
+id: EVD-REQ-UNOBSERVED-ENERGY-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-UNOBSERVED-ENERGY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:31:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNOBSERVED-ENERGY-001.C1","synthesised_at":"2026-12-14T11:31:02.372895Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-UNOBSERVED-ENERGY-001.C1.
+
+  Final-state intent: after a restart or lost link the load's total energy rises by the increase in the device's cumulative energy over the gap.
+
+  Composition: SOL-ACCT-PERSIST-AND-GAPS with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestRestartGapFollowsMeterAsUnintendedImport and TestLostLinkGapFollowsMeterUnderLostBinding assert the total's rise equals the meter increase plus normal integration; loop-level persist test covers a metering device.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-UNOBSERVED-ENERGY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

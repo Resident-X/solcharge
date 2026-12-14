@@ -1,0 +1,20 @@
+id: EVD-REQ-FRESHNESS-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-FRESHNESS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-FRESHNESS-001.C1","synthesised_at":"2026-12-14T11:30:30.173914Z","entries":[{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-FRESHNESS-001.C1. TestFreshnessIgnoresSourceClock asserts the same fresh/stale verdict at boundary moments for source clock offsets from -292 years to +100 years, and equal run and surplus over a tick sequence; sitelink and binding tests assert source time is recorded and never judged. Scope boundary: none.
+links:
+  - target: REQ-FRESHNESS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

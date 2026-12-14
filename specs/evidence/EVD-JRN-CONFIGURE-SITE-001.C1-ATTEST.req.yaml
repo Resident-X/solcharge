@@ -1,0 +1,20 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C1-ATTEST
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:21Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C1","synthesised_at":"2026-12-14T11:32:21.854425Z","entries":[{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-CONFIGURE-SITE-001.C1. Final-state intent: an invalid installation configuration never starts control and every invalid item is reported. Composition: SOL-RUN-INSTALLATION-CONFIG, TSK-RUNNING-SYSTEM with active passing evidence. Intent fit: TestEveryProblemInOneReport (many problem kinds named by place in one report, no installation returned), TestRunRefusesWhatValidateRefuses (run refuses with the same report and makes no driver). Acknowledged scope boundary: none. Decision: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

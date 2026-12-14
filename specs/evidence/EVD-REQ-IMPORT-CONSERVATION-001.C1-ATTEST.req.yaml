@@ -1,0 +1,20 @@
+id: EVD-REQ-IMPORT-CONSERVATION-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-IMPORT-CONSERVATION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:53Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CONSERVATION-001.C1","synthesised_at":"2026-12-14T11:32:53.840711Z","entries":[{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-IMPORT-CONSERVATION-001.C1. Final-state intent: with fresh measurements, import attributed to the controlled loads together equals the lesser of site import and their total draw, for any number of loads. Composition: SOL-ACCT-LOAD-LEDGER, TSK-ENERGY-ACCOUNTING. Intent fit: internal/core/ledger_test.go TestLedgerConservesImportOverASimulatedDay asserts at every 30 s step, for three loads with a battery and varying PV and house load, that attributed intended plus unintended import equals min(import, draw) (both branches occur) and no load is blamed beyond its draw; TestLedgerGapAndLostLoadAreNotIntegrated bounds the gap case; the stale-data cases are the separate criterion. Acknowledged scope boundary: none. Decision: attest. No unstated gap.
+links:
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

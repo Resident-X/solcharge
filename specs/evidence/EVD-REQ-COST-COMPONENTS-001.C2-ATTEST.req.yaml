@@ -1,0 +1,30 @@
+id: EVD-REQ-COST-COMPONENTS-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-COST-COMPONENTS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:48Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COST-COMPONENTS-001.C2","synthesised_at":"2026-12-14T11:30:48.17413Z","entries":[{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COST-COMPONENTS-001.C2.
+
+  Final-state intent: a change of the configured import or export value applies only to energy drawn after the change.
+
+  Composition: SOL-ACCT-SESSIONS-COST-AND-PARITY with active passing evidence; named tests exist in the current code, run in the fast suite or the daily full run, and assert the specific clause (checked on disk).
+
+  Intent fit: TestPastEnergyIsNotRevaluedWhenAValueChanges changes values across a restart and asserts earlier cost is unchanged and later energy is priced at the new values; TestMeterFoundEnergyIsPriced covers found energy.
+
+  Acknowledged scope boundary: none
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-COST-COMPONENTS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

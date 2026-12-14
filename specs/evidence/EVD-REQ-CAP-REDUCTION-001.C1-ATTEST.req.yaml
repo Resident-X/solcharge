@@ -1,0 +1,20 @@
+id: EVD-REQ-CAP-REDUCTION-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-CAP-REDUCTION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:29Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CAP-REDUCTION-001.C1","synthesised_at":"2026-12-14T11:30:29.827436Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CAP-REDUCTION-001.C1. TestImportAboveACapReducedWithinTheTime asserts no reduction before the configured cap time and the reduction exactly at it, for three excess sizes; TestCapTimeStartsAgainForANewStretch covers a new stretch; the safety check test TestImportLimitStretchFails fails a command kept at the cap time and passes one just before. Scope boundary: none.
+links:
+  - target: REQ-CAP-REDUCTION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,20 @@
+id: EVD-REQ-CONFIG-REFUSED-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-CONFIG-REFUSED-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:30:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CONFIG-REFUSED-001.C3","synthesised_at":"2026-12-14T11:30:30.039056Z","entries":[{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CONFIG-REFUSED-001.C3. TestLoadNeedsSupportedTypeAndOwnDraw asserts a load with an unsupported or missing device type, or no source for its own draw, is refused and named at its path, and that a bound draw topic is accepted. Scope boundary: none.
+links:
+  - target: REQ-CONFIG-REFUSED-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

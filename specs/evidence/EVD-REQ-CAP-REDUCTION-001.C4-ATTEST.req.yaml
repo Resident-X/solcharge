@@ -1,0 +1,20 @@
+id: EVD-REQ-CAP-REDUCTION-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-CAP-REDUCTION-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T11:32:53Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CAP-REDUCTION-001.C4","synthesised_at":"2026-12-14T11:32:53.694759Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CAP-REDUCTION-001.C4. Final-state intent: import above the site import limit reduces a load even against device protections; import above the peak-import cap reduces it only as protections allow. Composition: SOL-CORE-REQUESTS-AND-DEVICE-LIMITS, TSK-CORE-PARITY. Intent fit: internal/core/requests_test.go TestImportLimitOverridesProtectionsAndThePeakCapDoesNot (positive: import limit gives off naming import cap; near-miss: peak cap only gives floor naming protection; stale grace case) and TestImportLimitIsNamedOnATieWithAProtectionAtTheFloor (boundary: tie at the floor names the import limit, protection alone names protection). Tests run green. Acknowledged scope boundary: one load; multi-load is separate. Decision: attest. No unstated gap.
+links:
+  - target: REQ-CAP-REDUCTION-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
