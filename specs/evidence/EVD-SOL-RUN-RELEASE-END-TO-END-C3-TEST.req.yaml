@@ -1,0 +1,16 @@
+id: EVD-SOL-RUN-RELEASE-END-TO-END-C3-TEST
+type: evidence
+title: test evidence for SOL-RUN-RELEASE-END-TO-END.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T02:22:17.189404Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/release_docs_test.go::TestEveryCompiledDeviceTypeHasAnExampleInTheRelease,TestSetupDocumentationNamesOnlyRealCommandsAndSettings
+  artifact_version: 988862a139bc5934fd3736908467d9226f1eccd4
+attested_by: crun-db6a230448148bc7
+links:
+  - target: SOL-RUN-RELEASE-END-TO-END.C3
+    type: satisfies
