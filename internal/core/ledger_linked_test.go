@@ -416,3 +416,117 @@ func TestGapEnergyIsIntendedUpToTheGuaranteeInForce(t *testing.T) {
 		})
 	}
 }
+
+// minimumSet is one tick's inputs on the minimum measurement set alone: the
+// grid's net power and the load's own draw, with the generation, the battery
+// and its state of charge invalid.
+func minimumSet(now time.Time, gridW float64, gridAge time.Duration, drawW float64, drawAge time.Duration) core.Inputs {
+	in := Fresh(now)
+	in.Site = site.Inputs{Grid: R(gridW, now.Add(-gridAge))}
+	in.LoadDraw = R(drawW, now.Add(-drawAge))
+	return in
+}
+
+// REQ-SITE-MEASUREMENTS-001.C1, OBL-SAFETY-001.C1: on the minimum measurement
+// set alone a stale grid reading gives zero surplus and never starts a load,
+// as old as its freshness bound and a nanosecond past it, while a nanosecond
+// inside the bound the same set does start it. Removing the staleness rule
+// fails the "never started" assertions; removing the minimum-set support
+// fails the positive case.
+func TestStaleGridOnTheMinimumSetNeverStartsALoad(t *testing.T) {
+	maxAge := Cfg.Site.Grid.MaxAge
+	started := func(age time.Duration) bool {
+		var st core.State
+		chk := safetycheck.New(t)
+		for i := 1; i <= 60; i++ {
+			now := At(time.Duration(i) * 5 * time.Second)
+			var d core.Decision
+			d, st = chk.Decide(Cfg, minimumSet(now, -5000, age, 0, 0), st, now)
+			if d.Command.W > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if !started(maxAge - time.Nanosecond) {
+		t.Fatal("a grid reading a nanosecond inside its bound never started the load on the minimum set: the case proves nothing")
+	}
+	for _, age := range []time.Duration{maxAge, maxAge + time.Nanosecond, time.Hour} {
+		if started(age) {
+			t.Errorf("a grid reading %s old, against a bound of %s, started the load on the minimum set", age, maxAge)
+		}
+	}
+}
+
+// REQ-SITE-MEASUREMENTS-001.C1, OBL-SAFETY-001.C1: the load's own-draw reading
+// is usable just inside its configured age, and from exactly that age the load
+// is held at its floor or off and never raised. Removing the draw's age check
+// fails the at-and-past assertions; the positive case guards a check that
+// refuses every reading.
+func TestOwnDrawAsOldAsItsMaxAgeNeverRaisesTheLoad(t *testing.T) {
+	maxAge := Cfg.Load.Draw.MaxAge
+	// peak is the highest command over a long surplus, the draw reported at
+	// the given age (the load obeying its last command).
+	peak := func(age time.Duration) float64 {
+		var st core.State
+		chk := safetycheck.New(t)
+		var cmd, peak float64
+		for i := 1; i <= 120; i++ {
+			now := At(time.Duration(i) * 5 * time.Second)
+			var d core.Decision
+			d, st = chk.Decide(Cfg, minimumSet(now, -5000-cmd, 0, cmd, age), st, now)
+			cmd = d.Command.W
+			peak = math.Max(peak, cmd)
+		}
+		return peak
+	}
+	if got := peak(maxAge - time.Nanosecond); got < Cfg.Load.FloorW {
+		t.Fatalf("a draw reading a nanosecond inside its age never commanded the load (peak %v W): the case proves nothing", got)
+	}
+	for _, age := range []time.Duration{maxAge, maxAge + time.Nanosecond, time.Hour} {
+		if got := peak(age); got > Cfg.Load.FloorW {
+			t.Errorf("a draw reading %s old, against an age of %s, let the load be raised to %v W (floor %v W)", age, maxAge, got, Cfg.Load.FloorW)
+		}
+	}
+}
+
+// REQ-SITE-MEASUREMENTS-001.C1, REQ-IMPORT-CONSERVATION-001.C3: a battery
+// discharging with no generation reading and no state of charge, under an
+// import interval, never starts the load from the discharge, and the ledger
+// books the load's energy as import with none of it solar. Removing the
+// discharge-is-import rule fails the solar and import assertions; counting
+// the discharge as surplus fails the never-started assertion.
+func TestBatteryDischargeWithNoGenerationIsImportAndStartsNothing(t *testing.T) {
+	cfg := core.Config(Cfg)
+	cfg.Site.BatteryDeclared = true
+	cfg.Site.Battery = site.Bounds{MaxAge: time.Minute, Min: -10000, Max: 10000}
+	const gridW, batteryW, drawW = 500.0, 3000.0, 2000.0 // import 500 W, battery discharging 3 kW
+
+	// the load is not started from the battery's discharge
+	var st core.State
+	chk := safetycheck.New(t)
+	for i := 1; i <= 80; i++ {
+		now := At(time.Duration(i) * 5 * time.Second)
+		in := minimumSet(now, gridW, 0, 0, 0)
+		in.Site.Battery = R(batteryW, now)
+		var d core.Decision
+		d, st = chk.Decide(cfg, in, st, now)
+		if d.Command.W > 0 {
+			t.Fatalf("the load was commanded %v W at %s from a battery's discharge", d.Command.W, now.Sub(T0))
+		}
+	}
+
+	// the energy the load draws across the interval is import, never solar
+	acct := func(now time.Time, prev core.Ledger) core.Ledger {
+		in := minimumSet(now, gridW, 0, drawW, 0)
+		in.Site.Battery = R(batteryW, now)
+		ll := core.LedgerLoad{Name: "car", Cfg: cfg, In: in, Next: core.State{DrawW: drawW, DrawSeen: true}}
+		return core.Account(prev, cfg.Site, in.Site, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
+	}
+	l := acct(At(10*time.Second), acct(At(0), core.Ledger{}))
+	got := l.Loads["car"].Total
+	near(t, "solar", got.SolarWh, 0)
+	near(t, "import", got.IntendedWh+got.UnintendedWh, wh(drawW))
+	near(t, "energy", got.Sum(), wh(drawW))
+	near(t, "battery share of the import", l.Site.BatteryImportWh.Total, wh(drawW*batteryW/(gridW+batteryW)))
+}
