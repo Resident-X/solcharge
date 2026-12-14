@@ -6,7 +6,7 @@ version: 2
 measurement_type: binary
 verification: inspection
 text: |
-  The accounting phase reads the same per-decision inputs, guaranteed-draw entitlement, staleness judgement, local-day calendar and raw grid and battery readings that the core already computes or holds, rather than recomputing them on a parallel path, and exposes per-load and site totals in the core's decision output in the three named classes so the benchmark and the home-automation view can read them without the core's internals. Publishing the totals over MQTT is not part of this slice.
+  The accounting phase reads the same per-decision inputs, guaranteed-draw entitlement, staleness judgement, local-day calendar and raw grid and battery readings that the core already computes or holds, rather than recomputing them on a parallel path, and returns per-load and site totals in the three named classes as a ledger result of the core, once per decision over all loads and separate from the per-load decision, held by the loop between decisions, so the benchmark and the home-automation view can read them without the core's internals. Publishing the totals over MQTT is not part of this slice.
 links:
   - target: SOL-ACCT-LOAD-LEDGER
     type: criterion-of
