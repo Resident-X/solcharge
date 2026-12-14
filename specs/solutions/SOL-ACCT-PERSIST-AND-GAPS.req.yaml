@@ -27,6 +27,8 @@ links:
     type: uses-term
   - target: SOL-ACCT-LOAD-LEDGER
     type: depends-on
+  - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
+    type: depends-on
 design_question_answers:
   - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C2
     class: new-condition
