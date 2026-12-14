@@ -3,11 +3,11 @@ type: deliverable
 category: solution
 title: A stopped load with a minimum off time can be commissioned
 status: active
-version: 1
-text: |
-  Restores the commissioning check for a load that is found stopped and declares a minimum off time. Each commissioning run starts a fresh protection gate that takes the load as just stopped, so the first start is refused and the check ends at once instead of waiting for the protection to allow it; such a load can never pass commissioning (found by the readiness pass of the unproven-clauses tests). A device that is found running, such as the charger, is unaffected; a heat pump with a minimum off time would fail every check.
+version: 2
+text: |-
+  Restores the commissioning check for a load that is found stopped and declares a minimum off time. Each commissioning run builds a fresh protection gate that takes a stopped load as just stopped, so the first start is refused as held by the device protection and the check ends at once instead of waiting for the protection to allow it; such a load can never pass commissioning (found by the readiness pass of the unproven-clauses tests). A device that is found running, such as the charger, is unaffected; a heat pump with a minimum off time would fail every check.
 
-  Placement: the check waits, within a bound, for the protection to allow its first start, then proceeds with the step comparison; a protection that never allows it within the bound ends the check naming that reason. Tests: a stopped load declaring a minimum off time passes once the protection allows the start (positive), is refused before then (near-miss), and starts exactly when the protection allows it (boundary). Out of scope: protections of a load found running.
+  Placement: extend the check's single start step in internal/commission/check.go. When the gate refuses a start because of the device protection, the check keeps the load off, polls on its own tick and offers the same level again until the gate allows it, then takes the step's starting reading at that moment and proceeds with the step comparison. This covers every start the check makes (the first, and the restart after the fail-safe stop), because a protection may only delay a start, never shorten the sweep. Whether a start is allowed stays judged only by the one gate (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE); no second may-start query is added, and no earlier stop time is invented for a load found stopped (REQ-PROTECTION-STATE-UNKNOWN-001.C2). The bound is the load's declared minimum off time plus two report intervals, counted from the first refused start. A protection that does not allow the start within the bound ends the check with the not-ready finding naming the device protection and the time waited; no new finding kind. When a wait begins the check prints one line naming the load, the minimum off time it is waiting for, and that interrupting the command ends the check without starting the load; the load is never started inside its protection. Tests: a stopped load declaring a minimum off time passes once the protection allows the start (positive), is refused before then (near-miss), and starts at the first poll at or after the protection allows it (boundary); the restart after the fail-safe stop waits the same way. The existing test that expects a check begun inside the minimum off time to command nothing above off is rewritten to expect the wait; its no-start-inside-the-minimum assertions stay. The test rig must leave the load stopped when the gate begins. Out of scope: protections of a load found running, and any way to start a load before its protection allows (a separate installer decision).
 rationale: |
   ## Why
   A load whose declared protections forbid an immediate start must still be commissionable; otherwise REQ-COMMISSIONING-CHECK-001.C1 cannot hold for it.
@@ -19,4 +19,8 @@ links:
   - target: DEC-VERIFICATION-LEVELS
     type: justified-by
   - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: targets
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C2
     type: targets
