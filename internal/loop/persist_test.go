@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 	"github.com/Resident-X/solcharge/internal/state"
@@ -186,5 +188,70 @@ func TestFailedWriteReportedOnceAndNeverAffectsControl(t *testing.T) {
 	}
 	if n := len(r.rec.decisions()); n < 20 || r.loop.Ledger().Loads["car"].Total.Sum() <= 0 {
 		t.Errorf("control was affected: %d decisions, totals %+v", n, r.loop.Ledger().Loads["car"].Total)
+	}
+}
+
+// meteredCar is a following load that also reports cumulative energy: what it
+// drew over time, plus base, as the device's own meter would.
+type meteredCar struct {
+	*loadtest.Memory
+	now  func() time.Time
+	base float64
+	wh   float64
+	last time.Time
+}
+
+func (m *meteredCar) Report() load.Report {
+	rep := m.Memory.Report()
+	t := m.now()
+	if !m.last.IsZero() {
+		m.wh += rep.Draw.Value * t.Sub(m.last).Hours()
+	}
+	m.last = t
+	rep.Energy = site.Reading{Value: m.base + m.wh, Received: t}
+	return rep
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C1, REQ-RECORDS-PERSIST-001.C1,
+// SOL-ACCT-PERSIST-AND-GAPS.C1, .C2: with a device that meters its energy, the
+// ledger is written to the state file with its meter baseline, and after a
+// restart the energy the device metered while the system was down is taken
+// into the totals as import from that persisted baseline, with no interval
+// reported as unmetered. A regression in what is persisted (the meter
+// baseline, the totals) fails it.
+func TestRestartWithMeteredDeviceTakesGapEnergyFromTheMeter(t *testing.T) {
+	dir := t.TempDir()
+	metered := func(start time.Time, base float64) (*rig, *meteredCar) {
+		var car *meteredCar
+		r := newRigAt(t, start, fixture, load.Passes{"car": true}, func(m *loadtest.Memory) load.Driver {
+			car = &meteredCar{Memory: m, base: base}
+			return car
+		}, func(o *loop.Options) {
+			o.StateDir, o.WriteInterval, o.MaxUnaccounted = dir, writeEvery, 4
+		})
+		car.now = r.clock.Now
+		r.site.SetHouse(simsite.Constant(500))
+		r.site.SetSolar(simsite.Constant(4000))
+		return r, car
+	}
+	r1, _ := metered(t0, 1000)
+	r1.run(10 * time.Minute)
+	file := saved(t, dir)
+	m1 := file.Meters["car"]
+	if !m1.Valid || m1.Wh < 1000 {
+		t.Fatalf("the written record holds no meter baseline: %+v", m1)
+	}
+
+	const downWh = 800 // metered while the system was not running
+	r2, car2 := metered(t0.Add(30*time.Minute), m1.Wh+downWh)
+	r2.run(10 * time.Minute)
+	after := r2.loop.Ledger()
+	if len(after.Unaccounted) != 0 {
+		t.Errorf("the gap was reported though the device's meter covers it: %+v", after.Unaccounted)
+	}
+	grew := after.Loads["car"].Total.Sum() - file.Loads["car"].Total.Sum()
+	meterGrew := car2.base + car2.wh - m1.Wh
+	if d := grew - meterGrew; d < -1 || d > 1 {
+		t.Errorf("totals grew %.1f Wh over the restart, the device's meter %.1f Wh: the gap import is missing or doubled", grew, meterGrew)
 	}
 }

@@ -31,6 +31,10 @@ var (
 	ErrMissing = errors.New("there is no state file")
 	// ErrCorrupt: the file cannot be read as a state file.
 	ErrCorrupt = errors.New("the state file cannot be read")
+	// ErrUnreadable: the file is there but reading it failed (permissions, an
+	// I/O error, a directory in its place). Its content is unknown, so it is
+	// never overwritten.
+	ErrUnreadable = errors.New("the state file could not be read")
 	// ErrNewer: the file is of a newer schema version than this system reads.
 	ErrNewer = errors.New("the state file is of a newer version than this system reads")
 )
@@ -58,7 +62,7 @@ func Read(dir string) (File, error) {
 	case errors.Is(err, os.ErrNotExist):
 		return Empty(), ErrMissing
 	case err != nil:
-		return Empty(), fmt.Errorf("%w: %v", ErrCorrupt, err)
+		return Empty(), fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	var f File
@@ -200,7 +204,8 @@ func (w *Writer) Put(f File) {
 // PutSection hands the writer the content one section is to hold next, and
 // returns at once. The write reads the file as it is then and replaces only
 // that section, so every other section stays exactly as read; a file of a
-// newer version is never overwritten ([ErrNewer]). Content put while a write
+// newer version, or one that could not be read, is never overwritten
+// ([ErrNewer], [ErrUnreadable]). Content put while a write
 // is under way replaces any waiting for the same section.
 func (w *Writer) PutSection(section string, v any) error {
 	raw, err := json.Marshal(v)
@@ -226,7 +231,9 @@ func (w *Writer) PutSection(section string, v any) error {
 // or the error that refuses the write.
 func (w *Writer) merged(sections map[string]json.RawMessage) (File, error) {
 	f, err := Read(w.dir)
-	if errors.Is(err, ErrNewer) {
+	// A missing file writes fresh and a malformed one holds nothing to keep;
+	// a newer file or one whose read failed may hold what a rewrite would lose.
+	if errors.Is(err, ErrNewer) || errors.Is(err, ErrUnreadable) {
 		return f, err
 	}
 	out := File{SchemaVersion: SchemaVersion, Sections: map[string]json.RawMessage{}}
