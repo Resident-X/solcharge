@@ -25,8 +25,6 @@ links:
     type: justified-by
   - target: DEF-GUARANTEED-DRAW
     type: uses-term
-  - target: DEF-SESSION
-    type: uses-term
   - target: SOL-ACCT-LOAD-LEDGER
     type: depends-on
 design_question_answers:

@@ -33,6 +33,8 @@ links:
     type: depends-on
   - target: SOL-ACCT-PERSIST-AND-GAPS
     type: depends-on
+  - target: REQ-RECORDS-PERSIST-001.C1
+    type: targets
 design_question_answers:
   - answered_by: SOL-ACCT-SESSIONS-COST-AND-PARITY.C4
     class: whole-set

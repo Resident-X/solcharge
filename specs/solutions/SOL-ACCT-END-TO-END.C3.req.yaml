@@ -7,7 +7,7 @@ measurement_type: binary
 verification: test
 text: |
   On the same synthetic scenario, the new accounting's energy and import totals for one continuous load agree with the predecessor's accounting within the configured tuning tolerance, apart from the intentional differences recorded as divergences. The short-day variant runs in the fast suite within its budget and the full-day variant is marked slow and runs on demand and in the daily run on main.
-   Out of scope: the benchmark's scoring of a control change, which the benchmark work covers.
+  Out of scope: the benchmark's scoring of a control change, which the benchmark work covers.
 links:
   - target: SOL-ACCT-END-TO-END
     type: criterion-of

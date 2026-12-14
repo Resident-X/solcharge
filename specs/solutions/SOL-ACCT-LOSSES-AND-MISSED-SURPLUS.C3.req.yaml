@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  For every load and interval, unintended import and missed surplus are each attributed to the binding constraint of the decision in force for that load when the energy was drawn or exported, reusing the binding the core already names on every decision, and the per-constraint totals of each equal the class total with no remainder, for today and in total. There are no lag or floor classes (DEC-LOSSES-BY-BINDING-CONSTRAINT). Out of scope: publishing the breakdown over MQTT and the benchmark's scoring of it.
+text: |
+  For every load and interval, unintended import and missed surplus are each attributed to the binding constraint of the decision in force for that load when the energy was drawn or exported; every decision in force for a load names exactly one binding constraint, and every constraint energy is attributed to belongs to the documented set. The per-constraint totals of each equal the class total with no remainder, for today and in total. There are no lag or floor classes (DEC-LOSSES-BY-BINDING-CONSTRAINT). Out of scope: publishing the breakdown over MQTT and the benchmark's scoring of it.
 links:
   - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
     type: criterion-of
