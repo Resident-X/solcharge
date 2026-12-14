@@ -39,6 +39,10 @@ links:
     type: targets
   - target: REQ-COST-COMPONENTS-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 reviewer
+  fingerprint: 5a1275b8fb336b764be489a91b46b86fdbd5e451eda6364aa5e997e12a98d085
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ACCT-SESSIONS-COST-AND-PARITY.C4
     class: whole-set
