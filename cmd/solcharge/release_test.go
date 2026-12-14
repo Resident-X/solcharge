@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -231,8 +232,14 @@ func (r *relRig) settle() {
 	}
 	sent, recv := r.cp.Frames()
 	last, stable := [2]int{-1, -1}, 0
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
-		time.Sleep(50 * time.Microsecond)
+	for polls, end := 0, time.Now().Add(5*time.Second); time.Now().Before(end); polls++ {
+		// yield rather than sleep while the exchange is plausibly still in
+		// flight: a timer wake costs a scheduler round trip on a loaded runner
+		if polls < 200 {
+			runtime.Gosched()
+		} else {
+			time.Sleep(50 * time.Microsecond)
+		}
 		sent, recv = r.cp.Frames()
 		if r.cp.Awaiting() == 0 && [2]int{sent, recv} == last {
 			if stable++; stable >= 3 {
