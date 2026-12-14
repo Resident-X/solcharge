@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C2
+type: criterion
+title: A commissioning check ends at or below the floor however it ends, within device protections
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every way a check can end, including loss of the load's link, leaves the simulated charge point at or below the floor after its fail-safe time, and no commissioning command violates a declared device protection such as minimum on or off time. Scope: commissioning check tests only.
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+    type: criterion-of

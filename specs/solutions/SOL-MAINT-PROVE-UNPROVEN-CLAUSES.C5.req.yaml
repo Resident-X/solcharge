@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C5
+type: criterion
+title: A gap of exactly the stall bound is not a stall and one nanosecond more is
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Loop stall tests assert that a decision gap equal to the configured bound is not reported as a stall and a gap of the bound plus one nanosecond is. Scope: loop stall tests only.
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+    type: criterion-of

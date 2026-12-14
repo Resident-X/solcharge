@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C6
+type: criterion
+title: An import-prompted cut goes ahead on an uncertain or stale load draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A core decision-boundary scenario shows an import-prompted cut still goes ahead when the load's draw is NaN, implausible, replayed or missing, and at exactly and one nanosecond inside the draw freshness bound, while a near-miss with no import makes no cut. Scope: core decision tests only.
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+    type: criterion-of

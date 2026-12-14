@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C1
+type: criterion
+title: A commissioning check finds a fail-safe that engages later than declared
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A simulated charge point whose fail-safe engages after the declared time plus the report margin fails the check naming the fail-safe, and one engaging just inside that time passes. Scope: fast-suite or slow-marked check tests; the simulator gains a fail-safe delay setting.
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+    type: criterion-of
