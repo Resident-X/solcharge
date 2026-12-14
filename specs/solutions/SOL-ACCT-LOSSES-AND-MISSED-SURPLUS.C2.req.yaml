@@ -2,11 +2,11 @@ id: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C2
 type: criterion
 title: Loads that could not take surplus count no missed surplus
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  No missed surplus is attributed to a load that is unavailable, faulted, stopped by request, at its target, without a demand permitting surplus, or drawing less than offered by its own choice, and none is counted while site measurements are stale. Does not cover how those states are decided, which the core already does.
+text: |
+  No missed surplus is attributed to a load that is unavailable, faulted, stopped by request, under a forced run, at its target, without a demand permitting surplus, or drawing less than offered by its own choice (the controller's capped state at interval start), and none is counted while site measurements are stale. Eligibility is supplied to the ledger by its caller, and the loop supplies every load as eligible until a demand model exists. Does not cover how the unavailable, faulted, stopped and capped states are decided, which the core already does.
 links:
   - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
     type: criterion-of

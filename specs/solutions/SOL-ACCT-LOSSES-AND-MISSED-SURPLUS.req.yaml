@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: Unintended import and missed surplus are totalled per load by the binding constraint that caused them
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   The ledger counts missed surplus against the room of eligible loads, bounded by export, and breaks each load's unintended import and missed surplus down by the binding constraint of the decision in force, closing with no remainder.
+
+  Settled for the build: the ledger's existing accounting step is extended, with no parallel pass. At interval start it also records each load's decision binding, command in force and eligibility. Which loads are eligible is injected into the ledger the way rank and share group already are, because the core has no demand model yet; the loop defaults every load to eligible (surplus-only), and a load satisfied by its own target is ineligible. A load under a forced run is ineligible. Room is the configured maximum draw minus the command in force at interval start, not the measured draw. A load drawing less than offered by its own choice is the continuous controller's capped state at interval start. Exclusions are judged on the decision in force at interval start (unavailable, faulted, stopped by request, lost); a stale site excludes the whole interval, a stale load reading alone does not. Export is the measured grid export while the site is fresh, and battery charging is not export. Within a share group missed surplus splits in proportion to each member's room, never by weight. Both breakdowns attribute to the binding of the decision in force at interval start and reset at local midnight with the other today totals. Totals the ledger persists include the new ones, whichever of this and the persistence solution lands second carries them.
 links:
   - target: TSK-ENERGY-ACCOUNTING.C1
     type: derives-from
