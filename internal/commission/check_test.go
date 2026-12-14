@@ -62,6 +62,9 @@ func commands(t *testing.T, cp *simcp.ChargePoint) []float64 {
 // any higher step, no command above the hard limit, and the load left at its
 // floor.
 func TestWellBehavedSimulatedChargerPasses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
 	r := newRig(t)
 	began := time.Now()
 	rec := r.check(context.Background(), nil)
@@ -156,6 +159,9 @@ func TestEachDeviationFailsNamingIt(t *testing.T) {
 // observed; its record names the part of the range not reached and the limit
 // that held the step back.
 func TestSweepStoppedByTheImportLimitStillPasses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
 	r := newRig(t, "  import_limit_w: 0\n", "  import_limit_w: 3000\n")
 	r.site.SetSolar(simsite0)
 	rec := r.check(context.Background(), nil)
@@ -180,6 +186,9 @@ func TestSweepStoppedByTheImportLimitStillPasses(t *testing.T) {
 // artefact stopping, by a stale site measurement or by link loss, it does not
 // pass and the load is left at no more than its floor.
 func TestCheckInterruptedEndsAtTheFloor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
 	cuts := map[string]func(r *rig, cancel func()){
 		"the artefact stopping":      func(r *rig, cancel func()) { cancel() },
 		"a stale site measurement":   func(r *rig, cancel func()) { r.stop() },

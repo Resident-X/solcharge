@@ -15,6 +15,9 @@ import (
 // kept in the state file is restored when the system starts, and covers the
 // load it was earned for.
 func TestAPassSurvivesARestart(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
 	r := newRig(t)
 	rec := r.check(t.Context(), nil)
 	if !rec.Passed {
