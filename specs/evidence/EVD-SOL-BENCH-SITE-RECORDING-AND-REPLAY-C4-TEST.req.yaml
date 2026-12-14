@@ -1,0 +1,16 @@
+id: EVD-SOL-BENCH-SITE-RECORDING-AND-REPLAY-C4-TEST
+type: evidence
+title: test evidence for SOL-BENCH-SITE-RECORDING-AND-REPLAY.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T21:52:43.536827Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/publicclean_test.go::TestRepositoryHoldsNoRecordedSiteData,TestScanTextFindsAddressesHardwareAddressesAndHosts,TestScanTextAllowsLoopbackDocumentationAndReservedNames,TestScanFileFlagsRecordedDataOutsideSyntheticFixtures,TestPrivateNamesAreFoundWithoutBeingEchoed,TestScanRunsOnStagedChangesAndCommitMessages,TestHooksCallTheScan,TestEventLogIsStillScannedForPrivateNames,TestScanTextFindsIPv6AndPrefixedHostKeys,TestScanTextEveryJudgeEveryShapeEverySeparator
+  artifact_version: 448427d64594c879bbc4fbcfa6ea4e50e8b6b908
+attested_by: crun-5a36228c62d114c2
+links:
+  - target: SOL-BENCH-SITE-RECORDING-AND-REPLAY.C4
+    type: satisfies

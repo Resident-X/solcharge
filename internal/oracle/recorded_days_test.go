@@ -211,16 +211,20 @@ func replayRecordedDay(t *testing.T, d realdays.Day) {
 	p := daemonParams()
 	s := DefaultSettings(p.HardMaxCurrent)
 	s.Mode = ModeSolar
-	pl := newPlant(p, d.Samples)
+	samples, err := d.Samples()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := newPlant(p, samples)
 	var st State
 	ticks := 0
-	for now := d.Samples[0].At.In(sydney); !now.After(d.Samples[len(d.Samples)-1].At); now = now.Add(replayTick) {
+	for now := samples[0].At.In(sydney); !now.After(samples[len(samples)-1].At); now = now.Add(replayTick) {
 		r, next := parityStep(t, recordedDay(d.Name), p, s, pl.inputs(now), st, now)
 		st = next
 		pl.command(now, r.Action)
 		ticks++
 	}
-	t.Logf("%s: %d samples, %d ticks replayed", d.Name, len(d.Samples), ticks)
+	t.Logf("%s: %d samples, %d ticks replayed", d.Name, len(samples), ticks)
 }
 
 // replayDays replays each day as a subtest of t with replay and, only once
@@ -261,8 +265,8 @@ func syntheticReplay() (*parity.Harness, []realdays.Day) {
 	}}
 	at := time.Date(2026, 12, 8, 10, 0, 0, 0, sydney)
 	days := []realdays.Day{
-		{Name: "2026-12-07/feed.csv", Samples: []realdays.Sample{{At: at, GridW: 100, SolarW: 0, VoltageV: 230}}},
-		{Name: "2026-12-08/feed.csv", Samples: []realdays.Sample{{At: at.Add(24 * time.Hour), GridW: 100, SolarW: 0, VoltageV: 230}}},
+		realdays.NewDay("2026-12-07/feed.csv", []realdays.Sample{{At: at, GridW: 100, SolarW: 0, VoltageV: 230}}),
+		realdays.NewDay("2026-12-08/feed.csv", []realdays.Sample{{At: at.Add(24 * time.Hour), GridW: 100, SolarW: 0, VoltageV: 230}}),
 	}
 	return h, days
 }

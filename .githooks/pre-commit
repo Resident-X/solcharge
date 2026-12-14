@@ -1,0 +1,10 @@
+#!/bin/sh
+# Refuse a commit whose staged changes hold recorded site data, an address
+# outside loopback and the documentation ranges, a hardware address, a host
+# outside the reserved names, or (when SOLCHARGE_PRIVATE_NAMES names the
+# owner's private list) any real name on it. The scan is the Go check the
+# daily and build tests run; this hook only calls it, so there is one
+# implementation. Like the pre-push hook it is a courtesy: --no-verify walks
+# past it, and the repository scan in the fast suite still catches what lands.
+# git runs hooks at the top of the working tree, where the module is.
+exec go run ./internal/tools/checks publicclean staged

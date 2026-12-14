@@ -88,7 +88,10 @@ func TestDaysReadsEveryFeedFile(t *testing.T) {
 	if want := []string{"2026-01-02/feed.csv", "2026-01-02/feed_full.csv", "2026-01-03/feed.csv"}; !slices.Equal(names, want) {
 		t.Fatalf("days %q, want %q", names, want)
 	}
-	s := days[0].Samples
+	s, err := days[0].Samples()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(s) != 2 {
 		t.Fatalf("%d samples, want 2", len(s))
 	}
@@ -112,10 +115,10 @@ func TestDaysRefusesWhatItCannotRead(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		{"recorder lines", map[string]string{
+		{"predecessor recorder lines, not the recording format", map[string]string{
 			"2026-01-02/feed.csv":   exportHead + "2026-01-02T06:00:00+11:00,1767294000,191,0,191,189,235\n",
 			"2026-01-02/feed.jsonl": `{"t":"2026-01-02T06:00:00+11:00","topic":"energy/growatt","payload":"{}"}` + "\n",
-		}, "recorded day 2026-01-02/feed.jsonl: not in the home-automation export format"},
+		}, "recorded day 2026-01-02/feed.jsonl: line 1: json: unknown field"},
 		{"missing column", map[string]string{
 			"2026-01-02/feed.csv": "time,epoch_s,grid_w\n2026-01-02T06:00:00+11:00,1767294000,191\n",
 		}, "recorded day 2026-01-02/feed.csv: not in the home-automation export format: the header lacks pv_w, home_w, meter_w, voltage_v"},

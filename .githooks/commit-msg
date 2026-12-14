@@ -1,0 +1,7 @@
+#!/bin/sh
+# Refuse a commit message that holds an address outside loopback and the
+# documentation ranges, a hardware address, a host outside the reserved names,
+# or a name on the owner's private list (SOLCHARGE_PRIVATE_NAMES). The same
+# Go scan as the pre-commit hook; git passes the message file as $1.
+# git runs hooks at the top of the working tree, where the module is.
+exec go run ./internal/tools/checks publicclean message "$1"
