@@ -121,16 +121,28 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
 		l.Meters[name] = m
 		return
 	}
-	m.LastSeen = now
 	usable := ld.usableEnergy(now)
 	from := m.At
+	// A gap lives exactly as long as the baseline it refers to: with a
+	// baseline and no usable reading yet it stays open, flags, start and
+	// guaranteed draw unchanged, so a stretch is either accounted from the
+	// meter or reported, never both (REQ-UNOBSERVED-ENERGY-001.C1, .C3).
+	if m.gap && m.Valid && !usable {
+		l.Meters[name] = m
+		return
+	}
+	m.LastSeen = now
 	switch {
-	case m.gap && !(usable && m.Valid):
+	case m.gap && !m.Valid:
 		l.report(name, m.gapStart, now, ReasonNoReading)
 	case !usable:
 	case !m.Valid:
 	case ld.Energy.Value < m.Wh:
-		l.report(name, m.At, now, ReasonReset)
+		start := m.At
+		if m.gap {
+			start = m.gapStart
+		}
+		l.report(name, start, now, ReasonReset)
 	default:
 		l.settleResidual(ld, &m, g, now, dayStart, from)
 	}

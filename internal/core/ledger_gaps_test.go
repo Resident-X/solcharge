@@ -18,6 +18,7 @@ type gapTick struct {
 	drawW   float64
 	meterWh float64
 	noMeter bool
+	stale   bool // the meter's reading is old, past its freshness bound
 	forcedW float64
 	lost    bool
 	max     int
@@ -36,6 +37,9 @@ func account(prev core.Ledger, g gapTick) core.Ledger {
 	ll := core.LedgerLoad{Name: "car", Cfg: Cfg, In: in, Next: core.State{DrawW: g.drawW, DrawSeen: true}}
 	if !g.noMeter {
 		ll.Energy = R(g.meterWh, now)
+		if g.stale {
+			ll.Energy = R(g.meterWh, now.Add(-24*time.Hour))
+		}
 	}
 	if prev.MaxUnaccounted == 0 {
 		prev.MaxUnaccounted = g.max
@@ -219,7 +223,12 @@ func TestShortfallIsCreditedAgainstLaterResidual(t *testing.T) {
 // the interval of a gap is reported with its start and end, in a list of the
 // configured length.
 func TestGapWithoutMeterIsReportedInBoundedList(t *testing.T) {
-	l, at, _ := steady(core.Ledger{}, 0, 0, 3, 1000, 0)
+	var l core.Ledger
+	var at time.Duration
+	for i := 0; i < 3; i++ {
+		l = account(l, gapTick{at: at, drawW: 1000, noMeter: true})
+		at += 10 * time.Second
+	}
 	for i := 0; i < 4; i++ {
 		lastSeen := l.Meters["car"].LastSeen
 		for _, lost := range []bool{true, true, false, false} {
@@ -248,16 +257,91 @@ func TestGapWithoutMeterIsReportedInBoundedList(t *testing.T) {
 	}
 }
 
-// REQ-UNOBSERVED-ENERGY-001.C3: a restart gap with no fresh reading on the
-// far side is reported, and the totals stand.
-func TestRestartGapWithoutFreshReadingIsReported(t *testing.T) {
-	l, at, _ := steady(core.Ledger{}, 0, 0, 3, 1000, 0)
+// REQ-UNOBSERVED-ENERGY-001.C1, .C3: a metered load's gap with no usable reading
+// yet stays open, and the first usable reading settles the whole gap from the
+// meter once: nothing is reported for a stretch the meter then accounts.
+func TestOpenGapIsSettledOnceFromTheFirstUsableReading(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stale bool
+	}{{"no reading", false}, {"stale reading", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, at, meter := steady(core.Ledger{}, 0, 0, 3, 1000, 0)
+			r := restarted(t, l)
+			before := r.Loads["car"].Total.Sum()
+			for i := 0; i < 4; i++ {
+				r = account(r, gapTick{at: at + time.Hour, drawW: 1000, meterWh: meter, noMeter: !tc.stale, stale: tc.stale})
+				at += 10 * time.Second
+			}
+			if len(r.Unaccounted) != 0 {
+				t.Fatalf("reported a gap the meter still covers: %v", r.Unaccounted)
+			}
+			meter += 1200
+			r = account(r, gapTick{at: at + time.Hour, drawW: 1000, meterWh: meter})
+			if len(r.Unaccounted) != 0 {
+				t.Fatalf("reported a gap the meter accounted: %v", r.Unaccounted)
+			}
+			near(t, "fail-safe import from the whole gap", r.Loads["car"].TotalLosses.UnintendedByBinding[core.BindingFailSafe], 1200-4*wh(1000))
+			if got := r.Loads["car"].Total.Sum(); got < before+1200 {
+				t.Errorf("total %.3f did not take the gap's energy", got)
+			}
+			bindingsClose(t, r)
+			neverBack(t, l, r)
+		})
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C1: a lost link stays a lost-link gap across ticks
+// with no usable reading.
+func TestOpenLostGapKeepsItsBinding(t *testing.T) {
+	l, at, meter := steady(core.Ledger{}, 0, 0, 4, 1000, 0)
+	for i := 0; i < 3; i++ {
+		l = account(l, gapTick{at: at, drawW: 1000, lost: true})
+		at += 10 * time.Minute
+	}
+	r := account(l, gapTick{at: at, drawW: 1000, noMeter: true})
+	meter += 900
+	r = account(r, gapTick{at: at + 10*time.Second, drawW: 1000, meterWh: meter})
+	if len(r.Unaccounted) != 0 {
+		t.Fatalf("reported an accounted gap: %v", r.Unaccounted)
+	}
+	near(t, "lost-link import", r.Loads["car"].TotalLosses.UnintendedByBinding[core.BindingLost], 900-wh(1000))
+	bindingsClose(t, r)
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C3: a reset during an open gap is reported once,
+// from the gap's start, with nothing booked from the meter.
+func TestResetDuringOpenGapIsReportedOnce(t *testing.T) {
+	l, at, _ := steady(core.Ledger{}, 0, 5000, 3, 1000, 0)
 	seen := l.Meters["car"].LastSeen
 	r := restarted(t, l)
 	r = account(r, gapTick{at: at + time.Hour, drawW: 1000, noMeter: true})
-	r = account(r, gapTick{at: at + time.Hour + 10*time.Second, drawW: 1000, noMeter: true})
-	if len(r.Unaccounted) != 1 || !r.Unaccounted[0].Start.Equal(seen) || !r.Unaccounted[0].End.Equal(At(at+time.Hour+10*time.Second)) {
-		t.Fatalf("unaccounted = %v, want one interval from %v", r.Unaccounted, seen)
+	r = account(r, gapTick{at: at + time.Hour + 10*time.Second, drawW: 1000, meterWh: 3})
+	if len(r.Unaccounted) != 1 || !r.Unaccounted[0].Start.Equal(seen) || r.Unaccounted[0].Reason != core.ReasonReset {
+		t.Fatalf("unaccounted = %v, want one reset interval from %v", r.Unaccounted, seen)
 	}
+	r = account(r, gapTick{at: at + time.Hour + 20*time.Second, drawW: 1000, meterWh: 3 + wh(1000)})
+	if len(r.Unaccounted) != 1 {
+		t.Fatalf("a later tick reported again: %v", r.Unaccounted)
+	}
+	near(t, "no import from a reset gap", r.Loads["car"].TotalLosses.UnintendedByBinding[core.BindingFailSafe], 0)
 	neverBack(t, l, r)
+}
+
+// REQ-RECORDS-PERSIST-001.C2, REQ-UNOBSERVED-ENERGY-001.C1: a restart while a gap
+// is open resumes it from the saved baseline and settles it once.
+func TestRestartWhileGapOpenStillSettlesOnce(t *testing.T) {
+	l, at, meter := steady(core.Ledger{}, 0, 0, 3, 1000, 0)
+	r := restarted(t, l)
+	r = account(r, gapTick{at: at + time.Hour, drawW: 1000, noMeter: true})
+	r = restarted(t, r)
+	meter += 700
+	r = account(r, gapTick{at: at + 2*time.Hour, drawW: 1000, meterWh: meter})
+	meter += wh(1000)
+	r = account(r, gapTick{at: at + 2*time.Hour + 10*time.Second, drawW: 1000, meterWh: meter})
+	if len(r.Unaccounted) != 0 {
+		t.Fatalf("reported an accounted gap: %v", r.Unaccounted)
+	}
+	near(t, "import over both restarts", r.Loads["car"].TotalLosses.UnintendedByBinding[core.BindingFailSafe], 700)
+	bindingsClose(t, r)
 }
