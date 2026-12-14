@@ -1,0 +1,19 @@
+id: EVD-SOL-RUN-COMMISSIONING-CHECK-C2-TEST
+type: evidence
+title: test evidence for SOL-RUN-COMMISSIONING-CHECK.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T01:29:58.949421Z"
+artifact:
+  kind: external
+  references:
+    - internal/commission/check_test.go::TestEachDeviationFailsNamingIt
+    - internal/ocpp/refresh_test.go::TestStoppedRefreshRepeatsNothing
+    - internal/load/commissioning_test.go::TestOnlyTheCommissioningHandleStopsRefreshing
+  artifact_version: 88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658
+attested_by: crun-c1205cb97cb49e2e
+links:
+  - target: SOL-RUN-COMMISSIONING-CHECK.C2
+    type: satisfies

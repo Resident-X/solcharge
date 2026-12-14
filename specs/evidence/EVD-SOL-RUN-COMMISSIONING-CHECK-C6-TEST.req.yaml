@@ -1,0 +1,18 @@
+id: EVD-SOL-RUN-COMMISSIONING-CHECK-C6-TEST
+type: evidence
+title: test evidence for SOL-RUN-COMMISSIONING-CHECK.C6
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T01:29:59.297247Z"
+artifact:
+  kind: external
+  references:
+    - internal/commission/persist_test.go::TestAPassSurvivesARestart
+    - cmd/solcharge/commission_test.go::TestCommissionCommandReportsKeepsAndExits
+  artifact_version: 88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658
+attested_by: crun-c1205cb97cb49e2e
+links:
+  - target: SOL-RUN-COMMISSIONING-CHECK.C6
+    type: satisfies
