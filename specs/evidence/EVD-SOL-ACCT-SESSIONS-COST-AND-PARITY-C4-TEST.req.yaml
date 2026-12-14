@@ -1,0 +1,21 @@
+id: EVD-SOL-ACCT-SESSIONS-COST-AND-PARITY-C4-TEST
+type: evidence
+title: test evidence for SOL-ACCT-SESSIONS-COST-AND-PARITY.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T08:35:00.940387Z"
+artifact:
+  kind: external
+  references:
+    - internal/oracle/ledger_test.go::TestLedgerNightNoGridData,TestLedgerCauses,TestLedgerDayRollover,TestLedgerFastSwitchAndTinyEvents
+    - internal/oracle/session_test.go::TestSolarShare,TestSessionAccounting,TestSessionSurvivesCentralSystemRestart
+    - internal/oracle/guard_test.go::TestDecisionStepGuardCatchesBypasses,TestDecisionStepOnlyThroughParityStep
+    - internal/oracle/registry_test.go::TestRegistryEntriesAreValid
+    - internal/parity/accounting_test.go::TestHarnessAccountingFailsADifferingTotal,TestHarnessSolarShare,TestHarnessSessionTotals,TestHarnessAccountsEntryWithNoStreamIsReported
+  artifact_version: 28d06aeda8e0211d60ba4c44bdd97a7682328160
+attested_by: crun-99980eea0549fc48
+links:
+  - target: SOL-ACCT-SESSIONS-COST-AND-PARITY.C4
+    type: satisfies
