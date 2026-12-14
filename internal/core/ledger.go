@@ -73,6 +73,28 @@ type SiteTotals struct {
 	BatteryImportWh struct{ Today, Total float64 }
 }
 
+// documentedBinding is the set of Bindings(), built once, against which the
+// ledger validates the binding it records (DEC-LOSSES-BY-BINDING-CONSTRAINT).
+var documentedBinding = func() map[Binding]bool {
+	m := map[Binding]bool{}
+	for _, b := range Bindings() {
+		m[b] = true
+	}
+	return m
+}()
+
+// ledgerBinding is the binding a decision's losses are filed under: the
+// decision's own when it is documented, otherwise BindingFailSafe, the
+// documented binding of an uncertain path, so every key stays in the
+// documented set and the per-binding sums still close
+// (DEC-LOSSES-BY-BINDING-CONSTRAINT).
+func ledgerBinding(b Binding) Binding {
+	if documentedBinding[b] {
+		return b
+	}
+	return BindingFailSafe
+}
+
 // entitlement is what an interval is classed with: what a load's demand
 // entitled it to, and its rank and share group, at the interval's start.
 type entitlement struct {
@@ -203,7 +225,7 @@ func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		}
 		next.start[l.Name] = entitlement{
 			guaranteedW: l.Cfg.guaranteedDraw(l.In), rank: l.Rank, group: l.Group,
-			binding: l.Decision.Binding, roomW: math.Max(0, l.Cfg.MaxW()-l.Decision.Command.W), eligible: l.eligible(),
+			binding: ledgerBinding(l.Decision.Binding), roomW: math.Max(0, l.Cfg.MaxW()-l.Decision.Command.W), eligible: l.eligible(),
 		}
 		if !known || dt == 0 || l.Cfg.lost(l.In, now) {
 			continue
@@ -310,6 +332,8 @@ func split(acc []accounted, siteFresh bool, importW float64) {
 			}
 		}
 	}
+	// A group slots at the rank of its first integrated member (the lowest
+	// rank number among the members present in acc), not at each member's own.
 	bySlot := map[int][]*accounted{}
 	var ranks []int
 	for _, a := range pool {

@@ -291,3 +291,52 @@ func TestLedgerKeysAreDecisionBindings(t *testing.T) {
 		}
 	}
 }
+
+// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3, DEC-LOSSES-BY-BINDING-CONSTRAINT: a
+// decision whose binding is empty or undocumented is filed under fail-safe, so
+// the keys stay in the documented set and the per-binding sums close.
+func TestUndocumentedBindingIsAttributedToFailSafe(t *testing.T) {
+	set := core.Bindings()
+	for _, b := range []core.Binding{"", "bogus"} {
+		leg := lossLeg{name: "x", drawW: 1000, cmdW: 0, binding: b}
+		for name, grid := range map[string]float64{"import": 2000, "export": -3000} {
+			l := lossRun(core.Ledger{}, grid, false, leg)
+			for scope, tot := range map[string]struct {
+				c core.Classes
+				l core.Losses
+			}{"total": {l.Loads["x"].Total, l.Loads["x"].TotalLosses}, "today": {l.Loads["x"].Today, l.Loads["x"].TodayLosses}} {
+				ls := tot.l
+				for k := range ls.UnintendedByBinding {
+					if !slices.Contains(set, k) {
+						t.Errorf("%q/%s/%s: unintended key %q undocumented", b, name, scope, k)
+					}
+				}
+				for k := range ls.MissedByBinding {
+					if !slices.Contains(set, k) {
+						t.Errorf("%q/%s/%s: missed key %q undocumented", b, name, scope, k)
+					}
+				}
+				near(t, "unintended close", sumMap(ls.UnintendedByBinding), tot.c.UnintendedWh)
+				near(t, "missed close", sumMap(ls.MissedByBinding), ls.MissedWh)
+			}
+		}
+		l := lossRun(core.Ledger{}, -3000, false, leg)
+		if got := l.Loads["x"].TotalLosses.MissedByBinding[core.BindingFailSafe]; got <= 0 {
+			t.Errorf("%q: missed surplus not filed under fail-safe: %v", b, got)
+		}
+	}
+}
+
+// SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C2: a load lost at the interval's start
+// that reports again at its end counts no missed surplus.
+func TestLostAtIntervalStartCountsNoMissedSurplus(t *testing.T) {
+	start, end := At(0), At(10*time.Second)
+	leg := lossLeg{name: "x", cmdW: 0, binding: core.BindingLost}
+	sc, si, ls := lossLoads(start, 0, false, leg)
+	ls[0].In.LastReport = time.Time{}
+	ls[0].Decision.Command.None = true
+	l := core.Account(core.Ledger{}, sc, si, ls, time.Minute, time.UTC, start)
+	sc, si, ls = lossLoads(end, -3000, false, leg)
+	l = core.Account(l, sc, si, ls, time.Minute, time.UTC, end)
+	near(t, "lost at start", missedOf(l, "x"), 0)
+}
