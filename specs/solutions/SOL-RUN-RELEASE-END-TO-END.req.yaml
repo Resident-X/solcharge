@@ -47,6 +47,10 @@ links:
     type: justified-by
   - target: SOL-RUN-COMMISSIONING-CHECK
     type: depends-on
+brief_confirmation:
+  confirmer: reviewer-sonnet
+  fingerprint: 37478761de92b6fa0c3166c8b6ef1410baa57e52b36c3b8c2c89c6b53ac71818
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-RUN-RELEASE-END-TO-END.C3
     class: whole-set
