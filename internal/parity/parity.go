@@ -498,8 +498,11 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	d, next := s.check.Decide(cfg, in, s.state, k.Now)
 	s.state = next
 	s.ticks = append(s.ticks, record{tick: k, in: in, core: d})
-	if k.Energy != nil && !h.Follow && h.accounted(tb) {
-		h.account(tb, key, k, cfg, in, d, next)
+	if h.accounted(tb) {
+		h.acctTestOf(tb) // an entry that compares accounting is judged on it, even when no stream opens
+		if k.Energy != nil && !h.Follow {
+			h.account(tb, key, k, cfg, in, d, next)
+		}
 	}
 	if h.Follow {
 		s.follow(cfg, in, k)

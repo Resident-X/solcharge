@@ -410,7 +410,11 @@ func (l *Ledger) add(name string, e Classes, loss Losses, today float64) {
 // last, at most the configured length.
 func (l *Ledger) updateSessions(loads []LedgerLoad, now time.Time) {
 	for _, ld := range loads {
-		if ld.Cfg.Load.AlwaysAvailable || ld.Cfg.lost(ld.In, now) {
+		if ld.Cfg.Load.AlwaysAvailable {
+			delete(l.Open, ld.Name) // a saved session of a load since declared always available
+			continue
+		}
+		if ld.Cfg.lost(ld.In, now) {
 			continue
 		}
 		s, open := l.Open[ld.Name]

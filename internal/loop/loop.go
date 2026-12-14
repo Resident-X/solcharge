@@ -307,7 +307,7 @@ func (l *Loop) restore() {
 		l.log.say("energy totals restart from zero at %s: no readable record: %v", l.restarted.Format(time.RFC3339), err)
 		return
 	}
-	l.ledger = core.Restore(saved, l.o.MaxUnaccounted, l.o.MaxSessions)
+	l.ledger = core.Restore(saved, l.o.MaxUnaccounted, l.o.MaxSessions, l.o.Loads.Names())
 }
 
 // persist hands the energy section to the writer once per write interval,

@@ -109,6 +109,21 @@ func (h *Harness) entryOf(tb testing.TB) (string, Entry, bool) {
 }
 
 func (h *Harness) acctStreamOf(tb testing.TB, key any, session bool) *acctStream {
+	at := h.acctTestOf(tb)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := at.byKey[key]
+	if s == nil {
+		s = &acctStream{n: len(at.order) + 1, session: session}
+		at.byKey[key] = s
+		at.order = append(at.order, s)
+	}
+	return s
+}
+
+// acctTestOf is the test's accounting record, made, with its verdict at the
+// test's end, the first time it is needed.
+func (h *Harness) acctTestOf(tb testing.TB) *acctTest {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.acct == nil {
@@ -120,13 +135,7 @@ func (h *Harness) acctStreamOf(tb testing.TB, key any, session bool) *acctStream
 		h.acct[tb] = at
 		tb.Cleanup(func() { h.finishAccounting(tb) })
 	}
-	s := at.byKey[key]
-	if s == nil {
-		s = &acctStream{n: len(at.order) + 1, session: session}
-		at.byKey[key] = s
-		at.order = append(at.order, s)
-	}
-	return s
+	return at
 }
 
 // account runs the core's accounting phase for the tick the stream just
@@ -288,6 +297,12 @@ func (h *Harness) finishAccounting(tb testing.TB) {
 	delete(h.acct, tb)
 	h.mu.Unlock()
 	name, entry, ok := h.entryOf(tb)
+	if ok && entry.Accounts && len(at.order) == 0 {
+		// DEC-REBUILD-WITH-PREDECESSOR-PARITY: a test marked as comparing its
+		// accounting that opened no accounting stream compared nothing.
+		tb.Error(fmt.Sprintf("parity: oracle test %s is marked as comparing its energy accounting but opened no accounting stream (no energy on its ticks, or run following the predecessor)", name))
+		return
+	}
 	refusal, divergence := "", "none; this difference rests on no listed divergence"
 	fails := true
 	switch {

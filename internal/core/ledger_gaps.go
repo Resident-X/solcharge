@@ -62,13 +62,18 @@ type Interval struct {
 // progress resumes as saved: it goes on if the load is available at the first
 // decision, and ends at the first that sees it unavailable
 // (REQ-SESSION-RECORD-001.C1). A file written before sessions existed holds
-// none.
-func Restore(saved Ledger, maxUnaccounted, maxSessions int) Ledger {
+// none. sessionLoads are the configured loads: a session saved for any other
+// load is dropped, since nothing would ever end it; one saved for a load now
+// declared always available is dropped at its first decision, which reads the
+// declaration (REQ-SESSION-RECORD-001.C1, DEF-SESSION).
+func Restore(saved Ledger, maxUnaccounted, maxSessions int, sessionLoads []string) Ledger {
 	l := saved
 	l.MaxUnaccounted, l.MaxSessions = maxUnaccounted, maxSessions
 	l.Open = map[string]Session{}
-	for n, s := range saved.Open {
-		l.Open[n] = s
+	for _, n := range sessionLoads {
+		if s, ok := saved.Open[n]; ok {
+			l.Open[n] = s
+		}
 	}
 	l.start, l.seen = nil, nil
 	l.Meters = map[string]Meter{}

@@ -208,3 +208,29 @@ func TestHarnessSessionTotals(t *testing.T) {
 		t.Errorf("a differing session is not reported: %v", ft.errs)
 	}
 }
+
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY, SOL-ACCT-SESSIONS-COST-AND-PARITY.C4:
+// a test whose entry is marked as comparing accounting but which opens no
+// accounting stream, by no energy on its ticks or by running under Follow, is
+// reported, not skipped.
+func TestHarnessAccountsEntryWithNoStreamIsReported(t *testing.T) {
+	for _, follow := range []bool{false, true} {
+		h := &Harness{Registry: map[string]Entry{"TestSeeded": accountsEntry}, Listed: listed, Follow: follow}
+		ft := &fakeTest{name: "TestSeeded"}
+		for i := 0; i < 3; i++ {
+			k := energyTick(i, agreeing(i))
+			if !follow {
+				k.Energy = nil
+			}
+			h.Observe(ft, "site", k)
+		}
+		ft.end()
+		found := false
+		for _, e := range ft.errs {
+			found = found || strings.Contains(e, "opened no accounting stream")
+		}
+		if !found {
+			t.Errorf("follow=%t: an Accounts entry with no stream is not reported: %v", follow, ft.errs)
+		}
+	}
+}

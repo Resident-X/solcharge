@@ -74,7 +74,7 @@ func restarted(t *testing.T, l core.Ledger) core.Ledger {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		t.Fatal(err)
 	}
-	return core.Restore(saved, 5, 5)
+	return core.Restore(saved, 5, 5, []string{"car"})
 }
 
 func neverBack(t *testing.T, was, now core.Ledger) {

@@ -122,7 +122,7 @@ func restoredFrom(t *testing.T, l core.Ledger, max int) core.Ledger {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		t.Fatal(err)
 	}
-	return core.Restore(saved, 5, max)
+	return core.Restore(saved, 5, max, []string{"car"})
 }
 
 // REQ-SESSION-RECORD-001.C1, REQ-RECORDS-PERSIST-001.C1: a session in
@@ -171,7 +171,7 @@ func TestStateFileWithoutSessionsReadsBackEmpty(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"Loads":{"car":{}},"Meters":{}}`), &saved); err != nil {
 		t.Fatal(err)
 	}
-	r := core.Restore(saved, 5, 5)
+	r := core.Restore(saved, 5, 5, []string{"car"})
 	if len(r.Open) != 0 || len(r.Sessions) != 0 {
 		t.Fatalf("an older file has sessions: %+v %+v", r.Open, r.Sessions)
 	}
@@ -349,5 +349,32 @@ func TestDailyTotalCoversExactlyOneLocalDayAcrossClockChanges(t *testing.T) {
 			l = account(l, next.Add(time.Second)) // the next local day starts afresh
 			near(t, "the next day starts at midnight", l.Loads["car"].Today.SolarWh, w*1.0/3600)
 		})
+	}
+}
+
+// SOL-ACCT-SESSIONS-COST-AND-PARITY.C1, REQ-SESSION-RECORD-001.C1: a saved open
+// session of a load no longer configured, or now always available, is dropped
+// at the restart or its first decision, while one of a configured available load still resumes.
+func TestRestoreDropsOpenSessionsOfLoadsWithNone(t *testing.T) {
+	saved := core.Ledger{Open: map[string]core.Session{
+		"car":     {Load: "car", Start: time.Unix(100, 0)},
+		"removed": {Load: "removed", Start: time.Unix(100, 0)},
+		"always":  {Load: "always", Start: time.Unix(100, 0)},
+	}}
+	r := core.Restore(saved, 5, 5, []string{"car", "always"})
+	if _, ok := r.Open["removed"]; ok || len(r.Open) != 2 {
+		t.Fatalf("restored open sessions %v, want car's and always's only", r.Open)
+	}
+	// "always" is now declared always available: its first decision drops the session.
+	cfg := Cfg
+	cfg.Load.AlwaysAvailable = true
+	ll := core.LedgerLoad{Name: "always", Cfg: cfg, In: core.Inputs{}, Next: core.State{}}
+	r = core.Account(r, cfg.Site, site.Inputs{}, []core.LedgerLoad{ll}, time.Minute, time.UTC, time.Unix(1000, 0))
+	if _, ok := r.Open["always"]; ok {
+		t.Fatalf("an always-available load kept its saved session: %v", r.Open)
+	}
+	l, _ := sessionRun(r, 0, 2, sessionTick{drawW: 3000, available: true})
+	if !l.Open["car"].Start.Equal(time.Unix(100, 0)) {
+		t.Errorf("the configured load's session did not resume: %+v", l.Open["car"])
 	}
 }
