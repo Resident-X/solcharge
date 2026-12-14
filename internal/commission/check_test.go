@@ -541,7 +541,7 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 			stopAt := r.stopLoad(t)
 			r.sleep(c.after)
 			var lines []string
-			rec := r.checkNotify(context.Background(), func(l string) { lines = append(lines, l) })
+			rec := r.checkNotify(context.Background(), nil, func(l string) { lines = append(lines, l) })
 			r.settle()
 			if !rec.Passed {
 				t.Fatalf("the check did not pass: %v\n%+v", kinds(rec), rec.Findings)
@@ -556,6 +556,8 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 			}
 			if wait := c.after < minOff; wait != (len(lines) == 1) {
 				t.Errorf("%d waiting lines printed, want one exactly when the check waits (%v): %q", len(lines), wait, lines)
+			} else if wait && (!strings.Contains(lines[0], "load charger") || !strings.Contains(lines[0], "minimum off time of "+minOff.String()) || !strings.Contains(lines[0], "at most "+(minOff+20*time.Second).String())) {
+				t.Errorf("the waiting line %q does not name the load, its minimum off time of %s and the bound", lines[0], minOff)
 			}
 			sent := 0
 			var first time.Time
@@ -575,12 +577,57 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 			}
 			// The first start lands at the first poll at or after the protection
 			// allows it.
-			if late := first.Sub(stopAt.Add(minOff)); c.after < minOff && late > 2*time.Second {
-				t.Errorf("the first start came %s after the protection allowed it, want at the next poll", late)
+			if late := first.Sub(stopAt.Add(minOff)); c.after < minOff && late > time.Second {
+				t.Errorf("the first start came %s after the protection allowed it, want at the next poll, within one", late)
 			}
 			if got := r.cp.LimitA(); got > floorA {
 				t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
 			}
 		})
+	}
+}
+
+// SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C2: the load the fail-safe has
+// stopped is a stopped load again, so the restart waits for the minimum off
+// time like the first start and the check passes.
+func TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	// The example charger's fail-safe holds its floor, so the fail-safe stop
+	// is made by the vehicle suspending while the check does not refresh: the
+	// draw falls below the floor, the load is stopped, and the restart is a
+	// start the minimum off time may refuse.
+	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 10m\n")
+	r.settle()
+	r.stopLoad(t)
+	r.sleep(time.Second)
+	var lines []string
+	suspended := false
+	rec := r.checkNotify(context.Background(), func(d time.Duration) {
+		r.sleep(d)
+		raised := false
+		for _, x := range commandsAt(t, r.cp) {
+			raised = raised || x.a > floorA
+		}
+		switch {
+		case len(lines) == 1 && !suspended && raised && r.cp.LimitA() == floorA:
+			// the device's fail-safe has engaged, at the floor
+			r.cp.Suspend(true)
+			suspended = true
+		case len(lines) == 2 && suspended:
+			r.cp.Suspend(false)
+			suspended = false
+		}
+	}, func(l string) { lines = append(lines, l) })
+	r.settle()
+	if !rec.FailSafe.Observed {
+		t.Fatalf("the fail-safe was not observed (%v), so the restart after it was not exercised", kinds(rec))
+	}
+	if len(lines) != 2 {
+		t.Errorf("%d waiting lines, want two, the first start's and the restart's after the fail-safe stop: %q", len(lines), lines)
+	}
+	if !rec.Passed {
+		t.Errorf("the check did not pass: %v\n%+v", kinds(rec), rec.Findings)
 	}
 }
