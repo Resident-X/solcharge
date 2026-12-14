@@ -378,3 +378,66 @@ func TestRestoreDropsOpenSessionsOfLoadsWithNone(t *testing.T) {
 		t.Errorf("the configured load's session did not resume: %+v", l.Open["car"])
 	}
 }
+
+// REQ-COST-COMPONENTS-001.C1: with two loads whose guaranteed draws surplus
+// does not wholly cover, the intended-import cost is non-zero and priced at
+// the import value at every scale (each load today and in total, the site
+// today and in total, and each load's session); where surplus covers the
+// guaranteed draws exactly or more it is zero, and one watt short of that it
+// is a non-zero cost of that watt.
+func TestIntendedImportCostIsReportedAtEveryScale(t *testing.T) {
+	const importV, exportV = 0.30, 0.05
+	const carW, hwW = 2000.0, 1000.0 // the guaranteed draws, the car ranked first
+	for _, c := range []struct {
+		name  string
+		gridW float64 // import at the grid; surplus is the guaranteed draws less this
+	}{
+		{"surplus covers part", 1500},
+		{"surplus short by a watt", 1},
+		{"surplus just covers", 0},
+		{"surplus more than covers", -500},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			surplus := carW + hwW - c.gridW
+			carCovered := math.Min(carW, math.Max(surplus, 0))
+			hwCovered := math.Min(hwW, math.Max(surplus-carCovered, 0))
+			// Over one hour of 10 s intervals, in kWh.
+			wantCar := (carW - carCovered) / 1000 * importV
+			wantHW := (hwW - hwCovered) / 1000 * importV
+			car := leg{name: "car", drawW: carW, forcedW: carW, rank: 0}
+			hw := leg{name: "hw", drawW: hwW, allowanceW: hwW, rank: 1}
+			tick := func(prev core.Ledger, at time.Duration, carAvailable bool) core.Ledger {
+				now := At(at)
+				sc, si, ls := tickOf(now, c.gridW, 0, false, car, hw)
+				sc.ImportValue, sc.ExportValue = importV, exportV
+				for i := range ls {
+					ls[i].Cfg.Site = sc
+				}
+				ls[0].In.Available = carAvailable
+				return core.Account(prev, sc, si, ls, time.Minute, time.UTC, now)
+			}
+			l := core.Ledger{}
+			for i := 0; i < 360; i++ {
+				l = tick(l, time.Duration(i)*10*time.Second, true)
+			}
+			l = tick(l, 360*10*time.Second, false) // the car goes: its session ends
+			if len(l.Sessions) != 1 {
+				t.Fatalf("%d sessions ended, want the car's", len(l.Sessions))
+			}
+			check := func(what string, got, want float64) {
+				t.Helper()
+				near(t, what+" intended cost", got*1e6, want*1e6)
+				if want > 0 && !(got > 0) {
+					t.Errorf("%s intended cost is %v, want a non-zero cost", what, got)
+				}
+			}
+			check("car today", l.Loads["car"].TodayCost.IntendedImport, wantCar)
+			check("car total", l.Loads["car"].TotalCost.IntendedImport, wantCar)
+			check("hw today", l.Loads["hw"].TodayCost.IntendedImport, wantHW)
+			check("hw total", l.Loads["hw"].TotalCost.IntendedImport, wantHW)
+			check("site today", l.Site.TodayCost.IntendedImport, wantCar+wantHW)
+			check("site total", l.Site.TotalCost.IntendedImport, wantCar+wantHW)
+			check("session", l.Sessions[0].Cost.IntendedImport, wantCar)
+		})
+	}
+}

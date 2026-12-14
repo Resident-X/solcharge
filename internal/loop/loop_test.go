@@ -72,6 +72,9 @@ type recorder struct {
 	mu    sync.Mutex
 	seen  []decision
 	slow  time.Duration
+	// timed, where set, makes a slow decision take its time with the clock's
+	// timers running, as on a real clock, not skipped past.
+	timed bool
 	block chan struct{}
 	// arm, where set, runs once from the next decision.
 	arm func()
@@ -89,7 +92,9 @@ func (r *recorder) Decide(cfg core.Config, in core.Inputs, prev core.State, now 
 	if block != nil {
 		<-block
 	}
-	if slow > 0 {
+	if slow > 0 && r.timed {
+		r.clock.Advance(slow)
+	} else if slow > 0 {
 		r.clock.Skip(slow)
 	}
 	return r.check.Decide(cfg, in, prev, now)

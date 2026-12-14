@@ -1,0 +1,22 @@
+id: SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF
+type: deliverable
+category: solution
+title: A stopped load with a minimum off time can be commissioned
+status: active
+version: 1
+text: |
+  Restores the commissioning check for a load that is found stopped and declares a minimum off time. Each commissioning run starts a fresh protection gate that takes the load as just stopped, so the first start is refused and the check ends at once instead of waiting for the protection to allow it; such a load can never pass commissioning (found by the readiness pass of the unproven-clauses tests). A device that is found running, such as the charger, is unaffected; a heat pump with a minimum off time would fail every check.
+
+  Placement: the check waits, within a bound, for the protection to allow its first start, then proceeds with the step comparison; a protection that never allows it within the bound ends the check naming that reason. Tests: a stopped load declaring a minimum off time passes once the protection allows the start (positive), is refused before then (near-miss), and starts exactly when the protection allows it (boundary). Out of scope: protections of a load found running.
+rationale: |
+  ## Why
+  A load whose declared protections forbid an immediate start must still be commissionable; otherwise REQ-COMMISSIONING-CHECK-001.C1 cannot hold for it.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: targets

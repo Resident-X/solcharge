@@ -116,3 +116,37 @@ func TestAPassHoldsNoCredentials(t *testing.T) {
 		t.Errorf("the kept record carries a credential: %s", b)
 	}
 }
+
+// REQ-COMMISSIONING-VALIDITY-001.C2: a pass recorded for another device type
+// than the load's current one does not cover it, and says why, while a pass
+// of the identical type, with everything else equal, still does.
+func TestPassOfAnotherDeviceTypeDoesNotCover(t *testing.T) {
+	const who = "Acme / Wallbox 7 / S-1"
+	inst := parseEdited(t)
+	entry := commission.EntryOf(inst.Loads()[0])
+	for _, c := range []struct {
+		name, recorded string
+		covered        bool
+	}{
+		{"the identical type", "ocpp-charger", true},
+		{"another type", "mqtt-hws", false},
+		{"a type differing in case", "OCPP-charger", false},
+		{"a type with a suffix", "ocpp-charger-2", false},
+		{"no type recorded", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sec := commission.Section{Loads: map[string]commission.Record{"charger": {Passed: true, DeviceType: c.recorded,
+				Identity: who, Entry: entry, CheckedAt: time.Now()}}}
+			got, why := commission.NewCoverage(inst, sec).Covers("charger", load.Report{Identity: who})
+			if got != c.covered {
+				t.Fatalf("covered %v (%s), want %v", got, why, c.covered)
+			}
+			if !got && !strings.Contains(why, "device type") {
+				t.Errorf("the reason %q does not name the device type", why)
+			}
+			if got && why != "" {
+				t.Errorf("a covered load gives a reason: %q", why)
+			}
+		})
+	}
+}

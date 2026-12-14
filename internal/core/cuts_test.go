@@ -9,6 +9,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
 // REQ-IMPORT-CUT-001: a site measurement showing import beyond the
@@ -1016,5 +1017,78 @@ func TestCutCapsAReadingFromAnEarlierCutWhoseResponseTimeHasPassed(t *testing.T)
 	if d.Command.W != 2990 || d.Binding != core.BindingImportCut {
 		t.Fatalf("at the site measurement 10.8 s after the first cut showing 500 W of import: %+v, want 2990 W naming %s",
 			d, core.BindingImportCut)
+	}
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C3, REQ-IMPORT-CUT-001.C2: an import-prompted
+// cut goes ahead, at the tick the import first shows, whatever state the
+// load's own draw reading is in: not a number, implausible in either
+// direction, replayed, missing, received exactly the freshness bound ago (the
+// bound is stale at that age) and one nanosecond inside it (fresh). Where the
+// draw is uncertain the cut takes the load to its floor and is named the
+// import cut; where it is fresh the cut goes to the level that leaves the
+// margin exported. The near-miss, a balance showing no import, makes no cut
+// whatever the state of the draw.
+func TestImportCutGoesAheadOnAnUncertainOrStaleLoadDraw(t *testing.T) {
+	bound := coretest.Cfg.Load.Draw.MaxAge
+	floor := coretest.Cfg.Load.FloorW
+	for _, c := range []struct {
+		name  string
+		draw  func(now time.Time) site.Reading // the load's draw reading at now
+		fresh bool                             // whether the reading is fresh
+	}{
+		{"not a number", func(now time.Time) site.Reading { return coretest.R(math.NaN(), now) }, false},
+		{"infinite", func(now time.Time) site.Reading { return coretest.R(math.Inf(1), now) }, false},
+		{"implausibly high", func(now time.Time) site.Reading { return coretest.R(20000, now) }, false},
+		{"implausibly low", func(now time.Time) site.Reading { return coretest.R(-100, now) }, false},
+		{"replayed", func(now time.Time) site.Reading {
+			r := coretest.R(4300, now)
+			r.Replayed = true
+			return r
+		}, false},
+		{"missing", func(time.Time) site.Reading { return site.Reading{} }, false},
+		{"received exactly the freshness bound ago", func(now time.Time) site.Reading { return coretest.R(4300, now.Add(-bound)) }, false},
+		{"received a nanosecond inside the bound", func(now time.Time) site.Reading { return coretest.R(4300, now.Add(-bound+time.Nanosecond)) }, true},
+		{"received a nanosecond past the bound", func(now time.Time) site.Reading { return coretest.R(4300, now.Add(-bound-time.Nanosecond)) }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			decide := func(surplusW float64) core.Decision {
+				l := coretest.NewLoop(t, coretest.Cfg)
+				l.SurplusW = 4500
+				l.Run(4 * time.Minute)
+				if l.D.Command.W != 4300 {
+					t.Fatalf("setup: %+v", l.D)
+				}
+				// The load's meter is silent from here; the grid meter shows
+				// the balance for surplusW at the load's command.
+				now := l.Now.Add(5 * time.Second)
+				in := l.In
+				in.Site.Grid = coretest.R(4300-surplusW, now)
+				in.LoadDraw = c.draw(now)
+				in.LastReport = now
+				d, _ := l.C.Decide(l.Cfg, in, l.St, now)
+				return d
+			}
+			// 900 W of import at 4300 W: the cut to the margin is below the
+			// floor, so every state of the draw gives the floor, named the cut.
+			if d := decide(500); d.Binding != core.BindingImportCut || d.Command.W != floor {
+				t.Errorf("with import: %+v, want the floor named %s", d, core.BindingImportCut)
+			}
+			// 1300 W of import: a fresh draw cuts to 2900 W, leaving the
+			// margin; a draw that is not fresh never holds it higher than that.
+			d := decide(3000)
+			if c.fresh && (d.Binding != core.BindingImportCut || d.Command.W != 2900) {
+				t.Errorf("with 1300 W of import and a fresh draw: %+v, want 2900 W named %s", d, core.BindingImportCut)
+			}
+			if !c.fresh && d.Command.W > 2900 {
+				t.Errorf("with 1300 W of import and a draw not fresh: %+v, want the cut to go ahead, at most 2900 W", d)
+			}
+			// No import (200 W exported): no cut.
+			// A fresh draw leaves the command held at 4300 W; a draw that is
+			// not fresh may be met by other safety rules, never by this cut.
+			if d := decide(4500); d.Binding == core.BindingImportCut || c.fresh && d.Command.W != 4300 {
+				t.Errorf("with no import: %+v, want no cut, and a fresh draw's command held at 4300 W", d)
+			}
+		})
 	}
 }

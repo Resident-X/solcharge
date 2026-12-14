@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-VALIDITY-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-COMMISSIONING-VALIDITY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T12:05:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-VALIDITY-001.C2","synthesised_at":"2026-12-14T12:05:24.662274Z","entries":[{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-VALIDITY-001.C2. Final-state intent: a non-tightening configuration change, a changed device type, or a different reported identity withdraws the pass. Composition: SOL-RUN-COMMISSIONING-CHECK, SOL-MAINT-PROVE-UNPROVEN-CLAUSES, TSK-RUNNING-SYSTEM with active passing evidence. Intent fit: TestPassCoversOnlyWhileTheLoadIsAsCommissioned covers identity change, missing identity, tightening (still covered) and loosening/other changes (withdrawn); TestPassOfAnotherDeviceTypeDoesNotCover covers the identical type (covered) against another type, case difference, suffix and none recorded (not covered, reason names the device type). Acknowledged scope boundary: none. Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

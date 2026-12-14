@@ -297,3 +297,147 @@ func TestLateSendInsideThePassIsDropped(t *testing.T) {
 	}
 	r.lines()
 }
+
+// REQ-DECISION-TIMING-001.C3: a gap between decisions equal to the configured
+// bound is not a stall, and one nanosecond more is: the stall is reported,
+// naming when the gap began, and ends with the decision that follows it.
+func TestGapBetweenDecisionsOfExactlyTheBoundIsNotAStall(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		gap   time.Duration
+		stall bool
+	}{
+		{"a gap a nanosecond inside the bound", bound - time.Nanosecond, false},
+		{"a gap of exactly the bound", bound, false},
+		{"a gap a nanosecond over the bound", bound + time.Nanosecond, true},
+		{"a gap of twice the bound", 2 * bound, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, load.Passes{"car": true})
+			r.loop.Start()
+			r.clock.Skip(c.gap)
+			r.clock.Advance(0) // the overdue decision runs, taken c.gap after the last
+			s := r.loop.Stall()
+			if s.Active {
+				t.Errorf("the loop holds %+v, want no stall left active", s)
+			}
+			lines := r.lines()
+			if !c.stall {
+				if !s.Began.IsZero() || s.Lasted != 0 || len(lines) != 0 {
+					t.Errorf("a gap of %s holds %+v and logged %q, want no stall", c.gap, s, lines)
+				}
+				return
+			}
+			if !s.Began.Equal(t0) || s.Lasted != c.gap || len(lines) != 2 || !strings.Contains(lines[0], "stalled") || !strings.Contains(lines[1], "resumed") {
+				t.Errorf("a gap of %s holds %+v and logged %q, want a stall from the start lasting %s with its two lines", c.gap, s, lines, c.gap)
+			}
+		})
+	}
+}
+
+// REQ-DECISION-TIMING-001.C3, OBL-SAFETY-001.C4: a decision that takes
+// exactly the bound sends its command and is not a stall; one that takes a
+// nanosecond more is dropped, sends nothing and is a stall.
+func TestSlowDecisionOfExactlyTheBoundIsNotAStall(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		slow  time.Duration
+		stall bool
+	}{
+		{"a decision a nanosecond inside the bound", bound - time.Nanosecond, false},
+		{"a decision of exactly the bound", bound, false},
+		{"a decision a nanosecond over the bound", bound + time.Nanosecond, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, load.Passes{"car": true})
+			r.loop.Start()
+			r.clock.Advance(time.Second) // decisions in time
+			n := len(r.rec.decisions())
+			r.rec.slow = c.slow
+			r.measure() // a decision, c.slow long
+			r.rec.slow = 0
+			ds := r.rec.decisions()
+			if len(ds) != n+1 {
+				t.Fatalf("%d decisions after the slow one, want %d", len(ds), n+1)
+			}
+			if ds[n].sent == c.stall {
+				t.Errorf("a decision of %s: sent %v, want %v", c.slow, ds[n].sent, !c.stall)
+			}
+			if s := r.loop.Stall(); s.Active != c.stall {
+				t.Errorf("a decision of %s: the loop holds %+v, want active %v", c.slow, s, c.stall)
+			}
+			if lines := r.lines(); c.stall != (len(lines) > 0) {
+				t.Errorf("a decision of %s logged %q, want a stall's line: %v", c.slow, lines, c.stall)
+			}
+		})
+	}
+}
+
+// REQ-DECISION-TIMING-001.C3: a decision that is still being taken when the
+// bound has passed since the last one began, but began within the bound of it
+// and finishes within the bound of its own start, is no stall: the watchdog
+// judges from the start of the decision in progress, so nothing is reported
+// for a command no older than the bound.
+func TestDecisionInProgressIsNotAStallWithinItsOwnBound(t *testing.T) {
+	r := newRig(t, load.Passes{"car": true})
+	r.loop.Start()
+	r.rec.slow, r.rec.timed = bound-100*time.Millisecond, true
+	r.clock.Advance(bound / 2) // the periodic decision, begun half a bound after the last, runs for nearly a bound
+	r.rec.slow = 0
+	ds := r.rec.decisions()
+	if last := ds[len(ds)-1]; !last.sent {
+		t.Fatalf("the decision begun within the bound and finished within its own was dropped: %+v", last)
+	}
+	if s := r.loop.Stall(); s.Active || !s.Began.IsZero() {
+		t.Errorf("the loop holds %+v, want no stall: no decision was older than the bound", s)
+	}
+	if lines := r.lines(); len(lines) != 0 {
+		t.Errorf("the log holds %q, want no stall reported", lines)
+	}
+}
+
+// REQ-DECISION-TIMING-001.C3: a decision that begins part-way through the gap
+// since the last one and never returns is no stall until a bound has passed
+// since it began, and is reported then, not later: the watchdog looks again
+// from the start of the decision in progress. The stall is held as begun at
+// the last decision taken.
+func TestHungDecisionBegunMidGapIsReportedAtItsOwnBound(t *testing.T) {
+	r := newRig(t, load.Passes{"car": true})
+	r.loop.Start() // the last decision taken: at t0
+	block := make(chan struct{})
+	r.rec.mu.Lock()
+	r.rec.block = block
+	r.rec.mu.Unlock()
+	done := make(chan struct{})
+	go func() { // the periodic decision, begun half a bound after the last, never returns
+		defer close(done)
+		r.clock.Advance(bound / 2)
+	}()
+	for end := time.Now().Add(3 * time.Second); len(r.rec.decisions()) < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the periodic decision did not begin")
+		}
+	}
+	began := t0.Add(bound / 2)
+	r.clock.Advance(bound/2 + time.Millisecond) // a bound and a millisecond after the last decision
+	if s := r.loop.Stall(); s.Active {
+		t.Errorf("at the last decision plus the bound the loop holds %+v, want no stall: the hung decision began only half a bound ago", s)
+	}
+	r.clock.Advance(bound/2 - time.Millisecond) // a bound since the hung decision began
+	if s := r.loop.Stall(); s.Active {
+		t.Errorf("a bound after the hung decision began the loop holds %+v, want no stall yet", s)
+	}
+	r.clock.Advance(time.Millisecond)
+	if now := r.clock.Now(); !now.Equal(began.Add(bound + time.Millisecond)) {
+		t.Fatalf("the clock reads %s, want a bound and a millisecond after the hung decision began", now)
+	}
+	if s := r.loop.Stall(); !s.Active || !s.Began.Equal(t0) {
+		t.Errorf("a bound and a millisecond after the hung decision began the loop holds %+v, want an active stall begun at the last good decision", s)
+	}
+	r.rec.mu.Lock()
+	r.rec.block = nil
+	r.rec.mu.Unlock()
+	close(block)
+	<-done
+	r.loop.Stop()
+}

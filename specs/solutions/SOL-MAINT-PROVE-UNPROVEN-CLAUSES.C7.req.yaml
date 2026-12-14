@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C7
+type: criterion
+title: A session whose cap tapers below the floor never has its command dropped to zero
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A multi-minute session in which the load's cap steps down below the floor, staying above the configured self-stop tolerance, while surplus covers the floor keeps the command at or above the floor and never restarts the load. Near-miss: a draw at or below the tolerance from a load that does not report itself satisfied is resumed and alerted, not treated as a taper. Scope: core decision tests only.
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+    type: criterion-of

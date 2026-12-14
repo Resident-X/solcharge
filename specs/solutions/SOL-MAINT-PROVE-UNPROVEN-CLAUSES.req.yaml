@@ -1,0 +1,38 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+type: deliverable
+category: solution
+title: Seven requirement clauses the delivered tests left unproven are proven
+status: active
+version: 1
+text: |
+  Restores seven requirement criteria whose attestation review found a clause the delivered tests leave unproven, each with the code already behaving correctly: REQ-COMMISSIONING-CHECK-001.C2 and .C3, REQ-COMMISSIONING-VALIDITY-001.C2, REQ-COST-COMPONENTS-001.C1, REQ-DECISION-TIMING-001.C3, REQ-NO-OVERSTATED-SURPLUS-001.C3 and JRN-SESSION-TARGET-001.C7. The work is tests (and the small simulator hook the commissioning cases need), each with positive, near-miss and boundary cases where the clause has an edge. A test that exposes a behaviour defect is fixed in the same change.
+
+  Scope boundary: no new behaviour. Out of scope are the criteria that need unbuilt work (the home-automation link, the on/off multi-load scenario, the benchmark loss breakdown) and a guarantee lapsing inside an unobserved gap (SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT).
+rationale: |
+  ## Why
+  Attestation of the delivered criteria showed these clauses asserted by no test; a clause with no asserting test cannot honestly be attested (DEC-VERIFICATION-LEVELS).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: REQ-COMMISSIONING-CHECK-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C3
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C7
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 0ef503988177eb0e72a0c287535b31cd0addaaeb9e416d92d56494c9858bf051
+  gating_profile: ""

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C4
+type: criterion
+title: Cost components include a non-zero intended-import cost at every scale
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A ledger scenario with a guaranteed draw that surplus does not cover reports a non-zero intended-import cost for the load today, load total, site and session, with two loads. Scope: ledger tests only.
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+    type: criterion-of

@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T12:09:47Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C3","synthesised_at":"2026-12-14T12:09:47.835441Z","entries":[{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C3. Final-state intent: the commissioning check is safe and ends at the floor: every command stays within hard limits, device protections and the site import limit, and however it ends the load is left at no more than its floor. Composition: SOL-RUN-COMMISSIONING-CHECK and SOL-MAINT-PROVE-UNPROVEN-CLAUSES with active evidence EVD-SOL-MAINT-PROVE-UNPROVEN-CLAUSES-C2-TEST. Intent fit: TestSweepNeverCommandsAboveTheHardLimit (limit binds at exactly the limit, between-step limit, site limit), TestSweepAtTheImportLimitBoundary (step exactly on the limit allowed, one watt over never commanded), TestCheckStartsNoSoonerThanTheMinimumOffTime (min off binds at 30s, 59s, 61s), TestCheckCommandsHonourDeclaredProtections (no stop is ever commanded) and TestCheckEndsBelowFloorAfterFailSafeTime (three ways to end, including link loss, at or below the floor). Each guard was mutated in non-test code and the relevant test failed. Acknowledged scope boundary: the check never commands a stop, so min-on and max-stops protections cannot bind and are covered by the no-stop assertion; a stopped load declaring a minimum off time that cannot start is owned by SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF. Decision: attest. No unstated gap.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

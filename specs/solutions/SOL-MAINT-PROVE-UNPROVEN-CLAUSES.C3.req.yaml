@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-UNPROVEN-CLAUSES.C3
+type: criterion
+title: A change of device type withdraws a commissioning pass
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A pass record whose device type differs from the load's current device type is reported as not covering the load, with a reason, while an identical type remains covered. Scope: commissioning validity tests only.
+links:
+  - target: SOL-MAINT-PROVE-UNPROVEN-CLAUSES
+    type: criterion-of
