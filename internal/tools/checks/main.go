@@ -66,7 +66,7 @@ type Budgets struct {
 // with exit code 2 before any check starts.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		sayln(stderr, "usage: checks round|full|daily|lint-pin [flags]")
+		sayln(stderr, "usage: checks round|full|daily|lint-pin|publicclean [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -93,6 +93,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			sayln(stdout, l)
 		}
 		return 0
+	case "publicclean":
+		return publicClean(args[1:], stdout, stderr, os.Getenv)
 	case "lint-pin":
 		// lint:install reads the pinned linter's SHA-256 here, the gate's own
 		// pin, so the install and the gate check one source.

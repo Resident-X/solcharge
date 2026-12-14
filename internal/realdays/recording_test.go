@@ -1,0 +1,159 @@
+package realdays
+
+import (
+	"bytes"
+	"compress/gzip"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const t0 = "2026-01-02T03:04:05Z"
+
+func line(received, source, role, name, origin, value string) string {
+	return `{"received":"` + received + `","source":` + source + `,"role":"` + role + `","name":"` + name + `","origin":"` + origin + `","value":` + value + `}`
+}
+
+func at(sec int) string {
+	return time.Date(2026, 1, 2, 3, 4, sec, 0, time.UTC).Format(time.RFC3339Nano)
+}
+
+func read(t *testing.T, lines ...string) []Measurement {
+	t.Helper()
+	ms, err := ReadRecording(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+	if err != nil {
+		t.Fatalf("ReadRecording: %v", err)
+	}
+	return ms
+}
+
+// REQ-SITE-RECORDER-001.C1: a recording keeps each controlled load's draw apart from the
+// site measurements, so the site's uncontrolled power is the same whatever
+// the recorded control drew.
+func TestRecordingDerivesUncontrolledPowerIndependentlyOfControl(t *testing.T) {
+	// The same house (1000 W) under two controls: the grid differs by what the load drew.
+	a := read(t,
+		line(at(1), `null`, "load", "ev", "real", "2000"),
+		line(at(2), `"`+at(1)+`"`, "site", "grid", "real", "3000"))
+	b := read(t,
+		line(at(1), `null`, "load", "ev", "real", "500"),
+		line(at(2), `"`+at(1)+`"`, "site", "grid", "real", "1500"))
+	ua, ub := UncontrolledPower(a), UncontrolledPower(b)
+	if len(ua) != 1 || len(ub) != 1 || ua[0].PowerW != 1000 || ub[0].PowerW != 1000 {
+		t.Fatalf("uncontrolled power %+v and %+v, want 1000 W both", ua, ub)
+	}
+	if ua[0].GridW != 3000 || ua[0].Source.IsZero() {
+		t.Errorf("grid and source time not kept: %+v", ua[0])
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: the latest draw at or before the grid reading is
+// the one netted; a load that never reported, or whose latest draw is
+// missing, leaves the power missing, never zero.
+func TestUncontrolledPowerIsMissingNotZeroWithoutALoadsDraw(t *testing.T) {
+	ms := read(t,
+		line(at(1), `null`, "site", "grid", "real", "3000"),
+		line(at(2), `null`, "load", "ev", "real", "2000"),
+		line(at(3), `null`, "site", "grid", "real", "3500"),
+		line(at(4), `null`, "load", "ev", "real", "1000"),
+		line(at(4), `null`, "site", "grid", "real", "2000"),
+		line(at(5), `null`, "load", "ev", "real", "null"),
+		line(at(6), `null`, "site", "grid", "real", "2000"),
+		line(at(7), `null`, "site", "grid", "real", "null"))
+	u := UncontrolledPower(ms)
+	want := []float64{math.NaN(), 1500, 1000, math.NaN(), math.NaN()}
+	if len(u) != len(want) {
+		t.Fatalf("%d results, want %d", len(u), len(want))
+	}
+	for i, w := range want {
+		if math.IsNaN(w) != math.IsNaN(u[i].PowerW) || !math.IsNaN(w) && w != u[i].PowerW {
+			t.Errorf("grid %d: %v, want %v", i, u[i].PowerW, w)
+		}
+	}
+}
+
+// REQ-LIVE-SIMULATION-001.C6: simulated draw is kept apart from the site's
+// measurements: it is never netted from the real grid reading, and no site
+// measurement can be marked simulated.
+func TestSimulatedDrawIsNeverSiteMeasurement(t *testing.T) {
+	ms := read(t,
+		line(at(1), `null`, "load", "ev", "simulated", "7000"),
+		line(at(2), `null`, "site", "grid", "real", "1200"))
+	u := UncontrolledPower(ms)
+	if len(u) != 1 || u[0].PowerW != 1200 {
+		t.Fatalf("uncontrolled power %+v, want the grid reading 1200 W untouched by simulated draw", u)
+	}
+	_, err := ReadRecording(strings.NewReader(line(at(1), `null`, "site", "grid", "simulated", "7000") + "\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 1") || !strings.Contains(err.Error(), "always real") {
+		t.Errorf("simulated site measurement: %v, want a refusal naming line 1", err)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: the format is strict, read with the standard
+// library, and also read compressed.
+func TestReadRecordingRefusesWhatItDoesNotKnow(t *testing.T) {
+	good := line(at(1), `null`, "site", "grid", "real", "1")
+	for name, body := range map[string]string{
+		"empty":         "",
+		"unknown field": strings.Replace(good, `"value"`, `"extra":1,"value"`, 1),
+		"origin":        strings.Replace(good, `"real"`, `"made-up"`, 1),
+		"role":          strings.Replace(good, `"site"`, `"cloud"`, 1),
+		"site name":     strings.Replace(good, `"grid"`, `"fridge"`, 1),
+		"no received":   `{"role":"site","name":"grid","origin":"real","value":1}`,
+		"string value":  strings.Replace(good, `"value":1`, `"value":"1"`, 1),
+		"not json":      "a,b,c",
+		"out of order":  line(at(5), `null`, "site", "grid", "real", "1") + "\n" + good,
+		"load no name":  line(at(1), `null`, "load", " ", "real", "1"),
+	} {
+		if _, err := ReadRecording(strings.NewReader(body + "\n")); err == nil {
+			t.Errorf("%s: read without error", name)
+		}
+	}
+	var zb bytes.Buffer
+	zw := gzip.NewWriter(&zb)
+	_, _ = zw.Write([]byte(good + "\n"))
+	_ = zw.Close()
+	ms, err := ReadRecording(&zb)
+	if err != nil || len(ms) != 1 || ms[0].Value != 1 || !ms[0].Source.IsZero() {
+		t.Errorf("compressed recording: %+v, %v", ms, err)
+	}
+}
+
+// DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA: Days reads a recording by its
+// name beside the home-automation export, and a feed file of any other format
+// still fails naming itself.
+func TestDaysReadsRecordingsAndNamesAnUnknownFormat(t *testing.T) {
+	dir := t.TempDir()
+	write := func(day, name, body string) {
+		if err := os.MkdirAll(filepath.Join(dir, day), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, day, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("d1", "feed.csv", "time,epoch_s,grid_w,pv_w,home_w,meter_w,voltage_v\nx,1000,5,6,7,8,230\n")
+	write("d1", "feed2.jsonl", strings.Join([]string{
+		line(at(1), `null`, "site", "pv", "real", "400"),
+		line(at(1), `null`, "site", "voltage", "real", "231"),
+		line(at(2), `null`, "site", "grid", "real", "-100"),
+	}, "\n")+"\n")
+	days, err := Days(dir)
+	if err != nil || len(days) != 2 {
+		t.Fatalf("Days: %v, %d days", err, len(days))
+	}
+	d := days[1]
+	if len(d.Recording) != 3 || len(d.Samples) != 1 || d.Samples[0].GridW != -100 || d.Samples[0].SolarW != 400 || d.Samples[0].VoltageV != 231 {
+		t.Errorf("recording day %+v", d)
+	}
+	if days[0].Recording != nil || days[0].Samples[0].GridW != 5 {
+		t.Errorf("export day changed: %+v", days[0])
+	}
+	write("d2", "feed.bin", "\x00\x01")
+	if _, err := Days(dir); err == nil || !strings.Contains(err.Error(), "d2/feed.bin") {
+		t.Errorf("unknown format: %v, want an error naming d2/feed.bin", err)
+	}
+}

@@ -146,9 +146,14 @@ func (s *Site) Reading() site.Reading {
 
 // Measure is the site meter delivering its grid reading now: it is recorded
 // as the latest reading, which [Site.Grid] gives until the next.
-func (s *Site) Measure() site.Reading {
+func (s *Site) Measure() site.Reading { return s.MeasureSourced(s.clock.Now()) }
+
+// MeasureSourced is [Site.Measure] for a reading the source stamped with the
+// given time, kept as the reading's source time; it is received now.
+func (s *Site) MeasureSourced(source time.Time) site.Reading {
 	r := s.Reading()
-	b := site.Reading{Value: s.BatteryW(), Received: r.Received, SourceTime: r.SourceTime, SourceAvailable: true}
+	r.SourceTime = source
+	b := site.Reading{Value: s.BatteryW(), Received: r.Received, SourceTime: source, SourceAvailable: true}
 	s.mu.Lock()
 	s.latest, s.batLatest = r, b
 	s.mu.Unlock()

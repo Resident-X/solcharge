@@ -6,8 +6,10 @@
 // A recorded day is one feed file in a day folder of that directory: every
 // file named feed* in each folder is one, overlapping files of the same day
 // included. [Days] lists them and reads each into a format-neutral stream of
-// [Sample]s. A feed file in the home-automation export format is read; a feed
-// file in any other format is an error naming it, and so is a directory that
+// [Sample]s. A feed file in the home-automation export format is read, and so
+// is one in the recording format (a name ending .jsonl or .jsonl.gz, see
+// [ReadRecording]), which keeps each load's draw apart from the site's
+// measurements; a feed file in any other format is an error naming it, and so is a directory that
 // holds no feed file, so a wrong path or an unread format never passes
 // silently. Other files in a day folder are not recorded days.
 package realdays
@@ -56,6 +58,9 @@ type Sample struct {
 type Day struct {
 	Name    string
 	Samples []Sample
+	// Recording is the day's measurements when it is a recording, whose
+	// Samples are derived from its real grid measurements; nil otherwise.
+	Recording []Measurement
 }
 
 // Days lists and reads every recorded day in dir, in name order. It is an
@@ -80,12 +85,23 @@ func Days(dir string) ([]Day, error) {
 		if err != nil {
 			return nil, err
 		}
-		samples, err := Read(f)
+		day := Day{Name: name}
+		if strings.HasSuffix(p, ".jsonl") || strings.HasSuffix(p, ".jsonl.gz") {
+			day.Recording, err = ReadRecording(f)
+			if err == nil {
+				day.Samples = samplesOf(day.Recording)
+				if len(day.Samples) == 0 {
+					err = errors.New("no grid measurement")
+				}
+			}
+		} else {
+			day.Samples, err = Read(f)
+		}
 		err = errors.Join(err, f.Close())
 		if err != nil {
 			return nil, fmt.Errorf("recorded day %s: %w", name, err)
 		}
-		days = append(days, Day{Name: name, Samples: samples})
+		days = append(days, day)
 	}
 	if len(days) == 0 {
 		return nil, fmt.Errorf("%s holds no recorded day: no file named feed* in any day folder of %s", Env, dir)

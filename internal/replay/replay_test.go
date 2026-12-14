@@ -1,0 +1,129 @@
+package replay
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/realdays"
+	"github.com/Resident-X/solcharge/internal/simsite"
+)
+
+func ms(t *testing.T, lines ...string) []realdays.Measurement {
+	t.Helper()
+	out, err := realdays.ReadRecording(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func l(sec int, role, name, origin, value string) string {
+	ts := time.Date(2026, 1, 2, 3, 4, sec, 0, time.UTC).Format(time.RFC3339)
+	return `{"received":"` + ts + `","source":"` + time.Date(2026, 1, 2, 3, 4, sec-1, 0, time.UTC).Format(time.RFC3339) + `","role":"` + role + `","name":"` + name + `","origin":"` + origin + `","value":` + value + `}`
+}
+
+type seenAt struct {
+	at   time.Time
+	name string
+	grid float64
+}
+
+type fixedDevice float64
+
+func (d fixedDevice) DrawW(time.Time) float64 { return float64(d) }
+
+func run(t *testing.T, rec []realdays.Measurement, dev simsite.Device) ([]seenAt, *simsite.Site, *simsite.Virtual) {
+	t.Helper()
+	start := time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC)
+	c := simsite.NewVirtual(start)
+	s := simsite.New(c)
+	if dev != nil {
+		s.Register(dev)
+	}
+	var seen []seenAt
+	Schedule(c, s, rec, func(m realdays.Measurement) {
+		seen = append(seen, seenAt{c.Now(), m.Role + "/" + m.Name, s.Grid().Value})
+	})
+	c.Advance(time.Minute)
+	return seen, s, c
+}
+
+// REQ-SITE-RECORDER-001.C2: every measurement, loads' and site's, is presented
+// at its recorded time (from the first one's) and, at equal times, in file
+// order; a grid reading shows the uncontrolled power at its own time.
+func TestReplayPresentsEachMeasurementAtItsRecordedTimeAndOrder(t *testing.T) {
+	rec := ms(t,
+		l(1, "load", "ev", "real", "1000"),
+		l(1, "site", "grid", "real", "1500"),
+		l(1, "site", "grid", "real", "1700"),
+		l(4, "load", "ev", "real", "0"),
+		l(9, "site", "grid", "real", "800"))
+	seen, _, _ := run(t, rec, nil)
+	start := time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC)
+	want := []seenAt{
+		{start, "load/ev", math.NaN()},
+		{start, "site/grid", 500},
+		{start, "site/grid", 700},
+		{start.Add(3 * time.Second), "load/ev", 700},
+		{start.Add(8 * time.Second), "site/grid", 800},
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("%d measurements presented, want %d: %+v", len(seen), len(want), seen)
+	}
+	for i, w := range want {
+		g := seen[i]
+		same := g.grid == w.grid || math.IsNaN(g.grid) && math.IsNaN(w.grid)
+		if !g.at.Equal(w.at) || g.name != w.name || !same && !(i == 0) {
+			t.Errorf("presented %d: %+v, want %+v", i, g, w)
+		}
+	}
+}
+
+// DEC-ONE-SIMULATED-SITE: the replay drives the one simulated site, whose
+// meter adds each simulated device's draw to the recorded uncontrolled power,
+// keeps the source time, and is never marked a retained or replayed reading.
+func TestReplayDrivesTheSimulatedSiteWithSourceTimeKept(t *testing.T) {
+	rec := ms(t,
+		l(2, "load", "ev", "real", "2000"),
+		l(3, "site", "grid", "real", "2600"))
+	_, s, _ := run(t, rec, fixedDevice(3000))
+	g := s.Grid()
+	if g.Value != 3600 {
+		t.Errorf("grid %v W, want the uncontrolled 600 W plus the device's 3000 W", g.Value)
+	}
+	if want := time.Date(2026, 1, 2, 3, 4, 2, 0, time.UTC); !g.SourceTime.Equal(want) {
+		t.Errorf("source time %v, want %v kept", g.SourceTime, want)
+	}
+	if g.Replayed || !g.SourceAvailable {
+		t.Errorf("replayed reading marked retained or unavailable: %+v", g)
+	}
+	if want := time.Date(2030, 6, 1, 0, 0, 1, 0, time.UTC); !g.Received.Equal(want) {
+		t.Errorf("received %v, want the recorded offset %v", g.Received, want)
+	}
+}
+
+// REQ-LIVE-SIMULATION-001.C6, REQ-SITE-RECORDER-001.C1: a grid reading whose
+// uncontrolled power is missing is not presented, never presented as zero.
+func TestReplayDoesNotPresentMissingUncontrolledPower(t *testing.T) {
+	rec := ms(t,
+		l(1, "site", "grid", "real", "900"),
+		l(2, "load", "ev", "real", "100"))
+	_, s, _ := run(t, rec, nil)
+	if g := s.Grid(); !g.Received.IsZero() {
+		t.Errorf("a reading was presented with a load not yet reported: %+v", g)
+	}
+}
+
+// REQ-LIVE-SIMULATION-001.C6: with simulated loads the real grid reading is
+// presented as measured, and the simulated draw is not netted from it.
+func TestReplayNeverGivesSimulatedDrawAsSiteData(t *testing.T) {
+	rec := ms(t,
+		l(1, "load", "ev", "simulated", "7000"),
+		l(2, "site", "grid", "real", "1200"))
+	_, s, _ := run(t, rec, nil)
+	if g := s.Grid(); g.Value != 1200 {
+		t.Errorf("grid %v W, want the real 1200 W", g.Value)
+	}
+}
