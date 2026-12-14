@@ -1,0 +1,18 @@
+id: EVD-SOL-BENCH-SITE-RECORDING-AND-REPLAY-C3-TEST
+type: evidence
+title: test evidence for SOL-BENCH-SITE-RECORDING-AND-REPLAY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T21:52:43.448553Z"
+artifact:
+  kind: external
+  references:
+    - internal/realdays/recording_test.go::TestSimulatedDrawIsNeverSiteMeasurement,TestDaysReadsRecordingsAndNamesAnUnknownFormat
+    - internal/replay/replay_test.go::TestReplayNeverGivesSimulatedDrawAsSiteData,TestReplayDoesNotPresentMissingUncontrolledPower
+  artifact_version: 448427d64594c879bbc4fbcfa6ea4e50e8b6b908
+attested_by: crun-5a36228c62d114c2
+links:
+  - target: SOL-BENCH-SITE-RECORDING-AND-REPLAY.C3
+    type: satisfies

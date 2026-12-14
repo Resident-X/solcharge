@@ -6,8 +6,10 @@
 // A recorded day is one feed file in a day folder of that directory: every
 // file named feed* in each folder is one, overlapping files of the same day
 // included. [Days] lists them and reads each into a format-neutral stream of
-// [Sample]s. A feed file in the home-automation export format is read; a feed
-// file in any other format is an error naming it, and so is a directory that
+// [Sample]s. A feed file in the home-automation export format is read, and so
+// is one in the recording format (a name ending .jsonl or .jsonl.gz, see
+// [ReadRecording]), which keeps each load's draw apart from the site's
+// measurements; a feed file in any other format is an error naming it, and so is a directory that
 // holds no feed file, so a wrong path or an unread format never passes
 // silently. Other files in a day folder are not recorded days.
 package realdays
@@ -55,7 +57,27 @@ type Sample struct {
 // name, and its samples in the order recorded.
 type Day struct {
 	Name    string
-	Samples []Sample
+	samples []Sample
+	// Recording is the day's measurements when it is a recording; nil
+	// otherwise. A recording day holds no sample stream: its grid power
+	// carries the recorded control's draw, so it is used only through
+	// [UncontrolledPower] and the replay, never as a stream of site samples,
+	// and [Day.Samples] refuses it.
+	Recording []Measurement
+}
+
+// NewDay is a day in the export form, with the given samples.
+func NewDay(name string, samples []Sample) Day { return Day{Name: name, samples: samples} }
+
+// Samples is the day's stream of site samples. It is an error, naming the
+// day and its recording form, for a recording day: its grid power carries the
+// recorded control's draw, so reading it as a plain stream would hand a
+// consumer control-contaminated data as if it were the site's.
+func (d Day) Samples() ([]Sample, error) {
+	if d.Recording != nil {
+		return nil, fmt.Errorf("recorded day %s is in the recording form: its grid power carries the recorded control's draw, so it is no stream of site samples; use UncontrolledPower or the replay", d.Name)
+	}
+	return d.samples, nil
 }
 
 // Days lists and reads every recorded day in dir, in name order. It is an
@@ -80,12 +102,22 @@ func Days(dir string) ([]Day, error) {
 		if err != nil {
 			return nil, err
 		}
-		samples, err := Read(f)
+		day := Day{Name: name}
+		if strings.HasSuffix(p, ".jsonl") || strings.HasSuffix(p, ".jsonl.gz") {
+			day.Recording, err = ReadRecording(f)
+			if err == nil {
+				if !hasGrid(day.Recording) {
+					err = errors.New("no grid measurement")
+				}
+			}
+		} else {
+			day.samples, err = Read(f)
+		}
 		err = errors.Join(err, f.Close())
 		if err != nil {
 			return nil, fmt.Errorf("recorded day %s: %w", name, err)
 		}
-		days = append(days, Day{Name: name, Samples: samples})
+		days = append(days, day)
 	}
 	if len(days) == 0 {
 		return nil, fmt.Errorf("%s holds no recorded day: no file named feed* in any day folder of %s", Env, dir)

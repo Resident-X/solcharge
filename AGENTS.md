@@ -83,7 +83,9 @@ Part of the point of this repo is to show that staircase fits a small project. G
   (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Public-clean.** No secrets, no site addresses, hostnames or device identifiers, and no recorded site data
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
-  otherwise. Synthetic scenarios are the main test data.
+  otherwise. Synthetic scenarios are the main test data. Before committing, an agent confirms nothing real
+  (hostnames, addresses, device identifiers, recorded data) appears in code, fixtures, docs, commit messages or
+  PR text; the owner's private list (`$SOLCHARGE_PRIVATE_NAMES`) is the authority on what counts as real.
 - Changes to a deployed host need the owner's confirmation first.
 - **Code cites living nodes.** A comment cites the requirement, obligation or journey criterion, decision or
   definition a rule implements or a test verifies, never a roadmap, epic, task or solution: those freeze once

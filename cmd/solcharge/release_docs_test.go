@@ -315,7 +315,7 @@ func hexAddr(t *testing.T, s string) netip.AddrPort {
 func TestSocketListingReadsAddresses(t *testing.T) {
 	listing := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 0100007F:22B7 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 11 1 0 100 0 0 10 0
-   1: 0800A8C0:D8E4 0900A8C0:01BB 01 00000000:00000000 00:00000000 00000000     0        0 12 1 0 100 0 0 10 0
+   1: 080200C0:D8E4 090200C0:01BB 01 00000000:00000000 00:00000000 00000000     0        0 12 1 0 100 0 0 10 0
    2: 00000000000000000000000001000000:22B7 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 13 1 0 100 0 0 10 0
    3: 0000000000000000FFFF00000100007F:22B7 0000000000000000FFFF0000C0A80008:D8E4 01 00000000:00000000 00:00000000 00000000     0        0 14 1 0 100 0 0 10 0
 `
@@ -326,7 +326,7 @@ func TestSocketListingReadsAddresses(t *testing.T) {
 	want := []struct {
 		loop, peerLoop bool
 		local          string
-	}{{true, true, "127.0.0.1:8887"}, {false, false, "192.168.0.8:55524"}, {true, true, "[::1]:8887"}, {true, false, "[::ffff:127.0.0.1]:8887"}}
+	}{{true, true, "127.0.0.1:8887"}, {false, false, "192.0.2.8:55524"}, {true, true, "[::1]:8887"}, {true, false, "[::ffff:127.0.0.1]:8887"}}
 	for i, w := range want {
 		s := got[i]
 		if s.local.Addr().Unmap().IsLoopback() != w.loop || s.local.String() != w.local {

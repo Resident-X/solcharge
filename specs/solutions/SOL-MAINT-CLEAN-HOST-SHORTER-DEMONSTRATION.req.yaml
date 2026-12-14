@@ -1,0 +1,30 @@
+id: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION
+type: deliverable
+category: solution
+title: The clean-host demonstration runs with the shortest timing settings the configuration accepts
+status: active
+version: 1
+text: |
+  Restores fast feedback on pull requests (PER-MAINTAINER-001.C5) without weakening the clean-host demonstration (REQ-SELF-CONTAINED-ARTEFACT-001.C1). The demonstration runs the simulation mode on the real clock through the commissioning check with the example configuration's timing settings, so it takes about seven and a half minutes, nearly all of it waiting on the commissioning sweep, and its check shows as pending on every pull request for that time.
+
+  Placement: only the demonstration script and its workflow change; the artefact gains no flag, setting or clock seam (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT keeps the simulation a mode of the one artefact, and a time-scaled clock was rejected because the real loopback connections do not scale with it, so a loaded runner would make the control loop correctly cut the load and read as a failure). The script already rewrites one line of the example configuration; it also sets the timing settings the configuration accepts to their shortest accepted values, still on the real clock and the real connections, so the binary still passes commissioning and controls the simulated charger. The shortest accepted values are measured in this solution (the report interval, the settling and step timings the commissioning check waits on) and recorded where the script sets them. The fixed one-minute watch that the control keeps running becomes a configured shorter watch. The checksum, static-link, clean-host and open-socket checks are unchanged. The virtual-time test that drives the same entry point through a full scripted day is the proof of the control behaviour over a day; the demonstration proves the environment. Tests: the script still fails when the commissioning check fails or never passes within its bound (near-miss), when a tool is installed on the host, and when a socket is off the loopback address; a run with the shortened settings passes and finishes within the configured clean-host budget (positive); the budget is the boundary the run is judged against. Out of scope: any change to the product's timing settings or limits, and the broker-connected run (the site trial).
+rationale: |-
+  ## Why
+  The demonstration proves the release runs on a bare host, and the wait for a real-time commissioning sweep is most of its runtime. Shortening the example's own timing settings keeps the real binary, clock and connections and removes the wait, with no change to the product.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+    type: targets
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: justified-by
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by

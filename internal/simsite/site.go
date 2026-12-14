@@ -237,6 +237,22 @@ func (s *Site) measure() (site.Reading, bool) {
 	return r, true
 }
 
+// MeasureSourced is [Site.Measure] for a reading the source stamped with the
+// given time, kept as the reading's source time; it is received now. A zero
+// time means the source gave none: the reading is then not source-stamped. It
+// delivers the reading as given and is not subject to the fault schedule.
+func (s *Site) MeasureSourced(source time.Time) site.Reading {
+	r := s.Reading() // received now; its source time is also now, replaced just below
+	// A zero source time is a reading the source did not stamp: it claims no
+	// source time, and so is never presented as stamped.
+	r.SourceTime, r.SourceAvailable = source, !source.IsZero()
+	b := site.Reading{Value: s.BatteryW(), Received: r.Received, SourceTime: source, SourceAvailable: !source.IsZero()}
+	s.mu.Lock()
+	s.latest, s.batLatest = r, b
+	s.mu.Unlock()
+	return r
+}
+
 // Grid is the latest grid reading the meter delivered, with the time it
 // arrived; the zero reading before the first. It ages until the meter
 // delivers again, so a meter gone quiet leaves it stale.
