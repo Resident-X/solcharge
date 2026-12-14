@@ -155,6 +155,9 @@ type ChargePoint struct {
 	drawShare   float64
 	energyShare float64
 	holdLast    bool
+	// failSafeDelay is how long after the profile's own lapse its fail-safe
+	// engages (REQ-DEVICE-SIMULATOR-001.C2).
+	failSafeDelay time.Duration
 	// stampText, where set, gives the text of every timestamp it sends.
 	stampText func(time.Time) string
 }
@@ -281,6 +284,15 @@ func (cp *ChargePoint) IgnoreFailSafe(on bool) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	cp.holdLast = on
+}
+
+// SetFailSafeDelay makes its fail-safe engage d after the lapse a command
+// profile names, instead of at it: a device whose fail-safe is later than
+// declared. Zero, or less, is at the lapse.
+func (cp *ChargePoint) SetFailSafeDelay(d time.Duration) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.failSafeDelay = max(d, 0)
 }
 
 // DropLink is the link lost: its socket is closed at once. Its profiles, its
@@ -571,7 +583,11 @@ func (cp *ChargePoint) limitLocked(at time.Time) float64 {
 			if cp.holdLast && i > 0 {
 				break // the lapse to the fail-safe is ignored
 			}
-			if el >= time.Duration(per.StartPeriod)*time.Second {
+			start := time.Duration(per.StartPeriod) * time.Second
+			if i > 0 {
+				start += cp.failSafeDelay
+			}
+			if el >= start {
 				limit, found = per.Limit, true
 			}
 		}

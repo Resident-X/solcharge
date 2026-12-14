@@ -224,3 +224,179 @@ func TestCheckInterruptedEndsAtTheFloor(t *testing.T) {
 var simsite0 = func(time.Time) float64 { return 0 }
 
 var _ = site.Reading{}
+
+// REQ-COMMISSIONING-CHECK-001.C2: the check allows a fail-safe the declared
+// time and one reporting interval, measured from when refreshing stopped,
+// before it fails naming the fail-safe. The charge point's fail-safe is set
+// later than its profile's lapse by the delay. The lapse is the declared 5 m
+// less the tolerated clock skew (60 s), so a delay of 60 s engages exactly at
+// the declared time and the reporting interval is 10 s. Each case is chosen
+// so the outcome does not depend on where the next meter reading lands: the
+// engagement is seen by the next reading at most 10 s later, and the
+// near-miss engages well after the declared time plus that interval.
+func TestFailSafeLaterThanDeclaredFailsNamingIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	for _, c := range []struct {
+		name  string
+		delay time.Duration
+		pass  bool
+	}{
+		{"as declared", 0, true},
+		{"engaging at the declared time", 60 * time.Second, true},
+		{"engaging within the declared time and a reporting interval", 65 * time.Second, true},
+		{"engaging well after the declared time and a reporting interval", 90 * time.Second, false},
+		{"engaging minutes late", 5 * time.Minute, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.cp.SetFailSafeDelay(c.delay)
+			rec := r.check(context.Background(), nil)
+			got := slices.Contains(kinds(rec), commission.KindFailSafe)
+			if c.pass && (!rec.Passed || got || !rec.FailSafe.Observed) {
+				t.Fatalf("a fail-safe engaging %s late did not pass: %v\n%+v", c.delay, kinds(rec), rec.Findings)
+			}
+			if !c.pass {
+				if rec.Passed || !got || rec.FailSafe.Observed {
+					t.Fatalf("a fail-safe engaging %s late passed %v with %v, want it failed naming %s", c.delay, rec.Passed, kinds(rec), commission.KindFailSafe)
+				}
+				for _, f := range rec.Findings {
+					if f.Kind == commission.KindFailSafe && !strings.Contains(f.Message, "fail-safe") {
+						t.Errorf("the finding does not name the fail-safe: %+v", f)
+					}
+				}
+			}
+		})
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C3: however the check ends, including by the
+// load's link being lost, the charge point is at or below the floor after its
+// fail-safe time; nothing leaves it above the floor for good. Before that time
+// a lost link leaves it where it was commanded, so the assertion is not vacuous.
+func TestCheckEndsBelowFloorAfterFailSafeTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	const failSafeTime = 5 * time.Minute
+	const report = 10 * time.Second
+	cuts := map[string]func(r *rig, cancel func()){
+		"the artefact stopping":      func(r *rig, cancel func()) { cancel() },
+		"a stale site measurement":   func(r *rig, cancel func()) { r.stop() },
+		"the load's link being lost": func(r *rig, cancel func()) { r.cp.DropLink() },
+	}
+	for name, cut := range cuts {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ticks := 0
+			rec := r.check(ctx, func(d time.Duration) {
+				if ticks++; ticks == 70 {
+					cut(r, cancel)
+				}
+				r.sleep(d)
+			})
+			if rec.Passed || !slices.Contains(kinds(rec), commission.KindInterrupted) {
+				t.Fatalf("passed %v with findings %v, want it interrupted", rec.Passed, kinds(rec))
+			}
+			if name == "the load's link being lost" {
+				// near-miss: just after the link is lost the device still holds
+				// what it was last commanded, above the floor.
+				r.clk.Advance(time.Second)
+				if got := r.cp.LimitA(); got <= floorA {
+					t.Fatalf("the charge point was at %v A just after its link was lost, want it above the floor so the case proves the fail-safe", got)
+				}
+			}
+			// boundary: at the end of the fail-safe time and one reporting
+			// interval after the check ended it is at or below the floor.
+			r.clk.Advance(failSafeTime + report)
+			if got := r.cp.LimitA(); got > floorA {
+				t.Errorf("the charge point is at %v A after the fail-safe time, want no more than the floor of %v A", got, floorA)
+			}
+			if got := r.cp.DrawW(r.clk.Now()); got > floorA*volts {
+				t.Errorf("the charge point draws %v W after the fail-safe time, want no more than %v W", got, floorA*volts)
+			}
+		})
+	}
+}
+
+// commandAt is one command profile the charge point was sent, with when.
+type commandAt struct {
+	at time.Time
+	a  float64
+}
+
+func commandsAt(t *testing.T, cp *simcp.ChargePoint) []commandAt {
+	t.Helper()
+	var out []commandAt
+	for _, c := range cp.Calls() {
+		if c.Action != "SetChargingProfile" || !strings.Contains(string(c.Payload), `"chargingProfileId":2`) {
+			continue
+		}
+		var req struct {
+			Profile struct {
+				Schedule struct {
+					Periods []struct {
+						Limit float64 `json:"limit"`
+					} `json:"chargingSchedulePeriod"`
+				} `json:"chargingSchedule"`
+			} `json:"csChargingProfiles"`
+		}
+		if err := json.Unmarshal(c.Payload, &req); err != nil || len(req.Profile.Schedule.Periods) == 0 {
+			t.Fatalf("a command profile that cannot be read: %v: %s", err, c.Payload)
+		}
+		out = append(out, commandAt{c.At, req.Profile.Schedule.Periods[0].Limit})
+	}
+	return out
+}
+
+// REQ-COMMISSIONING-CHECK-001.C3: no command of a check violates a declared
+// device protection: none stops the load (a command below its floor) inside
+// its minimum on time of a start, none starts it inside its minimum off time of
+// a stop, and no more stops than the protection allows in its period; the load
+// ends at or below its floor. The check never commands a stop, so the
+// protections are met; the pass or fail of a load found stopped is not
+// asserted.
+func TestCheckCommandsHonourDeclaredProtections(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	const minOn, minOff = 5 * time.Minute, 5 * time.Minute
+	const maxStops, stopPeriod = 2, time.Hour
+	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_on: 5m\n      min_off: 5m\n      max_stops: 2\n      stop_period: 1h\n")
+	rec := r.check(context.Background(), nil)
+	r.settle()
+	cmds := commandsAt(t, r.cp)
+	if len(cmds) == 0 {
+		t.Fatalf("the check sent no command: %v", kinds(rec))
+	}
+	var started, stopped time.Time
+	var stops []time.Time
+	for _, c := range cmds {
+		running := c.a >= floorA
+		switch {
+		case !running && !started.IsZero():
+			if c.at.Sub(started) < minOn {
+				t.Errorf("a stop command %s after a start, inside the minimum on time of %s", c.at.Sub(started), minOn)
+			}
+			stopped, started = c.at, time.Time{}
+			stops = append(stops, c.at)
+		case running && started.IsZero():
+			if !stopped.IsZero() && c.at.Sub(stopped) < minOff {
+				t.Errorf("a start command %s after a stop, inside the minimum off time of %s", c.at.Sub(stopped), minOff)
+			}
+			started = c.at
+		}
+	}
+	if len(stops) > maxStops {
+		t.Errorf("%d stops in %s, want at most %d", len(stops), stopPeriod, maxStops)
+	}
+	if got := cmds[len(cmds)-1].a; got > floorA {
+		t.Errorf("the last command was %v A, want no more than the floor of %v A", got, floorA)
+	}
+	if got := r.cp.LimitA(); got > floorA {
+		t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
+	}
+}

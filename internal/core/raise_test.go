@@ -1201,3 +1201,91 @@ func TestUnmeasuredLoadNeverStartedOrRaised(t *testing.T) {
 		}
 	}
 }
+
+// JRN-SESSION-TARGET-001.C7: over a multi-minute session in which the load's
+// cap steps down below its floor but stays above the configured tolerance
+// while surplus covers the floor, the command never falls below the floor,
+// is never switched off and never sends a restart. The near-misses and the
+// boundary: a draw at the tolerance, or below it, from a load not reporting
+// itself satisfied is a self-stop, which is resumed and then reported, not a
+// taper; the same draw from a load reporting itself satisfied is idle; a draw
+// a watt above the tolerance is a taper.
+func TestTaperingBelowTheFloorIsNotSwitchedOff(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.RetryInterval, cfg.RetryCount = time.Minute, 2
+	tolerance, floor := cfg.Control.ToleranceW, cfg.Load.FloorW
+
+	// run is a session at 4500 W of surplus which is let to rise, then capped
+	// at each level of caps for 90 s, returning every decision after the first
+	// cap.
+	run := func(t *testing.T, satisfied bool, caps ...float64) []core.Decision {
+		l := coretest.NewLoop(t, cfg)
+		l.SurplusW = 4500
+		l.Run(4 * time.Minute)
+		if l.D.Command.W < 4000 {
+			t.Fatalf("setup: %+v", l.D)
+		}
+		l.In.Satisfied = satisfied
+		var ds []core.Decision
+		for _, c := range caps {
+			l.CapW = c
+			for end := l.Now.Add(90 * time.Second); l.Now.Before(end); {
+				ds = append(ds, l.Tick())
+			}
+		}
+		return ds
+	}
+
+	t.Run("a cap stepping down below the floor, above the tolerance", func(t *testing.T) {
+		ds := run(t, false, 3000, floor, floor-200, 700, tolerance+100, tolerance+1)
+		for i, d := range ds {
+			if d.Command.W < floor || d.Command.None || d.Command.Keep && d.Command.W < floor {
+				t.Fatalf("decision %d: %+v, want a command of at least the floor %v W", i, d, floor)
+			}
+			if d.Resume || d.Conditions.NotResponding || d.Conditions.Idle {
+				t.Fatalf("decision %d: %+v, want no restart, not responding or idle: a taper", i, d)
+			}
+		}
+		if len(ds) < 6*18 {
+			t.Fatalf("only %d decisions: the session is not minutes long", len(ds))
+		}
+	})
+
+	for _, c := range []struct {
+		name      string
+		capW      float64
+		satisfied bool
+		resumed   bool // a restart is sent, then not responding is reported
+		idle      bool
+	}{
+		{"a draw of a watt above the tolerance", tolerance + 1, false, false, false},
+		{"a draw at the tolerance", tolerance, false, true, false},
+		{"a draw below the tolerance", tolerance - 100, false, true, false},
+		{"a draw of zero", 0, false, true, false},
+		{"a draw at the tolerance, reporting itself satisfied", tolerance, true, false, true},
+		{"a draw of zero, reporting itself satisfied", 0, true, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ds := run(t, c.satisfied, floor, c.capW, c.capW, c.capW, c.capW)
+			var resumes int
+			var notResponding, idle, belowFloor bool
+			for _, d := range ds {
+				if d.Resume {
+					resumes++
+				}
+				notResponding = notResponding || d.Conditions.NotResponding
+				idle = idle || d.Conditions.Idle
+				belowFloor = belowFloor || d.Command.W < floor && !d.Command.None
+			}
+			if (resumes > 0) != c.resumed || notResponding != c.resumed {
+				t.Errorf("%d restarts, not responding %v, want a self-stop resumed and reported: %v", resumes, notResponding, c.resumed)
+			}
+			if idle != c.idle {
+				t.Errorf("idle %v, want %v", idle, c.idle)
+			}
+			if belowFloor {
+				t.Errorf("a command below the floor was sent")
+			}
+		})
+	}
+}

@@ -123,6 +123,7 @@ type Loop struct {
 
 	smu   sync.Mutex // the stall record; never held while deciding
 	last  time.Time  // the last decision taken within the bound
+	began time.Time  // when the decision in progress began; zero while none is
 	stall Stall
 	watch clock.Timer
 	log   *reporter
@@ -224,6 +225,14 @@ func (l *Loop) decide() {
 	// clock read it at.
 	snap := l.o.Loads.Snapshot()
 	now := snap.Time()
+	l.smu.Lock()
+	l.began = now
+	l.smu.Unlock()
+	defer func() {
+		l.smu.Lock()
+		l.began = time.Time{}
+		l.smu.Unlock()
+	}()
 	var ps []pending
 	var issued []load.Issued
 	for _, n := range l.o.Loads.Names() {
@@ -466,12 +475,23 @@ func (l *Loop) stalled(time.Time) {
 }
 
 // watchdog reports a stall once no decision has been taken within the bound,
-// without waiting for deciding to resume.
+// without waiting for deciding to resume. A decision in progress that began
+// after the last one is judged from its own start: it is not yet late for a
+// command sent from it, so the watchdog looks again once the bound has passed
+// since it began (REQ-DECISION-TIMING-001.C3).
 func (l *Loop) watchdog() {
 	l.smu.Lock()
 	defer l.smu.Unlock()
-	if l.o.Clock.Now().Sub(l.last) > l.bound {
+	from, now := l.last, l.o.Clock.Now()
+	if l.began.After(from) {
+		from = l.began
+	}
+	if now.Sub(from) > l.bound {
 		l.begin()
+		return
+	}
+	if l.began.After(l.last) && !l.stall.Active {
+		l.watch = l.o.Clock.AfterFunc(from.Add(l.bound+time.Millisecond).Sub(now), l.watchdog)
 	}
 }
 
