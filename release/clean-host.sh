@@ -34,13 +34,25 @@ mkdir -p "$W/state"
 # time (10s) plus the report interval, and its lapse (less the clock-skew share) must be at least 1s.
 # CANDIDATE values, chosen from those limits: the hosted-runner measurement (the smallest pair that passes
 # repeatedly, the margin kept, the job time and the budget in clean-host.yml) is filled in after the first
-# hosted runs. SC_DEMO_FAIL_SAFE_AFTER and SC_DEMO_REPORT_INTERVAL override them for injected-fault runs.
+# hosted runs. SC_DEMO_FAIL_SAFE_AFTER and SC_DEMO_REPORT_INTERVAL (whole seconds, such as 20s) and
+# SC_DEMO_COMMISSION_BOUND (seconds) override them for injected-fault runs.
 fail_safe_after=${SC_DEMO_FAIL_SAFE_AFTER:-20s}
 report_interval=${SC_DEMO_REPORT_INTERVAL:-2s}
+commission_bound=${SC_DEMO_COMMISSION_BOUND:-300}
+for v in "$fail_safe_after" "$report_interval"; do
+	case "$v" in
+	[0-9]*s) case "${v%s}" in *[!0-9]*) fail "a timing override must be whole seconds such as 20s, not $v" ;; esac ;;
+	*) fail "a timing override must be whole seconds such as 20s, not $v" ;;
+	esac
+done
+case "$commission_bound" in '' | *[!0-9]*) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac
 awk -v sd="$W/state" -v fs="$fail_safe_after" '
 	{ sub(/state_dir: \/var\/lib\/solcharge/, "state_dir: " sd); print }
 	/^ *fail_safe_confirm_time: / { match($0, /^ */); printf "%*sfail_safe_after: %s\n", RLENGTH, "", fs }' "$R/examples/ocpp-charger.yaml" > site.yaml
 printf 'tuning:\n  report_interval: %s\n' "$report_interval" >> site.yaml
+# The rewrite must have landed: an example that dropped the anchor key would otherwise run with the default
+# five-minute fail-safe and fail only on the bound, with no hint why.
+grep -q "fail_safe_after: $fail_safe_after" site.yaml || fail "the example has no fail_safe_confirm_time line to set the shortened fail-safe time after"
 SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" validate site.yaml || fail "validate refused the example"
 
 say "simulate: one process, real time, a simulated charger and site on this host"
@@ -48,12 +60,12 @@ SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" simulate site.yaml >"$log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 
-# The commissioning check runs on the real clock; with the shortened fail-safe it takes about a minute.
+# The commissioning check runs on the real clock; with the shortened fail-safe it takes a minute or two (measured on the hosted runner, recorded beside the values above).
 waited=0
 until grep -q "commissioning check PASSED" "$log"; do
 	kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped before the commissioning check passed"
 	grep -q "commissioning check FAILED" "$log" && fail "the commissioning check failed"
-	[ "$waited" -lt 300 ] || fail "the commissioning check did not pass within 5 minutes"
+	[ "$waited" -lt "$commission_bound" ] || fail "the commissioning check did not pass within ${commission_bound}s"
 	sleep 5
 	waited=$((waited + 5))
 done
