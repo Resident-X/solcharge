@@ -31,7 +31,10 @@ type ReplayReading struct {
 }
 
 // NewReplay is a replay of the predecessor in its solar mode on its daemon
-// defaults, its accounting only.
+// defaults, its accounting only. The totals depend only on the freshness
+// bounds Feed sets (StaleAfter, MeterInterval) and on solar mode with no grid
+// budget; the other parameters shape its commands, not the accounted energy
+// (REQ-UNOBSERVED-ENERGY-001.C2).
 func NewReplay(loc *time.Location) *Replay {
 	return &Replay{p: Params{
 		Location: loc, HardMaxCurrent: 32, StepA: 0.5, PauseMethod: PauseZeroLimit,

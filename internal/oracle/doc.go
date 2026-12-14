@@ -39,5 +39,5 @@
 // Files this repository adds: doc.go, parity_hook_test.go,
 // provenance_test.go, registry_test.go, guard_test.go,
 // recorded_days_test.go, attribution_test.go, config_defaults_test.go,
-// replay.go.
+// replay.go, replay_test.go.
 package oracle

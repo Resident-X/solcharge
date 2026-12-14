@@ -320,6 +320,10 @@ func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]
 	}
 }
 
+// energyDriftAgreement is the share of the day's meter energy the daemon's and
+// the predecessor's energy may differ by once only the gaps' meter energy is set aside.
+const energyDriftAgreement = 0.08
+
 // checkAgreesWithPredecessor is SOL-ACCT-END-TO-END.C3 on a played day.
 func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 	t.Helper()
@@ -338,11 +342,20 @@ func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 	}{
 		{"solar", load.Total.SolarWh - st.SolarWh, pd.solarWh},
 		{"import", imp - fromMeter, pd.importWh},
-		{"energy", load.Total.Sum() - st.Sum() - fromMeter, pd.energyWh},
 	} {
 		if math.Abs(c.got-c.want) > tol {
 			t.Errorf("%s: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", c.what, c.got, c.want, tol, 100*accountingAgreement, f.meterWh)
 		}
+	}
+	// The energy takes the meter's part from the gaps' own meter-versus-integrated
+	// difference, not from integratedWh, so a daemon total that drifts from the
+	// measured draw is caught here and not only by the meter-increase check
+	// (REQ-UNOBSERVED-ENERGY-001.C2). The meter also tops the daemon up outside
+	// the gaps, and no quantity independent of the integrated draw measures that,
+	// so this comparison's tolerance is the wider energyDriftAgreement of the day.
+	energy, wantEnergy := load.Total.Sum()-st.Sum()-(f.gapWh-f.gapIntegratedWh), pd.energyWh
+	if etol := energyDriftAgreement * f.meterWh; math.Abs(energy-wantEnergy) > etol {
+		t.Errorf("energy: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", energy, wantEnergy, etol, 100*energyDriftAgreement, f.meterWh)
 	}
 	t.Logf("daemon solar %.2f import %.2f energy %.2f, from the meter %.2f; predecessor %+v; tolerance %.2f", load.Total.SolarWh-st.SolarWh, imp, load.Total.Sum()-st.Sum(), fromMeter, pd, tol)
 }
