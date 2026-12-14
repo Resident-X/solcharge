@@ -3,12 +3,12 @@ type: deliverable
 category: solution
 title: A simulated day through the whole system accounts every load's energy, across a restart and a gap
 status: active
-version: 2
-text: |
+version: 3
+text: |-
   Proves, on the released system as a whole, that each load's energy is split by source, attributed by constraint and kept across restarts, rather than proving the parts one by one. A simulated day runs through the real daemon against the one simulated site and a simulated charger with a cumulative meter, with a restart in the middle of the day, a stretch where the meter link is lost, a day that crosses a clock change, and only the minimum measurement set configured. The same synthetic scenario is run through the predecessor's accounting for the comparison. A short day runs in the fast suite; the full day is marked slow.
 
-  Placement. Extend the release test rig in the daemon's command package: its start instant and zone become parameters and one played day is shared by the control test and the accounting tests, so control and accounting are proven on the same run without tying their failures together. The new accounting tests (a fast one and a slow one) read the persisted state's energy section after each run. The clock-change day starts on 2027-03-28 in Europe/London: the fast variant crosses local midnight and the change and steps coarsely through the quiet stretch; the slow variant covers the whole 23-hour local day. The predecessor replay lives in the daemon's command package through the predecessor's exported step, not in the parity package, which the predecessor's package already imports. The comparison tolerance is a named constant beside the replay, measured and no looser than one percent of the day's load energy; it is test tolerance, not site configuration.
-  Rejected: a rig below the real daemon (the criterion needs the daemon), ledger checks inside the control day (couples two proofs), a tolerance key in the tuning record, and building the scenario generator (another requirement's work).
+  Placement. Extend the release test rig in the daemon's command package: its start instant and zone become parameters and one played day is shared by the control test and the accounting tests. The new accounting tests (a fast one and a slow one) read the persisted state's energy section after each run. The clock-change day starts on 2027-03-28 in Europe/London. The predecessor replay lives in the daemon's command package as a test-only file. The oracle-import guard (TestDecisionStepOnlyThroughParityStep and TestDecisionStepGuardCatchesBypasses in internal/oracle/guard_test.go) currently refuses every import of the oracle; this slice amends the guard to admit exactly that one replay file and its own accounting-only call of the predecessor's step, and the guard's own test shows the amended guard still catches every other bypass. The comparison tolerance is a named constant beside the replay, no looser than one percent of the day's load energy.
+  Rejected: a rig below the real daemon, ledger checks inside the control day, a tolerance key in the tuning record, and building the scenario generator.
 links:
   - target: TSK-ENERGY-ACCOUNTING.C1
     type: derives-from
@@ -36,6 +36,8 @@ links:
     type: justified-by
   - target: REQ-LOCAL-TIME-001.C2
     type: targets
+  - target: DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD
+    type: justified-by
 brief_confirmation:
   confirmer: claude-sonnet-5-5 independent brief reviewer
   fingerprint: 1977ffae01f350d97a2eebcc9b55982ef1a0fff9c43c3c844a79cf4a506fe06e

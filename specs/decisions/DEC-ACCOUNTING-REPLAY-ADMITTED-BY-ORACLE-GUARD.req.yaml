@@ -1,0 +1,30 @@
+id: DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD
+type: decision
+category: tactical
+title: The oracle-import guard admits one named replay file for the whole-day accounting comparison and refuses every other reach of the predecessor
+status: active
+version: 1
+text: |
+  The daemon package's end-to-end accounting test needs the predecessor's accounting replayed over a whole simulated day's recorded decision intake. The oracle-import guard refuses every import of the oracle outside the oracle, so the replay either gets a narrow admission or the comparison stays out of the daemon's test package. The guard is amended to admit exactly one named replay file in the daemon's command package, and the guard's own test pins that every other import of the oracle and every other reach of the predecessor's decision step is still refused.
+rationale: |
+  ## Context
+  The end-to-end accounting proof must feed the predecessor's accounting the same readings the daemon decided on. The oracle-import guard exists so that no file reaches the predecessor's decision step except through the parity harness's observed hook, and it refuses every import of the oracle outside the oracle. From the daemon's test package the whole-day comparison is therefore impossible unless the guard is narrowly opened.
+
+  ## Trade-offs
+  Admitting one named replay file keeps the guard's purpose (every reach of the predecessor is observed and compared) while allowing the one proof that needs a whole day's intake replayed. A general opening would let any test bypass the comparison; a copy of the predecessor's accounting would drift from the oracle. The replay is accounting-only and never uses the predecessor's commands.
+
+  ## Reversibility
+  Cheap. The admission is one file, and it is removed together with the oracle.
+
+  ## Consequences
+  The guard's own test pins that the one file is admitted and that every other import of the oracle and every other reach of the predecessor's step is still refused, so the admission cannot widen by accident.
+options_considered:
+  - option: Admit one named replay file in the daemon's command package, with the guard's own test pinning every other refusal
+    reason_rejected: ""
+  - option: Open the guard to any test import of the oracle
+    reason_rejected: lets any test bypass the observed comparison
+  - option: Copy the predecessor's accounting into the daemon's test package
+    reason_rejected: a second copy drifts from the oracle that is the parity reference
+  - option: Drop the predecessor comparison from the end-to-end day
+    reason_rejected: leaves the whole-day parity claim unproven
+chosen: Admit one named replay file in the daemon's command package, with the guard's own test pinning every other refusal
