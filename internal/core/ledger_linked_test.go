@@ -7,6 +7,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	. "github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -76,13 +77,14 @@ func TestStaleGridAtTheFreshnessBoundNeverStartsALoad(t *testing.T) {
 	maxAge := Cfg.Site.Grid.MaxAge
 	started := func(age time.Duration) bool {
 		var st core.State
+		chk := safetycheck.New(t)
 		for i := 1; i <= 60; i++ {
 			now := At(time.Duration(i) * 5 * time.Second)
 			in := Fresh(now)
 			in.Site.Grid = R(-5000, now.Add(-age))
 			in.LoadDraw = R(0, now)
 			var d core.Decision
-			d, st = core.Decide(Cfg, in, st, now)
+			d, st = chk.Decide(Cfg, in, st, now)
 			if d.Command.W > 0 {
 				return true
 			}
@@ -106,6 +108,7 @@ func TestStaleGridAtTheFreshnessBoundNeverStartsALoad(t *testing.T) {
 func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 	run := func(edit func(*core.Inputs)) ([]core.Command, core.Ledger) {
 		var st core.State
+		chk := safetycheck.New(t)
 		var led core.Ledger
 		var cmds []core.Command
 		draw := 0.0
@@ -116,7 +119,7 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 			in.LoadDraw = R(draw, now)
 			edit(&in)
 			var d core.Decision
-			d, st = core.Decide(Cfg, in, st, now)
+			d, st = chk.Decide(Cfg, in, st, now)
 			ll := core.LedgerLoad{Name: "car", Cfg: Cfg, In: in, Next: st, Decision: d}
 			led = core.Account(led, Cfg.Site, in.Site, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
 			cmds = append(cmds, d.Command)
@@ -148,13 +151,14 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 	// near miss: without the load's own draw measured the load is never
 	// started, whatever the surplus
 	var st core.State
+	chk := safetycheck.New(t)
 	for i := 1; i <= 80; i++ {
 		now := At(time.Duration(i) * 5 * time.Second)
 		in := Fresh(now)
 		in.Site.Grid = R(-5000, now)
 		in.LoadDraw = site.Reading{}
 		var d core.Decision
-		d, st = core.Decide(Cfg, in, st, now)
+		d, st = chk.Decide(Cfg, in, st, now)
 		if d.Command.W > 0 {
 			t.Fatalf("with no measurement of its own draw the load was commanded %v W at %s", d.Command.W, now.Sub(T0))
 		}
@@ -165,6 +169,7 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 	cfg.Site.BatteryDeclared = true
 	cfg.Site.Battery = site.Bounds{MaxAge: time.Minute, Min: -10000, Max: 10000}
 	st = core.State{}
+	chk = safetycheck.New(t)
 	var cmd core.Command
 	for i := 1; i <= 80; i++ {
 		now := At(time.Duration(i) * 5 * time.Second)
@@ -174,7 +179,7 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 		in.Site.SoC = site.Reading{}
 		in.LoadDraw = R(cmd.W, now)
 		var d core.Decision
-		d, st = core.Decide(cfg, in, st, now)
+		d, st = chk.Decide(cfg, in, st, now)
 		cmd = d.Command
 	}
 	if cmd.W == 0 {

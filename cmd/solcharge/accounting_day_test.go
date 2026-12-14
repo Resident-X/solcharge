@@ -22,7 +22,7 @@ const (
 	accountingRoundingWh = 5.0
 	// accountingAgreement is how far the daemon's totals and the
 	// predecessor's may differ over a day, as a share of the day's load
-	// energy: never looser than one percent (SOL-ACCT-END-TO-END.C3).
+	// energy: never looser than one percent (REQ-UNOBSERVED-ENERGY-001.C2, DEC-PREDECESSOR-DIVERGENCES).
 	accountingAgreement = 0.01
 	// accountingAgreementCapWh keeps that tolerance meaningful on a day of
 	// many kilowatt-hours: the measured difference is a few watt-hours.
@@ -181,7 +181,7 @@ func sumLoads(l core.Ledger) (total, today core.Classes) {
 
 func near(a, b float64) bool { return math.Abs(a-b) <= accountingRoundingWh }
 
-// checkAddsUpAndClosed is SOL-ACCT-END-TO-END.C1 on a played day.
+// checkAddsUpAndClosed is REQ-SITE-MEASUREMENTS-001.C1 and REQ-IMPORT-CONSERVATION-001.C3 on a played day.
 func checkAddsUpAndClosed(t *testing.T, p *playedDay, f dayFigures) {
 	t.Helper()
 	load := p.end.Loads[accountingLoadName]
@@ -259,7 +259,7 @@ func checkAddsUpAndClosed(t *testing.T, p *playedDay, f dayFigures) {
 	}
 }
 
-// checkGapsAndLocalDay is SOL-ACCT-END-TO-END.C2 on a played day; wantDays are
+// checkGapsAndLocalDay is REQ-UNOBSERVED-ENERGY-001.C2 and REQ-LOCAL-TIME-001.C2 on a played day; wantDays are
 // the lengths of the local days the ledger is counting at the restart and at
 // the end.
 func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]time.Duration) {
@@ -320,7 +320,7 @@ func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]
 	}
 }
 
-// checkAgreesWithPredecessor is SOL-ACCT-END-TO-END.C3 on a played day.
+// checkAgreesWithPredecessor is DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD on a played day.
 func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 	t.Helper()
 	load := p.end.Loads[accountingLoadName]
@@ -378,7 +378,7 @@ func accountingFullDay() relDay {
 	return d
 }
 
-// SOL-ACCT-END-TO-END.C1, REQ-SITE-MEASUREMENTS-001.C1, JRN-UNATTENDED-DAY-001.C2, REQ-IMPORT-CONSERVATION-001.C3:
+// REQ-SITE-MEASUREMENTS-001.C1, JRN-UNATTENDED-DAY-001.C2, REQ-IMPORT-CONSERVATION-001.C3:
 // a simulated day through the daemon, with house load, a cloud, a lost
 // link, a gap in the site's measurements and a restart in the middle of it,
 // adds up, closes by constraint and survives the restart.
@@ -387,7 +387,7 @@ func TestAccountedDayAddsUpClosesAndSurvivesARestart(t *testing.T) {
 	checkAddsUpAndClosed(t, p, accountedDay(t, p))
 }
 
-// SOL-ACCT-END-TO-END.C2, REQ-UNOBSERVED-ENERGY-001.C2, REQ-LOCAL-TIME-001.C2: in the same
+// REQ-UNOBSERVED-ENERGY-001.C2, REQ-LOCAL-TIME-001.C2: in the same
 // day, energy drawn while the daemon did not observe the load is import, and
 // the day that crosses local midnight and the clock change is one local day.
 func TestAccountedDayGapEnergyIsImportAndTheClockChangeDayIsOneLocalDay(t *testing.T) {
@@ -395,7 +395,7 @@ func TestAccountedDayGapEnergyIsImportAndTheClockChangeDayIsOneLocalDay(t *testi
 	checkGapsAndLocalDay(t, p, accountedDay(t, p), [2]time.Duration{23 * time.Hour, 23 * time.Hour})
 }
 
-// SOL-ACCT-END-TO-END.C3, DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD: the
+// DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD: the
 // daemon's solar, import and energy agree with the predecessor's accounting of
 // the same readings, replayed at each of the daemon's decisions.
 func TestAccountedDayAgreesWithThePredecessor(t *testing.T) {
@@ -403,7 +403,7 @@ func TestAccountedDayAgreesWithThePredecessor(t *testing.T) {
 	checkAgreesWithPredecessor(t, p, accountedDay(t, p))
 }
 
-// SOL-ACCT-END-TO-END.C1, SOL-ACCT-END-TO-END.C2, SOL-ACCT-END-TO-END.C3: the
+// JRN-UNATTENDED-DAY-001.C2: the
 // whole 23-hour local day, midnight to midnight, on the built-in tuning.
 func TestAccountedFullLocalDay(t *testing.T) {
 	if testing.Short() {
