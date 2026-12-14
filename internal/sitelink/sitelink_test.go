@@ -34,6 +34,8 @@ site:
   import_limit_w: 0
   import_limit_time: 45s
   fallback_grace: 3m
+  import_value: 0.30
+  export_value: 0.05
   grid:
     topic: site/meter
     field: grid

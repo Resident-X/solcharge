@@ -58,10 +58,23 @@ type Interval struct {
 // was last observed, so the first reading after the restart brings in the
 // energy drawn while the system was down (REQ-UNOBSERVED-ENERGY-001.C1).
 // maxUnaccounted is the configured length of the list of intervals no meter
-// covered.
-func Restore(saved Ledger, maxUnaccounted int) Ledger {
+// covered and maxSessions that of the ended sessions kept. A session in
+// progress resumes as saved: it goes on if the load is available at the first
+// decision, and ends at the first that sees it unavailable
+// (REQ-SESSION-RECORD-001.C1). A file written before sessions existed holds
+// none. sessionLoads are the configured loads: a session saved for any other
+// load is dropped, since nothing would ever end it; one saved for a load now
+// declared always available is dropped at its first decision, which reads the
+// declaration (REQ-SESSION-RECORD-001.C1, DEF-SESSION).
+func Restore(saved Ledger, maxUnaccounted, maxSessions int, sessionLoads []string) Ledger {
 	l := saved
-	l.MaxUnaccounted = maxUnaccounted
+	l.MaxUnaccounted, l.MaxSessions = maxUnaccounted, maxSessions
+	l.Open = map[string]Session{}
+	for _, n := range sessionLoads {
+		if s, ok := saved.Open[n]; ok {
+			l.Open[n] = s
+		}
+	}
 	l.start, l.seen = nil, nil
 	l.Meters = map[string]Meter{}
 	for n, m := range saved.Meters {
@@ -191,12 +204,7 @@ func (l *Ledger) settleResidual(ld LedgerLoad, m *Meter, g float64, now, dayStar
 func (l *Ledger) addImport(name string, intendedWh, unintendedWh float64, binding Binding, today float64) {
 	e := Classes{IntendedWh: intendedWh, UnintendedWh: unintendedWh}
 	loss := Losses{UnintendedByBinding: map[Binding]float64{binding: unintendedWh}, MissedByBinding: map[Binding]float64{}}
-	t := l.Loads[name]
-	t.Total, t.TotalLosses = t.Total.plus(e, 1), t.TotalLosses.plus(loss, 1)
-	t.Today, t.TodayLosses = t.Today.plus(e, today), t.TodayLosses.plus(loss, today)
-	l.Loads[name] = t
-	l.Site.Total, l.Site.TotalLosses = l.Site.Total.plus(e, 1), l.Site.TotalLosses.plus(loss, 1)
-	l.Site.Today, l.Site.TodayLosses = l.Site.Today.plus(e, today), l.Site.TodayLosses.plus(loss, today)
+	l.add(name, e, loss, today)
 }
 
 // report adds an interval no meter could cover, newest last, keeping the

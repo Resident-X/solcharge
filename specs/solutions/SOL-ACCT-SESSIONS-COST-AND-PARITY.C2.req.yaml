@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Each load's cost is reported as its intended and unintended import each valued at the site's configured import value and its solar valued at the configured export value, for today, in total and for each session; a change in a configured value applies only to energy drawn after the change. Does not cover time-of-use tariffs (DEC-ASSUME-FLAT-TARIFF).
+text: |
+  Each load's cost is reported as its intended and unintended import each valued at the site's configured import value and its solar valued at the configured export value, for today, in total and for each session. Cost accumulates as money per interval at the values in force for that interval and is saved with the totals, so a change in a configured value applies only to energy drawn after the change and past energy is never revalued; energy attributed from the device meter while unobserved is priced the same way. The import and export values are site configuration only: both are required, each zero or more, a missing or negative one refuses the file naming the key, neither has a built-in default, and neither can be set over MQTT; the example configuration files carry placeholder values. Does not cover time-of-use tariffs (DEC-ASSUME-FLAT-TARIFF).
 links:
   - target: SOL-ACCT-SESSIONS-COST-AND-PARITY
     type: criterion-of

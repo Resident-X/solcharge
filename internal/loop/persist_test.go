@@ -26,7 +26,7 @@ func persistRig(t *testing.T, start time.Time, dir string) (*rig, *atomic.Int32)
 	t.Helper()
 	var writes atomic.Int32
 	r := newRigAt(t, start, fixture, load.Passes{"car": true}, nil, func(o *loop.Options) {
-		o.StateDir, o.WriteInterval, o.MaxUnaccounted = dir, writeEvery, 4
+		o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = dir, writeEvery, 4, 3
 		o.OnWrite = func(error) { writes.Add(1) }
 	})
 	r.site.SetHouse(simsite.Constant(500))
@@ -95,6 +95,33 @@ func TestRestartLosesAtMostTheWriteInterval(t *testing.T) {
 	// reported as an interval no meter covered, with its start and end.
 	if len(after.Unaccounted) == 0 || !after.Unaccounted[0].Start.Equal(file.Meters["car"].LastSeen) {
 		t.Errorf("the restart gap is not reported from where the load was last seen: %+v", after.Unaccounted)
+	}
+}
+
+// REQ-SESSION-RECORD-001.C1: the session in progress is kept in the energy
+// section with the totals, so after a restart it is still the same session,
+// carrying on with the energy it had; the history length is the configured one.
+func TestSessionInProgressSurvivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	r, _ := persistRig(t, t0, dir)
+	r.run(10 * time.Minute)
+	file := saved(t, dir)
+	open, ok := file.Open["car"]
+	if !ok || open.EnergyWh() <= 0 || open.EnergyWh() > file.Loads["car"].Total.Sum()+1e-6 || open.Start.IsZero() {
+		t.Fatalf("the state file holds no session in progress with its energy: %+v", file.Open)
+	}
+	if got := r.loop.Ledger().MaxSessions; got != 3 {
+		t.Errorf("history length %d, want the configured 3", got)
+	}
+
+	r2, _ := persistRig(t, t0.Add(30*time.Minute), dir)
+	if got := r2.loop.Ledger().Open["car"]; got.EnergyWh() != open.EnergyWh() || !got.Start.Equal(open.Start) {
+		t.Errorf("after the restart the session is %+v, want that written %+v", got, open)
+	}
+	r2.run(10 * time.Minute)
+	after := r2.loop.Ledger()
+	if got := after.Open["car"]; !got.Start.Equal(open.Start) || got.EnergyWh() <= open.EnergyWh() || len(after.Sessions) != 0 {
+		t.Errorf("the session did not carry on across the restart: %+v, %d ended", got, len(after.Sessions))
 	}
 }
 
@@ -227,7 +254,7 @@ func TestRestartWithMeteredDeviceTakesGapEnergyFromTheMeter(t *testing.T) {
 			car = &meteredCar{Memory: m, base: base}
 			return car
 		}, func(o *loop.Options) {
-			o.StateDir, o.WriteInterval, o.MaxUnaccounted = dir, writeEvery, 4
+			o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = dir, writeEvery, 4, 3
 		})
 		car.now = r.clock.Now
 		r.site.SetHouse(simsite.Constant(500))

@@ -1,0 +1,16 @@
+id: EVD-SOL-ACCT-SESSIONS-COST-AND-PARITY-C3-TEST
+type: evidence
+title: test evidence for SOL-ACCT-SESSIONS-COST-AND-PARITY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T08:35:00.854673Z"
+artifact:
+  kind: external
+  reference: internal/core/ledger_sessions_test.go::TestDailyTotalCoversExactlyOneLocalDayAcrossClockChanges
+  artifact_version: 28d06aeda8e0211d60ba4c44bdd97a7682328160
+attested_by: crun-99980eea0549fc48
+links:
+  - target: SOL-ACCT-SESSIONS-COST-AND-PARITY.C3
+    type: satisfies

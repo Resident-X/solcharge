@@ -66,6 +66,14 @@ site:
   # How long site or load data may stay stale before a load with no grid
   # entitlement is stopped. Required, no default.
   fallback_grace: 2m
+  # The site's tariff, in its own currency per kilowatt-hour: what a kilowatt-
+  # hour imported costs and what one exported (or forgone) is worth. Cost is
+  # reported at these values, which are placeholders. This one is the import
+  # value; 0 or more. Required, no default.
+  import_value: 0.30
+  # The value of a kilowatt-hour exported or forgone; 0 or more. Required, no
+  # default; a placeholder.
+  export_value: 0.05
   # Where the site's grid power is read from on the message broker.
   grid:
     # The broker topic the grid power is published on. Required.
@@ -276,3 +284,5 @@ loads:
 #   # How many of the latest intervals no device meter could cover are kept
 #   # for reporting.
 #   unaccounted_list_len: 20
+#   # How many ended sessions of each load are kept, the oldest dropped first.
+#   session_history_len: 20

@@ -20,6 +20,8 @@ site:
   import_limit_w: 5000
   import_limit_time: 45s
   fallback_grace: 3m
+  import_value: 0.30
+  export_value: 0.05
   grid:
     topic: meter/grid
     field: power
@@ -283,6 +285,27 @@ func TestSafetyValuesHaveNoDefault(t *testing.T) {
 	}
 }
 
+// REQ-COST-COMPONENTS-001.C2, DEC-OBJECTIVE-FORM-FIXED-VALUES-CONFIGURED,
+// DEC-ASSUME-FLAT-TARIFF: the site's import and export values are required,
+// neither has a default, each is zero or more, and a missing or negative one
+// refuses the file naming its key; both reach the core's site configuration.
+func TestTariffValuesAreRequiredAndNotNegative(t *testing.T) {
+	for _, k := range []string{"import_value", "export_value"} {
+		line := map[string]string{"import_value": "  import_value: 0.30\n", "export_value": "  export_value: 0.05\n"}[k]
+		refused(t, edit(t, line, ""), [2]string{"site." + k, "no default"})
+		refused(t, edit(t, line, "  "+k+": -0.01\n"), [2]string{"site." + k, "out of range"})
+		refused(t, edit(t, line, "  "+k+": cheap\n"), [2]string{"site." + k, "number"})
+	}
+	in := accepted(t, edit(t, "  import_value: 0.30\n", "  import_value: 0\n", "  export_value: 0.05\n", "  export_value: 0\n"))
+	if sc := in.CoreConfig(0, nominal, t0).Site; sc.ImportValue != 0 || sc.ExportValue != 0 {
+		t.Errorf("values of 0 give the core %g and %g", sc.ImportValue, sc.ExportValue)
+	}
+	sc := accepted(t, validFile).CoreConfig(0, nominal, t0).Site
+	if sc.ImportValue != 0.30 || sc.ExportValue != 0.05 {
+		t.Errorf("the core's site configuration has import %g and export %g, want the file's 0.30 and 0.05", sc.ImportValue, sc.ExportValue)
+	}
+}
+
 // protectedCharger is a test device type that declares device protections.
 func protectedCharger() device.Declaration {
 	d := device.Charger
@@ -425,8 +448,8 @@ func TestNeverRunnableCombinationRefused(t *testing.T) {
 				"  hard_limit_a: 40\n", "  hard_limit_a: "+c.siteA+"\n")
 			rep := refused(t, file, [2]string{c.path, "can never run"})
 			for _, p := range rep {
-				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 25") &&
-					strings.Contains(p.Message, "loads[0].hard_limit_a, line 24") && strings.Contains(p.Message, "site.hard_limit_a, line 4")) {
+				if p.Path == c.path && !(strings.Contains(p.Message, "loads[0].step_a, line 27") &&
+					strings.Contains(p.Message, "loads[0].hard_limit_a, line 26") && strings.Contains(p.Message, "site.hard_limit_a, line 4")) {
 					t.Errorf("the refusal does not name the step and both limits by their place: %s", p)
 				}
 			}

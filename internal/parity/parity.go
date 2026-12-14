@@ -106,6 +106,10 @@ type Tick struct {
 	PrevChange time.Time
 
 	Oracle OracleCommand
+	// Energy is the predecessor's cumulative energy accounting after the
+	// tick; nil for a tick that gives none. It is compared only for a test
+	// whose registry entry compares its accounting ([Entry.Accounts]).
+	Energy *Energy
 	// Hold is the reason the predecessor gives for its own command (its hold
 	// reason, "" for none).
 	Hold string
@@ -428,6 +432,7 @@ type Harness struct {
 
 	mu    sync.Mutex
 	tests map[testing.TB]*testStreams
+	acct  map[testing.TB]*acctTest
 	used  map[Difference]bool // the Attribution entries that matched a differing tick
 }
 
@@ -493,6 +498,12 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	d, next := s.check.Decide(cfg, in, s.state, k.Now)
 	s.state = next
 	s.ticks = append(s.ticks, record{tick: k, in: in, core: d})
+	if h.accounted(tb) {
+		h.acctTestOf(tb) // an entry that compares accounting is judged on it, even when no stream opens
+		if k.Energy != nil && !h.Follow {
+			h.account(tb, key, k, cfg, in, d, next)
+		}
+	}
 	if h.Follow {
 		s.follow(cfg, in, k)
 	}
@@ -569,29 +580,7 @@ func (h *Harness) finish(tb testing.TB) {
 		case NotCommand:
 			refusal = fmt.Sprintf("parity: oracle test %s is registered as not a command test, but it calls the decision step", name)
 		case Excluded:
-			listed, err := h.Listed()
-			var unlisted []string
-			for _, k := range entry.Keys {
-				if err == nil && !listed[k] {
-					unlisted = append(unlisted, k)
-				}
-			}
-			switch {
-			case len(entry.Keys) == 0:
-				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing no divergence key", name)
-			case err != nil:
-				refusal = fmt.Sprintf("parity: cannot read the listed divergences: %v", err)
-				divergence = fmt.Sprintf("cites %s, but the listed divergences cannot be read", quoted(entry.Keys))
-			case len(unlisted) > 0:
-				refusal = fmt.Sprintf("parity: oracle test %s is excluded citing divergence key %s, which DEC-PREDECESSOR-DIVERGENCES does not list", name, quoted(unlisted))
-				divergence = fmt.Sprintf("cites %s, which DEC-PREDECESSOR-DIVERGENCES does not list, so it rests on no listed divergence", quoted(unlisted))
-			default:
-				noun := "divergence"
-				if len(entry.Keys) > 1 {
-					noun = "divergences"
-				}
-				divergence = fmt.Sprintf("rests on the listed %s %s (DEC-PREDECESSOR-DIVERGENCES)", noun, quoted(entry.Keys))
-			}
+			refusal, divergence = h.listed(name, entry)
 		case Attributed:
 			name = tb.Name() // each recorded day is its own subtest
 			listed, err := h.Listed()
@@ -880,4 +869,36 @@ func (h *Harness) CheckAttributionUsed(tb testing.TB) {
 	for _, u := range unused {
 		tb.Error(u)
 	}
+}
+
+// listed judges an excluded test's entry: it must cite at least one key, and
+// every key it cites must be one DEC-PREDECESSOR-DIVERGENCES lists. It gives
+// the refusal, empty when the entry stands, and how the test's differences
+// are described.
+func (h *Harness) listed(name string, entry Entry) (refusal, divergence string) {
+	divergence = "none; this difference rests on no listed divergence"
+	listed, err := h.Listed()
+	var unlisted []string
+	for _, k := range entry.Keys {
+		if err == nil && !listed[k] {
+			unlisted = append(unlisted, k)
+		}
+	}
+	switch {
+	case len(entry.Keys) == 0:
+		refusal = fmt.Sprintf("parity: oracle test %s is excluded citing no divergence key", name)
+	case err != nil:
+		refusal = fmt.Sprintf("parity: cannot read the listed divergences: %v", err)
+		divergence = fmt.Sprintf("cites %s, but the listed divergences cannot be read", quoted(entry.Keys))
+	case len(unlisted) > 0:
+		refusal = fmt.Sprintf("parity: oracle test %s is excluded citing divergence key %s, which DEC-PREDECESSOR-DIVERGENCES does not list", name, quoted(unlisted))
+		divergence = fmt.Sprintf("cites %s, which DEC-PREDECESSOR-DIVERGENCES does not list, so it rests on no listed divergence", quoted(unlisted))
+	default:
+		noun := "divergence"
+		if len(entry.Keys) > 1 {
+			noun = "divergences"
+		}
+		divergence = fmt.Sprintf("rests on the listed %s %s (DEC-PREDECESSOR-DIVERGENCES)", noun, quoted(entry.Keys))
+	}
+	return refusal, divergence
 }

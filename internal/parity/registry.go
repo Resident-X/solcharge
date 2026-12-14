@@ -42,6 +42,13 @@ type Entry struct {
 	// listed divergence its differences follow from.
 	Keys  []string
 	Owner string // the owning node id, for Pending
+	// Accounts marks a test of energy accounting or sessions whose totals are
+	// compared with the core's whatever its status for the commands: the
+	// energy, the part from solar and the load-caused import, which must
+	// agree. AccountKeys are the listed divergences a test's totals rest on
+	// where they differ: the differences are then reported without failing.
+	Accounts    bool
+	AccountKeys []string
 }
 
 func (e Entry) describe() string {
@@ -80,6 +87,8 @@ const (
 	calibStep  = "calibration-at-declared-resolution"
 	afterStop  = "start-after-stop-waits-for-confirmation"
 	unplugged  = "unavailable-load-off"
+
+	deviceMeter = "energy-from-device-meter"
 )
 
 // The task criteria that own the predecessor tests of energy accounting,
@@ -126,6 +135,16 @@ func pending(owner string) Entry { return Entry{Status: Pending, Owner: owner} }
 func excluded(keys ...string) Entry { return Entry{Status: Excluded, Keys: keys} }
 
 var compared = Entry{Status: Compared}
+
+// accounted is the entry with its energy accounting compared too.
+func (e Entry) accounted() Entry { e.Accounts = true; return e }
+
+// accountedExcluding is the entry with its accounting compared except where
+// the totals rest on the listed divergences keys name.
+func (e Entry) accountedExcluding(keys ...string) Entry {
+	e.Accounts, e.AccountKeys = true, keys
+	return e
+}
 
 // quoted lists keys as "a", "a" and "b", or "a", "b" and "c".
 func quoted(keys []string) string {
@@ -392,7 +411,7 @@ var Registry = map[string]Entry{
 	"TestCalibrateOverruledBySafety":         excluded(unplugged),
 	"TestCalibrateOverruledBySafety/offline": compared,
 	"TestCalibrateOverruledBySafety/fault":   compared,
-	"TestCalibrateOverruledBySafety/target":  pending(OwnerEnergy),
+	"TestCalibrateOverruledBySafety/target":  pending(OwnerSchedule),
 	// Non-numeric inputs, and a meter interval the charger accepted, give the
 	// same commands.
 	"TestReviewResultFinite":       compared,
@@ -403,17 +422,25 @@ var Registry = map[string]Entry{
 	// predecessor does.
 	"TestVoltageFallback": compared,
 
-	// Energy accounting and sessions.
-	"TestLedgerNightNoGridData":               pending(OwnerEnergy),
-	"TestLedgerCauses":                        pending(OwnerEnergy),
-	"TestLedgerDayRollover":                   pending(OwnerEnergy),
-	"TestLedgerFastSwitchAndTinyEvents":       pending(OwnerEnergy),
-	"TestSessionTarget":                       pending(OwnerEnergy),
-	"TestTargetReachedSurvivesTransactionEnd": pending(OwnerEnergy),
-	"TestNightSessionTarget":                  pending(OwnerEnergy),
-	"TestSolarShare":                          pending(OwnerEnergy),
-	"TestSessionAccounting":                   pending(OwnerEnergy),
-	"TestSessionSurvivesCentralSystemRestart": pending(OwnerEnergy),
+	// Energy accounting and sessions: the energy, solar and load-caused
+	// import totals of each are compared whatever the test's commands. The
+	// ledger tests run the predecessor's fast mode, which the core starts at
+	// once and not without site data, and its solar creep, so their commands
+	// are excluded on the listed divergences those follow from; the session
+	// tests that feed the predecessor register readings that jump between
+	// transactions rest on the energy being accounted from the device meter.
+	// The tests of a session's target outcome belong to the work that owns
+	// requests and targets.
+	"TestLedgerNightNoGridData":               excluded(waitsSite).accounted(),
+	"TestLedgerCauses":                        excluded(rise).accounted(),
+	"TestLedgerDayRollover":                   excluded(atOnce).accounted(),
+	"TestLedgerFastSwitchAndTinyEvents":       excluded(atOnce, rise).accounted(),
+	"TestSessionTarget":                       pending(OwnerSchedule),
+	"TestTargetReachedSurvivesTransactionEnd": pending(OwnerSchedule),
+	"TestNightSessionTarget":                  pending(OwnerSchedule),
+	"TestSolarShare":                          compared.accounted(),
+	"TestSessionAccounting":                   compared.accountedExcluding(deviceMeter),
+	"TestSessionSurvivesCentralSystemRestart": compared.accountedExcluding(deviceMeter),
 
 	// Schedules.
 	"TestNightScheduleRuleWithTarget":     pending(OwnerSchedule),

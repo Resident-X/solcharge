@@ -68,6 +68,9 @@ type Tuning struct {
 	// (REQ-UNOBSERVED-ENERGY-001.C3).
 	StateWriteInterval time.Duration
 	UnaccountedListLen int
+	// SessionHistoryLen is how many ended sessions of each load are kept,
+	// the oldest dropped first (REQ-SESSION-RECORD-001.C1).
+	SessionHistoryLen int
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
@@ -124,6 +127,7 @@ var tuningRecord = []tuningEntry{
 	{"commission_energy_tolerance", 0.1, false, func(t *Tuning) any { return &t.CommissionEnergyTolerance }},
 	{"state_write_interval", time.Minute, false, func(t *Tuning) any { return &t.StateWriteInterval }},
 	{"unaccounted_list_len", 20, false, func(t *Tuning) any { return &t.UnaccountedListLen }},
+	{"session_history_len", 20, false, func(t *Tuning) any { return &t.SessionHistoryLen }},
 }
 
 // TuningKeys are the keys of every tuning value, in the record's order.

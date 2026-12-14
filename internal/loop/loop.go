@@ -72,6 +72,8 @@ type Options struct {
 	StateDir       string
 	WriteInterval  time.Duration
 	MaxUnaccounted int
+	// MaxSessions is the length of the history of ended sessions.
+	MaxSessions int
 	// OnWrite, where set, is told the outcome of each write of the state
 	// file, from the writer's own goroutine.
 	OnWrite func(error)
@@ -130,7 +132,7 @@ type Loop struct {
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log)}
-	l.ledger.MaxUnaccounted = o.MaxUnaccounted
+	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	if o.StateDir != "" {
 		l.restore()
 		l.saver = state.NewNotifyingWriter(o.StateDir, l.written)
@@ -305,7 +307,7 @@ func (l *Loop) restore() {
 		l.log.say("energy totals restart from zero at %s: no readable record: %v", l.restarted.Format(time.RFC3339), err)
 		return
 	}
-	l.ledger = core.Restore(saved, l.o.MaxUnaccounted)
+	l.ledger = core.Restore(saved, l.o.MaxUnaccounted, l.o.MaxSessions, l.o.Loads.Names())
 }
 
 // persist hands the energy section to the writer once per write interval,

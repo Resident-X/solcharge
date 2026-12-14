@@ -93,6 +93,8 @@ site:
   import_limit_w: 0
   import_limit_time: CAP_TIME
   fallback_grace: GRACE
+  import_value: 0.30
+  export_value: 0.05
   grid:
     topic: grid
     unit: W
@@ -125,6 +127,9 @@ loads:
 	if got.Load.FailSafeTime != device.Charger.FailSafe.After {
 		t.Errorf("fail-safe time %s, want the charger's declared %s", got.Load.FailSafeTime, device.Charger.FailSafe.After)
 	}
+	// The tariff is the site's own figure, set in the file with no default:
+	// it is no tuning value to compare.
+	got.Site.ImportValue, got.Site.ExportValue = 0, 0
 	got.LossBound, want.LossBound = 0, 0
 	got.Load.FailSafeTime, want.Load.FailSafeTime = 0, 0
 	if !reflect.DeepEqual(got, want) {
