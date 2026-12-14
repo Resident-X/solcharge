@@ -23,7 +23,7 @@ further named sections.
 `Loads` and `Site` (each load's and the site's energy in watt-hours by class,
 for today and in total, with their cost and unintended import and missed surplus by binding
 constraint), `Meters` (each load's device meter baseline, and the guaranteed
-draw in force, `guaranteed_w`), `Open` and `Sessions` (each load's session in
+draw in force, `guaranteed_w`, and for a gap in progress the last decision inside it, `gap_at`, the guaranteed draw it set, `gap_guaranteed_w`, and the energy covered up to it, `gap_covered_wh`; a file without them reads as zero), `Open` and `Sessions` (each load's session in
 progress and its ended sessions, the latest `session_history_len` of them, each
 with its energy by class and its cost) and `Unaccounted` (the latest
 `unaccounted_list_len` intervals no device meter could cover, each with its

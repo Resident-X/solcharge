@@ -2,11 +2,11 @@ id: SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT.C1
 type: criterion
 title: A guarantee that lapses inside a gap is credited only for the time it was in force
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  In a gap where a guaranteed draw lapses at a decision inside the gap and returns before it ends, the intended import booked for the gap is limited to the time the guarantee was in force, and the rest is unintended import, never solar; a guarantee steady across the gap and a gap that ends as the guarantee ends keep their current figures.
+  In a gap where a guaranteed draw lapses at a decision inside the gap and returns before it ends, the intended import booked for the gap is limited to the time the guarantee was in force, and the rest is unintended import, never solar. A guarantee steady across the gap keeps its current figures. A gap with no decision inside it, such as a restart, keeps the lesser of the guarantee before and after. A gap that was covered at every decision inside it, up to the decision that settles it, is credited in full for that time. A lapse seen before a restart in the middle of a gap is still counted after the restart. Midnight splitting, the gap's binding and the credit offset are unchanged.
   Out of scope: how a gap is detected and the reporting of an unaccountable gap.
 links:
   - target: SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT

@@ -446,3 +446,219 @@ func TestReportedGapsOfAMeterlessDeviceSurviveARestart(t *testing.T) {
 		t.Errorf("the restart's gap is %+v, want from the last decision before it", last)
 	}
 }
+
+// lostRun is a lost-link gap of the load "car" after a steady forced run of
+// 2000 W: a lost decision every 10 minutes from its last observed one, the
+// forced guarantee at decision i given by guarantee[i] (a lapse is a zero),
+// settled 10 s after the last by a decision whose guarantee is after, with
+// 3000 Wh on the meter over the gap. A decision 10 s later closes the
+// interval. The system restarts after decision restartAfter (none when
+// negative), with forget applied to the saved ledger first. It gives the
+// ledger before the gap and the one after.
+func lostRun(t *testing.T, guarantee []float64, after float64, restartAfter int, forget func(*core.Meter)) (core.Ledger, core.Ledger) {
+	t.Helper()
+	l, at, meter := steady(core.Ledger{}, 0, 0, 4, 1000, 2000)
+	before := l
+	at += 10*time.Minute - 10*time.Second // 10 minutes after the last observed decision
+	for i, g := range guarantee {
+		l = account(l, gapTick{at: at, drawW: 1000, lost: true, forcedW: g})
+		if i == restartAfter {
+			if forget != nil {
+				m := l.Meters["car"]
+				forget(&m)
+				l.Meters["car"] = m
+			}
+			l = restarted(t, l)
+		}
+		at += 10 * time.Minute
+	}
+	at -= 10*time.Minute - 10*time.Second
+	meter += 3000 + wh(1000)
+	r := account(l, gapTick{at: at, drawW: 1000, meterWh: meter, forcedW: after})
+	meter += wh(1000)
+	r = account(r, gapTick{at: at + 10*time.Second, drawW: 1000, meterWh: meter, forcedW: after})
+	return before, r
+}
+
+// wantGapIntended is the energy a gap's guarantee covers: the last observed
+// guarantee (2000 W) for the first 10 minutes, each lost decision's for the 10
+// minutes after it and the last one's for the 10 s to the settling decision,
+// capped by the 3000 Wh the meter showed.
+func wantGapIntended(guarantee ...float64) float64 {
+	w := 2000.0
+	for i, g := range guarantee {
+		if i == len(guarantee)-1 {
+			w += g / 60
+		} else {
+			w += g
+		}
+	}
+	return min(3000, w/6)
+}
+
+func checkGapFigures(t *testing.T, before, r core.Ledger, wantIntended float64, binding core.Binding) {
+	t.Helper()
+	b, a := before.Loads["car"], r.Loads["car"]
+	near(t, "intended import", a.Total.IntendedWh-b.Total.IntendedWh, wantIntended)
+	near(t, "total's rise", a.Total.Sum()-b.Total.Sum(), 3000+2*wh(1000))
+	near(t, "solar's rise", a.Total.SolarWh-b.Total.SolarWh, 2*wh(1000))
+	near(t, "unintended import under the gap's binding", a.TotalLosses.UnintendedByBinding[binding], 3000-wantIntended)
+	bindingsClose(t, r)
+	neverBack(t, before, r)
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2: a guarantee that lapses at a
+// decision inside a lost-link gap is credited only for the time it was in
+// force, the rest is unintended import under the lost-link binding, never
+// solar.
+func TestLapseInsideGapCreditsOnlyTheTimeInForce(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		guarantee []float64
+	}{
+		{"lapses at the second decision and stays lapsed (the probe)", []float64{2000, 0, 0, 0}},
+		{"lapses and returns inside the gap", []float64{2000, 0, 2000, 2000}},
+		{"steady across the gap keeps its figures", []float64{2000, 2000, 2000, 2000}},
+		{"covered at every decision up to the settling one", []float64{2000, 2000}},
+		{"lapsed at the first decision", []float64{0, 0, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, r := lostRun(t, tc.guarantee, 2000, -1, nil)
+			checkGapFigures(t, before, r, wantGapIntended(tc.guarantee...), core.BindingLost)
+		})
+	}
+	// boundary: the settling decision's own guarantee starts the next
+	// interval, not the gap, so it neither adds to nor takes from the gap
+	for _, after := range []float64{0, 2000, 5000} {
+		before, r := lostRun(t, []float64{2000, 0, 0}, after, -1, nil)
+		checkGapFigures(t, before, r, wantGapIntended(2000, 0, 0), core.BindingLost)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2: a lapse seen before a
+// restart in the middle of a gap is still counted after it, from the state
+// file; one written before the record existed falls back to the lesser of the
+// guarantee before and after.
+func TestLapseBeforeARestartInTheGapIsStillCounted(t *testing.T) {
+	// the lapse is at the second decision and the system restarts after it
+	before, r := lostRun(t, []float64{2000, 0, 2000, 2000}, 2000, 1, nil)
+	checkGapFigures(t, before, r, wantGapIntended(2000, 0, 0, 2000), core.BindingFailSafe)
+	// near miss: a guarantee steady across a restart in the middle is credited
+	// as if there had been none
+	before, r = lostRun(t, []float64{2000, 2000, 2000, 2000}, 2000, 1, nil)
+	checkGapFigures(t, before, r, wantGapIntended(2000, 2000, 2000, 2000), core.BindingFailSafe)
+	// boundary: a file without the in-gap record keeps the lesser of the
+	// guarantee before and after over the whole gap
+	before, r = lostRun(t, []float64{2000, 0, 2000, 2000}, 2000, 1, func(m *core.Meter) {
+		m.GapAt, m.GapGuaranteedW, m.GapCoveredWh = time.Time{}, 0, 0
+	})
+	checkGapFigures(t, before, r, min(3000, 2000.0*(40+1.0/6)/60), core.BindingFailSafe)
+}
+
+// staleRun is a gap whose in-gap decisions are observed but cannot settle it:
+// after a steady forced run of 2000 W, the load is not observed until 10
+// minutes after its last decision (lost, with the forced 2000 W still in
+// force) unless the first decision is observed (lostFirst false), then n
+// observed decisions 10 s apart with the meter stale and forced power
+// forcedW, then a usable reading 4000 Wh up. restartAfter restarts the system
+// after the i-th stale decision (none when negative). With retick each stale
+// decision is accounted twice with identical readings. It gives the ledger
+// before the gap and the one after.
+func staleRun(t *testing.T, lostFirst bool, n int, forcedW float64, restartAfter int, retick bool) (core.Ledger, core.Ledger) {
+	t.Helper()
+	l, at, meter := steady(core.Ledger{}, 0, 0, 4, 1000, 2000)
+	before := l
+	at += 10*time.Minute - 10*time.Second
+	if lostFirst {
+		l = account(l, gapTick{at: at, drawW: 1000, lost: true, forcedW: 2000})
+		at += 10 * time.Second
+	}
+	for i := 0; i < n; i++ {
+		tick := gapTick{at: at, drawW: 1000, stale: true, meterWh: meter, forcedW: forcedW}
+		l = account(l, tick)
+		if retick {
+			l = account(l, tick)
+		}
+		if i == restartAfter {
+			l = restarted(t, l)
+		}
+		at += 10 * time.Second
+	}
+	meter += 4000
+	return before, account(l, gapTick{at: at, drawW: 1000, meterWh: meter})
+}
+
+func stale(t *testing.T, before, r core.Ledger, wantIntended float64, binding core.Binding) {
+	t.Helper()
+	b, a := before.Loads["car"], r.Loads["car"]
+	near(t, "intended import", a.Total.IntendedWh-b.Total.IntendedWh, wantIntended)
+	solar := a.Total.SolarWh - b.Total.SolarWh
+	// Never solar: the meter's 4000 Wh is the whole rise, and solar takes only
+	// what the measured 1000 W gave over at most 41 minutes (about 683 Wh).
+	if solar > 700 {
+		t.Errorf("solar rose by %.1f Wh: unobserved energy was booked as solar", solar)
+	}
+	near(t, "total's rise", a.Total.Sum()-b.Total.Sum(), 4000)
+	near(t, "unintended import under the gap's binding", a.TotalLosses.UnintendedByBinding[binding], 4000-solar-wantIntended)
+	bindingsClose(t, r)
+	neverBack(t, before, r)
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2: a lapse at an observed
+// decision whose meter reading cannot settle the gap is booked like one at an
+// unobserved decision, through the same stretch bookkeeping.
+func TestLapseAtObservedStaleDecisionsInsideGapIsCounted(t *testing.T) {
+	// the reviewer's scenario: 2000 W lost stretch, then 30 minutes of
+	// observed stale decisions with no guarantee: 10 minutes at 2000 W and the
+	// lost decision's 10 s, not the 40 minutes the last lost decision held
+	before, r := staleRun(t, true, 180, 0, -1, false)
+	want := 2000.0 * (10*60 + 10) / 3600
+	stale(t, before, r, want, core.BindingLost)
+	// the same sequence with each decision re-ticked on identical readings
+	// does not change a figure
+	before2, r2 := staleRun(t, true, 180, 0, -1, true)
+	stale(t, before2, r2, want, core.BindingLost)
+	// near miss: a guarantee that holds through the stale decisions is
+	// credited for all of it
+	before, r = staleRun(t, true, 180, 2000, -1, false)
+	stale(t, before, r, 2000.0*(10*60+10+1800)/3600, core.BindingLost)
+	// boundary: one observed stale decision with no guarantee
+	before, r = staleRun(t, true, 1, 0, -1, false)
+	stale(t, before, r, want, core.BindingLost)
+	// no lost decision before the stale ones: the guarantee before the gap
+	// covers up to the first decision, none after
+	before, r = staleRun(t, false, 180, 0, -1, false)
+	stale(t, before, r, 2000.0*10*60/3600, core.BindingFailSafe)
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2: a restart's downtime
+// credits the lesser guarantee before and after, an observed stale decision
+// after it books the lapse once, and a restart in the middle of stale
+// decisions keeps what they recorded.
+func TestLapseAfterARestartAtObservedStaleDecisionsIsCounted(t *testing.T) {
+	// restart right away: 10 minutes of downtime, first decision lapsed
+	// first decision after a restart is observed and stale (lapsed)
+	l, at, meter := steady(core.Ledger{}, 0, 0, 4, 1000, 2000)
+	before := l
+	l = restarted(t, l)
+	at += 10*time.Minute - 10*time.Second
+	for i := 0; i < 180; i++ {
+		l = account(l, gapTick{at: at, drawW: 1000, stale: true, meterWh: meter})
+		at += 10 * time.Second
+	}
+	r := account(l, gapTick{at: at, drawW: 1000, meterWh: meter + 4000})
+	stale(t, before, r, 0, core.BindingFailSafe)
+	// same, with the guarantee held: the downtime and the stale decisions are
+	// all covered
+	l = restarted(t, before)
+	at = 4*10*time.Second + 10*time.Minute - 10*time.Second
+	for i := 0; i < 180; i++ {
+		l = account(l, gapTick{at: at, drawW: 1000, stale: true, meterWh: meter, forcedW: 2000})
+		at += 10 * time.Second
+	}
+	r = account(l, gapTick{at: at, drawW: 1000, meterWh: meter + 4000})
+	stale(t, before, r, 2000.0*(10*60+1800)/3600, core.BindingFailSafe)
+	// a restart after the 5th stale decision keeps the lapse recorded before it
+	before, r = staleRun(t, true, 180, 0, 4, false)
+	stale(t, before, r, 2000.0*(10*60+10)/3600, core.BindingFailSafe)
+}

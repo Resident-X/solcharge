@@ -1,0 +1,24 @@
+id: SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL
+type: deliverable
+category: solution
+title: A start refused for the minimum off time reaches the load as no level above off
+status: active
+version: 1
+text: |
+  Restores the device-protection guarantee at the load interface for a refused start. When the gate has commanded a stop and the load's reports have not yet shown it stopped, a start refused for the minimum off time is substituted by a hold at the floor level and delivered to the load; a charger that has already paused then resumes inside its minimum off time (found by the cold review of the commissioning wait, which saw a 6 A command reach the charger one second after the stop). A fresh process that finds the load stopped is unaffected; the window is a few seconds after the system itself commands a stop.
+
+  Placement: in the gate's judgement of a refused start (internal/core load interface, the branch that substitutes a hold at the floor for a load whose run state is not yet seen stopped), a refusal for the protection never delivers a level above off; a load still answering its stop is sent the stop again. Whether a start is allowed stays judged only by the one gate. Tests: a start offered one second after a commanded stop, before the reports show it stopped, delivers no level at or above the floor (positive); the same start offered once the protection allows it is delivered (near-miss); a start offered exactly at the minimum off time is delivered (boundary). Out of scope: the commissioning check's own wait.
+rationale: |-
+  ## Why
+  OBL-SAFETY-001.C6 requires device protections to hold under every input sequence; a refused start must never resume a load that was just stopped.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C6
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by

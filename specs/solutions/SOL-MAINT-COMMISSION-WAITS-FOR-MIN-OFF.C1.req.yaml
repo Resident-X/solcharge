@@ -1,12 +1,12 @@
 id: SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF.C1
 type: criterion
-title: A stopped load with a minimum off time is commissioned once its protection allows the first start
+title: A stopped load with a minimum off time is commissioned once its protection allows each start
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  A load found stopped that declares a minimum off time passes the check once the protection allows its first start, is not started before then, and is started exactly when allowed; a protection that never allows it within the bound ends the check naming that reason. Scope: commissioning check tests and the check's first-start handling.
+text: |-
+  A load found stopped that declares a minimum off time passes the check once the protection allows each start the check makes, is not started before then, and is started at the first poll at or after the protection allows it; a protection that does not allow a start within the bound (the declared minimum off time plus two report intervals) ends the check with the not-ready finding naming the device protection. The check prints one waiting line when a wait begins. Scope: commissioning check tests and the check's start handling.
 links:
   - target: SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF
     type: criterion-of

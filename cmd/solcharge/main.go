@@ -387,7 +387,8 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 			continue
 		}
 		say(stderr, "commissioning the simulated charger of load %s before controlling it\n", ld.Name)
-		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep})
+		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep,
+			Notify: func(l string) { say(stderr, "%s\n", l) }})
 		say(stderr, "%s", commission.Report(ld.Name, rec))
 		sec.Loads[ld.Name] = rec
 		if !rec.Passed {
@@ -510,7 +511,8 @@ func commissionLoads(path string, inst *config.Installation, only string, stdout
 	defer cancel()
 	code := exitOK
 	for _, name := range names {
-		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: name, Sleep: sleep})
+		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: name, Sleep: sleep,
+			Notify: func(l string) { say(stdout, "%s\n", l) }})
 		say(stdout, "%s", commission.Report(name, rec))
 		sec.Loads[name] = rec
 		if !rec.Passed {
