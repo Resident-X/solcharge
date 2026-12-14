@@ -1,0 +1,12 @@
+id: SOL-BENCH-BATTERY-SURPLUS-SCENARIOS.C1
+type: criterion
+title: Charging power is offered as surplus once priority allows
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In a battery scenario with the grid connection balanced and the battery charging, the load is offered the battery's charging power as surplus once the battery's place in the priority order allows. Out of scope: any command to the battery itself.
+links:
+  - target: SOL-BENCH-BATTERY-SURPLUS-SCENARIOS
+    type: criterion-of

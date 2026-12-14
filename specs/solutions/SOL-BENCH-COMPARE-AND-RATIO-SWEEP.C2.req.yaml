@@ -1,0 +1,12 @@
+id: SOL-BENCH-COMPARE-AND-RATIO-SWEEP.C2
+type: criterion
+title: A difference within the configured tolerance is reported as no change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A difference within the configured tolerance is reported as no change, and a difference beyond it is reported as a change, tested at both sides of the tolerance. Excluded: choosing tolerance values, which are configuration.
+links:
+  - target: SOL-BENCH-COMPARE-AND-RATIO-SWEEP
+    type: criterion-of

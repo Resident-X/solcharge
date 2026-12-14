@@ -1,0 +1,27 @@
+id: SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS
+type: deliverable
+category: solution
+title: Battery scenarios prove battery cover is never solar and is reported per load
+status: active
+version: 1
+text: |
+  Generated battery scenarios prove the ledger never counts battery-covered energy as solar and reports it per load for today and in total.
+links:
+  - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: REQ-BATTERY-ACCOUNTING-001.C1
+    type: targets
+  - target: REQ-BATTERY-ACCOUNTING-001.C2
+    type: targets
+  - target: SOL-BENCH-SCENARIO-GENERATOR
+    type: depends-on
+  - target: TSK-BENCHMARK.C1
+    type: derives-from

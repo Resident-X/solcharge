@@ -1,0 +1,25 @@
+id: SOL-BENCH-SCENARIO-GENERATOR
+type: deliverable
+category: solution
+title: Seeded scenario generator covering the stated condition classes
+status: active
+version: 1
+text: |
+  A self-contained, fixed-order seeded generator builds reproducible scenarios of every stated condition class and runs them on the simulated site and core in virtual time.
+links:
+  - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: REQ-SCENARIO-GENERATOR-001.C1
+    type: targets
+  - target: REQ-SCENARIO-GENERATOR-001.C2
+    type: targets
+  - target: REQ-SCENARIO-GENERATOR-001.C3
+    type: targets
+  - target: TSK-BENCHMARK.C1
+    type: derives-from

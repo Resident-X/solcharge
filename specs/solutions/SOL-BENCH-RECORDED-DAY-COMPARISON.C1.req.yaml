@@ -1,0 +1,12 @@
+id: SOL-BENCH-RECORDED-DAY-COMPARISON.C1
+type: criterion
+title: Candidate and baseline are compared on generated and recorded days with noise marked
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Running the benchmark on a candidate and a baseline reports their difference on the generated set and on any recorded days available, marks differences within noise, and reports whether real and generated days rank the change the same way. Out of scope: any recorded data inside the repository.
+links:
+  - target: SOL-BENCH-RECORDED-DAY-COMPARISON
+    type: criterion-of

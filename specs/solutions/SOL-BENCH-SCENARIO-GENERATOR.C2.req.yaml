@@ -1,0 +1,12 @@
+id: SOL-BENCH-SCENARIO-GENERATOR.C2
+type: criterion
+title: The generated set covers every stated condition class
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The set contains clear, broken-cloud and overcast days across the year; steady, spiking and cycling house load; stale, missing, repeated, implausible and late measurements; sites with and without a battery; and loads of both control shapes that come and go with demands of every grid allowance, and a test fails when any listed class has no scenario. Does not cover the benchmark score or battery behaviour assertions.
+links:
+  - target: SOL-BENCH-SCENARIO-GENERATOR
+    type: criterion-of
