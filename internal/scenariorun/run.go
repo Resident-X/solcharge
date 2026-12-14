@@ -1,0 +1,225 @@
+// Package scenariorun plays one generated scenario ([scenario.Scenario]) to
+// the end of its day on the one simulated site ([simsite], DEC-ONE-SIMULATED-SITE)
+// with the real core and its energy ledger, on a virtual clock. It reads no
+// wall clock: time moves only as the run advances it.
+package scenariorun
+
+import (
+	"fmt"
+	"io"
+	"math"
+	"sync/atomic"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/device"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/load/loadtest"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/scenario"
+	"github.com/Resident-X/solcharge/internal/simsite"
+)
+
+// MeterEvery is how often the simulated site meter delivers.
+const MeterEvery = 10 * time.Second
+
+// Day is the length of the day a scenario runs.
+const Day = 24 * time.Hour
+
+const installation = `broker:
+  url: tcp://broker.invalid:1883
+site:
+  zone: UTC
+  hard_limit_a: 40
+  import_limit_w: 0
+  import_limit_time: 45s
+  fallback_grace: 3m
+  import_value: 0.30
+  export_value: 0.05
+  grid:
+    topic: meter/grid
+    unit: W
+    freshness: 50s
+    plausible: {min_w: -20000, max_w: 20000}
+ocpp:
+  listen: ":8887"
+state_dir: /var/lib/solcharge
+loads:
+  - name: car
+    type: ocpp-charger
+    variant: single-phase
+    hard_limit_a: 20
+    fail_safe_confirm_time: 90s
+    charge_point_id: cp-1
+    draw:
+      freshness: 25s
+      plausible: {min_w: -40, max_w: 9000}
+`
+
+// Result is what a played day left.
+type Result struct {
+	Start, End time.Time
+	// Ledger is the energy ledger at the end of the day.
+	Ledger core.Ledger
+	// Decisions is how many decisions the core took.
+	Decisions int
+	// Delivered counts the fault kinds the meter delivered, by name: every
+	// reading it delivered of that kind, and for a silent meter the
+	// deliveries it left out.
+	Delivered map[scenario.FaultKind]int
+}
+
+// step is the core with the scenario's allowance in force and a count of its
+// decisions.
+type step struct {
+	loop.Core
+	minimumPower bool
+	n            *atomic.Int64
+}
+
+func (s step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
+	s.n.Add(1)
+	if s.minimumPower {
+		in.AllowanceW = cfg.Load.FloorW // DEC-DEMAND-ALLOWANCE-MINIMUM-POWER: the floor
+	}
+	return s.Core.Decide(cfg, in, prev, now)
+}
+
+// Start is the virtual time a scenario's day begins.
+func Start(sc scenario.Scenario) time.Time {
+	return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, sc.DayOfYear-1)
+}
+
+// Run plays the scenario from the start of its day to the end of it.
+func Run(sc scenario.Scenario) (Result, error) { return RunWindow(sc, 0, Day) }
+
+// RunWindow plays the part of the scenario's day from offset from to offset to
+// (both from the start of the day), with the scenario's faults, visits and
+// weather at their day times. The full-day Run is the window 0 to Day; a
+// shorter window keeps a few-scenario subset inside the fast suite.
+func RunWindow(sc scenario.Scenario, from, to time.Duration) (Result, error) {
+	inst, rep := config.Parse([]byte(installation), device.Compiled())
+	if len(rep) > 0 {
+		return Result{}, fmt.Errorf("the simulated installation: %s", rep.Error())
+	}
+	day := Start(sc)
+	start := day.Add(from)
+	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
+	c := simsite.NewVirtual(start)
+	s := simsite.New(c)
+
+	s.SetHouse(house(sc, day))
+	s.SetSolar(solar(sc, day))
+	if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
+		s.SetBatteryFollowing(float64(sc.BatteryChargeW), float64(sc.BatteryDischargeW))
+	}
+	kinds := map[scenario.FaultKind]simsite.FaultKind{scenario.Stale: simsite.FaultSilent, scenario.Missing: simsite.FaultMissing,
+		scenario.Repeated: simsite.FaultRepeated, scenario.Implausible: simsite.FaultImplausible, scenario.Late: simsite.FaultLate}
+	var faults []simsite.MeterFault
+	for _, f := range sc.Faults {
+		k, ok := kinds[f.Kind]
+		if !ok {
+			return Result{}, fmt.Errorf("scenario %s: no site fault for kind %q", sc.ID(), f.Kind)
+		}
+		faults = append(faults, simsite.MeterFault{Kind: k, From: at(f.StartS), To: at(f.StartS + f.DurS),
+			Lag: time.Duration(f.LagS) * time.Second})
+	}
+	s.SetMeterFaults(faults)
+
+	car := loadtest.Following(c.Now, start.Add(-time.Hour))
+	car.Set(func(r *load.Report) { r.Available = false })
+	s.Register(car)
+	loads, err := load.New(inst, c, s, map[string]load.Driver{"car": car})
+	if err != nil {
+		return Result{}, err
+	}
+	n := &atomic.Int64{}
+	lp := loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: io.Discard, Passes: load.Passes{"car": true},
+		Steps: func(string) loop.Step {
+			return step{minimumPower: sc.Allowance == scenario.MinimumPower, n: n}
+		}})
+	for _, v := range sc.Visits {
+		if !at(v.DepartS).After(start) {
+			continue // left before the window opens
+		}
+		if arrive := at(v.ArriveS).Sub(start); arrive > 0 {
+			c.AfterFunc(arrive, func() { car.Set(func(r *load.Report) { r.Available = true }) })
+		} else {
+			car.Set(func(r *load.Report) { r.Available = true }) // already there when the window opens
+		}
+		c.AfterFunc(at(v.DepartS).Sub(start), func() {
+			car.Set(func(r *load.Report) { r.Available, r.Draw.Value = false, 0 })
+		})
+	}
+
+	res := Result{Start: start, Delivered: map[scenario.FaultKind]int{}}
+	var prev site.Reading
+	delivered := 0
+	stop := s.Meter(MeterEvery, func(r site.Reading) {
+		delivered++
+		switch {
+		case !r.SourceAvailable:
+			res.Delivered[scenario.Missing]++
+		case math.Abs(r.Value) >= simsite.ImplausibleW:
+			res.Delivered[scenario.Implausible]++
+		case r.Received.Sub(r.SourceTime) > 0:
+			if r.SourceTime.Equal(prev.SourceTime) {
+				res.Delivered[scenario.Repeated]++
+			} else {
+				res.Delivered[scenario.Late]++
+			}
+		}
+		prev = r
+		lp.Measured()
+	})
+	lp.Start()
+	c.Advance(to - from)
+	stop()
+	res.End = c.Now()
+	res.Ledger = lp.Ledger()
+	lp.Stop()
+	res.Decisions = int(n.Load())
+	if silent := int((to-from)/MeterEvery) - delivered; silent > 0 {
+		res.Delivered[scenario.Stale] = silent
+	}
+	return res, nil
+}
+
+// house is the house load: the base, the events' watts while each lasts, and
+// the cycling load's watts for the on part of each period.
+func house(sc scenario.Scenario, start time.Time) simsite.Profile {
+	return func(t time.Time) float64 {
+		s := int(t.Sub(start) / time.Second)
+		w := sc.HouseBaseW
+		for _, e := range sc.HouseEvents {
+			if s >= e.StartS && s < e.StartS+e.DurS {
+				w += e.Size
+			}
+		}
+		if sc.CyclePeriodS > 0 && s >= sc.CycleFromS && (s-sc.CycleFromS)%sc.CyclePeriodS < sc.CycleOnS {
+			w += sc.CycleW
+		}
+		return float64(w)
+	}
+}
+
+// solar is the generation: a half sine between sunrise and sunset at the
+// day's peak, scaled by the sky and by each cloud's loss while it lasts.
+func solar(sc scenario.Scenario, start time.Time) simsite.Profile {
+	return func(t time.Time) float64 {
+		s := int(t.Sub(start) / time.Second)
+		if s <= sc.SunriseS || s >= sc.SunsetS {
+			return 0
+		}
+		w := float64(sc.PeakW) * math.Sin(math.Pi*float64(s-sc.SunriseS)/float64(sc.SunsetS-sc.SunriseS))
+		w *= float64(sc.SkyPct) / 100
+		for _, e := range sc.Clouds {
+			if s >= e.StartS && s < e.StartS+e.DurS {
+				w *= float64(100-e.Size) / 100
+			}
+		}
+		return w
+	}
+}

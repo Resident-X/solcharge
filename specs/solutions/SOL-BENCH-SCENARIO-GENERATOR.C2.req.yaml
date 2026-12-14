@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  The set contains clear, broken-cloud and overcast days across the year; steady, spiking and cycling house load; stale, missing, repeated, implausible and late measurements; sites with and without a battery; and loads of both control shapes that come and go with demands of every grid allowance, and a test fails when any listed class has no scenario. Does not cover the benchmark score or battery behaviour assertions.
+  The set contains clear, broken-cloud and overcast days at midwinter, an equinox and midsummer; steady, spiking and cycling house load; stale, missing, repeated, implausible and late measurements; sites with and without a battery; and a continuous load that comes and goes with the surplus-only and minimum-power allowances. Each axis value appears in at least one named class, and a test fails when any listed value has no scenario. Does not cover discrete loads, several loads or the grid-first and by-deadline allowances (the multi-load work adds them), nor the benchmark score or battery behaviour assertions.
 links:
   - target: SOL-BENCH-SCENARIO-GENERATOR
     type: criterion-of

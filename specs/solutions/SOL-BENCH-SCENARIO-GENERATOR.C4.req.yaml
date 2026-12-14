@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Any generated scenario runs to the end of its day on the one simulated site with the real core and its ledger on the injected virtual clock, with no wall-clock reads, and a few-scenario subset stays within the fast suite while the full set is marked slow. Not in scope: scoring or sweeping.
+text: |
+  Any generated scenario runs to the end of its day on the one simulated site, which delivers the scenario's measurement faults, with the real core and its ledger on the injected virtual clock and no wall-clock reads; a few-scenario subset stays within the fast suite while the full set is marked slow. Not in scope: scoring or sweeping.
 links:
   - target: SOL-BENCH-SCENARIO-GENERATOR
     type: criterion-of

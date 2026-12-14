@@ -3,9 +3,15 @@ type: deliverable
 category: solution
 title: Seeded scenario generator covering the stated condition classes
 status: active
-version: 1
+version: 2
 text: |
-  A self-contained, fixed-order seeded generator builds reproducible scenarios of every stated condition class and runs them on the simulated site and core in virtual time.
+  A self-contained, fixed-order seeded generator builds reproducible scenarios of every stated condition class that the single continuous load can run today, and runs them on the one simulated site and the real core in virtual time.
+
+  A scenario is named by a condition class and an integer seed, written `<class>/<seed>`. A condition class is a named preset that fixes one value on every axis (sky and season, house load, measurement quality, battery); the set covers the classes when each axis value appears in at least one class, not the full cross product. The sky axis covers midwinter, an equinox and midsummer. The loads axis covers one continuous load that comes and goes, with the allowances the core has today (surplus only and minimum power). Discrete loads, several loads and the grid-first and by-deadline allowances belong to the multi-load work, which extends this generator (it targets the same requirement criterion).
+
+  A scenario is held as integers only (watts, seconds, day of year), drawn from the package's own integer random sequence, so it cannot differ between platforms through floating-point fusing; the profiles are evaluated from those integers at run time. Its serialised form and digest are the identity checked on both platforms.
+
+  The generator is a new pure package that every benchmark solution reuses: no I/O, no wall clock. The simulated site is extended, not forked, to deliver the five measurement faults (stale, missing, repeated, implausible, late) from the scenario's fault schedule.
 links:
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
@@ -23,3 +29,11 @@ links:
     type: targets
   - target: TSK-BENCHMARK.C1
     type: derives-from
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: eab5231ac6ec3ff80d5708868d846504e367b39043e2ee74286f855c2e4bc684
+  gating_profile: ""

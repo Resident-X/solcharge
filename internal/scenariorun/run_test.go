@@ -1,0 +1,161 @@
+package scenariorun_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/scenario"
+	"github.com/Resident-X/solcharge/internal/scenariorun"
+)
+
+// The fast tests play the morning window of the day, which holds every
+// generated fault; the full set plays the whole day.
+const (
+	windowFrom = 6*time.Hour + 30*time.Minute
+	windowTo   = 11 * time.Hour
+)
+
+func play(t *testing.T, id string) scenariorun.Result { return playFor(t, id, windowFrom, windowTo) }
+
+func playDay(t *testing.T, id string) scenariorun.Result { return playFor(t, id, 0, scenariorun.Day) }
+
+func playFor(t *testing.T, id string, from, to time.Duration) scenariorun.Result {
+	t.Helper()
+	sc, err := scenario.Generate(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := scenariorun.RunWindow(sc, from, to)
+	if err != nil {
+		t.Fatalf("%s: %v", id, err)
+	}
+	if got := r.End.Sub(r.Start); got != to-from {
+		t.Errorf("%s: the run lasted %s, want %s", id, got, to-from)
+	}
+	if r.Ledger.At.Before(r.End.Add(-time.Minute)) {
+		t.Errorf("%s: the ledger stopped at %s, before the day's end %s", id, r.Ledger.At, r.End)
+	}
+	if r.Decisions < int((to-from)/scenariorun.MeterEvery)/2 {
+		t.Errorf("%s: only %d decisions in the run", id, r.Decisions)
+	}
+	return r
+}
+
+// delivered is how many readings of the fault kind the day's meter delivered.
+func delivered(r scenariorun.Result, k scenario.FaultKind) int { return r.Delivered[k] }
+
+// onlyItsFaults checks the site delivered the scenario's measurement faults
+// and no others.
+func onlyItsFaults(t *testing.T, id string, r scenariorun.Result) {
+	t.Helper()
+	sc, err := scenario.Generate(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []scenario.FaultKind{scenario.Stale, scenario.Missing, scenario.Repeated, scenario.Implausible, scenario.Late} {
+		want := len(sc.Faults) > 0 && sc.Faults[0].Kind == k
+		if got := delivered(r, k) > 0; got != want {
+			t.Errorf("%s: %d %s readings delivered, scenario has %s faults: %v", id, delivered(r, k), k, k, want)
+		}
+	}
+}
+
+// Each fast test below runs one scenario, the morning window of a virtual day that holds
+// every fault, well inside the per-test budget; the fault kinds are spread across them so the subset
+// exercises each kind once, and the full set is the slow test further down.
+
+// REQ-SCENARIO-GENERATOR-001.C2, DEC-ONE-SIMULATED-SITE: a scenario runs to the end of its day on the
+// one simulated site with the real core and its ledger on the virtual clock,
+// and the site delivers the scenario's measurement faults and no others.
+func TestFastSubsetClearDayRunsWithNoFaults(t *testing.T) {
+	onlyItsFaults(t, "clear-summer/1", play(t, "clear-summer/1"))
+}
+
+func TestFastSubsetStaleMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-stale/1", play(t, "meter-stale/1"))
+}
+
+func TestFastSubsetMissingMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-missing/1", play(t, "meter-missing/1"))
+}
+
+func TestFastSubsetRepeatedMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-repeated/1", play(t, "meter-repeated/1"))
+}
+
+func TestFastSubsetImplausibleMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-implausible/1", play(t, "meter-implausible/1"))
+}
+
+func TestFastSubsetLateMeterIsDelivered(t *testing.T) {
+	onlyItsFaults(t, "meter-late/1", play(t, "meter-late/1"))
+}
+
+// DEC-ONE-SIMULATED-SITE: on a clear summer day the real core serves the load
+// from the surplus: the ledger shows its energy.
+func TestRealCoreServesTheLoad(t *testing.T) {
+	a := play(t, "clear-summer/2")
+	if got := a.Ledger.Loads["car"].Total.Sum(); !(got > 500) {
+		t.Errorf("the load's day total shows %v Wh", got)
+	}
+}
+
+// REQ-SCENARIO-GENERATOR-001.C1, DEC-ONE-SIMULATED-SITE: a replay of the same
+// identifier gives the same ledger. It runs the day twice, so it is slow.
+func TestReplayGivesTheSameLedger(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: two whole days; runs in the daily full run and on demand")
+	}
+	a, b := playDay(t, "clear-summer/2"), playDay(t, "clear-summer/2")
+	if a.Ledger.Site.Total != b.Ledger.Site.Total || a.Ledger.Loads["car"].Total != b.Ledger.Loads["car"].Total || a.Decisions != b.Decisions {
+		t.Errorf("one identifier gave two different days: %+v / %+v", a.Ledger.Site.Total, b.Ledger.Site.Total)
+	}
+}
+
+// DEC-LAYERED-PURE-DECISION-CORE: the run reads no wall clock: nothing in the
+// runner or the generator calls the real clock through the time package.
+func TestRunnerReadsNoWallClock(t *testing.T) {
+	banned := map[string]bool{"Now": true, "Since": true, "Until": true, "Sleep": true, "After": true, "Tick": true,
+		"NewTimer": true, "NewTicker": true, "AfterFunc": true}
+	for _, dir := range []string{".", "../scenario"} {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		for _, p := range files {
+			if strings.HasSuffix(p, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), p, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					if x, ok := sel.X.(*ast.Ident); ok && x.Name == "time" && banned[sel.Sel.Name] {
+						t.Errorf("%s reads the real clock: time.%s", p, sel.Sel.Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+}
+
+// REQ-SCENARIO-GENERATOR-001.C2, DEC-ONE-SIMULATED-SITE: every generated scenario of every class, over
+// several seeds, runs to the end of its day. It is the full set, so it runs in
+// the daily full run and on demand, not in the fast suite.
+func TestEveryClassRunsToEndOfDay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: every class at several seeds, a whole day each in virtual time; runs in the daily full run and on demand")
+	}
+	for _, c := range scenario.Classes() {
+		for seed := 1; seed <= 3; seed++ {
+			id := c.Name + "/" + strconv.Itoa(seed)
+			onlyItsFaults(t, id, playDay(t, id))
+		}
+	}
+}
