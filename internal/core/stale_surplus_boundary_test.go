@@ -21,11 +21,18 @@ const surplusW = 6000.0
 
 // raisedFrom is the peak command reached over ticks decisions, 5 s apart from
 // at, of a load that obeys its command and whose grid reading shows an export
-// of surplusW more than it draws, received age before each decision; spoil
-// edits each tick's inputs further.
+// of surplusW more than it draws, received age before each decision.
 func raisedFrom(c *safetycheck.Check, cfg core.Config, st core.State, at time.Time, ticks int, age time.Duration,
-	base func(now time.Time, drawW float64) core.Inputs, spoil func(in *core.Inputs, now time.Time)) float64 {
-	var peak float64
+	base func(now time.Time, drawW float64) core.Inputs) float64 {
+	peak, _ := decidedFrom(c, cfg, st, at, ticks, age, base, nil)
+	return peak
+}
+
+// decidedFrom is [raisedFrom] with each tick's inputs edited further by spoil,
+// and it reports as well how many of the decisions named the stale
+// measurements as their binding constraint, where surplus counts as zero.
+func decidedFrom(c *safetycheck.Check, cfg core.Config, st core.State, at time.Time, ticks int, age time.Duration,
+	base func(now time.Time, drawW float64) core.Inputs, spoil func(in *core.Inputs, now time.Time)) (peak float64, stale int) {
 	cmd := st.Command.W
 	for i := 1; i <= ticks; i++ {
 		now := at.Add(time.Duration(i) * 5 * time.Second)
@@ -38,8 +45,11 @@ func raisedFrom(c *safetycheck.Check, cfg core.Config, st core.State, at time.Ti
 		d, st = c.Decide(cfg, in, st, now)
 		cmd = d.Command.W
 		peak = math.Max(peak, cmd)
+		if d.Binding == core.BindingStale {
+			stale++
+		}
 	}
-	return peak
+	return peak, stale
 }
 
 // steadyLoop is the closed-loop load brought to a steady 2000 W under cfg,
@@ -67,7 +77,7 @@ func TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound(t *testing.T) {
 				in := coretest.Fresh(now)
 				in.LoadDraw = coretest.R(w, now)
 				return in
-			}, nil)
+			})
 		}
 		if got := peak(maxAge - time.Nanosecond); got <= 2000 {
 			t.Fatalf("surplus a nanosecond inside the bound left the load at %v W: the case proves nothing", got)
@@ -90,7 +100,7 @@ func TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound(t *testing.T) {
 				in.LoadDraw = coretest.R(w, now)
 				in.Site.Battery = coretest.R(0, now.Add(-age))
 				return in
-			}, nil)
+			})
 		}
 		if got := peak(bMax - time.Nanosecond); got <= 2000 {
 			t.Fatalf("a battery reading a nanosecond inside its bound left the load at %v W: the case proves nothing", got)
@@ -112,7 +122,7 @@ func TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound(t *testing.T) {
 				in.LoadDraw = coretest.R(w, now)
 				in.Site.Battery = coretest.R(0, now.Add(-age))
 				return in
-			}, nil)
+			})
 		}
 		if got := peak(bMax - time.Nanosecond); got <= 0 {
 			t.Fatal("a battery reading a nanosecond inside its bound never started the load: the case proves nothing")
@@ -143,7 +153,7 @@ func TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound(t *testing.T) {
 				in := drawing(now, w)
 				in.RunState = protect.Running
 				return in
-			}, nil))
+			}))
 		}
 		if got := peak(maxAge - time.Nanosecond); got <= floor {
 			t.Fatalf("surplus a nanosecond inside the bound left the restarted load at %v W: the case proves nothing", got)

@@ -132,43 +132,48 @@ func TestImportIsFiledUnderTheBindingInForceAtTheIntervalStart(t *testing.T) {
 }
 
 // JRN-UNATTENDED-DAY-001.C2: the bindings import is filed under are those of
-// real decisions: a load run through the decision step by a surplus that then
-// disappears has its import filed only under bindings the decision step
-// actually named, none of it left unattributed, and under more than the
-// fail-safe constraint. Filing everything under one constraint, or under none,
-// fails.
+// real decisions, interval by interval: a load run through the decision step
+// by a surplus that then disappears has each 5 s interval's import filed under
+// the binding of the decision that opened it. The scripted day is exact: the
+// first interval (2000 W, drawn before the cut) under the steady load's
+// rise-hysteresis binding, the second (1400 W, the floor) under the import cut
+// that opened it, and each of the 58 after under no-sustained-surplus. The
+// binding changes exactly at a tick twice, so reading the closing decision's
+// binding, filing everything under one constraint or under none, or filing
+// under the fail-safe binding, fails the exact figures.
 func TestImportFromRealDecisionsIsFiledUnderTheBindingsTheyNamed(t *testing.T) {
 	l := Steady(t, Cfg)
 	var led core.Ledger
+	var opened []core.Binding // the binding of the decision that opened each interval
 	account := func() {
 		ll := core.LedgerLoad{Name: "car", Cfg: Cfg, In: l.In, Next: l.St, Decision: l.D}
 		led = core.Account(led, Cfg.Site, l.In.Site, []core.LedgerLoad{ll}, time.Minute, time.UTC, l.Now)
 	}
 	account()
-	// the first interval is filed under the decision that opened it, the last of the setup
-	l.SawBindings = map[core.Binding]bool{l.D.Binding: true}
 	l.SurplusW = -1500 // the house now needs power: the load's draw is import until it is cut
 	for range 60 {
+		opened = append(opened, l.D.Binding)
 		l.Tick()
 		account()
 	}
-	car := led.Loads["car"]
-	if car.Total.UnintendedWh <= 0 {
-		t.Fatal("no unintended import over the interval: the case proves nothing")
+	if opened[0] != core.BindingHysteresis || opened[1] != core.BindingImportCut || opened[2] != core.BindingNoSustainedSurplus {
+		t.Fatalf("setup: the decisions opening the first intervals named %v, want the hysteresis, import cut and no-sustained-surplus bindings", opened[:3])
 	}
-	var filed float64
-	named := 0
-	for b, w := range car.TotalLosses.UnintendedByBinding {
-		filed += w
-		if w > 0 {
-			named++
-			if !l.SawBindings[b] {
-				t.Errorf("%.3f Wh of import filed under %q, which no decision named (decisions named %v)", w, b, l.SawBindings)
-			}
+	car := led.Loads["car"]
+	w5 := func(w float64) float64 { return w * 5 / 3600 }
+	want := map[core.Binding]float64{
+		core.BindingHysteresis:         w5(2000),
+		core.BindingImportCut:          w5(1400),
+		core.BindingNoSustainedSurplus: 58 * w5(1400),
+	}
+	got := car.TotalLosses.UnintendedByBinding
+	for b, w := range got {
+		if _, ok := want[b]; !ok && w > 0 {
+			t.Errorf("%.3f Wh of import filed under %q, which the scripted decisions never opened an interval with", w, b)
 		}
 	}
-	near(t, "import filed under a decision's constraint", filed, car.Total.UnintendedWh)
-	if named < 2 {
-		t.Errorf("import filed under %d constraint(s) %v; the decisions named %v", named, car.TotalLosses.UnintendedByBinding, l.SawBindings)
+	for b, w := range want {
+		near(t, "import filed under "+string(b), got[b], w)
 	}
+	near(t, "unintended import over the interval", car.Total.UnintendedWh, w5(2000)+w5(1400)+58*w5(1400))
 }
