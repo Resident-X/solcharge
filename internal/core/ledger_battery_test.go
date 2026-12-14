@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -79,4 +80,47 @@ func TestLedgerBatteryCoverRollsOverAtMidnight(t *testing.T) {
 	near(t, "total cover", got.Total, 1500*30.0/3600)
 	near(t, "today's cover", got.Today, 1500*5.0/3600)
 	near(t, "site today's cover", l.Site.BatteryImportWh.Today, got.Today)
+}
+
+// REQ-BATTERY-ACCOUNTING-001.C2: a load's battery cover, today and in total,
+// and the site's survive the ledger's persisted form.
+func TestLedgerBatteryCoverSurvivesPersistence(t *testing.T) {
+	car := leg{name: "car", drawW: 3000, rank: 0}
+	l := run(core.Ledger{}, t1, 10*time.Second, 500, 1500, false, car)
+	if l.Loads["car"].BatteryImportWh.Total <= 0 || l.Loads["car"].BatteryImportWh.Today <= 0 {
+		t.Fatal("the ledger holds no battery cover to persist")
+	}
+	b, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back core.Ledger
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string][2]struct{ Today, Total float64 }{
+		"load": {l.Loads["car"].BatteryImportWh, back.Loads["car"].BatteryImportWh},
+		"site": {l.Site.BatteryImportWh, back.Site.BatteryImportWh},
+	} {
+		near(t, what+" cover today", c[1].Today, c[0].Today)
+		near(t, what+" cover total", c[1].Total, c[0].Total)
+	}
+}
+
+// REQ-BATTERY-ACCOUNTING-001.C2: energy a restart gap settles from a device's
+// meter is import under the fail-safe binding with no battery cover, though
+// the site's battery is discharging when it is settled.
+func TestGapSettlementGetsNoBatteryCover(t *testing.T) {
+	l, at, meter := steady(core.Ledger{}, 0, 100, 6, 1000, 0)
+	r := restarted(t, l)
+	gap := 3 * time.Hour
+	meter += 1500 // drawn while the system was down
+	r = account(r, gapTick{at: at + gap, drawW: 1000, meterWh: meter, batteryW: 2000})
+	r = account(r, gapTick{at: at + gap + 10*time.Second, drawW: 1000, meterWh: meter, batteryW: 2000})
+	got := r.Loads["car"]
+	near(t, "gap energy settled as unintended import", got.Total.UnintendedWh-l.Loads["car"].Total.UnintendedWh, 1500)
+	// The grid reads 0 W, so the interval's own draw is solar and holds no
+	// import for the battery to cover; the gap's 1500 Wh gets no share either.
+	near(t, "load battery cover", got.BatteryImportWh.Total, 0)
+	near(t, "site battery cover", r.Site.BatteryImportWh.Total, 0)
 }

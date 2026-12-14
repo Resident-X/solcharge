@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/scenario"
 	"github.com/Resident-X/solcharge/internal/scenariorun"
 )
@@ -24,10 +25,17 @@ func batteryClasses() []scenario.Class {
 	return out
 }
 
+// cleanReading is a reading the ledger can rely on: stamped by its source,
+// not late and plausible, so the ledger is bound to count it.
+func cleanReading(r site.Reading) bool {
+	return r.SourceAvailable && r.Received.Sub(r.SourceTime) <= 0 && math.Abs(r.Value) < 20000
+}
+
 // playBattery plays a battery scenario's window and judges the ledger at each
-// decision interval, returning the day's result and the battery-covered energy
-// the loads were charged with.
-func playBattery(t *testing.T, id string, from, to time.Duration) (scenariorun.Result, float64) {
+// decision interval, returning the day's result, the battery-covered energy
+// the loads were charged with, and how many intervals were held to the
+// independent bound below.
+func playBattery(t *testing.T, id string, from, to time.Duration) (scenariorun.Result, float64, int) {
 	t.Helper()
 	sc, err := scenario.Generate(id)
 	if err != nil {
@@ -37,7 +45,17 @@ func playBattery(t *testing.T, id string, from, to time.Duration) (scenariorun.R
 		t.Fatalf("%s: not a battery scenario", id)
 	}
 	var covered float64
-	r, err := scenariorun.RunWindowObserved(sc, from, to, nil, func(before, after core.Ledger) {
+	var bounded int
+	var pg, pb site.Reading // the previous delivery's grid and battery readings
+	r, err := scenariorun.RunWindowObserved(sc, from, to, nil, func(before, after core.Ledger, grid, battery site.Reading) {
+		defer func() { pg, pb = grid, battery }()
+		// Both deliveries clean, so the ledger was bound to count their readings.
+		clean := cleanReading(pg) && cleanReading(pb) && cleanReading(grid) && cleanReading(battery)
+		// The battery's discharge and the grid's import across the interval, from
+		// the meter's readings and not the ledger's own derivation: the least the
+		// battery supplied and the most the grid did, over either end of it.
+		bMin := math.Max(0, math.Min(pb.Value, battery.Value))
+		iMax := math.Max(0, math.Max(pg.Value, grid.Value))
 		for n, a := range after.Loads {
 			b := before.Loads[n]
 			dSolar := a.Total.SolarWh - b.Total.SolarWh
@@ -57,12 +75,23 @@ func playBattery(t *testing.T, id string, from, to time.Duration) (scenariorun.R
 			if dBattery > dImport+batteryTol {
 				t.Fatalf("%s %s at %s: battery cover %.6f Wh exceeds the import %.6f Wh it is a part of", id, n, after.At, dBattery, dImport)
 			}
+			// The checks above hold of any split the ledger makes, so they cannot
+			// see a battery that stopped counting as import. This bound can: of
+			// the import a load was charged, the battery supplied at least its
+			// least share of the site's supply over the interval.
+			if clean && bMin > 0 && dImport > batteryTol {
+				bounded++
+				if floor := dImport * bMin / (iMax + bMin); dBattery < floor-batteryTol {
+					t.Fatalf("%s %s at %s: battery cover %.6f Wh is under the %.6f Wh its %.0f W discharge supplied of the %.6f Wh import (grid at most %.0f W)",
+						id, n, after.At, dBattery, floor, bMin, dImport, iMax)
+				}
+			}
 		}
 	})
 	if err != nil {
 		t.Fatalf("%s: %v", id, err)
 	}
-	return r, covered
+	return r, covered, bounded
 }
 
 // batteryReportedPerLoad checks the ledger a battery scenario left: each
@@ -99,16 +128,21 @@ func batteryReportedPerLoad(t *testing.T, id string, l core.Ledger) {
 // not idle.
 func TestBatteryCoverIsNeverSolarAndReportedPerLoad(t *testing.T) {
 	var covered float64
+	var bounded int
 	for _, c := range batteryClasses()[:2] {
 		for seed := 1; seed <= 2; seed++ {
 			id := c.Name + "/" + strconv.Itoa(seed)
-			r, cov := playBattery(t, id, windowFrom, windowTo)
+			r, cov, n := playBattery(t, id, windowFrom, windowTo)
 			batteryReportedPerLoad(t, id, r.Ledger)
 			covered += cov
+			bounded += n
 		}
 	}
 	if covered <= 0 {
 		t.Error("the battery covered none of the loads' import in any scenario played")
+	}
+	if bounded == 0 {
+		t.Error("no interval was held to the independent discharge bound")
 	}
 }
 
@@ -132,15 +166,20 @@ func TestBatteryCoverEveryClassWholeDay(t *testing.T) {
 		t.Skip("slow: every battery class at several seeds, a whole day each in virtual time; runs in the daily full run and on demand")
 	}
 	var covered float64
+	var bounded int
 	for _, c := range batteryClasses() {
 		for seed := 1; seed <= 3; seed++ {
 			id := c.Name + "/" + strconv.Itoa(seed)
-			r, cov := playBattery(t, id, 0, scenariorun.Day)
+			r, cov, n := playBattery(t, id, 0, scenariorun.Day)
 			batteryReportedPerLoad(t, id, r.Ledger)
 			covered += cov
+			bounded += n
 		}
 	}
 	if covered <= 0 {
 		t.Error("the battery covered none of the loads' import in any whole-day scenario")
+	}
+	if bounded == 0 {
+		t.Error("no interval was held to the independent discharge bound")
 	}
 }

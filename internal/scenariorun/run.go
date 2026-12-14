@@ -127,10 +127,11 @@ func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[str
 
 // RunWindowObserved is [RunWindowTuned] that also calls observe, when it is
 // not nil, after each meter delivery has been decided on, with the energy
-// ledger before and after it. The two differ by the energy of the decisions
-// taken since the last call, so a test can judge the ledger's accounting
-// interval by interval rather than only at the end of the day.
-func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(before, after core.Ledger)) (Result, error) {
+// ledger before and after it and the grid and battery readings that delivery
+// brought. The ledgers differ by the energy of the decisions taken since the
+// last call, so a test can judge the ledger's accounting interval by interval,
+// against the raw readings, rather than only at the end of the day.
+func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(before, after core.Ledger, grid, battery site.Reading)) (Result, error) {
 	text := installation
 	if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
 		// The site declares the battery its scenario has, so the ledger reads it.
@@ -228,7 +229,7 @@ func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[
 		lp.Measured()
 		if observe != nil {
 			now := lp.Ledger()
-			observe(seen, now)
+			observe(seen, now, s.Grid(), s.Battery())
 			seen = now
 		}
 	})
