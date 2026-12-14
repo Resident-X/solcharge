@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A scenario identified by condition class and integer seed is generated from a self-contained fixed-order random sequence, and its serialised form is byte-identical across runs and on linux/amd64 and darwin/arm64 (checked against a stored digest). Out of scope: scoring, comparison and recorded days.
+text: |
+  A scenario identified by condition class and integer seed is generated from a self-contained fixed-order random sequence and held as integers only, and its serialised form is byte-identical across runs and on linux/amd64 and darwin/arm64 (checked against a stored digest). Out of scope: scoring, comparison and recorded days.
 links:
   - target: SOL-BENCH-SCENARIO-GENERATOR
     type: criterion-of
