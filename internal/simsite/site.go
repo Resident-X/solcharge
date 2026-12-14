@@ -149,11 +149,14 @@ func (s *Site) Reading() site.Reading {
 func (s *Site) Measure() site.Reading { return s.MeasureSourced(s.clock.Now()) }
 
 // MeasureSourced is [Site.Measure] for a reading the source stamped with the
-// given time, kept as the reading's source time; it is received now.
+// given time, kept as the reading's source time; it is received now. A zero
+// time means the source gave none: the reading is then not source-stamped.
 func (s *Site) MeasureSourced(source time.Time) site.Reading {
 	r := s.Reading()
-	r.SourceTime = source
-	b := site.Reading{Value: s.BatteryW(), Received: r.Received, SourceTime: source, SourceAvailable: true}
+	// A zero source time is a reading the source did not stamp: it claims no
+	// source time, and so is never presented as stamped.
+	r.SourceTime, r.SourceAvailable = source, !source.IsZero()
+	b := site.Reading{Value: s.BatteryW(), Received: r.Received, SourceTime: source, SourceAvailable: !source.IsZero()}
 	s.mu.Lock()
 	s.latest, s.batLatest = r, b
 	s.mu.Unlock()

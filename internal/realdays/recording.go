@@ -188,24 +188,12 @@ func UncontrolledPower(ms []Measurement) []Uncontrolled {
 	return out
 }
 
-// samplesOf derives the format-neutral stream from a recording: one sample
-// per real grid measurement, with the solar and voltage readings last seen
-// and no house consumption (a recording does not hold it).
-func samplesOf(ms []Measurement) []Sample {
-	pv, volt := math.NaN(), math.NaN()
-	var out []Sample
+// hasGrid reports whether the recording holds a real grid measurement.
+func hasGrid(ms []Measurement) bool {
 	for _, m := range ms {
-		if m.Role != RoleSite {
-			continue
-		}
-		switch m.Name {
-		case NamePV:
-			pv = m.Value
-		case NameVoltage:
-			volt = m.Value
-		case NameGrid:
-			out = append(out, Sample{At: m.Received, GridW: m.Value, SolarW: pv, HomeW: math.NaN(), VoltageV: volt})
+		if m.Role == RoleSite && m.Name == NameGrid {
+			return true
 		}
 	}
-	return out
+	return false
 }

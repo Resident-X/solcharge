@@ -58,8 +58,10 @@ type Sample struct {
 type Day struct {
 	Name    string
 	Samples []Sample
-	// Recording is the day's measurements when it is a recording, whose
-	// Samples are derived from its real grid measurements; nil otherwise.
+	// Recording is the day's measurements when it is a recording; nil
+	// otherwise. A recording day leaves Samples empty: its grid power carries
+	// the recorded control's draw, so it is used only through
+	// [UncontrolledPower] and the replay, never as a stream of site samples.
 	Recording []Measurement
 }
 
@@ -89,8 +91,7 @@ func Days(dir string) ([]Day, error) {
 		if strings.HasSuffix(p, ".jsonl") || strings.HasSuffix(p, ".jsonl.gz") {
 			day.Recording, err = ReadRecording(f)
 			if err == nil {
-				day.Samples = samplesOf(day.Recording)
-				if len(day.Samples) == 0 {
+				if !hasGrid(day.Recording) {
 					err = errors.New("no grid measurement")
 				}
 			}

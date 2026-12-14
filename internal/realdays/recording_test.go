@@ -146,7 +146,7 @@ func TestDaysReadsRecordingsAndNamesAnUnknownFormat(t *testing.T) {
 		t.Fatalf("Days: %v, %d days", err, len(days))
 	}
 	d := days[1]
-	if len(d.Recording) != 3 || len(d.Samples) != 1 || d.Samples[0].GridW != -100 || d.Samples[0].SolarW != 400 || d.Samples[0].VoltageV != 231 {
+	if len(d.Recording) != 3 || len(d.Samples) != 0 {
 		t.Errorf("recording day %+v", d)
 	}
 	if days[0].Recording != nil || days[0].Samples[0].GridW != 5 {

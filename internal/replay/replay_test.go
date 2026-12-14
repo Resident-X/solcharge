@@ -127,3 +127,31 @@ func TestReplayNeverGivesSimulatedDrawAsSiteData(t *testing.T) {
 		t.Errorf("grid %v W, want the real 1200 W", g.Value)
 	}
 }
+
+// REQ-SITE-RECORDER-001.C2: a grid line with no source time is presented as
+// not source-stamped, never as a reading stamped with the zero time.
+func TestReplayPresentsNoSourceTimeAsNotStamped(t *testing.T) {
+	rec := ms(t,
+		`{"received":"2026-01-02T03:04:05Z","source":null,"role":"site","name":"grid","origin":"real","value":900}`)
+	_, s, _ := run(t, rec, nil)
+	g := s.Grid()
+	if g.Received.IsZero() || g.SourceAvailable || !g.SourceTime.IsZero() {
+		t.Errorf("reading with no source time: %+v, want received and not source-available", g)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: a grid reading whose uncontrolled power goes
+// missing after a good one is not presented; the site keeps the earlier
+// reading, which ages, and never gets zero.
+func TestReplayKeepsEarlierReadingWhenUncontrolledPowerGoesMissing(t *testing.T) {
+	rec := ms(t,
+		l(1, "load", "ev", "real", "100"),
+		l(2, "site", "grid", "real", "900"),
+		l(3, "load", "ev", "real", "null"),
+		l(4, "site", "grid", "real", "950"))
+	_, s, _ := run(t, rec, nil)
+	g := s.Grid()
+	if g.Value != 800 || !g.Received.Equal(time.Date(2030, 6, 1, 0, 0, 1, 0, time.UTC)) {
+		t.Errorf("grid %+v, want the earlier 800 W reading received at +1 s", g)
+	}
+}

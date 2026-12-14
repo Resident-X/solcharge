@@ -205,6 +205,15 @@ func TestScanRunsOnStagedChangesAndCommitMessages(t *testing.T) {
 	if !strings.Contains(out, "private-name check skipped") {
 		t.Errorf("skipped private part not reported: %s", out)
 	}
+	if out, err := exec.Command("git", "mv", "bad.txt", "moved.txt").CombinedOutput(); err != nil {
+		t.Fatalf("git mv: %v %s", err, out)
+	}
+	if err := os.Remove(filepath.Join(repo, "ok.txt")); err == nil {
+		_ = exec.Command("git", "rm", "-q", "--cached", "ok.txt").Run()
+	}
+	if code, out = run("staged"); code == 0 || !strings.Contains(out, "moved.txt:1") {
+		t.Errorf("renamed leak: code %d, %s", code, out)
+	}
 	msg := filepath.Join(repo, "msg")
 	if err := os.WriteFile(msg, []byte("fix charger at "+lanAddr+"\n# a comment "+siteAddr+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -241,5 +250,15 @@ func TestHooksCallTheScan(t *testing.T) {
 		if fi.Mode()&0o111 == 0 || !strings.Contains(string(b), "./internal/tools/checks "+call) {
 			t.Errorf("%s: executable %v, calls the scan %v", hook, fi.Mode()&0o111 != 0, strings.Contains(string(b), call))
 		}
+	}
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: the engine's event log is exempt from the
+// address and host patterns only; a private name in it is still found.
+func TestEventLogIsStillScannedForPrivateNames(t *testing.T) {
+	body := []byte("host " + siteAddr + " and the garage-charger\n")
+	f := scanContent("specs/.events/x.jsonl", body, []string{"garage-charger"})
+	if len(f) != 1 {
+		t.Fatalf("event log findings %+v, want the private name alone", f)
 	}
 }

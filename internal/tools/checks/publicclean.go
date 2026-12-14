@@ -170,7 +170,8 @@ func dedupe(f []Leak) []Leak {
 }
 
 // exemptPaths are tracked files that hold no site data by their nature: the
-// engine's own event log of graph changes.
+// engine's own event log of graph changes. They skip the address, host and
+// recording patterns only; the private-name scan still covers them.
 var exemptPaths = []string{"specs/.events/"}
 
 func exempt(p string) bool {
@@ -306,9 +307,9 @@ func ScanRepository(dir string, names []string) ([]Leak, error) {
 	return out, nil
 }
 
-// ScanStaged scans the staged content of each added, copied or modified file.
+// ScanStaged scans the staged content of each added, copied, modified or renamed file.
 func ScanStaged(dir string, names []string) ([]Leak, error) {
-	list, err := git(dir, nil, "diff", "--cached", "--name-only", "--diff-filter=ACM", "-z")
+	list, err := git(dir, nil, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +329,7 @@ func ScanStaged(dir string, names []string) ([]Leak, error) {
 
 func scanContent(p string, b []byte, names []string) []Leak {
 	out := ScanFile(p, b)
-	if len(names) > 0 && !exempt(p) && bytes.IndexByte(b, 0) < 0 {
+	if len(names) > 0 && bytes.IndexByte(b, 0) < 0 {
 		out = append(out, ScanPrivate(p, string(b), names)...)
 	}
 	return out

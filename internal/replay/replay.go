@@ -25,6 +25,12 @@ import (
 // measurement whose uncontrolled power is missing is not presented: a
 // missing value is never made zero. seen, when set, is called for every
 // measurement at its time, after the site has taken it.
+//
+// Only grid measurements reach the site, as it has no meter for the others:
+// solar, battery, voltage and load measurements go to seen alone. The replay
+// owns the site's house function: it sets it to the uncontrolled power at
+// each grid reading, replacing any the caller set. A grid measurement with no
+// source time is presented as not source-stamped.
 func Schedule(c *simsite.Virtual, s *simsite.Site, ms []realdays.Measurement, seen func(realdays.Measurement)) {
 	if len(ms) == 0 {
 		return
