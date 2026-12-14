@@ -2,11 +2,11 @@ id: SOL-ACCT-END-TO-END.C2
 type: criterion
 title: Energy across a gap is import, and a clock-change day is one local day
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  In the same simulated day, energy a load draws while the system does not observe it (the restart and a lost meter link) reaches the totals from the device's cumulative meter as import and is never counted as solar; for a device with no cumulative reading the unaccounted interval is reported with its start and end; and on a day that crosses a clock change the daily total covers exactly one local day.
+  In the same simulated day, energy a load draws while the system does not observe it (the restart and a lost meter link) reaches the totals from the device's cumulative meter as import and is never counted as solar; and on a day that crosses a clock change the daily total covers exactly one local day, both when the day spans the change and midnight and when it runs the whole 23-hour local day.
   Out of scope: device types not yet built, and time-of-use tariffs.
 links:
   - target: SOL-ACCT-END-TO-END

@@ -2,11 +2,11 @@ id: SOL-ACCT-END-TO-END.C3
 type: criterion
 title: The system's totals agree with the predecessor's on the same day
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  On the same synthetic scenario, the new accounting's energy and import totals for one continuous load agree with the predecessor's accounting within the configured tuning tolerance, apart from the intentional differences recorded as divergences. The short-day variant runs in the fast suite within its budget and the full-day variant is marked slow and runs on demand and in the daily run on main.
+  On the same synthetic scenario, the new accounting's solar, import and energy totals for one continuous load agree with the predecessor's accounting of the same recorded readings, replayed at each of the daemon's decisions with accounting only, within a stated tolerance no looser than one percent of the day's load energy, apart from the intentional differences recorded as divergences (energy of a gap or restart taken from the device meter is removed from the comparison). The short-day variant runs in the fast suite within its budget and the full-day variant is marked slow and runs on demand and in the daily run on main.
   Out of scope: the benchmark's scoring of a control change, which the benchmark work covers.
 links:
   - target: SOL-ACCT-END-TO-END

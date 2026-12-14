@@ -3,17 +3,18 @@ type: deliverable
 category: solution
 title: A simulated day through the whole system accounts every load's energy, across a restart and a gap
 status: active
-version: 1
+version: 2
 text: |
   Proves, on the released system as a whole, that each load's energy is split by source, attributed by constraint and kept across restarts, rather than proving the parts one by one. A simulated day runs through the real daemon against the one simulated site and a simulated charger with a cumulative meter, with a restart in the middle of the day, a stretch where the meter link is lost, a day that crosses a clock change, and only the minimum measurement set configured. The same synthetic scenario is run through the predecessor's accounting for the comparison. A short day runs in the fast suite; the full day is marked slow.
+
+  Placement. Extend the release test rig in the daemon's command package: its start instant and zone become parameters and one played day is shared by the control test and the accounting tests, so control and accounting are proven on the same run without tying their failures together. The new accounting tests (a fast one and a slow one) read the persisted state's energy section after each run. The clock-change day starts on 2027-03-28 in Europe/London: the fast variant crosses local midnight and the change and steps coarsely through the quiet stretch; the slow variant covers the whole 23-hour local day. The predecessor replay lives in the daemon's command package through the predecessor's exported step, not in the parity package, which the predecessor's package already imports. The comparison tolerance is a named constant beside the replay, measured and no looser than one percent of the day's load energy; it is test tolerance, not site configuration.
+  Rejected: a rig below the real daemon (the criterion needs the daemon), ledger checks inside the control day (couples two proofs), a tolerance key in the tuning record, and building the scenario generator (another requirement's work).
 links:
   - target: TSK-ENERGY-ACCOUNTING.C1
     type: derives-from
   - target: REQ-SITE-MEASUREMENTS-001.C1
     type: targets
   - target: REQ-UNOBSERVED-ENERGY-001.C2
-    type: targets
-  - target: REQ-UNOBSERVED-ENERGY-001.C3
     type: targets
   - target: REQ-IMPORT-CONSERVATION-001.C3
     type: targets
@@ -33,3 +34,5 @@ links:
     type: justified-by
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
+  - target: REQ-LOCAL-TIME-001.C2
+    type: targets
