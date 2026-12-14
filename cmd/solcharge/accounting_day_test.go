@@ -320,10 +320,6 @@ func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]
 	}
 }
 
-// energyDriftAgreement is the share of the day's meter energy the daemon's and
-// the predecessor's energy may differ by once only the gaps' meter energy is set aside.
-const energyDriftAgreement = 0.08
-
 // checkAgreesWithPredecessor is SOL-ACCT-END-TO-END.C3 on a played day.
 func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 	t.Helper()
@@ -347,15 +343,14 @@ func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 			t.Errorf("%s: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", c.what, c.got, c.want, tol, 100*accountingAgreement, f.meterWh)
 		}
 	}
-	// The energy takes the meter's part from the gaps' own meter-versus-integrated
-	// difference, not from integratedWh, so a daemon total that drifts from the
-	// measured draw is caught here and not only by the meter-increase check
-	// (REQ-UNOBSERVED-ENERGY-001.C2). The meter also tops the daemon up outside
-	// the gaps, and no quantity independent of the integrated draw measures that,
-	// so this comparison's tolerance is the wider energyDriftAgreement of the day.
-	energy, wantEnergy := load.Total.Sum()-st.Sum()-(f.gapWh-f.gapIntegratedWh), pd.energyWh
-	if etol := energyDriftAgreement * f.meterWh; math.Abs(energy-wantEnergy) > etol {
-		t.Errorf("energy: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", energy, wantEnergy, etol, 100*energyDriftAgreement, f.meterWh)
+	// The energy the predecessor accounted is what the daemon drew while
+	// observed: its solar and its import net of the meter's part. Both parts
+	// are compared against the predecessor's own accounting above at the same
+	// stated tolerance, so the energy row is compared the same way and
+	// is no looser (REQ-UNOBSERVED-ENERGY-001.C2, energy-from-device-meter).
+	energy := (load.Total.SolarWh - st.SolarWh) + (imp - fromMeter)
+	if math.Abs(energy-pd.energyWh) > tol {
+		t.Errorf("energy: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", energy, pd.energyWh, tol, 100*accountingAgreement, f.meterWh)
 	}
 	t.Logf("daemon solar %.2f import %.2f energy %.2f, from the meter %.2f; predecessor %+v; tolerance %.2f", load.Total.SolarWh-st.SolarWh, imp, load.Total.Sum()-st.Sum(), fromMeter, pd, tol)
 }
