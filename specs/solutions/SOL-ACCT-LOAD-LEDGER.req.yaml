@@ -7,7 +7,9 @@ version: 2
 text: |
   A pure accounting step of the decision, run once per decision over all loads together (not a per-load phase, because a per-load phase cannot share import across loads), integrates each load's measured draw against the site measurements into solar, intended import and unintended import. The allocator hands it each load's current rank and share group, so it needs no tie-break. Guaranteed draws claim surplus in rank order; stale-data energy counts as import; attributed import is conserved against the site's.
 
-  Site import for accounting is the metered grid import plus any battery discharge. It is not the sample's net import figure, which nets off battery charging and would understate the import to attribute.
+  Site import for accounting is the metered grid import (never below zero) plus any battery discharge (never below zero), attributed up to the total measured draw of the controlled loads. It is built from the raw grid and battery readings, not from the sample's net import figure or the surplus net of controlled loads, which net off battery charging and the loads' own draw. Battery discharge is kept separable in the ledger's output so a later battery-accounting slice can read it.
+
+  An interval is classed with the entitlement, draw, rank and share group in force at its start, the decision in force while it was drawn. An interval longer than the configured decision bound is a gap and is not integrated; the gap slice handles it. While a load's own draw is stale but the load is not lost, its latest plausible draw is counted, all as import and never solar: the guaranteed part intended, the rest unintended.
 
   The three classes sum to a load's measured energy exactly by construction. There is no configured rounding; the only tolerance is a float tolerance in tests.
 links:
