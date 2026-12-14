@@ -1,0 +1,12 @@
+id: SOL-ACCT-END-TO-END.C1
+type: criterion
+title: A simulated day's per-load energy adds up, closes by constraint and survives a restart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Over a simulated day through the real daemon with house load, cloud and a daemon restart in the middle of the day, every load's solar, intended import and unintended import add up to its measured energy within the configured rounding; per-constraint totals of unintended import and missed surplus close on their class totals; each site class total equals the sum over the loads; no total goes backwards across the restart and the restart loses at most the configured interval of accounting; and no load is attributed import beyond its own draw. The run uses only the minimum site measurement set. Out of scope: publishing the figures over MQTT and the benchmark's scoring, which other work covers.
+links:
+  - target: SOL-ACCT-END-TO-END
+    type: criterion-of

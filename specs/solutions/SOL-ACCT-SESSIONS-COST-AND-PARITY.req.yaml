@@ -1,0 +1,57 @@
+id: SOL-ACCT-SESSIONS-COST-AND-PARITY
+type: deliverable
+category: solution
+title: Sessions carry their energy split, cost is reported in components over whole local days, and predecessor accounting tests agree
+status: active
+version: 1
+text: |-
+  Each ended session records its energy in the three classes, each load's cost is reported as import and solar components at the configured values for today, in total and per session over whole local days, and the predecessor's energy-accounting and session tests give the same totals apart from listed divergences.
+links:
+  - target: TSK-ENERGY-ACCOUNTING.C2
+    type: derives-from
+  - target: REQ-SESSION-RECORD-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C2
+    type: targets
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-ASSUME-FLAT-TARIFF
+    type: justified-by
+  - target: DEC-OBJECTIVE-FORM-FIXED-VALUES-CONFIGURED
+    type: justified-by
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
+  - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
+    type: justified-by
+  - target: DEF-SESSION
+    type: uses-term
+  - target: SOL-ACCT-LOAD-LEDGER
+    type: depends-on
+  - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
+    type: depends-on
+  - target: SOL-ACCT-PERSIST-AND-GAPS
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-ACCT-SESSIONS-COST-AND-PARITY.C4
+    class: whole-set
+  - answered_by: SOL-ACCT-SESSIONS-COST-AND-PARITY.C2
+    class: served-statement
+  - answered_by: SOL-ACCT-SESSIONS-COST-AND-PARITY.C4
+    class: existing-capability
+  - answered_by: SOL-ACCT-SESSIONS-COST-AND-PARITY.C2
+    class: consumer-intent
+interfaces:
+  - internal/parity
+  - internal/oracle
+  - internal/core/calendar
+  - internal/config site import and export values
+locus:
+  - marking: created
+    ref: session records and cost components of the energy accounting
+  - marking: created
+    ref: parity tests over the oracle's ledger and session tests
+plan_provenance:
+  approved_plan_id: PLAN-TSK-ENERGY-ACCOUNTING-1
+  target: TSK-ENERGY-ACCOUNTING

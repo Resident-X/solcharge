@@ -1,0 +1,12 @@
+id: SOL-ACCT-SESSIONS-COST-AND-PARITY.C1
+type: criterion
+title: A session record's classes add up to its energy
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For each ended session (DEF-SESSION) a record holds its energy in solar, intended import and unintended import, and the three sum to the session's energy; a device restarting its own transaction within one session does not split it. Out of scope: the outcome of a session's target, which comes with multi-load control.
+links:
+  - target: SOL-ACCT-SESSIONS-COST-AND-PARITY
+    type: criterion-of

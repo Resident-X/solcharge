@@ -1,0 +1,63 @@
+id: SOL-ACCT-LOAD-LEDGER
+type: deliverable
+category: solution
+title: Each load's energy is split into solar, intended and unintended import, and the site's load-caused import is shared between loads without double counting
+status: active
+version: 1
+text: |-
+  A pure accounting phase of the decision step integrates each load's measured draw against the site measurements into solar, intended import and unintended import, with guaranteed draw fed from surplus first, stale-data energy counted as import, and attributed import conserved against the site's.
+links:
+  - target: TSK-ENERGY-ACCOUNTING.C1
+    type: derives-from
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C4
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT
+    type: justified-by
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-HOUSE-LOAD
+    type: uses-term
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+design_question_answers:
+  - answered_by: SOL-ACCT-LOAD-LEDGER.C2
+    class: whole-set
+  - answered_by: SOL-ACCT-LOAD-LEDGER.C5
+    class: served-statement
+  - answered_by: SOL-ACCT-LOAD-LEDGER.C5
+    class: existing-capability
+  - answered_by: SOL-ACCT-LOAD-LEDGER.C5
+    class: consumer-intent
+interfaces:
+  - internal/core decision step and its output
+  - internal/core/site surplus net of controlled loads
+locus:
+  - marking: created
+    ref: the decision core's accounting phase (per-load and site ledger)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-ENERGY-ACCOUNTING-1
+  target: TSK-ENERGY-ACCOUNTING
