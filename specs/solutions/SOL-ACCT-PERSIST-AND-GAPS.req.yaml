@@ -33,6 +33,10 @@ links:
     type: targets
   - target: REQ-UNOBSERVED-ENERGY-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: f2262883016389e2180fa421cd31b6e171706436943335c7f7b2e21d13f988fb
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ACCT-PERSIST-AND-GAPS.C2
     class: new-condition
