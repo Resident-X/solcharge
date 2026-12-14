@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: Each load's energy is split by source and loss, and survives restarts
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 2
 text: |
