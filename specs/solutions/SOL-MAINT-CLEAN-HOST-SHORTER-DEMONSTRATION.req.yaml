@@ -35,6 +35,6 @@ links:
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 (independent brief reviewer)
-  fingerprint: f4e093b87ccd66f6adae82ccaca88dd167da9d06c74fe751b49ddc691f431837
+  confirmer: claude-sonnet-5-5
+  fingerprint: abe21b2f20a850e66b749fda3e4eaeb2785363e08f3a78579a085a0e7e9bde7a
   gating_profile: ""
