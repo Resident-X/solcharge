@@ -1,0 +1,16 @@
+id: EVD-SOL-BENCH-SCENARIO-GENERATOR-C4-TEST
+type: evidence
+title: test evidence for SOL-BENCH-SCENARIO-GENERATOR.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T21:32:03.18267Z"
+artifact:
+  kind: external
+  reference: internal/scenariorun/run_test.go::TestFastSubsetClearDayRunsWithNoFaults,TestFastSubsetStaleMeterIsDelivered,TestFastSubsetMissingMeterIsDelivered,TestFastSubsetRepeatedMeterIsDelivered,TestFastSubsetImplausibleMeterIsDelivered,TestFastSubsetLateMeterIsDelivered,TestRealCoreServesTheLoad,TestReplayGivesTheSameLedger,TestRunnerReadsNoWallClock,TestEveryClassRunsToEndOfDay
+  artifact_version: 60e620aa583932c8df8f88cb204cbc8e8513cf31
+attested_by: crun-718c7745b2ba0328
+links:
+  - target: SOL-BENCH-SCENARIO-GENERATOR.C4
+    type: satisfies

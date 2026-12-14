@@ -1,0 +1,18 @@
+id: EVD-SOL-BENCH-SCENARIO-GENERATOR-C2-TEST
+type: evidence
+title: test evidence for SOL-BENCH-SCENARIO-GENERATOR.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T21:32:02.999161Z"
+artifact:
+  kind: external
+  references:
+    - internal/scenario/scenario_test.go::TestSetCoversTheStatedConditionClasses,TestSeasonsOrderDayLengthAndStrength
+    - internal/simsite/site_test.go::TestMeterDeliversEachScheduledFault,TestSilentMeterLeavesLastReadingToAge
+  artifact_version: 60e620aa583932c8df8f88cb204cbc8e8513cf31
+attested_by: crun-718c7745b2ba0328
+links:
+  - target: SOL-BENCH-SCENARIO-GENERATOR.C2
+    type: satisfies
