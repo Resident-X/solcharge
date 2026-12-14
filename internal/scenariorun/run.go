@@ -125,13 +125,10 @@ func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[str
 	return RunWindowObserved(sc, from, to, tuning, nil)
 }
 
-// RunWindowObserved is [RunWindowTuned] that also calls observe, when it is
-// not nil, after each meter delivery has been decided on, with the energy
-// ledger before and after it and the grid and battery readings that delivery
-// brought. The ledgers differ by the energy of the decisions taken since the
-// last call, so a test can judge the ledger's accounting interval by interval,
-// against the raw readings, rather than only at the end of the day.
-func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(before, after core.Ledger, grid, battery site.Reading)) (Result, error) {
+// installationText is the simulated installation's configuration for the
+// scenario: the battery section when the scenario has a battery, then the given
+// tuning values, which are refused when they carry control characters.
+func installationText(sc scenario.Scenario, tuning map[string]string) (string, error) {
 	text := installation
 	if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
 		// The site declares the battery its scenario has, so the ledger reads it.
@@ -145,13 +142,27 @@ func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[
 		sort.Strings(keys)
 		for _, k := range keys {
 			if strings.ContainsFunc(k+tuning[k], unicode.IsControl) {
-				return Result{}, fmt.Errorf("tuning value %q: control characters are not allowed", k)
+				return "", fmt.Errorf("tuning value %q: control characters are not allowed", k)
 			}
 		}
 		text += "tuning:\n"
 		for _, k := range keys {
 			text += "  " + k + ": " + tuning[k] + "\n"
 		}
+	}
+	return text, nil
+}
+
+// RunWindowObserved is [RunWindowTuned] that also calls observe, when it is
+// not nil, after each meter delivery has been decided on, with the energy
+// ledger before and after it and the grid and battery readings that delivery
+// brought. The ledgers differ by the energy of the decisions taken since the
+// last call, so a test can judge the ledger's accounting interval by interval,
+// against the raw readings, rather than only at the end of the day.
+func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(before, after core.Ledger, grid, battery site.Reading)) (Result, error) {
+	text, err := installationText(sc, tuning)
+	if err != nil {
+		return Result{}, err
 	}
 	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
