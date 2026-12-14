@@ -1,0 +1,297 @@
+package core
+
+import (
+	"math"
+	"sort"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/calendar"
+	"github.com/Resident-X/solcharge/internal/core/site"
+)
+
+// Classes is energy in watt-hours split into the three classes load-caused
+// import is reported in (DEF-LOAD-CAUSED-IMPORT): drawn from solar surplus,
+// intended import and unintended import.
+type Classes struct {
+	SolarWh, IntendedWh, UnintendedWh float64
+}
+
+// Sum is the energy of all three classes.
+func (c Classes) Sum() float64 { return c.SolarWh + c.IntendedWh + c.UnintendedWh }
+
+func (c Classes) plus(o Classes, scale float64) Classes {
+	return Classes{c.SolarWh + o.SolarWh*scale, c.IntendedWh + o.IntendedWh*scale, c.UnintendedWh + o.UnintendedWh*scale}
+}
+
+// Totals are a load's or the site's energy for the local day so far and in
+// total.
+type Totals struct {
+	Today, Total Classes
+}
+
+// SiteTotals are the site-level class totals, each the sum of that class over
+// the controlled loads (REQ-IMPORT-CONSERVATION-001.C3), and the part of the
+// import attributed to them that came from a site battery's discharge, which
+// is separable (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+type SiteTotals struct {
+	Totals
+	// BatteryImportWh is the attributed import that was battery discharge,
+	// for today and in total.
+	BatteryImportWh struct{ Today, Total float64 }
+}
+
+// entitlement is what an interval is classed with: what a load's demand
+// entitled it to, and its rank and share group, at the interval's start.
+type entitlement struct {
+	guaranteedW float64
+	rank        int
+	group       string
+}
+
+// Ledger is the accounting phase's memory between decisions and its result:
+// the per-load and site totals. The zero value is a ledger that has seen no
+// decision.
+type Ledger struct {
+	// At is the time of the last decision accounted; Day the start of the
+	// local day Today counts.
+	At, Day time.Time
+	Loads   map[string]Totals
+	Site    SiteTotals
+
+	start map[string]entitlement
+}
+
+// LedgerLoad is one controlled load's part of an accounting step.
+type LedgerLoad struct {
+	Name string
+	Cfg  Config
+	// In are the inputs of this decision and Next the state it gave, whose
+	// DrawW is the latest plausible draw.
+	In   Inputs
+	Next State
+	// Rank orders the loads' guaranteed draws on surplus, the lowest first;
+	// Group, where not empty, makes the loads of one group hold the rank of
+	// the group's first. Weights play no part.
+	Rank  int
+	Group string
+}
+
+// meterWh is the energy of w watts held for d.
+func meterWh(w float64, d time.Duration) float64 { return w * d.Hours() }
+
+// Account is the accounting phase of the decision, run once per decision over
+// all loads (DEC-ONE-SCHEDULER-FOR-ALL-SITE-LOADS). It integrates the interval
+// since the previous decision into the ledger and returns the new one; prev is
+// not changed.
+//
+// The interval is classed by the entitlement, rank and share group the
+// previous decision left, while each load's draw and the site's readings are
+// those of this decision. An interval longer than bound is a gap and is not
+// integrated; a load that is lost is not integrated. The import the controlled
+// loads are blamed for is the site's metered grid import and a declared
+// battery's discharge, each never below zero, from the raw readings, capped
+// at the loads' total draw (REQ-IMPORT-CONSERVATION-001.C1). It is attributed
+// by DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST: guaranteed draws claim the
+// surplus in rank order and the part left uncovered is intended import
+// (REQ-INTENDED-IMPORT-001.C5); the rest is unintended, blamed to
+// surplus-drawn power before guaranteed draw, lowest rank first, no load
+// beyond its own draw (REQ-IMPORT-CONSERVATION-001.C2). While the site's
+// measurements are stale, or a load's own draw is, that energy is import
+// whole, its guaranteed part intended and never solar
+// (REQ-INTENDED-IMPORT-001.C4). The guaranteed part of a draw is the lesser of
+// the load's guaranteed draw (DEF-GUARANTEED-DRAW) and its draw.
+func Account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bound time.Duration, loc *time.Location, now time.Time) Ledger {
+	if loc == nil {
+		loc = time.UTC
+	}
+	if !prev.At.IsZero() && !now.After(prev.At) {
+		return prev
+	}
+	next := Ledger{At: now, Day: prev.Day, Loads: map[string]Totals{}, Site: prev.Site, start: map[string]entitlement{}}
+	for n, t := range prev.Loads {
+		next.Loads[n] = t
+	}
+	for n, e := range prev.start {
+		next.start[n] = e
+	}
+	dayStart, _ := calendar.Day(loc, now)
+	if !next.Day.Equal(dayStart) {
+		next.Day = dayStart
+		for n, t := range next.Loads {
+			t.Today = Classes{}
+			next.Loads[n] = t
+		}
+		next.Site.Today = Classes{}
+		next.Site.BatteryImportWh.Today = 0
+	}
+
+	var dt time.Duration
+	if !prev.At.IsZero() && now.Sub(prev.At) <= bound {
+		dt = now.Sub(prev.At)
+	}
+	// The share of the interval on today's side of local midnight.
+	today := 1.0
+	if dt > 0 && prev.At.Before(dayStart) {
+		today = float64(now.Sub(dayStart)) / float64(dt)
+	}
+
+	var acc []accounted
+	for _, l := range loads {
+		start, known := prev.start[l.Name]
+		if _, ok := next.Loads[l.Name]; !ok {
+			next.Loads[l.Name] = Totals{}
+		}
+		next.start[l.Name] = entitlement{l.Cfg.guaranteedDraw(l.In), l.Rank, l.Group}
+		if !known || dt == 0 || l.Cfg.lost(l.In, now) {
+			continue
+		}
+		a := accounted{name: l.Name, ent: start}
+		if l.Cfg.Load.Draw.Fresh(l.In.LoadDraw, now) {
+			a.drawW, a.fresh = math.Max(0, l.In.LoadDraw.Value), true
+		} else if l.Next.DrawSeen {
+			a.drawW = math.Max(0, l.Next.DrawW) // the latest plausible draw, counted as import
+		}
+		a.guaranteedW = math.Min(math.Max(0, start.guaranteedW), a.drawW)
+		acc = append(acc, a)
+	}
+	if dt == 0 || len(acc) == 0 {
+		return next
+	}
+
+	siteFresh := sc.Fresh(si, now)
+	var importW, batteryW float64
+	if siteFresh {
+		importW = math.Max(0, si.Grid.Value)
+		if sc.BatteryDeclared {
+			batteryW = math.Max(0, si.Battery.Value)
+		}
+	}
+	split(acc, siteFresh, importW+batteryW)
+
+	for _, a := range acc {
+		e := Classes{
+			IntendedWh:   meterWh(a.intendedW, dt),
+			UnintendedWh: meterWh(a.unintendedW, dt),
+		}
+		e.SolarWh = meterWh(a.drawW, dt) - e.IntendedWh - e.UnintendedWh // the three sum to the energy by construction
+		t := next.Loads[a.name]
+		t.Total = t.Total.plus(e, 1)
+		t.Today = t.Today.plus(e, today)
+		next.Loads[a.name] = t
+		next.Site.Total = next.Site.Total.plus(e, 1)
+		next.Site.Today = next.Site.Today.plus(e, today)
+	}
+	if siteFresh && importW+batteryW > 0 {
+		// Only the fresh loads' attributed import is the battery's share of
+		// the site's import; stale-draw energy is not drawn against it.
+		var fresh float64
+		for _, a := range acc {
+			if a.fresh {
+				fresh += a.intendedW + a.unintendedW
+			}
+		}
+		wh := meterWh(fresh*batteryW/(importW+batteryW), dt)
+		next.Site.BatteryImportWh.Total += wh
+		next.Site.BatteryImportWh.Today += wh * today
+	}
+	return next
+}
+
+// accounted is one load's draw in the interval and its attribution in watts.
+type accounted struct {
+	name                   string
+	ent                    entitlement
+	drawW, guaranteedW     float64
+	fresh                  bool
+	intendedW, unintendedW float64
+}
+
+// split attributes the interval's import to the loads, in watts, by
+// DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST.
+func split(acc []accounted, siteFresh bool, importW float64) {
+	var pool []*accounted
+	for i := range acc {
+		a := &acc[i]
+		if !siteFresh || !a.fresh {
+			// Import whole, never solar: the guaranteed part intended.
+			a.intendedW, a.unintendedW = a.guaranteedW, a.drawW-a.guaranteedW
+			continue
+		}
+		pool = append(pool, a)
+	}
+	var totalW float64
+	for _, a := range pool {
+		totalW += a.drawW
+	}
+	attributed := math.Min(importW, totalW)
+	surplus := totalW - attributed
+
+	// Slots are the loads holding one rank; a share group holds the rank of
+	// its first member.
+	groupRank := map[string]int{}
+	for _, a := range pool {
+		if g := a.ent.group; g != "" {
+			if r, ok := groupRank[g]; !ok || a.ent.rank < r {
+				groupRank[g] = a.ent.rank
+			}
+		}
+	}
+	bySlot := map[int][]*accounted{}
+	var ranks []int
+	for _, a := range pool {
+		r := a.ent.rank
+		if g := a.ent.group; g != "" {
+			r = groupRank[g]
+		}
+		if _, ok := bySlot[r]; !ok {
+			ranks = append(ranks, r)
+		}
+		bySlot[r] = append(bySlot[r], a)
+	}
+	sort.Ints(ranks)
+
+	// Guaranteed draws claim the surplus in rank order; the uncovered part is
+	// intended, shared in proportion to each member's guaranteed draw.
+	var intended float64
+	for _, r := range ranks {
+		var g float64
+		for _, a := range bySlot[r] {
+			g += a.guaranteedW
+		}
+		covered := math.Min(g, surplus)
+		surplus -= covered
+		if g > 0 {
+			for _, a := range bySlot[r] {
+				a.intendedW = (g - covered) * a.guaranteedW / g
+			}
+		}
+		intended += g - covered
+	}
+
+	// The rest is unintended: blamed to surplus-drawn power first, then to
+	// guaranteed draw surplus covered, lowest rank first, each up to its own
+	// draw and shared in proportion within a rank.
+	rest := attributed - intended
+	rest = blame(rest, ranks, bySlot, func(a *accounted) float64 { return a.drawW - a.guaranteedW })
+	blame(rest, ranks, bySlot, func(a *accounted) float64 { return a.guaranteedW - a.intendedW })
+}
+
+// blame spreads rest watts of unintended import over the capacity room gives
+// each load, lowest rank (the last slot) first, and returns what is left.
+func blame(rest float64, ranks []int, bySlot map[int][]*accounted, room func(*accounted) float64) float64 {
+	for i := len(ranks) - 1; i >= 0 && rest > 0; i-- {
+		var capW float64
+		for _, a := range bySlot[ranks[i]] {
+			capW += room(a)
+		}
+		if capW <= 0 {
+			continue
+		}
+		take := math.Min(rest, capW)
+		for _, a := range bySlot[ranks[i]] {
+			a.unintendedW += take * room(a) / capW
+		}
+		rest -= take
+	}
+	return rest
+}

@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: Each load's energy is split into solar, intended and unintended import, and the site's load-caused import is shared between loads without double counting
 status: active
-version: 1
-text: |-
-  A pure accounting phase of the decision step integrates each load's measured draw against the site measurements into solar, intended import and unintended import, with guaranteed draw fed from surplus first, stale-data energy counted as import, and attributed import conserved against the site's.
+version: 2
+text: |
+  A pure accounting step of the decision, run once per decision over all loads together (not a per-load phase, because a per-load phase cannot share import across loads), integrates each load's measured draw against the site measurements into solar, intended import and unintended import. It is given each load's current rank and share group, so it needs no tie-break; the allocator will supply them later, and until it exists the loop gives each load a distinct rank in configuration order and no groups, while tests inject ranks and groups directly. Guaranteed draws claim surplus in rank order; stale-data energy counts as import; attributed import is conserved against the site's.
+
+  Site import for accounting is the metered grid import (never below zero) plus any battery discharge (never below zero), attributed up to the total measured draw of the controlled loads. It is built from the raw grid and battery readings, not from the sample's net import figure or the surplus net of controlled loads, which net off battery charging and the loads' own draw. Battery discharge is kept separable in the ledger's output so a later battery-accounting slice can read it.
+
+  An interval is classed with the entitlement, rank and share group in force at its start, the decision in force while it was drawn; each load's draw and the site's grid and battery readings are taken from the end of the interval, the readings the tick brings, so site import and draws are paired at one moment. An interval longer than the configured decision bound is a gap and is not integrated; the gap slice handles it. While a load's own draw is stale but the load is not lost, its latest plausible draw is counted, all as import and never solar: the guaranteed part intended, the rest unintended.
+
+  The totals are a ledger result, returned by the core once per decision over all loads and separate from the per-load decision; the loop holds them between decisions, and persisting them is another slice's job.
+
+  The three classes sum to a load's measured energy exactly by construction. There is no configured rounding; the only tolerance is a float tolerance in tests.
 links:
   - target: TSK-ENERGY-ACCOUNTING.C1
     type: derives-from
@@ -43,6 +51,20 @@ links:
     type: uses-term
   - target: DEF-CONTROLLED-LOAD
     type: uses-term
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C3
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C5
+    type: targets
+  - target: DEC-ONE-SCHEDULER-FOR-ALL-SITE-LOADS
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 53301bbef3a136b9284a6dd6fc33baed56334c6008af5dcf57605121a083d55b
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ACCT-LOAD-LEDGER.C2
     class: whole-set
@@ -53,8 +75,9 @@ design_question_answers:
   - answered_by: SOL-ACCT-LOAD-LEDGER.C5
     class: consumer-intent
 interfaces:
-  - internal/core decision step and its output
-  - internal/core/site surplus net of controlled loads
+  - internal/core decision step and the ledger result it returns
+  - internal/core guaranteed draw, staleness judgement and the local-day calendar
+  - the raw grid and battery readings (not the net-surplus figure)
 locus:
   - marking: created
     ref: the decision core's accounting phase (per-load and site ledger)

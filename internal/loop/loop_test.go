@@ -425,3 +425,31 @@ func TestUncommissionedLoadReportedOnce(t *testing.T) {
 		}
 	}
 }
+
+// DEC-LAYERED-PURE-DECISION-CORE: the loop runs the core's accounting phase once per
+// decision over all loads and holds the ledger between decisions, so the
+// totals are readable without the core's internals.
+func TestLoopHoldsTheCoresLedger(t *testing.T) {
+	r := newRig(t, load.Passes{"car": true})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(4000))
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	r.clock.Advance(3 * time.Minute)
+	stop()
+	l := r.loop.Ledger()
+	if !l.At.After(t0) {
+		t.Fatalf("the ledger has not followed the decisions: at %s", l.At)
+	}
+	car, ok := l.Loads["car"]
+	if !ok {
+		t.Fatal("the ledger holds no totals for the load")
+	}
+	if got, want := l.Site.Total, car.Total; got != want {
+		t.Errorf("the site's totals %+v are not the load's %+v", got, want)
+	}
+	if car.Total.Sum() <= 0 {
+		t.Errorf("a load that was started on surplus drew no accounted energy: %+v", car.Total)
+	}
+	r.loop.Stop()
+}

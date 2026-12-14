@@ -1,0 +1,12 @@
+id: REQ-INTENDED-IMPORT-001.C5
+type: criterion
+title: Uncovered guaranteed draw is attributed by rank, shared within a rank
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Guaranteed draws claim surplus in priority order and the uncovered part of a lower-ranked load's guaranteed draw is that load's intended import; loads holding one rank share their uncovered guaranteed draw in proportion to each one's guaranteed draw, whatever their weights.
+links:
+  - target: REQ-INTENDED-IMPORT-001
+    type: criterion-of

@@ -4,7 +4,7 @@ category: functional
 title: Only the guaranteed draw that surplus did not cover is intended import
 status: active
 priority: must
-version: 1
+version: 2
 text: |
   The system shall class import attributed to a load as intended where it is the part of the load's guaranteed draw that surplus did not cover, and as unintended otherwise.
 links:
@@ -18,3 +18,5 @@ links:
     type: justified-by
   - target: DEF-GUARANTEED-DRAW
     type: uses-term
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
