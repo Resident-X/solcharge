@@ -104,7 +104,7 @@ func TestRoundFailsOverItsBudgets(t *testing.T) {
 		{"suite over its budget", []float64{0.9, 0.7, 0.8, 0.4, 0.3, 0.2, 0.1}, 10 * time.Second,
 			[]string{"(the fast suite took 3.4s, over the suite budget of 3s; slowest: internal/p.TestA 900ms, internal/p.TestC 800ms, internal/p.TestB 700ms, internal/p.TestD 400ms, internal/p.TestE 300ms)"}, nil},
 		{"one test over the per-test budget", []float64{1.25, 0.2}, 10 * time.Second,
-			[]string{"(internal/p TestA took 1.25s, over the per-test budget of 1s (mark it slow if it cannot fit))"}, []string{"the fast suite took 1.45s (budget 3s)"}},
+			[]string{"(internal/p TestA took 1.25s alone (1.25s in the suite), over the per-test budget of 1s (mark it slow if it cannot fit))"}, []string{"the fast suite took 1.45s (budget 3s)"}},
 		{"checks over the build budget", []float64{0.2}, time.Minute + time.Millisecond,
 			[]string{"(the build checks took 1m0.001s, over the build budget of 1m0s)"}, nil},
 	}
@@ -114,7 +114,8 @@ func TestRoundFailsOverItsBudgets(t *testing.T) {
 			t.Fatal(err)
 		}
 		var w bytes.Buffer
-		code := finish(&w, "Build checks", budgetFailures(&w, res, c.took, b))
+		same := func(c Candidate) (time.Duration, error) { return c.Took, nil }
+		code := finish(&w, "Build checks", budgetFailures(&w, res, same, func() time.Duration { return c.took }, b))
 		out := lines(w.String())
 		var markers []string
 		for _, l := range out {
@@ -398,5 +399,77 @@ func TestDailyVerdictNamesHowTheRunStarted(t *testing.T) {
 		if got := Daily(gh.run, "daily.yml"); !slices.Equal(got, c.want) {
 			t.Errorf("%s %s: %q, want %q", c.event, c.conclusion, got, c.want)
 		}
+	}
+}
+
+func slowPkg(cached bool, secs float64) *strings.Reader {
+	ev := []string{`{"Action":"pass","Package":"example.com/m/p","Test":"TestSlow","Elapsed":` + strconv.FormatFloat(secs, 'f', -1, 64) + `}`}
+	if cached {
+		ev = append(ev, `{"Action":"output","Package":"example.com/m/p","Output":"ok  \texample.com/m/p\t(cached)\n"}`)
+	}
+	return jsonl(append(ev, `{"Action":"pass","Package":"example.com/m/p","Elapsed":0.1}`)...)
+}
+
+// PER-MAINTAINER-001.C5: a test over the per-test budget whose package took
+// its results from the test cache is reported, not judged, whatever time it
+// recorded; the same time from a run the round made is a candidate.
+func TestCachedOverBudgetIsNotJudged(t *testing.T) {
+	cached, err := ParseResults(slowPkg(true, 1.35), mod, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cached.Candidates) != 0 || len(cached.OverBudget) != 0 || len(cached.CachedOver) != 1 || !strings.Contains(cached.CachedOver[0], "reported, not judged") {
+		t.Errorf("cached: %+v", cached)
+	}
+	var w bytes.Buffer
+	solo := func(Candidate) (time.Duration, error) { t.Error("a cached result was re-run"); return 0, nil }
+	if f := budgetFailures(&w, cached, solo, func() time.Duration { return 0 }, Budgets{Build: time.Minute, Suite: time.Minute, Test: 100 * time.Millisecond}); len(f) != 0 {
+		t.Errorf("failures %v", f)
+	}
+	if !strings.Contains(w.String(), "not judged: p TestSlow took 1.35s") {
+		t.Errorf("output:\n%s", w.String())
+	}
+	fresh, _ := ParseResults(slowPkg(false, 1.35), mod, 100*time.Millisecond)
+	if len(fresh.Candidates) != 1 || len(fresh.CachedOver) != 0 {
+		t.Errorf("fresh: %+v", fresh)
+	}
+}
+
+// PER-MAINTAINER-001.C5: a fresh test over the per-test budget is run again
+// alone; it fails only when over the budget again (at the budget exactly it
+// passes), or when that run fails or cannot be built or started; one under
+// the budget alone counts at its solo time in the suite total.
+func TestFreshOverBudgetIsJudgedAlone(t *testing.T) {
+	b := Budgets{Build: time.Minute, Suite: time.Minute, Test: 100 * time.Millisecond}
+	cases := []struct {
+		name  string
+		solo  func(Candidate) (time.Duration, error)
+		fail  string
+		suite time.Duration
+	}{
+		{"under alone", func(Candidate) (time.Duration, error) { return 20 * time.Millisecond, nil }, "", 20 * time.Millisecond},
+		{"exactly at the budget alone", func(Candidate) (time.Duration, error) { return b.Test, nil }, "", b.Test},
+		{"over alone", func(Candidate) (time.Duration, error) { return 300 * time.Millisecond, nil },
+			"(p TestSlow took 300ms alone (1.35s in the suite), over the per-test budget of 100ms (mark it slow if it cannot fit))", 300 * time.Millisecond},
+		{"the solo run fails", func(Candidate) (time.Duration, error) { return 0, errors.New("the run failed") },
+			"(p TestSlow failed alone (the run failed), so it cannot be shown under the per-test budget of 100ms)", 1350 * time.Millisecond},
+	}
+	for _, c := range cases {
+		res, _ := ParseResults(slowPkg(false, 1.35), mod, b.Test)
+		var w bytes.Buffer
+		f := budgetFailures(&w, res, c.solo, func() time.Duration { return 0 }, b)
+		var over []string
+		for _, x := range f {
+			if strings.HasPrefix(x, "(p TestSlow") {
+				over = append(over, x)
+			}
+		}
+		if c.fail == "" && len(over) != 0 || c.fail != "" && !slices.Equal(over, []string{c.fail}) {
+			t.Errorf("%s: failures %q\n%s", c.name, f, w.String())
+		}
+		if want := "the fast suite took " + c.suite.String(); c.fail != "" && c.name == "the solo run fails" || strings.Contains(w.String(), want) {
+			continue
+		}
+		t.Errorf("%s: suite line missing %q\n%s", c.name, c.suite, w.String())
 	}
 }

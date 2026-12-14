@@ -1,12 +1,12 @@
 id: SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET.C2
 type: criterion
-title: A fresh result over the per-test budget fails the round only if it is over the budget again when run alone
+title: A fresh result over the per-test budget fails the round only if it is over the budget again, or cannot be shown under it, when run alone
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A test the round ran and found over the configured per-test budget is run again once, alone with nothing else running, and fails the round only if it is over the budget again; a test under the budget in that run passes and counts at its solo time in the suite total. Scope: the checks tool's per-test budget judgement and its tests.
+text: |
+  A test the round ran and found over the configured per-test budget is run again once, alone with nothing else running, and fails the round only if it is over the budget again or that run itself fails or cannot be built or started (the round names the test as failed alone, since an uncertain path never passes); a test under the budget in that run passes and counts at its solo time in the suite total. Scope: the checks tool's per-test budget judgement and its tests.
 links:
   - target: SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET
     type: criterion-of

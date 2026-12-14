@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T22:43:54.585193Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/checks_test.go::TestFreshOverBudgetIsJudgedAlone,TestRoundFailsOverItsBudgets
+  artifact_version: a5bbcbb50698c524b180590dff87ea7a6872f109
+attested_by: crun-17e340041caf6751
+links:
+  - target: SOL-MAINT-CACHED-TIME-NOT-REPLAYED-AS-OVER-BUDGET.C2
+    type: satisfies

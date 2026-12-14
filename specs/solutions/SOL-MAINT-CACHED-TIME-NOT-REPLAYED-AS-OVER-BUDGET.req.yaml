@@ -3,11 +3,11 @@ type: deliverable
 category: solution
 title: A test fails the per-test budget only when it is over it in a run of its own
 status: active
-version: 2
+version: 3
 text: |-
   Restores trustworthy per-test budget checks (PER-MAINTAINER-001.C5) under the rule DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY now states: a test fails the per-test budget only when it is over it in a run of its own. The check round judged each test by the elapsed time its result carried, measured under the load of the whole suite. Three failures were noise, not a slow test: a test that takes 0.12 s alone was recorded once at 2.13 s on a loaded machine and the toolchain's test cache replayed that time on every later build until it was cleared by hand, the gate's own re-entry bound was spent on it, and a test that takes 0.11 s locally took 1.35 s on a hosted runner and passed when the job was re-run.
 
-  Placement: in the checks tool's per-test budget judgement and its run of the fast suite (internal/tools/checks). A result served from the cache is not judged, because nothing it depends on has changed and only the machine could have changed its time; the toolchain marks the cache hit per package after the test events, so the results are collected first and filtered after. A fresh result over the per-test budget is run again once, alone and with nothing else running, and fails the round only if it is over the budget again; the solo time replaces it in the suite total, so one loaded run cannot inflate the total either. The cached results and the slowest tests are reported, not judged. The suite budget is unchanged. The daily full run applies no per-test budget (it calls the test run with no budget), so it reports the slowest tests and does not judge them. Tests: a cached result over the budget does not fail the round, and the same result freshly run and still over alone fails it (near-miss); a fresh result over the budget that is under it alone passes (positive); a fresh run at exactly the budget alone passes (boundary). Out of scope: marking a test slow, and the suite budget.
+  Placement: in the checks tool's per-test budget judgement and its run of the fast suite (internal/tools/checks). A result served from the cache is not judged, because nothing it depends on has changed and only the machine could have changed its time; the toolchain marks the cache hit per package after the test events, so the results are collected first and filtered after. A fresh result over the per-test budget is run again once, alone and with nothing else running, and fails the round only if it is over the budget again; the solo time replaces it in the suite total of that round, so one loaded run cannot inflate that round's total either (the cached suite result keeps its loaded time, and the suite budget is out of scope). The solo run is the same fast suite's flags narrowed to that one test (anchored name, no cache), run after the whole suite, one test at a time, with its injected runner so unit tests start no toolchain; it counts toward the build's time. A solo run that fails, or cannot be built or started, fails the round and names the test as failed alone, since an uncertain path never passes. The cached results and the slowest tests are reported, not judged. The suite budget is unchanged. The daily full run applies no per-test budget (it calls the test run with no budget), so it reports the slowest tests and does not judge them. Tests: a cached result over the budget does not fail the round, and the same result freshly run and still over alone fails it (near-miss); a fresh result over the budget that is under it alone passes (positive); a fresh run at exactly the budget alone passes (boundary). Out of scope: marking a test slow, and the suite budget.
 rationale: |-
   ## Why
   A build must fail on what it ran, not on a stale elapsed time replayed from the cache; otherwise one loaded run blocks every build until the cache is cleared by hand.
@@ -22,3 +22,7 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-LEVELS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 463d3764677ddf0770af42cc36fe90aeb3eb94e83b259ec1fad2026416795af6
+  gating_profile: ""

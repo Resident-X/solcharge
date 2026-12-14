@@ -21,7 +21,9 @@
 // the whole fast suite (go test -short ./...) through the toolchain's test
 // cache, which re-runs only the tests whose code, imports, or files,
 // directory listings and environment variables read have changed, and reuses
-// every other result. A fast test over the per-test budget, a fast suite whose
+// every other result. A fast test the round ran over the per-test budget is run
+// again alone and fails only if it is over the budget again (a result from the
+// cache is reported, not judged); a fast suite whose
 // top-level tests' reported times add up to more than the suite budget, or
 // checks over the wall-clock build budget fail it. The cache replays each
 // test's original time, so the suite is measured the same warm or cold.
@@ -42,7 +44,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -296,19 +300,77 @@ func round(w io.Writer, b Budgets) int {
 	}
 	report(w, res)
 	failed = append(failed, res.Failed...)
-	failed = append(failed, budgetFailures(w, res, time.Since(start), b)...)
+	failed = append(failed, budgetFailures(w, res, func(c Candidate) (time.Duration, error) {
+		return soloRun(w, module, c)
+	}, func() time.Duration { return time.Since(start) }, b)...)
 	return finish(w, "Build checks", failed)
 }
 
-// budgetFailures reports, as failures, each fast test over the per-test
-// budget, a fast suite over the suite budget (naming its total and its
-// slowest tests) and checks that took longer than the build budget.
-func budgetFailures(w io.Writer, res Results, took time.Duration, b Budgets) []string {
-	var failed []string
-	for _, o := range res.OverBudget {
-		sayln(w, "over budget:", o)
-		failed = append(failed, "("+o+")")
+// soloRun runs one test again, alone with nothing else running, and returns
+// its own time. -count=1 keeps the result out of the cache in both
+// directions; an error means the run failed or could not be built or started.
+func soloRun(w io.Writer, module string, c Candidate) (time.Duration, error) {
+	args := slices.Clone(roundTestArgs)
+	args[len(args)-1] = c.Import
+	args = append(args, "-count=1", "-run", "^"+regexp.QuoteMeta(c.Test)+"$")
+	sayf(w, "== go %s\n", strings.Join(args, " "))
+	cmd := exec.Command("go", args...)
+	var stdout bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, w
+	runErr := cmd.Run()
+	res, err := ParseResults(&stdout, module, 0)
+	if err != nil {
+		return 0, err
 	}
+	if runErr != nil || len(res.Failed) > 0 {
+		return 0, fmt.Errorf("the run failed")
+	}
+	for _, t := range res.Times {
+		if t.Name == c.Pkg+"."+c.Test {
+			return t.Took, nil
+		}
+	}
+	return 0, fmt.Errorf("the run reported no result for it")
+}
+
+// budgetFailures reports, as failures, each fast test that is over the
+// per-test budget in a run of its own, a fast suite over the suite budget
+// (naming its total and its slowest tests) and checks that took longer than
+// the build budget. A test over the budget in the round is run again alone
+// through solo before it fails (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY,
+// PER-MAINTAINER-001.C5); a test whose result came from the cache is
+// reported, not judged. A test under the budget alone counts at its solo
+// time in the suite total.
+func budgetFailures(w io.Writer, res Results, solo func(Candidate) (time.Duration, error), elapsed func() time.Duration, b Budgets) []string {
+	var failed []string
+	for _, o := range res.CachedOver {
+		sayln(w, "not judged:", o)
+	}
+	res.Times = slices.Clone(res.Times)
+	for _, c := range res.Candidates {
+		name := c.Pkg + "." + c.Test
+		d, err := solo(c)
+		switch {
+		case err != nil:
+			msg := fmt.Sprintf("%s %s failed alone (%v), so it cannot be shown under the per-test budget of %s", c.Pkg, c.Test, err, b.Test)
+			sayln(w, "over budget:", msg)
+			failed = append(failed, "("+msg+")")
+			continue
+		case d > b.Test:
+			msg := fmt.Sprintf("%s %s took %s alone (%s in the suite), over the per-test budget of %s (mark it slow if it cannot fit)", c.Pkg, c.Test, d, c.Took, b.Test)
+			sayln(w, "over budget:", msg)
+			failed = append(failed, "("+msg+")")
+		default:
+			sayf(w, "under budget alone: %s %s took %s alone (%s in the suite), within the per-test budget of %s\n", c.Pkg, c.Test, d, c.Took, b.Test)
+		}
+		res.Suite += d - c.Took
+		for i := range res.Times {
+			if res.Times[i].Name == name {
+				res.Times[i].Took = d
+			}
+		}
+	}
+	took := elapsed()
 	if res.Suite > b.Suite {
 		msg := fmt.Sprintf("the fast suite took %s, over the suite budget of %s; slowest: %s", res.Suite.Round(time.Millisecond), b.Suite, strings.Join(res.Slowest(slowestNamed), ", "))
 		sayln(w, msg)
