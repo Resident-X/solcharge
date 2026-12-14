@@ -170,6 +170,42 @@ func TestLedgerStaleSiteDataIsImportWithGuaranteeIntended(t *testing.T) {
 	classesIs(t, "hw", l.Loads["hw"].Total, 0, 0, 1000)
 }
 
+// REQ-INTENDED-IMPORT-001.C4: stale site data changes the source, not the
+// entitlement: with the grid fresh but a declared battery's reading stale, every
+// load's energy is still import whole, its guaranteed part intended, never solar.
+func TestLedgerStaleBatteryIsImportWithGuaranteeIntended(t *testing.T) {
+	car := leg{name: "car", drawW: 2000, forcedW: 1500, rank: 0}
+	hw := leg{name: "hw", drawW: 1000, rank: 1}
+	sc, si, ls := tickOf(t1.Add(-10*time.Second), 0, 0, false, car, hw)
+	l := core.Account(core.Ledger{}, sc, si, ls, time.Minute, time.UTC, t1.Add(-10*time.Second))
+
+	// The grid exports, which a fresh site would class as all solar.
+	sc, si, ls = tickOf(t1, -5000, 0, false, car, hw)
+	si.Battery = R(0, t1.Add(-time.Hour))
+	for i := range ls {
+		ls[i].In.Site = si
+	}
+	l = core.Account(l, sc, si, ls, time.Minute, time.UTC, t1)
+	classesIs(t, "car", l.Loads["car"].Total, 0, 1500, 500)
+	classesIs(t, "hw", l.Loads["hw"].Total, 0, 0, 1000)
+	near(t, "battery import", l.Site.BatteryImportWh.Total, 0)
+}
+
+// REQ-INTENDED-IMPORT-001.C4, REQ-IMPORT-CONSERVATION-001.C2: on a fresh site a
+// load whose own draw is stale is counted at its latest plausible draw as import
+// whole, and is neither blamed on nor credited with the fresh load's draw; the
+// battery's share of the import is taken over fresh loads only.
+func TestLedgerMixedFreshnessBlamesOnlyTheFreshLoad(t *testing.T) {
+	fresh := leg{name: "fresh", drawW: 2000, rank: 0}
+	stale := leg{name: "stale", drawW: 9999, lastDrawW: 1000, allowanceW: 400, staleDraw: true, rank: 1}
+	// Grid 1000 W and battery 500 W: 1500 W of import against the fresh load's 2000 W.
+	l := run(core.Ledger{}, t1, 10*time.Second, 1000, 500, false, fresh, stale)
+	classesIs(t, "fresh", l.Loads["fresh"].Total, 500, 0, 1500)
+	classesIs(t, "stale", l.Loads["stale"].Total, 0, 400, 600)
+	// Of the fresh load's 1500 W of import a third was the battery's.
+	near(t, "battery import", l.Site.BatteryImportWh.Total, wh(500))
+}
+
 // REQ-INTENDED-IMPORT-001.C4: a load whose own draw
 // is stale but not lost is counted at its latest plausible draw, all as import.
 func TestLedgerStaleOwnDrawCountsLatestDrawAsImport(t *testing.T) {
