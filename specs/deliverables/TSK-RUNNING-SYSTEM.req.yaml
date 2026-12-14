@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: The released artefact commissions and controls a simulated charger end to end
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 1
 text: |

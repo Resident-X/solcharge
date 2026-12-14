@@ -161,6 +161,22 @@ tasks:
     cmds:
       - go run ./internal/tools/checks daily -workflow {{.DAILY_WORKFLOW}}
 
+  release:
+    desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the setup documentation and the state file's documentation, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)
+    cmds:
+      - rm -rf dist/release
+      - mkdir -p dist/release/examples
+      - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/release/solcharge ./cmd/solcharge
+      - cp examples/*.yaml dist/release/examples/
+      - cp docs/SETUP.md docs/STATE.md dist/release/
+      - cd dist/release && shasum -a 256 $(find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort) > SHA256SUMS
+
+  release:clean-host:
+    desc: Demonstrate the release on a clean host — a container holding only a minimal operating system validates the example and runs the simulation mode against its simulated charger in real time, and lists its open sockets (needs docker)
+    deps: [release]
+    cmds:
+      - docker run --rm -v "$PWD/dist/release:/release:ro" -v "$PWD/release/clean-host.sh:/clean-host.sh:ro" debian:12-slim sh /clean-host.sh
+
   test:slow:
     desc: Run an area's tests, slow ones included, on demand (task test:slow PKG=./internal/tools/...)
     requires:

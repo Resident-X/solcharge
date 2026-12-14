@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: demonstration
 text: |
-  The statically linked linux/amd64 binary, built with cgo off, is demonstrated on a clean host with nothing installed but the operating system: it and its simulation mode run as two separate processes with a broker on the host, and in real time the charger connects, passes commissioning and is controlled from the simulated surplus; the build and the fast tests also pass on darwin/arm64. Out of scope: installing it as a service at a real site (TSK-SITE-TRIAL).
+  The statically linked linux/amd64 binary, built with cgo off, is demonstrated on a clean host with nothing installed but the operating system: it validates the example installation configuration, and its simulation mode, in real time and as one process, connects the simulated charger, passes commissioning and controls it from the simulated site; the build and the fast tests also pass on darwin/arm64. Out of scope: running against a message broker and installing it as a service at a real site (TSK-SITE-TRIAL).
 links:
   - target: SOL-RUN-RELEASE-END-TO-END
     type: criterion-of

@@ -1,0 +1,15 @@
+id: EVD-SOL-RUN-RELEASE-END-TO-END-C2-DEMONSTRATION
+type: evidence
+title: 'clean-host workflow run on commit 4aa148d: C2'
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-14T03:32:12Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/49204829363
+links:
+  - target: SOL-RUN-RELEASE-END-TO-END.C2
+    type: satisfies
