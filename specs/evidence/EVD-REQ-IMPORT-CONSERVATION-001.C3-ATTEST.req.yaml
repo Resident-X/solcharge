@@ -1,0 +1,20 @@
+id: EVD-REQ-IMPORT-CONSERVATION-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-IMPORT-CONSERVATION-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-14T09:34:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CONSERVATION-001.C3","synthesised_at":"2026-12-14T09:34:58.304731Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Site totals equal the sum over loads for today and total: TestSiteTotalsAreTheSumOfTheLoadsAcrossAGapAndMidnight (positive with two loads, near-miss with stale intervals and a metered gap reaching both sides, boundary with an interval straddling local midnight) and the played day through the daemon (TestAccountedDayAddsUpClosesAndSurvivesARestart). A fresh refute pass found every clause covered.
+links:
+  - target: REQ-IMPORT-CONSERVATION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
