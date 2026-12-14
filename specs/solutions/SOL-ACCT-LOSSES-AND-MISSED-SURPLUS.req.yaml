@@ -33,6 +33,10 @@ links:
     type: depends-on
   - target: REQ-LOSS-BY-CONSTRAINT-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer
+  fingerprint: ee153380d256d0d4d4cc95b234d5d0b006bfa708ac30e0ac628faf3641a8d215
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS.C3
     class: whole-set
