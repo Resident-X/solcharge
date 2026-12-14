@@ -32,9 +32,10 @@ mkdir -p "$W/state"
 # (REQ-SELF-CONTAINED-ARTEFACT-001.C1, PER-MAINTAINER-001.C5). Only the copy changes; the artefact has no clock
 # seam or flag. The validation limits bound the values: the fail-safe time must exceed the charger's response
 # time (10s) plus the report interval, and its lapse (less the clock-skew share) must be at least 1s.
-# CANDIDATE values, chosen from those limits: the hosted-runner measurement (the smallest pair that passes
-# repeatedly, the margin kept, the job time and the budget in clean-host.yml) is filled in after the first
-# hosted runs. SC_DEMO_FAIL_SAFE_AFTER and SC_DEMO_REPORT_INTERVAL (whole seconds, such as 20s) and
+# Values: 20s and 2s passed three consecutive hosted runs on ubuntu-24.04 (commissioning in about 115s each, the
+# watch 22s, the job 191s to 200s). The fail-safe time is kept at 20s, not lower: 10s with a 2s interval is refused
+# by validation and 12s with 1s leaves the charger's refresh little slack on a loaded runner, while the commissioning
+# sweep, not the fail-safe wait, is most of the time, so a lower value saves only seconds. SC_DEMO_FAIL_SAFE_AFTER and SC_DEMO_REPORT_INTERVAL (whole seconds, such as 20s) and
 # SC_DEMO_COMMISSION_BOUND (seconds) override them for injected-fault runs.
 fail_safe_after=${SC_DEMO_FAIL_SAFE_AFTER:-20s}
 report_interval=${SC_DEMO_REPORT_INTERVAL:-2s}
@@ -60,7 +61,7 @@ SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" simulate site.yaml >"$log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 
-# The commissioning check runs on the real clock; with the shortened fail-safe it takes a minute or two (measured on the hosted runner, recorded beside the values above).
+# The commissioning check runs on the real clock; with the shortened fail-safe it takes a minute or two (measured on the hosted runner: about 115s, recorded beside the values above).
 waited=0
 until grep -q "commissioning check PASSED" "$log"; do
 	kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped before the commissioning check passed"
