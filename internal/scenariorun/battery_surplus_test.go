@@ -296,3 +296,177 @@ func TestBatteryOnlyFaultStalesNothingElse(t *testing.T) {
 		t.Errorf("%d grid readings were late or missing in a battery-only fault", gridLate)
 	}
 }
+
+// REQ-BATTERY-SURPLUS-001.C4: a battery that keeps charging at the same rate
+// whatever the loads draw gives a surplus-only load no surplus, so the load
+// drawing from the grid is held only within the configured floor-hold bounds
+// and, above its floor, is reduced within the settle bound.
+//
+// spellOutlast finds the first delivery at which a spell of import beyond
+// entitlement has outlasted its bounds: the spell's unintended import
+// reaching importBoundWh (zero: no bound on import) or its length reaching
+// timeBound, whichever comes first, plus slack. It returns the delivery's
+// index, or -1 if every spell ended in time. A delivery is in a spell while
+// the load is at or above its floor and the grid imports beyond entitlement;
+// each interval's import is that of the delivery that opened it, attributed
+// to the load up to its own command, less what the demand entitles it to; a delivery at which the load was just
+// reduced opens no spell.
+func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack time.Duration) (int, float64) {
+	var start time.Time
+	var acc float64
+	var deadline time.Time
+	for i, k := range ticks {
+		in := k.cmdW > 0 && k.cmdW >= k.floorW && k.gridW > entW && entW < k.floorW // an entitlement of the floor is no floor hold
+		if !in {
+			start = time.Time{}
+			continue
+		}
+		if start.IsZero() {
+			// the delivery that opens a spell is one the load was reduced at: the
+			// import it shows is what the reduction is yet to meet, so a spell
+			// accrues from the next delivery, the first with the load held
+			if i > 0 && ticks[i-1].cmdW > k.cmdW {
+				continue
+			}
+			start, acc = k.at, 0
+			deadline = start.Add(timeBound + slack)
+		} else {
+			p := ticks[i-1]
+			over := math.Max(0, math.Min(p.gridW, p.cmdW)-entW)
+			acc += over * k.at.Sub(p.at).Hours()
+		}
+		if importBoundWh > 0 && acc >= importBoundWh {
+			if d := k.at.Add(slack); d.Before(deadline) {
+				deadline = d
+			}
+		}
+		if k.at.After(deadline) {
+			return i, acc
+		}
+	}
+	return -1, 0
+}
+
+// TestSpellOutlastCatchesASpellPastItsBounds guards the judgement below with
+// synthetic deliveries just inside and just beyond each bound.
+func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
+	const every = 5 * time.Second
+	t0 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	// n deliveries of a load at its 1000 W floor, the grid importing importW.
+	spell := func(n int, importW float64) []tick {
+		var out []tick
+		for i := range n {
+			out = append(out, tick{at: t0.Add(time.Duration(i) * every), gridW: importW, cmdW: 1000, floorW: 1000})
+		}
+		return out
+	}
+	slack := 30 * time.Second
+	cases := []struct {
+		name   string
+		ticks  []tick
+		impWh  float64
+		bound  time.Duration
+		outlas bool
+	}{
+		{"time bound, inside", spell(int((time.Minute+slack)/every)+1, 100), 0, time.Minute, false},
+		{"time bound, beyond", spell(int((time.Minute+slack)/every)+2, 100), 0, time.Minute, true},
+		// 720 W for 5 s is 1 Wh: ten deliveries reach 9 Wh, the eleventh 10 Wh
+		{"import bound, inside", spell(11+int(slack/every), 720), 10, time.Hour, false},
+		{"import bound, beyond", spell(11+int(slack/every)+1, 720), 10, time.Hour, true},
+		{"no import beyond entitlement", spell(1000, 0), 10, time.Minute, false},
+	}
+	for _, c := range cases {
+		i, _ := spellOutlast(c.ticks, 0, c.impWh, c.bound, slack)
+		if (i >= 0) != c.outlas {
+			t.Errorf("%s: outlasted at delivery %d, want outlasted=%v", c.name, i, c.outlas)
+		}
+	}
+	// a spell that ends and begins again is judged from its second start
+	two := append(spell(10, 100), spell(10, 0)...)
+	two = append(two, spell(10, 100)...)
+	for i := range two {
+		two[i].at = t0.Add(time.Duration(i) * every)
+	}
+	if i, _ := spellOutlast(two, 0, 0, time.Minute, slack); i >= 0 {
+		t.Errorf("two short spells outlasted at delivery %d", i)
+	}
+}
+
+// noYieldIDs are scenarios of the class whose battery keeps charging at its
+// rate whatever the loads draw, at the given seeds.
+func noYieldIDs(seeds ...int) []string {
+	var out []string
+	for _, s := range seeds {
+		out = append(out, "battery-no-yield/"+strconv.Itoa(s))
+	}
+	return out
+}
+
+func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
+	t.Helper()
+	spells := 0
+	for _, id := range ids {
+		for _, a := range allowances {
+			sc, err := scenario.Generate(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sc.Allowance = a
+			var ticks []tick
+			var impWh float64
+			var holdTime time.Duration
+			_, err = scenariorun.RunWindowCommanded(sc, from, to, nil, func(o scenariorun.Observation) {
+				ticks = append(ticks, tick{at: o.Grid.Received, gridW: o.Grid.Value, batteryW: o.Battery.Value, cmdW: o.CommandW,
+					floorW: o.Config.Load.FloorW, bound: o.DecisionBound + o.Config.Control.ResponseTime + scenariorun.MeterEvery})
+				// the bounds come from the configuration the run decides with
+				impWh, holdTime = o.Config.Control.FloorHoldImportWh, o.Config.Control.FloorHoldTime
+			})
+			if err != nil {
+				t.Fatalf("%s: %v", id, err)
+			}
+			if len(ticks) == 0 {
+				t.Fatalf("%s: no meter delivery", id)
+			}
+			ent := entitlementW(a, ticks[0].floorW)
+			slack := ticks[0].bound
+			if i, acc := spellOutlast(ticks, ent, impWh, holdTime, slack); i >= 0 {
+				t.Fatalf("%s %s at %s (delivery %d): load held at %.0f W with the grid importing %.0f W beyond entitlement %.0f W past the floor-hold bounds (%.1f Wh, %s) plus %s; the spell has accrued %.1f Wh",
+					id, a, ticks[i].at.Format(time.TimeOnly), i, ticks[i].cmdW, ticks[i].gridW, ent, impWh, holdTime, slack, acc)
+			}
+			// above the floor, a load over entitlement is reduced within the settle bound
+			var first time.Time
+			for _, k := range ticks {
+				if k.cmdW > math.Max(ent, k.floorW) && k.gridW > ent {
+					if first.IsZero() {
+						first = k.at
+						spells++
+					}
+					if held := k.at.Sub(first); held > k.bound {
+						t.Errorf("%s %s at %s: load held at %.0f W above its floor %.0f W for %s with the grid importing %.0f W beyond entitlement %.0f W, past the %s settle bound",
+							id, a, k.at.Format(time.TimeOnly), k.cmdW, k.floorW, held, k.gridW, ent, k.bound)
+						break
+					}
+				} else {
+					first = time.Time{}
+				}
+			}
+			for _, k := range ticks {
+				if k.cmdW >= k.floorW && k.cmdW > 0 && k.gridW > ent && ent < k.floorW {
+					spells++ // a delivery in a spell: the test is not idle
+				}
+			}
+		}
+	}
+	if spells == 0 {
+		t.Error("not exercised: no load ran with the grid importing beyond entitlement in any scenario played")
+	}
+}
+
+func TestNonYieldingBatteryBoundedImportWindow(t *testing.T) {
+	noYieldBounded(t, noYieldIDs(1, 2), surplusFrom, surplusTo)
+}
+
+func TestNonYieldingBatteryBoundedImportWholeDay(t *testing.T) {
+	slow(t)
+	noYieldBounded(t, noYieldIDs(1, 2, 3, 4), 0, scenariorun.Day)
+}
