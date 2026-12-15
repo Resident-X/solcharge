@@ -1,0 +1,18 @@
+id: EVD-SOL-REQSCEN-REDUCTIONS-C2-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-REDUCTIONS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T07:00:38.764399Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_import_cut_test.go::TestExportSmallerThanTheMarginCausesNoCut,TestImportWithinTheEntitlementCausesNoCut,TestACutBringsTheBalanceToTheMarginAndNoFurther,TestALoadStillRespondingIsNotCutAgainForTheSameImport
+    - internal/reqscenario/req_no_overstated_surplus_test.go::TestACutGoesAheadWhileTheLoadsDrawIsUncertain
+  artifact_version: fdab9229239683412a89bd84aaa0321be2cfaaa1
+attested_by: crun-6b423468d23ebed9
+links:
+  - target: SOL-REQSCEN-REDUCTIONS.C2
+    type: satisfies

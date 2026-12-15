@@ -175,10 +175,13 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	t.Helper()
 	text := installation
 	if s.ImportLimitW != "" {
-		text = strings.Replace(text, "import_limit_w: 0\n", "import_limit_w: "+s.ImportLimitW+"\n", 1)
+		text = mustReplace(text, "import_limit_w: 0\n", "import_limit_w: "+s.ImportLimitW+"\n")
+	}
+	if s.Battery {
+		text = mustReplace(text, "ocpp:\n", "  battery:\n    power:\n      topic: meter/battery\n      unit: W\n      freshness: 50s\n      plausible: {min_w: -20000, max_w: 20000}\nocpp:\n")
 	}
 	if s.Alternative || s.Sessionless {
-		text = strings.Replace(text, "type: ocpp-charger", "type: "+scenarioType, 1)
+		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
 	}
 	if len(s.Protections) > 0 {
 		keys := make([]string, 0, len(s.Protections))
@@ -193,7 +196,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 			}
 			block += "      " + k + ": " + s.Protections[k] + "\n"
 		}
-		text = strings.Replace(text, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n"+block, 1)
+		text = mustReplace(text, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n"+block)
 	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
@@ -293,6 +296,7 @@ func (r *Rig) Params() Params {
 		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime,
 		MinOn: c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
+		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
 		RiseEvidence: func(riseW float64) time.Duration {
 			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
 			return min(max(d, k.EvidenceMin), max(k.EvidenceFull, k.EvidenceMin))
@@ -345,6 +349,31 @@ func (r *Rig) Observe(o Observation) {
 
 // PeakCap sets the standing policy's peak-import cap, zero for none.
 func (r *Rig) PeakCap(w float64) { r.sim.SetPeakCap(w) }
+
+// SetBattery sets the site battery's power: positive while it discharges,
+// negative while it charges, constant whatever the loads draw. The site must
+// declare a battery ([Setup.Battery]).
+func (r *Rig) SetBattery(w float64) { r.sim.SetBattery(simsite.Constant(w)) }
+
+// BatteryYields makes the site battery one run by its own controller: it
+// charges from what the site would otherwise export, up to chargeW, and
+// discharges to cover what it would otherwise import, up to dischargeW, so
+// the grid shows only what it cannot take or cover, and loads that draw more
+// leave it less to charge from.
+func (r *Rig) BatteryYields(chargeW, dischargeW float64) {
+	r.sim.SetBatteryFollowing(chargeW, dischargeW)
+}
+
+// SilenceBattery makes the site meter deliver the battery's reading no more
+// (or again), the grid's reading clean and on time throughout.
+func (r *Rig) SilenceBattery(silent bool) {
+	if !silent {
+		r.sim.SetMeterFaults(nil)
+		return
+	}
+	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, Target: simsite.TargetBattery,
+		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
+}
 
 // Cap makes the load draw no more than w whatever it is offered; zero lifts it.
 func (r *Rig) Cap(w float64) { r.car.Cap(w) }
@@ -522,3 +551,12 @@ func (r *Rig) Changes() []Delivery {
 // Epoch is the virtual time the rig began at; every elapsed time a scenario
 // reads is counted from it.
 func (r *Rig) Epoch() time.Time { return start }
+
+// mustReplace splices repl over the first place old stands in a template, and
+// panics when it stands nowhere, so a setup knob cannot silently do nothing.
+func mustReplace(text, old, repl string) string {
+	if !strings.Contains(text, old) {
+		panic("reqscenario: the installation template has no " + strconv.Quote(old) + " to splice into")
+	}
+	return strings.Replace(text, old, repl, 1)
+}

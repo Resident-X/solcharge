@@ -43,6 +43,8 @@
 //	Rig.RequestStop()        a one-off request to stop the load; Rig.RequestForced(w) to run it at w; Rig.ClearRequest()
 //	Rig.Observe(Observation) characteristics seen of the load at run time
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
+//	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
+//	Rig.SilenceBattery(bool) the site meter delivers the battery's reading no more, the grid's clean
 //	Rig.Satisfy(bool)        the load reports itself satisfied
 //	Setup.ImportLimitW       the site's import limit, a hard limit from the installation
 //	Setup.Protections        the installation's tightening of the load's declared device protections
@@ -90,6 +92,10 @@ type Setup struct {
 	// type registered for the scenarios and read through the installation's
 	// real parse.
 	Alternative, Sessionless bool
+	// Battery declares a site battery in the installation, run by its own
+	// controller and only measured: the site meter delivers its power beside
+	// the grid's.
+	Battery bool
 }
 
 // Observation is what is seen of the load at run time; a zero field is not
@@ -166,6 +172,13 @@ type Params struct {
 	// load that left its commanded state and RetryCount the most resumes.
 	MinOffHold, RetryInterval time.Duration
 	RetryCount                int
+	// CapInterval is how long each reduction under an import cap waits for
+	// the one before it; FloorHoldImportWh and FloorHoldTime bound a spell at
+	// the floor that surplus does not sustain, by the unintended import it
+	// accrues and by its length.
+	CapInterval       time.Duration
+	FloorHoldImportWh float64
+	FloorHoldTime     time.Duration
 }
 
 // Delivery is one command the load received after the command gate.
