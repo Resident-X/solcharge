@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: The system publishes its site and every load to home automation with freshness and availability, and recovers the view by itself
 status: active
-version: 1
-text: |-
-  Publish over the site's broker, with a last-will, a discovered site device (real grid, the combined grid control decided on, solar, surplus, each with its freshness) and a device per load with its own availability, re-announced when home automation restarts, without ever holding up a decision; the topics and payloads are documented in docs/MQTT.md.
+version: 2
+text: |
+  Publish over the site's broker link, with a retained last-will, a discovered site device (real grid, the combined grid control decided on, solar, surplus, each with its freshness) and a device per load with its own availability, re-announced when home automation restarts, without ever holding up a decision; the topics and payloads are documented in docs/MQTT.md, which ships in the release bundle beside the setup and state docs.
+
+  Settled for the build:
+  - Freshness on the wire: each measurement entity and the surplus carries its own freshness topic in its availability list (all must be online), so a stale value is shown unavailable, plus a fresh/stale indicator. The surplus is stale whenever the grid reading, or a declared site battery reading, is stale. Only fresh load draws count towards the site surplus (a pure site-level function). The publisher re-judges freshness from the last readings on the injected clock, so a stalled loop cannot freeze the view as fresh.
+  - Availability: the system status topic is the retained last-will "offline" and carries "online" on each connect; a clean stop publishes "offline" with a bounded wait before disconnecting. Every entity lists the system status and, for a load, that load's own availability; a load is unavailable when its decision carries the lost condition or its report has no link. This is distinct from the load's "vehicle plugged" report. On connect, freshness and availability are published before "online".
+  - Re-announcement: on every connect and on each non-replayed "online" on the home-automation discovery status topic; a replayed (retained) birth needs nothing, since the connect announcement covers it.
+  - Never holding up a decision: the loop hands each decision to a non-blocking observer that only enqueues; a publisher on its own goroutine keeps the newest value per topic, publishes only while connected and republishes everything on connect. The handlers on the message goroutine only hand off and return. It uses the same single broker connection; the commissioning check keeps a link with no will.
+  - Names: the base topic and the discovery node id are installation settings with documented defaults. The predecessor's names place no constraint (the owner switches the predecessor off for the trial). The will timing is a tuning value (keepalive is configured, not fixed) and the documented bound derives from it.
+  - The publisher is a new reusable seam beside the broker link and loop options, so the simulation mode and later per-load entities extend it instead of adding a second one.
 links:
   - target: TSK-SITE-TRIAL.C1
     type: derives-from
