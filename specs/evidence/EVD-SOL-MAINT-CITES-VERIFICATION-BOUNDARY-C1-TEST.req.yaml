@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CITES-VERIFICATION-BOUNDARY-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CITES-VERIFICATION-BOUNDARY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:42:51.760048Z"
+artifact:
+  kind: external
+  reference: internal/tools/citecheck/living_test.go::TestCommentsCiteActiveNodes
+  artifact_version: bc506aae6a3851c3dc110f1a6838b27a145d2720
+attested_by: crun-f73eafd9de36e149
+links:
+  - target: SOL-MAINT-CITES-VERIFICATION-BOUNDARY.C1
+    type: satisfies

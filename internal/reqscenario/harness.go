@@ -1,7 +1,7 @@
 // Package reqscenario is the requirement-scenario harness
 // (DEC-REQUIREMENT-SCENARIO-HARNESS): black-box scenarios that prove one
 // clause of a requirement through the boundary of the decision, with
-// positive, near-miss and boundary cases (DEC-VERIFICATION-LEVELS).
+// positive, near-miss and boundary cases (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
 //
 // A scenario is written against this package's own small vocabulary and
 // names nothing of the decision core: readings in (surplus, availability, the
