@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
+	"sync"
 	"testing"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
@@ -108,4 +110,56 @@ func (b *Broker) Reconnected(id string) {
 			return
 		}
 	}
+}
+
+// Proxy is a network path to a test broker that a test can cut, as a fault or a
+// crashed host would: every connection through it ends at once, with no
+// disconnect sent, so the broker sees a connection lost and publishes its
+// client's will.
+type Proxy struct {
+	URL string
+	ln  net.Listener
+	mu  sync.Mutex
+	cs  []net.Conn
+}
+
+// NewProxy runs a proxy to b until the test ends.
+func NewProxy(tb testing.TB, b *Broker) *Proxy {
+	tb.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	p := &Proxy{URL: "tcp://" + ln.Addr().String(), ln: ln}
+	target := strings.TrimPrefix(b.URL, "tcp://")
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = c.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.cs = append(p.cs, c, up)
+			p.mu.Unlock()
+			go func() { _, _ = io.Copy(up, c); _ = up.Close() }()
+			go func() { _, _ = io.Copy(c, up); _ = c.Close() }()
+		}
+	}()
+	tb.Cleanup(func() { _ = ln.Close(); p.Cut() })
+	return p
+}
+
+// Cut ends every connection through the proxy at once; new ones are accepted.
+func (p *Proxy) Cut() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.cs {
+		_ = c.Close()
+	}
+	p.cs = nil
 }

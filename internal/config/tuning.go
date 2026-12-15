@@ -71,6 +71,12 @@ type Tuning struct {
 	// SessionHistoryLen is how many ended sessions of each load are kept,
 	// the oldest dropped first (REQ-SESSION-RECORD-001.C1).
 	SessionHistoryLen int
+
+	// BrokerKeepAlive is how often the broker link proves itself alive to the
+	// broker; the broker publishes the system's last-will, marking the site
+	// and every load unavailable, once it has heard nothing for 1.5 times
+	// this (REQ-HA-UNAVAILABLE-001.C1).
+	BrokerKeepAlive time.Duration
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
@@ -128,6 +134,7 @@ var tuningRecord = []tuningEntry{
 	{"state_write_interval", time.Minute, false, func(t *Tuning) any { return &t.StateWriteInterval }},
 	{"unaccounted_list_len", 20, false, func(t *Tuning) any { return &t.UnaccountedListLen }},
 	{"session_history_len", 20, false, func(t *Tuning) any { return &t.SessionHistoryLen }},
+	{"broker_keepalive", 30 * time.Second, false, func(t *Tuning) any { return &t.BrokerKeepAlive }},
 }
 
 // TuningKeys are the keys of every tuning value, in the record's order.

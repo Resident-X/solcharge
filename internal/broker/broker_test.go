@@ -201,3 +201,53 @@ func TestCloseWaitsForHandlerInFlight(t *testing.T) {
 		t.Error("Close returned before the running handler ended")
 	}
 }
+
+// REQ-HA-UNAVAILABLE-001.C1: a link given a will has it published, retained, by
+// the broker when the connection ends without a clean disconnect, and not when
+// the link is closed cleanly; Publish reaches subscribers and refuses while there
+// is no connection, never queueing for a later one.
+func TestWillPublishedOnlyOnUncleanEnd(t *testing.T) {
+	b := brokertest.Start(t)
+	got := make(chan broker.Message, 8)
+	watcher, err := broker.Connect(broker.Options{URL: b.URL, ClientID: "watcher", Topics: []string{"sys/#"}, Retry: 20 * time.Millisecond}, func(m broker.Message) { got <- m })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(watcher.Close)
+	waitSubscribed(t, watcher)
+	px := brokertest.NewProxy(t, b)
+	opts := broker.Options{URL: px.URL, ClientID: id, Retry: 20 * time.Millisecond, KeepAlive: 2 * time.Second,
+		Will: &broker.Will{Topic: "sys/status", Payload: []byte("offline"), Retain: true}}
+	l, err := broker.Connect(opts, func(broker.Message) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); !l.Connected() && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	}
+	if err := l.Publish("sys/hello", []byte("hi"), false, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if m := <-got; m.Topic != "sys/hello" || string(m.Payload) != "hi" {
+		t.Errorf("published, the watcher saw %+v", m)
+	}
+	px.Cut()
+	select {
+	case m := <-got:
+		if m.Topic != "sys/status" || string(m.Payload) != "offline" {
+			t.Errorf("the will is %+v", m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the will was not published when the connection was lost")
+	}
+	l.Close()
+	if err := l.Publish("sys/late", []byte("x"), false, time.Second); err != broker.ErrNotConnected {
+		t.Errorf("a closed link published: %v", err)
+	}
+	select {
+	case m := <-got:
+		if m.Topic != "sys/status" {
+			t.Errorf("a clean close published %+v", m)
+		}
+	case <-time.After(300 * time.Millisecond):
+	}
+}

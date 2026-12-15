@@ -44,9 +44,28 @@ type Options struct {
 	// Retry is how long the link waits between attempts to connect again;
 	// zero for a default.
 	Retry time.Duration
+	// KeepAlive is how often the link proves itself alive to the broker; zero
+	// for a default. The broker publishes the will once it has heard nothing
+	// for one and a half times it.
+	KeepAlive time.Duration
+	// Will, where set, is published by the broker, retained, when the
+	// connection ends without a clean disconnect.
+	Will *Will
+	// OnConnect, where set, is told each time a connection is established and
+	// its topics are subscribed, from the client library's own goroutine. It
+	// must only hand off and return.
+	OnConnect func()
 	// Log is where each failed attempt to connect, each lost connection and
 	// each failed subscription is reported; nil for nowhere.
 	Log io.Writer
+}
+
+// Will is the message the broker publishes for the link when it is lost
+// without a clean disconnect.
+type Will struct {
+	Topic   string
+	Payload []byte
+	Retain  bool
 }
 
 // Link is a connection to the broker, kept up until it is closed.
@@ -65,6 +84,28 @@ type Link struct {
 // Subscribed reports whether the link is connected and its topics are
 // subscribed.
 func (l *Link) Subscribed() bool { return l.subscribed.Load() }
+
+// Connected reports whether the link has a connection to the broker now.
+func (l *Link) Connected() bool { return l.c.IsConnectionOpen() }
+
+// ErrNotConnected is what [Link.Publish] gives while the link has no
+// connection: nothing is queued for a later one, so a message is never
+// delivered late.
+var ErrNotConnected = errors.New("not connected to the broker")
+
+// Publish publishes one message and waits at most wait for the broker to
+// acknowledge it; it never queues one for a later connection. It is for a
+// publisher's own goroutine, never for a caller that must not wait.
+func (l *Link) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	if !l.c.IsConnectionOpen() {
+		return ErrNotConnected
+	}
+	tok := l.c.Publish(topic, qos, retain, payload)
+	if !tok.WaitTimeout(wait) {
+		return errors.New("the broker did not acknowledge in time")
+	}
+	return tok.Error()
+}
 
 // failedAttempts reports the client library's failed attempts to connect,
 // which it records below the level it reports errors at, and every error.
@@ -105,6 +146,10 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 	if retry <= 0 {
 		retry = 5 * time.Second
 	}
+	keepAlive := o.KeepAlive
+	if keepAlive <= 0 {
+		keepAlive = 30 * time.Second
+	}
 	l := &Link{handled: handle}
 	l.idle = sync.NewCond(&l.mu)
 	logw := o.Log
@@ -112,14 +157,18 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 		logw = io.Discard
 	}
 	lg := slog.New(failedAttempts{slog.NewTextHandler(logw, &slog.HandlerOptions{Level: slog.LevelDebug})})
-	opts := mqtt.NewClientOptions().
+	opts := mqtt.NewClientOptions()
+	if o.Will != nil {
+		opts.SetBinaryWill(o.Will.Topic, o.Will.Payload, qos, o.Will.Retain)
+	}
+	opts.
 		AddBroker(o.URL).
 		SetClientID(o.ClientID).
 		SetUsername(o.Username).
 		SetPassword(o.Password).
 		SetCleanSession(true).
 		SetOrderMatters(true).
-		SetKeepAlive(30 * time.Second).
+		SetKeepAlive(keepAlive).
 		SetConnectTimeout(10 * time.Second).
 		SetAutoReconnect(true).
 		SetConnectRetry(true).
@@ -162,6 +211,9 @@ func Connect(o Options, handle func(Message)) (*Link, error) {
 				return
 			}
 			l.subscribed.Store(true)
+			if o.OnConnect != nil {
+				o.OnConnect()
+			}
 		})
 	l.c = mqtt.NewClient(opts)
 	// With connect-retry the token completes only once connected, so it is not

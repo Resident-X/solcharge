@@ -62,7 +62,7 @@ func TestEveryCompiledDeviceTypeHasAnExampleInTheRelease(t *testing.T) {
 	if j := strings.Index(rel, "\n\n"); j >= 0 {
 		rel = rel[:j]
 	}
-	for _, want := range []string{"CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build", "cp examples/*.yaml", "docs/SETUP.md", "docs/STATE.md", "SHA256SUMS"} {
+	for _, want := range []string{"CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build", "cp examples/*.yaml", "docs/SETUP.md", "docs/STATE.md", "docs/MQTT.md", "SHA256SUMS"} {
 		if !strings.Contains(rel, want) {
 			t.Errorf("the release task does not do %q:\n%s", want, rel)
 		}
@@ -127,7 +127,7 @@ func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
 	if !strings.Contains(doc, config.PasswordEnv) {
 		t.Errorf("the setup documentation does not name %s", config.PasswordEnv)
 	}
-	if !strings.Contains(doc, "STATE.md") || !strings.Contains(doc, "SHA256SUMS") {
+	if !strings.Contains(doc, "STATE.md") || !strings.Contains(doc, "MQTT.md") || !strings.Contains(doc, "SHA256SUMS") {
 		t.Error("the setup documentation does not point to the files that ship beside it")
 	}
 }

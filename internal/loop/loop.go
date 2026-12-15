@@ -17,6 +17,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/state"
 )
@@ -77,9 +78,39 @@ type Options struct {
 	// OnWrite, where set, is told the outcome of each write of the state
 	// file, from the writer's own goroutine.
 	OnWrite func(error)
+	// Observe, where set, is handed what each decision saw and decided, for
+	// the home-automation view. It must only enqueue and return: deciding
+	// never waits on it (OBL-SAFETY-001.C11).
+	Observe func(Observation)
 	// ConfigFile is the installation configuration file the system runs on,
 	// named in the report of an uncommissioned load.
 	ConfigFile string
+}
+
+// Observation is what one decision saw, as the home-automation view shows it.
+type Observation struct {
+	// At is the decision's time.
+	At time.Time
+	// Cfg is the site's configuration the decision judged freshness by.
+	Cfg site.Config
+	// Real is the site's measurements as the site source gave them, and
+	// Control the site's measurements as the decision used them; the grid
+	// figure control decided on is Control.Grid. The two are the same
+	// figures until a simulated draw is added to the real grid.
+	Real, Control site.Inputs
+	// Loads is every load, in the installation's order.
+	Loads []LoadView
+}
+
+// LoadView is what one decision saw of one load.
+type LoadView struct {
+	Name string
+	// Draw is the load's own measured draw, with the bounds it is judged by.
+	Draw   site.Reading
+	Bounds site.Bounds
+	// Lost is whether the decision carries the lost condition, and Linked
+	// whether the load's report has a link.
+	Lost, Linked bool
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -248,6 +279,7 @@ func (l *Loop) decide() {
 		}
 	}
 	l.account(snap, ps, now)
+	l.observe(snap, ps, now)
 	l.arm()
 	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
 	// bound, so a load is refreshed only while decisions are current.
@@ -279,6 +311,21 @@ func (l *Loop) decide() {
 		return
 	}
 	l.current(now)
+}
+
+// observe hands what the decision saw to the observer, which only enqueues.
+// The caller holds mu.
+func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
+	if l.o.Observe == nil || len(ps) == 0 {
+		return
+	}
+	o := Observation{At: now, Cfg: ps[0].cfg.Site, Real: snap.Site(), Control: ps[0].in.Site}
+	for _, p := range ps {
+		r, _ := snap.Report(p.name)
+		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero()})
+	}
+	l.o.Observe(o)
 }
 
 // Ledger is the energy ledger as of the latest decision: each load's and the
