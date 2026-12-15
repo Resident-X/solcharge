@@ -115,12 +115,18 @@ func TestALoadThatTakesNoEnergyAtAllIsSwitchedOffWhenNothingSupportsIt(t *testin
 		p := rs.New(t, rs.Setup{}).Params()
 		r := settled(t, rs.Setup{}, 4000)
 		r.Cap(p.FloorW - 1)
-		r.SetSurplus(0)
+		// The surplus keeps supporting the load: what is under test is that
+		// drawing less alone does not switch it off. (With no surplus at all,
+		// switching it off is allowed, as in the positive case.)
 		r.Run(10 * time.Minute)
 		for _, d := range r.Delivered() {
 			if !d.Kept && d.W != 0 && d.W < p.FloorW {
 				t.Errorf("sent %v W, under its minimum draw", d.W)
 			}
+		}
+		// The criterion's outcome: it is kept at its minimum draw, not off.
+		if r.LevelW() < p.FloorW {
+			t.Errorf("a load taking a watt under its minimum draw is commanded %v W, want it kept at no less than its minimum draw (%v W)", r.LevelW(), p.FloorW)
 		}
 	})
 	t.Run("boundary", func(t *testing.T) {

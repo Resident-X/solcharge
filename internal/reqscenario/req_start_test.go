@@ -36,16 +36,16 @@ func TestLoadIsNotStartedOnADipProneSurplus(t *testing.T) {
 		r := dipped(t, at, 0)
 		returned := at + 2*every
 		got, ok := startedAt(r)
-		if !ok || got < returned+p.StartTime {
-			t.Errorf("started at %v (%v), want not before %v: a start time after the dip ended", got, ok, returned+p.StartTime)
+		if !ok || got != returned+p.StartTime {
+			t.Errorf("started at %v (%v), want exactly %v: a start time after the dip ended", got, ok, returned+p.StartTime)
 		}
 	})
 	t.Run("near-miss", func(t *testing.T) {
 		// A dip that stays at what sustains the floor is no dip.
 		r := dipped(t, at, supports)
 		got, ok := startedAt(r)
-		if want := every + p.StartTime; !ok || got < want || got > want+every {
-			t.Errorf("started at %v (%v), want about %v", got, ok, want)
+		if want := every + p.StartTime; !ok || got != want {
+			t.Errorf("started at %v (%v), want exactly %v, the first decision the surplus has sustained the floor for the start time", got, ok, want)
 		}
 	})
 	t.Run("floor", func(t *testing.T) {
@@ -55,16 +55,40 @@ func TestLoadIsNotStartedOnADipProneSurplus(t *testing.T) {
 		// so a surplus at the floor alone ends the run.
 		r := dipped(t, at, p.FloorW)
 		returned := at + 2*every
-		if got, ok := startedAt(r); !ok || got < returned+p.StartTime {
-			t.Errorf("started at %v (%v), want not before %v: a surplus at the floor alone, without the export margin, is a dip", got, ok, returned+p.StartTime)
+		if got, ok := startedAt(r); !ok || got != returned+p.StartTime {
+			t.Errorf("started at %v (%v), want exactly %v: a surplus at the floor alone, without the export margin, is a dip", got, ok, returned+p.StartTime)
 		}
 	})
 	t.Run("boundary", func(t *testing.T) {
 		// One watt under what sustains the floor ends the run.
 		r := dipped(t, at, supports-1)
 		returned := at + 2*every
-		if got, ok := startedAt(r); !ok || got < returned+p.StartTime {
-			t.Errorf("started at %v (%v), want not before %v: one watt short of the floor is a dip", got, ok, returned+p.StartTime)
+		if got, ok := startedAt(r); !ok || got != returned+p.StartTime {
+			t.Errorf("started at %v (%v), want exactly %v: one watt short of the floor is a dip", got, ok, returned+p.StartTime)
+		}
+	})
+}
+
+// REQ-START-SUSTAINED-001.C1: the surplus that sustains the floor is the
+// floor with the export margin and the hysteresis left unused, as a rise is
+// judged (REQ-RAISE-BOUND-001.C1). A surplus held at exactly that starts the
+// load at the first decision a whole start time has passed, and one watt less
+// never does.
+func TestStartSurplusEdgeIsJudgedWithMarginAndHysteresis(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	edge := p.FloorW + p.ExportMarginW + p.HysteresisW
+	t.Run("boundary", func(t *testing.T) {
+		r := rs.New(t, rs.Setup{})
+		r.SetSurplus(edge)
+		r.Run(10 * time.Minute)
+		if got, ok := startedAt(r); !ok || got != every+p.StartTime {
+			t.Errorf("on a surplus of %v W started at %v (%v), want exactly %v", edge, got, ok, every+p.StartTime)
+		}
+		r = rs.New(t, rs.Setup{})
+		r.SetSurplus(edge - 1)
+		r.Run(10 * time.Minute)
+		if got, ok := startedAt(r); ok {
+			t.Errorf("on a surplus of %v W, one watt short of the floor with the margin and hysteresis, started at %v", edge-1, got)
 		}
 	})
 }
@@ -88,6 +112,18 @@ func pluggedIn(t *testing.T, at time.Duration) (*rs.Rig, time.Duration) {
 	return r, got
 }
 
+// nextDecision is the first decision after the given time from the rig's
+// epoch (the one at that time itself was taken before the load was
+// available): where a load that may start at once is started.
+func nextDecision(r *rs.Rig, at time.Duration) time.Duration {
+	for _, d := range r.Decisions() {
+		if d.At.After(r.Epoch().Add(at)) {
+			return d.At.Sub(r.Epoch())
+		}
+	}
+	return -1
+}
+
 // REQ-START-SUSTAINED-001.C2: surplus that sustained the floor before the
 // load became available counts, so a load that becomes available after
 // surplus has persisted starts at once.
@@ -96,9 +132,9 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 	sustained := every + p.StartTime // the first measurement and a whole start time on
 	t.Run("positive", func(t *testing.T) {
 		at := sustained + 60*time.Second
-		_, got := pluggedIn(t, at)
-		if got < at || got > at+every {
-			t.Errorf("started at %v, want at once on plugging in at %v", got, at)
+		r, got := pluggedIn(t, at)
+		if want := nextDecision(r, at); got != want {
+			t.Errorf("started at %v, want at the first decision after plugging in at %v (%v)", got, at, want)
 		}
 	})
 	t.Run("near-miss", func(t *testing.T) {
@@ -106,20 +142,20 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 		// it starts when the surplus has sustained the floor.
 		at := sustained - 2*every
 		_, got := pluggedIn(t, at)
-		if got < sustained || got > sustained+every {
+		if got != sustained {
 			t.Errorf("started at %v, want when the surplus has sustained the floor, at %v", got, sustained)
 		}
 	})
 	t.Run("boundary", func(t *testing.T) {
 		// Plugged in as the surplus has sustained the floor for exactly the
 		// start time: at once; one measurement earlier it is not.
-		_, got := pluggedIn(t, sustained)
-		if got > sustained+every {
-			t.Errorf("started at %v, want at once on plugging in at %v", got, sustained)
+		r, got := pluggedIn(t, sustained)
+		if want := nextDecision(r, sustained); got != want {
+			t.Errorf("started at %v, want at the first decision after plugging in at %v (%v)", got, sustained, want)
 		}
 		_, got = pluggedIn(t, sustained-every)
-		if got < sustained {
-			t.Errorf("started at %v, before surplus had sustained the floor for the start time (%v)", got, sustained)
+		if got != sustained {
+			t.Errorf("started at %v, want when surplus has sustained the floor for the start time (%v), not at plugging in", got, sustained)
 		}
 	})
 }

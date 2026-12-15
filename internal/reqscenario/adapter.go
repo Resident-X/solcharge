@@ -211,7 +211,11 @@ func (r *Rig) Params() Params {
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
-		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime}
+		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime,
+		RiseEvidence: func(riseW float64) time.Duration {
+			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
+			return min(max(d, k.EvidenceMin), max(k.EvidenceFull, k.EvidenceMin))
+		}}
 }
 
 // SetSurplus sets the surplus the site would have with the load off.

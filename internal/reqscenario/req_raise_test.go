@@ -57,6 +57,12 @@ func TestNoRaiseExceedsTheLatestMeasurement(t *testing.T) {
 		if r.LevelW() != base {
 			t.Errorf("raised from %v W to %v W on a surplus one watt short of supporting it", base, r.LevelW())
 		}
+		// The surplus supports the level with the margin but not the
+		// hysteresis, and the decision says it is the hysteresis that holds
+		// the raise: one watt either side of the hysteresis edge.
+		if got := r.Binding(); got != "rise-hysteresis" {
+			t.Errorf("binding %q one watt short of the hysteresis, want rise-hysteresis", got)
+		}
 	})
 	// The bound is the surplus less the configured export margin: with the
 	// margin set well above the default, a surplus that would support the
@@ -172,6 +178,30 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 		// follows at once.
 		onlyAfterResponse(t, ladder(t, p.ResponseTime), p.ResponseTime)
 		onlyAfterResponse(t, ladder(t, 0), 0)
+		// A measurement exactly at the end of the response time is still
+		// taken mid-change (a measurement less than the response time
+		// after the change never confirms it, and one at exactly the response
+		// time can still show the draw from before: the same boundary the
+		// core's Responded states, REQ-CHANGE-CONFIRMATION-001.C1), so it is no evidence for a raise;
+		// the first measurement a tick after it is. The next raise on a
+		// surplus that stays high is therefore exactly the response time and
+		// one tick after the first raise, plus the evidence time that rise
+		// needs: not a tick sooner (the measurement at the response time
+		// counted) and not a tick later (the one after it did not).
+		if p.ResponseTime%every != 0 {
+			t.Fatalf("response time %v is off the %v measurement grid: the boundary measurement falls between decisions", p.ResponseTime, every)
+		}
+		rs := raises(ladder(t, p.ResponseTime+5*time.Second))
+		if len(rs) < 2 {
+			t.Fatalf("%d raises, want two", len(rs))
+		}
+		// Evidence is judged at measurements, so the evidence time rounds up
+		// to the next whole tick.
+		need := p.RiseEvidence(rs[1].W - rs[1].From)
+		need = (need + every - 1) / every * every
+		if got, want := rs[1].At.Sub(rs[0].At), p.ResponseTime+every+need; got != want {
+			t.Errorf("second raise %v after the first, want %v: the response time %v, a tick, and the evidence its rise needs (%v, to the tick)", got, want, p.ResponseTime, need)
+		}
 	})
 }
 

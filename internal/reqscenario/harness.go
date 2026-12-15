@@ -83,6 +83,9 @@ type Params struct {
 	// LoadFreshness is how old a measurement of the load's own draw may be and
 	// still be fresh; EvidenceMin the least time a rise needs its evidence for.
 	LoadFreshness, EvidenceMin time.Duration
+	// RiseEvidence is how long surplus must be sustained for a rise of the
+	// given size.
+	RiseEvidence func(riseW float64) time.Duration
 	// FloorW is the load's lowest running power and MaxW its highest.
 	FloorW, MaxW float64
 	// StepW is the resolution the load is commanded in.

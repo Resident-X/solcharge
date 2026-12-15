@@ -33,7 +33,7 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 		r := afterGap(t, nil, at, g)
 		resumed := at + g
 		got, ok := startedAt(r)
-		if !ok || got < resumed+p.StartTime || got > resumed+p.StartTime+every {
+		if !ok || got != resumed+p.StartTime {
 			t.Errorf("started at %v (%v), want a start time (%s) after the measurements returned at %v", got, ok, p.StartTime, resumed)
 		}
 	})
@@ -42,7 +42,7 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 		// starts when it would have, with no gap.
 		r := afterGap(t, nil, at, p.SiteFreshness-every)
 		got, ok := startedAt(r)
-		if !ok || got < original || got > original+every {
+		if !ok || got != original {
 			t.Errorf("started at %v (%v), want about %v: the surplus before the gap counts", got, ok, original)
 		}
 	})
@@ -52,8 +52,8 @@ func TestStalenessRestartsTheRun(t *testing.T) {
 		r := afterGap(t, nil, at, p.SiteFreshness)
 		resumed := at + p.SiteFreshness
 		got, ok := startedAt(r)
-		if !ok || got < resumed+p.StartTime {
-			t.Errorf("started at %v (%v), want not before %v, a start time after the measurements returned", got, ok, resumed+p.StartTime)
+		if !ok || got != resumed+p.StartTime {
+			t.Errorf("started at %v (%v), want exactly %v, a start time after the measurements returned", got, ok, resumed+p.StartTime)
 		}
 	})
 }
@@ -74,8 +74,8 @@ func TestGapEndsTheRun(t *testing.T) {
 		r := afterGap(t, tuning, at, g)
 		resumed := at + g
 		got, ok := startedAt(r)
-		if !ok || got < resumed+p.StartTime {
-			t.Errorf("started at %v (%v), want not before %v: the gap ended the run", got, ok, resumed+p.StartTime)
+		if !ok || got != resumed+p.StartTime {
+			t.Errorf("started at %v (%v), want exactly %v: the gap ended the run", got, ok, resumed+p.StartTime)
 		}
 		if decidedStale(r) {
 			t.Errorf("a gap within the freshness bound was judged stale")
@@ -85,18 +85,18 @@ func TestGapEndsTheRun(t *testing.T) {
 		g := p.GapBound - every
 		r := afterGap(t, tuning, at, g)
 		got, ok := startedAt(r)
-		if !ok || got < original || got > original+every {
+		if !ok || got != original {
 			t.Errorf("started at %v (%v), want about %v: a gap under the bound keeps the run", got, ok, original)
 		}
 	})
 	t.Run("boundary", func(t *testing.T) {
 		// A gap as long as the bound keeps the run; one measurement longer ends it.
 		r := afterGap(t, tuning, at, p.GapBound)
-		if got, ok := startedAt(r); !ok || got < original || got > original+every {
+		if got, ok := startedAt(r); !ok || got != original {
 			t.Errorf("gap equal to the bound: started at %v (%v), want about %v: the bound itself does not end the run", got, ok, original)
 		}
 		r = afterGap(t, tuning, at, p.GapBound+every)
-		if got, ok := startedAt(r); !ok || got < at+p.GapBound+every+p.StartTime {
+		if got, ok := startedAt(r); !ok || got != at+p.GapBound+every+p.StartTime {
 			t.Errorf("gap one measurement over the bound: started at %v (%v), want the run ended", got, ok)
 		}
 	})
