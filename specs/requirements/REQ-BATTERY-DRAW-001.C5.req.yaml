@@ -1,0 +1,12 @@
+id: REQ-BATTERY-DRAW-001.C5
+type: criterion
+title: A battery site's policy that leaves the battery setting unset is refused
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  On a site with a battery, a standing policy that does not state, for each demand whose allowance entitles grid draw, whether it may draw from the battery is refused, naming each such demand.
+links:
+  - target: REQ-BATTERY-DRAW-001
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-BATTERY-DRAW-001.C3
+type: criterion
+title: A forced run and an urgent deadline demand may draw from the battery
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A forced run, and a deadline demand from its latest start, draw their guaranteed draw while the battery is discharging, whatever the demand's battery setting.
+links:
+  - target: REQ-BATTERY-DRAW-001
+    type: criterion-of

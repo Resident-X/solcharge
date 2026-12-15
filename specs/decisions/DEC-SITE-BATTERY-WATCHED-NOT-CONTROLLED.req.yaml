@@ -3,11 +3,11 @@ type: decision
 category: tactical
 title: A site battery is measured and yielded to, not commanded
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
   Where a site has a battery, the installer declares it with a measurement of its charging and discharging power, and optionally its state of charge. Power the battery is charging from counts as surplus while the grid connection shows no import beyond entitlement, because its own controller charges less when loads draw more; its discharge never counts as surplus. Below the state of charge the standing policy sets, the battery holds its place in the priority order and the system yields to it by not raising lower-priority surplus-drawn power into its charging; guaranteed draw comes before it, as before any priority. Draw a battery covers is treated as import for control and accounting, and the battery-supplied part is reported per load. Commanding the battery, for example to stop it discharging into a load, is left to a later battery device type.
-rationale: |
+rationale: |+
   ## Context
   Without a battery measurement the grid meter shows neither the surplus going into the battery nor the battery covering a load.
 
@@ -19,6 +19,13 @@ rationale: |
 
   ## Consequences
   A site with an undeclared battery is not supported; the scenario generator includes a battery that follows the meter.
+
+  ## Standards and products (reviewed 2026-12-15)
+  No interface plays the part for home batteries that OCPP plays for chargers. The SunSpec storage models (802 to read, 124 to control) are optional, and only one inverter maker's manual was found to document control through them; another uses its own registers, which revert after a command timeout. Australia's IEEE 2030.5 profile (CSIP-AUS) carries the network operator's limits to the site, not a home system's commands. Matter 1.4 added a battery device type and device energy management, but no shipping battery was found that exposes them. One major maker removed local control of reserve and mode in recent firmware, and another is reported (unconfirmed, one forum report) to be restricting its local interface. Home automation has no common battery control: each integration exposes its own reserve level or mode. Vehicle discharge is early: OCPP 2.1 (January 2025) adds it, one Australian network requires OCPP 2.1 for vehicle-to-grid chargers from 1 July 2026, and few bidirectional chargers are listed for installation.
+
+  ## Later direction
+  A battery device type is added only when a real battery site needs it, and then it sets only the battery's reserve level or mode, never its charge or discharge power: that is the one form of control found across makers, and it leaves the battery's own controller in charge of the energy, so two controllers never act on the same power. Charging a battery, a vehicle and a water heater is already one shape (a demand in one priority list); only discharge would warrant a general energy-store device type, and none is built until vehicle discharge is available in hardware a site can use.
+
 options_considered:
   - option: Measure the battery, treat its charging as usable surplus and its discharge as import, and yield to it by priority
     reason_rejected: ""
@@ -27,7 +34,11 @@ options_considered:
   - option: Treat the battery as house load
     reason_rejected: Its charging hides surplus and its discharge hides load-caused import, so loads would drain it.
   - option: Command the battery now
-    reason_rejected: Needs a driver per battery type and a policy for the battery against loads; not needed to stop loads draining it.
+    reason_rejected: Needs a driver per battery type and a policy for the battery against loads; not needed to stop loads draining it, and no common interface exists to command it through.
+  - option: Command the battery's charge and discharge power through a later device type
+    reason_rejected: makers expose it unevenly and firmware withdraws it; two controllers acting on the same power fight, and a lost command leaves the battery in a forced mode
+  - option: One energy-store device type for battery, vehicle discharge and water heater
+    reason_rejected: their charging is already one shape as demands in the priority list; only discharge differs, and vehicle discharge is not yet in hardware a site can use
 chosen: Measure the battery, treat its charging as usable surplus and its discharge as import, and yield to it by priority
 links:
   - target: OBL-OBJECTIVE-001.C1
