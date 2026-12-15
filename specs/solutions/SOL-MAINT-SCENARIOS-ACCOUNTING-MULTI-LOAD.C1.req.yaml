@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-ACCOUNTING-MULTI-LOAD.C1
+type: criterion
+title: Multi-load import conservation and summed-room missed surplus are proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Black-box scenarios on the requirement-scenario harness, with two controlled loads on one simulated site in virtual time on synthetic data, give a positive, a near-miss and a boundary case for the multi-load clauses of REQ-IMPORT-CONSERVATION-001.C1 and REQ-MISSED-SURPLUS-001.C1: the loads' attributed import together matches the site meter's import at every interval and none is attributed beyond its own draw; missed surplus never exceeds export or the summed room of the loads eligible for surplus, with the higher-priority load's room filled first; an ineligible load adds no room; export equal to the summed room is the boundary. Out of scope: new behaviour, and new harness views or second-load handles beyond the existing ones it reuses.
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-MULTI-LOAD
+    type: criterion-of

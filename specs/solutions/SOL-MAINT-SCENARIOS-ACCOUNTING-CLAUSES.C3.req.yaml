@@ -2,11 +2,11 @@ id: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C3
 type: criterion
 title: Cost components, session record and intended import are proven by scenarios
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-COST-COMPONENTS-001.C1 and .C2, REQ-SESSION-RECORD-001.C1 and REQ-INTENDED-IMPORT-001.C1 and .C4, including a session sum that adds up. Scope: scenario tests only; no new behaviour.
+  Black-box scenarios on the requirement-scenario harness, for one controlled load in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-COST-COMPONENTS-001.C1 and .C2, REQ-SESSION-RECORD-001.C1 and REQ-INTENDED-IMPORT-001.C1 and .C4: cost components are reported per load, for today, in total and per session; after a restart with changed import or export values, totals persisted before the restart keep their cost and energy found after it is priced at the new values; a session's classes add up to its energy; import while a guaranteed draw (a standing minimum-power allowance or a forced run) holds the load at its minimum is intended, while a surplus-only load held at its floor imports unintended; and stale site data changes the source the import is attributed to, not the load's entitlement. Out of scope: new control or accounting behaviour, and when a session ends.
 links:
   - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
     type: criterion-of

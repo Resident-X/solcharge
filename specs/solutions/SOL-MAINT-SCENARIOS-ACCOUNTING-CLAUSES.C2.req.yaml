@@ -2,11 +2,11 @@ id: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C2
 type: criterion
 title: Loss by constraint and missed surplus are proven by scenarios
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-LOSS-BY-CONSTRAINT-001.C1 and .C2 and REQ-MISSED-SURPLUS-001.C1 and .C2, including every documented binding, closure across varied bindings, export equal to the summed room, and the stale-reading bound. Scope: scenario tests only; no new behaviour.
+  Black-box scenarios on the requirement-scenario harness, for one controlled load in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-LOSS-BY-CONSTRAINT-001.C1 and .C2 and REQ-MISSED-SURPLUS-001.C1 and .C2: every decision names a binding from the documented list (the state documentation's list, checked against the set the program reports), per-binding unintended import and missed surplus sum to their class totals across scenarios that vary the binding, missed surplus never exceeds export or the load's room (export equal to room is the boundary), and a load that is unavailable, faulted, asked to stop, at its target, drawing less by its own choice, without a demand that permits surplus, or behind stale site data counts no missed surplus. Out of scope: new control or accounting behaviour beyond the harness views, the fault verb and the documented binding list, and the summed-room and priority-order clauses, which the separate multi-load leaf proves.
 links:
   - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
     type: criterion-of
