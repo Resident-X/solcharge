@@ -445,9 +445,20 @@ type Observed struct {
 	DrawScale float64
 }
 
+// OtherLoad is what another controlled load's own controller says of its
+// draw at a site measurement received at the given time: its commands in
+// force and whether it was mid-change then.
+type OtherLoad func(at time.Time) site.Commands
+
 // Inputs are the measurements injected for one tick.
 type Inputs struct {
 	Site site.Inputs
+	// Others are the other controlled loads at the site, each through its own
+	// controller's view of its commands. A site measurement taken while any of
+	// them was mid-change justifies no start or raise of this load
+	// (REQ-NO-OVERSTATED-SURPLUS-001.C2); their draw is already in the site
+	// reading, so surplus is offered net of it (REQ-UNCOMMANDED-DRAW-001).
+	Others []OtherLoad
 	// LoadDraw is the load's own measured draw in watts.
 	LoadDraw site.Reading
 	// Available is whether the load can take power at all (for example, a
@@ -909,6 +920,15 @@ func (t *tick) observe() {
 func (t *tick) advanceWindow(commanded func(time.Time) site.Commands, keep time.Duration) site.Window {
 	cfg, in, now := t.cfg, t.in, t.now
 	sin := in.Site
+	own := commanded
+	commanded = func(at time.Time) site.Commands {
+		c := own(at)
+		for _, o := range in.Others {
+			// Marks the site reading only, never this load's own range.
+			c.OthersMidChange = c.OthersMidChange || o(at).MidChange
+		}
+		return c
+	}
 	sin.Offer = site.Offer{Charging: cfg.Site.Offered(in.BatteryThreshold, in.Site.SoC, now), GuaranteedW: cfg.guaranteedDraw(in)}
 	t.next.Window = site.NextWindow(cfg.Site, t.prev.Window, t.next.Run, sin, in.LoadDraw, cfg.Load.Draw, commanded, keep, now)
 	return t.next.Window

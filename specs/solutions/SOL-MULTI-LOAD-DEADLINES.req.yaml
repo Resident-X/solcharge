@@ -1,0 +1,57 @@
+id: SOL-MULTI-LOAD-DEADLINES
+type: deliverable
+category: solution
+title: Deadline demands plan their latest start from learned time to target, stay urgent when late, and record each occurrence's outcome with its cause
+status: active
+version: 1
+text: |-
+  Add the pure deadline model above the standing demands and requests: per-load learned time to target persisted with the records, the latest start and urgency following actual progress, a late or missed deadline staying urgent, and a record of each deadline occurrence's outcome with its cause. The no-progress alert waits for a reported progress reading.
+links:
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: SOL-MULTI-LOAD-PER-KIND-CORE
+    type: depends-on
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: depends-on
+  - target: SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS
+    type: depends-on
+  - target: TSK-MULTI-LOAD-CONTROL.C1
+    type: derives-from
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+    type: justified-by
+  - target: DEF-LATEST-START
+    type: uses-term
+  - target: DEF-SESSION
+    type: uses-term
+  - target: REQ-LATEST-START-001.C1
+    type: targets
+  - target: REQ-LATEST-START-001.C2
+    type: targets
+  - target: REQ-LATEST-START-001.C3
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C1
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C2
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C1
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C3
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C2
+    type: targets

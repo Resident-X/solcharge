@@ -1,0 +1,12 @@
+id: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT.C4
+type: criterion
+title: The release-rig energy walks and whole-day accounting checks keep passing with unchanged tolerances
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The existing release-rig energy walks and the whole-day accounting checks keep passing on main's rig with their tolerances unchanged; none is widened. This is a regression guard for the fix, not new end-to-end proof. Out of scope: tightening the accounting-day tolerances and the walk on a rig delivering every charge-point frame before each decision, which the synthetic-day parity work proves.
+links:
+  - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
+    type: criterion-of

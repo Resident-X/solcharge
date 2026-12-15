@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS.C3
+type: criterion
+title: Every state a request or session introduces says what ends it, and concurrent acts are settled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For each state this leaf introduces (a one-off request in force, a session, a stop), the decision names what ends it (session end, stated time, target reached, withdrawal, a later request), every surface that reads the load's state (the decision's reason and binding, and the session record) shows it in plain words without identifiers internal to the code or the graph, and concurrent acts are settled: a request arriving in the same step as a window end is judged by the later-request rule, and one arriving in the step a session ends lapses with it. A new binding takes its place in the documented binding set and the precedence table. Out of scope: new Home Assistant entities or card changes.
+links:
+  - target: SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS
+    type: criterion-of

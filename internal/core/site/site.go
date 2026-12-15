@@ -365,13 +365,19 @@ type Range struct {
 // outside any change since it was last started or its link was lost) or the
 // site measurement was taken within the response time of every change
 // before it: measurements then count as they are. The cap bounds only the high end.
+//
+// OthersMidChange marks the site measurement as taken while another
+// controlled load's change was in progress (REQ-NO-OVERSTATED-SURPLUS-001.C2).
+// It marks the sample only: it never enters this load's own range of draw
+// ([drawn]), so this load's cuts are unchanged.
 type Commands struct {
-	MidChange  bool
-	HighW      float64
-	Later      []Command
-	ToleranceW float64
-	Settled    time.Time
-	CapW       float64
+	MidChange       bool
+	OthersMidChange bool
+	HighW           float64
+	Later           []Command
+	ToleranceW      float64
+	Settled         time.Time
+	CapW            float64
 }
 
 // highOf is a measurement drawW of the load's draw taken at the given time,
@@ -838,7 +844,10 @@ func pairDraw(aw []Awaiting, draw Reading, drawFresh bool, unmeasuredW float64, 
 			continue
 		}
 		c, cur := a.Commands, commands(a.At)
-		c.MidChange, c.Later = a.MidChange || cur.MidChange, cur.Later
+		// The load's own mid-change is read from its own commands, never from
+		// the sample's flag, which also carries another load's.
+		others := a.Commands.OthersMidChange || cur.OthersMidChange
+		c.MidChange, c.Later = a.Commands.MidChange || cur.MidChange, cur.Later
 		beforeHighW := c.highOf(a.BeforeAt, a.BeforeW)
 		if !drawFresh {
 			a.Draw = drawn(c, unmeasuredW, false, beforeHighW)
@@ -847,7 +856,7 @@ func pairDraw(aw []Awaiting, draw Reading, drawFresh bool, unmeasuredW float64, 
 		} else {
 			break
 		}
-		a.MidChange, a.Drawn = c.MidChange, true
+		a.MidChange, a.Drawn = c.MidChange || others, true
 	}
 }
 
@@ -883,7 +892,7 @@ func (a *Awaiting) pairBatteryWith(afterW float64) {
 // measurement draw (and prevDraw, the one an earlier tick saw) allow; c is
 // what the load's commands say about its draw then.
 func newAwaiting(at time.Time, gridW float64, prevDraw, draw Reading, drawFresh bool, drawB Bounds, unmeasuredW float64, c Commands) Awaiting {
-	e := Awaiting{Sample: Sample{At: at, GridW: gridW, MidChange: c.MidChange}}
+	e := Awaiting{Sample: Sample{At: at, GridW: gridW, MidChange: c.MidChange || c.OthersMidChange}}
 	// The load's draw just before the site measurement: this tick's
 	// reading when it is no newer, else the one an earlier tick saw.
 	before := draw
