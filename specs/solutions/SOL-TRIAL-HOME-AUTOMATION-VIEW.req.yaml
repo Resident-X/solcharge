@@ -59,7 +59,7 @@ interfaces:
   - internal/broker/brokertest
 locus:
   - marking: existing
-    ref: internal/broker (publish and last-will on the link)
+    ref: internal/broker (the existing link, which gains publish and a last-will here)
   - marking: created
     ref: home-automation publisher fed by the control loop
   - marking: existing
