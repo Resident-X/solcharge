@@ -51,3 +51,7 @@ links:
     type: targets
   - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: ae1b4c98d734c3400c253c1a88af2cd54f5af55d453b01b65554b3482c0959c7
+  gating_profile: ""
