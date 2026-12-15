@@ -90,7 +90,7 @@ func overFrom(at time.Duration) (float64, bool) {
 	return 0, true
 }
 
-// REQ-CAP-REDUCTION-001.C1 (SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS.C1):
+// REQ-CAP-REDUCTION-001.C1:
 // the first reduction is commanded no later than the cap time after the first
 // fresh reading above the cap, whether the load was lost, unavailable or
 // faulted when the stretch began, for the import limit (judged by the safety
