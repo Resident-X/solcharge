@@ -72,7 +72,10 @@ type Session struct {
 // SessionTarget is the outcome of the target set for a session: the energy
 // that reaches it, in watt-hours, what it says in plain words, and whether the
 // session's energy reached it and at which decision. A later request that
-// replaces the target starts the outcome again.
+// replaces the target starts the outcome again; the outcome follows the
+// target's value, not the act of setting it, so setting an identical target
+// again changes nothing, and a target the energy already covers is reached
+// from the decision the energy first covered it.
 type SessionTarget struct {
 	Wh        float64
 	Text      string
@@ -481,7 +484,10 @@ func (l *Ledger) updateSessions(loads []LedgerLoad, now time.Time) {
 
 // targetAt is the session's target outcome at now, given the one-off target
 // in force: a new or changed target starts its outcome, and one whose energy
-// the session has delivered is reached, from the decision it first was.
+// the session has delivered is reached, from the decision it first was. An
+// identical target set again is not a new one (the outcome follows the value,
+// not the act of setting it), and session energy never decreases, so its
+// "reached at" stays true.
 func (s Session) targetAt(t request.Target, now time.Time) *SessionTarget {
 	cur := s.Target
 	if t.Set() && (cur == nil || cur.Wh != t.Wh || cur.Text != t.Text) {

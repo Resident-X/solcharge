@@ -280,7 +280,7 @@ func put(t *testing.T, b request.Book, r request.Request, now time.Time, s reque
 	if len(conv) > 0 {
 		c = conv[0]
 	}
-	nb, err := b.Set(r, now, s, c)
+	nb, err := b.Set(r, now, s, true, c)
 	if err != nil {
 		t.Fatalf("request refused: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestUnconvertibleLevelTargetIsRefusedAndLeavesTheEarlierInForce(t *testing.
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := put(t, request.Book{}, request.Request{Kind: request.Goal, WantWh: 1000}, t0, s)
-			nb, err := b.Set(c.r, t0.Add(step), s, c.conv)
+			nb, err := b.Set(c.r, t0.Add(step), s, true, c.conv)
 			if err == nil {
 				t.Fatal("an unconvertible target was accepted")
 			}
@@ -325,11 +325,11 @@ func TestUnconvertibleLevelTargetIsRefusedAndLeavesTheEarlierInForce(t *testing.
 	}
 	// Near-miss and boundary: the smallest convertible level is accepted and governs.
 	b := put(t, request.Book{}, request.Request{Kind: request.Goal, WantWh: 1000}, t0, s)
-	if _, err := b.Set(lvl(99, 100, 0), t0.Add(step), s, good); err != nil {
+	if _, err := b.Set(lvl(99, 100, 0), t0.Add(step), s, true, good); err != nil {
 		t.Errorf("a goal one point above its start up to 100 %% was refused: %v", err)
 	}
 	// A capacity given with the request stands in for a missing configured one.
-	if _, err := b.Set(lvl(0, 50, 20000), t0.Add(step), s, request.Conversion{}); err != nil {
+	if _, err := b.Set(lvl(0, 50, 20000), t0.Add(step), s, true, request.Conversion{}); err != nil {
 		t.Errorf("a request giving its own capacity was refused: %v", err)
 	}
 }
@@ -361,7 +361,7 @@ func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			b := put(t, request.Book{}, request.Request{Kind: request.Goal, WantWh: 1000}, t0, s)
 			b = put(t, b, request.Request{Kind: request.Forced, W: 3000}, t0, s)
-			nb, err := b.Set(c.r, t0.Add(step), s, conv)
+			nb, err := b.Set(c.r, t0.Add(step), s, true, conv)
 			if err == nil {
 				t.Fatal("an invalid request was accepted")
 			}
@@ -371,7 +371,7 @@ func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
 			}
 			// An earlier stop stays too.
 			sb := put(t, request.Book{}, request.Request{Kind: request.Stop}, t0, s)
-			nsb, err := sb.Set(c.r, t0.Add(step), s, conv)
+			nsb, err := sb.Set(c.r, t0.Add(step), s, true, conv)
 			if err == nil {
 				t.Fatal("an invalid request was accepted over a stop")
 			}
@@ -383,10 +383,10 @@ func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
 	}
 	// Boundary: an end one instant after now, and a forced run of no power, are admitted.
 	b := request.Book{}
-	if _, err := b.Set(request.Request{Kind: request.Stop, Until: t0.Add(step + 1)}, t0.Add(step), s, conv); err != nil {
+	if _, err := b.Set(request.Request{Kind: request.Stop, Until: t0.Add(step + 1)}, t0.Add(step), s, true, conv); err != nil {
 		t.Errorf("an end just after now was refused: %v", err)
 	}
-	if _, err := b.Set(request.Request{Kind: request.Forced, W: 0}, t0.Add(step), s, conv); err != nil {
+	if _, err := b.Set(request.Request{Kind: request.Forced, W: 0}, t0.Add(step), s, true, conv); err != nil {
 		t.Errorf("a forced run of 0 W was refused: %v", err)
 	}
 }

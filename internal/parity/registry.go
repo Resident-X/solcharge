@@ -80,13 +80,16 @@ const (
 	waitsSite  = "guaranteed-draw-waits-for-site-data"
 	limitOff   = "import-limit-cuts-to-off"
 	calibrated = "calibration-proposed-not-applied"
-	tuning     = "tuning-holds-delay-no-stop"
-	atOnce     = "forced-run-at-once"
-	changes    = "change-budget-dropped"
-	forcedCap  = "underdraw-headroom-in-forced-run"
-	calibStep  = "calibration-at-declared-resolution"
-	afterStop  = "start-after-stop-waits-for-confirmation"
-	unplugged  = "unavailable-load-off"
+	// forcedIgnoresTarget: a forced run, a calibration run included, goes on
+	// after the session's target is reached.
+	forcedIgnoresTarget = "forced-run-ignores-target"
+	tuning              = "tuning-holds-delay-no-stop"
+	atOnce              = "forced-run-at-once"
+	changes             = "change-budget-dropped"
+	forcedCap           = "underdraw-headroom-in-forced-run"
+	calibStep           = "calibration-at-declared-resolution"
+	afterStop           = "start-after-stop-waits-for-confirmation"
+	unplugged           = "unavailable-load-off"
 
 	offRule = "schedule-off-rule-dropped"
 
@@ -409,11 +412,12 @@ var Registry = map[string]Entry{
 	"TestUnplugged": excluded(atOnce, unplugged),
 	// A calibration overruled: by an unplugged vehicle, off where the
 	// predecessor preset the floor; offline and faulted give the same commands;
-	// a reached session target is energy accounting's.
+	// a reached session target does not end a forced or calibration run in
+	// the core, where it ended the predecessor's.
 	"TestCalibrateOverruledBySafety":         excluded(unplugged),
 	"TestCalibrateOverruledBySafety/offline": compared,
 	"TestCalibrateOverruledBySafety/fault":   compared,
-	"TestCalibrateOverruledBySafety/target":  excluded(calibrated),
+	"TestCalibrateOverruledBySafety/target":  excluded(calibrated, forcedIgnoresTarget),
 	// Non-numeric inputs, and a meter interval the charger accepted, give the
 	// same commands.
 	"TestReviewResultFinite":       compared,
@@ -432,9 +436,12 @@ var Registry = map[string]Entry{
 	// tests that feed the predecessor register readings that jump between
 	// transactions rest on the energy being accounted from the device meter.
 	// The tests of a session's target outcome run the predecessor's fast mode,
-	// which it ramps to and the core starts at once, so only the ramp differs:
-	// the target ends the charge at the same tick on both sides. The night
-	// session has no site data, which a guaranteed draw waits for.
+	// which it ramps to and the core starts at once. The harness compares
+	// none of their commands; what the target does is guarded by the core's own
+	// tests (a charge ends at the first decision the energy covers the target,
+	// a night guaranteed draw ends at it, a forced run goes on past it, and a
+	// brief absence keeps it reached), since the night session has no site
+	// data, which a guaranteed draw waits for, and is replayed nowhere.
 	"TestLedgerNightNoGridData":               excluded(waitsSite).accounted(),
 	"TestLedgerCauses":                        excluded(rise).accounted(),
 	"TestLedgerDayRollover":                   excluded(atOnce).accounted(),

@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"math"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -33,8 +34,15 @@ type plan struct {
 
 func newPlan(t *testing.T, cfg core.Config, surplusW float64, entries ...demand.Entry) *plan {
 	t.Helper()
+	return newPlanWith(t, cfg, surplusW, func(*coretest.Loop) {}, entries...)
+}
+
+// newPlanWith is newPlan with the loop adjusted before the first decision.
+func newPlanWith(t *testing.T, cfg core.Config, surplusW float64, setup func(*coretest.Loop), entries ...demand.Entry) *plan {
+	t.Helper()
 	p := &plan{t: t, cfg: cfg, l: coretest.NewLoop(t, cfg), entries: entries}
 	p.l.SurplusW = surplusW
+	setup(p.l)
 	p.tick() // the session starts before any request is made in it
 	return p
 }
@@ -44,7 +52,7 @@ func (p *plan) next() time.Time { return p.l.Now.Add(5 * time.Second) }
 
 // set makes a request arriving in the next step.
 func (p *plan) set(r request.Request) {
-	b, err := p.book.Set(r, p.next(), p.sess, p.cfg.Load.Conversion())
+	b, err := p.book.Set(r, p.next(), p.sess, !p.cfg.Load.AlwaysAvailable, p.cfg.Load.Conversion())
 	if err != nil {
 		p.t.Fatalf("request refused: %v", err)
 	}
@@ -125,12 +133,19 @@ func TestOneOffTargetWithNoStandingDemandIsServedFromSurplusThenOff(t *testing.T
 			}
 		}
 		if p.deliveredWh >= 60 {
+			if d.Command.W() <= 0 {
+				t.Errorf("at the decision that delivers the target the load is already off: %+v", d)
+			}
 			break
+		}
+		if d.Command.W() <= 0 && started {
+			t.Fatalf("off before the target was delivered (%.1f Wh): %+v", p.deliveredWh, d)
 		}
 	}
 	if !started {
 		t.Fatal("a one-off target on surplus was never served")
 	}
+	// The first decision with the delivered energy covering the target is off.
 	d := p.run(5 * time.Second)
 	if d.Command.W() != 0 || d.Binding != core.BindingNoDemand || !strings.Contains(d.Reason, "has been reached") {
 		t.Fatalf("after the target: %+v, want off, naming that it has been reached", d)
@@ -407,4 +422,140 @@ func TestForcedPowerThatIsNotUsableIsNeverCommanded(t *testing.T) {
 			}
 		})
 	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4, JRN-SESSION-TARGET-001.C1: after a target is
+// reached, a brief absence within the configured absence does not split the
+// session or restart the target: the load stays off when it returns and the
+// record keeps when the target was reached. (A core test of what the
+// predecessor comparison for a session target cannot assert.)
+func TestReachedTargetSurvivesABriefAbsence(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.SessionAbsence = 2 * time.Minute
+	p := newPlan(t, cfg, 3000)
+	p.set(request.Request{Kind: request.Goal, WantWh: 60})
+	for range 120 {
+		p.tick()
+		if p.deliveredWh >= 60 {
+			break
+		}
+	}
+	if d := p.run(5 * time.Second); d.Command.W() != 0 || !strings.Contains(d.Reason, "has been reached") {
+		t.Fatalf("setup: %+v", d)
+	}
+	start := p.sess.Start
+	p.l.Available = false
+	p.run(30 * time.Second) // under the configured absence
+	p.l.Available = true
+	for range 24 { // two minutes back
+		if d := p.tick(); d.Command.W() != 0 {
+			t.Fatalf("the load returned to a reached target and was served: %+v", d)
+		}
+	}
+	if !p.sess.Start.Equal(start) {
+		t.Errorf("the session was split: started %v, now %v", start, p.sess.Start)
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4: a target served by a standing demand's
+// guaranteed draw, at night with fresh site data and no solar, ends the
+// charge within 20 minutes of a 1 kWh target at 6 kW; with the site data
+// stale the guaranteed draw does not start (DEC-PREDECESSOR-DIVERGENCES,
+// guaranteed-draw-waits-for-site-data).
+func TestNightGuaranteedDrawEndsAtTheTarget(t *testing.T) {
+	night := allDay("night", 1, 6000, 0)
+	run := func(gridOff bool) (*plan, int) {
+		p := newPlanWith(t, coretest.Cfg, 0, func(l *coretest.Loop) { l.GridOff = gridOff }, night)
+		p.set(request.Request{Kind: request.Goal, WantWh: 1000})
+		for i := range 240 { // 20 minutes
+			p.tick()
+			if p.deliveredWh >= 1000 {
+				return p, i + 1
+			}
+		}
+		return p, -1
+	}
+	p, n := run(false)
+	if n < 0 {
+		t.Fatalf("not reached in 20 minutes: %+v", p.l.D)
+	}
+	if d := p.tick(); d.Command.W() != 0 || !strings.Contains(d.Reason, "has been reached") {
+		t.Errorf("after the target: %+v, want off, naming that it has been reached", d)
+	}
+	if d := p.run(time.Minute); d.Command.W() != 0 {
+		t.Errorf("a reached target is served again: %+v", d)
+	}
+	q, n := run(true)
+	if n >= 0 || q.deliveredWh != 0 {
+		t.Errorf("with stale site data %.0f Wh was delivered (%d), want the guaranteed draw not started: %+v", q.deliveredWh, n, q.l.D)
+	}
+}
+
+// DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: a forced run ignores a target, so
+// it goes on after the session's delivered energy has reached the target (the
+// divergence forced-run-ignores-target).
+func TestForcedRunContinuesAfterTheTargetIsReached(t *testing.T) {
+	p := newPlan(t, coretest.Cfg, 3000)
+	p.set(request.Request{Kind: request.Goal, WantWh: 30})
+	p.set(request.Request{Kind: request.Forced, W: 3000})
+	for range 60 {
+		p.tick()
+		if p.deliveredWh >= 30 {
+			break
+		}
+	}
+	if p.deliveredWh < 30 {
+		t.Fatalf("setup: %.1f Wh delivered", p.deliveredWh)
+	}
+	for range 12 { // a minute past the target
+		d := p.tick()
+		if d.Command.W() != 3000 || d.Binding != core.BindingRequest {
+			t.Fatalf("a forced run after the target was reached: %+v, want it to go on at 3000 W", d)
+		}
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1, DEF-SESSION, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION:
+// a request made while the load has sessions and none is open is refused with
+// a plain reason and leaves the book as it was; a load declared always
+// available keeps admitting.
+func TestRequestWithNoSessionOpenIsRefused(t *testing.T) {
+	cfg := coretest.Cfg
+	for name, r := range map[string]request.Request{
+		"stop":   {Kind: request.Stop},
+		"forced": {Kind: request.Forced, W: 3000},
+		"goal":   {Kind: request.Goal, WantWh: 500},
+	} {
+		t.Run(name, func(t *testing.T) {
+			book := request.Book{}
+			nb, err := book.Set(r, coretest.At(5*time.Second), request.Session{}, !cfg.Load.AlwaysAvailable, cfg.Load.Conversion())
+			if err == nil {
+				t.Fatal("a request with no session open was admitted")
+			}
+			plainWords(t, "the refusal", err.Error())
+			if _, v := nb.At(coretest.At(10*time.Second), request.Session{}, false, cfg.Load.Conversion()); v.Command != request.None || v.Target.Set() || len(v.Lapsed) != 0 {
+				t.Errorf("a refused request left %+v in the book", v)
+			}
+		})
+	}
+	t.Run("always available", func(t *testing.T) {
+		if _, err := (request.Book{}).Set(request.Request{Kind: request.Forced, W: 3000}, coretest.At(5*time.Second), request.Session{}, false, cfg.Load.Conversion()); err != nil {
+			t.Errorf("a load with no sessions refused a request: %v", err)
+		}
+	})
+	t.Run("earlier request stays in force", func(t *testing.T) {
+		p := newPlan(t, cfg, 3000)
+		p.set(request.Request{Kind: request.Forced, W: 3000})
+		held := p.book
+		nb, err := p.book.Set(request.Request{Kind: request.Stop}, p.next(), request.Session{}, true, cfg.Load.Conversion())
+		if err == nil {
+			t.Fatal("admitted")
+		}
+		if !reflect.DeepEqual(nb, held) {
+			t.Errorf("the refused request changed the book")
+		}
+		if _, v := nb.At(p.next(), p.sess, false, cfg.Load.Conversion()); v.Command != request.Forced {
+			t.Errorf("the earlier forced run is not in force: %+v", v)
+		}
+	})
 }

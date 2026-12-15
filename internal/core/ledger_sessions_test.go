@@ -564,6 +564,24 @@ func TestSessionRecordTargetReplacedAndAbsent(t *testing.T) {
 	}
 }
 
+// REQ-SESSION-RECORD-001.C2: setting an identical target again after it was
+// reached leaves the outcome reached, at the decision the energy first covered
+// it; the record follows the target's value, not the act of setting it.
+func TestSessionRecordIdenticalTargetSetAgainStaysReached(t *testing.T) {
+	on := sessionTick{drawW: 3600, available: true, target: request.Target{Wh: 1, Text: "a one-off target of 0.00 kWh"}}
+	l, at := sessionRun(core.Ledger{}, 0, 3, on)
+	tg := l.Open["car"].Target
+	if tg == nil || !tg.Reached {
+		t.Fatalf("setup: %+v", tg)
+	}
+	reachedAt := tg.ReachedAt
+	l, at = sessionRun(l, at, 1, sessionTick{available: true}) // the target lapsed
+	l, _ = sessionRun(l, at, 2, on)                             // the same target set again
+	if tg := l.Open["car"].Target; tg == nil || !tg.Reached || !tg.ReachedAt.Equal(reachedAt) {
+		t.Errorf("an identical target set again: %+v, want reached at %v", tg, reachedAt)
+	}
+}
+
 // REQ-SESSION-RECORD-001.C2: the record survives the state file, and a
 // record written before targets existed reads as no target.
 func TestSessionRecordTargetSurvivesTheStateFileAndOldRecordsReadAsNone(t *testing.T) {

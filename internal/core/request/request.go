@@ -156,8 +156,15 @@ type Book struct {
 // converted with the conversion (the one every request passes through, so a
 // capacity configured later cannot revive it) is refused with the reason, and
 // the book is unchanged, so the earlier request stays in force
-// (REQ-CHARGE-LEVEL-TARGET-001.C1).
-func (b Book) Set(r Request, now time.Time, s Session, c Conversion) (Book, error) {
+// (REQ-CHARGE-LEVEL-TARGET-001.C1). hasSessions is whether the load has
+// sessions at all (false for one declared always available); a request made
+// for a load that has them while none is open has no session to apply to and
+// is refused the same way, never held to lapse unexplained
+// (REQ-ONE-OFF-LIFETIME-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+func (b Book) Set(r Request, now time.Time, s Session, hasSessions bool, c Conversion) (Book, error) {
+	if hasSessions && s.Start.IsZero() {
+		return b, fmt.Errorf("no session is open, so the request has nothing to apply to; make it once the load is available")
+	}
 	if err := r.admit(now, c); err != nil {
 		return b, err
 	}
