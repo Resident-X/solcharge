@@ -25,7 +25,5 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
-  - target: SOL-MAINT-CITES-VERIFICATION-BOUNDARY
-    type: depends-on
   - target: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM
     type: supersedes

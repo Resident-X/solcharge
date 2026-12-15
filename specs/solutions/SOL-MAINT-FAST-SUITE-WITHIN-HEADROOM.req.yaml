@@ -32,8 +32,6 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
-  - target: SOL-MAINT-CITES-VERIFICATION-BOUNDARY
-    type: depends-on
 attributes:
   deprecation_reason: 'Replaced by SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED: the owner decided on 2026-12-15 that fast tests are not trimmed to fit a time; the round stops judging time instead.'
 brief_confirmation:
