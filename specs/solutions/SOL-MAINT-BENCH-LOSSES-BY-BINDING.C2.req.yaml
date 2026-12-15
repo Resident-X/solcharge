@@ -1,0 +1,12 @@
+id: SOL-MAINT-BENCH-LOSSES-BY-BINDING.C2
+type: criterion
+title: A comparison names the binding that gained or lost
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A comparison of a candidate with a baseline reports each binding's change beside its class, and a candidate that moves energy between bindings without changing the class total is reported against those bindings and not as a class change. Out of scope: the tolerance rule, the deadline score, the binding set and the ledger.
+links:
+  - target: SOL-MAINT-BENCH-LOSSES-BY-BINDING
+    type: criterion-of

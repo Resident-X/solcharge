@@ -1,0 +1,12 @@
+id: SOL-MAINT-BENCH-LOSSES-BY-BINDING.C3
+type: criterion
+title: A stored row without the per-binding scores is stale
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A stored row that lacks the per-binding scores is reported stale with its reason and is never compared against a row that has them. Out of scope: the existing digest, window and price staleness rules.
+links:
+  - target: SOL-MAINT-BENCH-LOSSES-BY-BINDING
+    type: criterion-of
