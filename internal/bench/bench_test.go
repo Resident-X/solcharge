@@ -7,15 +7,42 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/bench"
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/scenario"
 	"github.com/Resident-X/solcharge/internal/scenariorun"
 )
 
 func row(id string, unint, intended, solar, missed float64) bench.Row {
 	c := bench.DefaultConfig()
-	return bench.Row{ID: id, Digest: "d-" + id, Cond: bench.Conditions{FromS: 0, ToS: 86400, ImportValue: c.ImportValue, ExportValue: c.ExportValue}, Scores: map[string]float64{
+	r := bench.Row{ID: id, Digest: "d-" + id, Cond: bench.Conditions{FromS: 0, ToS: 86400, ImportValue: c.ImportValue, ExportValue: c.ExportValue}, Scores: map[string]float64{
 		bench.Unintended: unint, bench.Intended: intended, bench.Solar: solar, bench.Missed: missed,
 		bench.NetCost: unint/1000*c.ImportValue - solar/1000*c.ExportValue}}
+	// every binding scored, the whole class under the first one
+	for _, class := range bench.BindingClasses() {
+		for i, n := range bench.BindingNames(class) {
+			r.Scores[n] = 0
+			if i == 0 {
+				r.Scores[n] = r.Scores[class]
+			}
+		}
+	}
+	return r
+}
+
+// bound is a row whose class energy sits under the named bindings.
+func bound(id string, unint map[core.Binding]float64, missed map[core.Binding]float64) bench.Row {
+	r := row(id, 0, 0, 0, 0)
+	for _, b := range core.Bindings() {
+		r.Scores[bench.BindingName(bench.Unintended, b)] = unint[b]
+		r.Scores[bench.BindingName(bench.Missed, b)] = missed[b]
+	}
+	for _, w := range unint {
+		r.Scores[bench.Unintended] += w
+	}
+	for _, w := range missed {
+		r.Scores[bench.Missed] += w
+	}
+	return r
 }
 
 func find(t *testing.T, r bench.Report, id, score string) bench.ReportRow {
@@ -35,8 +62,8 @@ func TestEveryScoreIsReportedPerScenarioAndInTotal(t *testing.T) {
 	b := []bench.Row{row("a/1", 1000, 100, 5000, 50), row("b/1", 500, 0, 4000, 10)}
 	k := []bench.Row{row("a/1", 1500, 120, 4000, 90), row("b/1", 500, 0, 4600, 10)}
 	r := bench.Compare(b, k, bench.DefaultConfig())
-	if len(r.Rows) != 3*len(bench.Names()) {
-		t.Fatalf("%d rows, want %d (two scenarios and the total, each with every score)", len(r.Rows), 3*len(bench.Names()))
+	if len(r.Rows) != 3*(len(bench.Names())+len(bench.BindingClasses())*len(core.Bindings())) {
+		t.Fatalf("%d rows, want %d (two scenarios and the total, each with every score and binding score)", len(r.Rows), 3*(len(bench.Names())+len(bench.BindingClasses())*len(core.Bindings())))
 	}
 	want := map[string]float64{bench.Unintended: 500, bench.Intended: 20, bench.Solar: -1000, bench.Missed: 40}
 	for score, d := range want {
@@ -330,5 +357,207 @@ func TestCompareTotalKeepsItsOwnTotalIdentifier(t *testing.T) {
 		if x.ID == "total" {
 			t.Errorf("a row under the generated total's identifier: %+v", x)
 		}
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C3, REQ-LOSS-BY-CONSTRAINT-001.C1: a generated day's
+// row scores every binding of the documented set for both classes, and the
+// per-binding scores of a class sum to the class score, per scenario and in
+// total.
+func TestPerBindingScoresCloseToTheClassScores(t *testing.T) {
+	c := bench.DefaultConfig()
+	var rows []bench.Row
+	for _, id := range []string{"clear-summer/2", "overcast-winter/1"} {
+		sc, err := scenario.Generate(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := scenariorun.RunWindow(sc, 6*time.Hour+30*time.Minute, 11*time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, bench.FromLedger(sc.ID(), sc.Digest(), res.Ledger, c))
+	}
+	sum := func(r bench.Row, class string) float64 {
+		var s float64
+		for _, n := range bench.BindingNames(class) {
+			v, ok := r.Scores[n]
+			if !ok {
+				t.Fatalf("%s: no score %s", r.ID, n)
+			}
+			s += v
+		}
+		return s
+	}
+	near := func(a, b float64) bool { return math.Abs(a-b) <= 1e-6+1e-9*math.Abs(b) }
+	tot := map[string]float64{}
+	for _, r := range rows {
+		for _, class := range bench.BindingClasses() {
+			if !near(sum(r, class), r.Scores[class]) {
+				t.Errorf("%s %s: bindings sum %v, class %v", r.ID, class, sum(r, class), r.Scores[class])
+			}
+			tot[class] += r.Scores[class]
+		}
+	}
+	if tot[bench.Unintended]+tot[bench.Missed] <= 0 {
+		t.Fatal("the generated days hold no loss to break down: the check proves nothing")
+	}
+	rep := bench.Compare(rows, rows, c)
+	for _, class := range bench.BindingClasses() {
+		var s float64
+		for _, n := range bench.BindingNames(class) {
+			s += find(t, rep, "total", n).Baseline
+		}
+		if !near(s, find(t, rep, "total", class).Baseline) || !near(s, tot[class]) {
+			t.Errorf("total %s: bindings sum %v, class %v", class, s, tot[class])
+		}
+	}
+	// near miss: a row whose bindings do not add up to its class is not closed
+	bad := rows[0]
+	bad.Scores = map[string]float64{}
+	for k, v := range rows[0].Scores {
+		bad.Scores[k] = v
+	}
+	bad.Scores[bench.Unintended] += 5
+	if near(sum(bad, bench.Unintended), bad.Scores[bench.Unintended]) {
+		t.Error("the closure check cannot tell an open row from a closed one")
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C3: energy moved between two bindings without changing
+// the class total is reported against those bindings, beside the class, and
+// not as a class change.
+func TestEnergyMovedBetweenBindingsIsReportedAgainstThem(t *testing.T) {
+	a, b := core.BindingImportCap, core.BindingHysteresis
+	base := bound("a/1", map[core.Binding]float64{a: 1000, b: 100}, nil)
+	cand := bound("a/1", map[core.Binding]float64{a: 100, b: 1000}, nil)
+	r := bench.Compare([]bench.Row{base}, []bench.Row{cand}, bench.DefaultConfig())
+	if v := find(t, r, "a/1", bench.Unintended).Verdict; v != bench.NoChange {
+		t.Errorf("the class total did not move, verdict %q", v)
+	}
+	for _, x := range []core.Binding{a, b} {
+		if v := find(t, r, "a/1", bench.BindingName(bench.Unintended, x)).Verdict; v != bench.Change {
+			t.Errorf("binding %s moved 900 Wh, verdict %q", x, v)
+		}
+	}
+	// each binding row follows its class and carries only change or no change
+	var order []string
+	for _, x := range r.Rows {
+		if x.ID != "a/1" {
+			continue
+		}
+		order = append(order, x.Score)
+		if x.Verdict == bench.RankingFlips && x.Score != bench.NetCost {
+			t.Errorf("%s carries the ranking verdict", x.Score)
+		}
+	}
+	i := -1
+	for j, n := range order {
+		if n == bench.Unintended {
+			i = j
+		}
+	}
+	if i < 0 || order[i+1] != bench.BindingNames(bench.Unintended)[0] || order[i+len(core.Bindings())] != bench.BindingNames(bench.Unintended)[len(core.Bindings())-1] {
+		t.Errorf("binding rows do not follow their class: %v", order)
+	}
+	if v := find(t, r, "a/1", bench.BindingName(bench.Unintended, core.BindingStale)).Verdict; v != bench.NoChange {
+		t.Errorf("an untouched binding: %q", v)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C3: a row without the current per-binding scores, on
+// either side, is stale with one reason, never compared and never refused as
+// malformed when read.
+func TestRowWithoutBindingScoresIsStale(t *testing.T) {
+	c := bench.DefaultConfig()
+	old := row("a/1", 100, 0, 100, 0)
+	for k := range old.Scores {
+		if _, ok := bench.ParentClass(k); ok {
+			delete(old.Scores, k)
+		}
+	}
+	enc, err := bench.Encode([]bench.Row{old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := bench.Decode(enc)
+	if err != nil {
+		t.Fatalf("a row from before the per-binding scores was refused as malformed: %v", err)
+	}
+	cur := []bench.Row{row("a/1", 100, 0, 100, 0)}
+	for name, rep := range map[string]bench.Report{"baseline": bench.Compare(got, cur, c), "candidate": bench.Compare(cur, got, c)} {
+		if len(rep.Rows) != 0 || len(rep.Stale) != 1 || !strings.Contains(rep.Stale[0].Reason, "per-binding scores") {
+			t.Errorf("%s lacking them: rows %d stale %v", name, len(rep.Rows), rep.Stale)
+		}
+	}
+	// a binding since removed leaves a score no current binding has: stale too
+	extra := row("a/1", 100, 0, 100, 0)
+	extra.Scores[bench.Unintended+"/retired-binding"] = 0
+	enc, _ = bench.Encode([]bench.Row{extra})
+	got, err = bench.Decode(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep := bench.Compare(got, cur, c); len(rep.Rows) != 0 || len(rep.Stale) != 1 {
+		t.Errorf("a retired binding: rows %d stale %v", len(rep.Rows), rep.Stale)
+	}
+	// near miss: a score that is neither a class nor a per-binding one is malformed
+	bad := row("a/1", 1, 0, 1, 0)
+	bad.Scores["nonsense"] = 1
+	enc, _ = bench.Encode([]bench.Row{bad})
+	if _, err := bench.Decode(enc); err == nil {
+		t.Error("an unknown score was read")
+	}
+	// near miss: a complete row is compared
+	if rep := bench.Compare(cur, cur, c); len(rep.Stale) != 0 || len(rep.Rows) == 0 {
+		t.Errorf("complete rows: %v", rep.Stale)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C3: a per-binding difference is judged at its class's
+// tolerance, inclusive, scaled by the scenario count in total; a tolerance
+// named for a per-binding score in the configuration is refused.
+func TestBindingDifferenceIsJudgedAtItsClassTolerance(t *testing.T) {
+	c := bench.DefaultConfig() // 200 Wh for both classes
+	x := core.BindingImportCap
+	for _, class := range bench.BindingClasses() {
+		for _, tc := range []struct {
+			d       float64
+			verdict string
+		}{{199.5, bench.NoChange}, {200, bench.NoChange}, {200.5, bench.Change}, {-200, bench.NoChange}, {-200.5, bench.Change}} {
+			mk := func(w float64) bench.Row {
+				if class == bench.Unintended {
+					return bound("a/1", map[core.Binding]float64{x: w}, nil)
+				}
+				return bound("a/1", nil, map[core.Binding]float64{x: w})
+			}
+			r := bench.Compare([]bench.Row{mk(1000)}, []bench.Row{mk(1000 + tc.d)}, c)
+			if got := find(t, r, "a/1", bench.BindingName(class, x)).Verdict; got != tc.verdict {
+				t.Errorf("%s difference %v: %q, want %q", class, tc.d, got, tc.verdict)
+			}
+		}
+	}
+	// the total's tolerance is the class's times the scenario count
+	two := func(d float64) bench.Report {
+		mk := func(id string, w float64) bench.Row { return bound(id, map[core.Binding]float64{x: w}, nil) }
+		return bench.Compare([]bench.Row{mk("a/1", 0), mk("b/1", 0)}, []bench.Row{mk("a/1", d), mk("b/1", d)}, c)
+	}
+	n := bench.BindingName(bench.Unintended, x)
+	if v := find(t, two(200), "total", n).Verdict; v != bench.NoChange {
+		t.Errorf("total 400 against 2x200: %q", v)
+	}
+	if v := find(t, two(200.5), "total", n).Verdict; v != bench.Change {
+		t.Errorf("total 401 against 2x200: %q", v)
+	}
+	// the class tolerance is the one that moves it
+	c.Tolerance[bench.Unintended] = 100
+	if v := find(t, two(150), "a/1", n).Verdict; v != bench.Change {
+		t.Errorf("150 against a configured class tolerance of 100: %q", v)
+	}
+	// no per-binding tolerance enters the configuration
+	c = bench.DefaultConfig()
+	c.Tolerance[n] = 5
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "names no score") {
+		t.Errorf("a per-binding tolerance was accepted: %v", err)
 	}
 }
