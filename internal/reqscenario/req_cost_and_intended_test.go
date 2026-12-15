@@ -125,6 +125,39 @@ func TestPastEnergyIsNotRevalued(t *testing.T) {
 	})
 }
 
+// REQ-COST-COMPONENTS-001.C2: energy the load drew while the program was down,
+// found after it returns from the load's own meter, is priced at the values in
+// force then; totals persisted before keep their cost.
+func TestEnergyDrawnWhileDownIsPricedAtTheNewValues(t *testing.T) {
+	const down = 3 * time.Minute
+	r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Persist: true, Standing: forcedRunAllDay(runW),
+		Load: rs.LoadModel{EnergyMeter: true}})
+	r.SetSurplus(1000)
+	r.Run(150 * time.Second)
+	r.StateSaved()
+	r.RestartAfter(down, "0.80", "0.30")
+	after := r.Accounts()
+	if after.Load.Total.Sum() <= 0 {
+		t.Fatal("nothing was persisted before the restart: the scenario's premise is that energy was")
+	}
+	if want := priced(after.Load.Total, 0.40, 0.10); !costNear(after.Load.TotalCost, want, 1e-9) {
+		t.Fatalf("persisted cost %+v, want %+v: energy found before the restart keeps its cost at the old values", after.Load.TotalCost, want)
+	}
+	r.Run(2 * time.Minute)
+	end := r.Accounts()
+	found := rs.Energy{SolarWh: end.Load.Total.SolarWh - after.Load.Total.SolarWh, IntendedWh: end.Load.Total.IntendedWh - after.Load.Total.IntendedWh,
+		UnintendedWh: end.Load.Total.UnintendedWh - after.Load.Total.UnintendedWh}
+	// What the load drew while down is found, beyond what two minutes of running account for.
+	if want := (r.DrawW()*down.Hours() + r.DrawW()*(2*time.Minute).Hours()) * 0.9; found.Sum() < want {
+		t.Fatalf("%v Wh found after the restart, want at least %v Wh: the energy drawn while down is missing", found.Sum(), want)
+	}
+	grew := rs.CostParts{IntendedImport: end.Load.TotalCost.IntendedImport - after.Load.TotalCost.IntendedImport,
+		UnintendedImport: end.Load.TotalCost.UnintendedImport - after.Load.TotalCost.UnintendedImport, Solar: end.Load.TotalCost.Solar - after.Load.TotalCost.Solar}
+	if want := priced(found, 0.80, 0.30); !costNear(grew, want, 1e-9) {
+		t.Errorf("cost grew by %+v, want %+v: energy found after the restart is priced at the new values", grew, want)
+	}
+}
+
 // REQ-SESSION-RECORD-001.C1: a session's three classes add up to its energy,
 // the energy the load drew while it lasted, at every interval; a load with
 // nothing drawn has a session of no energy, and a session that ends is
@@ -148,7 +181,7 @@ func TestSessionClassesAddUpToItsEnergy(t *testing.T) {
 		}
 	})
 	t.Run("near-miss: a session that ends is complete and the next starts from none", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{Standing: forcedRunAllDay(runW)})
+		r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Standing: forcedRunAllDay(runW)})
 		r.SetSurplus(1000)
 		r.Run(3 * time.Minute)
 		drawn := r.Accounts().Load.Total
@@ -159,6 +192,12 @@ func TestSessionClassesAddUpToItsEnergy(t *testing.T) {
 			t.Fatalf("%d ended sessions and a session in progress %v after the load left", len(a.Ended), a.Open != nil)
 		}
 		end := a.Ended[0].Energy
+		if a.Ended[0].Cost.IntendedImport+a.Ended[0].Cost.Solar <= 0 {
+			t.Errorf("the ended session costs %+v: the scenario's premise is a priced session", a.Ended[0].Cost)
+		}
+		if want := priced(a.Ended[0].Energy, 0.40, 0.10); !costNear(a.Ended[0].Cost, want, 1e-9) {
+			t.Errorf("the ended session costs %+v, want %+v for its energy %+v", a.Ended[0].Cost, want, a.Ended[0].Energy)
+		}
 		if end.Sum() < drawn.Sum()-1e-6 || !near(end.Sum(), a.Load.Total.Sum(), 1e-6) {
 			t.Errorf("the ended session holds %v Wh, the load drew %v Wh", end.Sum(), a.Load.Total.Sum())
 		}
@@ -279,6 +318,25 @@ func TestStaleDataChangesTheSourceNotTheEntitlement(t *testing.T) {
 			in, un, so := growth(iv)
 			if !near(in, floor*iv.hours(), 1e-6) || un != 0 || so != 0 {
 				t.Errorf("interval ending %v: intended %v, unintended %v, solar %v Wh, want %v Wh intended and nothing else", iv.at(), in, un, so, floor*iv.hours())
+			}
+			judged++
+		}
+		if judged == 0 {
+			t.Fatal("no interval was judged")
+		}
+	})
+	t.Run("positive: a draw above the guarantee has the rest unintended", func(t *testing.T) {
+		r, from := silent(t, rs.Setup{Standing: allowanceAllDay(floor, 0), Load: rs.LoadModel{FollowLag: 90 * time.Second}}, 6000)
+		judged := 0
+		for _, iv := range intervalsOf(r) {
+			// Only intervals over which the load still draws above its guarantee, steadily.
+			if iv.at() < from+p.SiteFreshness+2*every || iv.From.LoadDrawW != iv.To.LoadDrawW || iv.To.LoadDrawW <= floor {
+				continue
+			}
+			in, un, so := growth(iv)
+			wantUn := (iv.To.LoadDrawW - floor) * iv.hours()
+			if !near(in, floor*iv.hours(), 1e-6) || !near(un, wantUn, 1e-6) || so != 0 {
+				t.Errorf("interval ending %v: intended %v, unintended %v, solar %v Wh, want %v Wh intended and %v Wh unintended", iv.at(), in, un, so, floor*iv.hours(), wantUn)
 			}
 			judged++
 		}

@@ -234,10 +234,10 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 		}
 	}
 	if s.ImportValue != "" {
-		text = setValue(text, "import_value", s.ImportValue)
+		text = setValue(t, text, "import_value", s.ImportValue)
 	}
 	if s.ExportValue != "" {
-		text = setValue(text, "export_value", s.ExportValue)
+		text = setValue(t, text, "export_value", s.ExportValue)
 	}
 	if len(s.Protections) > 0 {
 		keys := make([]string, 0, len(s.Protections))
@@ -305,13 +305,14 @@ func (r *Rig) parse(text string) *config.Installation {
 }
 
 // setValue sets a top-level site value of the installation text.
-func setValue(text, key, v string) string {
+func setValue(t testing.TB, text, key, v string) string {
+	t.Helper()
 	if strings.ContainsFunc(v, unicode.IsControl) {
-		panic("reqscenario: " + key + " " + strconv.Quote(v) + ": control characters are not allowed")
+		t.Fatalf("%s %s: control characters are not allowed", key, strconv.Quote(v))
 	}
 	re := regexp.MustCompile(`(?m)^  ` + key + `: .*$`)
 	if !re.MatchString(text) {
-		panic("reqscenario: the installation has no " + key)
+		t.Fatalf("the installation has no %s", key)
 	}
 	return re.ReplaceAllLiteralString(text, "  "+key+": "+v)
 }
@@ -508,21 +509,33 @@ func (r *Rig) Restart() { r.restart(r.text) }
 // export values (per kilowatt-hour) changed, as written in the installation;
 // an empty one stays as it was. The state directory is the same.
 func (r *Rig) RestartWithValues(importValue, exportValue string) {
-	text := r.text
-	if importValue != "" {
-		text = setValue(text, "import_value", importValue)
-	}
-	if exportValue != "" {
-		text = setValue(text, "export_value", exportValue)
-	}
-	r.restart(text)
+	r.RestartAfter(0, importValue, exportValue)
 }
 
-func (r *Rig) restart(text string) {
+// RestartAfter is [Rig.RestartWithValues] with the program down for d before
+// it comes back: the load goes on drawing meanwhile, and nothing reads its
+// meter until the program returns.
+func (r *Rig) RestartAfter(d time.Duration, importValue, exportValue string) {
+	text := r.text
+	if importValue != "" {
+		text = setValue(r.t, text, "import_value", importValue)
+	}
+	if exportValue != "" {
+		text = setValue(r.t, text, "export_value", exportValue)
+	}
+	r.restartAfter(d, text)
+}
+
+func (r *Rig) restart(text string) { r.restartAfter(0, text) }
+
+func (r *Rig) restartAfter(down time.Duration, text string) {
 	r.text = text
 	r.inst = r.parse(text)
 	r.lp.Stop()
 	r.tick()
+	if down > 0 {
+		r.clk.Advance(down)
+	}
 	if !r.setup.Persist {
 		// The declared directory does not survive this restart.
 		dir := r.inst.StateDir()

@@ -71,6 +71,44 @@ func TestMissedSurplusIsBoundedByExportAndRoom(t *testing.T) {
 			}
 		})
 	}
+	// A load already drawing is bounded by the room left below its maximum, not
+	// by its maximum: surplus steps up over a load running at a lower level,
+	// and until it rises the missed surplus is the less of export and room.
+	for _, c := range []struct {
+		name  string
+		extra float64 // export above the remaining room
+	}{
+		{"running below its maximum: export above the remaining room misses the room", 1500},
+		{"running below its maximum: export equal to the remaining room", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{})
+			r.SetSurplus(p.MaxW / 2)
+			r.Run(p.StartTime + 3*time.Minute)
+			draw := r.DrawW()
+			room := p.MaxW - draw
+			if draw <= 0 || room <= 0 {
+				t.Fatalf("draw %v W, room %v W: the scenario's premise is a load running below its maximum", draw, room)
+			}
+			r.SetSurplus(p.MaxW + c.extra) // export is the room and the extra
+			from := r.Elapsed()
+			r.Run(time.Minute)
+			counted := 0
+			for _, s := range intervalsOf(r) {
+				if s.at() <= from+every || s.From.LoadDrawW != draw || s.To.LoadDrawW != draw {
+					continue // only while the load has not yet risen
+				}
+				got := s.To.Load.TotalMissedWh - s.From.Load.TotalMissedWh
+				if want := room * s.hours(); !near(got, want, 1e-6) {
+					t.Errorf("interval ending %v: %v Wh missed, want %v Wh (room %v W, export %v W)", s.at(), got, want, room, room+c.extra)
+				}
+				counted++
+			}
+			if counted == 0 {
+				t.Fatal("no interval was judged")
+			}
+		})
+	}
 	t.Run("a running load's missed surplus never exceeds its export", func(t *testing.T) {
 		r := rs.New(t, rs.Setup{})
 		r.SetSurplus(3000)
