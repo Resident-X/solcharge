@@ -1,0 +1,26 @@
+id: SOL-MAINT-SLOW-DAY-SAME-VERDICT-AT-ONE-PROCESSOR
+type: deliverable
+category: solution
+title: The slow full-day accounting test gives the same verdict at one processor and at the default
+status: active
+version: 1
+text: |
+  Restores a deterministic verdict (PER-MAINTAINER-001.C2) for the slow full-local-day accounting test, which plays the 23-hour local day of the clock change and runs daily against the main branch. Observed on the unmodified main branch (2026-12-15, three runs of three): with one processor (GOMAXPROCS=1) the test fails every time, and it passes at the default processor count. The failures are, in order, an independent safety-check refusal at 23:50:14 virtual time ("command 1380 W is neither off nor below the 0 W in force when import went above the 500 W import limit ... 31s ago (cap time 30s, import now 1780 W)"), then the comparison with the predecessor's accounting (the daemon's import 374 Wh against the predecessor's 54 Wh, tolerance 8 Wh). Two independent reviewers also saw it fail under load at the default processor count.
+
+  What is not known, and the work settles first: whether this is the simulated clock and rigs letting scheduling decide which reading a decision sees (the leak the fast accounting-day tests had, found in the short day's clock: all due timers fire in one step and the rigs guess when things have settled), so that the daemon was only given the reading 31 virtual seconds late; or the daemon's own cut after an import breach can run later than the cap under a starved scheduler in a way a real site could meet. The first is a test-harness defect; the second is a defect in delivered safety behaviour and goes to the owner before any fix. The settling work reproduces the failure with the daemon's own timing instrumented on the injected clock, and rules.
+
+  Placement: the slow test in cmd/solcharge and, where the ruling says so, the simulated site's clock and the rigs. Tests: the slow test passes at one processor and at the default (positive); a run where the daemon is deliberately given a reading later than the cap still fails the safety check (near-miss); the existing safety-check tests are unchanged. Out of scope: the fast accounting-day tests, the per-test budget, and the clean-host demonstration.
+rationale: |
+  ## Why
+  A daily full run that fails only when the machine is small or busy teaches nothing about the daemon and hides real regressions behind a known red; and if the late cut is the daemon's own, it is a safety finding that must reach the owner, not stay in a test log.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
