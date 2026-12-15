@@ -35,3 +35,7 @@ links:
     type: targets
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: b26255db7794c5d3d5c50f74d427fdbadc5260b3fd4657d007ae36c81e4bc1c0
+  gating_profile: ""
