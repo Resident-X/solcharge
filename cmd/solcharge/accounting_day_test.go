@@ -705,7 +705,7 @@ func TestMeterAtInterpolatesBetweenTheSamplesEitherSide(t *testing.T) {
 	}
 }
 
-// REQ-UNOBSERVED-ENERGY-001.C2, REQ-LOCAL-TIME-001.C2, DEC-VERIFICATION-LEVELS:
+// REQ-UNOBSERVED-ENERGY-001.C2, REQ-LOCAL-TIME-001.C2, DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY:
 // the split of the total at local midnight is judged by the stated tolerance:
 // a split exactly at it passes (boundary), one beyond it fails (near-miss),
 // and the credit and stale estimate are admitted above only.

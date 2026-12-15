@@ -638,7 +638,7 @@ func playReleaseDay(t *testing.T, day relDay) *playedDay {
 
 }
 
-// DEC-VERIFICATION-LEVELS, DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE, DEC-ONE-SIMULATED-SITE, OBL-SAFETY-001.C4: runReleaseDay is the one black-box test: the artefact, started through the
+// DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE, DEC-ONE-SIMULATED-SITE, OBL-SAFETY-001.C4: runReleaseDay is the one black-box test: the artefact, started through the
 // entry point its binary runs, on an installation configuration read from a
 // file, accepts the simulated charge point over a real OCPP-J 1.6 WebSocket,
 // reads the simulated site's measurements over a real MQTT connection to the
@@ -1006,12 +1006,12 @@ func (r *relRig) checkFollows(t *testing.T, samples []relSample) {
 	}
 }
 
-// DEC-VERIFICATION-LEVELS, REQ-DECISION-TIMING-001.C1: the shortened day, in the fast suite.
+// DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, REQ-DECISION-TIMING-001.C1: the shortened day, in the fast suite.
 func TestReleaseCommissionsAndControlsASimulatedChargerEndToEnd(t *testing.T) {
 	runReleaseDay(t, shortDay())
 }
 
-// DEC-VERIFICATION-LEVELS, REQ-DECISION-TIMING-001.C1: the full day on the built-in tuning.
+// DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, REQ-DECISION-TIMING-001.C1: the full day on the built-in tuning.
 func TestReleaseCommissionsAndControlsASimulatedChargerForAFullDay(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: a full scripted day in virtual time over real links; runs in the daily full run and on demand")

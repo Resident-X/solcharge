@@ -17,7 +17,7 @@ import (
 
 // The quality-bounds scenarios (PER-MAINTAINER-001.C6): every clause of the
 // requirement criterion has a positive, a near-miss and, where the clause has
-// a configured threshold, a boundary case (DEC-VERIFICATION-LEVELS), driven
+// a configured threshold, a boundary case (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY), driven
 // through the gate's own boundary: a synthetic module in, the gate's failure
 // lines out. The bounds and the set of enabled linters and formatters are
 // read from the repository's configuration (DEC-STATIC-ANALYSIS-GATE), never
@@ -218,7 +218,7 @@ func scenarios(b scenarioBounds) map[string][]scenario {
 	}
 }
 
-// PER-MAINTAINER-001.C6, DEC-VERIFICATION-LEVELS, DEC-STATIC-ANALYSIS-GATE:
+// PER-MAINTAINER-001.C6, DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, DEC-STATIC-ANALYSIS-GATE:
 // the code is held within the configured complexity and size bounds, free of
 // every defect class the configured analysis detects, and formatted, each
 // clause proven by its cases through the gate with the pinned linter and the

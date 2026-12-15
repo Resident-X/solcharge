@@ -252,7 +252,7 @@ func TestLintFunctionFindingsMustNameTheirDeclaration(t *testing.T) {
 // raised by one); keeping every value unchanged passes (boundary); dropping or
 // lowering one passes (near-miss); with no list on main the first list lands
 // as the baseline.
-// DEC-STATIC-ANALYSIS-GATE, DEC-VERIFICATION-LEVELS
+// DEC-STATIC-ANALYSIS-GATE, DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
 func TestLintExceptionsOnlyShrinkAgainstMain(t *testing.T) {
 	const list = "lint-exceptions.json"
 	onMain := []Exception{
