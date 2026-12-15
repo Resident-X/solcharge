@@ -17,3 +17,7 @@ links:
     type: justified-by
   - target: REQ-COMMISSIONING-CHECK-001.C7
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: ebfcefc830efd4d9aab2fb4ad7f94cf0c43db09c4290acf6b31dc8e0db349794
+  gating_profile: ""
