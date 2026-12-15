@@ -1,0 +1,34 @@
+id: DEC-RECORDED-FEED-REPLAY-COUNTS-AS-LIVE
+type: decision
+category: tactical
+title: An exact real-time replay of a site's recorded live feed counts as live measurements for a demonstration
+status: active
+version: 1
+decided_by: david
+text: |
+  A demonstration that calls for a site's live measurements may run on an exact recording of that site's live feed, replayed message for message, with each message's bytes unchanged and at its recorded spacing in real time, so that the system cannot tell it from the live feed. The replay is published where it cannot reach the real system, its recorder or its records, and the system records nothing from it as the site's own data.
+rationale: |
+  ## Context
+  A site demonstration needs the site's measurements at a time of day the live feed may not offer (solar is absent at night, a sunny afternoon cannot be scheduled). Owner ruling, 2026-12-15: if the system is fed an exact recording of the live feed in a way it cannot tell apart from live, that is good enough.
+
+  ## Trade-offs
+  Waiting for live conditions makes a demonstration depend on the weather and the clock. A replay cannot respond to the system's own effect on the site (for example an inverter easing an export cap when a load draws), so it shows the surplus no higher than it was; it never overstates it. Speeding a replay up would change the timing the control rules are judged on, so it is replayed in real time.
+
+  ## Reversibility
+  Cheap: a later demonstration can still run live; nothing in the system depends on the rule.
+
+  ## Consequences
+  The evidence names the run as a replay of the site's recorded feed. Recorded site data used for a replay stays outside the repository.
+options_considered:
+  - option: Exact replay of the recorded feed, real time, indistinguishable from live
+    reason_rejected: ""
+  - option: Live feed only
+    reason_rejected: ties a demonstration to the weather and time of day, with no gain in what the system is shown to do
+  - option: Replay faster than real time
+    reason_rejected: changes the timing the control rules are judged on, so the run would not show behaviour the system really has
+chosen: Exact replay of the recorded feed, real time, indistinguishable from live
+links:
+  - target: TSK-SITE-TRIAL.C1
+    type: addresses
+  - target: DEL-SINGLE-LOAD.C2
+    type: addresses
