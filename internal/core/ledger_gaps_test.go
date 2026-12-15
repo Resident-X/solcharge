@@ -14,14 +14,15 @@ import (
 // device meter reads meterWh (no reading when noMeter), it is in a forced run
 // of forcedW when that is above zero, and its link is lost when lost.
 type gapTick struct {
-	at      time.Duration
-	drawW   float64
-	meterWh float64
-	noMeter bool
-	stale   bool // the meter's reading is old, past its freshness bound
-	forcedW float64
-	lost    bool
-	max     int
+	at       time.Duration
+	drawW    float64
+	meterWh  float64
+	noMeter  bool
+	stale    bool // the meter's reading is old, past its freshness bound
+	forcedW  float64
+	lost     bool
+	max      int
+	batteryW float64 // a site battery's discharge, declared when not zero
 }
 
 func account(prev core.Ledger, g gapTick) core.Ledger {
@@ -44,7 +45,11 @@ func account(prev core.Ledger, g gapTick) core.Ledger {
 	if prev.MaxUnaccounted == 0 {
 		prev.MaxUnaccounted = g.max
 	}
-	return core.Account(prev, Cfg.Site, site.Inputs{Grid: R(0, now)}, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
+	sc, si := Cfg.Site, site.Inputs{Grid: R(0, now)}
+	if g.batteryW != 0 {
+		sc.BatteryDeclared, si.Battery = true, R(g.batteryW, now)
+	}
+	return core.Account(prev, sc, si, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
 }
 
 // steady runs the load at drawW for n ticks 10 s apart from at, with a meter

@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Over every battery scenario, no energy a load draws while the battery discharges is counted as solar in the ledger. Out of scope: surplus decisions, covered by the battery surplus scenarios.
+text: |
+  Over every battery scenario, in every decision interval, for each load the energy counted as solar never exceeds the draw less the part of its import the battery's discharge supplied, and battery-covered energy never appears in the solar class. Out of scope: surplus decisions, covered by the battery surplus scenarios.
 links:
   - target: SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS
     type: criterion-of

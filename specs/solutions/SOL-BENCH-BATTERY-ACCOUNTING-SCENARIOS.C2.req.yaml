@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  For each load in a battery scenario the energy covered by battery discharge is reported alongside its energy classes, for today and in total, and attributed import still matches the site's. Does not cover the home-automation presentation.
+text: |
+  For each load in a battery scenario the energy covered by battery discharge is reported alongside its energy classes, for today and in total, the per-load figures sum to the site's battery-covered import, and attributed import still matches the site's. Does not cover the home-automation presentation.
 links:
   - target: SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS
     type: criterion-of

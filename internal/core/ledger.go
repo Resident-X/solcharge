@@ -105,6 +105,13 @@ type Totals struct {
 	// TodayLosses and TotalLosses are the unintended import and missed
 	// surplus of Today and Total, by binding constraint.
 	TodayLosses, TotalLosses Losses
+	// BatteryImportWh is the part of the attributed import that a site
+	// battery's discharge supplied, for today and in total. It is a part of
+	// the intended and unintended import, reported alongside the classes and
+	// not a class of its own, so the classes still sum to the energy; it is
+	// never part of the solar class (REQ-BATTERY-ACCOUNTING-001.C1, .C2). The
+	// site's is the sum of the loads' (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
+	BatteryImportWh struct{ Today, Total float64 }
 }
 
 // SiteTotals are the site-level class totals, each the sum of that class over
@@ -113,9 +120,6 @@ type Totals struct {
 // is separable (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED).
 type SiteTotals struct {
 	Totals
-	// BatteryImportWh is the attributed import that was battery discharge,
-	// for today and in total.
-	BatteryImportWh struct{ Today, Total float64 }
 }
 
 // documentedBinding is the set of Bindings(), built once, against which the
@@ -292,6 +296,7 @@ func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		next.Day = dayStart
 		for n, t := range next.Loads {
 			t.Today, t.TodayCost, t.TodayLosses = Classes{}, Cost{}, Losses{}
+			t.BatteryImportWh.Today = 0
 			next.Loads[n] = t
 		}
 		next.Site.Today, next.Site.TodayCost, next.Site.TodayLosses = Classes{}, Cost{}, Losses{}
@@ -350,21 +355,18 @@ func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 	}
 	missed(acc, exportW)
 
-	for _, a := range acc {
-		next.record(a, dt, today)
-	}
+	// The battery's share of the site's import is shared among the loads in
+	// proportion to their attributed import; a load whose draw is stale is
+	// not drawn against it (REQ-INTENDED-IMPORT-001.C4).
+	var share float64
 	if siteFresh && importW+batteryW > 0 {
-		// Only the fresh loads' attributed import is the battery's share of
-		// the site's import; stale-draw energy is not drawn against it.
-		var fresh float64
-		for _, a := range acc {
-			if a.fresh {
-				fresh += a.intendedW + a.unintendedW
-			}
+		share = batteryW / (importW + batteryW)
+	}
+	for _, a := range acc {
+		if a.fresh {
+			a.batteryW = (a.intendedW + a.unintendedW) * share
 		}
-		wh := meterWh(fresh*batteryW/(importW+batteryW), dt)
-		next.Site.BatteryImportWh.Total += wh
-		next.Site.BatteryImportWh.Today += wh * today
+		next.record(a, dt, today)
 	}
 	return next
 }
@@ -382,19 +384,24 @@ func (l *Ledger) record(a accounted, dt time.Duration, today float64) {
 		UnintendedByBinding: map[Binding]float64{a.ent.binding: e.UnintendedWh},
 		MissedByBinding:     map[Binding]float64{a.ent.binding: meterWh(a.missedW, dt)},
 	}
-	l.add(a.name, e, loss, today)
+	l.add(a.name, e, loss, meterWh(a.batteryW, dt), today)
 }
 
-// add adds energy e and its losses to a load's totals, the site's and the
-// load's open session, and its cost at the values in force
+// add adds energy e, its losses and the part of its import a battery's
+// discharge supplied (batteryWh) to a load's totals, the site's and the load's
+// open session, and its cost at the values in force
 // (REQ-COST-COMPONENTS-001.C2). today is the share of it on today's side of
 // local midnight; a session is one record, whole.
-func (l *Ledger) add(name string, e Classes, loss Losses, today float64) {
+func (l *Ledger) add(name string, e Classes, loss Losses, batteryWh, today float64) {
 	c := priced(e, l.importValue, l.exportValue)
 	t := l.Loads[name]
 	t.Total, t.TotalCost, t.TotalLosses = t.Total.plus(e, 1), t.TotalCost.plus(c, 1), t.TotalLosses.plus(loss, 1)
 	t.Today, t.TodayCost, t.TodayLosses = t.Today.plus(e, today), t.TodayCost.plus(c, today), t.TodayLosses.plus(loss, today)
+	t.BatteryImportWh.Total += batteryWh
+	t.BatteryImportWh.Today += batteryWh * today
 	l.Loads[name] = t
+	l.Site.BatteryImportWh.Total += batteryWh
+	l.Site.BatteryImportWh.Today += batteryWh * today
 	l.Site.Total, l.Site.TotalCost, l.Site.TotalLosses = l.Site.Total.plus(e, 1), l.Site.TotalCost.plus(c, 1), l.Site.TotalLosses.plus(loss, 1)
 	l.Site.Today, l.Site.TodayCost, l.Site.TodayLosses = l.Site.Today.plus(e, today), l.Site.TodayCost.plus(c, today), l.Site.TodayLosses.plus(loss, today)
 	if s, ok := l.Open[name]; ok {
@@ -444,6 +451,7 @@ type accounted struct {
 	fresh                  bool
 	intendedW, unintendedW float64
 	missedW                float64
+	batteryW               float64 // the part of the attributed import a battery's discharge supplied
 }
 
 // split attributes the interval's import to the loads, in watts, by

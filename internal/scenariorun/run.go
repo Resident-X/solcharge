@@ -64,6 +64,16 @@ loads:
       plausible: {min_w: -40, max_w: 9000}
 `
 
+// batterySection declares the site battery, read from the simulated site's
+// battery meter, in the installation's site section.
+const batterySection = `  battery:
+    power:
+      topic: meter/battery
+      unit: W
+      freshness: 50s
+      plausible: {min_w: -20000, max_w: 20000}
+`
+
 // Result is what a played day left.
 type Result struct {
 	Start, End time.Time
@@ -115,10 +125,20 @@ func RunWindow(sc scenario.Scenario, from, to time.Duration) (Result, error) {
 // (REQ-BENCH-COMPARE-001.C1: tuning chosen without changing code). A key the
 // record does not hold, or a value it refuses, is an error.
 func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[string]string) (Result, error) {
+	return RunWindowObserved(sc, from, to, tuning, nil)
+}
+
+// RunWindowObserved is [RunWindowTuned] that also calls observe, when it is
+// not nil, after each meter delivery has been decided on, with the energy
+// ledger before and after it and the grid and battery readings that delivery
+// brought. The ledgers differ by the energy of the decisions taken since the
+// last call, so a test can judge the ledger's accounting interval by interval,
+// against the raw readings, rather than only at the end of the day.
+func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(before, after core.Ledger, grid, battery site.Reading)) (Result, error) {
 	day := Start(sc)
 	start := day.Add(from)
 	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
-	r, err := newRig(start, tuning, sc.Allowance == scenario.MinimumPower)
+	r, err := newRig(start, tuning, sc.Allowance == scenario.MinimumPower, sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0)
 	if err != nil {
 		return Result{}, err
 	}
@@ -158,6 +178,7 @@ func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[str
 
 	res := Result{Start: start, Delivered: map[scenario.FaultKind]int{}}
 	var prev site.Reading
+	var seen core.Ledger
 	delivered := 0
 	stop := s.Meter(MeterEvery, func(r site.Reading) {
 		delivered++
@@ -175,6 +196,11 @@ func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[str
 		}
 		prev = r
 		lp.Measured()
+		if observe != nil {
+			now := lp.Ledger()
+			observe(seen, now, s.Grid(), s.Battery())
+			seen = now
+		}
 	})
 	lp.Start()
 	c.Advance(to - from)
@@ -240,8 +266,12 @@ type rig struct {
 // section, the car registered on the site and unavailable, and the loop over
 // them. A key the tuning record does not hold, or a value it refuses, is an
 // error.
-func newRig(start time.Time, tuning map[string]string, minimumPower bool) (*rig, error) {
+func newRig(start time.Time, tuning map[string]string, minimumPower, battery bool) (*rig, error) {
 	text := installation
+	if battery {
+		// The site declares the battery its scenario has, so the ledger reads it.
+		text = strings.Replace(text, "ocpp:\n", batterySection+"ocpp:\n", 1)
+	}
 	if len(tuning) > 0 {
 		keys := make([]string, 0, len(tuning))
 		for k := range tuning {
@@ -291,7 +321,7 @@ func RunRecordedTuned(ms []realdays.Measurement, tuning map[string]string) (Resu
 	if span <= 0 {
 		return Result{}, errors.New("a recorded day that spans no time")
 	}
-	r, err := newRig(ms[0].Received, tuning, false)
+	r, err := newRig(ms[0].Received, tuning, false, false)
 	if err != nil {
 		return Result{}, err
 	}
