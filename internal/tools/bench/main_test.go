@@ -1038,3 +1038,34 @@ func TestAgreementLineBoundaryIsExactlyAtTheAllowance(t *testing.T) {
 		t.Errorf("just over the allowance: got %q, want %q", got, want)
 	}
 }
+
+// JRN-TUNE-CONTROL-001.C4: a candidate both sets judge better (less unintended
+// energy; the baseline's 4000 Wh keeps every score non-negative) reads as
+// agreeing, naming the shared verdict.
+func TestAgreementLineAgreesWhenBothSetsJudgeBetter(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, -3000, -3000), "real and generated days\tagree\tnet cost: better"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4: the sets judging the candidate in opposite
+// directions reads as the ranking differing, naming each set's verdict.
+func TestAgreementLineDiffersWhenGeneratedBetterAndRecordedWorse(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, -3000, 5000), "real and generated days\tranking differs\tgenerated: better\trecorded: worse"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4 boundary: a recorded decrease exactly at the
+// allowance reads as a tie on that set, and one just over it as better.
+func TestAgreementLineBoundaryIsExactlyAtTheAllowanceTowardBetter(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, -3000, -1000), "real and generated days\tranking differs\tgenerated: better\trecorded: tie"; got != want {
+		t.Errorf("exactly at the allowance: got %q, want %q", got, want)
+	}
+	if got, want := f.agreementLine(t, -3000, -1001), "real and generated days\tagree\tnet cost: better"; got != want {
+		t.Errorf("just over the allowance: got %q, want %q", got, want)
+	}
+}
