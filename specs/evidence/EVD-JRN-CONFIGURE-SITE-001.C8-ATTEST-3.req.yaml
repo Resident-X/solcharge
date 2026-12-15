@@ -1,0 +1,20 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C8-ATTEST-3
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T09:00:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C8","synthesised_at":"2026-12-15T09:00:08.639801Z","entries":[{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f70d362f6a409ec23a52bdabd650c6b88b725ed"},{"input_id":"SOL-MAINT-PROVE-JOURNEYS","kind":"solution","state":"satisfied","status":"active","artifact_version":"aae56a9da14ea4272bf8357fb82917140b87659e"}]}'
+attested_by: david
+text: |-
+  Re-judged after SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME joined the composition. Journey walked through the released program in virtual time (cmd/solcharge TestWalk*): the earlier near-miss per stated value (slower, coarser) and boundary (exactly at stated resolution) remain; the boundary exactly at the stated response time is now walked correctly (TestWalkDeviceRespondingExactlyAtStatedTimePassesAndIsControlled passes commissioning and is raised at least twice) because the rig delivers each command when sent; no assertion weakened. Refute pass: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

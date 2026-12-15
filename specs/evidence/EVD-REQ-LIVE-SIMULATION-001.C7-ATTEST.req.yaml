@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C7-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T09:00:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C7","synthesised_at":"2026-12-15T09:00:08.388686Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"}]}'
+attested_by: david
+text: |-
+  Tier 2, demonstration by a run of each kind through the released program (cmd/solcharge). Live run: TestLiveSimulationLoopback shows run_mode 'simulated devices on real site measurements', real_grid_w distinct from control_grid_w. Scripted run: TestScriptedSimulationSaysScripted shows 'simulated devices on scripted site measurements' and no subscription to the real site topic. internal/ha TestRunStatesItIsSimulatedAndWhetherLive covers both modes plus the discovery entity and device name saying simulated. Out-of-scope boundary: TestARunWithNoSimulatedDeviceStatesNoMode (no mode announced). Refute pass: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
