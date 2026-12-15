@@ -1,12 +1,12 @@
 id: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT.C4
 type: criterion
-title: The synthetic-day walk with a reading just inside the bound is counted from measurements on the release rig
+title: The release-rig energy walks and whole-day accounting checks keep passing with unchanged tolerances
 status: active
 version: 1
 measurement_type: binary
 verification: test
 text: |
-  The synthetic-day walk in cmd/solcharge that counts a reading just inside the freshness bound from measurements passes unchanged, with its stale-reading siblings, on a release rig that delivers every charge-point frame before each decision. That deterministic rig lives on a branch not yet merged: the criterion is proven with the walk on a rig delivering every charge-point frame before each decision, and a probe on main's rig suffices if the deterministic rig has not merged. Out of scope: tightening the accounting-day tolerances.
+  The existing release-rig energy walks and the whole-day accounting checks keep passing on main's rig with their tolerances unchanged; none is widened. This is a regression guard for the fix, not new end-to-end proof. Out of scope: tightening the accounting-day tolerances and the walk on a rig delivering every charge-point frame before each decision, which the synthetic-day parity work proves.
 links:
   - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
     type: criterion-of
