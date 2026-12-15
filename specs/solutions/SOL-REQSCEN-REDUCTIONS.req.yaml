@@ -4,8 +4,8 @@ category: solution
 title: Black-box scenarios for import caps, import cuts, bounded floor holds and battery surplus
 status: active
 version: 2
-text: |-
-  Proves the cap-reduction, raise-under-cap, import-cut, uncertain-draw reduction and floor-hold clauses with positive, near-miss and boundary scenarios on the shared requirement-scenario harness, judged by what the simulated load's measured draw does.
+text: |
+  Proves the cap-reduction, raise-under-cap, import-cut, uncertain-draw reduction, floor-hold and battery-surplus clauses with positive, near-miss and boundary scenarios on the shared requirement-scenario harness, judged by what the simulated load's measured draw does.
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
