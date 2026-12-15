@@ -134,3 +134,64 @@ func TestExpectedDrawPrecedence(t *testing.T) {
 		t.Errorf("the state's learned draw: %v", got)
 	}
 }
+
+func limitedConfig() Config {
+	cfg := testConfig()
+	cfg.HardLimitW = 2500
+	return cfg
+}
+
+// DEF-HARD-LIMIT, DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS: a saved learned
+// draw above the configured hard limit is dropped on restore, so the start
+// threshold is the declared draw and the next save heals the record; one
+// under the limit (near-miss) and one at it (boundary) are kept.
+func TestRestoreDropsASavedLearnedDrawAboveTheHardLimit(t *testing.T) {
+	cfg := limitedConfig()
+	for _, c := range []struct {
+		name string
+		w    float64
+		want float64
+	}{
+		{"above the limit", 2501, 2000},
+		{"just under the limit", 2499, 2499},
+		{"at the limit", 2500, 2500},
+	} {
+		s := Restore(Saved{Learned: c.w, Runs: []float64{c.w}}, cfg)
+		if got := cfg.Expected(s); got != c.want {
+			t.Errorf("%s: start threshold %v W, want %v W", c.name, got, c.want)
+		}
+		if healed := c.w > 2500; healed && (s.Learned != 0 || s.Save().Learned != 0) {
+			t.Errorf("%s: restored learned %v, the record is not healed", c.name, s.Learned)
+		}
+	}
+	// The expected draw also passes over a learned draw the limit does not
+	// admit, whatever way it reached the state or the configuration.
+	cfg.LearnedW = 2600
+	if got := cfg.Expected(State{Learned: 2700}); got != 2000 {
+		t.Errorf("learned draws above the limit: expected %v W, want the declared 2000 W", got)
+	}
+}
+
+// DEF-HARD-LIMIT, REQ-DISCRETE-ON-DRAW-001.C2: runs that agree on a draw above
+// the configured hard limit learn nothing; at the limit and just under it the
+// draw is learned.
+func TestLearnedRunAverageAboveTheHardLimitIsNotAdopted(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		w    float64
+		want float64
+	}{
+		{"above the limit", 2600, 0},
+		{"just under the limit", 2499, 2499},
+		{"at the limit", 2500, 2500},
+	} {
+		cfg := limitedConfig()
+		var s State
+		for i := 0; i < cfg.LearnRuns; i++ {
+			s = run(cfg, s, t0.Add(time.Duration(i)*10*time.Minute), 2*time.Minute, c.w)
+		}
+		if s.Learned != c.want {
+			t.Errorf("%s: learned %v W, want %v W", c.name, s.Learned, c.want)
+		}
+	}
+}

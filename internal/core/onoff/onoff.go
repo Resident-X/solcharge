@@ -65,13 +65,28 @@ type Config struct {
 	FloorHoldTime     time.Duration
 }
 
+// Admits reports whether w is a learned on draw that may be applied: a finite
+// positive number within the configured hard limit (DEF-HARD-LIMIT; the
+// installation configuration always gives one, and none given is no bound). A learned draw above it is never
+// applied, so the start judgement, the commands and the persisted record
+// agree on one set of levels (DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS).
+// This is the one rule: the expected draw, the restore, the learning and the
+// core's configuration all use it.
+func (c Config) Admits(w float64) bool {
+	if !(w > 0) || math.IsInf(w, 0) {
+		return false
+	}
+	return !(c.HardLimitW > 0) || w <= c.HardLimitW
+}
+
 // Expected is the on draw a start is judged against: the state's learned
-// draw, else the one the configuration knows of, else the declared one.
+// draw, else the one the configuration knows of, else the declared one. A
+// learned draw the hard limit does not admit is passed over.
 func (c Config) Expected(s State) float64 {
 	switch {
-	case s.Learned > 0:
+	case c.Admits(s.Learned):
 		return s.Learned
-	case c.LearnedW > 0:
+	case c.Admits(c.LearnedW):
 		return c.LearnedW
 	case c.DeclaredW > 0:
 		return c.DeclaredW
@@ -183,10 +198,11 @@ func (s State) Save() Saved {
 }
 
 // Restore is the zero state with what was saved. A saved draw that is not a
-// positive number is no learned draw.
+// positive number, or is above the configured hard limit, is no learned draw,
+// so the next save heals the record.
 func Restore(v Saved, cfg Config) State {
 	var s State
-	if v.Learned > 0 && !math.IsInf(v.Learned, 0) {
+	if cfg.Admits(v.Learned) {
 		s.Learned = v.Learned
 	}
 	for _, r := range v.Runs {
@@ -248,7 +264,7 @@ func (s State) finish(cfg Config) State {
 				lo, hi, sum = math.Min(lo, r), math.Max(hi, r), sum+r
 			}
 			mean := sum / float64(len(runs))
-			if hi-lo <= cfg.LearnTolerance*mean {
+			if hi-lo <= cfg.LearnTolerance*mean && cfg.Admits(mean) {
 				s.Learned = mean
 			}
 		}

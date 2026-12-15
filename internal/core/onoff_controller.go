@@ -100,11 +100,8 @@ func (k onOffController) requestLevel(float64) float64 { return k.cfg.Load.OnW }
 // decision core and the load gate, each given the configuration so, judge one
 // set of levels. A load of another kind, or no learned draw, is unchanged.
 func (cfg Config) WithLearned(w float64) Config {
-	if cfg.Kind != KindOnOff || !(w > 0) {
-		return cfg
-	}
-	if w > cfg.MaxW() {
-		return cfg // above the configured hard limit: never applied (DEF-HARD-LIMIT)
+	if cfg.Kind != KindOnOff || !cfg.OnOff.Admits(w) {
+		return cfg // not positive, or above the configured hard limit (DEF-HARD-LIMIT)
 	}
 	cfg.OnOff.LearnedW = w
 	if w > cfg.OnOff.DeclaredW && w > cfg.Load.OnW {
