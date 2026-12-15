@@ -353,11 +353,12 @@ func (r *relRig) settle() {
 	r.t.Errorf("the charge point never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
 }
 
-// settleTimer is what the rig does after each timer: the charge point's
-// frames settle and, for an exact play, the artefact goes quiet.
+// settleTimer is what the rig does after each timer of an exact play: the
+// artefact goes quiet, so a decision a timer called for (a link's loss noticed,
+// a report taken) is recorded before the next timer runs. The frames the
+// charge point is sent are settled by moveClock.
 func (r *relRig) settleTimer() {
 	if r.exact {
-		r.settle()
 		r.quiesce(r.tap, 3, 200*time.Microsecond)
 	}
 }

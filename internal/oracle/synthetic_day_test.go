@@ -44,9 +44,29 @@ var syntheticAttribution = map[parity.Difference]string{
 	// Import above the site's import limit reduces the load to off where the
 	// predecessor held its floor.
 	{Binding: core.BindingImportCap, Direction: parity.Below, Hold: string(HoldStopDelay), Measured: parity.RunAny}: importLimitCutsToOff,
+	// Where a load's link is established again the core commands it to its
+	// floor at once, and holds it there until its draw is confirmed; the
+	// predecessor sent nothing at re-establishment.
+	{Binding: core.BindingLost, Direction: parity.Above, Hold: string(HoldOther), Measured: parity.RunAny}: linkEstablishmentCommandsFloor,
 }
 
-const importLimitCutsToOff = "import-limit-cuts-to-off"
+// syntheticFullAttribution is the full day's: the short day's, and a start the
+// predecessor's start delay still held back, where the core's persisted
+// surplus, counted to the latest site measurement, had come.
+var syntheticFullAttribution = func() map[parity.Difference]string {
+	m := map[parity.Difference]string{
+		{Binding: core.BindingHysteresis, Direction: parity.Above, Hold: string(HoldStartDelay), Measured: parity.RunAny}: persisted,
+	}
+	for k, v := range syntheticAttribution {
+		m[k] = v
+	}
+	return m
+}()
+
+const (
+	importLimitCutsToOff           = "import-limit-cuts-to-off"
+	linkEstablishmentCommandsFloor = "link-establishment-commands-floor"
+)
 
 // syntheticDays is the harness the synthetic-day replay uses: its registry
 // holds the replay alone, judged tick by tick through its own attribution map.
@@ -227,7 +247,7 @@ func TestSyntheticFullDayCommandsMatchThePredecessor(t *testing.T) {
 		t.Skip("slow: replays a full scripted day; runs in the daily full run and on demand")
 	}
 	d := readSyntheticDay(t, syntheticFullDayFile)
-	t.Run("full", func(t *testing.T) { replaySyntheticDay(t, syntheticDays, d) })
+	t.Run("full", func(t *testing.T) { replaySyntheticDay(t, syntheticHarness(syntheticFullAttribution), d) })
 }
 
 // replayed is what a replay of the day through a harness of its own reports,
@@ -247,8 +267,8 @@ func replayed(t *testing.T, h *parity.Harness, d realdays.SyntheticDay) string {
 func TestSyntheticDayOneStepOffFailsNamingTheTick(t *testing.T) {
 	d := readSyntheticDay(t, syntheticDayFile)
 	base := replayed(t, syntheticHarness(syntheticAttribution), d)
-	if want := fmt.Sprintf("of %d ticks differ", len(d.Ticks)); !strings.Contains(base, want) {
-		t.Errorf("the replay did not compare every tick of the day (%s):\n%s", want, base)
+	if base != "" {
+		t.Fatalf("the day as recorded is not judged clean:\n%s", base)
 	}
 	restart := -1
 	for i, k := range d.Ticks {
@@ -262,13 +282,13 @@ func TestSyntheticDayOneStepOffFailsNamingTheTick(t *testing.T) {
 	n := -1
 	for i := restart + 1; i < len(d.Ticks); i++ { // a tick on the far side of the restart
 		k := d.Ticks[i]
-		if k.CommandW > d.Tuning.FloorW+230 && !k.Keep && !k.None && !strings.Contains(base, fmt.Sprintf("tick %d, at", i+1)) {
+		if k.CommandW > d.Tuning.FloorW+230 && !k.Keep && !k.None {
 			n = i
 			break
 		}
 	}
 	if n < 0 {
-		t.Fatal("no tick after the restart agrees and sits above the floor")
+		t.Fatal("no tick after the restart sits above the floor")
 	}
 	moved := d
 	moved.Ticks = append([]realdays.DayTick(nil), d.Ticks...)
