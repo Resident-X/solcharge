@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C7-ATTEST-4
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T09:00:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C7","synthesised_at":"2026-12-15T09:00:08.850934Z","entries":[{"input_id":"SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT","kind":"solution","state":"satisfied","status":"active","artifact_version":"61fccf1bdcd5948a6f299c5bf534c8b0dc64f482"},{"input_id":"SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f70d362f6a409ec23a52bdabd650c6b88b725ed"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged after SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME joined the composition. Tolerance clause (TestSiteAgreementEdges 1034/1035 W), baseline taking (positive, near-miss, boundary, bound tests named in ATTEST-3) unchanged and passing; the rig fix adds the end-to-end boundary of a response exactly at the stated time with report-driven baselines (TestWalkDeviceRespondingExactlyAtStatedTimePassesAndIsControlled). Refute pass: attest.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -104,13 +104,44 @@ solcharge simulate site.yaml
 ```
 
 The simulation mode runs the system on the same file, as one process on this host, against a simulated charger
-for each charger load and a simulated site meter. It needs no broker and no real charger, and it never controls a
-real device: it listens for chargers on this host's loopback address only (127.0.0.1, at the port of
-`ocpp.listen`), and each simulated charger dials that address with the load's `charge_point_id` and password. It
-commissions each simulated charger before controlling it, in real time, so expect the check to take minutes, and it
-keeps those passes for that run only: it never writes the state file. The simulated site's meter reads every 5s
-unless the file's optional `simulation.meter_interval` sets another, which must be above 0s. Use it to see the system work before a
-charger is installed, or to try a configuration safely.
+for each charger load. It never controls a real device: it listens for chargers on this host's loopback address
+only (127.0.0.1, at the port of `ocpp.listen`), and each simulated charger dials that address with the load's
+`charge_point_id` and password. Every charger load in a run is simulated; a run that mixes real and simulated loads
+is not supported. It commissions each simulated charger before controlling it, in real time, so expect the check to
+take minutes, and it keeps those passes for that run only: it never writes the site's state file. Use it to see the
+system work before a charger is installed, or to try a configuration safely.
+
+A trial's load entry is the real device's entry, unchanged: it differs only in where the device is reached (the
+simulation mode dials the loopback address), and nothing in the entry says it is simulated.
+
+**Scripted (the default).** The site is a scripted house load and solar generation, and the meter reads every 5s
+unless the optional `simulation.meter_interval` sets another, which must be above 0s. The run needs no broker. It
+still shows its state in your home-automation system when it can read the broker password and reach the broker (it
+keeps trying); if the password cannot be read it runs without that view and says so.
+
+**Live.** Set `simulation.live: true` to run on the site's real grid power: the system controls on the grid
+measurement the broker delivers, with each simulated charger's draw added, so you see how it would behave on your
+site before the charger exists. It needs the broker and its password, and refuses to start without them. It never
+changes a real measurement or publishes over one: it refuses to start, naming the clash, if anything it publishes
+(the home-automation tree under `home_automation.base_topic`, including its command topics, and the discovery prefix)
+equals or covers a topic the file reads a measurement from, or a simulated load has a broker draw binding, which
+would read a real device's draw. `solcharge validate` reports the same clashes for a file that sets `simulation.live`.
+**If the real system already runs on that broker, give the trial its own `home_automation.base_topic` and `node_id`**,
+or the trial overwrites the real system's entities and its online/offline status. The combined figure is stale
+whenever the real reading is: missing, old, not a number, redelivered or outside its plausible range.
+
+**The simulated vehicle.** Each simulated charger carries a vehicle that charges as a real one does: its state of
+charge rises with the energy it takes, the current it accepts falls from `simulation.vehicle_taper_from_pct`
+(default 80) down to a trickle at full, and it draws nothing when full. `simulation.vehicle_kwh` (default 60) is
+its battery and `simulation.vehicle_start_pct` (default 20) the charge it is first plugged in at. In home automation
+each load's device has a **Vehicle connected** switch and a **Vehicle state of charge** number (0 to 100), which set
+the simulated vehicle; a command that was retained or redelivered is ignored. The state you set is kept in a
+`simulation` folder under `state_dir`, apart from the site's state file, and holds no credentials, so it is still in
+force after a restart.
+
+**It says what it is.** The site device shows a **Run mode** entity (`simulated devices on scripted site
+measurements` or `simulated devices on real site measurements`), and each simulated load's device is named
+"(simulated)". The topics are in [MQTT.md](MQTT.md).
 
 ## What leaves the host
 

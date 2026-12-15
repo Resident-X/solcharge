@@ -1,0 +1,23 @@
+id: SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME
+type: deliverable
+category: solution
+title: The journey rig delivers each command to a simulated device when it is sent, so a response exactly at the stated time is read as on time
+status: active
+version: 1
+text: |
+  Make the end-to-end journey rig give a simulated device each command at the instant it was sent, and prove with a unit test that a device responding exactly at its stated response time passes commissioning while one that misses it fails as slow. Found when the journey walk of a device responding exactly at its stated time failed on main: the rig advanced its virtual clock before the driver's queued command reached the simulated charger, so each command took effect a second late, and once the commissioning baseline waits for a report (REQ-COMMISSIONING-CHECK-001.C7) every step starts on the report cadence and the one-second skew made the device read as slow. The commissioning check's rule is unchanged. The same change fixes a data race in how the journey walk captures commissioning output. No assertion or tolerance in the journey tests is weakened.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: ebfcefc830efd4d9aab2fb4ad7f94cf0c43db09c4290acf6b31dc8e0db349794
+  gating_profile: ""

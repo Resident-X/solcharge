@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -40,6 +41,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/ocpp"
 	"github.com/Resident-X/solcharge/internal/simcp"
 	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/simstate"
 	"github.com/Resident-X/solcharge/internal/sitelink"
 	"github.com/Resident-X/solcharge/internal/state"
 )
@@ -86,7 +88,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	inst, code := read(args[1], stdout, stderr)
-	if inst == nil || args[0] == "validate" {
+	if inst == nil {
+		return code
+	}
+	if args[0] == "validate" {
+		// A file that asks for live simulation is also checked for any clash
+		// with a real measurement or device (REQ-LIVE-SIMULATION-001.C2).
+		if inst.Simulation().Live {
+			for _, c := range inst.SimulationClashes(simstate.Dir(inst.StateDir())) {
+				say(stdout, "%s: simulation.live: %s\n", args[1], c)
+				code = exitRefused
+			}
+		}
 		return code
 	}
 	switch args[0] {
@@ -310,24 +323,52 @@ func loopback(listen string) string {
 // test sets it to set a deviation.
 var simulated = func(*simcp.ChargePoint) {}
 
-// startSimulators connects a simulated charge point, with a vehicle plugged
-// in, for each charger load, dialling the central system at addr; it gives
-// what stops them. Only the simulation mode calls it.
-var startSimulators = func(inst *config.Installation, clk clock.Clock, s *simsite.Site, addr string) (func(), error) {
+// fleet is the simulated charge points of a run by load name, with the state a
+// household set on them in an earlier run, which they start from
+// (REQ-LIVE-SIMULATION-001.C9).
+type fleet struct {
+	saved simstate.Devices
+	cps   map[string]*simcp.ChargePoint
+	order []string
+}
+
+// snapshot is the household-set state of every simulated device now.
+func (f *fleet) snapshot() simstate.Devices {
+	out := simstate.Devices{}
+	for n, cp := range f.cps {
+		pct, _ := cp.SoC()
+		out[n] = simstate.Device{Plugged: cp.Plugged(), SoCPct: pct}
+	}
+	return out
+}
+
+// startSimulators connects a simulated charge point for each charger load,
+// dialling the central system at addr, with its vehicle plugged in at the
+// configured state of charge, or as the household left it in an earlier run
+// (the fleet's saved state); it records each in f and gives what stops them.
+// Only the simulation mode calls it.
+var startSimulators = func(inst *config.Installation, clk clock.Clock, s *simsite.Site, addr string, f *fleet) (func(), error) {
 	var cps []*simcp.ChargePoint
 	stop := func() {
 		for _, cp := range cps {
 			cp.Close()
 		}
 	}
+	v := inst.Simulation().Vehicle
 	for _, l := range inst.Loads() {
 		if l.Declaration.Protocol != device.OCPP16 {
 			continue
 		}
 		cp := simcp.New(simcp.Options{URL: "ws://" + addr + "/ocpp", ID: l.ChargePointID, Password: l.Password,
-			Clock: clk, MaxA: l.HardLimitA, MinA: l.Declaration.Min})
+			Clock: clk, MaxA: l.HardLimitA, MinA: l.Declaration.Min,
+			Vehicle: simcp.Vehicle{BatteryWh: v.BatteryKWh * 1000, TaperFrom: v.TaperFrom, StartSoC: v.StartSoC}})
 		s.Register(cp)
-		cp.Plug(true)
+		plugged := true
+		if d, ok := f.saved[l.Name]; ok {
+			plugged = d.Plugged
+			cp.SetSoC(d.SoCPct)
+		}
+		cp.Plug(plugged)
 		simulated(cp)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		err := cp.Connect(ctx)
@@ -337,8 +378,36 @@ var startSimulators = func(inst *config.Installation, clk clock.Clock, s *simsit
 			return nil, fmt.Errorf("the simulated charger of load %s could not connect: %w", l.Name, err)
 		}
 		cps = append(cps, cp)
+		f.cps[l.Name] = cp
+		f.order = append(f.order, l.Name)
 	}
 	return stop, nil
+}
+
+// simControls are the controls home automation sets each simulated charger's
+// vehicle by: whether it is connected and its state of charge. A command
+// changes the simulated device and keeps the state (REQ-LIVE-SIMULATION-001.C3).
+func simControls(f *fleet, keep func()) []ha.Control {
+	var cs []ha.Control
+	for _, n := range f.order {
+		cp := f.cps[n]
+		cs = append(cs,
+			ha.Control{Load: n, Key: "vehicle_connected", Name: "Vehicle connected", Kind: ha.Switch,
+				SetOn: func(on bool) { cp.Plug(on); keep() },
+				Get: func() (string, bool) {
+					if cp.Plugged() {
+						return "ON", true
+					}
+					return "OFF", true
+				}},
+			ha.Control{Load: n, Key: "state_of_charge", Name: "Vehicle state of charge", Kind: ha.Number, Min: 0, Max: 100, Unit: "%",
+				SetNumber: func(v float64) { cp.SetSoC(v); keep() },
+				Get: func() (string, bool) {
+					pct, ok := cp.SoC()
+					return strconv.FormatFloat(pct, 'f', 1, 64), ok
+				}})
+	}
+	return cs
 }
 
 // runClock is the one clock the control, commissioning and simulation modes run
@@ -353,15 +422,38 @@ var runClock = func() (clock.Clock, func(time.Duration)) {
 // simulate is the simulation mode: the control loop over the same drivers as
 // the control mode, listening on the loopback address only, with a simulated
 // device for each load dialling it over the device's own interface and a
-// simulated site meter, whose reading counts the simulated devices' draw, as
-// the site measurement (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT,
-// DEC-ONE-SIMULATED-SITE). Before the loop controls them it runs the real
-// commissioning check on each simulated charger, so each is covered as a real
-// one would be (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE); the passes it
-// earns are held for this run only, so a trial never rewrites the site's state
-// file.
+// simulated site, whose reading counts the simulated devices' draw, as the site
+// measurement (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT, DEC-ONE-SIMULATED-SITE).
+// The site is scripted unless the installation configuration explicitly asks
+// for live measurements, when it is the real site's grid power from the broker
+// plus the simulated draw (DEC-SIMULATE-LIVE-IS-EXPLICIT). It refuses to start
+// on any clash with a real measurement or device. The run's view is published to
+// home-automation with the simulated devices' controls, which are kept across a
+// restart (DEC-SIMULATED-STATE-SURVIVES-RESTART). Before the loop controls them
+// it runs the real commissioning check on each simulated charger, so each is
+// covered as a real one would be (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE);
+// the passes it earns are held for this run only, so a trial never rewrites the
+// site's state file.
 func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
+	sim := inst.Simulation()
+	simDir := simstate.Dir(inst.StateDir())
+	if clashes := inst.SimulationClashes(simDir); len(clashes) > 0 {
+		for _, c := range clashes {
+			say(stderr, "%s: the simulation is refused: %s\n", path, c)
+		}
+		return exitRefused
+	}
+	b := inst.Broker()
+	password, perr := b.Password(getenv)
+	view := perr == nil
+	if perr != nil {
+		if sim.Live {
+			say(stderr, "%s: %v\n", path, perr)
+			return exitRefused
+		}
+		say(stderr, "%s: %v; the simulation runs without the home-automation view\n", path, perr)
+	}
 	clk, sleep := runClock()
 	addr := loopback(inst.OCPP().Listen)
 	ds, stop, ok := makeDrivers(path, inst, clk, addr, stderr)
@@ -369,55 +461,66 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stop()
-	meterEvery := inst.Simulation().MeterInterval
-	s := simsite.New(clk)
-	s.SetHouse(simsite.Constant(simHouseW))
-	s.SetSolar(simsite.Constant(simSolarW))
+	meterEvery := sim.MeterInterval
+	s, src := newSimSite(inst, clk)
 	loads, err := load.New(inst, clk, s, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	sec := commission.Section{Loads: map[string]commission.Record{}}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
-	stopSims, err := startSimulators(inst, clk, s, addr)
+	fl := &fleet{cps: map[string]*simcp.ChargePoint{}}
+	saved, err := simstate.Read(simDir)
+	if err != nil && !errors.Is(err, state.ErrMissing) {
+		say(stderr, "%s: simulation state in %s: %v; the simulated devices start from their defaults\n", path, simDir, err)
+	}
+	fl.saved = saved
+	stopSims, err := startSimulators(inst, clk, s, addr, fl)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
 	defer stopSims()
-	say(stderr, "simulating %s: simulated chargers dial %s; the site meter reads every %s\n", path, addr, meterEvery)
+	keep, finish := keepSimulatedState(clk, inst, simDir, fl)
+	defer finish()
+	var pub *ha.Publisher
+	var observe func(loop.Observation)
+	if view {
+		pub = simPublisher(inst, clk, stderr, fl, keep)
+		observe = pub.Observe
+	}
+	sec := commission.Section{Loads: map[string]commission.Record{}}
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: observe, Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
 	// The control loop decides only once every simulated charger has been
-	// checked: until then the meter keeps the site's reading current for the
-	// check alone.
+	// checked: until then the site's reading is kept current for the check
+	// alone.
 	var mu sync.Mutex
 	deciding := false
-	stopMeter := s.Meter(meterEvery, func(site.Reading) {
+	decide := func() {
 		mu.Lock()
 		on := deciding
 		mu.Unlock()
 		if on {
 			l.Measured()
 		}
-	})
-	defer stopMeter()
-	s.Measure()
+	}
+	if view {
+		closeView, err := connectSimView(path, inst, pub, src, decide, password, stderr)
+		if err != nil {
+			return exitRefused
+		}
+		defer closeView()
+	}
+	if sim.Live {
+		say(stderr, "simulating %s: simulated chargers dial %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
+	} else {
+		say(stderr, "simulating %s: simulated chargers dial %s; the site meter reads every %s\n", path, addr, meterEvery)
+		stopMeter := s.Meter(meterEvery, func(site.Reading) { decide() })
+		defer stopMeter()
+		s.Measure()
+	}
 	ctx, cancel := interrupted()
 	defer cancel()
-	allPassed := true
-	for _, ld := range inst.Loads() {
-		if ld.Declaration.Protocol != device.OCPP16 {
-			continue
-		}
-		say(stderr, "commissioning the simulated charger of load %s before controlling it\n", ld.Name)
-		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep,
-			Notify: func(l string) { say(stderr, "%s\n", l) }})
-		say(stderr, "%s", commission.Report(ld.Name, rec))
-		sec.Loads[ld.Name] = rec
-		if !rec.Passed {
-			allPassed = false
-		}
-	}
+	allPassed := commissionSimulated(ctx, inst, loads, sleep, sec, stderr)
 	if ctx.Err() != nil {
 		return exitOK
 	}
@@ -433,6 +536,119 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	stopped()
 	l.Stop()
 	return exitOK
+}
+
+// keepSimulatedState keeps the household-set state of the simulated devices when
+// it is set and every state write interval after, so a restart finds the vehicle
+// as it was (DEC-SIMULATED-STATE-SURVIVES-RESTART). It returns the keep function
+// and the function that stops the keeping and writes the state a last time.
+func keepSimulatedState(clk clock.Clock, inst *config.Installation, simDir string, fl *fleet) (keep, finish func()) {
+	keeper := simstate.NewWriter(simDir)
+	keep = func() {
+		if len(fl.cps) > 0 {
+			keeper.Put(fl.snapshot())
+		}
+	}
+	var every func()
+	var tick clock.Timer
+	var tmu sync.Mutex
+	done := false
+	every = func() {
+		keep()
+		tmu.Lock()
+		defer tmu.Unlock()
+		if !done {
+			tick = clk.AfterFunc(inst.Tuning().StateWriteInterval, every)
+		}
+	}
+	tmu.Lock()
+	tick = clk.AfterFunc(inst.Tuning().StateWriteInterval, every)
+	tmu.Unlock()
+	return keep, func() {
+		tmu.Lock()
+		done = true
+		tick.Stop()
+		tmu.Unlock()
+		keep()
+		_ = keeper.Close()
+	}
+}
+
+// newSimSite is the simulated site: scripted house and solar, or the real site's
+// measurements where the simulation is live (DEC-SIMULATE-LIVE-IS-EXPLICIT).
+func newSimSite(inst *config.Installation, clk clock.Clock) (*simsite.Site, *sitelink.Site) {
+	s := simsite.New(clk)
+	if !inst.Simulation().Live {
+		s.SetHouse(simsite.Constant(simHouseW))
+		s.SetSolar(simsite.Constant(simSolarW))
+		return s, nil
+	}
+	src := sitelink.New(inst, clk)
+	g := inst.Site().Grid
+	s.SetLive(src, site.Bounds{MaxAge: g.Freshness, Min: g.MinW, Max: g.MaxW})
+	return s, src
+}
+
+// simPublisher is the run's view for home-automation, with the simulated
+// devices' controls.
+func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func()) *ha.Publisher {
+	st, sim := inst.Site(), inst.Simulation()
+	return ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
+		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: simControls(fl, keep)})
+}
+
+// commissionSimulated runs the real commissioning check on each simulated
+// charger, records the passes for this run, and reports whether all passed
+// (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
+func commissionSimulated(ctx context.Context, inst *config.Installation, loads load.Paths, sleep func(time.Duration), sec commission.Section, stderr io.Writer) bool {
+	allPassed := true
+	for _, ld := range inst.Loads() {
+		if ld.Declaration.Protocol != device.OCPP16 {
+			continue
+		}
+		say(stderr, "commissioning the simulated charger of load %s before controlling it\n", ld.Name)
+		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep,
+			Notify: func(l string) { say(stderr, "%s\n", l) }})
+		say(stderr, "%s", commission.Report(ld.Name, rec))
+		sec.Loads[ld.Name] = rec
+		if !rec.Passed {
+			allPassed = false
+		}
+	}
+	return allPassed
+}
+
+// connectSimView connects the run to the broker for the home-automation view
+// and, where the simulation is live, the real site's measurements, and returns
+// what closes them; a failure is said and returned.
+func connectSimView(path string, inst *config.Installation, pub *ha.Publisher, src *sitelink.Site, decide func(), password string, stderr io.Writer) (func(), error) {
+	b := inst.Broker()
+	topics := pub.Topics()
+	if inst.Simulation().Live {
+		src.OnArrival(decide)
+		topics = append(topics, src.Topics()...)
+	}
+	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password, ClientID: clientID(), Topics: topics,
+		Retry: brokerRetry, Log: stderr, KeepAlive: inst.Tuning().BrokerKeepAlive, Will: pub.Will(), OnConnect: pub.Connected}, func(m broker.Message) {
+		if pub.Handles(m.Topic) {
+			pub.Receive(m)
+			return
+		}
+		if src != nil {
+			src.Receive(m)
+		}
+	})
+	if err != nil {
+		pub.Close()
+		say(stderr, "%s: %v\n", path, err)
+		return nil, err
+	}
+	pub.Attach(link)
+	return func() {
+		pub.Close()
+		link.Close()
+	}, nil
 }
 
 // lockedWriter is a writer several goroutines (the drivers and the control

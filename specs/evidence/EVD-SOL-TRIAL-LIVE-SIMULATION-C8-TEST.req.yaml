@@ -1,0 +1,18 @@
+id: EVD-SOL-TRIAL-LIVE-SIMULATION-C8-TEST
+type: evidence
+title: test evidence for SOL-TRIAL-LIVE-SIMULATION.C8
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T08:50:59.500694Z"
+artifact:
+  kind: external
+  references:
+    - internal/ha/controls_test.go::TestRunStatesItIsSimulatedAndWhetherLive
+    - cmd/solcharge/live_simulation_test.go::TestScriptedSimulationSaysScripted,TestLiveSimulationLoopback
+  artifact_version: df53a02723b0dbef610cc75d3903c423f50522b4
+attested_by: crun-470a3b5d49004064
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION.C8
+    type: satisfies

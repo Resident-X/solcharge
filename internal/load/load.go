@@ -165,6 +165,14 @@ func (r Report) Inputs(grid site.Reading, peakCapW float64) core.Inputs {
 	}
 }
 
+// RealGridSource is a site source whose grid figure for control adds to the real
+// site's grid reading (a simulated site on live measurements): it also gives the
+// real reading apart, so the snapshot carries both
+// (REQ-LIVE-SIMULATION-001.C1).
+type RealGridSource interface {
+	RealGrid() site.Reading
+}
+
 // SiteSource is where the load interface reads the site's measurements, the
 // one source it was built with ([New]), so no path hands the gate a site
 // reading of its own (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
@@ -489,6 +497,9 @@ type Snapshot struct {
 	at       time.Time
 	reps     []Report
 	grid, pv site.Reading
+	// realGrid is the real site's grid reading apart from the grid figure
+	// control decides on: the same reading where the source adds nothing to it.
+	realGrid site.Reading
 	peakCapW float64
 	// battery and soc are a declared battery's power and state of charge,
 	// and threshold the standing policy's battery threshold.
@@ -507,6 +518,10 @@ func (f *Interface) Snapshot() Snapshot {
 		s.reps[i] = f.unreported[i].confirmed(d.Report())
 	}
 	s.grid, s.pv, s.peakCapW = f.site.Grid(), f.site.PV(), f.site.PeakCapW()
+	s.realGrid = s.grid
+	if rg, ok := f.site.(RealGridSource); ok {
+		s.realGrid = rg.RealGrid()
+	}
 	s.battery, s.soc, s.threshold = f.site.Battery(), f.site.SoC(), f.site.BatteryThreshold()
 	// A load whose device does not report its own draw has it read from the
 	// broker by the site source, and that reading is its draw.
@@ -542,7 +557,7 @@ func (s Snapshot) Time() time.Time { return s.at }
 // the real grid reading, solar generation and a declared battery's power and
 // state of charge.
 func (s Snapshot) Site() site.Inputs {
-	return site.Inputs{Grid: s.grid, PV: s.pv, Battery: s.battery, SoC: s.soc}
+	return site.Inputs{Grid: s.realGrid, PV: s.pv, Battery: s.battery, SoC: s.soc}
 }
 
 // Report is the named load's report in the snapshot.

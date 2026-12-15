@@ -204,3 +204,24 @@ func TestEnergyAgreementEdges(t *testing.T) {
 		})
 	}
 }
+
+// REQ-COMMISSIONING-CHECK-001.C7, JRN-CONFIGURE-SITE-001.C8: a device that
+// responds exactly at its stated response time passes when each step's baseline
+// is taken on a load report, which puts the step's start on the report
+// cadence: the reading at the instant the response completes is the one the
+// check reads. The report interval divides the response time, so the two fall
+// on the same instant, and a response half an interval late is stale at that
+// reading and fails.
+func TestResponseExactlyAtStatedTimePassesWithABaselineOnAReport(t *testing.T) {
+	at := func(d time.Duration) func(*simcp.ChargePoint) {
+		return func(cp *simcp.ChargePoint) { cp.SetSlowResponse(d) }
+	}
+	edits := append(stated("    response_time: 20s\n"), tuned("report_interval: 10s")...)
+	for _, c := range []edge{
+		{name: "boundary: exactly the stated response time", edits: edits, set: at(20 * time.Second)},
+		{name: "near-miss: half a report interval past it", edits: edits, set: at(25 * time.Second),
+			want: commission.KindSlowResponse, says: []string{"response time of 20s"}},
+	} {
+		t.Run(c.name, func(t *testing.T) { c.judge(t, c.run(t)) })
+	}
+}
