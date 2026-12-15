@@ -58,8 +58,10 @@ func TestExportSmallerThanTheMarginCausesNoCut(t *testing.T) {
 // reduction. A forced run's set power is a guaranteed draw, which is the
 // entitlement here: a load drawing its set power from the grid is not cut
 // (positive); the same load carried by surplus and importing as much is
-// (near-miss); import exactly the entitlement is not cut, one watt more of the
-// house's, beside it, is not the load's to cut either (boundary).
+// (near-miss); import exactly the entitlement is not cut, and one watt over it
+// is not either for a guaranteed draw, which is not surplus-drawn power to
+// reduce, but is for a load carried by surplus, whose entitlement is what its
+// surplus carries (boundary).
 func TestImportWithinTheEntitlementCausesNoCut(t *testing.T) {
 	t.Run("positive", func(t *testing.T) {
 		r := rs.New(t, rs.Setup{})
@@ -78,16 +80,36 @@ func TestImportWithinTheEntitlementCausesNoCut(t *testing.T) {
 			t.Errorf("a load with no entitlement to the import it caused was not cut")
 		}
 	})
-	t.Run("boundary", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{})
-		r.RequestForced(forcedW)
-		r.Run(time.Minute)
-		r.SetSurplus(-1) // one watt of house import beside the entitled draw
-		r.Run(3 * time.Minute)
-		if r.LevelW() != forcedW {
-			t.Errorf("a forced run is at %v W after a watt of house import beside it, want %v W", r.LevelW(), forcedW)
-		}
-	})
+	// a guaranteed draw: import of exactly its set power, and one watt over,
+	// leave it at its set power.
+	for name, over := range map[string]float64{"boundary exactly the entitlement": 0, "boundary one watt over, guaranteed draw": 1} {
+		t.Run(name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{})
+			r.RequestForced(forcedW)
+			r.Run(time.Minute)
+			r.SetSurplus(-over) // the set power, plus over, imported
+			r.Run(3 * time.Minute)
+			if _, cut := firstChange(r, time.Minute, func(w float64) bool { return w < forcedW }); cut || r.LevelW() != forcedW {
+				t.Errorf("a forced run with its set power and %v W more imported is at %v W (cut=%v), want %v W throughout", over, r.LevelW(), cut, forcedW)
+			}
+		})
+	}
+	// a load carried by surplus: its entitlement is what the surplus carries,
+	// so import beyond the balance at nothing is over it.
+	for name, c := range map[string]struct {
+		over float64
+		cut  bool
+	}{"boundary exactly the entitlement, surplus-carried": {0, false}, "boundary one watt over, surplus-carried": {1, true}} {
+		t.Run(name, func(t *testing.T) {
+			r, level, _ := onSurplus(t, rs.Setup{})
+			from := r.Elapsed()
+			r.SetSurplus(level - c.over) // the balance at nothing, then import of over
+			r.Run(3 * time.Minute)
+			if _, cut := firstChange(r, from, func(w float64) bool { return w < level }); cut != c.cut {
+				t.Errorf("import of %v W over the entitlement cut=%v, want %v", c.over, cut, c.cut)
+			}
+		})
+	}
 }
 
 // REQ-IMPORT-CUT-001.C3: a reduction brings the balance that measurement shows

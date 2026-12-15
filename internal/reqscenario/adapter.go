@@ -175,13 +175,13 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	t.Helper()
 	text := installation
 	if s.ImportLimitW != "" {
-		text = strings.Replace(text, "import_limit_w: 0\n", "import_limit_w: "+s.ImportLimitW+"\n", 1)
+		text = mustReplace(text, "import_limit_w: 0\n", "import_limit_w: "+s.ImportLimitW+"\n")
 	}
 	if s.Battery {
-		text = strings.Replace(text, "ocpp:\n", "  battery:\n    power:\n      topic: meter/battery\n      unit: W\n      freshness: 50s\n      plausible: {min_w: -20000, max_w: 20000}\nocpp:\n", 1)
+		text = mustReplace(text, "ocpp:\n", "  battery:\n    power:\n      topic: meter/battery\n      unit: W\n      freshness: 50s\n      plausible: {min_w: -20000, max_w: 20000}\nocpp:\n")
 	}
 	if s.Alternative || s.Sessionless {
-		text = strings.Replace(text, "type: ocpp-charger", "type: "+scenarioType, 1)
+		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
 	}
 	if len(s.Protections) > 0 {
 		keys := make([]string, 0, len(s.Protections))
@@ -196,7 +196,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 			}
 			block += "      " + k + ": " + s.Protections[k] + "\n"
 		}
-		text = strings.Replace(text, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n"+block, 1)
+		text = mustReplace(text, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n"+block)
 	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
@@ -551,3 +551,12 @@ func (r *Rig) Changes() []Delivery {
 // Epoch is the virtual time the rig began at; every elapsed time a scenario
 // reads is counted from it.
 func (r *Rig) Epoch() time.Time { return start }
+
+// mustReplace splices repl over the first place old stands in a template, and
+// panics when it stands nowhere, so a setup knob cannot silently do nothing.
+func mustReplace(text, old, repl string) string {
+	if !strings.Contains(text, old) {
+		panic("reqscenario: the installation template has no " + strconv.Quote(old) + " to splice into")
+	}
+	return strings.Replace(text, old, repl, 1)
+}
