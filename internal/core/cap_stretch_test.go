@@ -6,6 +6,8 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -19,6 +21,9 @@ type stretchPath struct {
 	// grid is the grid reading at each decision time; fresh false is a
 	// missing (stale) reading.
 	grid func(at time.Duration) (w float64, fresh bool)
+	// relink, when set, is when the load reports on a link established anew:
+	// it is running and reporting from then, on a link before it from the start.
+	relink time.Duration
 }
 
 // run decides every 5 s up to 100 s, each through the independent safety check,
@@ -36,6 +41,12 @@ func (p stretchPath) run(t *testing.T) (map[time.Duration]core.Decision, map[tim
 			in.Site.Grid = site.Reading{}
 		}
 		in.PeakCapW = p.peak
+		if p.relink > 0 {
+			in.Link = coretest.T0
+			if at >= p.relink {
+				in.Link, in.RunState = coretest.At(p.relink), protect.Running
+			}
+		}
 		switch p.state(at) {
 		case "lost":
 			in.LastReport = coretest.At(5 * time.Second)
@@ -197,5 +208,71 @@ func TestAwayTicksCarryTheStretch(t *testing.T) {
 				t.Errorf("at 75 s the import limit's stretch begins at %v, want a new one at 75 s", s.LimitCap.OverSince)
 			}
 		})
+	}
+}
+
+// REQ-CAP-REDUCTION-001.C1: a load that relinks while the grid is over the
+// cap, running, is cut on its first commanded decision when the stretch has by
+// then lasted the cap time, and not before; the relink decision itself is a lost
+// decision that commands nothing. Judged by the safety check on every decision.
+func TestRelinkRunningIsCutOnceTheStretchLastedTheCapTime(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		limit, peak float64
+	}{{"import limit", 4000, 0}, {"peak cap", 0, 3000}} {
+		t.Run(c.name, func(t *testing.T) {
+			// Over from 45 s: the cap time has passed at 75 s.
+			at := func(relink time.Duration) map[time.Duration]core.Decision {
+				p := pathWith(stretchCfg(c.limit), c.peak, "lost", relink, overFrom)
+				p.relink = relink
+				ds, _ := p.run(t)
+				return ds
+			}
+			ds := at(70 * time.Second)
+			if !ds[70*time.Second].Command.None {
+				t.Errorf("on the new link: %+v, want a lost decision", ds[70*time.Second])
+			}
+			if d := ds[75*time.Second]; d.Command.W != 0 || d.Command.None || d.Binding != core.BindingImportCap {
+				t.Errorf("first decision on the link at the cap time: %+v, want it cut to off", d)
+			}
+			ds = at(65 * time.Second)
+			if d := ds[70*time.Second]; d.Command.None || d.Binding == core.BindingImportCap {
+				t.Errorf("first decision on the link one before the cap time: %+v, want it not cut", d)
+			}
+		})
+	}
+}
+
+// REQ-CAP-REDUCTION-001.C1: a first decision with the load found running, after
+// a stretch that began on lost ticks and has lasted the cap time, cuts at once;
+// one decision earlier it does not. Judged by the safety check on every
+// decision.
+func TestFoundRunningFirstDecisionIsCutOnceTheStretchLastedTheCapTime(t *testing.T) {
+	cfg := stretchCfg(4000)
+	first := func(at time.Duration) core.Decision {
+		c := safetycheck.New(t)
+		var st core.State
+		var d core.Decision
+		for k := 40 * time.Second; k <= at; k += 5 * time.Second {
+			now := coretest.At(k)
+			in := drawing(now, 3000)
+			in.Site.Grid = coretest.R(0, now)
+			if k >= 45*time.Second {
+				in.Site.Grid = coretest.R(5000, now)
+			}
+			if k < at {
+				in.LastReport = coretest.At(0) // lost
+			} else {
+				in.RunState = protect.Running
+			}
+			d, st = c.Decide(cfg, in, st, now)
+		}
+		return d
+	}
+	if d := first(75 * time.Second); d.Command.W != 0 || d.Command.None || d.Binding != core.BindingImportCap {
+		t.Errorf("found running at the cap time: %+v, want it cut to off", d)
+	}
+	if d := first(70 * time.Second); d.Binding == core.BindingImportCap {
+		t.Errorf("found running one decision before the cap time: %+v, want it not cut", d)
 	}
 }
