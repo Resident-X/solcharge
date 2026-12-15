@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: A cut goes ahead while a load's draw is uncertain because it is mid-change, proven by scenarios
 status: active
-version: 5
+version: 4
 text: |
   Proves the part of REQ-NO-OVERSTATED-SURPLUS-001.C3 that the single-load scenarios of the reductions work leave unproven: a cut goes ahead while a load's draw is uncertain because it is mid-change rather than because its meter is silent. (The clause's "any load" across several loads needs a second controlled load, which this build's configuration refuses; that part is held by the second-load solution.) The work is black-box scenarios on the shared requirement-scenario harness, with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
 
@@ -22,8 +22,6 @@ links:
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
   - target: SOL-REQSCEN-REDUCTIONS
-    type: depends-on
-  - target: SOL-MAINT-COMMISSION-RESPONSE-TIME-FROM-SEND
     type: depends-on
 brief_confirmation:
   confirmer: claude-sonnet-5-5
