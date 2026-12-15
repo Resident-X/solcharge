@@ -1,0 +1,385 @@
+// Package demand is the plan layer for standing demands: the demands and
+// scheduled forced runs a load follows by day of week and time of day, the
+// energy and running time of each window occurrence, and the one demand that
+// governs the load at an instant (DEC-LAYERED-PURE-DECISION-CORE,
+// DEC-DEMAND-ALLOWANCE-MINIMUM-POWER). It is pure: the zone, the clock and
+// the occurrence record are passed in, and nothing is read or written here.
+package demand
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/calendar"
+)
+
+// DefaultMaxTargetKWh is the bound on the target of a demand and the energy
+// bound of a scheduled forced run where the configuration sets none
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+const DefaultMaxTargetKWh = 100.0
+
+// MaxNameLen bounds the length of a demand's name.
+const MaxNameLen = 64
+
+// Kind is whether an entry is a demand or a scheduled forced run.
+type Kind int
+
+// The kinds of entry.
+const (
+	// KindDemand is a demand: surplus only, or a minimum power with surplus
+	// above it (DEF-DEMAND).
+	KindDemand Kind = iota
+	// KindRun is a scheduled forced run (DEF-FORCED-RUN): the load held at a
+	// set power regardless of surplus until its bound.
+	KindRun
+)
+
+// Bound is what ends a scheduled forced run before its window does.
+type Bound int
+
+// The bounds of a scheduled forced run.
+const (
+	// BoundWindow runs to the window's end.
+	BoundWindow Bound = iota
+	// BoundDuration runs for a time the load actually ran in the occurrence.
+	BoundDuration
+	// BoundEnergy runs until the occurrence's energy is reached.
+	BoundEnergy
+)
+
+// Entry is one standing demand or scheduled forced run of one load.
+type Entry struct {
+	// Name identifies the entry; it is unique among the load's entries.
+	Name string
+	Kind Kind
+	// Rank orders entries: 1 is the highest, and equal ranks are allowed.
+	// Equal ranks keep the order they are listed in.
+	Rank int
+	// Schedule is when the entry applies: its days (each the day the span
+	// starts on) and its wall-clock window in the site's zone.
+	Schedule calendar.Weekly
+
+	// MinW is a demand's minimum power: zero for surplus only.
+	MinW float64
+	// TargetWh is a demand's target for one occurrence; zero for none.
+	TargetWh float64
+
+	// PowerW is a forced run's set power, Bound what ends it early,
+	// Duration the running time of BoundDuration and EnergyWh the energy of
+	// BoundEnergy.
+	PowerW   float64
+	Bound    Bound
+	Duration time.Duration
+	EnergyWh float64
+}
+
+// Limits are what an entry's values are judged against: the load's lowest
+// running power and the most it may be commanded to, and the configured most
+// energy, in kWh, a target or an energy bound may be (zero: the default).
+type Limits struct {
+	FloorW, MaxW float64
+	MaxTargetKWh float64
+}
+
+var dayNames = map[string]time.Weekday{
+	"sun": time.Sunday, "mon": time.Monday, "tue": time.Tuesday, "wed": time.Wednesday,
+	"thu": time.Thursday, "fri": time.Friday, "sat": time.Saturday,
+}
+
+// ParseDays reads day names (mon..sun), refusing an empty list, an unknown
+// day and a repeated one.
+func ParseDays(names []string) ([]time.Weekday, error) {
+	if len(names) == 0 {
+		return nil, fmt.Errorf("no days: list the days it applies to")
+	}
+	var out []time.Weekday
+	for _, n := range names {
+		d, ok := dayNames[n]
+		if !ok {
+			return nil, fmt.Errorf("day %q, want mon, tue, wed, thu, fri, sat or sun", n)
+		}
+		if slices.Contains(out, d) {
+			return nil, fmt.Errorf("day %q repeated", n)
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// ParseClock reads a time of day written hh:mm, from 00:00 to 23:59.
+func ParseClock(s string) (calendar.Clock, error) {
+	bad := fmt.Errorf("time %q: want hh:mm between 00:00 and 23:59", s)
+	if len(s) != 5 || s[2] != ':' {
+		return calendar.Clock{}, bad
+	}
+	for _, i := range []int{0, 1, 3, 4} {
+		if s[i] < '0' || s[i] > '9' {
+			return calendar.Clock{}, bad
+		}
+	}
+	h, m := int(s[0]-'0')*10+int(s[1]-'0'), int(s[3]-'0')*10+int(s[4]-'0')
+	if h > 23 || m > 59 {
+		return calendar.Clock{}, bad
+	}
+	return calendar.Clock{Hour: h, Minute: m}, nil
+}
+
+// Check judges the entry's own values against the load's limits: a name, at
+// least one day, a rank, a target above zero and within the bound, and a
+// minimum or set power from the load's lowest running power to the most it may
+// be commanded to (REQ-DEMAND-WINDOWS-001.C1).
+func (e Entry) Check(lim Limits) error {
+	switch {
+	case strings.TrimSpace(e.Name) == "":
+		return fmt.Errorf("no name")
+	case len(e.Name) > MaxNameLen:
+		return fmt.Errorf("name longer than %d characters", MaxNameLen)
+	case len(e.Schedule.Days) == 0:
+		return fmt.Errorf("no days: list the days it applies to")
+	case e.Rank < 1:
+		return fmt.Errorf("rank %d: it must be a whole number from 1 up, 1 the highest", e.Rank)
+	}
+	inRange := func(what string, w float64) error {
+		if math.IsNaN(w) || w < lim.FloorW || w > lim.MaxW {
+			return fmt.Errorf("%s %v W is outside the load's limits, %v W to %v W", what, w, lim.FloorW, lim.MaxW)
+		}
+		return nil
+	}
+	maxKWh := lim.MaxTargetKWh
+	if maxKWh == 0 {
+		maxKWh = DefaultMaxTargetKWh
+	}
+	target := func(what string, wh float64) error {
+		if math.IsNaN(wh) || wh <= 0 || wh > maxKWh*1000 {
+			return fmt.Errorf("%s %v kWh is outside 0 to %v kWh, above zero", what, wh/1000, maxKWh)
+		}
+		return nil
+	}
+	if e.Kind == KindDemand {
+		if e.MinW != 0 {
+			if err := inRange("minimum power", e.MinW); err != nil {
+				return err
+			}
+		}
+		if e.TargetWh != 0 {
+			return target("target", e.TargetWh)
+		}
+		return nil
+	}
+	if err := inRange("power", e.PowerW); err != nil {
+		return err
+	}
+	switch e.Bound {
+	case BoundDuration:
+		if e.Duration <= 0 {
+			return fmt.Errorf("duration %v: it must be longer than zero", e.Duration)
+		}
+	case BoundEnergy:
+		return target("energy", e.EnergyWh)
+	}
+	return nil
+}
+
+// CheckSet judges a load's entries: each against the limits, and no name used
+// twice, naming the entry at fault.
+func CheckSet(entries []Entry, lim Limits) error {
+	seen := map[string]bool{}
+	for i, e := range entries {
+		if err := e.Check(lim); err != nil {
+			return fmt.Errorf("entry %d (%q): %w", i+1, e.Name, err)
+		}
+		if seen[e.Name] {
+			return fmt.Errorf("entry %d: the name %q is used twice; each must be unique", i+1, e.Name)
+		}
+		seen[e.Name] = true
+	}
+	return nil
+}
+
+// Occurrence is the record of one entry's current window occurrence: when it
+// started, the energy the load drew and the time it ran within it.
+type Occurrence struct {
+	Start    time.Time     `json:"start"`
+	EnergyWh float64       `json:"energy_wh"`
+	Ran      time.Duration `json:"ran"`
+}
+
+// Tracker is the record that survives a restart: each entry's occurrence and
+// the last reading it was brought up to date by
+// (REQ-WINDOW-ENERGY-001.C1, .C2).
+type Tracker struct {
+	// LastAt is when the tracker was last brought up to date; LastWh the load's
+	// cumulative energy register then, valid when HaveWh.
+	LastAt time.Time `json:"last_at"`
+	LastWh float64   `json:"last_wh"`
+	HaveWh bool      `json:"have_wh"`
+	// Occ is each entry's occurrence, by the entry's name.
+	Occ map[string]Occurrence `json:"occurrences,omitempty"`
+}
+
+// Observe brings the record up to date at now, on the load's cumulative
+// energy register in watt-hours (whOK false when there is none) and whether
+// the load ran since the last reading. The energy it drew since then counts
+// toward each entry whose window holds now and held the last reading, so
+// energy drawn across several sessions adds up within one occurrence; a
+// register that went down is a new one, counted from zero. A window that has
+// ended leaves no record, so its next occurrence starts from zero. Running
+// time counts only a gap of at most maxGap, so time the system itself was not
+// running is never counted as the load's.
+func (t *Tracker) Observe(loc *time.Location, entries []Entry, now time.Time, wh float64, whOK, ran bool, maxGap time.Duration) {
+	prev := t.LastAt
+	var dWh float64
+	if whOK {
+		if t.HaveWh {
+			dWh = wh - t.LastWh
+			if dWh < 0 {
+				dWh = wh
+			}
+		}
+		t.LastWh, t.HaveWh = wh, true
+	}
+	var dRan time.Duration
+	if ran && !prev.IsZero() && now.After(prev) && now.Sub(prev) <= maxGap {
+		dRan = now.Sub(prev)
+	}
+	if t.Occ == nil {
+		t.Occ = map[string]Occurrence{}
+	}
+	live := map[string]bool{}
+	for _, e := range entries {
+		start, end, ok := e.Schedule.Active(loc, now)
+		if !ok {
+			continue
+		}
+		live[e.Name] = true
+		occ, had := t.Occ[e.Name]
+		if !had || !occ.Start.Equal(start) {
+			occ = Occurrence{Start: start}
+			had = false
+		}
+		// The interval counts when the window already held the last reading.
+		if had || !prev.IsZero() && !prev.Before(start) {
+			occ.EnergyWh += dWh
+			if dRan > 0 {
+				// Never past the window's end.
+				occ.Ran += min(dRan, max(end.Sub(prev), 0))
+			}
+		}
+		t.Occ[e.Name] = occ
+	}
+	for name := range t.Occ {
+		if !live[name] {
+			delete(t.Occ, name)
+		}
+	}
+	t.LastAt = now
+}
+
+// Outcome is what the load's standing demands say at an instant.
+type Outcome struct {
+	// Governed is whether the load has standing entries at all. A load with
+	// none runs as it would with no standing policy
+	// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET); one with
+	// some is off whenever none covers the time.
+	Governed bool
+	// Entry is the name of the entry that governs, empty for none.
+	Entry string
+	// Kind is the governing entry's kind.
+	Kind Kind
+	// AllowanceW is the guaranteed draw a demand entitles: its minimum power,
+	// zero for surplus only.
+	AllowanceW float64
+	// RunW is a scheduled forced run's set power, zero when none governs.
+	RunW float64
+	// EndsAt is when the governing entry's window ends, zero for none.
+	EndsAt time.Time
+	// Reason says in plain words what governs and what ends it.
+	Reason string
+}
+
+// None reports whether the load is governed by standing entries and none of
+// them covers the time or has an unmet bound: the load is off.
+func (o Outcome) None() bool { return o.Governed && o.Entry == "" }
+
+func met(e Entry, o Occurrence) bool {
+	switch e.Kind {
+	case KindDemand:
+		return e.TargetWh > 0 && o.EnergyWh >= e.TargetWh
+	default:
+		switch e.Bound {
+		case BoundEnergy:
+			return o.EnergyWh >= e.EnergyWh
+		case BoundDuration:
+			return o.Ran >= e.Duration
+		}
+	}
+	return false
+}
+
+// Resolve is the entry that governs the load at now: the highest-ranked one
+// whose window holds now and whose target or bound is not yet met, the first
+// listed among equal ranks. A window's end, and a bound reached, each
+// withdraw the entry's justification, so in the same step the load takes what
+// the next entry entitles, or is off, never more than either
+// (REQ-DEMAND-WINDOWS-001.C1, .C2).
+func Resolve(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time) Outcome {
+	out := Outcome{Governed: len(entries) > 0}
+	if !out.Governed {
+		return out
+	}
+	ranked := slices.Clone(entries)
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Rank < ranked[j].Rank })
+	covered := false
+	for _, e := range ranked {
+		start, end, ok := e.Schedule.Active(loc, now)
+		if !ok {
+			continue
+		}
+		covered = true
+		o := occ[e.Name]
+		if !o.Start.Equal(start) {
+			o = Occurrence{Start: start}
+		}
+		if met(e, o) {
+			continue
+		}
+		out.Entry, out.Kind, out.EndsAt = e.Name, e.Kind, end
+		if e.Kind == KindRun {
+			out.RunW = e.PowerW
+		} else {
+			out.AllowanceW = e.MinW
+		}
+		out.Reason = reason(loc, e, o, end, now)
+		return out
+	}
+	if covered {
+		out.Reason = "every standing demand in its window has reached its target or bound, so the load is off"
+	} else {
+		out.Reason = "no standing demand covers this time, so the load is off"
+	}
+	return out
+}
+
+func reason(loc *time.Location, e Entry, o Occurrence, end, now time.Time) string {
+	until := "the window ends at " + end.In(loc).Format("15:04")
+	switch {
+	case e.Kind == KindDemand && e.TargetWh > 0:
+		until += fmt.Sprintf(" or its %.2f kWh target is reached", e.TargetWh/1000)
+	case e.Kind == KindRun && e.Bound == BoundEnergy:
+		until += fmt.Sprintf(" or %.2f kWh has been drawn", e.EnergyWh/1000)
+	case e.Kind == KindRun && e.Bound == BoundDuration:
+		left := max(e.Duration-o.Ran, 0).Round(time.Second)
+		until += fmt.Sprintf(" or it has run for %s more", left)
+	}
+	switch {
+	case e.Kind == KindRun:
+		return fmt.Sprintf("%s: scheduled forced run at %.0f W until %s", e.Name, e.PowerW, until)
+	case e.MinW > 0:
+		return fmt.Sprintf("%s: at least %.0f W, more from surplus, until %s", e.Name, e.MinW, until)
+	}
+	return fmt.Sprintf("%s: surplus only until %s", e.Name, until)
+}

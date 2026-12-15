@@ -19,6 +19,7 @@ var layers = map[string]int{
 	"internal/core/site":       0,
 	"internal/core/calendar":   0,
 	"internal/core/continuous": 1,
+	"internal/core/demand":     1,
 	"internal/core/protect":    1,
 	"internal/core/onoff":      2,
 	"internal/core":            3,

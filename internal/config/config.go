@@ -32,6 +32,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/device"
 )
@@ -278,7 +279,19 @@ type Policy struct {
 	// battery keeps the power it is charging from.
 	BatteryThresholdSet bool
 	BatteryThresholdPct float64
+	// MaxTargetKWh is the most energy, in kWh, a demand's target or a forced
+	// run's energy bound may be; zero where unset, which takes
+	// demand.DefaultMaxTargetKWh.
+	MaxTargetKWh float64
+	// Demands holds, by load name, each load's standing demands and scheduled
+	// forced runs, in the order the file lists them, demands first
+	// (REQ-DEMAND-WINDOWS-001). A load with none is not listed and runs as it
+	// would with no standing policy.
+	Demands map[string][]demand.Entry
 }
+
+// DemandsOf is the named load's standing demands and scheduled forced runs.
+func (p Policy) DemandsOf(load string) []demand.Entry { return slices.Clone(p.Demands[load]) }
 
 // Tuning is a copy of the control tuning.
 func (in *Installation) Tuning() Tuning { return in.tuning }
@@ -336,7 +349,9 @@ var (
 	haKeys      = []string{"base_topic", "discovery_prefix", "node_id"}
 	simKeys     = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
 	ocppKeys    = []string{"listen"}
-	policyKeys  = []string{"battery_threshold_pct"}
+	policyKeys  = []string{"battery_threshold_pct", "max_target_kwh", "demands", "forced_runs"}
+	demandKeys  = []string{"name", "load", "days", "from", "until", "rank", "minimum_power_w", "target_kwh"}
+	runKeys     = []string{"name", "load", "days", "from", "until", "rank", "power_w", "bound", "duration", "energy_kwh"}
 	batteryKeys = []string{"power", "state_of_charge"}
 	socKeys     = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
 	brokerKeys  = []string{"url", "username", "password_file"}
@@ -416,13 +431,14 @@ func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)
 			r.add(bs.vals["password_file"], "broker.password_file", "%v", err)
 		}
 	}
-	in.policy = readPolicy(top, in.site)
+	in.policy, f.policy = readPolicy(top, in.site)
 	in.stateDir = readStateDir(top)
 	in.sim = readSimulation(top)
 	in.rec = readRecording(top)
 	in.ha = readHomeAutomation(top.sub("home_automation", haKeys))
 	in.loads = f.readLoads(top, reg)
 	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)
+	f.readStanding(top, in)
 	if rep := r.sorted(); len(rep) > 0 {
 		return nil, rep
 	}
@@ -449,6 +465,7 @@ func syntaxProblem(err error) Problem {
 // file holds the sections a load's checks read beside its own.
 type file struct {
 	site, tuning *section
+	policy       *section // the standing-policy section, nil where the file has none
 	in           *Installation
 }
 
@@ -510,10 +527,10 @@ func readBattery(s *section, st *Site) {
 // A battery threshold is judged against the battery's state of charge, so it
 // is refused where the site declares no battery or no state of charge: it
 // would otherwise hold the battery's charging back for good.
-func readPolicy(top *section, st Site) Policy {
+func readPolicy(top *section, st Site) (Policy, *section) {
 	var p Policy
 	if !top.has("standing_policy") {
-		return p
+		return p, nil
 	}
 	s := top.sub("standing_policy", policyKeys)
 	x, ok := s.number("battery_threshold_pct")
@@ -528,7 +545,10 @@ func readPolicy(top *section, st Site) Policy {
 	default:
 		p.BatteryThresholdSet, p.BatteryThresholdPct = true, x
 	}
-	return p
+	if kwh, ok := s.atLeast("max_target_kwh", 0, true); ok {
+		p.MaxTargetKWh = kwh
+	}
+	return p, s
 }
 
 // readBroker reads how the system reaches the site's message broker. Its

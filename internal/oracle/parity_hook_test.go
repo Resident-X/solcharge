@@ -84,6 +84,10 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		MinOff:         p.MinOff,
 		PrevA:          prevA,
 		PrevChange:     st.LastChange,
+		Schedule:       parityRules(s.Schedule),
+		Zone:           zoneOf(p),
+		ScheduleMode:   r.ModeSource == SourceSchedule,
+		SessionWh:      r.Session.KWh * 1000,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
 		Energy:         predecessorEnergy(next),
 		Hold:           string(r.Hold),
@@ -459,4 +463,51 @@ func TestEvidenceDisagreementReported(t *testing.T) {
 			t.Errorf("the report %q does not name %q", msg, want)
 		}
 	}
+}
+
+// parityRules are the predecessor's schedule rules as the parity harness
+// reads them.
+func parityRules(rules []Rule) []parity.Rule {
+	out := make([]parity.Rule, len(rules))
+	for i, r := range rules {
+		out[i] = parity.Rule{ID: r.ID, Enabled: r.Enabled, Days: r.Days, Start: r.Start, End: r.End, Mode: string(r.Mode),
+			MaxA: r.MaxCurrent, GridBudgetW: r.GridBudgetW, TargetKWh: r.TargetKWh}
+	}
+	return out
+}
+
+// parityActiveRule is the predecessor's active-rule lookup routed through the
+// parity harness: every call in the predecessor's tests comes here. It returns
+// exactly what ActiveRule returns, and gives the harness the rules and instant
+// it was asked and the rule it gave.
+func parityActiveRule(t testing.TB, rules []Rule, now time.Time, loc *time.Location) *Rule {
+	t.Helper()
+	got := ActiveRule(rules, now, loc)
+	idx := -1
+	for i := range rules {
+		if got == &rules[i] {
+			idx = i
+		}
+	}
+	parity.Default.ObserveRules(t, parityRules(rules), now, loc, idx)
+	return got
+}
+
+// parityValidateRules is the predecessor's schedule validation routed through
+// the parity harness: every call in the predecessor's tests comes here. It
+// returns exactly what ValidateRules returns, and gives the harness the rules,
+// the hard maximum and whether they were refused.
+func parityValidateRules(t testing.TB, rules []Rule, hardMax float64) ([]Rule, error) {
+	t.Helper()
+	out, err := ValidateRules(rules, hardMax)
+	parity.Default.ObserveValidation(t, parityRules(rules), hardMax, err != nil)
+	return out, err
+}
+
+// zoneOf is the zone the predecessor reckons its schedule in.
+func zoneOf(p Params) *time.Location {
+	if p.Location == nil {
+		return time.UTC
+	}
+	return p.Location
 }

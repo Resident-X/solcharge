@@ -1,0 +1,20 @@
+id: EVD-SOL-MULTI-LOAD-DEMAND-MODEL-C3-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-DEMAND-MODEL.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T16:02:19.791523Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/demand/demand_test.go::TestWindowEndAndBoundInTheSameStep,TestEveryStateSaysWhatEndsItInPlainWords
+    - internal/core/standing_test.go::TestWithdrawnRunFallsToTheRemainingEntitlementThenOff,TestNoDemandStopsOnlyWhereTheLoadIsGoverned
+    - internal/core/ledger_linked_test.go::TestAllLoadCausedImportIsIntendedOrFiledUnderADocumentedConstraint
+    - internal/core/precedence_internal_test.go::TestPrecedenceTableShape
+  artifact_version: ae860bae89134244904644b460f68bfc42444d8f
+attested_by: crun-7f22a7b4b8c62b77
+links:
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL.C3
+    type: satisfies

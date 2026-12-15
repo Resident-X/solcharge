@@ -1,0 +1,20 @@
+id: EVD-REQ-WINDOW-ENERGY-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-WINDOW-ENERGY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:05:33Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-WINDOW-ENERGY-001.C1","synthesised_at":"2026-12-15T16:05:33.970113Z","entries":[{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"partial","breakdown":[{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C1","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C2","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C3","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C4","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C5","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C6","state":"satisfied"}],"status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Fresh refute pass found the sum across sessions proven only on the tracker; now also proven through the running program with a restarted per-session register in TestWindowEnergyAddsAcrossSessionsWhoseRegisterRestarts (near-miss 999 of 1000 Wh draws, boundary at 1000 Wh stops), plus TestEnergyAddsAcrossSessionsAndEachOccurrenceStartsAfresh and the restart persistence test.
+links:
+  - target: REQ-WINDOW-ENERGY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

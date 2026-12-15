@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
-version: 14
+version: 15
 decided_by: david
 decided_on: "2026-12-11"
 text: |
@@ -38,6 +38,9 @@ text: |
   - `floor-hold-import-within-spell`: a floor hold counts the unintended import of its spell only (REQ-FLOOR-HOLD-BOUND-001.C1), where the predecessor also counted the decision interval before the spell began, so the predecessor stopped up to one decision earlier;
   - `floor-hold-judged-on-range`: a floor-hold spell starts on surplus with the load counted at the most it can have drawn and ends only on surplus with the load counted no higher than the start counts it, over the same site measurements, both within the current run (REQ-FLOOR-HOLD-BOUND-001, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY), where the predecessor judged both on one smoothed figure pairing the site with the load's latest reading and kept its samples across a fresh gap;
   - `schedule-off-rule-dropped`: a load is off whenever no demand covers the time, so there is no rule that holds a load off over a window; to keep a load off on some days, a demand lists only the days it applies to (REQ-DEMAND-WINDOWS-001.C1), where the predecessor's schedule had an "off" rule that outranked the rules below it;
+  - `demand-cap-dropped`: a demand carries no current cap of its own, where the predecessor's solar and minimum-plus-solar rules each could cap the current: a window's ceiling is the load's own maximum and the site's peak-import cap (REQ-DEMAND-WINDOWS-001.C1);
+  - `rule-ids-explicit`: every demand carries a name its owner writes, unique among the load's demands, where the predecessor assigned an identifier to a rule that had none;
+  - `rule-count-cap-dropped`: the number of standing demands and scheduled forced runs is not capped, where the predecessor allowed at most 50 schedule rules;
   - `session-absence-grace`: a session survives a load being unavailable for the configured absence and ends only after it, so its target and energy hold across a brief unplug (REQ-ONE-OFF-LIFETIME-001.C1), where the predecessor ended the session as soon as the load became unavailable.
   - `cap-stretch-from-readings`: the over-cap stretch is timed from fresh grid readings on every path, lost, relinking, unavailable or faulted, and a stale reading neither starts nor ends it (REQ-CAP-REDUCTION-001.C1), where the predecessor timed it only while charging, kept it through an offline charger and cleared it on stale data, so the first reduction after a restart or an outage comes within the cap time of the first reading above the cap, never later.
 

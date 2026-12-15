@@ -64,6 +64,8 @@ const (
 	ruleController
 	ruleFloorLift
 	ruleStandClamp
+	ruleScheduledRun
+	ruleNoDemand
 	// ruleEnd is one past the last rule: each rule before it has an entry.
 	ruleEnd
 )
@@ -94,6 +96,7 @@ type lowerCtx struct {
 	// load's own draw is fresh, the guaranteed draw, the level a forced run of
 	// it is held at, and when the data went stale.
 	cmdW         float64
+	noDemand     bool
 	drawFresh    bool
 	allowanceW   float64
 	guaranteedFn func(float64) float64
@@ -208,9 +211,14 @@ func init() {
 		{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
 			lower: func(c lowerCtx) rule { return rule{on: c.found, w: c.cfg.Load.FloorW} }},
 		{rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lower: fromController(ruleFloorHold)},
-		// Device protections, then one-off requests.
+		// No standing demand covers the time: off, within the protections below.
+		{rule: ruleNoDemand, binding: BindingNoDemand, phase: phasePropose,
+			lower: func(c lowerCtx) rule { return rule{on: c.noDemand, w: 0} }},
+		// Device protections, then one-off requests, then the standing policy's
+		// scheduled forced runs (a request outranks a scheduled run).
 		{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},
 		{rule: ruleRequest, binding: BindingRequest, phase: phasePropose},
+		{rule: ruleScheduledRun, binding: BindingScheduledRun, phase: phasePropose},
 		// Control tuning of the system's own, then the objective: the continuous
 		// controller's limits.
 		{rule: ruleMinOffHold, binding: BindingNoSustainedSurplus, phase: phasePropose},

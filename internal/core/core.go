@@ -139,6 +139,19 @@
 //     surplus and without waiting on any hold of the system's own, and holds
 //     it there rather than rising above it on surplus.
 //
+//   - [BindingScheduledRun] ("scheduled-run"): a scheduled forced run of the
+//     standing policy sets the command: the load is started or raised to the
+//     run's set power at once, whatever the surplus, and held there rather
+//     than rising above it on surplus. It ends when its window ends or its
+//     bound (a running time or an amount of energy) is reached, whichever
+//     comes first, and the load then takes what its remaining standing
+//     demands entitle, or is off. A one-off request outranks it.
+//
+//   - [BindingNoDemand] ("no-demand"): the load has standing demands and none
+//     covers this time (its window has not begun or has ended, or the targets
+//     of those in their windows are reached), so the load is off, within its
+//     device protections, until a demand covers it again.
+//
 //   - [BindingProtection] ("device-protection"): a protection the load's
 //     device type declares holds the command where the core would otherwise
 //     change it: a stop inside the minimum on time, or beyond the limit on
@@ -254,6 +267,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -277,6 +291,8 @@ const (
 	BindingImportCut           Binding = "import-cut"
 	BindingCycling             Binding = "cycling-house-load"
 	BindingRequest             Binding = "request"
+	BindingScheduledRun        Binding = "scheduled-run"
+	BindingNoDemand            Binding = "no-demand"
 	BindingProtection          Binding = "device-protection"
 	BindingAlternative         Binding = "alternative-reduction"
 	BindingLost                Binding = "lost-link"
@@ -288,7 +304,7 @@ const (
 func Bindings() []Binding {
 	return []Binding{BindingStale, BindingUnavailable, BindingNoSustainedSurplus, BindingLatest, BindingHysteresis,
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
-		BindingImportCut, BindingCycling, BindingRequest, BindingProtection, BindingAlternative, BindingLost,
+		BindingImportCut, BindingCycling, BindingRequest, BindingScheduledRun, BindingNoDemand, BindingProtection, BindingAlternative, BindingLost,
 		BindingFault, BindingFailSafe}
 }
 
@@ -489,6 +505,12 @@ type Inputs struct {
 	// Request is the one-off request in force, which sets the load's command
 	// in place of its demand.
 	Request Request
+	// Standing is what the load's standing demands say at the tick: the
+	// scheduled forced run in force, if any, which has its own binding and
+	// never rides as a one-off request, and whether none covers the time.
+	// The guaranteed draw a demand entitles is AllowanceW, set from it. The
+	// zero value is a load with no standing demands.
+	Standing demand.Outcome
 	// RunState is the load's reported run state: whether it runs, or Unknown
 	// when it does not report it.
 	RunState protect.Found
@@ -716,7 +738,14 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 			break
 		}
 	}
-	return t.d, t.next
+	d := t.d
+	// Where a standing demand governs the command, its reason says what
+	// governs and what ends it (REQ-DEMAND-WINDOWS-001.C2); every other
+	// binding keeps its own reason.
+	if in.Standing.Governed && in.Standing.Reason != "" && (d.Binding == BindingScheduledRun || d.Binding == BindingNoDemand) {
+		d.Reason = in.Standing.Reason
+	}
+	return d, t.next
 }
 
 // advanceStretches runs the start and end of the over-cap stretches once at
@@ -1451,7 +1480,7 @@ type rule struct {
 // named as an unconfirmed change, and stopping it is a stop like any other.
 func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs, cmdW float64, foundRunning bool, next *State,
 	siteFresh, drawFresh bool, now time.Time) Decision {
-	req := in.Request
+	req, scheduled := effectiveRequest(in)
 	allowanceW := cfg.guaranteedDraw(in)
 	fresh := siteFresh && drawFresh
 	kp := k.propose(proposeCtx{in: in, cmdW: cmdW, next: next, siteFresh: siteFresh, drawFresh: drawFresh, now: now})
@@ -1470,7 +1499,8 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// confirmed armed runs at no more than its floor. Each is an entry of the
 	// table that lowers.
 	lc := lowerCtx{cfg: cfg, next: next, failSafeConfirmed: in.FailSafeConfirmed, found: foundRunning, fresh: fresh,
-		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW, drawFresh: drawFresh, allowanceW: allowanceW,
+		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW,
+		noDemand: in.Standing.None() && req.Kind == RequestNone, drawFresh: drawFresh, allowanceW: allowanceW,
 		guaranteedFn: k.requestLevel, now: now}
 	type lowered struct {
 		e entry
@@ -1491,10 +1521,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// stop at once, a forced run held at its level rather than risen above it:
 	// its set power rounded up at the configured step, then down to a coarser
 	// resolution observed (continuous.Config.GuaranteedLevel).
-	reqRule := rule{on: req.Kind != RequestNone, binding: bindingOfRule(ruleRequest)}
-	if req.Kind == RequestForced {
-		reqRule.w = k.requestLevel(allowanceW)
-	}
+	reqRule := requestRule(k, req, scheduled, allowanceW)
 	if reqRule.on {
 		w = math.Min(w, reqRule.w)
 	}
@@ -1540,24 +1567,59 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 
 	// The system's own minimum off hold holds only an automatic start from
 	// surplus alone.
-	if !(cmdW > 0) && w > 0 && req.Kind == RequestNone && !(allowanceW >= cfg.Load.FloorW) &&
-		!next.AutoStoppedAt.IsZero() && now.Sub(next.AutoStoppedAt) < cfg.MinOffHold {
+	if cfg.holdsMinOff(req, cmdW, w, allowanceW, next, now) {
 		d.Command, d.Binding = commandAt(k, 0, noCeiling), bindingOfRule(ruleMinOffHold)
 	}
 	return d
+}
+
+// requestRule is the rule an effective request sets: on for any request,
+// bound as a request or as the standing policy's scheduled run, and for a
+// forced run at the level the kind guarantees it.
+func requestRule(k controller, req Request, scheduled bool, allowanceW float64) rule {
+	r := rule{on: req.Kind != RequestNone, binding: bindingOfRule(ruleRequest)}
+	if scheduled {
+		r.binding = bindingOfRule(ruleScheduledRun)
+	}
+	if req.Kind == RequestForced {
+		r.w = k.requestLevel(allowanceW)
+	}
+	return r
+}
+
+// holdsMinOff reports whether the system's own minimum off hold holds an
+// automatic start from surplus alone: a start to w from off, with no request
+// and no allowance reaching the floor, within the hold of the last automatic
+// stop.
+func (cfg Config) holdsMinOff(req Request, cmdW, w, allowanceW float64, next *State, now time.Time) bool {
+	return !(cmdW > 0) && w > 0 && req.Kind == RequestNone && !(allowanceW >= cfg.Load.FloorW) &&
+		!next.AutoStoppedAt.IsZero() && now.Sub(next.AutoStoppedAt) < cfg.MinOffHold
 }
 
 // guaranteedDraw is the load's guaranteed draw on the tick's inputs
 // (DEF-GUARANTEED-DRAW): a forced run's set power, none under a stop request,
 // and otherwise what its demand entitles.
 func (cfg Config) guaranteedDraw(in Inputs) float64 {
-	switch in.Request.Kind {
+	req, _ := effectiveRequest(in)
+	switch req.Kind {
 	case RequestForced: // DEF-GUARANTEED-DRAW: a forced run's set power
-		return math.Max(in.Request.W, cfg.Load.FloorW)
+		return math.Max(req.W, cfg.Load.FloorW)
 	case RequestStop:
 		return 0
 	}
 	return in.AllowanceW
+}
+
+// effectiveRequest is the instruction that sets the load's command in place
+// of its demand: a one-off request, or failing one the standing policy's
+// scheduled forced run, which is run as a forced run but is its own input and
+// binding, so it can never collide with a request. A request outranks it
+// (OBL-SAFETY-001.C15, REQ-REQUEST-PROMPTNESS-001.C1).
+func effectiveRequest(in Inputs) (req Request, scheduled bool) {
+	if in.Request.Kind == RequestNone && in.Standing.RunW > 0 {
+		return Request{Kind: RequestForced, W: in.Standing.RunW}, true
+	}
+	return in.Request, false
 }
 
 // limitReduction is the reduction for import above the site's import limit

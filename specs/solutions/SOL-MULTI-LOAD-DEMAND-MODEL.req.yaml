@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Standing demands follow their windows by day and time, with their grid allowances and scheduled forced runs
 status: active
-version: 1
+version: 2
 text: |-
-  Add the pure standing-demand model: policy demands with weekday and time-of-day windows and grid allowances, scheduled forced runs bounded by a duration, energy or window, the energy of each window occurrence and the withdrawal of a demand's justification when its window ends, read from the standing policy in the configuration and matched against the predecessor's schedule tests. One-off requests and sessions, and deadlines, are the sessions-and-requests and deadlines leaves.
+  Add the pure standing-demand model: policy demands with weekday and time-of-day windows and grid allowances, scheduled forced runs bounded by a duration, energy or window, the energy of each window occurrence and the withdrawal of a demand's justification when its window ends, read from the standing policy in the configuration and matched against the predecessor's schedule tests. One-off requests and sessions, and deadlines, are the sessions-and-requests and deadlines leaves. Settled for the build: (1) the running program acts on configured standing demands and scheduled forced runs, as the battery threshold already reaches the loop, so a configured demand changes real commands; (2) the energy counted so far in a window's occurrence is kept in the persistent state across a restart; (3) a scheduled forced run has its own binding, never carried as a one-off request, so it cannot collide with the requests leaf; (4) overlapping windows on one load follow the highest-ranked unmet demand; (5) configuration validation keeps a target above zero and within the configured bound and a forced-run power within the load's hard limits, requires unique demand names, and lists any predecessor validation rule it does not keep (automatic id assignment, the rule-count cap) as an intentional divergence in the same change; (6) the leaf's windows, allowances and scheduled forced runs are its whole scope: the request, session, time-to-target and persistence entries of its recorded locus belong to the sessions-and-requests and deadlines leaves. Also settled: (7) the grid-first allowance is a scheduled forced run bounded by its energy, so it is no separate allowance in this leaf, and the allowance for grid use as needed by a deadline belongs to the deadlines leaf; (8) a demand's priority is an explicit integer rank in the standing policy, the first predecessor rule taking the highest, with equal ranks allowed so the allocator leaf can add share groups without reshaping the file; (9) the predecessor's per-rule current cap on solar rules is dropped, because a window's ceiling is the load's own maximum and the site peak cap, and the difference is listed in DEC-PREDECESSOR-DIVERGENCES by key (demand-cap-dropped) in the same change.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C2
     type: derives-from
@@ -41,35 +41,38 @@ links:
     type: targets
   - target: SOL-MULTI-LOAD-PER-KIND-CORE
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: faf67e27448279f4389755c9552bf2641c8a1d96c7e8aa7bc40ab2e37d5510c2
+  gating_profile: ""
 design_question_answers:
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: new-condition
   - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C2
     class: whole-set
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: served-statement
   - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: existing-capability
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: consumer-intent
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: consumer-self-sufficiency
 interfaces:
   - core.Decide decision boundary
-  - predecessor schedule and session tests in internal/oracle
-  - existing request surface
-  - ledger session records
+  - predecessor schedule tests in internal/oracle
+  - standing policy in the configuration
 locus:
   - marking: created
-    ref: internal/core/demand (demand, window, request, session, time-to-target and latest-start model)
+    ref: internal/core/demand (standing demand, window, allowance and scheduled forced-run model)
   - marking: existing
     ref: internal/core/calendar (local windows across daylight-saving changes)
   - marking: existing
     ref: internal/config (standing-policy demands, schedules and allowances)
   - marking: existing
-    ref: internal/state (persistence of requests, sessions, learned rates and deadline records)
+    ref: internal/state (persistence of each window occurrence's energy and forced-run time)
   - marking: existing
-    ref: internal/core/ledger.go (session record target outcome)
+    ref: internal/core/precedence.go (the scheduled forced run's binding and its place in the precedence table)
 plan_provenance:
   approved_plan_id: PLAN-TSK-MULTI-LOAD-CONTROL-1
   target: TSK-MULTI-LOAD-CONTROL

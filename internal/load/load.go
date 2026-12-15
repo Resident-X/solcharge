@@ -18,6 +18,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -641,6 +642,13 @@ func (s Snapshot) Report(name string) (Report, bool) {
 func (s Snapshot) Config(name string) core.Config {
 	i := s.by.byKey[name]
 	return s.by.coreConfig(i, s.reps[i].Voltage, s.at)
+}
+
+// StandingDemands is the named load's standing demands and scheduled forced
+// runs from the standing policy the installation starts from; none for a load
+// with none (REQ-DEMAND-WINDOWS-001).
+func (f *Interface) StandingDemands(load string) []demand.Entry {
+	return f.inst.Policy().DemandsOf(load)
 }
 
 // Zone is the site's local time zone.

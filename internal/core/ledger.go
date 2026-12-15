@@ -234,7 +234,7 @@ type LedgerLoad struct {
 func (l LedgerLoad) eligible() bool {
 	in := l.In
 	return in.Available && !in.Fault && !in.Satisfied && !l.NoSurplusDemand &&
-		in.Request.Kind != RequestStop && in.Request.Kind != RequestForced &&
+		in.Request.Kind != RequestStop && in.Request.Kind != RequestForced && !(in.Standing.RunW > 0) && !in.Standing.None() &&
 		!l.Next.Control.Capped && !l.Decision.Command.None()
 }
 

@@ -22,6 +22,8 @@ var reasons = map[Binding]string{
 	BindingUnavailable:         "The load is not available, so it stays off.",
 	BindingNoSustainedSurplus:  "Surplus has not lasted long enough, or the allowed time or grid draw without it is spent, so the load is not started or kept on.",
 	BindingLatest:              "The newest site measurement does not leave enough surplus.",
+	BindingScheduledRun:        "A scheduled forced run of the standing policy holds the load at its set power until its window or bound ends.",
+	BindingNoDemand:            "No standing demand covers this time, so the load is off.",
 	BindingHysteresis:          "Surplus is not far enough above the level to raise the load.",
 	BindingMaximum:             "The load is at its full draw.",
 	BindingUnconfirmed:         "The load's last change is not yet confirmed by its own measurement.",

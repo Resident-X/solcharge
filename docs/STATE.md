@@ -14,7 +14,9 @@ The file holds the `commissioning` section: the latest check of each load,
 written by `solcharge commission <configuration file> [load]`; and the `energy`
 section: the energy totals, written by the running system once per
 `state_write_interval`, so a restart loses at most that much accounting. The
-simulation mode never writes the file. Later records join the same file as
+simulation mode never writes the file. A load with standing demands in the
+installation configuration's `standing_policy` also has the `demand-windows`
+section. Later records join the same file as
 further named sections.
 
 ## The energy section
@@ -29,6 +31,18 @@ with its energy by class and its cost) and `Unaccounted` (the latest
 `unaccounted_list_len` intervals no device meter could cover, each with its
 load, start, end and reason). A missing or unreadable record restarts counting
 from zero, which the system reports once in its log.
+
+## The demand-windows section
+
+`sections.demand-windows.<load>` is the record of each standing demand's and
+scheduled forced run's window occurrence, written with the energy section: `occurrences`
+holds, by the demand's name, when the occurrence started (`start`), the energy
+the load drew in it in watt-hours (`energy_wh`) and the time it ran in it
+(`ran`, in nanoseconds); `last_at` and `last_wh` are the last reading it was
+brought up to date by. A restart inside a window goes on toward the same
+target and does not draw it again; a window that has ended leaves no
+occurrence, so the next one starts from zero. A missing or unreadable record
+starts every occurrence from zero.
 
 ## Fields
 

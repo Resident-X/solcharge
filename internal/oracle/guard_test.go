@@ -132,13 +132,15 @@ func predecessorStepBypasses(fset *token.FileSet, rel string, f *ast.File) []str
 // solar-share function and its session update. Its decision step is guarded
 // in every file of the oracle's package; the other two in its tests, since its
 // own code calls them from inside the decision step.
-var guardedCalls = map[string]string{"Step": "parityStep", "solarShareW": "parityShare", "updateSession": "parityUpdateSession"}
+var guardedCalls = map[string]string{"Step": "parityStep", "solarShareW": "parityShare", "updateSession": "parityUpdateSession",
+	"ActiveRule": "parityActiveRule", "ValidateRules": "parityValidateRules"}
 
 // replayAPI is what the admitted replay file may name from the oracle: the
 // accounting replay, never the decision step or anything else.
 var replayAPI = map[string]bool{"Replay": true, "NewReplay": true, "ReplayReading": true}
 
-var guardedWhat = map[string]string{"Step": "decision step", "solarShareW": "solar-share function", "updateSession": "session update"}
+var guardedWhat = map[string]string{"Step": "decision step", "solarShareW": "solar-share function", "updateSession": "session update",
+	"ActiveRule": "active-rule lookup", "ValidateRules": "schedule validation"}
 
 // callFuns collects every expression that is the function of a call within
 // the node: the only position in which parityStep may name Step.

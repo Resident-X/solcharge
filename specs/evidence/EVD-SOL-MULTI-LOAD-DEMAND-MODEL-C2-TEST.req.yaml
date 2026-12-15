@@ -1,0 +1,21 @@
+id: EVD-SOL-MULTI-LOAD-DEMAND-MODEL-C2-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-DEMAND-MODEL.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T16:02:19.693233Z"
+artifact:
+  kind: external
+  references:
+    - internal/config/standing_test.go::TestStandingPolicyReadsDemandsAndForcedRuns,TestStandingPolicyRefusals,TestStandingPolicyMaxTargetKWh
+    - internal/core/demand/demand_test.go::TestDurationBoundCountsRunningTime,TestEntryChecks
+    - internal/core/standing_test.go::TestScheduledRunStartsAtOnceHoldsItsPowerAndNamesItself,TestOneOffRequestOutranksAScheduledRun
+    - internal/loop/standing_test.go::TestProgramHoldsALoadAsItsScheduledRunStatesInsideTheWindow,TestProgramLeavesALoadWithNoStandingPolicyAsItWas,TestDurationBoundCountsRunningTimeOnlyOnAFreshDraw
+    - internal/oracle/night_test.go::TestNightScheduleRuleWithTarget,TestDailyRuleTargetResetsEachWindow
+  artifact_version: ae860bae89134244904644b460f68bfc42444d8f
+attested_by: crun-7f22a7b4b8c62b77
+links:
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL.C2
+    type: satisfies

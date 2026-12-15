@@ -19,6 +19,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -104,6 +105,15 @@ type Tick struct {
 	// first tick finds the predecessor running starts the core there too.
 	PrevA      float64
 	PrevChange time.Time
+
+	// Schedule is the predecessor's schedule rules in force, Zone the zone
+	// they are reckoned in, ScheduleMode whether the effective mode came from
+	// a rule of it and SessionWh the energy of the session as the predecessor
+	// counts it. The demand model is given the same rules.
+	Schedule     []Rule
+	Zone         *time.Location
+	ScheduleMode bool
+	SessionWh    float64
 
 	Oracle OracleCommand
 	// Energy is the predecessor's cumulative energy accounting after the
@@ -332,16 +342,22 @@ func CoreInputs(k Tick) core.Inputs {
 		Grid: site.Reading{Value: k.GridW, Received: k.GridAt},
 		PV:   site.Reading{Value: k.PVW, Received: k.PVAt},
 	}, Available: k.Plugged, Fault: k.Status == "Faulted"}
+	// A mode a schedule rule sets is the demand model's: the harness gives the
+	// core the rule as a standing demand or scheduled forced run.
+	mode := k.Mode
+	if k.ScheduleMode {
+		mode = ""
+	}
 	switch {
-	case k.Mode == "min_solar", k.Mode == "solar" && k.PauseMethod == "none" && k.Charging:
+	case mode == "min_solar", mode == "solar" && k.PauseMethod == "none" && k.Charging:
 		in.AllowanceW = k.FloorA * v
 	}
 	switch {
 	case k.CalibrationA > 0:
 		in.Request = core.Request{Kind: core.RequestForced, W: k.CalibrationA * v}
-	case k.Mode == "fast":
+	case mode == "fast":
 		in.Request = core.Request{Kind: core.RequestForced, W: k.MaxA * v}
-	case k.Mode == "off":
+	case mode == "off":
 		in.Request = core.Request{Kind: core.RequestStop}
 	}
 	in.LastReport = k.LastReportAt
@@ -393,10 +409,12 @@ type record struct {
 }
 
 type stream struct {
-	n     int
-	check *safetycheck.Check
-	state core.State
-	ticks []record
+	// windows is the demand model's record of the schedule's occurrences.
+	windows demand.Tracker
+	n       int
+	check   *safetycheck.Check
+	state   core.State
+	ticks   []record
 
 	// For a harness whose load follows the predecessor (Harness.Follow): the
 	// predecessor's command the load follows, its current and when it was
@@ -433,6 +451,7 @@ type Harness struct {
 	mu    sync.Mutex
 	tests map[testing.TB]*testStreams
 	acct  map[testing.TB]*acctTest
+	sched map[testing.TB]*schedTest
 	used  map[Difference]bool // the Attribution entries that matched a differing tick
 }
 
@@ -492,6 +511,9 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 		return
 	}
 	in := CoreInputs(k)
+	if len(k.Schedule) > 0 {
+		s.standing(k, &in)
+	}
 	if h.Follow {
 		s.reanchor(k)
 	}

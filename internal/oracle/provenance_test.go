@@ -43,6 +43,17 @@ var substitutions = []substitution{
 	{"session_test.go", 94, "	acc, _ := updateSession(p, SessionAcc{}, c, 0, 0, true, false, t0)", "	acc, _ := parityUpdateSession(t, \"session\", p, SessionAcc{}, c, 0, 0, true, false, t0)"},
 	{"session_test.go", 96, "	acc, _ = updateSession(p, acc, c, 0, 0, true, false, t0.Add(time.Minute))", "	acc, _ = parityUpdateSession(t, \"session\", p, acc, c, 0, 0, true, false, t0.Add(time.Minute))"},
 	{"session_test.go", 101, "	acc, _ = updateSession(p, acc, c, 0, 0, true, false, t0.Add(2*time.Minute))", "	acc, _ = parityUpdateSession(t, \"session\", p, acc, c, 0, 0, true, false, t0.Add(2*time.Minute))"},
+	{"schedule_test.go", 43, "\t\t\tgot := ActiveRule(rules, c.now, sydney)", "\t\t\tgot := parityActiveRule(t, rules, c.now, sydney)"},
+	{"schedule_test.go", 58, "\tif r := ActiveRule([]Rule{a, b}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != \"a\" {", "\tif r := parityActiveRule(t, []Rule{a, b}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != \"a\" {"},
+	{"schedule_test.go", 61, "\tif r := ActiveRule([]Rule{b, a}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != \"b\" {", "\tif r := parityActiveRule(t, []Rule{b, a}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != \"b\" {"},
+	{"schedule_test.go", 83, "\t\tif got := ActiveRule(r, c.now, sydney) != nil; got != c.want {", "\t\tif got := parityActiveRule(t, r, c.now, sydney) != nil; got != c.want {"},
+	{"schedule_test.go", 89, "\tif ActiveRule(w, springStart.Add(time.Hour), sydney) == nil { // Sun 03:30 AEDT", "\tif parityActiveRule(t, w, springStart.Add(time.Hour), sydney) == nil { // Sun 03:30 AEDT"},
+	{"schedule_test.go", 92, "\tif ActiveRule(w, time.Date(2026, 10, 3, 20, 0, 0, 0, time.UTC), sydney) != nil { // Sun 07:00 AEDT", "\tif parityActiveRule(t, w, time.Date(2026, 10, 3, 20, 0, 0, 0, time.UTC), sydney) != nil { // Sun 07:00 AEDT"},
+	{"schedule_test.go", 99, "\tout, err := ValidateRules([]Rule{good, good}, 32)", "\tout, err := parityValidateRules(t, []Rule{good, good}, 32)"},
+	{"schedule_test.go", 123, "\t\tif _, err := ValidateRules([]Rule{r}, 32); err == nil {", "\t\tif _, err := parityValidateRules(t, []Rule{r}, 32); err == nil {"},
+	{"schedule_test.go", 128, "\tif _, err := ValidateRules([]Rule{{Days: []string{\"mon\"}, Start: \"09:00\", End: \"10:00\", Mode: ModeFast, MaxCurrent: ptr(20.0)}}, 16); err == nil {", "\tif _, err := parityValidateRules(t, []Rule{{Days: []string{\"mon\"}, Start: \"09:00\", End: \"10:00\", Mode: ModeFast, MaxCurrent: ptr(20.0)}}, 16); err == nil {"},
+	{"schedule_test.go", 133, "\tif _, err := ValidateRules(dup, 32); err == nil || !strings.Contains(err.Error(), \"duplicate\") {", "\tif _, err := parityValidateRules(t, dup, 32); err == nil || !strings.Contains(err.Error(), \"duplicate\") {"},
+	{"schedule_test.go", 136, "\tif _, err := ValidateRules(make([]Rule, MaxRules+1), 32); err == nil {", "\tif _, err := parityValidateRules(t, make([]Rule, MaxRules+1), 32); err == nil {"},
 }
 
 // provenance reads the recorded commit, the predecessor files' hashes and the
@@ -169,6 +180,8 @@ func TestSubstitutionsOnlyRouteTheDecisionStep(t *testing.T) {
 		{regexp.MustCompile(`^(.*)parityStep\((s\.t|t), (s|&st), (.*)$`), "Step", 4},
 		{regexp.MustCompile(`^(.*)parityShare\(t, (.*)$`), "solarShareW", 2},
 		{regexp.MustCompile(`^(.*)parityUpdateSession\(t, "session", (.*)$`), "updateSession", 2},
+		{regexp.MustCompile(`^(.*)parityActiveRule\(t, (.*)$`), "ActiveRule", 2},
+		{regexp.MustCompile(`^(.*)parityValidateRules\(t, (.*)$`), "ValidateRules", 2},
 	}
 	for _, s := range substitutions {
 		ok := false

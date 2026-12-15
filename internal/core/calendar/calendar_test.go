@@ -93,3 +93,37 @@ func TestWindowKeepsWallClockAcrossClockChange(t *testing.T) {
 		}
 	}
 }
+
+// REQ-DEMAND-WINDOWS-001.C1: a weekly window holds an instant on a listed day,
+// its start included and its end not, a span past midnight belonging to the day
+// it starts on, and a whole-day span running to the same time the next day.
+func TestWeeklyWindowBelongsToTheDayItStartsOn(t *testing.T) {
+	loc := zone(t, "Europe/London")
+	night := calendar.Weekly{Days: []time.Weekday{time.Friday},
+		Window: calendar.Window{Start: calendar.Clock{Hour: 22}, End: calendar.Clock{Hour: 6}}}
+	at := func(d, h, m, s int) time.Time { return time.Date(2026, 12, d, h, m, s, 0, loc) } // 4 Dec 2026 is a Friday
+	for _, c := range []struct {
+		name string
+		t    time.Time
+		want bool
+	}{
+		{"one second before the start", at(4, 21, 59, 59), false},
+		{"the start", at(4, 22, 0, 0), true},
+		{"after midnight, on the day after", at(5, 0, 0, 0), true},
+		{"one second before the end", at(5, 5, 59, 59), true},
+		{"the end", at(5, 6, 0, 0), false},
+		{"the morning of the listed day, which began on the day before", at(4, 2, 0, 0), false},
+		{"the next evening, which is not listed", at(5, 23, 0, 0), false},
+	} {
+		if _, _, got := night.Active(loc, c.t); got != c.want {
+			t.Errorf("%s: active %v, want %v", c.name, got, c.want)
+		}
+	}
+	whole := calendar.Weekly{Days: []time.Weekday{time.Wednesday}, Window: calendar.Window{Start: calendar.Clock{Hour: 7}, End: calendar.Clock{Hour: 7}}}
+	if s, e, ok := whole.Active(loc, time.Date(2026, 12, 10, 6, 59, 59, 0, loc)); !ok || e.Sub(s) != 24*time.Hour {
+		t.Errorf("a whole-day window on the day after its start: %v %v %v", s, e, ok)
+	}
+	if _, _, ok := whole.Active(loc, time.Date(2026, 12, 10, 7, 0, 0, 0, loc)); ok {
+		t.Error("a whole-day window is over at the same time the next day")
+	}
+}
