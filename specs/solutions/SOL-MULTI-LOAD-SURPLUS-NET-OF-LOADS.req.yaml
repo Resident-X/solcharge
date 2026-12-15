@@ -1,11 +1,11 @@
 id: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS
 type: deliverable
 category: solution
-title: Surplus is net of every controlled load's measured draw, paired conservatively with the site reading
+title: A start or raise rests on no site reading taken while another load is mid-change, and surplus is net of every load's measured draw
 status: active
-version: 1
+version: 2
 text: |
-  Make the decision step take surplus net of every controlled load's own measured draw, pairing each load's measurement with the site measurement by the conservative rule, so a load's raise or start never rests on draw another load started by itself, an unmeasured load, or a reading taken mid-change.
+  Make the decision step take each other controlled load's commands in force and response time as input, through that load's own controller view, so a start or a raise of one load never rests on a site reading taken while another load was mid-change, and the surplus offered to a load is its own paired draw less the paired site reading, which already carries every other load's measured draw whether it started by itself, differs from its command or is unmeasured.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C1
     type: derives-from
