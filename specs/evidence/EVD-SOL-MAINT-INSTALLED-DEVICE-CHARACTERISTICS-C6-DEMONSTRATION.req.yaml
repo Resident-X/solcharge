@@ -1,0 +1,17 @@
+id: EVD-SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS-C6-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C6
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-15T02:57:37Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/49450171702
+text: |
+  Hosted job time and commissioning wait of the clean-host demonstration at the stated 5s response time and 3s meter interval, on ubuntu-24.04, from the start of the job to its result. Eleven of twelve runs passed: three sequential runs on the main branch (49448599196, 49449010521, 49449391356) and eight parallel runs on scratch commits (49450171702, 49450175703, 49450179680, 49450183941, 49450188067, 49450192220, 49450196294, 49450200427), each in 153s to 167s with the commissioning check passing in 65s to 75s, against 115s for commissioning at the declared values. The twelfth (49448436305) was interrupted at startup by a stale site reading and is not counted as passing. The workflow budget (timeout-minutes) is lowered from 8 to 6 minutes, twice the longest passing run, recorded beside the value with the measurement; the script's own 300s commissioning bound still fails first with its log.
+links:
+  - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C6
+    type: satisfies
