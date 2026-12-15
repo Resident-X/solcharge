@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T17:27:20.710397Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_local_time_test.go::TestAWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd,TestAPastMidnightWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd
+  artifact_version: 0325e24d60ab84dfa3861b6e7e164cea9a74364c
+attested_by: crun-cba073da61d9fe7d
+links:
+  - target: SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE.C1
+    type: satisfies
