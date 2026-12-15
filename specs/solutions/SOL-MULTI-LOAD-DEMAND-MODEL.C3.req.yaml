@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-DEMAND-MODEL.C3
+type: criterion
+title: The load's grid draw is capped by the largest allowance among its demands, an unmet demand continues when another is reached, charge-level targets count by delivered energy, and the session record states the target outcome
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load with several active demands draws from the grid no more than the largest single allowance among them permits, and when one demand reaches its target the load continues for its next unmet active demand at that demand's rank and allowance (REQ-DEMANDS-ON-ONE-LOAD-001.C1, .C2), with positive, near-miss and boundary cases: a grid draw at the largest allowance, and just over it. With a starting value given, a target in a quantity the load does not report counts as reached when the delivered energy, converted at the capacity given with the request or else configured for the load and at its configured efficiency, covers the difference: positive just over, near-miss just under, boundary exactly covering; a reported value of that quantity replaces the estimate (REQ-CHARGE-LEVEL-TARGET-001.C1, .C2). The existing ledger session record is extended, not duplicated, to state the target set for the session, if any, whether it was reached and when (REQ-SESSION-RECORD-001.C2), and survives a restart. Out of scope: demands of other loads and how their ranks interleave across loads.
+links:
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: criterion-of

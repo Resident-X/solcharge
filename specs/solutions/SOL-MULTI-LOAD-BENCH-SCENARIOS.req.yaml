@@ -1,0 +1,60 @@
+id: SOL-MULTI-LOAD-BENCH-SCENARIOS
+type: deliverable
+category: solution
+title: The benchmark generates and scores multi-load days with on/off loads and every grid allowance
+status: active
+version: 1
+text: |-
+  Extend the seeded scenario generator and the benchmark to several loads of both control shapes that come and go, demands of every grid allowance and share groups, and score each multi-load day for priority order, deadlines met, on/off protections and the share split.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL.C1
+    type: derives-from
+  - target: TSK-MULTI-LOAD-CONTROL.C3
+    type: derives-from
+  - target: TSK-MULTI-LOAD-CONTROL.C4
+    type: derives-from
+  - target: REQ-SCENARIO-GENERATOR-001.C2
+    type: targets
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+    type: justified-by
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: DEF-CONTROL-SHAPE
+    type: uses-term
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+  - target: DEF-MISSED-SURPLUS
+    type: uses-term
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: depends-on
+  - target: SOL-MULTI-LOAD-BATTERY-RANK
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
+    class: served-statement
+  - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C1
+    class: existing-capability
+  - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C5
+    class: consumer-intent
+interfaces:
+  - benchmark runner and verdict
+  - simulated site
+  - decision loop
+locus:
+  - marking: existing
+    ref: 'internal/scenario (seeded generator: several loads, on/off loads, allowances, share groups)'
+  - marking: existing
+    ref: internal/scenariorun (runs several loads per scenario)
+  - marking: existing
+    ref: internal/bench (multi-load scoring and report)
+  - marking: existing
+    ref: internal/simsite (several simulated devices per site)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-MULTI-LOAD-CONTROL-1
+  target: TSK-MULTI-LOAD-CONTROL

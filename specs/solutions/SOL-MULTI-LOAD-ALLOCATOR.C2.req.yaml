@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ALLOCATOR.C2
+type: criterion
+title: Loads whose demands hold one rank share spare surplus by weight without rotation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Spare surplus offered to demands holding one rank is split equally unless the standing policy gives weights, then in proportion to them, within the configured tolerance; a share a member cannot use (at its maximum, below its floor) goes to the others; weights never change any load's guaranteed draw (REQ-GUARANTEED-DRAW-FIRST-001.C4). Neither load is stopped and started in turn to achieve the split, and a load starts only when surplus sustains its floor alongside those already running, so the split is exact when surplus covers every member's floor and approximate below (REQ-START-SUSTAINED-001.C3): positive surplus covering both floors, near-miss covering one floor plus less than the other's, boundary exactly both floors. Out of scope: the benchmark-level proof, which the benchmark leaf gives.
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: criterion-of

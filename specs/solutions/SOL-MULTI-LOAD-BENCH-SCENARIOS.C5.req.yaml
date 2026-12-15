@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-BENCH-SCENARIOS.C5
+type: criterion
+title: A maintainer can read the multi-load verdict, and the multi-load runs keep builds fast
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The benchmark's multi-load report states each scenario's verdict and its causes in plain words a maintainer can act on without reading the code or the graph, and the full multi-load runs are marked slow and run on demand and daily, while a representative fast subset runs in the build within the configured target. Out of scope: changes to how single-load scenarios are scored.
+links:
+  - target: SOL-MULTI-LOAD-BENCH-SCENARIOS
+    type: criterion-of

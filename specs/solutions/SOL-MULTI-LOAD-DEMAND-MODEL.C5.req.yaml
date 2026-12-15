@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-DEMAND-MODEL.C5
+type: criterion
+title: Each deadline occurrence's outcome is recorded with its cause, and a load making no progress is alerted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every deadline occurrence that ends has a record of met or missed, with when the target was reached or how far short it fell, and a missed record names the binding constraint that prevented it (REQ-DEADLINE-OUTCOME-001.C1, .C2); the records survive a restart. A simulated load that draws as commanded while its reported state stays still is alerted as not responding within the configured time: positive at the configured time, near-miss just before it, and a load whose state advances is not alerted (REQ-NO-PROGRESS-001.C1). Out of scope: a dashboard or HA card view of the records beyond their existing publication path.
+links:
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: criterion-of
