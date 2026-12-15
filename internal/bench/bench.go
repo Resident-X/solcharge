@@ -27,6 +27,35 @@ const (
 // Names are the scores of a row, in report order.
 func Names() []string { return []string{Unintended, Intended, Solar, Missed, NetCost} }
 
+// BindingClasses are the scores that are also broken down by binding
+// constraint (JRN-TUNE-CONTROL-001.C3).
+func BindingClasses() []string { return []string{Unintended, Missed} }
+
+// BindingName is the score of a class's energy under one binding constraint:
+// the class's score name, a slash, then the binding's own name.
+func BindingName(class string, b core.Binding) string { return class + "/" + string(b) }
+
+// BindingNames are the per-binding scores of a class, one for every binding of
+// the documented set (REQ-LOSS-BY-CONSTRAINT-001.C1), in the set's order.
+func BindingNames(class string) []string {
+	var out []string
+	for _, b := range core.Bindings() {
+		out = append(out, BindingName(class, b))
+	}
+	return out
+}
+
+// ParentClass is the class a per-binding score name belongs to, and whether
+// the name is a per-binding score of the current or any other binding.
+func ParentClass(name string) (string, bool) {
+	for _, c := range BindingClasses() {
+		if strings.HasPrefix(name, c+"/") && len(name) > len(c)+1 {
+			return c, true
+		}
+	}
+	return "", false
+}
+
 // Verdicts are the fixed set of words a row's verdict is one of.
 const (
 	Change       = "change"
@@ -129,10 +158,27 @@ func netCost(unintendedWh, solarWh, importValue, exportValue float64) float64 {
 // controlled loads, with the net cost at the configuration's reference values.
 func FromLedger(id, digest string, l core.Ledger, c Config) Row {
 	t := l.Site.Total
-	return Row{ID: id, Digest: digest, Cond: Conditions{ImportValue: c.ImportValue, ExportValue: c.ExportValue}, Scores: map[string]float64{
+	r := Row{ID: id, Digest: digest, Cond: Conditions{ImportValue: c.ImportValue, ExportValue: c.ExportValue}, Scores: map[string]float64{
 		Unintended: t.UnintendedWh, Intended: t.IntendedWh, Solar: t.SolarWh,
 		Missed:  l.Site.TotalLosses.MissedWh,
 		NetCost: netCost(t.UnintendedWh, t.SolarWh, c.ImportValue, c.ExportValue)}}
+	// every binding of the documented set is scored, zero when it holds
+	// nothing (REQ-LOSS-BY-CONSTRAINT-001.C1)
+	for _, b := range core.Bindings() {
+		r.Scores[BindingName(Unintended, b)] = l.Site.TotalLosses.UnintendedByBinding[b]
+		r.Scores[BindingName(Missed, b)] = l.Site.TotalLosses.MissedByBinding[b]
+	}
+	return r
+}
+
+// scoreNames are every score a compared row carries: the classes, then each
+// class's per-binding scores, for totalling.
+func scoreNames() []string {
+	out := Names()
+	for _, c := range BindingClasses() {
+		out = append(out, BindingNames(c)...)
+	}
+	return out
 }
 
 // outcome is the three-way ranking of a candidate against a baseline on a
@@ -229,7 +275,7 @@ func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
 	var total [2]Row
 	total[0].Scores, total[1].Scores = map[string]float64{}, map[string]float64{}
 	for _, p := range pairs {
-		for _, name := range Names() {
+		for _, name := range scoreNames() {
 			total[0].Scores[name] += p[0].Scores[name]
 			total[1].Scores[name] += p[1].Scores[name]
 		}
@@ -262,6 +308,10 @@ func index(rs []Row) (map[string]Row, []string) {
 // passes through, whatever its source.
 func staleness(b, cand Row, c Config) string {
 	switch {
+	case !hasBindingScores(b):
+		return "the baseline lacks the per-binding scores: regenerate it"
+	case !hasBindingScores(cand):
+		return "the candidate lacks the per-binding scores: regenerate it"
 	case b.Digest != cand.Digest:
 		return "the baseline was taken from different conditions (digest differs): regenerate it"
 	case b.Cond.FromS != cand.Cond.FromS || b.Cond.ToS != cand.Cond.ToS:
@@ -274,17 +324,45 @@ func staleness(b, cand Row, c Config) string {
 	return ""
 }
 
+// hasBindingScores is whether a row carries exactly the per-binding scores of
+// the current documented set: a row from before a binding was added or removed
+// lacks them, and is stale rather than malformed.
+func hasBindingScores(r Row) bool {
+	want := 0
+	for _, c := range BindingClasses() {
+		for _, n := range BindingNames(c) {
+			if _, ok := r.Scores[n]; !ok {
+				return false
+			}
+			want++
+		}
+	}
+	have := 0
+	for n := range r.Scores {
+		if _, ok := ParentClass(n); ok {
+			have++
+		}
+	}
+	return have == want
+}
+
 // rows are one day's (or the total's) rows, tolerance scaled by scale.
 func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref float64) []ReportRow {
 	var out []ReportRow
-	for _, name := range Names() {
+	// plain is a score's row: its verdict is change or no change, judged at
+	// the tolerance of the class the score belongs to.
+	plain := func(name, class string) ReportRow {
 		d := k.Scores[name] - b.Scores[name]
 		r := ReportRow{ID: id, Score: name, Baseline: b.Scores[name], Candidate: k.Scores[name], Diff: d, Verdict: Change}
-		tol := c.Tolerance[name] * scale
-		if math.Abs(d) <= tol {
+		if math.Abs(d) <= c.Tolerance[class]*scale {
 			r.Verdict = NoChange
 		}
+		return r
+	}
+	for _, name := range Names() {
+		r := plain(name, name)
 		if name == NetCost {
+			tol := c.Tolerance[name] * scale
 			at := func(ratio float64) string {
 				ev := func(x Row) float64 {
 					return netCost(x.Scores[Unintended], x.Scores[Solar], ratio*c.ExportValue, c.ExportValue)
@@ -303,6 +381,12 @@ func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref fl
 			}
 		}
 		out = append(out, r)
+		// each binding's change follows the class it belongs to
+		if contains(BindingClasses(), name) {
+			for _, bn := range BindingNames(name) {
+				out = append(out, plain(bn, name))
+			}
+		}
 	}
 	return out
 }

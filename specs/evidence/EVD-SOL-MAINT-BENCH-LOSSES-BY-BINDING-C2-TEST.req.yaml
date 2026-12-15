@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-BENCH-LOSSES-BY-BINDING-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-BENCH-LOSSES-BY-BINDING.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:02:47.306802Z"
+artifact:
+  kind: external
+  reference: internal/bench/bench_test.go::TestEnergyMovedBetweenBindingsIsReportedAgainstThem
+  artifact_version: 784c8f535018a366e8a0e88480da1d1f61ff5d64
+attested_by: crun-77c8d801add5858b
+links:
+  - target: SOL-MAINT-BENCH-LOSSES-BY-BINDING.C2
+    type: satisfies

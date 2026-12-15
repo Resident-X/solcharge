@@ -290,7 +290,7 @@ func TestStoredScoresKeepRecordedRowsApart(t *testing.T) {
 		t.Fatalf("the score file lacks the recorded row:\n%s", b)
 	}
 	o.Reset()
-	if code := run(append(strings.Fields(shortWindow), "-baseline-file="+f), &o, &e); code != 0 || strings.Contains(o.String(), "stale") {
+	if code := run(append(strings.Fields(shortWindow), "-baseline-file="+f), &o, &e); code != 0 || strings.Contains(o.String(), "stale baseline") {
 		t.Errorf("a stored baseline of both sets: exit %d\n%s", code, o.String())
 	}
 }
@@ -310,5 +310,40 @@ func TestRealDaysComparison(t *testing.T) {
 	}
 	if !strings.Contains(o.String(), "real and generated days\tagree") {
 		t.Errorf("an unchanged candidate should agree:\n%s", o.String())
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C3: a stored file written before the per-binding scores
+// is read, reported stale with its reason and exit 1, never compared; a fresh
+// run's report lists each class's binding rows.
+func TestStoredFileWithoutBindingScoresIsStale(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "scores.json")
+	if code, _, errs := playShort(t, "-write="+f); code != 0 {
+		t.Fatalf("write: %d %s", code, errs)
+	}
+	b, _ := os.ReadFile(f)
+	var doc map[string][]map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range doc["scenarios"] {
+		scores := sc["scores"].(map[string]any)
+		for k := range scores {
+			if strings.Contains(k, "/") {
+				delete(scores, k)
+			}
+		}
+	}
+	old, _ := json.Marshal(doc)
+	if err := os.WriteFile(f, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := playShort(t, "-baseline-file="+f)
+	if code != 1 || !strings.Contains(out, "stale baseline\tclear-summer/2\tthe baseline lacks the per-binding scores") || strings.Contains(out, "clear-summer/2\tnet-cost") {
+		t.Errorf("an old stored file: exit %d %s\n%s", code, errs, out)
+	}
+	code, out, _ = playShort(t, "-candidate-set=export_margin_w=100")
+	if code != 0 || !strings.Contains(out, "clear-summer/2\tunintended-import-wh/import-cap\t") || !strings.Contains(out, "total\tmissed-surplus-wh/lost-link\t") {
+		t.Errorf("binding rows missing: exit %d\n%s", code, out)
 	}
 }
