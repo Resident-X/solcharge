@@ -494,7 +494,7 @@ func TestCutReadsTheHighEndOfTheRange(t *testing.T) {
 func TestCapReductionReadsTheLowEndOfTheRange(t *testing.T) {
 	cfg, s, in := chainedChange(t)
 	in.CapW = 1000
-	got, ok, _ := cfg.CapReduce(in, 3000, s, in.Draw.Received)
+	got, ok, _ := cfg.ReduceFor(in, 3000, s.Cap, in.Draw.Received)
 	if !ok || got != 2100 {
 		t.Fatalf("reduced to %v W (%v), want 2100 W, the load counted at the range's 2600 W low end", got, ok)
 	}
@@ -629,7 +629,7 @@ func TestCapReductionCountsTheLoadAtItsMeasuredDraw(t *testing.T) {
 	} {
 		in := Inputs{Draw: site.Reading{Value: drawW, Received: now}, DrawFresh: c.fresh, CapW: 3000,
 			Grid: site.Reading{Value: gridW, Received: now}, GridFresh: true, Window: w}
-		got, ok, _ := cfg.CapReduce(in, cmdW, State{}, now)
+		got, ok, _ := cfg.ReduceFor(in, cmdW, State{}.Cap, now)
 		if !ok || got != c.wantW {
 			t.Errorf("%s: reduced to %v W (%v), want %v W", c.name, got, ok, c.wantW)
 		}

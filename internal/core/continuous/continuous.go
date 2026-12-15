@@ -523,7 +523,7 @@ func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
 // Command decides the start or rise of an available load for one tick, from
 // the command in force, cmdW, on fresh measurements. It lowers a command
 // only to cap a load that draws less than it is offered: the cut on import,
-// the cap reductions and the floor hold are [Config.Cut], [Config.CapReduce]
+// the cap reductions and the floor hold are [Config.Cut], [Config.ReduceFor]
 // and [Config.FloorHold]. It takes no current time: a start or rise rests
 // only on measurements, so time passing with no new one adds no evidence.
 //
@@ -826,29 +826,6 @@ func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 	return s
 }
 
-// CapReduce is the reduction when measured import stays above the lowest
-// import cap in force. The configured time runs from the first fresh
-// measurement above the cap and starts again whenever one shows import back
-// under it; stale measurements neither start nor stop it. Once it has run,
-// a fresh measurement above the cap reduces the command by at least the
-// excess it shows, rounded up to whole steps, and while the load's draw is
-// fresh to no more than the level that brings that measurement's import
-// under the cap with the load counted as a start or rise counts it, at the
-// low end of its range ([Config.capLevel]), so a load drawing below its
-// command is reduced by what it really draws; to off where that leaves less
-// than the floor. With the draw stale the window counts the load at nothing,
-// so only the excess bounds the reduction. A further reduction within one
-// stretch above the cap waits the configured interval after the last, for a
-// measurement taken after it; the interval spaces reductions within a
-// stretch only, so once import falls back under the cap the next stretch's
-// first reduction is due the configured time after it begins. It returns the
-// level it reduces to and whether it reduces.
-func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
-	w, ok, c := cfg.ReduceFor(in, cmdW, s.Cap, now)
-	s.Cap = c
-	return w, ok, s
-}
-
 // CapStretchStep is the start and end of one cap's over-cap stretch, judged
 // from the grid's own readings alone and so on every decision whatever state
 // the load is in (REQ-CAP-REDUCTION-001.C1): a stale reading neither starts
@@ -871,8 +848,25 @@ func CapStretchStep(in Inputs, s CapStretch) CapStretch {
 	return s
 }
 
-// ReduceFor is [Config.CapReduce] for the one cap in.CapW, timed by its own
-// stretch, so a caller can tell the reduction one cap of several needs.
+// ReduceFor is the reduction when measured import stays above the lowest
+// import cap in force. The configured time runs from the first fresh
+// measurement above the cap and starts again whenever one shows import back
+// under it; stale measurements neither start nor stop it. Once it has run,
+// a fresh measurement above the cap reduces the command by at least the
+// excess it shows, rounded up to whole steps, and while the load's draw is
+// fresh to no more than the level that brings that measurement's import
+// under the cap with the load counted as a start or rise counts it, at the
+// low end of its range ([Config.capLevel]), so a load drawing below its
+// command is reduced by what it really draws; to off where that leaves less
+// than the floor. With the draw stale the window counts the load at nothing,
+// so only the excess bounds the reduction. A further reduction within one
+// stretch above the cap waits the configured interval after the last, for a
+// measurement taken after it; the interval spaces reductions within a
+// stretch only, so once import falls back under the cap the next stretch's
+// first reduction is due the configured time after it begins. It returns the
+// level it reduces to and whether it reduces.
+// It is judged for the one cap in.CapW, timed by its own stretch, so a caller can
+// tell the reduction one cap of several needs.
 func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time) (float64, bool, CapStretch) {
 	g := in.Grid
 	s = CapStretchStep(in, s)

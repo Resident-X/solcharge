@@ -204,6 +204,20 @@ func TestEveryControllerReductionIsALoweringEntry(t *testing.T) {
 	decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
 }
 
+// DEC-CORE-PER-KIND-CONTROLLER: the peak-import reduction is shared code from
+// the data, so a controller that reports it is refused rather than kept as a
+// second copy of the rule inside one kind.
+func TestAControllerThatReportsThePeakCapReductionIsRefused(t *testing.T) {
+	cfg := testCfg()
+	s := stubController{p: kindProposal{base: rule{on: true, w: 3000}, reductions: []reduction{{ruleCapReduction, rule{on: true, w: 0}}}}}
+	defer func() {
+		if recover() == nil {
+			t.Errorf("a controller's own peak-cap reduction was accepted")
+		}
+	}()
+	decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
+}
+
 // stubController is a second kind of controller: it proposes what it is told,
 // to show the shared rules, the shared gate and the shared hard limit apply to
 // any controller.
