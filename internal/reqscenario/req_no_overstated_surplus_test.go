@@ -96,3 +96,106 @@ func maxLevelSince(r *rs.Rig, from time.Duration) float64 {
 	}
 	return m
 }
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C3: a reduction prompted by import goes ahead
+// while a load's draw is uncertain because it is part-way through a raise or a
+// start, its draw yet to reach what it was last commanded. Under the same
+// import, the cut comes no later and goes no less deep than for a load settled
+// at the commanded level (positive); with no import there is no cut (near-miss);
+// one watt of import is cut, and the declared response time is tried from both
+// sides, with the load following just inside it, at it and just past it
+// (boundary).
+func TestACutGoesAheadWhileTheLoadIsMidChange(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	// midChange has the load commanded up by the first change after the given
+	// point, and returns the rig the moment after it, its draw yet to follow,
+	// with the level it was commanded and the level it drew before.
+	midChange := func(t *testing.T, lag time.Duration, start bool) (r *rs.Rig, commanded, drew float64) {
+		t.Helper()
+		r = rs.New(t, rs.Setup{Load: rs.LoadModel{FollowLag: lag}})
+		if start {
+			r.SetSurplus(3000)
+		} else {
+			r.SetSurplus(3000)
+			r.Run(5 * time.Minute)
+			drew = r.LevelW()
+			r.SetSurplus(3000 + 3*p.StepW)
+		}
+		n := len(r.Changes())
+		for i := 0; i < 600 && len(r.Changes()) == n; i++ {
+			r.Run(time.Second)
+		}
+		if len(r.Changes()) == n {
+			t.Fatal("the load was not commanded up")
+		}
+		return r, r.LevelW(), drew
+	}
+	// measurementsToCut counts the site measurements from the import's
+	// arrival to the cut, so the phase the import arrives at does not count.
+	measurementsToCut := func(r *rs.Rig, from time.Duration, commanded float64) (int, bool) {
+		abs, ok := firstChange(r, from, func(w float64) bool { return w < commanded })
+		first := (from/every + 1) * every
+		return int((abs - first) / every), ok
+	}
+	// cutOf brings import over a load part-way through its change, its draw
+	// as it was before the change, or none: a surplus that supports the
+	// commanded level.
+	cutOf := func(t *testing.T, lag time.Duration, start bool, importW float64) (n int, lvl float64, ok bool) {
+		t.Helper()
+		r, commanded, drew := midChange(t, lag, start)
+		from := r.Elapsed()
+		if importW > 0 {
+			r.SetSurplus(drew - importW)
+		} else {
+			r.SetSurplus(commanded + p.ExportMarginW) // supports the commanded level
+		}
+		r.Run(40 * time.Second)
+		n, ok = measurementsToCut(r, from, commanded)
+		return n, r.LevelW(), ok
+	}
+	// twinOf is the same load settled at the commanded level under the same import.
+	twinOf := func(t *testing.T, start bool, importW float64) (int, float64, bool) {
+		t.Helper()
+		r, commanded, _ := midChange(t, 0, start)
+		r.Run(p.ResponseTime + 5*time.Second)
+		if r.LevelW() != commanded {
+			t.Fatalf("the settled twin moved to %v W from %v W", r.LevelW(), commanded)
+		}
+		from := r.Elapsed()
+		r.SetSurplus(commanded - importW)
+		r.Run(40 * time.Second)
+		n, ok := measurementsToCut(r, from, commanded)
+		return n, r.LevelW(), ok
+	}
+	for _, start := range []bool{false, true} {
+		kind := map[bool]string{false: "raise", true: "start"}[start]
+		same := func(t *testing.T, lag time.Duration, importW float64) {
+			t.Helper()
+			tAt, tLvl, tOK := twinOf(t, start, importW)
+			if !tOK {
+				t.Fatalf("%s: import over a settled load was not cut", kind)
+			}
+			at, lvl, ok := cutOf(t, lag, start, importW)
+			if !ok {
+				t.Fatalf("%s: import %v W over a load following at %v was not cut", kind, importW, lag)
+			}
+			if at > tAt || lvl > tLvl {
+				t.Errorf("%s: cut to %v W after %d measurements with the load mid-change (lag %v), want no later than %d and no less than the settled load's cut to %v W", kind, lvl, at, lag, tAt, tLvl)
+			}
+		}
+		t.Run(kind+" positive", func(t *testing.T) {
+			same(t, p.ResponseTime-time.Second, 345)
+		})
+		t.Run(kind+" near-miss", func(t *testing.T) {
+			if _, _, ok := cutOf(t, p.ResponseTime-time.Second, start, 0); ok {
+				t.Errorf("%s: a load mid-change was cut with no import", kind)
+			}
+		})
+		t.Run(kind+" boundary", func(t *testing.T) {
+			same(t, p.ResponseTime-time.Second, 1)
+			for _, lag := range []time.Duration{0, p.ResponseTime, p.ResponseTime + time.Second} {
+				same(t, lag, 345)
+			}
+		})
+	}
+}
