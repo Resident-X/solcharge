@@ -133,9 +133,10 @@ func TestEveryInstructionRoundTripsThroughTheInterfaceForBothKinds(t *testing.T)
 }
 
 // OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a refused
-// raise of an on/off load that runs, or whose run state is unknown, with the
-// site reading stale, passes a hold at the on draw with a reason, never a level
-// and never a stop, whatever kind of command was issued over its draw.
+// raise of an on/off load that runs, whether or not its report names the run
+// state, with the site reading stale, passes a hold at the on draw with a
+// reason, never a level and never a stop, whatever kind of command was issued
+// over its draw. The unknown-run-state branch is covered by the run-state tests.
 func TestGateRefusedRaiseOfAnOnOffLoadPassesAHoldAtTheOnDrawNotALevel(t *testing.T) {
 	in := installation(t, "ocpp-charger", "40", "5000")
 	for _, c := range []struct {
@@ -145,8 +146,8 @@ func TestGateRefusedRaiseOfAnOnOffLoadPassesAHoldAtTheOnDrawNotALevel(t *testing
 	}{
 		{"running, on/off over the on draw", false, load.Command{Kind: load.OnOff, W: 3000}},
 		{"running, level over the on draw", false, load.Command{Kind: load.Level, W: 3000}},
-		{"run state unknown, on/off over the on draw", true, load.Command{Kind: load.OnOff, W: 3000}},
-		{"run state unknown, level over the on draw", true, load.Command{Kind: load.Level, W: 3000}},
+		{"running, run state unreported, on/off over the on draw", true, load.Command{Kind: load.OnOff, W: 3000}},
+		{"running, run state unreported, level over the on draw", true, load.Command{Kind: load.Level, W: 3000}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := loadtest.New(report(onW, t0))
