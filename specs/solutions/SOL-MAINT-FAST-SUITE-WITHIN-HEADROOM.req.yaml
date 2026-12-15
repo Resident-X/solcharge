@@ -3,13 +3,13 @@ type: deliverable
 category: solution
 title: The fast suite and every fast test fit their headroom share of the budgets with the test cache off
 status: active
-version: 2
+version: 3
 text: |
   Restores PER-MAINTAINER-001.C5 on the main branch, where the fast suite took 34.0s against the 30s suite budget on a cold test cache with no test over 1s, and 25 to 26s on a warm one, so a merge passes or fails on the state of the cache. DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS holds every fast test and the suite to a configured share of its budget, and this item brings the existing fast tests within those shares before the check enforces them, so enforcing never turns the main branch red.
 
   Shares (the owner's choice, 2026-12-15): a fast test run alone fits half of the per-test budget (0.5s of 1s), and the fast suite fits seven tenths of the suite budget (21s of 30s), with the test cache off. These are the values the next item configures next to the budgets; this item measures against them.
 
-  Work: measure on the hosted runner (the GitHub-hosted Linux round, per DEC-CI-GITHUB-HOSTED-RUNNERS), test cache off, the fast suite and every fast test over its share run alone; for each over its share, play less in the fast test (fewer scenarios or seeds, or a shorter window that still exercises what its criterion names) and leave the whole-day or whole-sweep variant as a slow test that proves the full run. Reduce the suite by the same means, starting with the tests that cost most, until the suite fits its share with the cache cold. A test that cannot fit without losing its clause is marked slow with its clause proven by a smaller fast case, per DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY; a trimmed requirement scenario keeps its positive, near-miss and boundary cases (DEC-VERIFICATION-LEVELS). A local run is a working aid only: the hosted runner measures several times slower, so the figures that count come from it. The hosted cold figures are taken by a temporary commit on the branch that runs the existing check round with the test cache off and the per-test and suite budgets set to the share values, so the round names every test over its share and the cold suite total; that commit is reverted before merge. The measured figures before and after are recorded in the evidence.
+  Work: measure on the hosted runner (the GitHub-hosted Linux round, per DEC-CI-GITHUB-HOSTED-RUNNERS), test cache off, the fast suite and every fast test over its share run alone; for each over its share, play less in the fast test (fewer scenarios or seeds, or a shorter window that still exercises what its criterion names) and leave the whole-day or whole-sweep variant as a slow test that proves the full run. Reduce the suite by the same means, starting with the tests that cost most, until the suite fits its share with the cache cold. A test that cannot fit without losing its clause is marked slow with its clause proven by a smaller fast case, per DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY; a trimmed requirement scenario keeps its positive, near-miss and boundary cases (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). A local run is a working aid only: the hosted runner measures several times slower, so the figures that count come from it. The hosted cold figures are taken by a temporary commit on the branch that runs the existing check round with the test cache off and the per-test and suite budgets set to the share values, so the round names every test over its share and the cold suite total; that commit is reverted before merge. The measured figures before and after are recorded in the evidence.
 
   Placement: test files only. Slow variants use the existing short-mode skip and any package-local slow helper; no shared slow-test helper is added, and the checks tool is not changed.
 
@@ -26,12 +26,14 @@ links:
     type: justified-by
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
-  - target: DEC-VERIFICATION-LEVELS
-    type: justified-by
   - target: DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS
     type: justified-by
   - target: DEC-CI-GITHUB-HOSTED-RUNNERS
     type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-MAINT-CITES-VERIFICATION-BOUNDARY
+    type: depends-on
 brief_confirmation:
   confirmer: claude-sonnet-5-5 independent brief reviewer
   fingerprint: 779c9f0128bd526169b8fc63025d321c952612642a53e8a4b9e3c3f4f9cf8b02
