@@ -836,20 +836,35 @@ func (cfg Config) CapReduce(in Inputs, cmdW float64, s State, now time.Time) (fl
 	return w, ok, s
 }
 
+// CapStretchStep is the start and end of one cap's over-cap stretch, judged
+// from the grid's own readings alone and so on every decision whatever state
+// the load is in (REQ-CAP-REDUCTION-001.C1): a stale reading neither starts
+// nor ends it, a fresh reading at or below the cap (or no cap) ends it, and a
+// fresh reading above it starts it at the reading's receive time. It is
+// idempotent for one reading.
+func CapStretchStep(in Inputs, s CapStretch) CapStretch {
+	g := in.Grid
+	switch {
+	case !in.GridFresh && in.CapW > 0:
+		return s
+	case !(in.CapW > 0) || !(g.Value > in.CapW):
+		// The stretch ends; the next one's first reduction waits the
+		// configured time, not the interval.
+		return CapStretch{}
+	}
+	if s.OverSince.IsZero() {
+		s.OverSince = g.Received
+	}
+	return s
+}
+
 // ReduceFor is [Config.CapReduce] for the one cap in.CapW, timed by its own
 // stretch, so a caller can tell the reduction one cap of several needs.
 func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time) (float64, bool, CapStretch) {
 	g := in.Grid
-	switch {
-	case !in.GridFresh && in.CapW > 0:
-		return cmdW, false, s
-	case !(in.CapW > 0) || !(g.Value > in.CapW):
-		// REQ-CAP-REDUCTION-001: the stretch ends; the next one's first
-		// reduction waits the configured time, not the interval.
-		return cmdW, false, CapStretch{}
-	}
-	if s.OverSince.IsZero() {
-		s.OverSince = g.Received
+	s = CapStretchStep(in, s)
+	if !in.GridFresh || s.OverSince.IsZero() {
+		return cmdW, false, s // a stale reading reduces nothing; none over the cap
 	}
 	if !(cmdW > 0) || now.Sub(s.OverSince) < cfg.CapTime ||
 		!s.CutAt.IsZero() && (now.Sub(s.CutAt) < cfg.CapInterval || !g.Received.After(s.CutAt)) {
