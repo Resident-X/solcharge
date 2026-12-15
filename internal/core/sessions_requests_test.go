@@ -426,9 +426,10 @@ func TestForcedPowerThatIsNotUsableIsNeverCommanded(t *testing.T) {
 
 // REQ-ONE-OFF-LIFETIME-001.C4, JRN-SESSION-TARGET-001.C1: after a target is
 // reached, a brief absence within the configured absence does not split the
-// session or restart the target: the load stays off when it returns and the
-// record keeps when the target was reached. (A core test of what the
-// predecessor comparison for a session target cannot assert.)
+// session or restart the target: the load stays off when it returns in the
+// same session. (The record's reached time is pinned in ledger_sessions_test.go;
+// this is a core test of what the
+// of what the predecessor comparison for a session target cannot assert.)
 func TestReachedTargetSurvivesABriefAbsence(t *testing.T) {
 	cfg := coretest.Cfg
 	cfg.SessionAbsence = 2 * time.Minute
