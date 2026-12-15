@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Standing demands follow their windows by day and time, with their grid allowances and scheduled forced runs
 status: active
-version: 1
+version: 2
 text: |-
-  Add the pure standing-demand model: policy demands with weekday and time-of-day windows and grid allowances, scheduled forced runs bounded by a duration, energy or window, the energy of each window occurrence and the withdrawal of a demand's justification when its window ends, read from the standing policy in the configuration and matched against the predecessor's schedule tests. One-off requests and sessions, and deadlines, are the sessions-and-requests and deadlines leaves.
+  Add the pure standing-demand model: policy demands with weekday and time-of-day windows and grid allowances, scheduled forced runs bounded by a duration, energy or window, the energy of each window occurrence and the withdrawal of a demand's justification when its window ends, read from the standing policy in the configuration and matched against the predecessor's schedule tests. One-off requests and sessions, and deadlines, are the sessions-and-requests and deadlines leaves. Settled for the build: (1) the running program acts on configured standing demands and scheduled forced runs, as the battery threshold already reaches the loop, so a configured demand changes real commands; (2) the energy counted so far in a window's occurrence is kept in the persistent state across a restart; (3) a scheduled forced run has its own binding, never carried as a one-off request, so it cannot collide with the requests leaf; (4) overlapping windows on one load follow the highest-ranked unmet demand; (5) configuration validation keeps a target above zero and within the configured bound and a forced-run power within the load's hard limits, requires unique demand names, and lists any predecessor validation rule it does not keep (automatic id assignment, the rule-count cap) as an intentional divergence in the same change; (6) the leaf's windows, allowances and scheduled forced runs are its whole scope: the request, session, time-to-target and persistence entries of its recorded locus belong to the sessions-and-requests and deadlines leaves.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C2
     type: derives-from

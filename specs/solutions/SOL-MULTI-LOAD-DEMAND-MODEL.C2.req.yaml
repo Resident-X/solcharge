@@ -2,11 +2,11 @@ id: SOL-MULTI-LOAD-DEMAND-MODEL.C2
 type: criterion
 title: Standing demands and scheduled forced runs are read from the standing policy and give the predecessor's schedule outcomes
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  The standing policy in the configuration file carries each demand's windows, priority and grid allowance, and each scheduled forced run with its set power and its bound (a duration, an amount of energy or its window), and a configuration with an unknown or out-of-range entry is refused with the entry named. A demand allowed surplus only draws no grid power; a demand allowed a minimum power holds the load at that power with surplus above it; a scheduled forced run holds the load at its set power until its bound or window ends, each occurrence counting from zero, as the predecessor's fast and fast-schedule rules map to them (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER). Proven at the decision boundary in virtual time, positive inside, near-miss just short of the bound, boundary at the bound, and on the predecessor's night-schedule and daily-rule tests (the same outcomes apart from divergences listed in DEC-PREDECESSOR-DIVERGENCES), with the policy read from the configuration given. Out of scope: one-off requests and sessions; deadline allowances, which the deadlines leaf covers.
+text: |-
+  The standing policy in the configuration file carries each demand's windows, priority and grid allowance, and each scheduled forced run with its set power and its bound (a duration, an amount of energy or its window), and a configuration with an unknown or out-of-range entry is refused with the entry named. A demand allowed surplus only draws no grid power; a demand allowed a minimum power holds the load at that power with surplus above it; a scheduled forced run holds the load at its set power until its bound or window ends, each occurrence counting from zero, as the predecessor's fast and fast-schedule rules map to them (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER). Proven at the decision boundary in virtual time, positive inside, near-miss just short of the bound, boundary at the bound, and on the predecessor's night-schedule and daily-rule tests (the same outcomes apart from divergences listed in DEC-PREDECESSOR-DIVERGENCES), with the policy read from the configuration given. A configured demand or scheduled forced run changes the commands the running program gives, not only the decision boundary: with the configuration given, the program holds the load as the demand states inside its window and not outside it; proven by running the program with that configuration and a simulated load. Out of scope: one-off requests and sessions; deadline allowances, which the deadlines leaf covers.
 links:
   - target: SOL-MULTI-LOAD-DEMAND-MODEL
     type: criterion-of
