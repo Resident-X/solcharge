@@ -1,6 +1,7 @@
 package request_test
 
 import (
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -330,5 +331,62 @@ func TestUnconvertibleLevelTargetIsRefusedAndLeavesTheEarlierInForce(t *testing.
 	// A capacity given with the request stands in for a missing configured one.
 	if _, err := b.Set(lvl(0, 50, 20000), t0.Add(step), s, request.Conversion{}); err != nil {
 		t.Errorf("a request giving its own capacity was refused: %v", err)
+	}
+}
+
+// REQ-CHARGE-LEVEL-TARGET-001.C1, SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS.C2: Set
+// admits every kind of request through one check; a refused request of any
+// kind leaves the earlier stop, forced run and target in force, and none
+// comes back when the configuration changes.
+func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
+	s := sessionAt(t0)
+	conv := request.Conversion{CapacityWh: 10000, Efficiency: 1}
+	nan, inf := math.NaN(), math.Inf(1)
+	for _, c := range []struct {
+		name string
+		r    request.Request
+	}{
+		{"unknown kind none", request.Request{Kind: request.None}},
+		{"unknown kind 99", request.Request{Kind: request.Kind(99)}},
+		{"end equal to now", request.Request{Kind: request.Stop, Until: t0.Add(step)}},
+		{"end before now", request.Request{Kind: request.Forced, W: 1000, Until: t0}},
+		{"goal with end passed", request.Request{Kind: request.Goal, WantWh: 500, Until: t0}},
+		{"forced NaN", request.Request{Kind: request.Forced, W: nan}},
+		{"forced +Inf", request.Request{Kind: request.Forced, W: inf}},
+		{"forced negative", request.Request{Kind: request.Forced, W: -1}},
+		{"target +Inf energy", request.Request{Kind: request.Goal, WantWh: inf}},
+		{"target NaN energy", request.Request{Kind: request.Goal, WantWh: nan}},
+		{"level +Inf capacity", request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 0, Goal: 50, CapacityWh: inf}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := put(t, request.Book{}, request.Request{Kind: request.Goal, WantWh: 1000}, t0, s)
+			b = put(t, b, request.Request{Kind: request.Forced, W: 3000}, t0, s)
+			nb, err := b.Set(c.r, t0.Add(step), s, conv)
+			if err == nil {
+				t.Fatal("an invalid request was accepted")
+			}
+			_, v := nb.At(t0.Add(2*step), s, false, conv)
+			if v.Command != request.Forced || v.W != 3000 || v.Target.Wh != 1000 || len(v.Lapsed) != 0 {
+				t.Errorf("the earlier forced run and target did not stay in force: %+v", v)
+			}
+			// An earlier stop stays too.
+			sb := put(t, request.Book{}, request.Request{Kind: request.Stop}, t0, s)
+			nsb, err := sb.Set(c.r, t0.Add(step), s, conv)
+			if err == nil {
+				t.Fatal("an invalid request was accepted over a stop")
+			}
+			_, v = nsb.At(t0.Add(2*step), s, false, conv)
+			if v.Command != request.Stop || len(v.Lapsed) != 0 {
+				t.Errorf("the earlier stop did not stay in force: %+v", v)
+			}
+		})
+	}
+	// Boundary: an end one instant after now, and a forced run of no power, are admitted.
+	b := request.Book{}
+	if _, err := b.Set(request.Request{Kind: request.Stop, Until: t0.Add(step + 1)}, t0.Add(step), s, conv); err != nil {
+		t.Errorf("an end just after now was refused: %v", err)
+	}
+	if _, err := b.Set(request.Request{Kind: request.Forced, W: 0}, t0.Add(step), s, conv); err != nil {
+		t.Errorf("a forced run of 0 W was refused: %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -387,5 +388,23 @@ func TestRequestStatesAddNoUndocumentedBinding(t *testing.T) {
 	}
 	if !seen[core.BindingNoDemand] {
 		t.Errorf("a reached target never named %s: %v", core.BindingNoDemand, seen)
+	}
+}
+
+// OBL-SAFETY-001: a forced run whose power is not a finite power from 0 up,
+// handed to the decision by a caller that bypassed the book, is never
+// commanded: the load runs at its floor, never NaN, infinite or negative.
+func TestForcedPowerThatIsNotUsableIsNeverCommanded(t *testing.T) {
+	for name, w := range map[string]float64{"NaN": math.NaN(), "+Inf": math.Inf(1), "-Inf": math.Inf(-1), "negative": -500} {
+		t.Run(name, func(t *testing.T) {
+			l := coretest.NewLoop(t, coretest.Cfg)
+			l.In.Request = core.Request{Kind: core.RequestForced, W: w}
+			for range 8 {
+				d := l.Tick()
+				if c := d.Command.W(); math.IsNaN(c) || math.IsInf(c, 0) || c < 0 || c > coretest.Cfg.MaxW() {
+					t.Fatalf("commanded %v W", c)
+				}
+			}
+		})
 	}
 }

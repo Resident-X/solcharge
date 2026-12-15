@@ -1655,7 +1655,11 @@ func effectiveRequest(in Inputs) (req Request, scheduled bool) {
 	if in.Request.Kind == RequestNone && in.Standing.RunW > 0 {
 		return Request{Kind: RequestForced, W: in.Standing.RunW}, true
 	}
-	return in.Request, false
+	req = in.Request
+	if req.Kind == RequestForced && (math.IsNaN(req.W) || math.IsInf(req.W, 0) || req.W < 0) {
+		req.W = 0 // never commanded: a forced run of no usable power runs at the floor
+	}
+	return req, false
 }
 
 // limitReduction is the reduction for import above the site's import limit

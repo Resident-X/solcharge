@@ -85,14 +85,14 @@ type Conversion struct {
 // between 0 and 100 percent, a goal not above its start, and a capacity or an
 // efficiency that is missing or out of range.
 func (l Level) NeededWh(c Conversion) (float64, error) {
-	if math.IsNaN(l.Start) || math.IsNaN(l.Goal) || l.Start < 0 || l.Goal > 100 || l.Goal <= l.Start {
+	if math.IsNaN(l.Start) || math.IsNaN(l.Goal) || l.Start < 0 || l.Goal > 100 || l.Goal <= l.Start || math.IsInf(l.Start, 0) {
 		return 0, fmt.Errorf("the target %v %% from %v %% is not above its start within 0 to 100 %%", l.Goal, l.Start)
 	}
 	capWh := l.CapacityWh
 	if capWh == 0 {
 		capWh = c.CapacityWh
 	}
-	if math.IsNaN(capWh) || !(capWh > 0) {
+	if math.IsNaN(capWh) || math.IsInf(capWh, 0) || !(capWh > 0) {
 		return 0, fmt.Errorf("no capacity is given with the request or configured for the load")
 	}
 	eff := c.Efficiency
@@ -158,10 +158,8 @@ type Book struct {
 // the book is unchanged, so the earlier request stays in force
 // (REQ-CHARGE-LEVEL-TARGET-001.C1).
 func (b Book) Set(r Request, now time.Time, s Session, c Conversion) (Book, error) {
-	if r.Kind == Goal {
-		if _, _, err := targetOf(r, c); err != nil {
-			return b, err
-		}
+	if err := r.admit(now, c); err != nil {
+		return b, err
 	}
 	r.SetAt, r.Session = now, s.Start
 	var out []Request
@@ -171,6 +169,30 @@ func (b Book) Set(r Request, now time.Time, s Session, c Conversion) (Book, erro
 		}
 	}
 	return Book{reqs: append(out, r)}, nil
+}
+
+// admit is the one validity check every request passes before it is held
+// (REQ-CHARGE-LEVEL-TARGET-001.C1): a known kind, a stated end after now, a
+// forced run's power finite and not negative, and a target that converts.
+func (r Request) admit(now time.Time, c Conversion) error {
+	switch r.Kind {
+	case Stop, Forced, Goal:
+	default:
+		return fmt.Errorf("the request kind %d is not one this load takes", int(r.Kind))
+	}
+	if !r.Until.IsZero() && !r.Until.After(now) {
+		return fmt.Errorf("the stated end is not after the time of the request")
+	}
+	switch r.Kind {
+	case Forced:
+		if math.IsNaN(r.W) || math.IsInf(r.W, 0) || r.W < 0 {
+			return fmt.Errorf("the forced run's power %v W is not a finite power from 0 up", r.W)
+		}
+	case Goal:
+		_, _, err := targetOf(r, c)
+		return err
+	}
+	return nil
 }
 
 // Withdraw ends the request of the kind, if any.
@@ -245,7 +267,7 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 
 func targetOf(r Request, c Conversion) (wh float64, text string, err error) {
 	if r.WantLevel == nil {
-		if !(r.WantWh > 0) {
+		if !(r.WantWh > 0) || math.IsInf(r.WantWh, 0) {
 			return 0, "", fmt.Errorf("no energy")
 		}
 		return r.WantWh, fmt.Sprintf("a one-off target of %.2f kWh", r.WantWh/1000), nil
