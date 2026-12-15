@@ -3,10 +3,10 @@ type: decision
 category: tactical
 title: Allocation is a feasible set of loads, raised or started one load at a time
 status: active
-version: 2
+version: 3
 decided_by: david
 text: |
-  A load is started only if surplus sustains its floor alongside the loads already running; the allocator does not start a load it cannot keep. Each step raises or starts at most one load, so the next measurement attributes the effect to that load. Reductions and safety actions are never deferred: they apply to every affected load at once. A reduction waits its turn only for a load that can be reduced now: a load that is lost, unavailable or faulted is never waited for, and one predicate says whether a load can be reduced, shared with the one that says whether it may take spare surplus.
+  A load is started only if surplus sustains its floor alongside the loads already running; the allocator does not start a load it cannot keep. Each step raises or starts at most one load, so the next measurement attributes the effect to that load. Reductions and safety actions are never deferred: they apply to every affected load at once. A reduction waits its turn only for a load that can be reduced now: a load that is lost, unavailable or faulted is never waited for, and one predicate says whether a load can be reduced, shared with the one that says whether it may take spare surplus. A raise or start that an accepted one-off request causes is never held back by the one-change rule, and does not use its step. Surplus must persist for the longest start time among the site's loads before any load gives way.
 rationale: |
   ## Context
   Surplus can fit one load but not two (for example 1.8 kW against a 0.8 kW heater plus a 1.4 kW charger floor).
