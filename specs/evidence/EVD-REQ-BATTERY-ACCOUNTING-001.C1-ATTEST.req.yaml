@@ -1,0 +1,30 @@
+id: EVD-REQ-BATTERY-ACCOUNTING-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-ACCOUNTING-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-ACCOUNTING-001.C1","synthesised_at":"2026-12-15T02:50:26.540634Z","entries":[{"input_id":"SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"87eb3efc7f76789286f44c0d151b7f7eeb15da40"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-BATTERY-ACCOUNTING-001.C1.
+
+  Final-state intent: Energy a load draws while the battery discharges is never counted as solar.
+
+  Composition: SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS with active passing evidence EVD-SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS-C1-TEST (observed 2026-12-14); TSK-BENCHMARK satisfied.
+
+  Intent fit: TestLedgerBatteryCoverLeavesSolarAndIgnoresCharging asserts the unit rule (3000 W draw, 1500 W battery cover leaves the solar share at the solar only, and charging gives no cover). TestBatteryCoverIsNeverSolarAndReportedPerLoad plays battery scenarios and at every decision interval asserts solar+battery cover never exceeds the draw, battery cover lies inside import, and an independent meter-derived bound shows battery cover is not undercounted into solar; TestBatteryCoverEveryClassWholeDay extends it to whole days (slow, daily run). All tests exist.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-BATTERY-ACCOUNTING-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,30 @@
+id: EVD-REQ-BENCH-COMPARE-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-BENCH-COMPARE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BENCH-COMPARE-001.C1","synthesised_at":"2026-12-15T02:50:26.716269Z","entries":[{"input_id":"SOL-BENCH-COMPARE-AND-RATIO-SWEEP","kind":"solution","state":"satisfied","status":"active","artifact_version":"63dd0ebccad36bc10a594931828d9c82c8236926"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-BENCH-COMPARE-001.C1.
+
+  Final-state intent: For any pair of versions or tuning-value sets, the per-scenario and total difference in every benchmark score is reported, with tuning values chosen without changing code.
+
+  Composition: SOL-BENCH-COMPARE-AND-RATIO-SWEEP with active passing evidence EVD-SOL-BENCH-COMPARE-AND-RATIO-SWEEP-C1-TEST, -C2-TEST, -C3-TEST, -C4-TEST (observed 2026-12-14); TSK-BENCHMARK satisfied.
+
+  Intent fit: TestEveryScoreIsReportedPerScenarioAndInTotal asserts 3 rows-sets (two scenarios and total, every score) with correct differences; TestTuningSetsAreComparedAndEveryRowIsComplete and TestRunUnderTuningValues assert tuning-value sets are chosen at run time and compared; stored-baseline and stale-baseline tests cover version pairs. Tests exist in internal/bench, internal/tools/bench and internal/scenariorun. 'Every benchmark score' is the set the benchmark defines; the absent deadlines-met score is tracked against JRN-TUNE-CONTROL-001.C2, not this criterion.
+
+  Acknowledged scope boundary: Deadlines-met score absence is a finding on JRN-TUNE-CONTROL-001.C2; this criterion compares whatever scores exist.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-BENCH-COMPARE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

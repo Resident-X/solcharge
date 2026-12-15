@@ -1,0 +1,30 @@
+id: EVD-REQ-SITE-RECORDER-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-SITE-RECORDER-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SITE-RECORDER-001.C2","synthesised_at":"2026-12-15T02:50:27.351442Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SITE-RECORDER-001.C2.
+
+  Final-state intent: A replay presents each measurement at its recorded time and in its recorded order relative to the others.
+
+  Composition: SOL-BENCH-SITE-RECORDING-AND-REPLAY with active evidence EVD-SOL-BENCH-SITE-RECORDING-AND-REPLAY-C2-TEST (pass, 2026-12-14).
+
+  Intent fit: TestReplayPresentsEachMeasurementAtItsRecordedTimeAndOrder asserts exact presentation times and order, including same-instant measurements, against a recording; TestReplayDrivesTheSimulatedSiteWithSourceTimeKept asserts source time is retained. Tests exist.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-SITE-RECORDER-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
