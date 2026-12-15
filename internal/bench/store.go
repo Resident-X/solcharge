@@ -43,8 +43,9 @@ func Encode(rows []Row) ([]byte, error) {
 	return json.MarshalIndent(s, "", "  ")
 }
 
-// Decode reads a score file strictly: an unknown key, a score missing from a
-// scenario or one the benchmark does not know is an error.
+// Decode reads a score file strictly: an unknown key, a class score missing from a
+// scenario or a score the benchmark does not know is an error; a row without
+// the current per-binding scores is read and reported stale by [Compare].
 func Decode(b []byte) ([]Row, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -65,12 +66,16 @@ func Decode(b []byte) ([]Row, error) {
 		if !(e.ImportValue > 0) || !(e.ExportValue > 0) || !(e.WindowToS > e.WindowFromS) {
 			return nil, fmt.Errorf("score file: scenario %s lacks its window or reference values", e.ID)
 		}
-		if len(e.Scores) != len(Names()) {
-			return nil, fmt.Errorf("score file: scenario %s holds %d scores, want %d", e.ID, len(e.Scores), len(Names()))
-		}
+		// the class scores are strict; per-binding scores may be missing or
+		// from another binding set, which makes the row stale, not malformed
 		for _, n := range Names() {
 			if _, ok := e.Scores[n]; !ok {
 				return nil, fmt.Errorf("score file: scenario %s lacks score %s", e.ID, n)
+			}
+		}
+		for n := range e.Scores {
+			if _, perBinding := ParentClass(n); !perBinding && !contains(Names(), n) {
+				return nil, fmt.Errorf("score file: scenario %s holds score %s, which the benchmark does not know", e.ID, n)
 			}
 		}
 		rows = append(rows, Row{e.ID, e.Digest, Conditions{e.WindowFromS, e.WindowToS, e.ImportValue, e.ExportValue}, e.Scores})
