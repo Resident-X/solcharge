@@ -1,9 +1,9 @@
 id: SOL-REQSCEN-REDUCTIONS
 type: deliverable
 category: solution
-title: Black-box scenarios for import caps, import cuts and bounded floor holds
+title: Black-box scenarios for import caps, import cuts, bounded floor holds and battery surplus
 status: active
-version: 1
+version: 2
 text: |-
   Proves the cap-reduction, raise-under-cap, import-cut, uncertain-draw reduction and floor-hold clauses with positive, near-miss and boundary scenarios on the shared requirement-scenario harness, judged by what the simulated load's measured draw does.
 links:
@@ -66,6 +66,18 @@ links:
   - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
     type: justified-by
   - target: DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT
+    type: justified-by
+  - target: REQ-BATTERY-SURPLUS-001.C1
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C2
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C3
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C4
+    type: targets
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
     type: justified-by
 design_question_answers:
   - answered_by: SOL-REQSCEN-REDUCTIONS.C1
