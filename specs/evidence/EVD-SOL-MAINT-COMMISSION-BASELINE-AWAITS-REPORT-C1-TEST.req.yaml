@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T08:00:44.710176Z"
+artifact:
+  kind: external
+  references:
+    - internal/commission/baseline_test.go::TestBaselineIsNotTakenWhileTheLoadStartsDrawingAfterItsLatestReport,TestBaselineThatNeverSteadiesEndsNotReady,TestBaselineWithReportsJustOverAStepApartEndsNotReady,TestBaselineWithReportsExactlyAStepApartIsTaken,TestBaselineWithNoSiteMeasurementEndsWithTheLoadAtItsFloor,TestBaselineThatStopsSteadyingAtALaterStepEndsNotReady,TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals
+    - internal/commission/baseline_internal_test.go::TestBaselinePairBracketsAndAgreesWithinTheStep
+  artifact_version: 61fccf1bdcd5948a6f299c5bf534c8b0dc64f482
+attested_by: crun-4db9cfcf8b879de0
+links:
+  - target: SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT.C1
+    type: satisfies

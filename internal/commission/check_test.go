@@ -532,7 +532,10 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 		after time.Duration // how long after the stop the check begins
 	}{
 		{"well inside the minimum off time", 30 * time.Second},
-		{"one second short of the minimum off time", minOff - time.Second},
+		// The baseline is taken before the first command and can take up to
+		// two report intervals, so a check begun closer than that to the end of
+		// the minimum off time may find it passed by the first command.
+		{"two report intervals short of the minimum off time", minOff - 20*time.Second},
 		{"just past the minimum off time", minOff + time.Second},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -584,6 +587,38 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 				t.Errorf("the charge point is left with a limit of %v A, want no more than the floor", got)
 			}
 		})
+	}
+}
+
+// REQ-PROTECTION-STATE-UNKNOWN-001.C2: a check begun one second short of the
+// minimum off time sends no command at or above the floor before the minimum
+// off time has passed since the stop, however long the baseline takes.
+func TestCheckBeginNearTheEndOfTheMinimumOffTimeSendsNothingEarly(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger, near or over 1s on a CI runner; runs in the daily full run and on demand")
+	}
+	const minOff = time.Minute
+	r := newRig(t, pauseLine, pauseLine+"    protections:\n      min_off: 1m\n")
+	r.settle()
+	stopAt := r.stopLoad(t)
+	r.sleep(minOff - time.Second)
+	rec := r.check(context.Background(), nil)
+	r.settle()
+	if !rec.Passed {
+		t.Fatalf("the check did not pass: %v\n%+v", kinds(rec), rec.Findings)
+	}
+	sent := 0
+	for _, x := range commandsAt(t, r.cp) {
+		if x.a < floorA {
+			continue
+		}
+		sent++
+		if x.at.Sub(stopAt) < minOff {
+			t.Errorf("a command of %v A was sent %s after the stop, inside the minimum off time of %s", x.a, x.at.Sub(stopAt), minOff)
+		}
+	}
+	if sent == 0 {
+		t.Fatal("the check commanded nothing")
 	}
 }
 

@@ -2,11 +2,11 @@ id: SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT.C1
 type: criterion
 title: A commissioning baseline is taken once the reported draw has caught up
 status: active
-version: 1
+version: 5
 measurement_type: binary
 verification: test
 text: |
-  A commissioning step's baseline is taken only once the load's reported draw has caught up with its physical draw, bounded in time and ending as not ready when it does not. Proven by a unit test with a report older than the physical draw that fails before the change and passes after, and by repeating the commissioning of a simulated charger on the simulated site sixty times under the race detector with no failure. Out of scope: the control loop's and the view's pairing of reports with the site measurement.
+  A commissioning step's baseline is taken only once two consecutive load reports that bracket the site measurement agree within the configured step, and the baseline's reported draw is the later of the two. The wait is bounded by the site measurement's maximum age plus two report intervals from the start of each baseline wait, and ends as not ready, with the load at no more than its floor, when no agreeing pair arrives in that bound; a site measurement that goes stale ends the check through its existing interruption, also with the load at no more than its floor. Proven by a commissioning run against a simulated charger on the virtual clock, with positive (a draw that begins after the latest report is not read as idle, and the step passes), near-miss (reports a little over one step apart give no baseline and the check ends not ready) and boundary (reports exactly one step apart give a baseline) cases, which fails before the change and passes after, with the draw's start swept across the phases of the load's report interval so that a start just after a report is covered. Out of scope: the control loop's and the view's pairing of reports with the site measurement.
 links:
   - target: SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT
     type: criterion-of
