@@ -386,7 +386,7 @@ func phases(t *testing.T, r *run) {
 	all := r.step.all()
 	staleFrom := all[len(all)-1].at.Add(-2 * time.Minute).Add(50 * time.Second)
 	for _, s := range all {
-		w := s.cmd.W
+		w := s.cmd.W()
 		switch {
 		case s.at.After(staleFrom.Add(5 * time.Second)):
 			stale = math.Max(stale, w)
@@ -517,7 +517,7 @@ func TestRetainedReadingNeverActedOn(t *testing.T) {
 	}
 	r.clk.Advance(5 * time.Minute)
 	for _, s := range r.step.all() {
-		if s.cmd.W > 0 {
+		if s.cmd.W() > 0 {
 			t.Fatalf("at %s the load was given %v on a retained reading", s.at.Sub(t0), s.cmd)
 		}
 	}
@@ -581,7 +581,7 @@ func TestMinimumSetWithBatteryRunsThroughTheLink(t *testing.T) {
 	r.batteryScenario(t)
 	phases(t, r)
 	for _, s := range r.step.all() {
-		if s.cmd.W > 0 {
+		if s.cmd.W() > 0 {
 			if s.in.Site.Grid.Value != 0 || !(s.in.Site.Battery.Value < 0) {
 				t.Errorf("started at %s with the grid at %v W and the battery at %v W; want it started on the battery's charging with the grid balanced",
 					s.at.Sub(t0), s.in.Site.Grid.Value, s.in.Site.Battery.Value)
@@ -593,7 +593,7 @@ func TestMinimumSetWithBatteryRunsThroughTheLink(t *testing.T) {
 	all := r.step.all()
 	for i := 1; i < len(all); i++ {
 		s := all[i]
-		if s.cmd.W > 0 && s.cmd.W < all[i-1].cmd.W && s.in.Site.Battery.Value > 0 && s.in.Site.Grid.Value <= 0 {
+		if s.cmd.W() > 0 && s.cmd.W() < all[i-1].cmd.W() && s.in.Site.Battery.Value > 0 && s.in.Site.Grid.Value <= 0 {
 			cutOnDischarge = true
 		}
 	}

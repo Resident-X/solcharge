@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: An on/off load runs through its own controller and the shared protection gate, judged on its real on draw
 status: active
-version: 1
+version: 2
 text: |-
   Supply the on/off load kind's controller through the per-kind seam: it starts only on surplus that has sustained its expected on draw, declared until it has run and learned after, holds and stops on the import and time bounds, and sends every command through the shared protection gate so its declared protections hold under flickering surplus and restarts.
 links:
@@ -55,6 +55,14 @@ links:
     type: targets
   - target: SOL-MULTI-LOAD-PER-KIND-CORE
     type: depends-on
+  - target: REQ-CAP-REDUCTION-001.C1
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C2
+    type: targets
+  - target: OBL-SAFETY-001.C1
+    type: targets
+  - target: OBL-SAFETY-001.C12
+    type: targets
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C5
     class: new-condition

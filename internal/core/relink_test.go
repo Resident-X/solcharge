@@ -33,14 +33,14 @@ func TestRelinkDropsSurplusEvidence(t *testing.T) {
 			if relinkAt > 0 && at == relinkAt {
 				link = now // a brief break: a new link, reporting at once
 			}
-			d, next := c.Decide(coretest.Cfg, on(drawing(now, st.Command.W), link), st, now)
-			if relinkAt > 0 && at == relinkAt && (!d.Command.None || d.Binding != core.BindingLost) {
+			d, next := c.Decide(coretest.Cfg, on(drawing(now, st.Command.W()), link), st, now)
+			if relinkAt > 0 && at == relinkAt && (!d.Command.None() || d.Binding != core.BindingLost) {
 				t.Errorf("the decision on the new link: %+v, want it fed to the loss rule", d)
 			}
 			st = next
-			if d.Command.W > 0 {
-				if relinkAt > 0 && d.Command.W > floor {
-					t.Errorf("started at %v W, above the %v W floor", d.Command.W, floor)
+			if d.Command.W() > 0 {
+				if relinkAt > 0 && d.Command.W() > floor {
+					t.Errorf("started at %v W, above the %v W floor", d.Command.W(), floor)
 				}
 				return at
 			}
@@ -68,17 +68,17 @@ func TestRelinkResumesAtNoMoreThanFloor(t *testing.T) {
 	link := coretest.T0
 	now := coretest.At(15 * time.Second)
 	d, st := c.Decide(coretest.Cfg, on(drawing(now, 5000), link), st, now)
-	if d.Command.None || d.Command.W < floor {
+	if d.Command.None() || d.Command.W() < floor {
 		t.Fatalf("on its first link: %+v", d)
 	}
 	now = coretest.At(20 * time.Second)
 	in := drawing(now, 5000)
 	in.Link = time.Time{} // no link reported: not a new establishment
-	if d, st = c.Decide(coretest.Cfg, in, st, now); d.Command.None {
+	if d, st = c.Decide(coretest.Cfg, in, st, now); d.Command.None() {
 		t.Errorf("with no link reported: %+v, want it commanded as before", d)
 	}
 	now = coretest.At(25 * time.Second)
-	if d, st = c.Decide(coretest.Cfg, on(drawing(now, 5000), link), st, now); d.Command.None {
+	if d, st = c.Decide(coretest.Cfg, on(drawing(now, 5000), link), st, now); d.Command.None() {
 		t.Errorf("on the same link again: %+v, want it commanded as before", d)
 	}
 	link2 := coretest.At(28 * time.Second)
@@ -86,16 +86,16 @@ func TestRelinkResumesAtNoMoreThanFloor(t *testing.T) {
 	run := on(drawing(now, 5000), link2)
 	run.RunState = protect.Running
 	run.Site.Grid = coretest.R(-9000, now)
-	if d, st = c.Decide(coretest.Cfg, run, st, now); !d.Command.None || !d.Conditions.Lost {
+	if d, st = c.Decide(coretest.Cfg, run, st, now); !d.Command.None() || !d.Conditions.Lost {
 		t.Fatalf("on a new link: %+v, want a lost decision", d)
 	}
 	for k := 1; k <= 3; k++ {
 		now = now.Add(5 * time.Second)
-		run = on(drawing(now, st.Command.W), link2)
+		run = on(drawing(now, st.Command.W()), link2)
 		run.RunState = protect.Running
 		run.Site.Grid = coretest.R(-9000, now)
 		d, st = c.Decide(coretest.Cfg, run, st, now)
-		if k == 1 && (d.Command.None || d.Command.W > floor) {
+		if k == 1 && (d.Command.None() || d.Command.W() > floor) {
 			t.Errorf("its return on the new link: %+v, want it at no more than its %v W floor", d, floor)
 		}
 	}
@@ -110,18 +110,18 @@ func TestRelinkTrackedAsLost(t *testing.T) {
 	now := coretest.At(5 * time.Second)
 	in := on(drawing(now, 3000), link)
 	in.RunState = protect.Running
-	rec := cfg.Track(core.Record{}, in, core.Command{W: 3000}, now)
+	rec := cfg.Track(core.Record{}, in, core.Level(3000), now)
 	if !rec.Held() {
 		t.Fatalf("running on its first link: %+v, want it held running", rec)
 	}
 	now = coretest.At(10 * time.Second)
 	in = on(drawing(now, 3000), now)
 	in.RunState = protect.Running
-	rec = cfg.Track(rec, in, core.Command{W: 3000}, now)
+	rec = cfg.Track(rec, in, core.Level(3000), now)
 	if !rec.Lost || rec.Held() {
 		t.Errorf("on a new link: %+v, want a lost stretch", rec)
 	}
-	if again := cfg.Track(rec, in, core.Command{W: 3000}, now); again.Lost {
+	if again := cfg.Track(rec, in, core.Level(3000), now); again.Lost {
 		t.Errorf("the new link tracked again: %+v, want it returned", again)
 	}
 	if !core.Relinked(coretest.T0, now) || core.Relinked(time.Time{}, now) || core.Relinked(now, time.Time{}) ||

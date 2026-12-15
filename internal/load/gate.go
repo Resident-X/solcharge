@@ -253,6 +253,15 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 	for i := range f.drv {
 		v := view{rep: snap.reps[i]}
 		v.cfg = f.inst.CoreConfig(i, v.rep.Voltage, now)
+		if f.shaped != nil {
+			v.cfg = f.shaped(v.cfg)
+		}
+		// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a configuration the
+		// kind cannot be commanded under is refused here, as the core's
+		// controller refuses it, so the gate emits only what its kind can give.
+		if err := v.cfg.CheckKind(); err != nil {
+			panic("load: " + err.Error())
+		}
 		if i == 0 {
 			p.siteFresh = v.cfg.SiteFresh(snap.inputs(v.rep).Site, now)
 		}
@@ -268,15 +277,15 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		}
 		st := &f.gate[i]
 		if st.rec.Protect.Begun.IsZero() && !st.rec.Lost {
-			st.inForce = Command{Kind: Level}
+			st.inForce = offOf(v.cfg.Levels())
 		}
 		returning := st.rec.Lost
 		if !returning {
 			st.lostW = 0
 		}
-		st.rec = v.cfg.Track(st.rec, in, st.inForce.Core(), now)
+		st.rec = v.cfg.Track(st.rec, in, st.inForce.Core(v.cfg.Levels()), now)
 		if st.rec.Lost && !returning {
-			st.lostW, st.inForce = st.inForce.draw(), Command{Kind: Level}
+			st.lostW, st.inForce = st.inForce.draw(), offOf(v.cfg.Levels())
 		}
 		v.countedA = f.inst.AmpsAt(i, math.Max(math.Max(st.inForce.draw(), st.lostW), v.countW), v.rep.Voltage, now)
 		p.totalA += v.countedA
@@ -290,6 +299,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reason, bool) {
 	v, st := p.loads[i], p.f.gate[i]
 	floor := v.cfg.Load.FloorW
+	lv := v.cfg.Levels()
 	in := st.inForce
 	// DEC-LAYERED-PURE-DECISION-CORE: a load runs only while the one record
 	// holds it running; any other is off, so a command to run it is a start,
@@ -340,18 +350,23 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 	}
 	if issued.Kind == Keep || !(w > base) {
 		p.count(i, w)
-		return issued.at(w), reason, running
+		return issued.at(lv, w), reason, running
 	}
 	if r := p.refuse(i, w, exempt, covered, running); r != "" {
 		// A refused raise passes the command in force, at the level the load
 		// runs at; a refused start leaves the load off, never the command in
 		// force, which may be the start itself.
-		back := Command{Kind: Level}
+		back := offOf(lv)
 		switch {
 		case running && in.Kind != None && in.Kind != Keep:
-			back = in.at(base)
+			back = in.at(lv, base)
+		case running && lv.Kind == core.KindOnOff:
+			// The command in force was no level to hold at: an on/off load
+			// that runs is held as it runs, never given a level of the
+			// continuous kind, and never stopped by the refusal.
+			back = FromCore(lv.Settle(core.Hold(base), w))
 		case running:
-			back = back.at(base)
+			back = Command{Kind: Level}.at(lv, base)
 		case !st.rec.HeldStopped():
 			// Its link is not lost (a lost load is passed nothing above) and
 			// its run state is unknown, so it may be running: a command to
@@ -361,15 +376,15 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 			// even one still reporting running while it answers the stop the
 			// gate commanded, is passed off, never a level that would resume
 			// it (OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
-			back = Command{Kind: Keep, W: floor}
+			back = FromCore(lv.Settle(core.Hold(floor), w))
 		}
 		if back.draw() > w {
-			back = back.at(w)
+			back = back.at(lv, w)
 		}
 		return back, r, running
 	}
 	p.take(i, w)
-	return issued.at(w), reason, running
+	return issued.at(lv, w), reason, running
 }
 
 // holdAtFloor marks a passed zero to load i as one its driver applies by
@@ -471,7 +486,8 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 	if p.hold {
 		// The driver held the load at its floor: that is the command in
 		// force, and the one the core is told it received.
-		p.command, p.reason, p.level = Command{Kind: Level, W: v.cfg.Load.FloorW}, ReasonHeldAtFloor, p.floor
+		floorW := v.cfg.Load.FloorW
+		p.command, p.reason, p.level = FromCore(v.cfg.Levels().Settle(core.Level(floorW), floorW)), ReasonHeldAtFloor, p.floor
 	}
 	cmd := p.command
 	if cmd.Kind == None && st.rec.Lost {

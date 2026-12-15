@@ -36,7 +36,7 @@ var (
 func everyFieldSet(t *testing.T, now time.Time) core.State {
 	t.Helper()
 	prev := core.State{
-		Command: core.Command{W: 2000},
+		Command: core.Level(2000),
 		Run:     site.Run{Start: now.Add(-time.Minute), Last: now.Add(-10 * time.Second)},
 		Window:  site.Window{Samples: []site.Sample{{At: now.Add(-10 * time.Second), W: 2500, Mean: 2500}}},
 		Control: continuous.State{Commands: []continuous.Commanded{{At: now.Add(-2 * time.Minute), W: 2000}}},

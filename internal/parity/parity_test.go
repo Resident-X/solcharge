@@ -291,7 +291,7 @@ func TestShim(t *testing.T) {
 		{1559, OracleCommand{Kind: "charge", Amps: 6}},
 		{1560, OracleCommand{Kind: "charge", Amps: 6.5}},
 	} {
-		if got := InOracleTerms(core.Command{W: c.w}, k); got != c.want {
+		if got := InOracleTerms(core.Level(c.w), k); got != c.want {
 			t.Errorf("%v W: %+v, want %+v", c.w, got, c.want)
 		}
 	}
@@ -596,7 +596,7 @@ func TestShimCarriesRequestsAndDeviceState(t *testing.T) {
 			t.Errorf("%s, connected %v: run state %v, fault %v; want %v, %v", c.status, c.connected, in.RunState, in.Fault, c.run, c.fault)
 		}
 	}
-	if got := InOracleTerms(core.Command{W: 1440, Keep: true}, k); got != (OracleCommand{Kind: "none"}) {
+	if got := InOracleTerms(core.Hold(1440), k); got != (OracleCommand{Kind: "none"}) {
 		t.Errorf("a command that keeps whether the load runs: %+v, want none", got)
 	}
 }
@@ -684,12 +684,12 @@ func TestShimMapsTheLinkAndFailSafe(t *testing.T) {
 	}{{ticks[0].Now, true, false}, {ticks[0].Now, true, true}, {ticks[0].Now, true, true}, {ticks[3].Now, false, false}} {
 		r := recs[i]
 		if r.in.LastReport != want.report || r.in.FailSafeConfirmed != want.confirmed ||
-			r.core.Command.None != want.lost {
+			r.core.Command.None() != want.lost {
 			t.Errorf("tick %d: last report %s, fail-safe confirmed %v, decision %+v; want %s, %v, lost %v", i,
 				r.in.LastReport, r.in.FailSafeConfirmed, r.core, want.report, want.confirmed, want.lost)
 		}
 	}
-	if got := InOracleTerms(core.Command{None: true}, k); got != none {
+	if got := InOracleTerms(core.NoCommand(), k); got != none {
 		t.Errorf("a lost decision: %+v, want none", got)
 	}
 }
@@ -875,7 +875,7 @@ func TestHarnessReanchorsTheCoreToTheFollowedCommand(t *testing.T) {
 		}
 		s := h.tests[ft].byKey["day"]
 		for _, o := range s.check.Seen() {
-			out = append(out, o.Prev.W)
+			out = append(out, o.Prev.W())
 		}
 		ft.end()
 		return out
@@ -920,13 +920,13 @@ func TestReanchorSetsTheLoadsCommand(t *testing.T) {
 	s.follow(cfg, in, tick(2, OracleCommand{Kind: "none"}, 0)) // sends nothing: the load keeps 10 A
 	s.reanchor(tick(3, charge10, 0))
 	want := []continuous.Commanded{{W: 0}, {At: k.Now, W: 2300}}
-	if s.state.Command != (core.Command{W: 2300}) || !s.state.SentAt.Equal(k.Now) || !slices.Equal(s.state.Control.Commands, want) {
+	if s.state.Command != (core.Level(2300)) || !s.state.SentAt.Equal(k.Now) || !slices.Equal(s.state.Control.Commands, want) {
 		t.Errorf("re-anchored to %+v sent %v, record %v; want 2300 W sent at %v, record %v",
 			s.state.Command, s.state.SentAt, s.state.Control.Commands, k.Now, want)
 	}
 	// The core holds 2300 W, 10 A at 230 V; at 236 V that is 9.75 A, a step
 	// below. The load still follows 10 A: 2360 W at 236 V.
-	s.state = core.State{Command: core.Command{W: 2300}}
+	s.state = core.State{Command: core.Level(2300)}
 	k4 := tick(4, charge10, 0)
 	k4.VoltageV = 236
 	if got := InOracleTerms(s.state.Command, k4); got.Amps != 9 {
@@ -934,7 +934,7 @@ func TestReanchorSetsTheLoadsCommand(t *testing.T) {
 	}
 	s.reanchor(k4)
 	want = []continuous.Commanded{{W: 0}, {At: k.Now, W: 2360}}
-	if s.state.Command.W != 2360 || !slices.Equal(s.state.Control.Commands, want) || !Same(charge10, InOracleTerms(s.state.Command, k4)) {
+	if s.state.Command.W() != 2360 || !slices.Equal(s.state.Control.Commands, want) || !Same(charge10, InOracleTerms(s.state.Command, k4)) {
 		t.Errorf("at 236 V re-anchored to %+v, record %v; want 2360 W, record %v", s.state.Command, s.state.Control.Commands, want)
 	}
 	// A cut to 6 A sent at 236 V: within the response time the record holds
@@ -947,7 +947,7 @@ func TestReanchorSetsTheLoadsCommand(t *testing.T) {
 	k6.VoltageV = 240
 	s.reanchor(k6)
 	want = []continuous.Commanded{{At: k.Now, W: 2400}, {At: k5.Now, W: 1440}}
-	if s.state.Command.W != 1440 || !slices.Equal(s.state.Control.Commands, want) {
+	if s.state.Command.W() != 1440 || !slices.Equal(s.state.Control.Commands, want) {
 		t.Errorf("at 240 V re-anchored to %+v, record %v; want 1440 W, record %v", s.state.Command, s.state.Control.Commands, want)
 	}
 }

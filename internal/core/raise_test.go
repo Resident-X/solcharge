@@ -40,20 +40,20 @@ func TestRiseNeedsPersistedSurplus(t *testing.T) {
 			l.SurplusW = c.surplusW
 			if c.wantW < 0 {
 				l.Run(c.wait)
-				if l.D.Command.W != 2000 {
-					t.Fatalf("raised to %v W on %v W of surplus", l.D.Command.W, c.surplusW)
+				if l.D.Command.W() != 2000 {
+					t.Fatalf("raised to %v W on %v W of surplus", l.D.Command.W(), c.surplusW)
 				}
 				return
 			}
 			// The first sample showing the new surplus arrives at the first
 			// tick, so the evidence has lasted wait at the tick wait later.
 			first := l.Tick()
-			if first.Command.W != 2000 {
+			if first.Command.W() != 2000 {
 				t.Fatalf("raised on the first sample: %+v", first)
 			}
 			took := l.Until(c.wait+time.Minute, core.BindingNoSustainedSurplus)
-			if took != c.wait || l.D.Command.W != c.wantW {
-				t.Fatalf("rose to %v W %s after the surplus appeared, want %v W after %s", l.D.Command.W, took, c.wantW, c.wait)
+			if took != c.wait || l.D.Command.W() != c.wantW {
+				t.Fatalf("rose to %v W %s after the surplus appeared, want %v W after %s", l.D.Command.W(), took, c.wantW, c.wait)
 			}
 		})
 	}
@@ -68,7 +68,7 @@ func TestRiseBoundedByLatestMeasurement(t *testing.T) {
 	l := coretest.Steady(t, coretest.Cfg)
 	margin := coretest.Cfg.Control.ExportMarginW
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if latest := o.In.LoadDraw.Value - o.In.Site.Grid.Value - margin; o.Raise() && o.Command.W > latest {
+		if latest := o.In.LoadDraw.Value - o.In.Site.Grid.Value - margin; o.Raise() && o.Command.W() > latest {
 			return fmt.Sprintf("raised above the %v W the latest measurement supports with the margin", latest)
 		}
 		return ""
@@ -78,12 +78,12 @@ func TestRiseBoundedByLatestMeasurement(t *testing.T) {
 	// measurement shows only 3050 W.
 	l.CapW, l.SurplusW = 1000, 6200
 	l.Run(40 * time.Second)
-	if l.D.Command.W != 2000 || l.D.Binding != core.BindingUnconfirmed {
+	if l.D.Command.W() != 2000 || l.D.Binding != core.BindingUnconfirmed {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.CapW, l.SurplusW = math.Inf(1), 3050
 	d := l.Tick()
-	if d.Command.W != 2900 || d.Binding != core.BindingLatest {
+	if d.Command.W() != 2900 || d.Binding != core.BindingLatest {
 		t.Errorf("after 40 s of 6200 W and a latest 3050 W: %+v, want 2900 W naming %s", d, core.BindingLatest)
 	}
 }
@@ -100,8 +100,8 @@ func TestRiseNeedsEverySampleOfItsEvidence(t *testing.T) {
 	l.Tick()
 	l.SurplusW = 3150
 	took := l.Until(time.Minute, core.BindingNoSustainedSurplus)
-	if took != 25*time.Second || l.D.Command.W != 3000 {
-		t.Fatalf("rose to %v W %s after the dip, want 3000 W 20 s after the first sample after it", l.D.Command.W, took)
+	if took != 25*time.Second || l.D.Command.W() != 3000 {
+		t.Fatalf("rose to %v W %s after the dip, want 3000 W 20 s after the first sample after it", l.D.Command.W(), took)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestRiseStopsAtTheMaximum(t *testing.T) {
 	l := coretest.Steady(t, coretest.Cfg)
 	l.SurplusW = 20000
 	l.Run(3 * time.Minute)
-	if l.D.Command.W != coretest.Cfg.Control.MaxW || l.D.Binding != core.BindingMaximum {
+	if l.D.Command.W() != coretest.Cfg.Control.MaxW || l.D.Binding != core.BindingMaximum {
 		t.Fatalf("%+v, want the %v W maximum named", l.D, coretest.Cfg.Control.MaxW)
 	}
 }
@@ -134,8 +134,8 @@ func TestStartNeedsSustainedFloor(t *testing.T) {
 		l := coretest.NewLoop(t, coretest.Cfg)
 		dip(l)
 		took := l.Until(5*time.Minute, core.BindingNoSustainedSurplus)
-		if took != 65*time.Second || l.D.Command.W != 2800 {
-			t.Fatalf("started at %v W %s after the dip, want 2800 W 60 s after the first sample after it", l.D.Command.W, took)
+		if took != 65*time.Second || l.D.Command.W() != 2800 {
+			t.Fatalf("started at %v W %s after the dip, want 2800 W 60 s after the first sample after it", l.D.Command.W(), took)
 		}
 	})
 	t.Run("a grid allowance covers the dip", func(t *testing.T) {
@@ -143,22 +143,22 @@ func TestStartNeedsSustainedFloor(t *testing.T) {
 		l.AllowanceW = 800 // 1000 W of surplus and 800 W from the grid keep the floor
 		dip(l)
 		took := l.Until(5*time.Minute, core.BindingNoSustainedSurplus)
-		if started := l.Now.Sub(coretest.T0); started != 65*time.Second || l.D.Command.W != coretest.Cfg.Load.FloorW {
+		if started := l.Now.Sub(coretest.T0); started != 65*time.Second || l.D.Command.W() != coretest.Cfg.Load.FloorW {
 			t.Fatalf("started at %v W at +%s (%s after the dip), want the floor at +65 s, 60 s after the first sample",
-				l.D.Command.W, started, took)
+				l.D.Command.W(), started, took)
 		}
 	})
 	t.Run("the allowance is not surplus", func(t *testing.T) {
 		l := coretest.NewLoop(t, coretest.Cfg)
 		l.AllowanceW, l.SurplusW = 1000, 1000 // the floor needs 1400 W less the 1000 W allowance, plus the margin
 		l.Run(5 * time.Minute)
-		if l.D.Command.W != 0 && l.D.Command.W != coretest.Cfg.Load.FloorW {
-			t.Fatalf("started at %v W on 1000 W of surplus", l.D.Command.W)
+		if l.D.Command.W() != 0 && l.D.Command.W() != coretest.Cfg.Load.FloorW {
+			t.Fatalf("started at %v W on 1000 W of surplus", l.D.Command.W())
 		}
 		l = coretest.NewLoop(t, coretest.Cfg)
 		l.AllowanceW, l.SurplusW = 0, 1400 // 1300 W with the margin: below the floor
 		l.Run(5 * time.Minute)
-		if l.D.Command.W != 0 || l.D.Binding != core.BindingNoSustainedSurplus {
+		if l.D.Command.W() != 0 || l.D.Binding != core.BindingNoSustainedSurplus {
 			t.Fatalf("started on 1400 W of surplus with no allowance: %+v", l.D)
 		}
 	})
@@ -208,14 +208,14 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 			l.Run(2 * time.Minute) // no surplus
 			l.SurplusW = 3000
 			for range int(c.surplusFor / (5 * time.Second)) {
-				if d := l.Tick(); d.Command.W != 0 || d.Binding != core.BindingUnavailable {
+				if d := l.Tick(); d.Command.W() != 0 || d.Binding != core.BindingUnavailable {
 					t.Fatalf("while unavailable: %+v", d)
 				}
 			}
 			l.Available, l.MeterOff = true, false
 			took := l.Until(5*time.Minute, core.BindingNoSustainedSurplus)
-			if took != c.wait || l.D.Command.W != 2800 {
-				t.Fatalf("started at %v W %s after becoming available, want 2800 W after %s", l.D.Command.W, took, c.wait)
+			if took != c.wait || l.D.Command.W() != 2800 {
+				t.Fatalf("started at %v W %s after becoming available, want 2800 W after %s", l.D.Command.W(), took, c.wait)
 			}
 		})
 	}
@@ -242,19 +242,19 @@ func TestPlugInAgainAfterRunningStartsAtOnce(t *testing.T) {
 			l := coretest.NewLoop(t, coretest.Cfg)
 			l.SurplusW = 3000
 			l.Run(3 * time.Minute)
-			if l.D.Command.W != 2800 || l.Changes != 1 {
+			if l.D.Command.W() != 2800 || l.Changes != 1 {
 				t.Fatalf("setup: %+v after %d changes", l.D, l.Changes)
 			}
 			l.Available, l.MeterOff = false, c.silent
 			for range int(10 * time.Minute / (5 * time.Second)) {
-				if d := l.Tick(); d.Command.W != 0 || d.Binding != core.BindingUnavailable {
+				if d := l.Tick(); d.Command.W() != 0 || d.Binding != core.BindingUnavailable {
 					t.Fatalf("while unplugged: %+v", d)
 				}
 			}
 			l.Available, l.MeterOff = true, false
 			took := l.Until(5*time.Minute, core.BindingNoSustainedSurplus)
-			if took != 5*time.Second || l.D.Command.W != 2800 {
-				t.Fatalf("started at %v W %s after plug-in, want 2800 W at the first tick", l.D.Command.W, took)
+			if took != 5*time.Second || l.D.Command.W() != 2800 {
+				t.Fatalf("started at %v W %s after plug-in, want 2800 W at the first tick", l.D.Command.W(), took)
 			}
 		})
 	}
@@ -282,25 +282,25 @@ func TestMeasurementInsideResponseTimeNeverConfirms(t *testing.T) {
 			l.Tick()
 			l.SurplusW = 3000
 			l.Until(5*time.Minute, core.BindingNoSustainedSurplus)
-			if l.D.Command.W != c.Load.FloorW {
-				t.Fatalf("setup: started at %v W", l.D.Command.W)
+			if l.D.Command.W() != c.Load.FloorW {
+				t.Fatalf("setup: started at %v W", l.D.Command.W())
 			}
 			// The load draws the floor from the next tick, measured at every
 			// tick; the first reading more than resp after the start confirms it.
 			start, confirm := l.Now, resp+5*time.Second
-			for l.D.Command.W == c.Load.FloorW && l.Now.Sub(start) < 2*time.Minute {
+			for l.D.Command.W() == c.Load.FloorW && l.Now.Sub(start) < 2*time.Minute {
 				l.Tick()
 				want := core.BindingNoSustainedSurplus
 				if l.Now.Sub(start) < confirm {
 					want = core.BindingUnconfirmed
 				}
-				if l.D.Command.W == c.Load.FloorW && l.D.Binding != want {
+				if l.D.Command.W() == c.Load.FloorW && l.D.Binding != want {
 					t.Fatalf("at +%s: %+v, want the floor held naming %s", l.Now.Sub(start), l.D, want)
 				}
 			}
-			if took := l.Now.Sub(start); took != confirm+30*time.Second || l.D.Command.W != 2800 {
+			if took := l.Now.Sub(start); took != confirm+30*time.Second || l.D.Command.W() != 2800 {
 				t.Fatalf("rose to %v W %s after the start, want 2800 W %s after it: 28 s of evidence from the confirming reading",
-					l.D.Command.W, took, confirm+30*time.Second)
+					l.D.Command.W(), took, confirm+30*time.Second)
 			}
 		})
 	}
@@ -321,15 +321,15 @@ func TestResponseTimeHoldsWithASlowSiteMeter(t *testing.T) {
 	// its floor, since +1400 W needs 70 s.
 	l.Until(5*time.Minute, "")
 	start := l.Now
-	if l.D.Command.W != c.Load.FloorW || start != coretest.At(80*time.Second) {
+	if l.D.Command.W() != c.Load.FloorW || start != coretest.At(80*time.Second) {
 		t.Fatalf("setup: %+v at +%s", l.D, start.Sub(coretest.T0))
 	}
 	for _, want := range []core.Binding{core.BindingUnconfirmed, core.BindingUnconfirmed, core.BindingNoSustainedSurplus} {
-		if d := l.Tick(); d.Command.W != c.Load.FloorW || d.Binding != want {
+		if d := l.Tick(); d.Command.W() != c.Load.FloorW || d.Binding != want {
 			t.Fatalf("%s after the start: %+v, want the floor held naming %s", l.Now.Sub(start), d, want)
 		}
 	}
-	if d := l.Tick(); d.Command.W != 2800 {
+	if d := l.Tick(); d.Command.W() != 2800 {
 		t.Fatalf("at the next site measurement, 20 s after the start: %+v, want 2800 W", d)
 	}
 }
@@ -343,7 +343,7 @@ func TestRiseJudgedOncePerSiteMeasurement(t *testing.T) {
 	c.Site.MaxGap = 25 * time.Second
 	l := coretest.Steady(t, c)
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Command.W > 0 && o.Prev.W > 0 && !o.In.Site.Grid.Received.Equal(o.Now) {
+		if o.Raise() && o.Command.W() > 0 && o.Prev.W() > 0 && !o.In.Site.Grid.Received.Equal(o.Now) {
 			return "raised with no new site measurement"
 		}
 		return ""
@@ -355,9 +355,9 @@ func TestRiseJudgedOncePerSiteMeasurement(t *testing.T) {
 	l.SurplusW = 2650 // +500 W needs 10 s: shown first at the next site measurement, 20 s on
 	l.Run(20 * time.Second)
 	took := l.Until(time.Minute, "")
-	if took != 20*time.Second || l.D.Command.W != 2500 {
+	if took != 20*time.Second || l.D.Command.W() != 2500 {
 		t.Fatalf("rose to %v W %s after the first site measurement of the surplus, want 2500 W at the next one, 20 s on",
-			l.D.Command.W, took)
+			l.D.Command.W(), took)
 	}
 }
 
@@ -377,8 +377,8 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 		l := coretest.NewLoop(t, c)
 		l.MeterEvery, l.SurplusW = 20*time.Second, 3000
 		l.Until(5*time.Minute, "")
-		if l.D.Command.W != 2800 {
-			t.Fatalf("setup: started at %v W", l.D.Command.W)
+		if l.D.Command.W() != 2800 {
+			t.Fatalf("setup: started at %v W", l.D.Command.W())
 		}
 		return l, l.Now
 	}
@@ -395,10 +395,10 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 		for l.Now.Before(until) || l.Now.Sub(coretest.T0)%l.MeterEvery != 0 {
 			l.Tick()
 		}
-		hi := l.D.Command.W
+		hi := l.D.Command.W()
 		l.SurplusW = 3000
 		for range 12 {
-			hi = math.Max(hi, l.Tick().Command.W)
+			hi = math.Max(hi, l.Tick().Command.W())
 		}
 		return hi
 	}
@@ -420,7 +420,7 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 		l, _ := started(t)
 		l.MeterEvery, l.CapW, l.SurplusW = 0, 1600, 9000 // it draws 1600 W of its 2800 W
 		for range 8 {                                    // 40 s: under the time that caps its offer
-			if d := l.Tick(); d.Command.W != 2800 || d.Binding != core.BindingUnconfirmed {
+			if d := l.Tick(); d.Command.W() != 2800 || d.Binding != core.BindingUnconfirmed {
 				t.Fatalf("a load not following its change: %+v", d)
 			}
 		}
@@ -437,7 +437,7 @@ func TestUnderdrawCapsTheOffer(t *testing.T) {
 		l := coretest.NewLoop(t, coretest.Cfg)
 		l.SurplusW = 6200
 		l.Run(3 * time.Minute)
-		if l.D.Command.W != 6000 {
+		if l.D.Command.W() != 6000 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		return l
@@ -446,16 +446,16 @@ func TestUnderdrawCapsTheOffer(t *testing.T) {
 		l := high(t)
 		l.CapW = 3000 // the load takes only 3000 W from the next tick
 		for k := range 9 {
-			if d := l.Tick(); d.Command.W != 6000 || d.Binding != core.BindingUnconfirmed {
+			if d := l.Tick(); d.Command.W() != 6000 || d.Binding != core.BindingUnconfirmed {
 				t.Fatalf("%d s into the under-draw: %+v", 5*k, d)
 			}
 		}
 		d := l.Tick() // 45 s since the first reading showed it
-		if d.Command.W != 3400 || d.Binding != core.BindingHeadroom {
+		if d.Command.W() != 3400 || d.Binding != core.BindingHeadroom {
 			t.Fatalf("after 45 s drawing 3000 W: %+v, want 3400 W naming %s", d, core.BindingHeadroom)
 		}
 		for range 24 {
-			if d := l.Tick(); d.Command.W > l.In.LoadDraw.Value+coretest.Cfg.Control.HeadroomW || d.Binding != core.BindingHeadroom {
+			if d := l.Tick(); d.Command.W() > l.In.LoadDraw.Value+coretest.Cfg.Control.HeadroomW || d.Binding != core.BindingHeadroom {
 				t.Fatalf("while capped: %+v on a measured %v W", d, l.In.LoadDraw.Value)
 			}
 		}
@@ -464,7 +464,7 @@ func TestUnderdrawCapsTheOffer(t *testing.T) {
 		l := high(t)
 		l.CapW = 5700 // 300 W short: within the tolerance
 		l.Run(3 * time.Minute)
-		if l.D.Command.W != 6000 || l.SawBindings[core.BindingHeadroom] {
+		if l.D.Command.W() != 6000 || l.SawBindings[core.BindingHeadroom] {
 			t.Fatalf("a load within the tolerance was capped: %+v", l.D)
 		}
 	})
@@ -483,7 +483,7 @@ func TestRaisesResumeAfterUnderdraw(t *testing.T) {
 	l.Run(3 * time.Minute)
 	l.CapW = 3000
 	l.Run(50 * time.Second)
-	if l.D.Command.W != 3400 || l.D.Binding != core.BindingHeadroom {
+	if l.D.Command.W() != 3400 || l.D.Binding != core.BindingHeadroom {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	capped := l.Now
@@ -491,17 +491,17 @@ func TestRaisesResumeAfterUnderdraw(t *testing.T) {
 	for l.D.Binding == core.BindingHeadroom && l.Now.Sub(capped) < time.Minute {
 		l.Tick()
 	}
-	if cleared := l.Now.Sub(capped); cleared != 15*time.Second || l.D.Command.W != 3400 {
+	if cleared := l.Now.Sub(capped); cleared != 15*time.Second || l.D.Command.W() != 3400 {
 		t.Fatalf("the cap cleared %s after it took effect: %+v, want the command held at 15 s", cleared, l.D)
 	}
 	// +2600 W needs 52 s, from the first trusted sample after the cap: the
 	// tick at 55 s after it.
 	took := l.Until(2*time.Minute, core.BindingNoSustainedSurplus)
-	if took != 55*time.Second || l.D.Command.W != 6000 {
-		t.Fatalf("rose to %v W %s after the cap cleared, want 6000 W after 55 s", l.D.Command.W, took)
+	if took != 55*time.Second || l.D.Command.W() != 6000 {
+		t.Fatalf("rose to %v W %s after the cap cleared, want 6000 W after 55 s", l.D.Command.W(), took)
 	}
 	l.Run(2 * time.Minute)
-	if l.D.Command.W != 6000 || l.D.Binding == core.BindingHeadroom {
+	if l.D.Command.W() != 6000 || l.D.Binding == core.BindingHeadroom {
 		t.Fatalf("after the cap: %+v", l.D)
 	}
 }
@@ -524,7 +524,7 @@ func TestDipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T) {
 func dipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T, cfg core.Config) {
 	l := coretest.Steady(t, cfg)
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Prev.W == 3000 && o.Now.Before(l.LastChange.Add(35*time.Second)) {
+		if o.Raise() && o.Prev.W() == 3000 && o.Now.Before(l.LastChange.Add(35*time.Second)) {
 			return "raised across a dip seen only mid-change"
 		}
 		return ""
@@ -533,7 +533,7 @@ func dipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T, cfg core.Config) {
 	l.Run(10 * time.Second)
 	l.SurplusW = 4150 // supports 4000 W: +1000 W from 3000 W needs 20 s more
 	took := l.Until(time.Minute, core.BindingNoSustainedSurplus)
-	if l.D.Command.W != 3000 || took != 15*time.Second {
+	if l.D.Command.W() != 3000 || took != 15*time.Second {
 		t.Fatalf("setup: %+v %s after the 4150 W began", l.D, took)
 	}
 	// The two site measurements before the load's first reading more than
@@ -541,7 +541,7 @@ func dipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T, cfg core.Config) {
 	// no 4000 W and prompts no cut.
 	l.SurplusW = 3200
 	for range 2 {
-		if d := l.Tick(); d.Command.W != 3000 || d.Binding != core.BindingUnconfirmed {
+		if d := l.Tick(); d.Command.W() != 3000 || d.Binding != core.BindingUnconfirmed {
 			t.Fatalf("mid-change: %+v", d)
 		}
 	}
@@ -549,8 +549,8 @@ func dipSeenOnlyMidChangeBreaksRiseEvidence(t *testing.T, cfg core.Config) {
 	// Bridged, the 4150 W from before the change would raise at the first
 	// sample after the response; the rise instead waits 20 s from it.
 	took = l.Until(time.Minute, core.BindingNoSustainedSurplus)
-	if took != 25*time.Second || l.D.Command.W != 4000 {
-		t.Fatalf("rose to %v W %s after the dip, want 4000 W 20 s after the first sample after the response", l.D.Command.W, took)
+	if took != 25*time.Second || l.D.Command.W() != 4000 {
+		t.Fatalf("rose to %v W %s after the dip, want 4000 W 20 s after the first sample after the response", l.D.Command.W(), took)
 	}
 }
 
@@ -568,10 +568,10 @@ func TestRiseFollowsConfirmationWithoutFurtherWait(t *testing.T) {
 	l.Tick()
 	l.SurplusW = 4150 // supports 4000 W: +1000 W from 3000 W needs 20 s, from 5 s on
 	l.Until(time.Minute, core.BindingNoSustainedSurplus)
-	if l.D.Command.W != 3000 {
+	if l.D.Command.W() != 3000 {
 		t.Fatalf("setup: %+v", l.D)
 	}
-	if d := l.Tick(); d.Command.W != 4000 {
+	if d := l.Tick(); d.Command.W() != 4000 {
 		t.Fatalf("at the first reading confirming the rise, with 20 s of evidence for 4000 W: %+v", d)
 	}
 }
@@ -599,21 +599,21 @@ func dipSeenOnlyMidChangeBreaksStartEvidence(t *testing.T, cfg core.Config) {
 	l := coretest.NewLoop(t, cfg)
 	l.SurplusW = 3000
 	l.Run(3 * time.Minute)
-	if l.D.Command.W != 2800 {
+	if l.D.Command.W() != 2800 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.Available = false // switched off: the command goes to 0
 	l.Tick()
-	if l.D.Command.W != 0 || l.D.Binding != core.BindingUnavailable {
+	if l.D.Command.W() != 0 || l.D.Binding != core.BindingUnavailable {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.SurplusW = -2000 // seen only by the two site measurements mid-change
 	l.Run(10 * time.Second)
 	l.SurplusW, l.Available = 3000, true
 	took := l.Until(5*time.Minute, "")
-	if took != 65*time.Second || l.D.Command.W != 2800 {
+	if took != 65*time.Second || l.D.Command.W() != 2800 {
 		t.Fatalf("started at %v W %s after the switch-off took effect, want 2800 W after 65 s: the start time from the first sample after it",
-			l.D.Command.W, took)
+			l.D.Command.W(), took)
 	}
 }
 
@@ -636,20 +636,20 @@ func TestDipSeenOnlyWithDrawUnmeasuredBreaksStartEvidence(t *testing.T) {
 			l.Run(20 * time.Second)
 			l.MeterOff = true // the load's last reading, at 20 s, goes stale at 50 s
 			l.Run(25 * time.Second)
-			if l.D.Command.W != 0 {
+			if l.D.Command.W() != 0 {
 				t.Fatalf("setup: %+v", l.D)
 			}
 			l.SurplusW = -1000 // seen only by the site measurements at 50 and 55 s
 			for range 2 {
-				if d := l.Tick(); d.Command.W != 0 || d.Binding != core.BindingStale {
+				if d := l.Tick(); d.Command.W() != 0 || d.Binding != core.BindingStale {
 					t.Fatalf("at +%s with the draw unmeasured: %+v", l.Now.Sub(coretest.T0), d)
 				}
 			}
 			l.SurplusW, l.MeterOff = 3000, false // measured again from 60 s
 			l.Until(5*time.Minute, "")
-			if started := l.Now.Sub(coretest.T0); started != 120*time.Second || l.D.Command.W != 2800 {
+			if started := l.Now.Sub(coretest.T0); started != 120*time.Second || l.D.Command.W() != 2800 {
 				t.Fatalf("started at %v W at +%s, want 2800 W at +120 s: the start time from the first sample at 60 s",
-					l.D.Command.W, started)
+					l.D.Command.W(), started)
 			}
 		})
 	}
@@ -667,14 +667,14 @@ func TestStartNeedsMeasurementsCoveringTheStartTime(t *testing.T) {
 	l := coretest.NewLoop(t, c)
 	l.GridEvery, l.SurplusW = 25*time.Second, 3000
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Prev.W == 0 && o.In.Site.Grid.Received.Sub(coretest.At(25*time.Second)) < c.Control.StartTime {
+		if o.Raise() && o.Prev.W() == 0 && o.In.Site.Grid.Received.Sub(coretest.At(25*time.Second)) < c.Control.StartTime {
 			return "started on site measurements spanning less than the start time"
 		}
 		return ""
 	})
 	l.Until(5*time.Minute, "")
-	if started := l.Now.Sub(coretest.T0); started != 100*time.Second || l.D.Command.W != 2800 {
-		t.Fatalf("started at %v W at +%s, want 2800 W at +100 s: the measurements at 25 s to 100 s", l.D.Command.W, started)
+	if started := l.Now.Sub(coretest.T0); started != 100*time.Second || l.D.Command.W() != 2800 {
+		t.Fatalf("started at %v W at +%s, want 2800 W at +100 s: the measurements at 25 s to 100 s", l.D.Command.W(), started)
 	}
 }
 
@@ -687,26 +687,26 @@ func TestLateResponseHoldsFurtherRaises(t *testing.T) {
 	l := coretest.Steady(t, coretest.Cfg)
 	tol := coretest.Cfg.Control.ToleranceW
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Prev.W > 0 && o.In.LoadDraw.Value < o.Prev.W-tol {
-			return fmt.Sprintf("raised from %v W on a load measured at %v W", o.Prev.W, o.In.LoadDraw.Value)
+		if o.Raise() && o.Prev.W() > 0 && o.In.LoadDraw.Value < o.Prev.W()-tol {
+			return fmt.Sprintf("raised from %v W on a load measured at %v W", o.Prev.W(), o.In.LoadDraw.Value)
 		}
 		return ""
 	})
 	l.FollowLag = 30 * time.Second // the load keeps its old draw for 30 s after each change
 	l.SurplusW = 3150
 	l.Until(time.Minute, core.BindingNoSustainedSurplus)
-	if l.D.Command.W != 3000 {
+	if l.D.Command.W() != 3000 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	rose := l.Now
 	l.SurplusW = 9000
 	for l.Now.Sub(rose) < 30*time.Second {
-		if d := l.Tick(); d.Command.W != 3000 || d.Binding != core.BindingUnconfirmed {
+		if d := l.Tick(); d.Command.W() != 3000 || d.Binding != core.BindingUnconfirmed {
 			t.Fatalf("%s after the rise, the load still drawing 2000 W: %+v", l.Now.Sub(rose), d)
 		}
 	}
 	l.Until(2*time.Minute, "")
-	if l.D.Command.W <= 3000 || l.Now.Sub(rose) <= 30*time.Second {
+	if l.D.Command.W() <= 3000 || l.Now.Sub(rose) <= 30*time.Second {
 		t.Fatalf("after the load followed: %+v at %s", l.D, l.Now.Sub(rose))
 	}
 }
@@ -730,12 +730,12 @@ func TestLoadIgnoringAReductionIsUnconfirmed(t *testing.T) {
 	l.SurplusW = 4500
 	l.Until(5*time.Minute, "")
 	l.Run(3 * time.Minute)
-	if l.D.Command.W != 4300 {
+	if l.D.Command.W() != 4300 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.MeterOff = true
 	l.Until(time.Minute, "")
-	if l.D.Command.W != coretest.Cfg.Load.FloorW || l.D.Binding != core.BindingStale {
+	if l.D.Command.W() != coretest.Cfg.Load.FloorW || l.D.Binding != core.BindingStale {
 		t.Fatalf("with the meter silent: %+v, want the floor naming %s", l.D, core.BindingStale)
 	}
 	dropped := l.Now
@@ -747,14 +747,14 @@ func TestLoadIgnoringAReductionIsUnconfirmed(t *testing.T) {
 		if l.Now.Sub(dropped) <= coretest.Cfg.Site.Smooth && d.Binding == core.BindingNoSustainedSurplus {
 			want = d.Binding
 		}
-		if d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != want {
+		if d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding != want {
 			t.Fatalf("at +%s, the load drawing 4300 W of a %v W command: %+v, want the floor held naming %s",
 				l.Now.Sub(dropped), coretest.Cfg.Load.FloorW, d, want)
 		}
 	}
 	l.IgnoreW = 0 // it follows its floor at last
 	l.Until(5*time.Minute, "")
-	if l.D.Command.W <= coretest.Cfg.Load.FloorW {
+	if l.D.Command.W() <= coretest.Cfg.Load.FloorW {
 		t.Fatalf("after the load followed: %+v", l.D)
 	}
 }
@@ -769,15 +769,15 @@ func TestUnderdrawOfALoadThatNeverFollows(t *testing.T) {
 	l.CapW = 2000 // it never draws more than it does now
 	l.SurplusW = 9000
 	l.Until(2*time.Minute, core.BindingNoSustainedSurplus)
-	if l.D.Command.W <= 2000 {
+	if l.D.Command.W() <= 2000 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.Until(2*time.Minute, "")
-	if l.D.Command.W != 2400 || l.D.Binding != core.BindingHeadroom {
+	if l.D.Command.W() != 2400 || l.D.Binding != core.BindingHeadroom {
 		t.Fatalf("capped at %+v, want 2400 W naming %s", l.D, core.BindingHeadroom)
 	}
 	for range 36 {
-		if d := l.Tick(); d.Command.W != 2400 || d.Binding != core.BindingHeadroom {
+		if d := l.Tick(); d.Command.W() != 2400 || d.Binding != core.BindingHeadroom {
 			t.Fatalf("a load that never follows, capped: %+v", d)
 		}
 	}
@@ -791,12 +791,12 @@ func TestUnderdrawCapHoldsTheFloor(t *testing.T) {
 	l := coretest.NewLoop(t, coretest.Cfg)
 	l.SurplusW = 1600 // supports the floor, and no more with the hysteresis
 	l.Until(5*time.Minute, "")
-	if l.D.Command.W != coretest.Cfg.Load.FloorW {
+	if l.D.Command.W() != coretest.Cfg.Load.FloorW {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.CapW = 500
 	l.Run(time.Minute)
-	if l.D.Command.W != coretest.Cfg.Load.FloorW || l.D.Binding != core.BindingHeadroom {
+	if l.D.Command.W() != coretest.Cfg.Load.FloorW || l.D.Binding != core.BindingHeadroom {
 		t.Fatalf("a load drawing 500 W of its floor: %+v, want the floor naming %s", l.D, core.BindingHeadroom)
 	}
 }
@@ -834,14 +834,14 @@ func TestMeterResumingBetweenSiteMeasurementsKeepsEvidence(t *testing.T) {
 				l := coretest.NewLoop(t, cc)
 				l.GridEvery, l.SurplusW = 10*time.Second, 3000
 				c.setup(l)
-				if l.D.Command.W != 0 || l.D.Binding != core.BindingStale {
+				if l.D.Command.W() != 0 || l.D.Binding != core.BindingStale {
 					t.Fatalf("setup: %+v", l.D)
 				}
 				l.MeterOff = false // the meter reports again at 55 s; the site measurement at 50 s is still the newest
 				l.Until(5*time.Minute, "")
-				if started := l.Now.Sub(coretest.T0); started != 70*time.Second || l.D.Command.W != 2800 {
+				if started := l.Now.Sub(coretest.T0); started != 70*time.Second || l.D.Command.W() != 2800 {
 					t.Fatalf("started at %v W at +%s, want 2800 W at +70 s: the start time from the site measurement at 10 s",
-						l.D.Command.W, started)
+						l.D.Command.W(), started)
 				}
 			})
 		}
@@ -866,7 +866,7 @@ func TestSilentMeterDipHoldsARaise(t *testing.T) {
 	l.SurplusW = 1600 // supports the floor, and no more with the hysteresis
 	l.Until(5*time.Minute, "")
 	l.Run(time.Minute)
-	if l.D.Command.W != c.Load.FloorW {
+	if l.D.Command.W() != c.Load.FloorW {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.C.AddRule(func(o safetycheck.Observation) string {
@@ -882,7 +882,7 @@ func TestSilentMeterDipHoldsARaise(t *testing.T) {
 	l.Run(25 * time.Second)
 	l.SurplusW = -2000 // seen only by the site measurements at +30 and +35 s
 	for range 2 {
-		if d := l.Tick(); d.Command.W != c.Load.FloorW || d.Binding != core.BindingStale {
+		if d := l.Tick(); d.Command.W() != c.Load.FloorW || d.Binding != core.BindingStale {
 			t.Fatalf("at +%s with the draw unmeasured: %+v", l.Now.Sub(silent), d)
 		}
 	}
@@ -900,9 +900,9 @@ func TestSilentMeterDipHoldsARaise(t *testing.T) {
 	}
 	l.SurplusW, l.MeterOff = 6200, false // measured again from +40 s
 	l.Until(5*time.Minute, "")
-	if raised := l.Now.Sub(silent); raised < 100*time.Second || l.D.Command.W <= c.Load.FloorW {
+	if raised := l.Now.Sub(silent); raised < 100*time.Second || l.D.Command.W() <= c.Load.FloorW {
 		t.Fatalf("raised to %v W at +%s after the meter fell silent, want no raise before +100 s: 60 s of evidence from +40 s",
-			l.D.Command.W, raised)
+			l.D.Command.W(), raised)
 	}
 }
 
@@ -927,7 +927,7 @@ func TestRestartNeverStartsOnAnOldLoadReading(t *testing.T) {
 		if l.Now.Sub(coretest.T0) >= c.Load.Draw.MaxAge {
 			ok = d.Binding == core.BindingStale
 		}
-		if d.Command.W != 0 || !ok {
+		if d.Command.W() != 0 || !ok {
 			t.Fatalf("at +%s on a load reading from before it stopped: %+v", l.Now.Sub(coretest.T0), d)
 		}
 	}
@@ -949,22 +949,22 @@ func TestStartNotOverstatedByALoadThatStopsOnItsOwn(t *testing.T) {
 	l := coretest.NewLoop(t, coretest.Cfg)
 	margin := coretest.Cfg.Control.ExportMarginW
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Command.W > l.SurplusW-margin {
-			return fmt.Sprintf("started at %v W on %v W of surplus", o.Command.W, l.SurplusW)
+		if o.Raise() && o.Command.W() > l.SurplusW-margin {
+			return fmt.Sprintf("started at %v W on %v W of surplus", o.Command.W(), l.SurplusW)
 		}
 		return ""
 	})
 	l.GridEvery, l.MeterEvery, l.MeterOffset = 10*time.Second, 10*time.Second, 5*time.Second
 	l.SelfW, l.SurplusW = 3000, 6000
 	l.Run(65 * time.Second)
-	if l.D.Command.W != 0 {
+	if l.D.Command.W() != 0 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.SelfW, l.SurplusW = 0, 3000
-	if d := l.Tick(); d.Command.W != 0 || d.Binding != core.BindingAwaitingLoadReading {
+	if d := l.Tick(); d.Command.W() != 0 || d.Binding != core.BindingAwaitingLoadReading {
 		t.Fatalf("at +70 s, the load last measured at 65 s: %+v, want off naming %s", d, core.BindingAwaitingLoadReading)
 	}
-	if d := l.Tick(); d.Command.W != 2800 || d.Binding != core.BindingHysteresis {
+	if d := l.Tick(); d.Command.W() != 2800 || d.Binding != core.BindingHysteresis {
 		t.Fatalf("at +75 s: %+v, want 2800 W naming %s", d, core.BindingHysteresis)
 	}
 }
@@ -1005,14 +1005,14 @@ func TestStartBoundedByAWaitingMeasurementOnceTheStartTimeIsCovered(t *testing.T
 			l.MeterLag = time.Second
 			l.SelfW, l.SurplusW = 3000, 6000
 			l.Run(65 * time.Second)
-			if l.D.Command.W != 0 {
+			if l.D.Command.W() != 0 {
 				t.Fatalf("setup: %+v", l.D)
 			}
 			l.SurplusW = 3000
 			if c.stops {
 				l.SelfW, l.MeterHeld = 0, true
 			}
-			if d := l.Tick(); d.Command.W != c.wantW || d.Binding != core.BindingHysteresis {
+			if d := l.Tick(); d.Command.W() != c.wantW || d.Binding != core.BindingHysteresis {
 				t.Fatalf("at +70 s, the load last measured at 69 s: %+v, want %v W naming %s", d, c.wantW, core.BindingHysteresis)
 			}
 		})
@@ -1032,23 +1032,23 @@ func TestStartNotOverstatedByALoadThatStartsOnItsOwn(t *testing.T) {
 	l := coretest.NewLoop(t, coretest.Cfg)
 	margin := coretest.Cfg.Control.ExportMarginW
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Command.W > l.SurplusW-margin {
-			return fmt.Sprintf("started at %v W on %v W of surplus", o.Command.W, l.SurplusW)
+		if o.Raise() && o.Command.W() > l.SurplusW-margin {
+			return fmt.Sprintf("started at %v W on %v W of surplus", o.Command.W(), l.SurplusW)
 		}
 		return ""
 	})
 	l.GridEvery, l.MeterEvery, l.MeterOffset = 10*time.Second, 10*time.Second, 5*time.Second
 	l.SurplusW = 6000
 	l.Run(65 * time.Second)
-	if l.D.Command.W != 0 {
+	if l.D.Command.W() != 0 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.SurplusW = 3000
-	if d := l.Tick(); d.Command.W != 0 || d.Binding != core.BindingAwaitingLoadReading {
+	if d := l.Tick(); d.Command.W() != 0 || d.Binding != core.BindingAwaitingLoadReading {
 		t.Fatalf("at +70 s: %+v, want off naming %s", d, core.BindingAwaitingLoadReading)
 	}
 	l.SelfW = 3000 // from just after the site measurement at 70 s
-	if d := l.Tick(); d.Command.W != 2800 || d.Binding != core.BindingHysteresis {
+	if d := l.Tick(); d.Command.W() != 2800 || d.Binding != core.BindingHysteresis {
 		t.Fatalf("at +75 s, the load drawing 3000 W on its own: %+v, want 2800 W naming %s", d, core.BindingHysteresis)
 	}
 }
@@ -1068,22 +1068,22 @@ func TestRiseNotOverstatedByALoadThatResumesOnItsOwn(t *testing.T) {
 	l := coretest.Steady(t, c)
 	margin := c.Control.ExportMarginW
 	l.C.AddRule(func(o safetycheck.Observation) string {
-		if o.Raise() && o.Command.W > l.SurplusW-margin {
-			return fmt.Sprintf("raised to %v W on %v W of surplus", o.Command.W, l.SurplusW)
+		if o.Raise() && o.Command.W() > l.SurplusW-margin {
+			return fmt.Sprintf("raised to %v W on %v W of surplus", o.Command.W(), l.SurplusW)
 		}
 		return ""
 	})
 	l.GridEvery, l.MeterEvery, l.MeterOffset = 10*time.Second, 10*time.Second, 5*time.Second
 	l.CapW, l.SurplusW = 1000, 6200
 	for l.Now.Sub(coretest.T0) < 215*time.Second {
-		if d := l.Tick(); d.Command.W != 2000 || d.Binding != core.BindingUnconfirmed {
+		if d := l.Tick(); d.Command.W() != 2000 || d.Binding != core.BindingUnconfirmed {
 			t.Fatalf("at +%s, the load drawing 1000 W of 2000 W: %+v", l.Now.Sub(coretest.T0), d)
 		}
 	}
 	l.SurplusW = 3000
 	l.Tick() // the site measurement at 220 s
 	l.CapW = math.Inf(1)
-	if d := l.Tick(); d.Command.W > 2900 {
+	if d := l.Tick(); d.Command.W() > 2900 {
 		t.Fatalf("at +225 s, the load back at 2000 W: %+v, want no rise above 2900 W", d)
 	}
 }
@@ -1113,13 +1113,13 @@ func TestMeterTimingNeverStallsAStartOrRise(t *testing.T) {
 			l.GridEvery, l.MeterEvery, l.MeterLag = m.gridEvery, m.meterEvery, m.meterLag
 			interval := max(m.meterEvery, 5*time.Second)
 			l.SurplusW = 3000
-			if l.WaitsForTheMeter(5*time.Minute, interval); l.D.Command.W < c.Load.FloorW {
+			if l.WaitsForTheMeter(5*time.Minute, interval); l.D.Command.W() < c.Load.FloorW {
 				t.Fatalf("started at %+v", l.D)
 			}
 			l.Run(time.Minute) // past the response time and through the evidence of the start's level
-			from := l.D.Command.W
+			from := l.D.Command.W()
 			l.SurplusW = 6200
-			if l.WaitsForTheMeter(5*time.Minute, interval); l.D.Command.W <= from {
+			if l.WaitsForTheMeter(5*time.Minute, interval); l.D.Command.W() <= from {
 				t.Fatalf("rise from %v W: %+v", from, l.D)
 			}
 		})
@@ -1141,7 +1141,7 @@ func TestAlignedMetersStartAnOffLoadJustAboveTheFloor(t *testing.T) {
 		l.GridEvery, l.MeterEvery, l.MeterLag = 10*time.Second, 10*time.Second, time.Second
 		l.SurplusW = surplusW
 		l.Run(10 * time.Minute)
-		if l.D.Command.W < coretest.Cfg.Load.FloorW {
+		if l.D.Command.W() < coretest.Cfg.Load.FloorW {
 			t.Errorf("surplus %v W: not started after 10 min: %+v", surplusW, l.D)
 		}
 	}
@@ -1167,10 +1167,10 @@ func TestOffLoadDrawingOnItsOwnStartsWhateverTheMeterTiming(t *testing.T) {
 			l := coretest.NewLoop(t, coretest.Cfg)
 			l.MeterLag, l.SelfW, l.SurplusW = lag, 1000, 1800
 			by := 5*time.Second + coretest.Cfg.Control.StartTime + interval
-			for l.D.Command.W == 0 && l.Now.Sub(coretest.T0) < 10*time.Minute {
+			for l.D.Command.W() == 0 && l.Now.Sub(coretest.T0) < 10*time.Minute {
 				l.Tick()
 			}
-			if at := l.Now.Sub(coretest.T0); l.D.Command.W < coretest.Cfg.Load.FloorW || at > by {
+			if at := l.Now.Sub(coretest.T0); l.D.Command.W() < coretest.Cfg.Load.FloorW || at > by {
 				t.Fatalf("started at +%s: %+v, want started at the floor or above by +%s", at, l.D, by)
 			}
 		})
@@ -1187,7 +1187,7 @@ func TestUnmeasuredLoadNeverStartedOrRaised(t *testing.T) {
 	never := coretest.NewLoop(t, coretest.Cfg)
 	never.MeterOff, never.SurplusW = true, 9000
 	for range 60 {
-		if d := never.Tick(); d.Command.W != 0 {
+		if d := never.Tick(); d.Command.W() != 0 {
 			t.Fatalf("at +%s, the load's meter never reporting: %+v", never.Now.Sub(coretest.T0), d)
 		}
 	}
@@ -1195,8 +1195,8 @@ func TestUnmeasuredLoadNeverStartedOrRaised(t *testing.T) {
 	l.MeterOff, l.SurplusW = true, 2700 // +500 W needs 10 s, well inside the 30 s its last reading stays fresh
 	last := l.In.LoadDraw.Received
 	for range 60 {
-		prev := l.D.Command.W
-		if d := l.Tick(); d.Command.W > prev {
+		prev := l.D.Command.W()
+		if d := l.Tick(); d.Command.W() > prev {
 			t.Fatalf("at +%s, the load last measured at +%s: raised to %+v", l.Now.Sub(coretest.T0), last.Sub(coretest.T0), d)
 		}
 	}
@@ -1222,7 +1222,7 @@ func TestTaperingBelowTheFloorIsNotSwitchedOff(t *testing.T) {
 		l := coretest.NewLoop(t, cfg)
 		l.SurplusW = 4500
 		l.Run(4 * time.Minute)
-		if l.D.Command.W < 4000 {
+		if l.D.Command.W() < 4000 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		l.In.Satisfied = satisfied
@@ -1239,7 +1239,7 @@ func TestTaperingBelowTheFloorIsNotSwitchedOff(t *testing.T) {
 	t.Run("a cap stepping down below the floor, above the tolerance", func(t *testing.T) {
 		ds := run(t, false, 3000, floor, floor-200, 700, tolerance+100, tolerance+1)
 		for i, d := range ds {
-			if d.Command.W < floor || d.Command.None || d.Command.Keep && d.Command.W < floor {
+			if d.Command.W() < floor || d.Command.None() || d.Command.Keep() && d.Command.W() < floor {
 				t.Fatalf("decision %d: %+v, want a command of at least the floor %v W", i, d, floor)
 			}
 			if d.Resume || d.Conditions.NotResponding || d.Conditions.Idle {
@@ -1275,7 +1275,7 @@ func TestTaperingBelowTheFloorIsNotSwitchedOff(t *testing.T) {
 				}
 				notResponding = notResponding || d.Conditions.NotResponding
 				idle = idle || d.Conditions.Idle
-				belowFloor = belowFloor || d.Command.W < floor && !d.Command.None
+				belowFloor = belowFloor || d.Command.W() < floor && !d.Command.None()
 			}
 			if (resumes > 0) != c.resumed || notResponding != c.resumed {
 				t.Errorf("%d restarts, not responding %v, want a self-stop resumed and reported: %v", resumes, notResponding, c.resumed)

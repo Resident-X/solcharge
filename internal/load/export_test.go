@@ -2,6 +2,7 @@ package load
 
 import (
 	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 )
 
@@ -29,3 +30,8 @@ func SourceOf(p Paths) SiteSource { return p.Control.site }
 func BindAnother(p Paths, name string, d Driver) bool {
 	return d.Bound().bind(p.Control.Interface, name)
 }
+
+// ShapeAs makes the load interface of p judge each load by the configuration
+// shape gives, for tests of a kind the installation configuration cannot yet
+// describe.
+func ShapeAs(p Paths, shape func(core.Config) core.Config) { p.Control.Interface.shaped = shape }

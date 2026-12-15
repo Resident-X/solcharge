@@ -252,7 +252,7 @@ func TestTimersActWithNoInputs(t *testing.T) {
 	stop()
 	last := r.rec.decisions()
 	lastReading := last[len(last)-1].in.Site.Grid.Received
-	if w := last[len(last)-1].cmd.W; !(w > 1380) {
+	if w := last[len(last)-1].cmd.W(); !(w > 1380) {
 		t.Fatalf("the load runs at %v W on 5500 W of surplus, want above its floor", w)
 	}
 	r.clock.Advance(5 * time.Minute)
@@ -275,9 +275,9 @@ func TestTimersActWithNoInputs(t *testing.T) {
 		due  time.Time
 		ok   func(decision) bool
 	}{
-		{"the stale hold at the floor", lastReading.Add(50 * time.Second), func(d decision) bool { return d.cmd.W > 0 && d.cmd.W <= 1380 }},
-		{"the stop at the end of the stale grace", lastReading.Add(50*time.Second + 3*time.Minute), func(d decision) bool { return d.cmd.W == 0 && !d.cmd.None }},
-		{"the loss of a silent load", silent.Add(time.Minute), func(d decision) bool { return d.cmd.None }},
+		{"the stale hold at the floor", lastReading.Add(50 * time.Second), func(d decision) bool { return d.cmd.W() > 0 && d.cmd.W() <= 1380 }},
+		{"the stop at the end of the stale grace", lastReading.Add(50*time.Second + 3*time.Minute), func(d decision) bool { return d.cmd.W() == 0 && !d.cmd.None() }},
+		{"the loss of a silent load", silent.Add(time.Minute), func(d decision) bool { return d.cmd.None() }},
 	} {
 		at, ok := first(lastReading, c.ok)
 		if !ok {

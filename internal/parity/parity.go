@@ -363,13 +363,13 @@ func CoreInputs(k Tick) core.Inputs {
 // for a command that leaves whether the load runs unchanged or for a lost
 // load, which is sent nothing, none.
 func InOracleTerms(c core.Command, k Tick) OracleCommand {
-	if c.Keep || c.None {
+	if c.Keep() || c.None() {
 		return OracleCommand{Kind: "none"}
 	}
-	if !(c.W > 0) {
+	if !(c.W() > 0) {
 		return OracleCommand{Kind: "off"}
 	}
-	a := c.W / k.volts()
+	a := c.W() / k.volts()
 	if k.StepA > 0 {
 		a = k.Fixed.FloorStep(a, k.StepA)
 	}
@@ -467,8 +467,8 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 		ts.byKey[key] = s
 		ts.order = append(ts.order, s)
 		if k.PrevA > 0 { // a test that hands the predecessor a running state starts the core there too
-			s.state.Command = core.Command{W: k.PrevA * k.volts()}
-			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0, s.state.Command.W)
+			s.state.Command = core.Level(k.PrevA * k.volts())
+			s.state.Control = s.state.Control.Changed(continuous.Config{}, k.PrevChange, 0, s.state.Command.W())
 			s.state.SentAt = k.PrevChange
 			s.check.StartFrom(s.state.Command, k.PrevChange)
 			s.followed = OracleCommand{Kind: "charge", Amps: k.PrevA}
@@ -522,7 +522,7 @@ func (s *stream) reanchor(k Tick) {
 	if s.followed.Kind == "charge" {
 		w = s.followed.Amps * v
 	}
-	s.state.Command = core.Command{W: w}
+	s.state.Command = core.Level(w)
 	s.state.SentAt = s.followedAt
 	s.state.Control.Commands = make([]continuous.Commanded, len(s.sentA.Commands))
 	for i, c := range s.sentA.Commands {
@@ -808,7 +808,7 @@ func writeTick(b *strings.Builder, s *stream, i int) {
 		i+1, k.Now.Format("2006-01-02 15:04:05 MST"), k.Now.Sub(s.ticks[0].tick.Now))
 	fmt.Fprintf(b, "      predecessor command: %s (hold reason %s)\n", k.Oracle, holdReason(k.Hold))
 	fmt.Fprintf(b, "      new core command:    %s in the predecessor's terms (%g W; binding constraint %s)\n",
-		InOracleTerms(r.core.Command, k), r.core.Command.W, r.core.Binding)
+		InOracleTerms(r.core.Command, k), r.core.Command.W(), r.core.Binding)
 	fmt.Fprintf(b, "      inputs: grid %s; PV %s; load draw %s; voltage %g V; floor %g A (%g W); grid bound %s, draw bound %s\n",
 		reading(k.GridW, k.GridAt, k.Now), reading(k.PVW, k.PVAt, k.Now), draw(k), k.volts(),
 		k.FloorA, k.FloorA*k.volts(), k.StaleAfter, k.drawMaxAge())

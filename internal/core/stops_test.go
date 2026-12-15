@@ -146,10 +146,10 @@ func TestEveryStopCauseCountsOnce(t *testing.T) {
 			}
 			c.cause(l)
 			from := l.Now
-			for l.D.Command.W > 0 && l.Now.Sub(from) <= c.limit {
+			for l.D.Command.W() > 0 && l.Now.Sub(from) <= c.limit {
 				l.Tick()
 			}
-			if l.D.Command.W != 0 || l.D.Binding != c.want {
+			if l.D.Command.W() != 0 || l.D.Binding != c.want {
 				t.Fatalf("%+v at +%s, want off naming %s", l.D, l.Now.Sub(from), c.want)
 			}
 			stopsOnce(t, l)
@@ -186,13 +186,13 @@ func lostStopsOnce(t *testing.T, cfg core.Config, c lostStop) {
 	for now.Before(coretest.At(3 * time.Minute)) {
 		now = now.Add(5 * time.Second)
 		in := base(now)
-		in.LoadDraw = coretest.R(st.Command.W, now)
+		in.LoadDraw = coretest.R(st.Command.W(), now)
 		d, st = chk.Decide(cfg, in, st, now)
 	}
-	if (d.Command.W > 0) == c.off || st.Protect.Running == c.off || len(st.Protect.Stops) != 0 {
+	if (d.Command.W() > 0) == c.off || st.Protect.Running == c.off || len(st.Protect.Stops) != 0 {
 		t.Fatalf("setup: %+v, protection record %+v", d, st.Protect)
 	}
-	lastW := st.Command.W // the draw it keeps while it refuses
+	lastW := st.Command.W() // the draw it keeps while it refuses
 	for i, step := range c.steps {
 		if step == "off" {
 			stopReq = true
@@ -224,13 +224,13 @@ func lostStopsOnce(t *testing.T, cfg core.Config, c lostStop) {
 				in.LoadDraw, in.LastReport = site.Reading{}, last
 				d, st = chk.Decide(cfg, in, st, now)
 			}
-			if !d.Command.None {
+			if !d.Command.None() {
 				t.Fatalf("setup: not lost: %+v", d)
 			}
 		} else {
 			tick()
 		}
-		if step == "running" && c.heldOnReturn && !(d.Command.W > 0) {
+		if step == "running" && c.heldOnReturn && !(d.Command.W() > 0) {
 			t.Fatalf("on its return: %+v, want the stop request held by the minimum on time", d)
 		}
 		if c.counts == nil {
@@ -241,7 +241,7 @@ func lostStopsOnce(t *testing.T, cfg core.Config, c lostStop) {
 				tick()
 			}
 		}
-		if step == "cut" && c.engaged == "cut" && !(d.Command.W > cfg.Load.FloorW) {
+		if step == "cut" && c.engaged == "cut" && !(d.Command.W() > cfg.Load.FloorW) {
 			t.Fatalf("after the cut: %+v, want a command above the floor", d)
 		}
 		if step == c.engaged && !st.Alternative {

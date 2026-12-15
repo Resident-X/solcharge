@@ -15,8 +15,8 @@ import (
 // which it followed.
 func running(t *testing.T, w float64) (*safetycheck.Check, core.State) {
 	c := safetycheck.New(t)
-	c.StartFrom(core.Command{W: w}, coretest.T0)
-	return c, core.State{Command: core.Command{W: w}, SentAt: coretest.T0}
+	c.StartFrom(core.Level(w), coretest.T0)
+	return c, core.State{Command: core.Level(w), SentAt: coretest.T0}
 }
 
 // drawing is fresh inputs at now with the load drawing w.
@@ -60,14 +60,14 @@ func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
 	in := drawing(coretest.At(45*time.Second), 0)
 	in.LoadDraw = coretest.R(3600, coretest.At(10*time.Second)) // stale, but the latest plausible draw
 	d, st = c.Decide(cfg, in, st, coretest.At(45*time.Second))
-	if d.CountedW < 3600 || d.Command.None {
+	if d.CountedW < 3600 || d.Command.None() {
 		t.Errorf("latest plausible draw stale: %+v, want it counted at 3600 W", d)
 	}
 
 	// The load last reports at 45 s. It is connected until the bound has
 	// passed, and lost from then, however much import the site shows.
 	last := coretest.At(45 * time.Second)
-	lastW := st.Command.W
+	lastW := st.Command.W()
 	for k := 1; k <= 12; k++ {
 		now := last.Add(time.Duration(k) * 5 * time.Second)
 		in := drawing(now, 3000)
@@ -77,11 +77,11 @@ func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
 		in.Available = !lost // ignored while lost
 		prevSession := st.SessionStart
 		d, st = c.Decide(cfg, in, st, now)
-		if d.Command.None != lost || d.Conditions.Lost != lost {
+		if d.Command.None() != lost || d.Conditions.Lost != lost {
 			t.Fatalf("%s after the last report: %+v, lost %v", now.Sub(last), d, lost)
 		}
 		if !lost {
-			lastW = d.Command.W // cut for the import
+			lastW = d.Command.W() // cut for the import
 			continue
 		}
 		// The core last commanded the load 25 s after the last report.
@@ -106,7 +106,7 @@ func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
 	in.Site.Grid = coretest.R(-9000, now)
 	in.AllowanceW = cfg.Load.FloorW
 	d, st = c.Decide(cfg, in, st, now)
-	if d.Command.None || d.Conditions.Lost || d.Command.W > cfg.Load.FloorW || d.Binding != core.BindingLost ||
+	if d.Command.None() || d.Conditions.Lost || d.Command.W() > cfg.Load.FloorW || d.Binding != core.BindingLost ||
 		!st.LostSince.IsZero() || st.SessionStart != session {
 		t.Errorf("first decision after the loss: %+v, lost since %s, session %s; want at no more than the %v W floor naming %s, session %s",
 			d, st.LostSince, st.SessionStart, cfg.Load.FloorW, core.BindingLost, session)
@@ -120,7 +120,7 @@ func TestNeverReportedLoadIsLost(t *testing.T) {
 	in := coretest.Fresh(coretest.T0)
 	in.LastReport = time.Time{}
 	d, st := safetycheck.New(t).Decide(coretest.Cfg, in, core.State{}, coretest.T0)
-	if !d.Command.None || d.Binding != core.BindingLost || !d.Conditions.Lost || st.Command != (core.Command{}) {
+	if !d.Command.None() || d.Binding != core.BindingLost || !d.Conditions.Lost || st.Command != core.Level(0) {
 		t.Errorf("never reported: %+v, state command %+v", d, st.Command)
 	}
 }
@@ -139,13 +139,13 @@ func TestUnconfirmedFailSafeHoldsAtFloor(t *testing.T) {
 	}
 	c := safetycheck.New(t)
 	d, _ := c.Decide(coretest.Cfg, forced(coretest.Fresh(coretest.T0)), core.State{}, coretest.T0)
-	if d.Command.W != floor || d.Binding != core.BindingFailSafe || !d.Conditions.FailSafeUnconfirmed {
+	if d.Command.W() != floor || d.Binding != core.BindingFailSafe || !d.Conditions.FailSafeUnconfirmed {
 		t.Errorf("forced run from off: %+v, want the %v W floor naming %s", d, floor, core.BindingFailSafe)
 	}
 
 	c, st := running(t, 5000)
 	d, _ = c.Decide(coretest.Cfg, forced(drawing(coretest.At(15*time.Second), 5000)), st, coretest.At(15*time.Second))
-	if d.Command.W != floor || d.Binding != core.BindingFailSafe {
+	if d.Command.W() != floor || d.Binding != core.BindingFailSafe {
 		t.Errorf("forced run at 5000 W: %+v, want the floor naming %s", d, core.BindingFailSafe)
 	}
 
@@ -153,7 +153,7 @@ func TestUnconfirmedFailSafeHoldsAtFloor(t *testing.T) {
 	in := drawing(coretest.At(15*time.Second), 3000)
 	in.Site.Grid = coretest.R(-9000, coretest.At(15*time.Second))
 	in.FailSafeConfirmed = false
-	if d, _ = c.Decide(coretest.Cfg, in, st, coretest.At(15*time.Second)); d.Command.W != floor || d.Binding != core.BindingFailSafe {
+	if d, _ = c.Decide(coretest.Cfg, in, st, coretest.At(15*time.Second)); d.Command.W() != floor || d.Binding != core.BindingFailSafe {
 		t.Errorf("on ample surplus: %+v, want the floor naming %s", d, core.BindingFailSafe)
 	}
 
@@ -163,7 +163,7 @@ func TestUnconfirmedFailSafeHoldsAtFloor(t *testing.T) {
 	in = drawing(coretest.At(15*time.Second), 3000)
 	in.LoadDraw.Received = coretest.T0.Add(-time.Minute)
 	in.FailSafeConfirmed = false
-	if d, _ = c.Decide(coretest.Cfg, in, st, coretest.At(15*time.Second)); d.Command.W != floor || d.Binding != core.BindingStale ||
+	if d, _ = c.Decide(coretest.Cfg, in, st, coretest.At(15*time.Second)); d.Command.W() != floor || d.Binding != core.BindingStale ||
 		!d.Conditions.FailSafeUnconfirmed {
 		t.Errorf("stale and unconfirmed: %+v, want the floor naming %s", d, core.BindingStale)
 	}
@@ -173,11 +173,11 @@ func TestUnconfirmedFailSafeHoldsAtFloor(t *testing.T) {
 	st = core.State{}
 	for k := 0; k <= 6; k++ {
 		now := coretest.At(time.Duration(k) * 5 * time.Second)
-		in := forced(drawing(now, st.Command.W))
+		in := forced(drawing(now, st.Command.W()))
 		in.FailSafeConfirmed = k > 0
 		d, st = c.Decide(coretest.Cfg, in, st, now)
 	}
-	if d.Command.W != 7000 || d.Binding != core.BindingRequest || d.Conditions.FailSafeUnconfirmed {
+	if d.Command.W() != 7000 || d.Binding != core.BindingRequest || d.Conditions.FailSafeUnconfirmed {
 		t.Errorf("confirmed: %+v, want the forced run's 7000 W naming %s", d, core.BindingRequest)
 	}
 }
@@ -230,7 +230,7 @@ func TestSelfStoppedLoadRetriedBoundedThenNotResponding(t *testing.T) {
 	tick(1, floor, nil)
 	for k := 2; k <= 27; k++ { // stops drawing at 10 s, the response time after the command
 		tick(k, 0, nil)
-		if d.Command.W != floor || d.Command.None {
+		if d.Command.W() != floor || d.Command.None() {
 			t.Fatalf("at %s: %+v, want the floor refreshed", coretest.At(time.Duration(k)*5*time.Second).Sub(coretest.T0), d)
 		}
 		if notResp := k >= 27; d.Conditions.NotResponding != notResp {
@@ -285,7 +285,7 @@ func TestResumeIsAGatedStart(t *testing.T) {
 		now := coretest.At(time.Duration(k) * 5 * time.Second)
 		d, st = c.Decide(cfg, entitled(now, 0), st, now)
 	}
-	if d.Command.W != floor || !d.Resume || st.Retries != 1 {
+	if d.Command.W() != floor || !d.Resume || st.Retries != 1 {
 		t.Errorf("a first start never followed: %+v, retries %d; want resumed its response time after", d, st.Retries)
 	}
 
@@ -322,7 +322,7 @@ func TestResumeIsAGatedStart(t *testing.T) {
 	// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE.)
 	in := entitled(coretest.At(65*time.Second), floor)
 	in.Request = core.Request{Kind: core.RequestStop}
-	if d, _ = c.Decide(cfg, in, st, coretest.At(65*time.Second)); d.Command.W != floor || d.Binding != core.BindingProtection {
+	if d, _ = c.Decide(cfg, in, st, coretest.At(65*time.Second)); d.Command.W() != floor || d.Binding != core.BindingProtection {
 		t.Errorf("a stop 20 s after the resume: %+v, want held at the floor naming %s", d, core.BindingProtection)
 	}
 }
@@ -387,7 +387,7 @@ func TestFaultStopsDespiteProtectionsAndRestartsAtFloor(t *testing.T) {
 	c, st := running(t, 5000)
 	in := drawing(coretest.At(5*time.Second), 5000)
 	in.Request = core.Request{Kind: core.RequestStop}
-	if d, _ := c.Decide(cfg, in, st, coretest.At(5*time.Second)); d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingProtection {
+	if d, _ := c.Decide(cfg, in, st, coretest.At(5*time.Second)); d.Command.W() != cfg.Load.FloorW || d.Binding != core.BindingProtection {
 		t.Fatalf("stop request held by its protections: %+v", d)
 	}
 
@@ -398,7 +398,7 @@ func TestFaultStopsDespiteProtectionsAndRestartsAtFloor(t *testing.T) {
 		in := forced(now, 5000) // still drawing
 		in.Fault = true
 		d, st = c.Decide(cfg, in, st, now)
-		if d.Command.W != 0 || d.Command.Keep || d.Binding != core.BindingFault || !d.Conditions.Fault {
+		if d.Command.W() != 0 || d.Command.Keep() || d.Binding != core.BindingFault || !d.Conditions.Fault {
 			t.Fatalf("faulted, tick %d: %+v, want off naming %s", k, d, core.BindingFault)
 		}
 	}
@@ -410,13 +410,13 @@ func TestFaultStopsDespiteProtectionsAndRestartsAtFloor(t *testing.T) {
 	var started bool
 	for k := 4; k <= 12 && !started; k++ {
 		now := coretest.At(time.Duration(k) * 5 * time.Second)
-		d, st = c.Decide(cfg, forced(now, st.Command.W), st, now)
+		d, st = c.Decide(cfg, forced(now, st.Command.W()), st, now)
 		if d.Conditions.Fault {
 			t.Fatalf("fault cleared: %+v", d)
 		}
-		if d.Command.W > 0 {
+		if d.Command.W() > 0 {
 			started = true
-			if d.Command.W > cfg.Load.FloorW || d.Binding != core.BindingFault {
+			if d.Command.W() > cfg.Load.FloorW || d.Binding != core.BindingFault {
 				t.Errorf("restart after the fault: %+v, want at no more than the %v W floor naming %s", d, cfg.Load.FloorW, core.BindingFault)
 			}
 		}
@@ -429,7 +429,7 @@ func TestFaultStopsDespiteProtectionsAndRestartsAtFloor(t *testing.T) {
 	c, st = running(t, 5000)
 	in = forced(coretest.At(5*time.Second), 5000)
 	in.Fault, in.LastReport = true, time.Time{}
-	if d, _ = c.Decide(cfg, in, st, coretest.At(5*time.Second)); !d.Command.None || d.Binding != core.BindingLost {
+	if d, _ = c.Decide(cfg, in, st, coretest.At(5*time.Second)); !d.Command.None() || d.Binding != core.BindingLost {
 		t.Errorf("lost and faulted: %+v, want nothing sent naming %s", d, core.BindingLost)
 	}
 }
@@ -467,7 +467,7 @@ func TestHeldCommandLiftedToARisenFloor(t *testing.T) {
 		in.Site.Grid = coretest.R(-9000, now) // ample surplus: only the hold keeps it down
 		tc.spoil(&in)
 		d, _ := c.Decide(high, in, st, now)
-		if d.Command != (core.Command{W: tc.want}) {
+		if d.Command != (core.Level(tc.want)) {
 			t.Errorf("%s: floor risen to 1500 W under a held 1400 W: %+v, want exactly %v W", name, d, tc.want)
 		}
 		if tc.stale && d.Binding != core.BindingStale {
@@ -495,7 +495,7 @@ func TestRisingFloorNeverStartsOrHoldsUpALoad(t *testing.T) {
 		}
 		var d core.Decision
 		d, st = c.Decide(cf, in, st, now)
-		if d.Command != (core.Command{}) {
+		if d.Command != core.Level(0) {
 			t.Fatalf("stopped load, floor %v W, tick %d: %+v, want it left off", cf.Load.FloorW, k, d)
 		}
 	}
@@ -508,7 +508,7 @@ func TestRisingFloorNeverStartsOrHoldsUpALoad(t *testing.T) {
 		in := drawing(now, 1400)
 		in.LoadDraw.Received = coretest.T0 // its last change unconfirmed
 		stop(&in)
-		if d, _ := c.Decide(high, in, st, now); d.Command.W != 0 {
+		if d, _ := c.Decide(high, in, st, now); d.Command.W() != 0 {
 			t.Errorf("%s under a risen floor: %+v, want it stopped", name, d)
 		}
 	}
@@ -524,13 +524,13 @@ func TestCountedAtTheCommandItSends(t *testing.T) {
 		return in
 	}
 	d, _ := safetycheck.New(t).Decide(coretest.Cfg, forced(coretest.Fresh(coretest.T0)), core.State{}, coretest.T0)
-	if d.Command.W != 7000 || d.CountedW != 7000 {
+	if d.Command.W() != 7000 || d.CountedW != 7000 {
 		t.Errorf("forced run from off: %+v, want counted at the 7000 W it starts at", d)
 	}
 	c, st := running(t, coretest.Cfg.Load.FloorW)
 	now := coretest.At(5 * time.Second)
 	d, _ = c.Decide(coretest.Cfg, forced(drawing(now, coretest.Cfg.Load.FloorW)), st, now)
-	if !(d.Command.W > coretest.Cfg.Load.FloorW) || d.CountedW != d.Command.W {
+	if !(d.Command.W() > coretest.Cfg.Load.FloorW) || d.CountedW != d.Command.W() {
 		t.Errorf("raise from the floor: %+v, want raised and counted at the command it sends", d)
 	}
 }
@@ -554,7 +554,7 @@ func lostAndBack(t *testing.T, cfg core.Config, st0 func(*core.State), ret func(
 		now := coretest.At(time.Duration(k) * 5 * time.Second)
 		in := drawing(now, 0)
 		in.LastReport = last
-		if d, st = c.Decide(cfg, in, st, now); !d.Command.None {
+		if d, st = c.Decide(cfg, in, st, now); !d.Command.None() {
 			t.Fatalf("lost at %s: %+v", now.Sub(coretest.T0), d)
 		}
 	}
@@ -610,7 +610,7 @@ func TestReturnNotSeenRunningIsJudgedAsAnyStart(t *testing.T) {
 		}, core.BindingNoSustainedSurplus},
 	} {
 		_, d, st := lostAndBack(t, coretest.Cfg, nil, tc.ret)
-		if d.Command != (core.Command{}) || d.Binding != tc.want {
+		if d.Command != core.Level(0) || d.Binding != tc.want {
 			t.Errorf("%s: %+v, want off naming %s", name, d, tc.want)
 		}
 		if st.Protect.Running {
@@ -633,20 +633,20 @@ func TestReturnStartsOnSustainedSurplusAtTheFloor(t *testing.T) {
 	}
 	back := coretest.At(time.Minute)
 	c, d, st := lostAndBack(t, coretest.Cfg, nil, surplus)
-	if d.Command != (core.Command{}) {
+	if d.Command != core.Level(0) {
 		t.Fatalf("return seen stopped on surplus not yet sustained: %+v, want off", d)
 	}
 	var startedAt time.Time
 	for k := 13; k <= 13+12*3 && startedAt.IsZero(); k++ {
 		now := coretest.At(time.Duration(k) * 5 * time.Second)
-		if d, st = c.Decide(coretest.Cfg, surplus(now), st, now); d.Command.W > 0 {
+		if d, st = c.Decide(coretest.Cfg, surplus(now), st, now); d.Command.W() > 0 {
 			startedAt = now
 		}
 	}
 	if startedAt.IsZero() || startedAt.Sub(back) < coretest.Cfg.Control.StartTime {
 		t.Fatalf("started at %s after the return, want no sooner than the %s start time", startedAt.Sub(back), coretest.Cfg.Control.StartTime)
 	}
-	if d.Command != (core.Command{W: coretest.Cfg.Load.FloorW}) || d.Binding != core.BindingLost {
+	if d.Command != (core.Level(coretest.Cfg.Load.FloorW)) || d.Binding != core.BindingLost {
 		t.Errorf("start after the return on sustained surplus: %+v, want the %v W floor naming %s",
 			d, coretest.Cfg.Load.FloorW, core.BindingLost)
 	}
@@ -656,7 +656,7 @@ func TestReturnStartsOnSustainedSurplusAtTheFloor(t *testing.T) {
 		in.Site.Grid = coretest.R(-9000, now)
 		return in
 	})
-	if d.Command != (core.Command{W: coretest.Cfg.Load.FloorW}) || d.Binding != core.BindingLost {
+	if d.Command != (core.Level(coretest.Cfg.Load.FloorW)) || d.Binding != core.BindingLost {
 		t.Errorf("return seen running: %+v, want the %v W floor at once naming %s", d, coretest.Cfg.Load.FloorW, core.BindingLost)
 	}
 }
@@ -669,7 +669,7 @@ func TestReturnStartsOnSustainedSurplusAtTheFloor(t *testing.T) {
 func TestRestartAfterLossIsNoResume(t *testing.T) {
 	cfg := retrying()
 	c, d, st := lostAndBack(t, cfg, nil, func(now time.Time) core.Inputs { return entitled(now, 0) })
-	if d.Command.W != cfg.Load.FloorW || d.Resume || st.Retries != 0 {
+	if d.Command.W() != cfg.Load.FloorW || d.Resume || st.Retries != 0 {
 		t.Fatalf("restart after the loss: %+v, retries %d; want the floor, no resume", d, st.Retries)
 	}
 	var resumedAt time.Time
@@ -698,7 +698,7 @@ func TestLostLinkNamedOverTheAlternative(t *testing.T) {
 		in.Site.Grid = coretest.R(-9000, now)
 		return in
 	})
-	if d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingLost {
+	if d.Command.W() != cfg.Load.FloorW || d.Binding != core.BindingLost {
 		t.Errorf("return with the alternative engaged: %+v, want the %v W floor naming %s", d, cfg.Load.FloorW, core.BindingLost)
 	}
 }
@@ -724,12 +724,12 @@ func TestRestartAfterLossSeenStoppedIsAGatedStart(t *testing.T) {
 		if now.Sub(back) < 5*time.Minute {
 			// The restart on the return is refused by the protection; later
 			// proposals to start are held by it alike.
-			if d.Command.W != 0 || k == 13 && d.Binding != core.BindingProtection {
+			if d.Command.W() != 0 || k == 13 && d.Binding != core.BindingProtection {
 				t.Fatalf("%s after the return: %+v, want held off, naming %s on the return", now.Sub(back), d, core.BindingProtection)
 			}
 			continue
 		}
-		if d.Command.W != cfg.Load.FloorW || d.Binding != core.BindingLost {
+		if d.Command.W() != cfg.Load.FloorW || d.Binding != core.BindingLost {
 			t.Errorf("minimum off time passed: %+v, want the %v W floor naming %s", d, cfg.Load.FloorW, core.BindingLost)
 		}
 		restarted = true
@@ -750,7 +750,7 @@ func TestRestartAfterLossSeenRunningIsNoStart(t *testing.T) {
 		in.Site.Grid = coretest.R(-9000, now)
 		return in
 	})
-	if d.Command.W != cfg.Load.FloorW || st.Protect.StartedAt != coretest.At(5*time.Second) || !st.Protect.Running {
+	if d.Command.W() != cfg.Load.FloorW || st.Protect.StartedAt != coretest.At(5*time.Second) || !st.Protect.Running {
 		t.Errorf("return seen running: %+v, protection %+v; want the %v W floor at once, started at 5s",
 			d, st.Protect, cfg.Load.FloorW)
 	}
@@ -759,7 +759,7 @@ func TestRestartAfterLossSeenRunningIsNoStart(t *testing.T) {
 // REQ-PROTECTION-STATE-UNKNOWN-001: a load whose run state is unknown on
 // its return is taken as having both just started and just stopped, so while
 // its minimum off time forbids a start it is left as it is, at its floor
-// ([core.Command.Keep]), never commanded off by a stop its protections have
+// ([core.Command.Keep()]), never commanded off by a stop its protections have
 // not judged.
 // REQ-PROTECTION-STATE-UNKNOWN-001.C1
 func TestRestartAfterLossUnknownKeepsAtFloor(t *testing.T) {
@@ -770,7 +770,7 @@ func TestRestartAfterLossUnknownKeepsAtFloor(t *testing.T) {
 		in.LoadDraw = site.Reading{} // neither reported nor measured
 		return in
 	})
-	if d.Command != (core.Command{W: cfg.Load.FloorW, Keep: true}) || st.Protect.Known {
+	if d.Command != (core.Hold(cfg.Load.FloorW)) || st.Protect.Known {
 		t.Errorf("return, run state unknown: %+v, protection %+v; want kept at the %v W floor, unknown",
 			d, st.Protect, cfg.Load.FloorW)
 	}
@@ -790,7 +790,7 @@ func TestStandingCommandKeptUnderASelfStop(t *testing.T) {
 		in := entitled(now, 0)
 		in.RunState = protect.Stopped
 		var d core.Decision
-		if d, st = c.Decide(cfg, in, st, now); d.Command != (core.Command{W: cfg.Load.FloorW}) {
+		if d, st = c.Decide(cfg, in, st, now); d.Command != (core.Level(cfg.Load.FloorW)) {
 			t.Fatalf("at %s, stopped by itself: %+v, want the standing %v W command kept", now.Sub(coretest.T0), d, cfg.Load.FloorW)
 		}
 	}
@@ -820,7 +820,7 @@ func TestReturnDropsThePreLossAlternative(t *testing.T) {
 	cfg.Load.Alternative = true
 	cfg.Load.Protections = protect.Declared{MinOff: 5 * time.Minute}
 	_, d, st := lostAndBack(t, cfg, func(st *core.State) { st.Alternative = true }, stoppedOnReturn)
-	if d.Command.W != 0 || d.Binding != core.BindingProtection || st.Alternative {
+	if d.Command.W() != 0 || d.Binding != core.BindingProtection || st.Alternative {
 		t.Errorf("return seen stopped: %+v, alternative %v; want held off naming %s, not engaged", d, st.Alternative, core.BindingProtection)
 	}
 }
@@ -851,7 +851,7 @@ func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
 		}
 		tick(1, 3000, false)
 		for k := 2; k <= 6; k++ { // stops drawing at 10 s, the site's measurement stale
-			if tick(k, 0, true); d.Resume || st.Retries != 0 || d.Command.W > 3000 || d.Command.W <= 0 {
+			if tick(k, 0, true); d.Resume || st.Retries != 0 || d.Command.W() > 3000 || d.Command.W() <= 0 {
 				t.Fatalf("guaranteed %v, at %s, stopped by itself, site stale: %+v, retries %d; want no resume, the standing command kept",
 					guaranteed, coretest.At(time.Duration(k)*5*time.Second).Sub(coretest.T0), d, st.Retries)
 			}
@@ -933,7 +933,7 @@ func afterStart(t *testing.T, c core.Config, chk *safetycheck.Check, st core.Sta
 	in := drawing(plus5, 3300)
 	in.Site.Grid, in.AllowanceW = coretest.R(0, plus5), allowW[0]
 	d, st := chk.Decide(c, in, st, plus5)
-	if d.Command.W != 3100 {
+	if d.Command.W() != 3100 {
 		t.Fatalf("setup, 5 s after the start: %+v, want 3100 W held", d)
 	}
 	siteAt := start.Add(10800 * time.Millisecond)
@@ -964,21 +964,21 @@ func TestResumeForgetsTheUsualExcess(t *testing.T) {
 		in.Site.Grid = coretest.R(0, now)
 		d, st = chk.Decide(c, in, st, now)
 	}
-	if d.Command.W != 3100 || !st.Control.ExcessKnown || st.Control.ExcessW != 200 {
+	if d.Command.W() != 3100 || !st.Control.ExcessKnown || st.Control.ExcessW != 200 {
 		t.Fatalf("setup: %+v, excess %v W known %v; want 3100 W held with 200 W known",
 			d, st.Control.ExcessW, st.Control.ExcessKnown)
 	}
 	now = now.Add(5 * time.Second)
 	in := drawing(now, 0) // stopped by itself
 	in.Site.Grid, in.AllowanceW = coretest.R(0, now), 3100
-	if d, st = chk.Decide(c, in, st, now); !d.Resume || d.Command.W != 3100 {
+	if d, st = chk.Decide(c, in, st, now); !d.Resume || d.Command.W() != 3100 {
 		t.Fatalf("setup, stopped by itself: %+v, want resumed to 3100 W", d)
 	}
 	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
 		t.Fatalf("after the resume tick: excess %v W known %v; want it not known",
 			st.Control.ExcessW, st.Control.ExcessKnown)
 	}
-	if d := afterStart(t, c, chk, st, now, [2]float64{0, 0}); d.Command.W != 2200 || d.Binding != core.BindingImportCut {
+	if d := afterStart(t, c, chk, st, now, [2]float64{0, 0}); d.Command.W() != 2200 || d.Binding != core.BindingImportCut {
 		t.Errorf("the site measurement 10.8 s after the resume showing 1000 W of import: %+v, want 2200 W naming %s",
 			d, core.BindingImportCut)
 	}
@@ -1010,7 +1010,7 @@ func TestStartFromAKeptCommandForgetsTheUsualExcess(t *testing.T) {
 		in.Site.Grid, in.AllowanceW = coretest.R(0, now), 3100
 		d, st = chk.Decide(c, in, st, now)
 	}
-	if d.Command != (core.Command{W: coretest.Cfg.Load.FloorW, Keep: true}) {
+	if d.Command != (core.Hold(coretest.Cfg.Load.FloorW)) {
 		t.Fatalf("setup, run state unknown: %+v, want kept at the %v W floor", d, coretest.Cfg.Load.FloorW)
 	}
 	st.Control.ExcessW, st.Control.ExcessKnown = 200, true
@@ -1018,13 +1018,13 @@ func TestStartFromAKeptCommandForgetsTheUsualExcess(t *testing.T) {
 	in := drawing(now, 0)
 	in.RunState = protect.Stopped
 	in.Site.Grid, in.AllowanceW = coretest.R(0, now), 3100
-	if d, st = chk.Decide(c, in, st, now); d.Command != (core.Command{W: 3100}) {
+	if d, st = chk.Decide(c, in, st, now); d.Command != (core.Level(3100)) {
 		t.Fatalf("setup, reported stopped under the kept command: %+v, want started at 3100 W", d)
 	}
 	if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
 		t.Fatalf("after the start: excess %v W known %v; want it not known", st.Control.ExcessW, st.Control.ExcessKnown)
 	}
-	if d := afterStart(t, c, chk, st, now, [2]float64{3100, 2000}); d.Command.W != 2200 || d.Binding != core.BindingImportCut {
+	if d := afterStart(t, c, chk, st, now, [2]float64{3100, 2000}); d.Command.W() != 2200 || d.Binding != core.BindingImportCut {
 		t.Errorf("the site measurement 10.8 s after the start showing 1000 W of import: %+v, want 2200 W naming %s",
 			d, core.BindingImportCut)
 	}
@@ -1050,7 +1050,7 @@ func TestReadingOfNoDrawForgetsTheUsualExcessAndARestartLearnsItAfresh(t *testin
 	}
 	in := drawing(now, 3200) // cut to 3000 W, so the core holds a record of its command
 	in.Site.Grid, in.RunState = coretest.R(100, now), protect.Running
-	if d := tick(in); d.Command.W != 3000 {
+	if d := tick(in); d.Command.W() != 3000 {
 		t.Fatalf("setup, the first cut: %+v, want 3000 W", d)
 	}
 	for range 6 {
@@ -1066,7 +1066,7 @@ func TestReadingOfNoDrawForgetsTheUsualExcessAndARestartLearnsItAfresh(t *testin
 		now = now.Add(5 * time.Second)
 		in := drawing(now, 0) // stopped drawing, still reporting running
 		in.Site.Grid, in.RunState = coretest.R(0, now), protect.Running
-		if d := tick(in); d.Command.W != 3000 {
+		if d := tick(in); d.Command.W() != 3000 {
 			t.Fatalf("setup, stopped drawing tick %d: %+v, want 3000 W kept", i+1, d)
 		}
 		if st.Control.ExcessKnown || st.Control.ExcessW != 0 {
@@ -1113,7 +1113,7 @@ func TestLostLinkReturnTickSetsNoCap(t *testing.T) {
 		if i == 0 {
 			in.LoadDraw, in.Site.Grid = coretest.R(3200, now), coretest.R(100, now) // cut to 3000 W: the core holds a record
 		}
-		if d := tick(in); d.Command.W != 3000 {
+		if d := tick(in); d.Command.W() != 3000 {
 			t.Fatalf("setup at %s: %+v, want 3000 W", now.Sub(coretest.T0), d)
 		}
 	}
@@ -1121,13 +1121,13 @@ func TestLostLinkReturnTickSetsNoCap(t *testing.T) {
 	cutAt := now
 	in := drawing(now, 3000)
 	in.Site.Grid, in.AllowanceW = coretest.R(1100, now), c.Load.FloorW
-	if d := tick(in); d.Command.W != 1800 || d.Binding != core.BindingImportCut {
+	if d := tick(in); d.Command.W() != 1800 || d.Binding != core.BindingImportCut {
 		t.Fatalf("setup, the cut: %+v, want 1800 W naming %s", d, core.BindingImportCut)
 	}
 	now = cutAt.Add(5 * time.Second)
 	in = drawing(now, 3000) // still its old draw, inside the cut's response time
 	in.Site.Grid, in.AllowanceW = coretest.R(1100, cutAt), c.Load.FloorW
-	if d := tick(in); d.Command.W != 1800 {
+	if d := tick(in); d.Command.W() != 1800 {
 		t.Fatalf("setup, 5 s after the cut: %+v, want 1800 W held", d)
 	}
 	now = cutAt.Add(10 * time.Second)
@@ -1196,7 +1196,7 @@ func TestReportedStoppedAtNoDrawDoesNotLearnTheUsualExcess(t *testing.T) {
 		in.RunState = protect.Stopped
 		var d core.Decision
 		d, st = chk.Decide(c, in, st, now)
-		if d.Command.W != 3000 {
+		if d.Command.W() != 3000 {
 			t.Fatalf("setup, tick %d: %+v, want the 3000 W command standing", i+1, d)
 		}
 		if st.Control.ExcessKnown {
@@ -1217,7 +1217,7 @@ func TestSteadilyUnderTheCommandNeverSetsTheUsualExcess(t *testing.T) {
 	in := drawing(now, 3200) // cut to 3000 W, so the core holds a record of its command
 	in.Site.Grid, in.RunState = coretest.R(100, now), protect.Running
 	d, st := chk.Decide(coretest.Cfg, in, st, now)
-	if d.Command.W != 3000 {
+	if d.Command.W() != 3000 {
 		t.Fatalf("setup, the cut: %+v, want 3000 W", d)
 	}
 	// The setup tick's 3200 W reading against the 3100 W command taught an
@@ -1228,7 +1228,7 @@ func TestSteadilyUnderTheCommandNeverSetsTheUsualExcess(t *testing.T) {
 		in := drawing(now, 2600)
 		in.Site.Grid, in.RunState = coretest.R(0, now), protect.Running
 		d, st = chk.Decide(coretest.Cfg, in, st, now)
-		if d.Command.W != 3000 {
+		if d.Command.W() != 3000 {
 			t.Fatalf("setup at %s: %+v, want 3000 W", now.Sub(coretest.T0), d)
 		}
 		if st.Control.ExcessKnown {
@@ -1262,7 +1262,7 @@ func TestTakeoverOnReturnPassesTheCheck(t *testing.T) {
 		in := drawing(coretest.T0, 0)
 		in.RunState, in.Site.Grid = protect.Stopped, coretest.R(500, coretest.T0) // no surplus: left off
 		d, st := c.Decide(cfg, in, core.State{}, coretest.T0)
-		if d.Command != (core.Command{}) {
+		if d.Command != core.Level(0) {
 			t.Fatalf("%s, setup: %+v, want off", name, d)
 		}
 		for k := 1; k <= 8; k++ { // its last report, at t0, ages past the loss bound
@@ -1271,7 +1271,7 @@ func TestTakeoverOnReturnPassesTheCheck(t *testing.T) {
 			lost.LastReport = coretest.T0
 			d, st = c.Decide(cfg, lost, st, now)
 		}
-		if !d.Command.None {
+		if !d.Command.None() {
 			t.Fatalf("%s, setup: not lost: %+v", name, d)
 		}
 		for i := range 4 {
@@ -1283,11 +1283,11 @@ func TestTakeoverOnReturnPassesTheCheck(t *testing.T) {
 			}
 			d, st = c.Decide(cfg, back, st, now)
 			switch {
-			case i == 0 && d.Command != (core.Command{W: cfg.Load.FloorW}):
+			case i == 0 && d.Command != (core.Level(cfg.Load.FloorW)):
 				t.Errorf("%s, on its return: %+v, want exactly the %v W floor", name, d, cfg.Load.FloorW)
-			case i > 0 && spoil != nil && d.Command != (core.Command{W: cfg.Load.FloorW}):
+			case i > 0 && spoil != nil && d.Command != (core.Level(cfg.Load.FloorW)):
 				t.Errorf("%s, tick %d on the same evidence: %+v, want still the floor", name, i, d)
-			case d.Command.W < cfg.Load.FloorW:
+			case d.Command.W() < cfg.Load.FloorW:
 				t.Errorf("%s, tick %d: %+v, below the floor", name, i, d)
 			}
 		}
@@ -1310,7 +1310,7 @@ func TestTakeoverOnReturnFromAboveTheFloorPassesTheCheck(t *testing.T) {
 		in := drawing(coretest.At(5*time.Second), 3000)
 		in.RunState = protect.Running
 		d, st := c.Decide(cfg, in, st, coretest.At(5*time.Second))
-		if d.Command.W <= cfg.Load.FloorW {
+		if d.Command.W() <= cfg.Load.FloorW {
 			t.Fatalf("%s, setup: %+v, want above the %v W floor", name, d, cfg.Load.FloorW)
 		}
 		for k := 2; k <= 9; k++ { // its last report, at 5 s, ages past the loss bound
@@ -1319,7 +1319,7 @@ func TestTakeoverOnReturnFromAboveTheFloorPassesTheCheck(t *testing.T) {
 			lost.LastReport = coretest.At(5 * time.Second)
 			d, st = c.Decide(cfg, lost, st, now)
 		}
-		if !d.Command.None {
+		if !d.Command.None() {
 			t.Fatalf("%s, setup: not lost: %+v", name, d)
 		}
 		for i := range 4 {
@@ -1328,7 +1328,7 @@ func TestTakeoverOnReturnFromAboveTheFloorPassesTheCheck(t *testing.T) {
 			back.RunState = protect.Running
 			spoil(&back, now)
 			d, st = c.Decide(cfg, back, st, now)
-			if d.Command != (core.Command{W: cfg.Load.FloorW}) {
+			if d.Command != (core.Level(cfg.Load.FloorW)) {
 				t.Errorf("%s, tick %d on its return: %+v, want exactly the %v W floor", name, i, d, cfg.Load.FloorW)
 			}
 		}

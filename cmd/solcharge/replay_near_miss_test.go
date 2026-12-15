@@ -111,8 +111,8 @@ func TestReplayRefusesLoadKeptPastTheCapTime(t *testing.T) {
 
 	rec = &failRecorder{}
 	r = &relRig{t: t, checkTB: rec, kept: func(cmd core.Command) core.Command {
-		if cmd.W == 0 {
-			cmd.W = relFloorW
+		if cmd.W() == 0 {
+			cmd = core.Level(relFloorW)
 		}
 		return cmd
 	}}

@@ -33,7 +33,7 @@ func raisedFrom(c *safetycheck.Check, cfg core.Config, st core.State, at time.Ti
 // measurements as their binding constraint, where surplus counts as zero.
 func decidedFrom(c *safetycheck.Check, cfg core.Config, st core.State, at time.Time, ticks int, age time.Duration,
 	base func(now time.Time, drawW float64) core.Inputs, spoil func(in *core.Inputs, now time.Time)) (peak float64, stale int) {
-	cmd := st.Command.W
+	cmd := st.Command.W()
 	for i := 1; i <= ticks; i++ {
 		now := at.Add(time.Duration(i) * 5 * time.Second)
 		in := base(now, cmd)
@@ -43,7 +43,7 @@ func decidedFrom(c *safetycheck.Check, cfg core.Config, st core.State, at time.T
 		}
 		var d core.Decision
 		d, st = c.Decide(cfg, in, st, now)
-		cmd = d.Command.W
+		cmd = d.Command.W()
 		peak = math.Max(peak, cmd)
 		if d.Binding == core.BindingStale {
 			stale++
@@ -62,7 +62,7 @@ func steadyLoop(t *testing.T, cfg core.Config) *coretest.Loop {
 	}
 	l.SurplusW = 2200
 	l.Run(3 * time.Minute)
-	if l.D.Command.W != 2000 {
+	if l.D.Command.W() != 2000 {
 		t.Fatalf("setup: %+v, want a steady 2000 W", l.D)
 	}
 	return l
@@ -145,11 +145,11 @@ func TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound(t *testing.T) {
 				in.Site.Grid = coretest.R(3000-surplusW, now.Add(-age))
 				return in
 			})
-			if d.Command.W < floor {
+			if d.Command.W() < floor {
 				t.Fatalf("setup: on its return %+v, want at least the %v W floor", d, floor)
 			}
 			st.Command = d.Command
-			return math.Max(d.Command.W, raisedFrom(c, cfg, st, coretest.At(time.Minute), 120, age, func(now time.Time, w float64) core.Inputs {
+			return math.Max(d.Command.W(), raisedFrom(c, cfg, st, coretest.At(time.Minute), 120, age, func(now time.Time, w float64) core.Inputs {
 				in := drawing(now, w)
 				in.RunState = protect.Running
 				return in
@@ -183,7 +183,7 @@ func TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound(t *testing.T) {
 				if d.Resume {
 					n++
 				}
-				peak = math.Max(peak, d.Command.W)
+				peak = math.Max(peak, d.Command.W())
 			}
 			return n, peak
 		}

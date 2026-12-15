@@ -3,25 +3,15 @@ type: deliverable
 category: solution
 title: The decision step runs in named phases with one precedence table, and each load kind supplies its controller
 status: active
-version: 1
-text: |-
-  Restructure the decision core into named phases with one ordered precedence table and a per-kind controller seam, the continuous controller its first member, keeping every one-load decision the same, and take surplus net of every controlled load's measured draw.
+version: 2
+text: |
+  Restructure the decision core into named phases with one ordered precedence table and a per-kind controller seam, the continuous controller its first member, keeping every one-load decision the same.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C6
     type: derives-from
-  - target: REQ-UNCOMMANDED-DRAW-001.C1
-    type: targets
-  - target: REQ-UNCOMMANDED-DRAW-001.C2
-    type: targets
-  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
-    type: targets
   - target: DEC-CORE-PER-KIND-CONTROLLER
     type: justified-by
   - target: DEC-LAYERED-PURE-DECISION-CORE
-    type: justified-by
-  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
-    type: justified-by
-  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
     type: justified-by
   - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
     type: justified-by
@@ -31,18 +21,12 @@ links:
     type: justified-by
   - target: DEF-CONTROL-SHAPE
     type: uses-term
-  - target: DEF-SURPLUS
-    type: uses-term
   - target: DEF-BINDING-CONSTRAINT
     type: uses-term
-  - target: DEF-CONTROLLED-LOAD
-    type: uses-term
-  - target: DEF-STALE-MEASUREMENT
-    type: uses-term
-  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
-    type: targets
-  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
-    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 1c002dce5fbea9d00806bc4c4a76fa782ce597304042c950bd32b04b061a8d4b
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-PER-KIND-CORE.C2
     class: whole-set
@@ -60,8 +44,6 @@ locus:
     ref: internal/core/continuous (continuous controller behind the per-kind seam)
   - marking: existing
     ref: internal/reqscenario/adapter.go (the harness's single point of adaptation)
-  - marking: existing
-    ref: internal/loop (passes every controlled load's measured draw)
 plan_provenance:
   approved_plan_id: PLAN-TSK-MULTI-LOAD-CONTROL-1
   target: TSK-MULTI-LOAD-CONTROL
