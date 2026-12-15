@@ -1,0 +1,12 @@
+id: SOL-MAINT-CHECKS-ENFORCE-HEADROOM.C2
+type: criterion
+title: The fast suite over its headroom share fails the round
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A check round fails, naming the suite time, the share, the budget and the slowest tests, when the fast suite takes longer than the configured headroom share of the suite budget, including a suite between the share and the budget, and passes one within the share, proven by results crafted below, at and above the share. Out of scope: the share values and trimming tests.
+links:
+  - target: SOL-MAINT-CHECKS-ENFORCE-HEADROOM
+    type: criterion-of
