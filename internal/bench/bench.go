@@ -308,8 +308,10 @@ func index(rs []Row) (map[string]Row, []string) {
 // passes through, whatever its source.
 func staleness(b, cand Row, c Config) string {
 	switch {
-	case !hasBindingScores(b) || !hasBindingScores(cand):
+	case !hasBindingScores(b):
 		return "the baseline lacks the per-binding scores: regenerate it"
+	case !hasBindingScores(cand):
+		return "the candidate lacks the per-binding scores: regenerate it"
 	case b.Digest != cand.Digest:
 		return "the baseline was taken from different conditions (digest differs): regenerate it"
 	case b.Cond.FromS != cand.Cond.FromS || b.Cond.ToS != cand.Cond.ToS:
