@@ -80,7 +80,6 @@ type recordCtx struct {
 // depend on the kind (the protection gate, lost and fault handling, retries,
 // the import limit and accounting) run once in shared code and are not here.
 type controller interface {
-	kind() Kind
 	// levels is what the kind can be commanded at. Every command the
 	// controller's command or hold gives is checked against it, once, in
 	// shared code ([issue]); a result that fails the check is lowered, or off,
@@ -140,8 +139,6 @@ type continuousController struct {
 	ctl continuous.Config
 }
 
-func (continuousController) kind() Kind { return KindContinuous }
-
 func (k continuousController) levels() Levels { return k.cfg.Levels() }
 
 func (continuousController) limits() (keys []limitKey) {
@@ -178,8 +175,8 @@ func (k continuousController) propose(c proposeCtx) kindProposal {
 		w, limit, cs = continuous.Command(ctl, cin, c.cmdW, cs)
 		p.base = rule{on: true, w: w, binding: limitBinding(continuousLimit(limit))}
 	} else {
-		p.base = rule{on: true, w: staleHold(cfg, ctl, cin, c.cmdW, c.drawFresh, c.next.StaleSince, c.now),
-			binding: bindingOfRule(ruleStale)}
+		// The shared stale rule lowers this to the stale hold.
+		p.base = rule{on: true, w: c.cmdW, binding: bindingOfRule(ruleStale)}
 	}
 	capW, capOn, cs := ctl.CapReduce(cin, c.cmdW, cs, c.now)
 	holdW, holdOn, cs := ctl.FloorHold(cin, c.cmdW, cs, c.now)

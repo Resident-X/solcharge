@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -16,8 +17,20 @@ var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 // kindLimits are every kind's limit numbers, taken from each kind's own
 // controller, the registry the table is checked against.
 func kindLimits() map[Kind][]limitKey {
+	limits := map[Kind][]limitKey{}
+	for kind, cfg := range supportedKinds() {
+		limits[kind] = cfg.controllerFor(cfg.Control).limits()
+	}
+	return limits
+}
+
+// supportedKinds is the one registry of the kinds controllerFor supports, each
+// with a test configuration: a new kind is added here and every test that
+// ranges over the kinds covers it.
+func supportedKinds() map[Kind]Config {
 	cfg := testCfg()
-	return map[Kind][]limitKey{KindContinuous: cfg.controllerFor(cfg.Control).limits()}
+	cfg.Kind = KindContinuous
+	return map[Kind]Config{KindContinuous: cfg}
 }
 
 // testCfg is a continuous-shaped configuration with a 1400 W floor and a
@@ -110,20 +123,11 @@ func TestEveryControllerLimitHasABinding(t *testing.T) {
 	limitBinding(limitKey{KindContinuous, len(kindLimits[KindContinuous]) + 1})
 }
 
-// OBL-SAFETY-001.C15: the table orders the rules hard limits first, then
-// device protections, standing policy, one-off requests and the objective, and
-// the rules that lower a proposal apply in the order the table gives.
-func TestPrecedenceTableOrder(t *testing.T) {
-	at := func(id ruleID) int {
-		return slices.IndexFunc(precedence, func(e entry) bool { return e.rule == id })
-	}
-	order := []ruleID{ruleLimitReduction, ruleFloorLift, ruleStandClamp, ruleRestartLost, ruleStale, ruleProtection,
-		ruleRequest, ruleMinOffHold, ruleController}
-	for i := 1; i < len(order); i++ {
-		if at(order[i-1]) >= at(order[i]) {
-			t.Errorf("rule %d does not precede rule %d in the table", order[i-1], order[i])
-		}
-	}
+// OBL-SAFETY-001.C15, DEC-CORE-PER-KIND-CONTROLLER: the table lists the rules
+// of one binding together, and the rules that lower a proposal apply in the
+// order it gives. Which rule wins between phases is the phase's, and is shown
+// at the decision boundary by TestPrecedencePairsAtTheDecisionBoundary.
+func TestPrecedenceTableShape(t *testing.T) {
 	for _, e := range precedence {
 		if e.rule != ruleController && slices.ContainsFunc(precedence, func(o entry) bool {
 			return o.rule == e.rule && o.binding != e.binding
@@ -213,9 +217,11 @@ type stubController struct {
 	onW float64
 	// liftW is the level it lifts a command to run to, as the floor does.
 	liftW float64
+	// roundUpW, where set, makes quantize round a level up to a multiple of it,
+	// as a kind whose resolution gives more than it was asked for would.
+	roundUpW float64
 }
 
-func (s stubController) kind() Kind     { return s.asKind }
 func (s stubController) levels() Levels { return Levels{Kind: s.asKind, OnW: s.onDraw()} }
 
 // onDraw is the stub's on draw, 2000 W unless set.
@@ -242,7 +248,12 @@ func (s stubController) settle(w float64) float64     { return max(w, s.liftW) }
 func (stubController) record(recordCtx)               {}
 func (stubController) lost(*State)                    {}
 func (stubController) requestLevel(g float64) float64 { return g }
-func (stubController) quantize(w float64) float64     { return w }
+func (s stubController) quantize(w float64) float64 {
+	if s.roundUpW > 0 {
+		return math.Ceil(w/s.roundUpW) * s.roundUpW
+	}
+	return w
+}
 
 // DEC-CORE-PER-KIND-CONTROLLER: the controller only proposes. The rules that
 // do not depend on the kind (fail-safe, restart, stale data, requests) lower
@@ -275,7 +286,7 @@ func TestSharedRulesApplyToAnyController(t *testing.T) {
 		{"an unconfirmed fail-safe holds any kind at its floor", func(in *Inputs, _ *State, _ *kindProposal, _ *bool) { in.FailSafeConfirmed = false }, 0, floor, BindingFailSafe, continuous.State{}},
 		{"the restart after a lost link holds any kind at its floor", func(_ *Inputs, n *State, _ *kindProposal, _ *bool) { n.Restart = BindingLost }, 0, floor, BindingLost, continuous.State{}},
 		{"the restart after a fault holds any kind at its floor", func(_ *Inputs, n *State, _ *kindProposal, _ *bool) { n.Restart = BindingFault }, 0, floor, BindingFault, continuous.State{}},
-		{"stale data names itself over the controller's binding", func(_ *Inputs, _ *State, _ *kindProposal, fresh *bool) { *fresh = false }, 0, 5000, BindingStale, continuous.State{}},
+		{"stale data holds a start proposal at off and names itself", func(_ *Inputs, _ *State, _ *kindProposal, fresh *bool) { *fresh = false }, 0, 0, BindingStale, continuous.State{}},
 		{"a stop request sets any kind off", func(in *Inputs, _ *State, _ *kindProposal, _ *bool) { in.Request = Request{Kind: RequestStop} }, 3000, 0, BindingRequest, continuous.State{}},
 		{"a forced run is held at the level the controller gives it", func(in *Inputs, _ *State, _ *kindProposal, _ *bool) {
 			in.Request = Request{Kind: RequestForced, W: 2200}

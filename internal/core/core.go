@@ -1068,6 +1068,9 @@ func (t *tick) liftToFloor() {
 		return
 	}
 	lifted := t.k.settle(p.d.Command.W())
+	// Never above the command in force or the floor, whatever the kind's
+	// settle gives (DEC-CORE-PER-KIND-CONTROLLER).
+	lifted = math.Min(lifted, math.Max(p.d.Command.W(), t.cfg.Load.FloorW))
 	if p.limited {
 		lifted = math.Min(lifted, p.limitW)
 	}
@@ -1388,7 +1391,8 @@ func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRun
 	// confirmed armed runs at no more than its floor. Each is an entry of the
 	// table that lowers.
 	lc := lowerCtx{cfg: cfg, next: next, failSafeConfirmed: in.FailSafeConfirmed, found: foundRunning, fresh: fresh,
-		baseW: base.w, reductions: kp.reductions}
+		baseW: base.w, reductions: kp.reductions, cmdW: cmdW, drawFresh: drawFresh, allowanceW: allowanceW,
+		guaranteedFn: k.requestLevel, now: now}
 	type lowered struct {
 		e entry
 		r rule
@@ -1421,8 +1425,15 @@ func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRun
 	// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: at a resolution coarser than
 	// configured, only whole steps of it, rounded down, and never below the
 	// floor of a load that runs.
+	// DEC-CORE-PER-KIND-CONTROLLER: the level the rules left is the ceiling of
+	// the command the kind's resolution gives it, with the floor's allowance
+	// only for a load that runs (it is lifted to its floor).
+	ceilW := w
+	if w > 0 && (foundRunning || cmdW > 0) {
+		ceilW = math.Max(w, cfg.Load.FloorW)
+	}
 	w = k.quantize(w)
-	d := Decision{Command: commandAt(k, w, noCeiling), Binding: base.binding}
+	d := Decision{Command: commandAt(k, w, ceilW), Binding: base.binding}
 	// The first entry of the table that gives the command names it. Stale
 	// data, a hard limit, and the safety holds at the floor are named over a
 	// request: a forced run is held there too.
@@ -1520,27 +1531,6 @@ func (cfg Config) pursue(ctl continuous.Config, in Inputs, cmdW, w float64, draw
 	if w < cmdW && next.ReducedAt.IsZero() {
 		next.ReducedAt = now
 	}
-}
-
-// staleHold is the command while a measurement the command relies on is
-// stale: nothing is started or raised; with the load's own draw stale it is
-// at most the floor, and with only the site's measurement stale at most the
-// larger of the floor and the guaranteed draw rounded up to the load's step
-// (continuous.Config.GuaranteedLevel), so guaranteed draw already running
-// continues. A load whose guaranteed draw is below its floor is
-// stopped once the data has been stale for the configured grace.
-func staleHold(cfg Config, ctl continuous.Config, in continuous.Inputs, cmdW float64, drawFresh bool, staleSince, now time.Time) float64 {
-	if !(cmdW > 0) {
-		return 0
-	}
-	most := cfg.Load.FloorW
-	if drawFresh {
-		most = ctl.GuaranteedLevel(in.AllowanceW)
-	}
-	if !(in.AllowanceW >= cfg.Load.FloorW) && now.Sub(staleSince) >= cfg.StaleGrace {
-		return 0
-	}
-	return math.Min(cmdW, most)
 }
 
 // lowestCap is the lowest import cap in force, of the site's import limit and

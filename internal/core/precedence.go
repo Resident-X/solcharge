@@ -2,6 +2,8 @@ package core
 
 import (
 	"fmt"
+	"math"
+	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
 )
@@ -85,6 +87,14 @@ type lowerCtx struct {
 	failSafeConfirmed, found, fresh bool
 	baseW                           float64
 	reductions                      []reduction
+	// What the stale-data hold reads: the command in force, whether the
+	// load's own draw is fresh, the guaranteed draw, the level a forced run of
+	// it is held at, and when the data went stale.
+	cmdW         float64
+	drawFresh    bool
+	allowanceW   float64
+	guaranteedFn func(float64) float64
+	now          time.Time
 }
 
 // reduction is the controller's reduction for rule id: none that applies when
@@ -101,6 +111,30 @@ func (c lowerCtx) reduction(id ruleID) rule {
 // fromController is a rule the kind's controller gives.
 func fromController(id ruleID) func(lowerCtx) rule {
 	return func(c lowerCtx) rule { return c.reduction(id) }
+}
+
+// staleRule is the command while a measurement the command relies on is stale,
+// for every kind (OBL-SAFETY-001.C1, OBL-SAFETY-001.C12): nothing is started or
+// raised; with the load's own draw stale it is at most the floor, and with
+// only the site's measurement stale at most the larger of the floor and the
+// guaranteed draw's level (the kind's own, from its controller), so guaranteed
+// draw already running continues. A load whose guaranteed draw is below its
+// floor is stopped once the data has been stale for the configured grace.
+func staleRule(c lowerCtx) rule {
+	if c.fresh {
+		return rule{}
+	}
+	if !(c.cmdW > 0) {
+		return rule{on: true, w: 0}
+	}
+	most := c.cfg.Load.FloorW
+	if c.drawFresh {
+		most = c.guaranteedFn(c.allowanceW)
+	}
+	if !(c.allowanceW >= c.cfg.Load.FloorW) && c.now.Sub(c.next.StaleSince) >= c.cfg.StaleGrace {
+		return rule{on: true, w: 0}
+	}
+	return rule{on: true, w: math.Min(c.cmdW, most)}
 }
 
 // restartHold holds the load at its floor on the restart whose reason is b.
@@ -155,7 +189,7 @@ var precedence = []entry{
 	{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: fromController(ruleCapReduction)},
 	{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
 	{rule: ruleStale, binding: BindingStale, phase: phasePropose,
-		lower: func(c lowerCtx) rule { return rule{on: !c.fresh, w: c.baseW} }},
+		lower: staleRule},
 	{rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, safety: true,
 		lower: func(c lowerCtx) rule { return rule{on: !c.failSafeConfirmed, w: c.cfg.Load.FloorW} }},
 	{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
