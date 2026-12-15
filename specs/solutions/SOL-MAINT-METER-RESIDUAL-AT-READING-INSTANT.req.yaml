@@ -1,0 +1,27 @@
+id: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
+type: deliverable
+category: solution
+title: Energy counted from measured power is not counted again when a later device-meter reading arrives
+status: active
+version: 1
+text: |
+  Restores JRN-REVIEW-ENERGY-001.C2 (the classes add up to the load's measured energy) and REQ-IMPORT-CONSERVATION-001.C1 (with fresh measurements, attributed import is the lesser of site import and draw). Both break today: energy drawn between a meter reading's own instant and the decision that uses it is counted as solar from measured power, and counted again as import when the next reading settles. Probe through core.Account (steady 7.5 kW for 500 s, decision every 2.5 s, meter frames every 10 s, site exporting throughout): with the first frame 2.5 s before the first baseline the classes came to 1041.67 Wh solar (the true energy) plus 5.21 Wh import, exactly 2.5 s at 7.5 kW; with the first frame on a decision, 0.17 Wh import. The import tracks the reading's lag at the baseline, not anything the load did. On main's racy release rig the overlap happened to be 0.47 Wh, under the 2.0 Wh tolerance; on the deterministic rig the 55 s decision uses the 40 s reading and the figure is 2.16 Wh. The predecessor (internal/oracle/ledger.go) counts from measured power only and never did this; DEC-PREDECESSOR-DIVERGENCES lists only restarts and gaps, so this is an unlisted divergence too.
+
+  Root cause: settle (internal/core/ledger_gaps.go:215-216) stores as one baseline the meter's value at the reading's own instant (ld.Energy.Received) and the ledger total at the decision instant. The energy drawn between those instants is already in the ledger total but not in the stored meter value. settleResidual (ledger_gaps.go:232) takes the meter's increase minus the ledger's increase since the baseline; summed over settles this is the lag energy at the first baseline minus the lag energy now. Growth is banked as credit (:233-236); shrinkage below the baseline value goes out through addImport (:258) as import on top of the solar already counted. The excess per baseline epoch is about one reading interval of draw: at the first reading, after a reset, and after a missing reading. The core tests hid it because their helper stamps every reading as received at the decision instant (ledger_gaps_test.go:41); tests for this solution stamp readings before the decision that uses them.
+
+  Placement: the internal/core ledger's settle and settleResidual. Mechanism is the builder's where it meets the criteria; the baseline must account for the lag between a reading's instant and the decision.
+
+  Unchanged: gap, restart and reset handling; a shortfall is still held as credit so no total goes backwards; a meter increase beyond what measured power explains while the load is observed is still import (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). Out of scope: tightening the accounting-day tolerances (cmd/solcharge/accounting_day_test.go, optional follow-up) and control commands, which accounting does not feed.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
