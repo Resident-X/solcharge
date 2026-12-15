@@ -1,0 +1,12 @@
+id: SOL-SYNTHETIC-DAY-PARITY.C3
+type: criterion
+title: The oracle-import guard is left as it is
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The oracle-import guard and its pinning tests are unchanged and pass: no file outside the predecessor's package reaches its decision step, and the one admitted accounting replay file still never uses the predecessor's commands (DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD). Shown by the guard's own tests passing with no edit to the guard or its admitted-file list in this change. Out of scope: any widening of the admission, which the decision rejects.
+links:
+  - target: SOL-SYNTHETIC-DAY-PARITY
+    type: criterion-of
