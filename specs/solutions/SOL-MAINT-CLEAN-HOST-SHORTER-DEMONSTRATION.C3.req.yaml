@@ -1,0 +1,12 @@
+id: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C3
+type: criterion
+title: The clean-host demonstration script refuses a malformed timing override before it runs anything
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The clean-host demonstration script refuses a malformed override of its fail-safe time, report interval or commissioning bound (a unit other than whole seconds, a fraction, a leading zero or a zero) before it checks or runs anything, and accepts the well-formed values at the edge of what it allows, an unset or empty override meaning the default. Scope: the script's own judgement of its overrides, proven without a container. Out of scope: the hosted run, which C1 and C2 cover.
+links:
+  - target: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION
+    type: criterion-of

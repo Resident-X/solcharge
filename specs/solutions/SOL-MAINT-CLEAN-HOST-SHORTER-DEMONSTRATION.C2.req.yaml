@@ -2,11 +2,11 @@ id: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C2
 type: criterion
 title: The clean-host demonstration finishes within the configured clean-host budget
 status: active
-version: 1
+version: 2
 measurement_type: threshold
 verification: demonstration
-text: |-
-  The clean-host demonstration, from the start of its job to its result, finishes within the configured clean-host budget. Scope: the demonstration's run time on a GitHub-hosted runner.
+text: |
+  The clean-host demonstration, from the start of its job to its result, finishes within the configured clean-host budget, the demonstration job's timeout in its workflow, set from a measured run plus a margin. Scope: the demonstration's run time on a hosted runner. Out of scope: the product's own timing settings.
 links:
   - target: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION
     type: criterion-of
