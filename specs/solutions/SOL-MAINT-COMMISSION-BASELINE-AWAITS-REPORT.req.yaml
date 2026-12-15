@@ -3,9 +3,15 @@ type: deliverable
 category: solution
 title: A commissioning step's baseline waits for the load's reported draw to catch up with its physical draw
 status: active
-version: 1
+version: 2
 text: |
-  Take the commissioning check's baseline for a step only once the load's reported draw has caught up with its physical draw, so a load that starts drawing just after its latest report is not read as drawing nothing while the site measurement already shows it. Found when a live trial's commissioning of a simulated charger failed about one run in eight at the first step: the load's report was still the earlier zero while the combined grid already included the draw. A real charger starting just after its latest sample would fail the same way. The baseline is taken when two consecutive reports agree within the configured step, or one arrives at least one report interval after the previous command or start, bounded like the existing grid wait and ending as not ready on timeout. The simulated site's grid stays the real reading plus the draw at the moment of the read. Control and the home-automation view read the same pairing and are not changed here.
+  Take the commissioning check's baseline for a step only once the load's reported draw has caught up with its physical draw, so a load that starts drawing just after its latest report is not read as drawing nothing while the site measurement already shows it. Found when a live trial's commissioning of a simulated charger failed about one run in eight at the first step: the load's report was still the earlier zero while the combined grid already included the draw. A real charger starting just after its latest sample would fail the same way.
+
+  The baseline pairs one site measurement with the two consecutive load reports that bracket it: the latest report received before the measurement and the first received at or after it. The pair counts only when the two reports agree within the configured step; the baseline's reported draw is the later of the two. This is the same conservative pairing the control loop uses for surplus, applied to one commissioning step. A draw that began after the earlier report shows as a disagreement, so the check keeps waiting instead of reading the load as idle. The wait polls through the check's own held-level tick and issues no command of its own.
+
+  The wait is bounded by the site measurement's maximum age plus two report intervals, measured from the start of the step, as the existing wait for the load's minimum off time is bounded. When the bound passes without an agreeing pair (including a load whose draw never steadies, such as a tapering vehicle), the check ends as not ready through the same ending as every other timeout, with the load at no more than its floor, and the finding states that the reported draw did not settle. A site measurement that never arrives in the bound is the same not-ready ending; the baseline never carries on with a stale measurement.
+
+  The change extends the commissioning check's existing wait helpers with a baseline wait; no new seam and no change to the simulated site or the charger's report timing. The simulated site's grid stays the real reading plus the draw at the moment of the read. The pairing after the step has settled is unchanged, since the draw is then held steady. Control and the home-automation view read the same pairing and are not changed here.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
