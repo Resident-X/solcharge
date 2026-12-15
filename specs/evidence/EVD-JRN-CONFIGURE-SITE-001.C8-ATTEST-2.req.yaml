@@ -1,0 +1,20 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C8-ATTEST-2
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:57:33Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C8","synthesised_at":"2026-12-15T07:57:33.322049Z","entries":[{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-PROVE-JOURNEYS","kind":"solution","state":"satisfied","status":"active","artifact_version":"aae56a9da14ea4272bf8357fb82917140b87659e"}]}'
+attested_by: david
+text: |-
+  Tier 2, journey walked end to end through the released program (commission then control on the release rig, virtual time). Stated slower/coarser and quicker/finer devices are controlled on the stated values (levels in whole multiples of the stated resolution, no raise sooner than the stated response time, cuts not held). Near-miss per stated value: a device slower than its stated response time, and one coarser than its stated resolution, each fails the check and is never sent or drawn above its floor. Boundary per stated value: a device exactly at the stated response time, and one stepping exactly at the stated resolution, each passes and is controlled (cmd/solcharge/journey_walks_test.go TestWalk*). Fresh refute pass: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
