@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  A simulated device that stores energy (for example a vehicle) fills as it takes energy, accepts less as it nears full on a curve configured to match real devices, and draws nothing when full, so the system's finish, stop and hand-on behaviour is exercised as with a real device. Checked by a run to full. The battery size and the start and shape of the taper are configured values.
+  A simulated device that stores energy (for example a vehicle) fills as it takes energy, accepts progressively less as it nears full, and draws nothing when full. Checked by a run from part full to full, covering just below full and exactly full. The battery size and where the taper begins are configured values.
 links:
   - target: REQ-LIVE-SIMULATION-001
     type: criterion-of

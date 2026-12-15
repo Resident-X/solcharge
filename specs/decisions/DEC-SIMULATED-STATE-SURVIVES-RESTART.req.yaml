@@ -26,7 +26,5 @@ options_considered:
     reason_rejected: the household would have to set the simulated vehicle again after every restart
 chosen: Keep and restore the state
 links:
-  - target: SOL-TRIAL-LIVE-SIMULATION.C3
-    type: addresses
   - target: REQ-LIVE-SIMULATION-001.C9
     type: addresses

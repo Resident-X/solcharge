@@ -5,7 +5,7 @@ title: A run can record the site's measurements, keeping real values apart from 
 status: active
 version: 1
 text: |
-  Write a recording of a run, with or without simulated loads, to an installer-set location outside the repository, in the existing recording format, marking each value as real site measurement or simulated draw. Recording is off unless the installation configuration asks for it. A recording made during live simulation replays without simulated draw being read as measured site data.
+  Write a recording of a run, with or without simulated loads, in the existing recording format, marking each value as a real site measurement or a simulated draw. Recording is off unless the installation configuration sets a recording location, which must lie outside the repository; the run refuses to start if it lies inside it. A recording made during live simulation replays without simulated draw being read as measured site data.
 links:
   - target: TSK-SITE-TRIAL.C1
     type: derives-from
