@@ -1,0 +1,19 @@
+id: EVD-SOL-REQSCEN-PROTECTIONS-REQUESTS-C2-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-PROTECTIONS-REQUESTS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:00:11.076122Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_stops_test.go::TestEveryStopCountsACommandedStop,TestEveryStopCountsAStopRequest,TestEveryStopCountsASelfStop,TestEveryStopCountsAnUnplug,TestEveryStopCountsARefusedStopPursuedByTheAlternative,TestAStopThatIsNotCountedIsNotHeld
+    - internal/reqscenario/req_refused_test.go::TestARefusedStopIsFollowedByTheDeclaredAlternative,TestAStopNotFollowedIsPursuedOnlyAfterTheResponseTime
+    - internal/reqscenario/req_forced_test.go::TestAForcedRunDoesNotWaitForSustainedSurplus,TestAForcedRunDoesNotWaitForTheSystemsOwnHold
+  artifact_version: ca05d70273472d67661b3fce2d5301d32b5308f7
+attested_by: crun-675d2eb7077573af
+links:
+  - target: SOL-REQSCEN-PROTECTIONS-REQUESTS.C2
+    type: satisfies

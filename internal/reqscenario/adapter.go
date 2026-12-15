@@ -83,6 +83,31 @@ type Rig struct {
 	mu      sync.Mutex
 	binding string
 	bound   []Decided
+	// request and observed are what the scenario feeds the decision beside
+	// the load's report; shown and reports what the latest decision gave out.
+	request  core.Request
+	observed core.Observed
+	resumed  []time.Time
+}
+
+// scenarioType is the synthetic device type the scenarios register for a load
+// that declares an alternative reduction or no sessions: the compiled charger's
+// declaration under another name, read through the real parse.
+const scenarioType = "scenario-charger"
+
+// registry is the device types the installation is read against.
+func (s Setup) registry(t *testing.T) *device.Registry {
+	if !s.Alternative && !s.Sessionless {
+		return device.Compiled()
+	}
+	d := device.Charger
+	d.Type = scenarioType
+	d.Alternative, d.AlwaysAvailable = s.Alternative, s.Sessionless
+	reg, err := device.NewRegistry(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
 }
 
 // step is the decision step: the core through the safety check, judging the
@@ -93,16 +118,49 @@ type step struct {
 }
 
 func (s *step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
+	in = s.r.overlay(in)
 	d, next := s.check.Decide(cfg, in, prev, now)
+	var reps []Reported
+	for _, x := range d.Reports {
+		reps = append(reps, Reported{What: x.What, Observed: x.Observed, Configured: x.Configured})
+	}
 	s.r.mu.Lock()
 	s.r.binding = string(d.Binding)
-	s.r.bound = append(s.r.bound, Decided{At: now, Binding: string(d.Binding)})
+	s.r.bound = append(s.r.bound, Decided{At: now, Binding: string(d.Binding), Shown: shown(d.Conditions), Reports: reps})
 	s.r.mu.Unlock()
 	return d, next
 }
 
 func (s *step) Passed(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, resume bool) {
-	s.check.Passed(cfg, in, now, cmd, resume)
+	if resume {
+		s.r.mu.Lock()
+		s.r.resumed = append(s.r.resumed, now)
+		s.r.mu.Unlock()
+	}
+	s.check.Passed(cfg, s.r.overlay(in), now, cmd, resume)
+}
+
+// overlay adds what the scenario feeds the decision beside the load's report:
+// the one-off request in force and the characteristics seen of the load.
+func (r *Rig) overlay(in core.Inputs) core.Inputs {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	in.Request, in.Observed = r.request, r.observed
+	return in
+}
+
+// shown names the conditions a decision shows.
+func shown(c core.Conditions) []string {
+	var out []string
+	for _, x := range []struct {
+		on   bool
+		name string
+	}{{c.Lost, "lost"}, {c.Fault, "fault"}, {c.Idle, "idle"}, {c.NotResponding, "not-responding"}, {c.FailSafeUnconfirmed, "fail-safe-unconfirmed"}} {
+		if x.on {
+			out = append(out, x.name)
+		}
+	}
+	return out
 }
 
 func (s *step) Dropped() { s.check.Dropped() }
@@ -116,6 +174,27 @@ func New(t *testing.T, s Setup) *Rig { t.Helper(); return newRig(t, t, s) }
 func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	t.Helper()
 	text := installation
+	if s.ImportLimitW != "" {
+		text = strings.Replace(text, "import_limit_w: 0\n", "import_limit_w: "+s.ImportLimitW+"\n", 1)
+	}
+	if s.Alternative || s.Sessionless {
+		text = strings.Replace(text, "type: ocpp-charger", "type: "+scenarioType, 1)
+	}
+	if len(s.Protections) > 0 {
+		keys := make([]string, 0, len(s.Protections))
+		for k := range s.Protections {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		block := "    protections:\n"
+		for _, k := range keys {
+			if strings.ContainsFunc(k+s.Protections[k], unicode.IsControl) {
+				t.Fatalf("protection value %q: control characters are not allowed", k)
+			}
+			block += "      " + k + ": " + s.Protections[k] + "\n"
+		}
+		text = strings.Replace(text, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n"+block, 1)
+	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
 		for k := range s.Tuning {
@@ -138,7 +217,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	if r.every == 0 {
 		r.every = 10 * time.Second
 	}
-	inst, rep := config.Parse([]byte(text), device.Compiled())
+	inst, rep := config.Parse([]byte(text), s.registry(t))
 	if len(rep) > 0 {
 		t.Fatalf("the synthetic installation: %s", rep.Error())
 	}
@@ -147,7 +226,8 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.sim = simsite.New(r.clk)
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
-		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged})
+		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
+		AlternativeW: s.Load.AlternativeW})
 	r.sim.Register(r.car)
 	r.build()
 	return r
@@ -209,8 +289,10 @@ func (r *Rig) Params() Params {
 	k := c.Control
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
-		ExportMarginW: k.ExportMarginW, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
+		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
 		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime,
+		MinOn: c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
+		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		RiseEvidence: func(riseW float64) time.Duration {
 			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
 			return min(max(d, k.EvidenceMin), max(k.EvidenceFull, k.EvidenceMin))
@@ -234,6 +316,35 @@ func (r *Rig) SiteSilent(silent bool) { r.silent.Store(silent) }
 
 // SourceClockOffset makes the site meter's own clock wrong by d.
 func (r *Rig) SourceClockOffset(d time.Duration) { r.skew.Store(int64(d)) }
+
+// Satisfy makes the load report itself satisfied and draw nothing.
+func (r *Rig) Satisfy(satisfied bool) { r.car.Satisfy(satisfied) }
+
+// RequestStop is a one-off request to stop the load, in force until cleared.
+func (r *Rig) RequestStop() { r.setRequest(core.Request{Kind: core.RequestStop}) }
+
+// RequestForced is a one-off request to run the load at w watts whatever the
+// surplus, in force until cleared.
+func (r *Rig) RequestForced(w float64) { r.setRequest(core.Request{Kind: core.RequestForced, W: w}) }
+
+// ClearRequest ends the one-off request.
+func (r *Rig) ClearRequest() { r.setRequest(core.Request{}) }
+
+func (r *Rig) setRequest(q core.Request) {
+	r.mu.Lock()
+	r.request = q
+	r.mu.Unlock()
+}
+
+// Observe sets the characteristics seen of the load at run time.
+func (r *Rig) Observe(o Observation) {
+	r.mu.Lock()
+	r.observed = core.Observed{StepW: o.StepW, MaxW: o.MaxW, ResponseTime: o.ResponseTime, DrawScale: o.DrawScale}
+	r.mu.Unlock()
+}
+
+// PeakCap sets the standing policy's peak-import cap, zero for none.
+func (r *Rig) PeakCap(w float64) { r.sim.SetPeakCap(w) }
 
 // Cap makes the load draw no more than w whatever it is offered; zero lifts it.
 func (r *Rig) Cap(w float64) { r.car.Cap(w) }
@@ -334,10 +445,51 @@ func (r *Rig) Conditions() []string {
 	return out
 }
 
+// Resumes is when the load was sent a resume after the gate: the command that
+// restarts a load that left its commanded state, which the loop tells the step
+// apart from the routine refresh of the same command.
+func (r *Rig) Resumes() []time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]time.Time(nil), r.resumed...)
+}
+
+// Shown is the conditions the latest decision shows.
+func (r *Rig) Shown() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.bound) == 0 {
+		return nil
+	}
+	return r.bound[len(r.bound)-1].Shown
+}
+
+// Reports is the observations the latest decision reports and does not apply.
+func (r *Rig) Reports() []Reported {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.bound) == 0 {
+		return nil
+	}
+	return r.bound[len(r.bound)-1].Reports
+}
+
 // Play applies a seeded sequence: each step after its dwell, the surplus,
-// availability and site meter as the input says.
+// availability, site meter and one-off request as the input says, the system
+// restarted first where it says so.
 func (r *Rig) Play(seq []Input) {
 	for _, in := range seq {
+		if in.Restart {
+			r.Restart()
+		}
+		switch {
+		case in.Stop:
+			r.RequestStop()
+		case in.ForcedW > 0:
+			r.RequestForced(in.ForcedW)
+		default:
+			r.ClearRequest()
+		}
 		r.SetSurplus(in.SurplusW)
 		r.Plug(in.Plugged)
 		r.SiteSilent(in.Silent)

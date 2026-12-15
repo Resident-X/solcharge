@@ -1,0 +1,31 @@
+id: DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS
+type: decision
+category: tactical
+title: The check round holds fast tests and the fast suite to a headroom share of their budgets
+status: active
+version: 1
+decided_by: david
+text: |
+  The budgets of the check round are judged with a configured headroom: a fast test run alone, and the fast suite as a whole, are held to a configured share of their budget, not to the budget itself, so that a slower or colder runner than the one that measured them does not turn a passing round red. A fast test or a suite over its headroom share fails the round the same way one over its budget does, naming the test or the suite, its time and the share, so the cost is paid in the change that caused it. The headroom shares and the budgets are tuning values, not nodes. This applies to every fast test and to the suite, not to a named test.
+rationale: |
+  ## Context
+  The check round failed on a pull request, and on the main branch, with the fast suite at 34s against a 30s budget with no test over 1s; warm-cache runs took about 25s and a rerun passed. Work that lands close to a budget passes on the machine that measured it and fails on a colder or slower one, so a merge depends on a rerun. Earlier fixes trimmed the tests that happened to trip, one batch at a time.
+  ## Trade-offs
+  Failing at a headroom share rejects a change that is within budget on the measuring machine, so a maintainer must trim sooner. In return a pass means a pass on a slower runner too, and the cost lands in the change that adds it, not in a later unrelated one.
+  ## Reversibility
+  Additive: setting a share to one restores judging at the budget itself.
+  ## Consequences
+  Every fast test and the suite carry a configured share, and the headroom is enforced by the check round once the existing tests fit it.
+options_considered:
+  - option: Hold every fast test and the suite to a configured headroom share of its budget
+    reason_rejected: ""
+  - option: Judge only at the budget itself
+    reason_rejected: A change that lands close to the budget passes where it was measured and fails on a colder runner, so merges depend on a rerun.
+  - option: Raise the budgets
+    reason_rejected: Hides the growth and gives a slower runner the same exposure at the new level.
+  - option: Report closeness without failing
+    reason_rejected: Nobody acts on a report until the round is red, so the same failure recurs.
+chosen: Hold every fast test and the suite to a configured headroom share of its budget
+links:
+  - target: PER-MAINTAINER-001.C5
+    type: addresses
