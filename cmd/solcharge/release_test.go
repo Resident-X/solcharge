@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
@@ -125,10 +127,11 @@ type relSample struct {
 }
 
 // relClock is the rig's virtual clock: each timer that falls due runs, and the
-// frames it sent over the real links have been answered before the next timer
-// runs or the clock reaches the end of its advance, so what the artefact stamps
-// a reading with does not depend on which crossed the links first. Two plays of
-// one build then record the same readings.
+// system is settled (every frame either end sent has been handled, every call
+// answered, the home-automation view caught up) before the next timer runs or
+// the clock reaches the end of its advance, so what the artefact stamps a
+// reading with does not depend on which crossed the links first. Two plays of
+// one build then record the same readings (PER-MAINTAINER-001.C2).
 type relClock struct {
 	*simsite.Virtual
 	settle func()
@@ -166,9 +169,8 @@ type relRig struct {
 	sample []relSample
 	marks  map[string]time.Time
 	drv    *tapped
-	// exact, where set, has the artefact finish every decision a timer called
-	// for before the next timer runs, so two plays record the same day.
-	exact bool
+	// pub is the artefact's home-automation publisher, once it exists.
+	pub *atomic.Pointer[ha.Publisher]
 }
 
 const relHouseW = 400
@@ -188,9 +190,9 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
-	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settleTimer}
+	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
 	r.dir = t.TempDir()
 	port := freePort(t)
@@ -255,6 +257,9 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	wasRun, wasStopped, wasConnect, wasDrv := runClock, stopped, connect, drivers["ocpp-charger"]
 	t.Cleanup(func() { runClock, stopped, connect, drivers["ocpp-charger"] = wasRun, wasStopped, wasConnect, wasDrv })
 	runClock = func() (clock.Clock, func(time.Duration)) { return r.vclk, r.advance }
+	wasMade := publisherMade
+	t.Cleanup(func() { publisherMade = wasMade })
+	publisherMade = func(p *ha.Publisher) { r.pub.Store(p) }
 	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
 		tap := r.tap
 		return wasConnect(o, func(m broker.Message) {
@@ -320,11 +325,24 @@ func (r *relRig) framesLanded() bool {
 // or being handled: the charge point has answered every call it sent, the
 // driver holds no command, and every frame the driver wrote has landed.
 func (r *relRig) quiet() bool {
-	return r.cp.Awaiting() == 0 && r.driverIdle() && r.framesLanded()
+	return r.cp.Awaiting() == 0 && r.driverIdle() && r.framesLanded() && r.viewCaughtUp()
 }
 
-// settle waits, in real time, until the charge point has answered every call
-// the artefact sent it, on three polls running.
+// viewCaughtUp reports whether the home-automation publisher has no round
+// asked for and not finished, so what it published shows the last decision.
+func (r *relRig) viewCaughtUp() bool {
+	p := r.pub.Load()
+	return p == nil || !p.RoundPending()
+}
+
+// settle waits until nothing is in transit either way. By construction, a frame
+// the charge point sent is a call the artefact has not yet answered
+// (Awaiting) until the artefact has handled it and written its reply, and a
+// frame the artefact sent is counted on the link against what the charge point
+// has handled (framesLanded) and by the driver's calls under way (driverIdle);
+// the publisher's round is counted too (viewCaughtUp). Each count moves on an
+// event, never on elapsed time; the bounded yield loop only gives the
+// goroutines that must move the counts a turn (PER-MAINTAINER-001.C2).
 func (r *relRig) settle() {
 	if !r.cp.Connected() {
 		time.Sleep(200 * time.Microsecond)
@@ -351,34 +369,6 @@ func (r *relRig) settle() {
 		last = [2]int{sent, recv}
 	}
 	r.t.Errorf("the charge point never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
-}
-
-// settleTimer is what the rig does after each timer of an exact play: the
-// artefact goes quiet, so a decision a timer called for (a link's loss noticed,
-// a report taken) is recorded before the next timer runs. The frames the
-// charge point is sent are settled by moveClock.
-func (r *relRig) settleTimer() {
-	if r.exact {
-		r.quiesce(r.tap, 3, 200*time.Microsecond)
-	}
-}
-
-// quiesce waits, in real time, until the artefact has taken every decision the
-// script's last instant called for: the events the tap records stop coming, on
-// several polls running. A run's last decision is then the same on every play,
-// and so are the totals the artefact keeps when it stops.
-func (r *relRig) quiesce(tap *relTap, polls int, every time.Duration) {
-	last, stable := -1, 0
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(every) {
-		if n := len(tap.events()); n == last {
-			if stable++; stable >= polls {
-				return
-			}
-		} else {
-			last, stable = n, 0
-		}
-	}
-	r.t.Errorf("the artefact never went quiet after the script's last instant")
 }
 
 // publish sends the simulated site's grid power to the broker, and waits for
@@ -461,12 +451,7 @@ func (r *relRig) control(script func()) (int, string, *relTap) {
 	r.t.Helper()
 	r.tap = &relTap{clk: r.vclk}
 	tap := r.tap
-	stopped = func() {
-		script()
-		if r.exact {
-			r.quiesce(tap, 40, time.Millisecond)
-		}
-	}
+	stopped = script
 	var out bytes.Buffer
 	errOut := &safeBuf{}
 	code := run([]string{"run", r.path}, &out, errOut)
@@ -603,10 +588,7 @@ type relDay struct {
 	// December morning.
 	start               time.Time
 	preCommission, step time.Duration
-	// exact has the rig finish every decision a timer called for before the
-	// next timer runs, so two plays of one build record the same day.
-	exact      bool
-	run1, run2 []relSeg
+	run1, run2          []relSeg
 }
 
 func linkDown(down bool) func(*relRig) {
@@ -718,7 +700,7 @@ type playedDay struct {
 func playReleaseDay(t *testing.T, day relDay) *playedDay {
 	t.Helper()
 	r := newRelRig(t, day.tuning, day.start)
-	r.pubOn, r.exact = true, day.exact
+	r.pubOn = true
 
 	// (a) Before any pass the control mode neither starts nor raises the load,
 	// whatever surplus the site offers.

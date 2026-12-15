@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
@@ -41,11 +42,7 @@ const (
 
 // syntheticShortDay is the short day the recording is made from: the
 // accounting short day.
-func syntheticShortDay() relDay {
-	d := accountingShortDay()
-	d.exact = true
-	return d
-}
+func syntheticShortDay() relDay { return accountingShortDay() }
 
 var (
 	syntheticDayOnce sync.Once
@@ -70,7 +67,8 @@ func sharedSyntheticDay(t *testing.T) *playedDay {
 				if err != nil {
 					return l, err
 				}
-				return &viewTap{closer: l, out: &syntheticView}, nil
+				clk, _ := runClock()
+				return &viewTap{closer: l, out: &syntheticView, clk: clk}, nil
 			}
 			syntheticDayPlay = playReleaseDay(t, syntheticShortDay())
 		})
@@ -231,17 +229,36 @@ func TestSyntheticFullDayIsRecordedReproducibly(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: a full scripted day in virtual time over real links; runs in the daily full run and on demand")
 	}
-	checkGolden(t, syntheticFullDayFile, recordDay(playReleaseDay(t, exactly(fullDay()))))
+	p := playReleaseDay(t, fullDay())
+	checkGolden(t, syntheticFullDayFile, recordDay(p))
+	// The recording is the day played, so the played day is what the
+	// predecessor's accounting is compared with; rewriting the golden file
+	// cannot hide a disagreement.
+	checkAgreesWithPredecessor(t, p, accountedDay(t, p))
+}
+
+// SOL-SYNTHETIC-DAY-PARITY.C4, DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD: the
+// short day's energy totals, the day the recording is made from, agree with the
+// predecessor's accounting of the same readings within the one tolerance.
+func TestSyntheticDayTotalsAgreeWithThePredecessor(t *testing.T) {
+	p := sharedSyntheticDay(t)
+	checkAgreesWithPredecessor(t, p, accountedDay(t, p))
 }
 
 // viewTap records each message the artefact publishes to the home-automation
-// system over its broker link.
+// system over its broker link, stamped with the virtual time it was published
+// at. The rig holds the clock until the publisher's round is done, so the stamp
+// is the decision's tick (PER-MAINTAINER-001.C2).
 type viewTap struct {
 	closer
 	out *viewLog
+	clk clock.Clock
 }
 
-type viewMsg struct{ topic, payload string }
+type viewMsg struct {
+	at             time.Time
+	topic, payload string
+}
 
 type viewLog struct {
 	mu   sync.Mutex
@@ -258,7 +275,7 @@ func (w *viewTap) Publish(topic string, payload []byte, retain bool, wait time.D
 	err := w.closer.Publish(topic, payload, retain, wait)
 	if err == nil {
 		w.out.mu.Lock()
-		w.out.msgs = append(w.out.msgs, viewMsg{topic, string(payload)})
+		w.out.msgs = append(w.out.msgs, viewMsg{w.clk.Now(), topic, string(payload)})
 		w.out.mu.Unlock()
 	}
 	return err
@@ -268,14 +285,13 @@ func (w *viewTap) Publish(topic string, payload []byte, retain bool, wait time.D
 var syntheticView viewLog
 
 // viewOf is what the view shows of the charger over the played day, in
-// order: the topic leaf and payload of each message about its draw and
-// availability.
+// order: the topic leaf, payload and tick of each message about the load.
 func viewOf(t *testing.T, load string) []viewMsg {
 	t.Helper()
 	var out []viewMsg
 	for _, m := range syntheticView.all() {
 		if leaf, ok := strings.CutPrefix(m.topic, config.DefaultBaseTopic+"/load/"+load+"/"); ok {
-			out = append(out, viewMsg{leaf, m.payload})
+			out = append(out, viewMsg{m.at, leaf, m.payload})
 		}
 	}
 	if len(out) == 0 {
@@ -284,55 +300,83 @@ func viewOf(t *testing.T, load string) []viewMsg {
 	return out
 }
 
-// PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS: the
-// home-automation view the artefact published over the played day agrees with
-// the day's recorded readings: every draw it published is a draw the day
-// recorded, a draw is published only while its freshness reads online (positive),
-// and each stretch the load's link was down shows the load offline.
+// PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS,
+// DEF-STALE-MEASUREMENT: at each tick the day recorded, the view the artefact
+// published (the last message on each topic at that tick) agrees with the
+// reading the tick rested on: the draw is online and published while its age
+// is inside the freshness limit and withdrawn at the limit and beyond, and the
+// load shows offline while its link is down. The day's ticks are sorted by the
+// side of the limit they fall on, and each kind the day holds is asserted.
 func TestSyntheticDayViewAgreesWithTheRecordedReadings(t *testing.T) {
-	played := recordDay(sharedSyntheticDay(t))
-	recorded := map[string]bool{}
-	downs := 0
-	wasDown := false
+	p := sharedSyntheticDay(t)
+	played := recordDay(p)
+	limit, step := played.Tuning.DrawFreshness, p.inst.Tuning().DecisionBound
+	view := viewOf(t, ha.Slug(p.inst.Load(0).Name))
+	last := func(leaf string, at time.Time) (viewMsg, bool) {
+		var got viewMsg
+		ok := false
+		for _, m := range view {
+			if m.topic == leaf && !m.at.After(at) {
+				got, ok = m, true
+			}
+		}
+		return got, ok
+	}
+	kinds := map[string]int{}
 	for _, k := range played.Ticks {
-		recorded[strconv.FormatFloat(k.DrawW, 'f', 1, 64)] = true
-		if down := !k.Available; down && !wasDown {
-			downs++
-		} else {
-			_ = down
+		fresh, okF := last("draw_w/freshness", k.At)
+		avail, okA := last("availability", k.At)
+		if !okF || !okA {
+			continue // before the first publication
 		}
-		wasDown = !k.Available
-	}
-	if downs == 0 {
-		t.Fatal("the recorded day has no tick with the load's link down")
-	}
-	name := sharedSyntheticDay(t).inst.Load(0).Name
-	view := viewOf(t, ha.Slug(name))
-	fresh, offline, sawOffline, sawWithdrawn := "", 0, false, false
-	for _, m := range view {
-		switch m.topic {
-		case "draw_w/freshness":
-			fresh = m.payload
-			sawWithdrawn = sawWithdrawn || m.payload == ha.Offline
-		case "availability":
-			if m.payload == ha.Offline {
-				offline++
-				sawOffline = true
-			}
-		case "draw_w":
-			if !recorded[m.payload] {
-				t.Errorf("the view published a draw of %s W that no recorded tick shows", m.payload)
-			}
-			if fresh != ha.Online {
-				t.Errorf("the view published a draw of %s W while its freshness read %q", m.payload, fresh)
+		when := k.At.Format(time.RFC3339Nano)
+		inside := k.DrawReceived != nil && k.At.Sub(*k.DrawReceived) < limit
+		if want := map[bool]string{true: ha.Online, false: ha.Offline}[inside]; fresh.payload != want {
+			t.Errorf("at %s the draw is fresh %v and the view shows freshness %q", when, inside, fresh.payload)
+		}
+		draw, hasDraw := last("draw_w", k.At)
+		switch {
+		case inside && (!hasDraw || draw.payload != strconv.FormatFloat(k.DrawW, 'f', 1, 64)):
+			t.Errorf("at %s the draw is %.1f W and fresh, and the view's draw is %q", when, k.DrawW, draw.payload)
+		case !inside && hasDraw && draw.at.Equal(k.At):
+			t.Errorf("at %s the draw is past its limit and the view published a draw of %s W at that tick", when, draw.payload)
+		}
+		// The load shows online while its link is up and it has not been judged
+		// lost: the recording holds the link's last report and the decision's
+		// reason.
+		up := k.Link != nil && k.Reason != string(load.ReasonLost)
+		if want := map[bool]string{true: ha.Online, false: ha.Offline}[up]; avail.payload != want {
+			t.Errorf("at %s the load's link is up %v and the view shows it %q", when, up, avail.payload)
+		}
+		switch age := time.Duration(-1); {
+		case k.DrawReceived == nil:
+			kinds["no draw yet"]++
+		default:
+			age = k.At.Sub(*k.DrawReceived)
+			switch {
+			case age == limit:
+				kinds["exactly at the limit"]++
+			case age == limit-step:
+				kinds["one tick inside the limit"]++
+			case age == limit+step:
+				kinds["one tick past the limit"]++
+			case inside:
+				kinds["inside the limit"]++
+			default:
+				kinds["past the limit"]++
 			}
 		}
+		if k.Link == nil {
+			kinds["link down"]++
+		} else if !up {
+			kinds["load lost"]++
+		}
 	}
-	if !sawOffline || offline < downs {
-		t.Errorf("the view showed the load offline %d times, the recorded day has %d stretches with its link down", offline, downs)
-	}
-	if !sawWithdrawn {
-		t.Error("the view never withdrew the draw, though the recorded day's draw went stale")
+	t.Logf("ticks checked on the captured view, by kind: %v", kinds)
+	for _, kind := range []string{"inside the limit", "past the limit", "link down"} {
+		if kinds[kind] == 0 {
+			t.Errorf("the day has no tick with %s, so the view is not judged there", kind)
+		}
 	}
 }
 
@@ -341,6 +385,9 @@ type capture struct {
 	mu   sync.Mutex
 	msgs map[string]string
 	n    map[string]int
+	// done is closed when the publisher has said it is online: its round is over.
+	done chan struct{}
+	once sync.Once
 }
 
 func (c *capture) Publish(topic string, payload []byte, _ bool, _ time.Duration) error {
@@ -348,6 +395,9 @@ func (c *capture) Publish(topic string, payload []byte, _ bool, _ time.Duration)
 	defer c.mu.Unlock()
 	c.msgs[topic] = string(payload)
 	c.n[topic]++
+	if topic == config.DefaultBaseTopic+"/status" && string(payload) == ha.Online {
+		c.once.Do(func() { close(c.done) })
+	}
 	return nil
 }
 
@@ -357,7 +407,7 @@ func (c *capture) Publish(topic string, payload []byte, _ bool, _ time.Duration)
 // draw itself was published.
 func viewAt(t *testing.T, name string, bounds site.Bounds, received, at time.Time, draw float64, linked bool) (drawFresh, avail string, published bool) {
 	t.Helper()
-	c := &capture{msgs: map[string]string{}, n: map[string]int{}}
+	c := &capture{msgs: map[string]string{}, n: map[string]int{}, done: make(chan struct{})}
 	p := ha.New(ha.Options{Clock: simsite.NewVirtual(at), Names: config.HomeAutomation{BaseTopic: config.DefaultBaseTopic,
 		DiscoveryPrefix: config.DefaultDiscoveryPrefix, NodeID: config.DefaultNodeID}, Interval: time.Hour, Wait: time.Second})
 	defer p.Close()
@@ -366,32 +416,27 @@ func viewAt(t *testing.T, name string, bounds site.Bounds, received, at time.Tim
 	p.Attach(c)
 	p.Observe(loop.Observation{At: at, Cfg: site.Config{Grid: site.Bounds{MaxAge: time.Hour, Min: -1e6, Max: 1e6}}, Real: in, Control: in,
 		Loads: []loop.LoadView{{Name: name, Draw: site.Reading{Value: draw, Received: received}, Bounds: bounds, Linked: linked}}})
-	status := config.DefaultBaseTopic + "/status"
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		c.mu.Lock()
-		done := c.msgs[status] == ha.Online
-		c.mu.Unlock()
-		if done {
-			break
-		}
+	select {
+	case <-c.done: // the round's last message: nothing is waited on by time
+	case <-time.After(30 * time.Second): // a guard against a hung test, not a wait
+		t.Fatal("the publisher never finished its round")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.msgs[status] != ha.Online {
-		t.Fatal("the publisher never finished its round")
-	}
 	base := config.DefaultBaseTopic + "/load/" + slug + "/"
 	return c.msgs[base+"draw_w/freshness"], c.msgs[base+"availability"], c.n[base+"draw_w"] > 0
 }
 
 // PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS,
-// DEF-STALE-MEASUREMENT: at each tick the recorded day shows, the view agrees
-// with the reading the tick rested on: the draw is published when its age is
-// inside the freshness limit and withdrawn at the limit and beyond, and the
-// load shows offline while its link is down. A draw exactly at the limit is
-// withdrawn (boundary), one just inside it is published (boundary), one tick
-// past it is not published as fresh and a link-down tick shows offline
-// (near-miss).
+// DEF-STALE-MEASUREMENT: the publisher's view of one draw at the limit of its
+// freshness, which the played day is checked against tick by tick in
+// TestSyntheticDayViewAgreesWithTheRecordedReadings and may not reach: a draw
+// just inside the limit is published (boundary), exactly at it withdrawn
+// (boundary), one tick past it withdrawn (near-miss) and a link-down tick shows
+// the load offline. The played day has no tick exactly at the limit, one tick
+// inside it or one tick past it (its stale ticks are further past), so those
+// cases are held here, driven through the publisher; the day's own kinds are
+// judged per tick by that test.
 func TestSyntheticDayViewFollowsTheFreshnessLimitAtEachTick(t *testing.T) {
 	p := sharedSyntheticDay(t)
 	played := recordDay(p)
@@ -400,35 +445,7 @@ func TestSyntheticDayViewFollowsTheFreshnessLimitAtEachTick(t *testing.T) {
 	bounds := site.Bounds{MaxAge: limit, Min: -40, Max: 9000}
 	step := p.inst.Tuning().DecisionBound
 
-	checked, downs, withdrawn := 0, 0, 0
-	for _, k := range played.Ticks {
-		// A tick with no draw yet has none to publish.
-		var rec time.Time
-		if k.DrawReceived != nil {
-			rec = *k.DrawReceived
-		}
-		linked := k.Available
-		drawFresh, avail, published := viewAt(t, name, bounds, rec, k.At, k.DrawW, linked)
-		inside := k.DrawReceived != nil && k.At.Sub(rec) < limit
-		if want := map[bool]string{true: ha.Online, false: ha.Offline}[inside]; drawFresh != want || published != inside {
-			t.Errorf("at %s the draw (received %s) is %s old against a limit of %s: the view shows freshness %q, draw published %v", k.At.Format(time.RFC3339Nano), rec, k.At.Sub(rec), limit, drawFresh, published)
-		}
-		if want := map[bool]string{true: ha.Online, false: ha.Offline}[linked]; avail != want {
-			t.Errorf("at %s the load's link is up %v and the view shows it %q", k.At.Format(time.RFC3339Nano), linked, avail)
-		}
-		checked++
-		if !linked {
-			downs++
-		}
-		if !inside {
-			withdrawn++
-		}
-	}
-	if checked == 0 || downs == 0 || withdrawn == 0 {
-		t.Fatalf("the day gave %d ticks with a draw, %d with the link down, %d with the draw past its limit", checked, downs, withdrawn)
-	}
-
-	var rec, at time.Time
+	var rec time.Time
 	var w float64
 	for _, k := range played.Ticks {
 		if k.DrawReceived != nil && k.Available {
@@ -445,8 +462,7 @@ func TestSyntheticDayViewFollowsTheFreshnessLimitAtEachTick(t *testing.T) {
 		{"exactly at the limit", limit, false},
 		{"one tick past the limit", limit + step, false},
 	} {
-		at = rec.Add(c.age)
-		drawFresh, _, published := viewAt(t, name, bounds, rec, at, w, true)
+		drawFresh, _, published := viewAt(t, name, bounds, rec, rec.Add(c.age), w, true)
 		if (drawFresh == ha.Online) != c.fresh || published != c.fresh {
 			t.Errorf("%s: the view shows freshness %q and draw published %v, want fresh %v", c.name, drawFresh, published, c.fresh)
 		}
@@ -455,6 +471,3 @@ func TestSyntheticDayViewFollowsTheFreshnessLimitAtEachTick(t *testing.T) {
 		t.Errorf("a link-down tick shows the load %q, want offline", avail)
 	}
 }
-
-// exactly is the day played exactly.
-func exactly(d relDay) relDay { d.exact = true; return d }

@@ -127,6 +127,9 @@ type Publisher struct {
 	conn   Conn
 	closed bool
 	timer  clock.Timer
+	// wanted is a round has been asked for and not yet begun; rounding is one
+	// under way. Both are under mu.
+	wanted, rounding bool
 
 	wake chan struct{}
 	stop chan struct{}
@@ -321,6 +324,17 @@ func (p *Publisher) work() {
 	}
 }
 
+// RoundPending reports whether a round of publishing has been asked for and
+// not finished: the newest observation may not be on the broker yet. It is a
+// count-only view for a test that moves a virtual clock and must hold it until
+// the view has caught up with a decision (PER-MAINTAINER-001.C2); it changes
+// nothing the publisher does.
+func (p *Publisher) RoundPending() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.closed && (p.wanted || p.rounding)
+}
+
 // Observe is handed each decision. It stores the newest and returns at once.
 func (p *Publisher) Observe(o loop.Observation) {
 	p.mu.Lock()
@@ -365,6 +379,9 @@ func (p *Publisher) Close() {
 }
 
 func (p *Publisher) signal() {
+	p.mu.Lock()
+	p.wanted = true
+	p.mu.Unlock()
 	select {
 	case p.wake <- struct{}{}:
 	default:
@@ -394,7 +411,13 @@ func (p *Publisher) run() {
 		case <-p.stop:
 			return
 		}
+		p.mu.Lock()
+		p.wanted, p.rounding = false, true
+		p.mu.Unlock()
 		p.round()
+		p.mu.Lock()
+		p.rounding = false
+		p.mu.Unlock()
 	}
 }
 
