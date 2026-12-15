@@ -34,8 +34,8 @@ links:
   - target: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 648de5213e75939f5eb0617b4ac22def56ca776524d4ad918c85fdeacad1666b
+  confirmer: claude-sonnet-5-5
+  fingerprint: 4d63f91fee16e15dba16c31bcc50b0eecd2d6bd0b1154f6ac74ed26b88cbf826
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-SYNTHETIC-DAY-PARITY.C2
