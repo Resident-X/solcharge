@@ -4,7 +4,7 @@ category: task
 title: Each requirement the single-load core claims is proven by black-box scenarios
 status: active
 level: task
-version: 1
+version: 2
 text: |
   Prove each requirement the single-load core claims as a requirement, not only as one implementation's unit tests, so its attestation can close (DEC-VERIFICATION-LEVELS). TSK-CORE-PARITY delivered the core and matched it to the predecessor; no requirement-chain criterion was satisfied when it was sealed, because the only proof was solution tests written against the core's internals.
 
@@ -83,4 +83,12 @@ links:
   - target: REQ-FLOOR-HOLD-BOUND-001.C2
     type: targets
   - target: REQ-FLOOR-HOLD-BOUND-001.C3
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C1
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C2
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C3
+    type: targets
+  - target: REQ-BATTERY-SURPLUS-001.C4
     type: targets
