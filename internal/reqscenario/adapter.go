@@ -213,6 +213,9 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	if s.ImportLimitW != "" {
 		text = mustReplace(text, "import_limit_w: 0\n", "import_limit_w: "+s.ImportLimitW+"\n")
 	}
+	if s.SiteHardLimitA != "" {
+		text = setValue(t, text, "hard_limit_a", s.SiteHardLimitA)
+	}
 	if s.Battery {
 		text = mustReplace(text, "ocpp:\n", "  battery:\n    power:\n      topic: meter/battery\n      unit: W\n      freshness: 50s\n      plausible: {min_w: -20000, max_w: 20000}\nocpp:\n")
 	}
@@ -441,8 +444,9 @@ func (r *Rig) Params() Params {
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
-		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime,
-		MinOn: c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
+		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime, LossBound: c.LossBound,
+		SiteLimitW: r.inst.Site().HardLimitA * r.inst.Voltage(0, site.Reading{}, r.start),
+		MinOn:      c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
 		LearnRuns: c.OnOff.LearnRuns, LearnTolerance: c.OnOff.LearnTolerance, DeclaredOnW: c.OnOff.DeclaredW,
@@ -451,6 +455,21 @@ func (r *Rig) Params() Params {
 			return min(max(d, k.EvidenceMin), max(k.EvidenceFull, k.EvidenceMin))
 		}}
 }
+
+// SiteReplayed makes the site meter's readings arrive marked by the transport
+// as buffered, retained or replayed, or no longer; the values are the site's
+// current ones, delivered on the meter's cadence.
+func (r *Rig) SiteReplayed(replayed bool) {
+	if !replayed {
+		r.sim.SetMeterFaults(nil)
+		return
+	}
+	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultReplayed, From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
+}
+
+// LoseLink makes the link to the load go away, so its last report ages, or
+// restores it.
+func (r *Rig) LoseLink(lost bool) { r.car.LoseLink(lost) }
 
 // SetSurplus sets the surplus the site would have with the load off.
 func (r *Rig) SetSurplus(w float64) { r.solar.Store(math.Float64bits(w)) }

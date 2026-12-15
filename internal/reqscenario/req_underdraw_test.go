@@ -155,3 +155,86 @@ func TestALoadThatTakesNoEnergyAtAllIsSwitchedOffWhenNothingSupportsIt(t *testin
 		off(t, func(r *rs.Rig) { r.Plug(false) }, 0)
 	})
 }
+
+// REQ-UNDERDRAW-HEADROOM-001.C1: after the load has drawn less than commanded,
+// beyond the configured tolerance, for the configured time, its commanded level
+// is at most the higher of its floor and its measured draw plus the configured
+// headroom.
+func TestTheOfferIsBoundedAboveTheDraw(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	limit := func(drawW float64) float64 { return max(p.FloorW, drawW+p.HeadroomW) }
+	t.Run("positive", func(t *testing.T) {
+		// Held to a draw well under the offer for longer than the configured
+		// time, the load is offered no more than that draw and the headroom, and
+		// none the less than its floor where that is higher.
+		for _, drawW := range []float64{2000, p.FloorW + 100, p.FloorW - 1, 100} {
+			r := settled(t, rs.Setup{}, 4000)
+			offered := r.LevelW()
+			r.Cap(drawW)
+			r.Run(2 * p.UnderdrawTime)
+			if got := r.LevelW(); got > limit(drawW) || got < p.FloorW || got >= offered {
+				t.Errorf("drawing %v W of the %v W offered, the load is offered %v W, want from its floor %v W to at most %v W and less than before", drawW, offered, got, p.FloorW, limit(drawW))
+			}
+		}
+		// A forced run is bounded the same.
+		f := rs.New(t, rs.Setup{})
+		f.RequestForced(forcedW)
+		f.Run(time.Minute)
+		f.Cap(1500)
+		f.Run(2 * p.UnderdrawTime)
+		if got := f.LevelW(); got > limit(1500) || got < p.FloorW {
+			t.Errorf("a forced run drawing 1500 W is offered %v W, want at most %v W", got, limit(1500))
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// Under-drawing for less than the configured time, then drawing the
+		// offer again, takes nothing from the offer.
+		r := settled(t, rs.Setup{}, 4000)
+		offered, began := r.LevelW(), r.Elapsed()
+		r.Cap(2000)
+		r.Run(p.UnderdrawTime - every)
+		r.Cap(0)
+		r.Run(2 * p.UnderdrawTime)
+		if at, ok := firstChange(r, began, func(w float64) bool { return w < offered }); ok {
+			t.Errorf("offered less at %v after under-drawing for less than %v", at-began, p.UnderdrawTime)
+		}
+		// Drawing the tolerance below the offer is not drawing less beyond it.
+		w := settled(t, rs.Setup{}, 4000)
+		off := w.LevelW()
+		w.Cap(off - p.ToleranceW)
+		w.Run(3 * p.UnderdrawTime)
+		if w.LevelW() < off {
+			t.Errorf("offered %v W, below the %v W it drew within the tolerance of", w.LevelW(), off)
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// The bound binds where the draw and the headroom fall short of the
+		// offer: a draw exactly the headroom below it leaves the offer within
+		// the bound, one watt less brings it down, and not before the
+		// configured time.
+		r := settled(t, rs.Setup{}, 4000)
+		offered := r.LevelW()
+		w := settled(t, rs.Setup{}, 4000)
+		w.Cap(offered - p.HeadroomW)
+		w.Run(3 * p.UnderdrawTime)
+		if w.LevelW() < offered {
+			t.Errorf("offered %v W, below the %v W that is exactly the draw and the headroom", w.LevelW(), offered)
+		}
+		began := r.Elapsed()
+		r.Cap(offered - p.HeadroomW - 1)
+		r.Run(3 * p.UnderdrawTime)
+		at, ok := firstChange(r, began, func(w float64) bool { return w < offered })
+		if !ok {
+			t.Fatalf("a load drawing %v W was never offered less than %v W", offered-p.HeadroomW-1, offered)
+		}
+		if got := r.LevelW(); got > limit(offered-p.HeadroomW-1) || got < p.FloorW {
+			t.Errorf("offered %v W, want at most %v W", got, limit(offered-p.HeadroomW-1))
+		}
+		if at < began+p.UnderdrawTime {
+			t.Errorf("offered less %v after the shortfall began, before the configured time %v", at-began, p.UnderdrawTime)
+		}
+		if at > began+p.UnderdrawTime+every {
+			t.Errorf("offered less %v after the shortfall began, more than a measurement past the configured time %v", at-began, p.UnderdrawTime)
+		}
+	})
+}

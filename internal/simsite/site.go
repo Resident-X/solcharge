@@ -229,6 +229,9 @@ const (
 	// FaultLate is a reading received after the time it was taken by the
 	// fault's lag: its value is the site's as it was then.
 	FaultLate
+	// FaultReplayed is a reading the transport marks as buffered, retained or
+	// replayed: it arrives now with the site's current value, flagged.
+	FaultReplayed
 )
 
 // ImplausibleW is the value an implausible reading carries.
@@ -314,6 +317,8 @@ func (s *Site) measure() (site.Reading, bool) {
 			}
 		case FaultImplausible:
 			bat.Value = ImplausibleW
+		case FaultReplayed:
+			bat.Replayed = true
 		}
 		s.mu.Lock()
 		s.latest, s.batLatest = r, bat
@@ -334,6 +339,8 @@ func (s *Site) measure() (site.Reading, bool) {
 		r.Received, bat.Received = now, now
 	case FaultImplausible:
 		r.Value, bat.Value = ImplausibleW, ImplausibleW
+	case FaultReplayed:
+		r.Replayed, bat.Replayed = true, true
 	}
 	s.mu.Lock()
 	s.latest, s.batLatest = r, bat

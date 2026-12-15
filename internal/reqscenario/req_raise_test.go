@@ -481,3 +481,136 @@ func TestALoadReadingAtOrPastItsFreshnessBoundNeverStartsOrRaises(t *testing.T) 
 		})
 	}
 }
+
+// longEvidence is a tuning that makes a raise need a whole minute of
+// sustained surplus, so the time it rests on spans several site measurements.
+var longEvidence = map[string]string{"evidence_min": "60s"}
+
+// riseSurplus is the surplus that supports a raise of one step from base.
+func riseSurplus(base float64, p rs.Params) float64 {
+	return base + p.StepW + p.ExportMarginW + p.HysteresisW
+}
+
+// REQ-RAISE-BOUND-001.C2: no raise rests on surplus that has persisted for
+// less than the configured time. Surplus that supports a step appears at the
+// first site measurement after X and is judged from that measurement to the
+// latest that shows it, so it has persisted for the configured time at the
+// measurement that long after the first.
+func TestNoRaiseOnBriefSurplus(t *testing.T) {
+	setup := rs.Setup{Tuning: longEvidence}
+	p := rs.New(t, setup).Params()
+	need := p.RiseEvidence(p.StepW)
+	if need <= every || need%every != 0 {
+		t.Fatalf("the evidence a step needs is %v, want a whole number of measurements over one", need)
+	}
+	// held is a rig whose load has settled, then sees surplus supporting one
+	// more step for d, and then the surplus it settled on again.
+	held := func(t *testing.T, d time.Duration) (r *rs.Rig, base float64, x time.Duration) {
+		t.Helper()
+		r = settled(t, setup, 2500)
+		base, x = r.LevelW(), r.Elapsed()
+		r.SetSurplus(riseSurplus(base, p))
+		r.Run(d)
+		r.SetSurplus(2500)
+		r.Run(10 * time.Minute)
+		return r, base, x
+	}
+	t.Run("positive", func(t *testing.T) {
+		// Surplus that stays is raised on, and not before it has persisted for
+		// the configured time from the first measurement that showed it.
+		r, base, x := held(t, 5*time.Minute)
+		rs := raises(r)
+		if len(rs) == 0 || rs[0].From != base || rs[0].W != base+p.StepW {
+			t.Fatalf("raises %v, want one step above %v W", rs, base)
+		}
+		if got, want := rs[0].At.Sub(r.Epoch())-x, every+need; got != want {
+			t.Errorf("raised %v after the surplus appeared, want %v: the first measurement showing it and the configured time %v", got, want, need)
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// Surplus that goes again one measurement before it has persisted for
+		// the configured time raises nothing.
+		r, base, _ := held(t, need)
+		if len(raises(r)) != 0 || maxLevel(r) > base {
+			t.Errorf("raised to %v W on surplus that persisted %v, less than %v", maxLevel(r), need-every, need)
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// Surplus whose last measurement is exactly the configured time after
+		// its first has persisted for it, and raises; the same measurement
+		// the surplus then goes with, one later, does not.
+		r, base, x := held(t, need+every)
+		rs := raises(r)
+		if len(rs) != 1 || rs[0].W != base+p.StepW {
+			t.Fatalf("raises %v after surplus persisted exactly %v, want one step above %v W", rs, need, base)
+		}
+		if got, want := rs[0].At.Sub(r.Epoch())-x, every+need; got != want {
+			t.Errorf("raised %v after the surplus appeared, want %v", got, want)
+		}
+	})
+}
+
+// REQ-CHANGE-CONFIRMATION-001.C1: a load measurement taken less than the
+// declared response time after a change never confirms that change. What
+// confirmation gates is the next raise, so it is judged through that: a load
+// that shows the change in a measurement inside the response time, however
+// early, is raised again no sooner than the first measurement past the
+// response time and the evidence the next rise needs, and one that has not
+// shown it by then is raised only once it has. The site meter delivers every
+// 2.5 s so that measurements fall inside the response time.
+func TestMeasurementInsideTheResponseTimeDoesNotConfirm(t *testing.T) {
+	const tick = 2500 * time.Millisecond
+	setup := func(lag time.Duration) rs.Setup {
+		return rs.Setup{MeterEvery: tick, Load: rs.LoadModel{FollowLag: lag}}
+	}
+	p := rs.New(t, setup(0)).Params()
+	if p.ResponseTime%tick != 0 || p.ResponseTime < 2*tick {
+		t.Fatalf("response time %v leaves no measurement inside it at %v", p.ResponseTime, tick)
+	}
+	// ladder raises the load, then offers surplus for another raise, and
+	// gives the gap between the first two raises and the evidence the second
+	// needed, to the tick.
+	ladder := func(t *testing.T, lag time.Duration) (gap, need time.Duration) {
+		t.Helper()
+		r := rs.New(t, setup(lag))
+		r.SetSurplus(3000)
+		r.Run(200 * time.Second)
+		r.SetSurplus(3600)
+		r.Run(15 * time.Second)
+		r.SetSurplus(5000)
+		r.Run(300 * time.Second)
+		rs := raises(r)
+		if len(rs) < 2 {
+			t.Fatalf("%d raises, want two", len(rs))
+		}
+		need = (p.RiseEvidence(rs[1].W-rs[1].From) + tick - 1) / tick * tick
+		return rs[1].At.Sub(rs[0].At), need
+	}
+	// A load that shows its change by the first measurement past the response
+	// time confirms it there, and is raised again once that evidence is in.
+	for _, c := range []struct {
+		name string
+		lag  time.Duration
+	}{
+		{"positive: shows the change at once", 0},
+		{"near-miss: shows it a measurement inside the response time", p.ResponseTime - tick},
+		{"boundary: shows it exactly at the response time", p.ResponseTime},
+		{"boundary: shows it at the first measurement past it", p.ResponseTime + tick},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			gap, need := ladder(t, c.lag)
+			if want := p.ResponseTime + tick + need; gap != want {
+				t.Errorf("raised again %v after the change, want %v: the first measurement past the response time %v and the evidence it needs %v", gap, want, p.ResponseTime, need)
+			}
+		})
+	}
+	t.Run("boundary: not shown by the first measurement past it", func(t *testing.T) {
+		// A load that shows the change a measurement later was not confirmed
+		// by the one before.
+		lag := p.ResponseTime + 2*tick
+		gap, need := ladder(t, lag)
+		if want := p.ResponseTime + tick + need; gap < want || gap < lag {
+			t.Errorf("raised again %v after the change, want no sooner than %v and than the load showed it, at %v", gap, want, lag)
+		}
+	})
+}
