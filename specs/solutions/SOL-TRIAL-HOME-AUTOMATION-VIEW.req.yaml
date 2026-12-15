@@ -27,6 +27,10 @@ links:
     type: uses-term
   - target: REQ-HA-UNAVAILABLE-001.C3
     type: targets
+  - target: OBL-SAFETY-001.C11
+    type: targets
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-TRIAL-HOME-AUTOMATION-VIEW.C2
     class: new-condition
