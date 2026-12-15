@@ -413,7 +413,7 @@ var Registry = map[string]Entry{
 	"TestCalibrateOverruledBySafety":         excluded(unplugged),
 	"TestCalibrateOverruledBySafety/offline": compared,
 	"TestCalibrateOverruledBySafety/fault":   compared,
-	"TestCalibrateOverruledBySafety/target":  pending(OwnerSchedule),
+	"TestCalibrateOverruledBySafety/target":  excluded(calibrated),
 	// Non-numeric inputs, and a meter interval the charger accepted, give the
 	// same commands.
 	"TestReviewResultFinite":       compared,
@@ -431,15 +431,17 @@ var Registry = map[string]Entry{
 	// are excluded on the listed divergences those follow from; the session
 	// tests that feed the predecessor register readings that jump between
 	// transactions rest on the energy being accounted from the device meter.
-	// The tests of a session's target outcome belong to the work that owns
-	// requests and targets.
+	// The tests of a session's target outcome run the predecessor's fast mode,
+	// which it ramps to and the core starts at once, so only the ramp differs:
+	// the target ends the charge at the same tick on both sides. The night
+	// session has no site data, which a guaranteed draw waits for.
 	"TestLedgerNightNoGridData":               excluded(waitsSite).accounted(),
 	"TestLedgerCauses":                        excluded(rise).accounted(),
 	"TestLedgerDayRollover":                   excluded(atOnce).accounted(),
 	"TestLedgerFastSwitchAndTinyEvents":       excluded(atOnce, rise).accounted(),
-	"TestSessionTarget":                       pending(OwnerSchedule),
-	"TestTargetReachedSurvivesTransactionEnd": pending(OwnerSchedule),
-	"TestNightSessionTarget":                  pending(OwnerSchedule),
+	"TestSessionTarget":                       excluded(atOnce),
+	"TestTargetReachedSurvivesTransactionEnd": excluded(atOnce),
+	"TestNightSessionTarget":                  excluded(atOnce, waitsSite),
 	"TestSolarShare":                          compared.accounted(),
 	"TestSessionAccounting":                   compared.accountedExcluding(deviceMeter),
 	"TestSessionSurvivesCentralSystemRestart": compared.accountedExcluding(deviceMeter),

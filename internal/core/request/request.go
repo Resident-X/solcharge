@@ -1,0 +1,272 @@
+// Package request is the plan layer for one-off requests and sessions: the
+// request a household member makes of one load (a target, a stop or a forced
+// run), how long it lasts, which of two conflicting requests governs, and the
+// session it belongs to (DEC-LAYERED-PURE-DECISION-CORE,
+// DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION). It is pure: the clock and the
+// session are passed in, and nothing is read or written here.
+package request
+
+import (
+	"fmt"
+	"math"
+	"time"
+)
+
+// Kind is what a one-off request asks.
+type Kind int
+
+// The kinds of one-off request.
+const (
+	None Kind = iota
+	// Stop holds the load at zero.
+	Stop
+	// Forced runs the load at a set power whatever the surplus (DEF-FORCED-RUN).
+	Forced
+	// Goal asks for a target, served in place of the standing demands' own.
+	Goal
+)
+
+// Session is the session state of one load, as far as a request needs it
+// (DEF-SESSION): when the current session started and since when the load has
+// been unavailable, zero while it is available.
+type Session struct {
+	Start       time.Time
+	AbsentSince time.Time
+}
+
+// Step advances the session at now: whether the load is available, and how
+// long it must be unavailable before the session has ended (zero: at once).
+// A load that is available with no session starts one; one unavailable for at
+// least the absence ends it, and the returned session is empty. A session
+// that has not ended keeps its start, so a brief absence keeps its targets and
+// energy across the device's own transactions (REQ-ONE-OFF-LIFETIME-001.C1).
+func (s Session) Step(available bool, absence time.Duration, now time.Time) (next Session, ended bool) {
+	if available {
+		if s.Start.IsZero() {
+			s.Start = now
+		}
+		s.AbsentSince = time.Time{}
+		return s, false
+	}
+	if s.Start.IsZero() {
+		return Session{}, false
+	}
+	if s.AbsentSince.IsZero() {
+		s.AbsentSince = now
+	}
+	if now.Sub(s.AbsentSince) >= absence {
+		return Session{}, true
+	}
+	return s, false
+}
+
+// Level is a target in a quantity the load does not report, such as a percent
+// charge, with the value it starts from.
+type Level struct {
+	// Start and Goal are the starting and the target value, in percent.
+	Start, Goal float64
+	// CapacityWh is the capacity the request gives; zero takes the load's
+	// configured one.
+	CapacityWh float64
+}
+
+// Conversion is how delivered energy converts to a level: the load's
+// configured capacity and efficiency (REQ-CHARGE-LEVEL-TARGET-001.C1).
+// Efficiency is the share of the delivered energy that reaches the level; zero
+// is unset and counts as one.
+type Conversion struct {
+	CapacityWh float64
+	Efficiency float64
+}
+
+// NeededWh is the energy to deliver for the level to be reached: the
+// difference converted at the capacity given with the request or else
+// configured, and at the load's efficiency. It refuses a level that is not
+// between 0 and 100 percent, a goal not above its start, and a capacity or an
+// efficiency that is missing or out of range.
+func (l Level) NeededWh(c Conversion) (float64, error) {
+	if math.IsNaN(l.Start) || math.IsNaN(l.Goal) || l.Start < 0 || l.Goal > 100 || l.Goal <= l.Start {
+		return 0, fmt.Errorf("the target %v %% from %v %% is not above its start within 0 to 100 %%", l.Goal, l.Start)
+	}
+	capWh := l.CapacityWh
+	if capWh == 0 {
+		capWh = c.CapacityWh
+	}
+	if math.IsNaN(capWh) || !(capWh > 0) {
+		return 0, fmt.Errorf("no capacity is given with the request or configured for the load")
+	}
+	eff := c.Efficiency
+	if eff == 0 {
+		eff = 1
+	}
+	if math.IsNaN(eff) || eff < 0 || eff > 1 {
+		return 0, fmt.Errorf("the configured efficiency %v is outside above 0 up to 1", eff)
+	}
+	return (l.Goal - l.Start) / 100 * capWh / eff, nil
+}
+
+// Target is a one-off target as the decision and the session record read it:
+// the delivered energy that reaches it, in watt-hours, and what it says in
+// plain words. The zero value is no target.
+type Target struct {
+	Wh   float64
+	Text string
+}
+
+// Set reports whether there is a target.
+func (t Target) Set() bool { return t.Wh > 0 }
+
+// Request is one one-off request in force.
+type Request struct {
+	Kind Kind
+	// W is a forced run's set power.
+	W float64
+	// WantWh and WantLevel are a target's: an amount of energy, or a level
+	// with the value it starts from (WantLevel non-nil).
+	WantWh    float64
+	WantLevel *Level
+	// Until is the stated end; zero for none, so it lasts for its session.
+	Until time.Time
+	// SetAt is when it was made, and Session the start of the session it was
+	// made in, zero for a load with no sessions.
+	SetAt   time.Time
+	Session time.Time
+}
+
+// conflicts reports whether two requests on one load conflict, so the later
+// governs and the earlier ends (REQ-ONE-OFF-LIFETIME-001.C3): a stop conflicts
+// with every other request, a forced run with another forced run, a target
+// with another target. A forced run ignores a target
+// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION), so the two stand together.
+func conflicts(a, b Kind) bool {
+	if a == Stop || b == Stop {
+		return true
+	}
+	return a == b
+}
+
+// Book is the requests in force on one load.
+type Book struct {
+	reqs []Request
+}
+
+// Set adds a request made at now in the load's session, ending each earlier
+// one it conflicts with. A request made at the same instant as an earlier
+// conflicting one is the later, so it governs.
+func (b Book) Set(r Request, now time.Time, s Session) Book {
+	r.SetAt, r.Session = now, s.Start
+	var out []Request
+	for _, e := range b.reqs {
+		if !conflicts(e.Kind, r.Kind) {
+			out = append(out, e)
+		}
+	}
+	return Book{reqs: append(out, r)}
+}
+
+// Withdraw ends the request of the kind, if any.
+func (b Book) Withdraw(k Kind) Book {
+	var out []Request
+	for _, e := range b.reqs {
+		if e.Kind != k {
+			out = append(out, e)
+		}
+	}
+	return Book{reqs: out}
+}
+
+// Lapse is a request that ended, and why in plain words.
+type Lapse struct {
+	Kind Kind
+	Why  string
+}
+
+// View is what the requests in force say at an instant.
+type View struct {
+	// Command is the stop or forced run in force, None for neither; W is a
+	// forced run's set power, and Ends says in plain words what ends it.
+	Command Kind
+	W       float64
+	Ends    string
+	// Target is the one-off target in force, and TargetEnds what ends it.
+	Target     Target
+	TargetEnds string
+	// Lapsed are the requests that ended at this step.
+	Lapsed []Lapse
+}
+
+var kindWords = map[Kind]string{Stop: "stop", Forced: "forced run", Goal: "target"}
+
+// Words is the kind of request in plain words.
+func (k Kind) Words() string { return kindWords[k] }
+
+// At is the requests in force at now, and the book without those that lapsed.
+// A request lapses when the session it was made in has ended or a new one has
+// started, and from its stated end, the end instant included; a request made
+// in the step a session ends lapses with it (REQ-ONE-OFF-LIFETIME-001.C1).
+// ended is whether the session ended at this step, and s the session after it.
+// The conversion turns a level target into energy; a level that cannot be
+// converted is no target, which the caller refused at intake.
+func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View) {
+	var v View
+	var keep []Request
+	for _, r := range b.reqs {
+		switch {
+		case ended || !r.Session.Equal(s.Start):
+			v.Lapsed = append(v.Lapsed, Lapse{r.Kind, "its session ended"})
+			continue
+		case !r.Until.IsZero() && !now.Before(r.Until):
+			v.Lapsed = append(v.Lapsed, Lapse{r.Kind, "its stated time passed"})
+			continue
+		}
+		keep = append(keep, r)
+		ends := endsWords(r, s, now)
+		switch r.Kind {
+		case Stop, Forced:
+			v.Command, v.W, v.Ends = r.Kind, r.W, ends
+		case Goal:
+			if wh, text, err := targetOf(r, c); err == nil {
+				v.Target, v.TargetEnds = Target{Wh: wh, Text: text}, ends
+			}
+		}
+	}
+	return Book{reqs: keep}, v
+}
+
+func targetOf(r Request, c Conversion) (wh float64, text string, err error) {
+	if r.WantLevel == nil {
+		if !(r.WantWh > 0) {
+			return 0, "", fmt.Errorf("no energy")
+		}
+		return r.WantWh, fmt.Sprintf("a one-off target of %.2f kWh", r.WantWh/1000), nil
+	}
+	wh, err = r.WantLevel.NeededWh(c)
+	if err != nil {
+		return 0, "", err
+	}
+	return wh, fmt.Sprintf("a one-off target of %.0f %% from %.0f %%", r.WantLevel.Goal, r.WantLevel.Start), nil
+}
+
+// endsWords says in plain words what ends the request.
+func endsWords(r Request, s Session, now time.Time) string {
+	var parts []string
+	if !s.Start.IsZero() {
+		parts = append(parts, "the session ends")
+	}
+	if !r.Until.IsZero() {
+		parts = append(parts, "its stated time passes at "+r.Until.In(now.Location()).Format("15:04:05 on 2 Jan"))
+	}
+	if r.Kind == Goal {
+		parts = append(parts, "the target is reached")
+	}
+	parts = append(parts, "a later request replaces it", "it is withdrawn")
+	out := parts[0]
+	for i, p := range parts[1:] {
+		if i == len(parts)-2 {
+			out += " or " + p
+		} else {
+			out += ", " + p
+		}
+	}
+	return "until " + out
+}

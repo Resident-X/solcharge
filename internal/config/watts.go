@@ -89,6 +89,8 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 			FailSafeTime:    l.FailSafeAfter,
 			FailSafeW:       failSafeW,
 			AlwaysAvailable: d.AlwaysAvailable,
+			CapacityWh:      l.CapacityKWh * 1000,
+			Efficiency:      l.Efficiency,
 		},
 		Control: continuous.Config{
 			MaxW:          maxW,
@@ -121,6 +123,8 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		LossBound:     t.LossBound,
 		RetryInterval: t.RetryInterval,
 		RetryCount:    t.RetryCount,
+
+		SessionAbsence: t.SessionAbsence,
 	}
 	if discrete {
 		// DEC-CORE-PER-KIND-CONTROLLER: an on/off load's controller reads its

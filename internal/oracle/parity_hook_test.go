@@ -92,18 +92,30 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		Zone:           zoneOf(p),
 		ScheduleMode:   r.ModeSource == SourceSchedule,
 		SessionWh:      r.Session.KWh * 1000,
-		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
-		Recorded:       recorded,
-		Energy:         predecessorEnergy(next),
-		Hold:           string(r.Hold),
-		SpansChange:    evidenceSpansChange(p, st, next, r, capA, now),
-		Measured:       measuredRunMetNeed(p, st, next, r, capA, now),
-		Fixed:          predecessorFixed(p),
+		// The predecessor applies the target only to an active session and
+		// never under a boost (targetHit).
+		SessionTargetKWh: sessionTargetApplied(s, st, r),
+		Oracle:           parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
+		Recorded:         recorded,
+		Energy:           predecessorEnergy(next),
+		Hold:             string(r.Hold),
+		SpansChange:      evidenceSpansChange(p, st, next, r, capA, now),
+		Measured:         measuredRunMetNeed(p, st, next, r, capA, now),
+		Fixed:            predecessorFixed(p),
 	})
 	if msg := evidenceDisagreement(t.Name(), pt, p, st, r, capA, now); msg != "" {
 		t.Error(msg)
 	}
 	return r, next
+}
+
+// sessionTargetApplied is the session target the predecessor judged at the
+// step: its setting, where a session was active and no boost governed.
+func sessionTargetApplied(s Settings, st State, r Result) float64 {
+	if r.ModeSource == SourceBoost || !st.Session.Active {
+		return 0
+	}
+	return s.SessionTargetKWh
 }
 
 // predecessorEnergy is the predecessor's cumulative energy accounting after a
@@ -158,6 +170,7 @@ func predecessorFixed(p Params) parity.Fixed {
 		CarLimitedAfter:   CarLimitedAfter,
 		CarHeadroomA:      CarHeadroomA,
 		ResumeWatchdog:    ResumeWatchdog,
+		UnplugConfirm:     UnplugConfirm,
 		Wakes:             predecessorWakes,
 		CeilingHold:       CeilingHold,
 		// The predecessor marks a cycling load once cycleRepeats similar

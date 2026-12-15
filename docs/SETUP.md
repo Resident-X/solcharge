@@ -46,6 +46,10 @@ type's own value, and the keys of a load commanded in watts end `_w` instead of 
 - `floor_a`: the lowest current, in amps, the load is run at, for a charger that needs more than the 6 A the
   charging standard defines. It may only be raised: not below the declared 6 A, not above `hard_limit_a`, and a whole
   number of steps.
+- `capacity_kwh` and `efficiency`: the energy the car's battery holds, in kilowatt-hours, and the share of the energy
+  delivered that reaches it (above 0, up to 1; left out is 1). They turn a one-off target given as a charge level
+  into the energy to deliver. `tuning.session_absence` (default 30s) is how long the car must be gone before its
+  session, and any one-off target set for it, ends.
 
 A charger may be given a `hard_limit_a` up to 80 A, the most its signalling can express; set it from the charger's
 rating.

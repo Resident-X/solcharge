@@ -9,6 +9,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	. "github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -22,6 +23,8 @@ type sessionTick struct {
 	always    bool
 	importV   float64 // the site's import value in force, per kWh
 	exportV   float64
+	absence   time.Duration  // the configured session absence
+	target    request.Target // the one-off target in force
 }
 
 func sessionAccount(prev core.Ledger, s sessionTick) core.Ledger {
@@ -36,6 +39,8 @@ func sessionAccount(prev core.Ledger, s sessionTick) core.Ledger {
 	cfg := Cfg
 	cfg.Load.AlwaysAvailable = s.always
 	cfg.Site.ImportValue, cfg.Site.ExportValue = s.importV, s.exportV
+	cfg.SessionAbsence = s.absence
+	in.OneOff = s.target
 	ll := core.LedgerLoad{Name: "car", Cfg: cfg, In: in, Next: core.State{DrawW: s.drawW, DrawSeen: true}}
 	return core.Account(prev, cfg.Site, in.Site, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
 }
@@ -439,5 +444,174 @@ func TestIntendedImportCostIsReportedAtEveryScale(t *testing.T) {
 			check("site total", l.Site.TotalCost.IntendedImport, wantCar+wantHW)
 			check("session", l.Sessions[0].Cost.IntendedImport, wantCar)
 		})
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1: a
+// session ends only once the load has been unavailable for the configured
+// absence: a shorter absence keeps the one session and its energy across the
+// device's transactions, exactly the absence ends it, and it ends at the
+// moment the load was first seen unavailable.
+func TestSessionEndsOnlyAfterTheConfiguredAbsence(t *testing.T) {
+	const absence = 30 * time.Second
+	for _, c := range []struct {
+		name  string
+		gone  int // ticks, 10 s apart, the load is unavailable for
+		ended bool
+	}{
+		{"near-miss: one step short", 3, false},
+		{"boundary: exactly the absence", 4, true},
+		{"positive: one step over", 5, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			on := sessionTick{gridW: 0, drawW: 3000, available: true, absence: absence}
+			l, at := sessionRun(core.Ledger{}, 0, 6, on)
+			gone := on
+			gone.available, gone.drawW = false, 0
+			firstGone := at
+			l, at = sessionRun(l, at, c.gone, gone)
+			if got := len(l.Sessions) == 1; got != c.ended {
+				t.Fatalf("unavailable for %d steps: ended %v, want %v", c.gone, got, c.ended)
+			}
+			if !c.ended {
+				s := l.Open["car"]
+				if !s.Start.Equal(At(0)) || s.AbsentSince.IsZero() {
+					t.Fatalf("open session %+v", s)
+				}
+				l, _ = sessionRun(l, at, 6, on) // back: the same session goes on
+				if len(l.Sessions) != 0 || !l.Open["car"].Start.Equal(At(0)) || !l.Open["car"].AbsentSince.IsZero() {
+					t.Errorf("a brief absence split or marked the session: %d ended, %+v", len(l.Sessions), l.Open["car"])
+				}
+				if wh := l.Open["car"].EnergyWh(); wh < 3000*11.0/360-1 {
+					t.Errorf("energy across the absence %v Wh: it counts the whole session", wh)
+				}
+				return
+			}
+			if s := l.Sessions[0]; !s.End.Equal(At(firstGone)) || !s.Start.Equal(At(0)) {
+				t.Errorf("session %v..%v, want it ended when the load was first seen unavailable, %v", s.Start, s.End, At(firstGone))
+			}
+			if len(l.Open) != 0 {
+				t.Errorf("an ended session is still open: %+v", l.Open)
+			}
+		})
+	}
+}
+
+// REQ-SESSION-RECORD-001.C2: the
+// session record states the target set for the session, whether it was
+// reached and when: not reached while the energy is just under it, reached at
+// the decision the energy first covers it, exactly covering included.
+func TestSessionRecordStatesTheTargetOutcome(t *testing.T) {
+	on := sessionTick{gridW: 0, drawW: 3600, available: true} // 10 Wh a tick
+	l, at := sessionRun(core.Ledger{}, 0, 4, on)
+	e := l.Open["car"].EnergyWh()
+	if e < 29 || e > 31 {
+		t.Fatalf("setup: %v Wh", e)
+	}
+	words := request.Target{Wh: e + 0.01, Text: "a one-off target of 0.03 kWh"}
+	on.target = words
+	l, at = sessionRun(l, at, 1, sessionTick{gridW: 0, drawW: 0, available: true, target: words}) // no energy this tick
+	if tg := l.Open["car"].Target; tg == nil || tg.Wh != words.Wh || tg.Text != words.Text || tg.Reached || !tg.ReachedAt.IsZero() {
+		t.Fatalf("just under: %+v, want the target stated and not reached", tg)
+	}
+	// Exactly covering: the target is the session's energy.
+	exact := request.Target{Wh: l.Open["car"].EnergyWh(), Text: words.Text}
+	l, at = sessionRun(l, at, 1, sessionTick{drawW: 0, available: true, target: exact})
+	tg := l.Open["car"].Target
+	if tg == nil || !tg.Reached || !tg.ReachedAt.Equal(At(at-10*time.Second)) {
+		t.Fatalf("exactly covering: %+v at %v, want reached at that decision", tg, At(at-10*time.Second))
+	}
+	reachedAt := tg.ReachedAt
+	// Reached stays reached, and more energy does not move when.
+	l, at = sessionRun(l, at, 3, sessionTick{drawW: 3600, available: true, target: exact})
+	if tg := l.Open["car"].Target; !tg.Reached || !tg.ReachedAt.Equal(reachedAt) {
+		t.Errorf("later: %+v", tg)
+	}
+	// The ended session keeps the outcome.
+	l, _ = sessionRun(l, at, 1, sessionTick{available: false})
+	if len(l.Sessions) != 1 || l.Sessions[0].Target == nil || !l.Sessions[0].Target.Reached ||
+		!l.Sessions[0].Target.ReachedAt.Equal(reachedAt) {
+		t.Fatalf("ended: %+v", l.Sessions)
+	}
+	plainWords(t, "the session's target", l.Sessions[0].Target.Text)
+}
+
+// REQ-SESSION-RECORD-001.C2: a session with no target states none; a later
+// request replaces the target and starts its outcome again; a target that
+// lapses before the session ends is still the one set for it.
+func TestSessionRecordTargetReplacedAndAbsent(t *testing.T) {
+	on := sessionTick{drawW: 3600, available: true}
+	l, at := sessionRun(core.Ledger{}, 0, 3, on)
+	if l.Open["car"].Target != nil {
+		t.Fatalf("no target set: %+v", l.Open["car"].Target)
+	}
+	first := request.Target{Wh: 1, Text: "a one-off target of 0.00 kWh"}
+	on.target = first
+	l, at = sessionRun(l, at, 1, on)
+	if !l.Open["car"].Target.Reached {
+		t.Fatalf("setup: %+v", l.Open["car"].Target)
+	}
+	later := request.Target{Wh: 50000, Text: "a one-off target of 50.00 kWh"}
+	on.target = later
+	l, at = sessionRun(l, at, 1, on)
+	if tg := l.Open["car"].Target; tg.Wh != 50000 || tg.Reached {
+		t.Errorf("a later target starts again: %+v", tg)
+	}
+	on.target = request.Target{} // it lapsed
+	l, _ = sessionRun(l, at, 1, on)
+	if tg := l.Open["car"].Target; tg == nil || tg.Wh != 50000 || tg.Reached {
+		t.Errorf("the lapsed target stays as the one set for the session: %+v", tg)
+	}
+}
+
+// REQ-SESSION-RECORD-001.C2: the record survives the state file, and a
+// record written before targets existed reads as no target.
+func TestSessionRecordTargetSurvivesTheStateFileAndOldRecordsReadAsNone(t *testing.T) {
+	on := sessionTick{drawW: 3600, available: true, target: request.Target{Wh: 5, Text: "a one-off target of 0.01 kWh"}}
+	l, at := sessionRun(core.Ledger{}, 0, 3, on)
+	l, _ = sessionRun(l, at, 1, sessionTick{available: false})
+	b, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back core.Ledger
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := back.Sessions[0].Target, l.Sessions[0].Target; got == nil || *got != *want || !got.Reached {
+		t.Errorf("after a restart %+v, want %+v", got, want)
+	}
+	old := `{"Sessions":[{"Load":"car","Start":"2026-12-11T12:00:00Z","End":"2026-12-11T12:30:00Z","Energy":{"SolarWh":10},"Cost":{}}]}`
+	var prev core.Ledger
+	if err := json.Unmarshal([]byte(old), &prev); err != nil {
+		t.Fatal(err)
+	}
+	if len(prev.Sessions) != 1 || prev.Sessions[0].Target != nil || prev.Sessions[0].EnergyWh() != 10 {
+		t.Errorf("an older record: %+v, want it read with no target", prev.Sessions)
+	}
+}
+
+// REQ-CHARGE-LEVEL-TARGET-001.C1: a
+// charge-level target counts by delivered energy converted at the load's
+// configured capacity and efficiency: just under the needed energy is not
+// reached, exactly covering and just over are.
+func TestChargeLevelTargetCountsByDeliveredEnergy(t *testing.T) {
+	conv := request.Conversion{CapacityWh: 40, Efficiency: 0.5}
+	wh, err := request.Level{Start: 0, Goal: 50}.NeededWh(conv) // 20 Wh drawn to add 10 Wh of charge
+	if err != nil || wh != 40 {
+		t.Fatalf("the energy to deliver: %v, %v", wh, err)
+	}
+	for _, c := range []struct {
+		name    string
+		after   int // ticks of 10 Wh
+		reached bool
+	}{{"just under", 3, false}, {"exactly covering", 4, true}, {"just over", 5, true}} {
+		on := sessionTick{drawW: 3600, available: true, target: request.Target{Wh: wh, Text: "a one-off target of 50 % from 0 %"}}
+		l, at := sessionRun(core.Ledger{}, 0, c.after+1, on) // the first decision opens the session
+		_ = at
+		tg := l.Open["car"].Target
+		if tg == nil || tg.Reached != c.reached {
+			t.Errorf("%s: %+v after %v Wh, want reached %v", c.name, tg, l.Open["car"].EnergyWh(), c.reached)
+		}
 	}
 }

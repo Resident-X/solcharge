@@ -299,7 +299,27 @@ type Outcome struct {
 	EndsAt time.Time
 	// Reason says in plain words what governs and what ends it.
 	Reason string
+	// OneOff is whether a one-off target was in force at the instant, which
+	// replaced the target of each active standing demand or, with none active,
+	// stood as a demand of its own (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+	OneOff bool
 }
+
+// Override is a one-off target in force at an instant: the energy that
+// reaches it, the energy delivered toward it in its session, and its words
+// and what ends it, in plain words. The zero value is none.
+type Override struct {
+	TargetWh, DeliveredWh float64
+	Text, Ends            string
+}
+
+func (o Override) set() bool { return o.TargetWh > 0 }
+
+func (o Override) reached() bool { return o.DeliveredWh >= o.TargetWh }
+
+// OwnEntry is the name a one-off target served as a demand of its own is
+// reported under.
+const OwnEntry = "one-off target"
 
 // None reports whether the load is governed by standing entries and none of
 // them covers the time or has an unmet bound: the load is off.
@@ -327,10 +347,22 @@ func met(e Entry, o Occurrence) bool {
 // the next entry entitles, or is off, never more than either
 // (REQ-DEMAND-WINDOWS-001.C1, .C2).
 func Resolve(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time) Outcome {
-	out := Outcome{Governed: len(entries) > 0}
+	return ResolveWith(loc, entries, occ, now, Override{})
+}
+
+// ResolveWith is [Resolve] with a one-off target in force: it replaces, for
+// the session, the target of each standing demand whose window holds now,
+// each keeping its own rank and grid allowance, and is met by the energy
+// delivered in the session, not the window's. A scheduled forced run ignores
+// it. With no standing demand active the target is a demand of its own, from
+// surplus only, below every standing entry
+// (REQ-ONE-OFF-LIFETIME-001.C4, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+func ResolveWith(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override) Outcome {
+	out := Outcome{Governed: len(entries) > 0 || ov.set(), OneOff: ov.set()}
 	if !out.Governed {
 		return out
 	}
+	replaced := false
 	ranked := slices.Clone(entries)
 	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Rank < ranked[j].Rank })
 	covered := false
@@ -344,7 +376,13 @@ func Resolve(loc *time.Location, entries []Entry, occ map[string]Occurrence, now
 		if !o.Start.Equal(start) {
 			o = Occurrence{Start: start}
 		}
-		if met(e, o) {
+		over := ov.set() && e.Kind == KindDemand
+		if over {
+			replaced = true
+			if ov.reached() {
+				continue
+			}
+		} else if met(e, o) {
 			continue
 		}
 		out.Entry, out.Kind, out.EndsAt = e.Name, e.Kind, end
@@ -354,6 +392,23 @@ func Resolve(loc *time.Location, entries []Entry, occ map[string]Occurrence, now
 			out.AllowanceW = e.MinW
 		}
 		out.Reason = reason(loc, e, o, end, now)
+		if over {
+			out.Reason = fmt.Sprintf("%s: %s until the window ends at %s; %s replaces its target %s",
+				e.Name, minWords(e), end.In(loc).Format("15:04"), ov.Text, ov.Ends)
+		}
+		return out
+	}
+	if ov.set() && !replaced {
+		if ov.reached() {
+			out.Reason = ov.Text + " has been reached, so the load is off"
+			return out
+		}
+		out.Entry, out.Kind = OwnEntry, KindDemand
+		out.Reason = fmt.Sprintf("%s: surplus only, below every standing demand, %s", ov.Text, ov.Ends)
+		return out
+	}
+	if ov.set() && replaced && ov.reached() {
+		out.Reason = ov.Text + " has been reached, so the load is off"
 		return out
 	}
 	if covered {
@@ -382,4 +437,11 @@ func reason(loc *time.Location, e Entry, o Occurrence, end, now time.Time) strin
 		return fmt.Sprintf("%s: at least %.0f W, more from surplus, until %s", e.Name, e.MinW, until)
 	}
 	return fmt.Sprintf("%s: surplus only until %s", e.Name, until)
+}
+
+func minWords(e Entry) string {
+	if e.MinW > 0 {
+		return fmt.Sprintf("at least %.0f W, more from surplus", e.MinW)
+	}
+	return "surplus only"
 }

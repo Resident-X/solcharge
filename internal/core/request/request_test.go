@@ -1,0 +1,284 @@
+package request_test
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/request"
+)
+
+var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+
+const step = 5 * time.Second
+
+func sessionAt(start time.Time) request.Session { return request.Session{Start: start} }
+
+// internalWords are the shapes of an identifier internal to the code or the
+// graph; none may appear in words a household member reads.
+var internalWords = regexp.MustCompile(`[A-Z]{2,}-[A-Z0-9-]+|no-demand|no-sustained-surplus|\bBinding`)
+
+// REQ-ONE-OFF-LIFETIME-001.C1: a
+// session ends only when the load has been unavailable for the configured
+// absence: a shorter absence keeps it, exactly the absence ends it, a longer
+// one ends it.
+func TestSessionEndsOnlyAfterTheConfiguredAbsence(t *testing.T) {
+	const absence = 30 * time.Second
+	for _, c := range []struct {
+		name  string
+		gone  time.Duration
+		ended bool
+	}{
+		{"near-miss: one step short", absence - step, false},
+		{"boundary: exactly the absence", absence, true},
+		{"positive: one step over", absence + step, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := request.Session{}.Step(true, absence, t0)
+			if !s.Start.Equal(t0) {
+				t.Fatalf("a session starts when the load becomes available: %+v", s)
+			}
+			// Unavailable from t0+10s, seen every step until gone has passed.
+			from := t0.Add(10 * time.Second)
+			var ended bool
+			for at := from; !at.After(from.Add(c.gone)); at = at.Add(step) {
+				if s, ended = s.Step(false, absence, at); ended {
+					break
+				}
+			}
+			if ended != c.ended {
+				t.Fatalf("after %s unavailable: ended %v, want %v (%+v)", c.gone, ended, c.ended, s)
+			}
+			if !c.ended && !s.Start.Equal(t0) {
+				t.Errorf("a brief absence keeps the session's start: %+v", s)
+			}
+			if c.ended && !s.Start.IsZero() {
+				t.Errorf("an ended session is empty: %+v", s)
+			}
+		})
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1: coming back inside the absence clears it, so
+// two short absences never add up to a long one.
+func TestAbsenceRestartsEachTimeTheLoadReturns(t *testing.T) {
+	s, _ := request.Session{}.Step(true, 30*time.Second, t0)
+	at := t0
+	for range 3 {
+		for range 5 { // 25 s away
+			at = at.Add(step)
+			var ended bool
+			if s, ended = s.Step(false, 30*time.Second, at); ended {
+				t.Fatalf("ended at %s on a 25 s absence", at.Sub(t0))
+			}
+		}
+		at = at.Add(step)
+		s, _ = s.Step(true, 30*time.Second, at)
+	}
+	if !s.Start.Equal(t0) || !s.AbsentSince.IsZero() {
+		t.Errorf("session after three short absences: %+v", s)
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1: a load that was never available has no session
+// to end.
+func TestUnavailableLoadWithNoSessionHasNoneToEnd(t *testing.T) {
+	s, ended := request.Session{}.Step(false, 0, t0)
+	if ended || !s.Start.IsZero() {
+		t.Errorf("%+v ended %v", s, ended)
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1: a request lapses at its stated time: still in
+// force one step before it, lapsed at it and one step after it.
+func TestRequestLapsesAtItsStatedTime(t *testing.T) {
+	until := t0.Add(time.Hour)
+	s := sessionAt(t0)
+	for _, c := range []struct {
+		name    string
+		now     time.Time
+		inForce bool
+	}{
+		{"near-miss: one step before", until.Add(-step), true},
+		{"boundary: at it", until, false},
+		{"positive: one step after", until.Add(step), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := request.Book{}.Set(request.Request{Kind: request.Stop, Until: until}, t0, s)
+			_, v := b.At(c.now, s, false, request.Conversion{})
+			if (v.Command == request.Stop) != c.inForce {
+				t.Fatalf("view %+v, want in force %v", v, c.inForce)
+			}
+			if !c.inForce && (len(v.Lapsed) != 1 || v.Lapsed[0].Kind != request.Stop || !strings.Contains(v.Lapsed[0].Why, "stated time")) {
+				t.Errorf("lapsed %+v, want the stop and why", v.Lapsed)
+			}
+		})
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1: a request lapses with its session: a stop,
+// a forced run and a target alike, and a later session never inherits one.
+func TestRequestLapsesWithItsSession(t *testing.T) {
+	s := sessionAt(t0)
+	b := request.Book{}.
+		Set(request.Request{Kind: request.Forced, W: 3000}, t0, s).
+		Set(request.Request{Kind: request.Goal, WantWh: 5000}, t0, s)
+	_, v := b.At(t0.Add(step), s, false, request.Conversion{})
+	if v.Command != request.Forced || !v.Target.Set() {
+		t.Fatalf("a forced run and a target stand together: %+v", v)
+	}
+	// The session ends at this step.
+	_, v = b.At(t0.Add(time.Minute), request.Session{}, true, request.Conversion{})
+	if v.Command != request.None || v.Target.Set() || len(v.Lapsed) != 2 {
+		t.Fatalf("at the session end: %+v", v)
+	}
+	// A new session does not inherit what lapsed, nor what was kept from the old.
+	b2 := request.Book{}.Set(request.Request{Kind: request.Stop}, t0, s)
+	if _, v = b2.At(t0.Add(2*time.Minute), sessionAt(t0.Add(time.Minute)), false, request.Conversion{}); v.Command != request.None {
+		t.Errorf("a request of an earlier session governs a later one: %+v", v)
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C3: the later of two conflicting requests on one
+// load governs and the earlier ends, whatever the order, and a request made
+// at the same instant as the one before it is the later.
+func TestLaterRequestGovernsAndEarlierEnds(t *testing.T) {
+	s := sessionAt(t0)
+	conv := request.Conversion{}
+	stop := request.Request{Kind: request.Stop}
+	forced := request.Request{Kind: request.Forced, W: 4000}
+	goal := func(wh float64) request.Request { return request.Request{Kind: request.Goal, WantWh: wh} }
+
+	b := request.Book{}.Set(stop, t0, s).Set(forced, t0.Add(step), s)
+	if b, v := b.At(t0.Add(2*step), s, false, conv); v.Command != request.Forced || v.W != 4000 {
+		t.Fatalf("a forced run after a stop: %+v", v)
+	} else if _, v = b.Withdraw(request.Forced).At(t0.Add(3*step), s, false, conv); v.Command != request.None {
+		t.Errorf("the earlier stop ended and does not come back when the later is withdrawn: %+v", v)
+	}
+
+	b = request.Book{}.Set(forced, t0, s).Set(stop, t0.Add(step), s)
+	if _, v := b.At(t0.Add(2*step), s, false, conv); v.Command != request.Stop {
+		t.Fatalf("a stop after a forced run: %+v", v)
+	}
+
+	b = request.Book{}.Set(goal(1000), t0, s).Set(goal(2000), t0, s) // the same instant
+	if _, v := b.At(t0.Add(step), s, false, conv); v.Target.Wh != 2000 {
+		t.Fatalf("two targets: the later governs, got %+v", v.Target)
+	}
+	b = request.Book{}.Set(goal(1000), t0, s).Set(stop, t0.Add(step), s).Set(goal(3000), t0.Add(2*step), s)
+	if _, v := b.At(t0.Add(3*step), s, false, conv); v.Command != request.None || v.Target.Wh != 3000 {
+		t.Fatalf("a target after a stop ends the stop: %+v", v)
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1: a request is withdrawn by its kind.
+func TestWithdrawEndsOnlyThatKind(t *testing.T) {
+	s := sessionAt(t0)
+	b := request.Book{}.Set(request.Request{Kind: request.Forced, W: 3000}, t0, s).
+		Set(request.Request{Kind: request.Goal, WantWh: 800}, t0, s).Withdraw(request.Goal)
+	if _, v := b.At(t0.Add(step), s, false, request.Conversion{}); v.Command != request.Forced || v.Target.Set() {
+		t.Errorf("after withdrawing the target: %+v", v)
+	}
+}
+
+// DEF-SESSION, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: a request made in the step its
+// session ends lapses with it; one made a step before is in force for that
+// step.
+func TestRequestMadeInTheStepASessionEndsLapsesWithIt(t *testing.T) {
+	s := sessionAt(t0)
+	now := t0.Add(time.Hour)
+	b := request.Book{}.Set(request.Request{Kind: request.Stop}, now, s)
+	if _, v := b.At(now, request.Session{}, true, request.Conversion{}); v.Command != request.None || len(v.Lapsed) != 1 {
+		t.Errorf("made in the step the session ends: %+v", v)
+	}
+	b = request.Book{}.Set(request.Request{Kind: request.Stop}, now.Add(-step), s)
+	if _, v := b.At(now.Add(-step), s, false, request.Conversion{}); v.Command != request.Stop {
+		t.Errorf("made a step before the end: %+v", v)
+	}
+}
+
+// REQ-CHARGE-LEVEL-TARGET-001.C1: the energy to deliver is the difference in
+// level converted at the capacity given with the request or else configured,
+// and at the configured efficiency; the request's own capacity wins.
+func TestLevelIsConvertedAtCapacityAndEfficiency(t *testing.T) {
+	conv := request.Conversion{CapacityWh: 50000, Efficiency: 1}
+	got, err := request.Level{Start: 0, Goal: 50}.NeededWh(conv)
+	if err != nil || got != 25000 {
+		t.Fatalf("0 to 50 %% of 50 kWh: %v, %v", got, err)
+	}
+	got, err = request.Level{Start: 20, Goal: 60}.NeededWh(request.Conversion{CapacityWh: 50000, Efficiency: 0.5})
+	if err != nil || got < 39999.999 || got > 40000.001 {
+		t.Errorf("20 to 60 %% at half efficiency: %v, %v, want 40000", got, err)
+	}
+	got, _ = request.Level{Start: 0, Goal: 50, CapacityWh: 10000}.NeededWh(conv)
+	if got != 5000 {
+		t.Errorf("the capacity given with the request wins: %v", got)
+	}
+	got, _ = request.Level{Start: 0, Goal: 50}.NeededWh(request.Conversion{CapacityWh: 50000})
+	if got != 25000 {
+		t.Errorf("an unset efficiency counts as one: %v", got)
+	}
+}
+
+// REQ-CHARGE-LEVEL-TARGET-001.C1: a level that cannot be converted is refused
+// with the reason, never counted as reached.
+func TestLevelThatCannotBeConvertedIsRefused(t *testing.T) {
+	ok := request.Conversion{CapacityWh: 50000, Efficiency: 1}
+	for _, c := range []struct {
+		name string
+		l    request.Level
+		c    request.Conversion
+	}{
+		{"goal at its start", request.Level{Start: 50, Goal: 50}, ok},
+		{"goal below its start", request.Level{Start: 60, Goal: 50}, ok},
+		{"goal above 100 %", request.Level{Start: 0, Goal: 101}, ok},
+		{"start below 0", request.Level{Start: -1, Goal: 50}, ok},
+		{"no capacity anywhere", request.Level{Start: 0, Goal: 50}, request.Conversion{Efficiency: 1}},
+		{"efficiency above one", request.Level{Start: 0, Goal: 50}, request.Conversion{CapacityWh: 50000, Efficiency: 1.1}},
+		{"negative efficiency", request.Level{Start: 0, Goal: 50}, request.Conversion{CapacityWh: 50000, Efficiency: -0.1}},
+	} {
+		if wh, err := c.l.NeededWh(c.c); err == nil {
+			t.Errorf("%s: accepted as %v Wh", c.name, wh)
+		}
+	}
+}
+
+// DEF-SESSION, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: every request in force says in
+// plain words what ends it, with no identifier of the code or the graph; a
+// level target is the energy it converts to.
+func TestRequestsSayWhatEndsThemInPlainWords(t *testing.T) {
+	s := sessionAt(t0)
+	conv := request.Conversion{CapacityWh: 50000, Efficiency: 1}
+	until := t0.Add(time.Hour)
+	b := request.Book{}.
+		Set(request.Request{Kind: request.Forced, W: 3000, Until: until}, t0, s).
+		Set(request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 20, Goal: 80}}, t0, s)
+	_, v := b.At(t0.Add(step), s, false, conv)
+	if v.Target.Wh != 30000 {
+		t.Fatalf("the level target in energy: %+v", v.Target)
+	}
+	for name, words := range map[string]string{"forced run": v.Ends, "target": v.TargetEnds, "target text": v.Target.Text} {
+		if words == "" || internalWords.MatchString(words) {
+			t.Errorf("%s says %q", name, words)
+		}
+	}
+	for _, want := range []string{"the session ends", "stated time passes at 13:00:00", "a later request", "withdrawn"} {
+		if !strings.Contains(v.Ends, want) {
+			t.Errorf("a forced run's end %q lacks %q", v.Ends, want)
+		}
+	}
+	if !strings.Contains(v.TargetEnds, "the target is reached") {
+		t.Errorf("a target's end %q lacks the target being reached", v.TargetEnds)
+	}
+}
+
+// REQ-CHARGE-LEVEL-TARGET-001.C1: a target whose level cannot be converted is
+// no target in force.
+func TestUnconvertibleLevelTargetIsNotInForce(t *testing.T) {
+	s := sessionAt(t0)
+	b := request.Book{}.Set(request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 0, Goal: 50}}, t0, s)
+	if _, v := b.At(t0.Add(step), s, false, request.Conversion{}); v.Target.Set() {
+		t.Errorf("no capacity, yet a target in force: %+v", v.Target)
+	}
+}

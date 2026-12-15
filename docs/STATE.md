@@ -27,7 +27,9 @@ for today and in total, with their cost and unintended import and missed surplus
 constraint), `Meters` (each load's device meter baseline, and the guaranteed
 draw in force, `guaranteed_w`, and for a gap in progress the last decision inside it, `gap_at`, the guaranteed draw it set, `gap_guaranteed_w`, and the energy covered up to it, `gap_covered_wh`; a file without them reads as zero), `Open` and `Sessions` (each load's session in
 progress and its ended sessions, the latest `session_history_len` of them, each
-with its energy by class and its cost) and `Unaccounted` (the latest
+with its energy by class and its cost, and, for a session with a one-off target, `Target`: the energy that reaches
+it, its words, `Reached` and when (`ReachedAt`); a file without `Target` reads as no target, and `AbsentSince` is
+when an open session's load was first seen unavailable, so a gap shorter than `session_absence` keeps the session) and `Unaccounted` (the latest
 `unaccounted_list_len` intervals no device meter could cover, each with its
 load, start, end and reason). A missing or unreadable record restarts counting
 from zero, which the system reports once in its log.

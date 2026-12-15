@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/calendar"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -57,6 +58,26 @@ type Session struct {
 	Start, End time.Time
 	Energy     Classes
 	Cost       Cost
+	// AbsentSince is, while the session is open, when the load was first seen
+	// unavailable in the current stretch, zero while it is available: the
+	// session ends once the load has been unavailable for the configured
+	// absence, and End is then that moment.
+	AbsentSince time.Time `json:",omitzero"`
+	// Target is the one-off target set for the session, if any, and whether
+	// it was reached and when (REQ-SESSION-RECORD-001.C2); nil for none, as a
+	// record from a file written before it reads.
+	Target *SessionTarget `json:",omitempty"`
+}
+
+// SessionTarget is the outcome of the target set for a session: the energy
+// that reaches it, in watt-hours, what it says in plain words, and whether the
+// session's energy reached it and at which decision. A later request that
+// replaces the target starts the outcome again.
+type SessionTarget struct {
+	Wh        float64
+	Text      string
+	Reached   bool
+	ReachedAt time.Time `json:",omitzero"`
 }
 
 // EnergyWh is the session's energy in watt-hours, the sum of its classes.
@@ -411,10 +432,13 @@ func (l *Ledger) add(name string, e Classes, loss Losses, batteryWh, today float
 }
 
 // updateSessions opens a session for a load that is available and has none,
-// and ends the session of one that is not, at this decision. A load that is
-// lost keeps its session as it is, and one declared always available has none
-// (REQ-SESSION-RECORD-001.C1, DEF-SESSION). Ended sessions are kept newest
-// last, at most the configured length.
+// and ends the session of one that has been unavailable for the configured
+// absence, at the moment it was first seen unavailable, so a brief absence
+// keeps the session, its target and its energy. A load that is lost keeps its
+// session as it is, and one declared always available has none
+// (REQ-SESSION-RECORD-001.C1, DEF-SESSION). A session states the one-off
+// target set for it and whether it was reached (REQ-SESSION-RECORD-001.C2).
+// Ended sessions are kept newest last, at most the configured length.
 func (l *Ledger) updateSessions(loads []LedgerLoad, now time.Time) {
 	for _, ld := range loads {
 		if ld.Cfg.Load.AlwaysAvailable {
@@ -425,11 +449,19 @@ func (l *Ledger) updateSessions(loads []LedgerLoad, now time.Time) {
 			continue
 		}
 		s, open := l.Open[ld.Name]
-		switch {
-		case ld.In.Available && !open:
-			l.Open[ld.Name] = Session{Load: ld.Name, Start: now}
-		case !ld.In.Available && open:
-			s.End = now
+		if !open {
+			if !ld.In.Available {
+				continue
+			}
+			s = Session{Load: ld.Name, Start: now}
+		}
+		next, ended := request.Session{Start: s.Start, AbsentSince: s.AbsentSince}.Step(ld.In.Available, ld.Cfg.SessionAbsence, now)
+		if ended {
+			s.End = s.AbsentSince
+			if s.End.IsZero() {
+				s.End = now
+			}
+			s.AbsentSince = time.Time{}
 			delete(l.Open, ld.Name)
 			l.Sessions = append(append([]Session(nil), l.Sessions...), s)
 			n := l.MaxSessions
@@ -439,8 +471,28 @@ func (l *Ledger) updateSessions(loads []LedgerLoad, now time.Time) {
 			if len(l.Sessions) > n {
 				l.Sessions = append([]Session(nil), l.Sessions[len(l.Sessions)-n:]...)
 			}
+			continue
 		}
+		s.AbsentSince = next.AbsentSince
+		s.Target = s.targetAt(ld.In.OneOff, now)
+		l.Open[ld.Name] = s
 	}
+}
+
+// targetAt is the session's target outcome at now, given the one-off target
+// in force: a new or changed target starts its outcome, and one whose energy
+// the session has delivered is reached, from the decision it first was.
+func (s Session) targetAt(t request.Target, now time.Time) *SessionTarget {
+	cur := s.Target
+	if t.Set() && (cur == nil || cur.Wh != t.Wh || cur.Text != t.Text) {
+		cur = &SessionTarget{Wh: t.Wh, Text: t.Text}
+	}
+	if cur != nil && !cur.Reached && s.EnergyWh() >= cur.Wh {
+		r := *cur
+		r.Reached, r.ReachedAt = true, now
+		cur = &r
+	}
+	return cur
 }
 
 // accounted is one load's draw in the interval and its attribution in watts.

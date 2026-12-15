@@ -159,6 +159,11 @@ type Load struct {
 	ChargePointID, Password string
 	// PauseMethod is how the load pauses (chargers only).
 	PauseMethod PauseMethod
+	// CapacityKWh is the energy the load holds, in kilowatt-hours, and
+	// Efficiency the share of the delivered energy that reaches it (zero: not
+	// given, counted as one): they turn a charge-level target into energy
+	// (REQ-CHARGE-LEVEL-TARGET-001.C1). Separate from a simulated vehicle's.
+	CapacityKWh, Efficiency float64
 }
 
 // PauseMethod is how a charger load pauses (DEC-CHARGER-ADMISSION-AND-PAUSE).
@@ -360,7 +365,7 @@ var (
 	bindingKeys = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	loadKeys    = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
 		"charge_point_id", "password", "pause_method",
-		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w"}
+		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w", "capacity_kwh", "efficiency"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
 
@@ -787,6 +792,14 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 		s.missing("variant", fmt.Sprintf("choose the variant of device type %s that is installed (%s)", decl.Type, variantNames(decl)))
 	}
 	readCharacteristics(s, decl, &l)
+	l.CapacityKWh, _ = s.atLeast("capacity_kwh", 0, true)
+	if e, ok := s.atLeast("efficiency", 0, true); ok {
+		if e > 1 {
+			s.r.add(s.vals["efficiency"], join(s.path, "efficiency"), "%v is out of range: it must be above 0 and at most 1", e)
+		} else {
+			l.Efficiency = e
+		}
+	}
 	l.StepA = readStep(s, l)
 	if decl.Shape == device.Discrete {
 		readOnDraw(s, decl, &l)
