@@ -69,10 +69,10 @@ func (f *file) loadIndex(name string) int {
 // limits to judge by, so none are applied.
 func (f *file) limits(i int) demand.Limits {
 	if i < 0 || len(f.in.loads) == 0 || len(f.policy.r.problems) > 0 {
-		return demand.Limits{FloorW: 0, MaxW: 1e12}
+		return demand.Limits{FloorW: 0, MaxW: 1e12, MaxTargetKWh: f.in.policy.MaxTargetKWh}
 	}
 	c := f.in.coreAt(i, f.in.loads[i].Variant.NominalV)
-	return demand.Limits{FloorW: c.Load.FloorW, MaxW: c.Control.MaxW}
+	return demand.Limits{FloorW: c.Load.FloorW, MaxW: c.Control.MaxW, MaxTargetKWh: f.in.policy.MaxTargetKWh}
 }
 
 // readEntry reads one demand or forced run, and the load it is for.

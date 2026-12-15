@@ -394,6 +394,24 @@ func TestEntryChecks(t *testing.T) {
 	if d.Check(lim) == nil {
 		t.Error("a target over the bound accepted")
 	}
+	// REQ-DEMAND-WINDOWS-001.C1, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+	// the configured bound replaces the default of 100 kWh.
+	cfg := lim
+	cfg.MaxTargetKWh = 30
+	d.TargetWh = 30000
+	if err := d.Check(cfg); err != nil {
+		t.Errorf("a target at the configured bound refused: %v", err)
+	}
+	d.TargetWh = 30001
+	if d.Check(cfg) == nil {
+		t.Error("a target over the configured bound accepted")
+	}
+	if err := d.Check(lim); err != nil {
+		t.Errorf("the default bound is 100 kWh, not the configured one: %v", err)
+	}
+	if demand.DefaultMaxTargetKWh != 100 {
+		t.Errorf("the default bound is %v kWh, want 100", demand.DefaultMaxTargetKWh)
+	}
 	if err := demand.CheckSet([]demand.Entry{good, good}, lim); err == nil || !strings.Contains(err.Error(), "used twice") {
 		t.Errorf("a repeated name: %v", err)
 	}

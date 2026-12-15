@@ -17,9 +17,10 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/calendar"
 )
 
-// MaxTargetKWh bounds the target of a demand and the energy bound of a
-// scheduled forced run.
-const MaxTargetKWh = 100.0
+// DefaultMaxTargetKWh is the bound on the target of a demand and the energy
+// bound of a scheduled forced run where the configuration sets none
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+const DefaultMaxTargetKWh = 100.0
 
 // MaxNameLen bounds the length of a demand's name.
 const MaxNameLen = 64
@@ -77,9 +78,11 @@ type Entry struct {
 }
 
 // Limits are what an entry's values are judged against: the load's lowest
-// running power and the most it may be commanded to.
+// running power and the most it may be commanded to, and the configured most
+// energy, in kWh, a target or an energy bound may be (zero: the default).
 type Limits struct {
 	FloorW, MaxW float64
+	MaxTargetKWh float64
 }
 
 var dayNames = map[string]time.Weekday{
@@ -146,9 +149,13 @@ func (e Entry) Check(lim Limits) error {
 		}
 		return nil
 	}
+	maxKWh := lim.MaxTargetKWh
+	if maxKWh == 0 {
+		maxKWh = DefaultMaxTargetKWh
+	}
 	target := func(what string, wh float64) error {
-		if math.IsNaN(wh) || wh <= 0 || wh > MaxTargetKWh*1000 {
-			return fmt.Errorf("%s %v kWh is outside 0 to %v kWh, above zero", what, wh/1000, MaxTargetKWh)
+		if math.IsNaN(wh) || wh <= 0 || wh > maxKWh*1000 {
+			return fmt.Errorf("%s %v kWh is outside 0 to %v kWh, above zero", what, wh/1000, maxKWh)
 		}
 		return nil
 	}

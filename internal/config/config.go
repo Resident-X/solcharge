@@ -279,6 +279,10 @@ type Policy struct {
 	// battery keeps the power it is charging from.
 	BatteryThresholdSet bool
 	BatteryThresholdPct float64
+	// MaxTargetKWh is the most energy, in kWh, a demand's target or a forced
+	// run's energy bound may be; zero where unset, which takes
+	// demand.DefaultMaxTargetKWh.
+	MaxTargetKWh float64
 	// Demands holds, by load name, each load's standing demands and scheduled
 	// forced runs, in the order the file lists them, demands first
 	// (REQ-DEMAND-WINDOWS-001). A load with none is not listed and runs as it
@@ -345,7 +349,7 @@ var (
 	haKeys      = []string{"base_topic", "discovery_prefix", "node_id"}
 	simKeys     = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
 	ocppKeys    = []string{"listen"}
-	policyKeys  = []string{"battery_threshold_pct", "demands", "forced_runs"}
+	policyKeys  = []string{"battery_threshold_pct", "max_target_kwh", "demands", "forced_runs"}
 	demandKeys  = []string{"name", "load", "days", "from", "until", "rank", "minimum_power_w", "target_kwh"}
 	runKeys     = []string{"name", "load", "days", "from", "until", "rank", "power_w", "bound", "duration", "energy_kwh"}
 	batteryKeys = []string{"power", "state_of_charge"}
@@ -540,6 +544,9 @@ func readPolicy(top *section, st Site) (Policy, *section) {
 		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
 	default:
 		p.BatteryThresholdSet, p.BatteryThresholdPct = true, x
+	}
+	if kwh, ok := s.atLeast("max_target_kwh", 0, true); ok {
+		p.MaxTargetKWh = kwh
 	}
 	return p, s
 }

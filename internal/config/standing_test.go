@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -103,4 +104,44 @@ func TestStandingPolicyRefusals(t *testing.T) {
 	// target at the bound.
 	accepted(t, one("      minimum_power_w: 1380\n      target_kwh: 100\n"))
 	accepted(t, run("      power_w: 4600\n"))
+}
+
+// REQ-DEMAND-WINDOWS-001.C1, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+// the most energy a target or an energy bound may be is the configured
+// max_target_kwh, and 100 kWh where it is unset; the bound itself is accepted,
+// anything above it is refused, and a bound that is not above zero or not a
+// number is refused naming the key.
+func TestStandingPolicyMaxTargetKWh(t *testing.T) {
+	file := func(bound, target string) string {
+		head := "standing_policy:\n"
+		if bound != "" {
+			head += "  max_target_kwh: " + bound + "\n"
+		}
+		s := strings.Replace(standingFile, "standing_policy:\n", head, 1)
+		return validFile + strings.Replace(s, "target_kwh: 2", "target_kwh: "+target, 1)
+	}
+	energyRun := func(bound, energy string) string {
+		head := "standing_policy:\n"
+		if bound != "" {
+			head += "  max_target_kwh: " + bound + "\n"
+		}
+		return validFile + head + "  forced_runs:\n    - name: e\n      load: car\n      days: [sat]\n      from: \"11:00\"\n      until: \"14:00\"\n      rank: 1\n      power_w: 3000\n      bound: energy\n      energy_kwh: " + energy + "\n"
+	}
+	// Unset: the default of 100 kWh.
+	accepted(t, file("", "100"))
+	refused(t, file("", "100.5"), [2]string{"standing_policy.demands[1]", "outside 0 to 100 kWh"})
+	// Set: the configured bound, in both a target and an energy bound.
+	if got := accepted(t, file("30", "30")).Policy().MaxTargetKWh; got != 30 {
+		t.Errorf("the bound read as %v, want 30", got)
+	}
+	accepted(t, file("30", "29.9"))
+	refused(t, file("30", "30.1"), [2]string{"standing_policy.demands[1]", "outside 0 to 30 kWh"})
+	accepted(t, file("250", "200"))
+	accepted(t, energyRun("30", "30"))
+	refused(t, energyRun("30", "30.1"), [2]string{"standing_policy.forced_runs[0]", "outside 0 to 30 kWh"})
+	refused(t, energyRun("", "100.5"), [2]string{"standing_policy.forced_runs[0]", "outside 0 to 100 kWh"})
+	// A bound that is zero, negative or not a number is refused.
+	for _, bad := range []string{"0", "-5", "lots", `"30"`} {
+		refused(t, file(bad, "2"), [2]string{"standing_policy.max_target_kwh", ""})
+	}
 }

@@ -277,6 +277,9 @@ loads:
 #   # state_of_charge above. Left out, the battery claims no surplus: its
 #   # charging goes to loads whether or not its state of charge is known.
 #   battery_threshold_pct: 80
+#   # The most energy, in kilowatt-hours, a demand's target_kwh or a forced
+#   # run's energy_kwh may be; a larger one is refused. Left out: 100.
+#   max_target_kwh: 100
 
 # Control tuning. Every value below is optional and shown at its built-in
 # default; remove the leading "# " from a line to change it.
