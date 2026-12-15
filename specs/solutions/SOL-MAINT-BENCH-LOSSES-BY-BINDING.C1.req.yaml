@@ -1,0 +1,12 @@
+id: SOL-MAINT-BENCH-LOSSES-BY-BINDING.C1
+type: criterion
+title: Per-binding scores close to the class scores
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each benchmark row carries a score per binding constraint for unintended import and for missed surplus, every binding in the documented set always scored (zero when it holds nothing), and the per-binding scores of a class sum to that class's score within floating-point rounding, per scenario and in total. Out of scope: the deadline score.
+links:
+  - target: SOL-MAINT-BENCH-LOSSES-BY-BINDING
+    type: criterion-of
