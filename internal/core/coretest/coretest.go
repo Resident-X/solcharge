@@ -152,7 +152,7 @@ func NewLoop(t *testing.T, cfg core.Config) *Loop {
 	t.Helper()
 	l := &Loop{T: t, Cfg: cfg, C: safetycheck.New(t), Now: T0, CapW: math.Inf(1), Available: true,
 		SawBindings: map[core.Binding]bool{}}
-	resp := cfg.Control.ResponseTime
+	resp := cfg.ResponseTime()
 	l.C.Tighten(func(ch safetycheck.Change, r site.Reading) bool { return r.Received.Sub(ch.At) >= resp })
 	return l
 }

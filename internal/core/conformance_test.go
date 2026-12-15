@@ -1,6 +1,7 @@
 package core
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -57,6 +58,56 @@ func TestSharedRulesHoldForEveryKind(t *testing.T) {
 			})
 			if d.Command.W() != 0 || d.Binding != BindingStale {
 				t.Errorf("kind %d: past the grace decided %v by %q, want off, stale", kind, d.Command, d.Binding)
+			}
+		})
+		t.Run("the load's own kind configures it, whatever the other kind's configuration holds", func(t *testing.T) {
+			// A kind's configuration is the one it keeps: an on/off load's
+			// continuous configuration is empty, yet the cap timing, the
+			// tolerance and the response time the shared rules read are its own.
+			if kind == KindOnOff && !reflect.ValueOf(cfg.Control).IsZero() {
+				t.Fatalf("kind %d: its continuous configuration is not empty: %+v", kind, cfg.Control)
+			}
+			tol := cfg.ToleranceW()
+			if !(tol > 0) || !(cfg.ResponseTime() > 0) || !(cfg.MaxW() > 0) || !(cfg.StepW() > 0) {
+				t.Fatalf("kind %d: tolerance %v, response time %v, maximum %v, step %v: the accessors read nothing",
+					kind, tol, cfg.ResponseTime(), cfg.MaxW(), cfg.StepW())
+			}
+			// Tolerance boundary: a fresh draw at the tolerance is no draw, a watt
+			// above it is one.
+			seen := func(w float64) protect.Found {
+				in := freshAt(t0, 0, w)
+				return cfg.RunState(in, t0)
+			}
+			if got := seen(tol); got != protect.Stopped {
+				t.Errorf("kind %d: a draw at the tolerance %v W reads %v, want stopped", kind, tol, got)
+			}
+			if got := seen(tol + 1); got != protect.Running {
+				t.Errorf("kind %d: a draw a watt over the tolerance %v W reads %v, want running", kind, tol, got)
+			}
+			// Response-time boundary: a stop seen no more than the response time
+			// after the start is not yet the load's own stop; one after it is.
+			resp := cfg.ResponseTime()
+			judged := func(after time.Duration) bool {
+				in := freshAt(t0.Add(after), 0, 0)
+				in.LoadDraw.Received = t0.Add(after)
+				p := protect.State{Known: true, Running: true, StartSent: t0}
+				return !cfg.reconcile(p, protect.Stopped, in, true, t0.Add(after)).Running
+			}
+			if judged(resp) {
+				t.Errorf("kind %d: a stop seen exactly the response time %v after the start counted as the load's own", kind, resp)
+			}
+			if !judged(resp + time.Second) {
+				t.Errorf("kind %d: a stop seen after the response time %v did not count", kind, resp)
+			}
+			// Cap timing: nothing is reduced before the configured cap time over the
+			// cap (near-miss), and the reduction has come by it (the next case).
+			d := run(cfg.CapTime-5*time.Second, func(in *Inputs, n time.Time) {
+				in.Site.Grid = site.Reading{Value: 8000, Received: n}
+				in.PeakCapW = 4000
+				in.AllowanceW = runW
+			})
+			if d.Command.W() < runW || d.Binding == BindingImportCap {
+				t.Errorf("kind %d: reduced to %v by %q before the cap time %v", kind, d.Command, d.Binding, cfg.CapTime)
 			}
 		})
 		t.Run("the peak-import cap lowers a load drawing over it", func(t *testing.T) {

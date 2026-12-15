@@ -65,7 +65,7 @@ func (p stretchPath) run(t *testing.T) (map[time.Duration]core.Decision, map[tim
 func stretchCfg(limit float64) core.Config {
 	cfg := coretest.Cfg
 	cfg.ImportLimitW = limit
-	cfg.Control.CapTime, cfg.Control.CapInterval = 30*time.Second, 30*time.Second
+	cfg.CapTime, cfg.CapInterval = 30*time.Second, 30*time.Second
 	cfg.LossBound = 30 * time.Second
 	return cfg
 }
@@ -201,11 +201,11 @@ func TestAwayTicksCarryTheStretch(t *testing.T) {
 				return 0, true
 			}).run(t)
 			over := coretest.At(45 * time.Second)
-			if s := sts[65*time.Second]; s.LimitCap.OverSince != over || s.Control.Cap.OverSince != over {
-				t.Errorf("at 65 s the stretches begin at %v and %v, want %v", s.LimitCap.OverSince, s.Control.Cap.OverSince, over)
+			if s := sts[65*time.Second]; s.LimitCap.OverSince != over || s.PeakCap.OverSince != over {
+				t.Errorf("at 65 s the stretches begin at %v and %v, want %v", s.LimitCap.OverSince, s.PeakCap.OverSince, over)
 			}
-			if s := sts[70*time.Second]; !s.LimitCap.OverSince.IsZero() || !s.Control.Cap.OverSince.IsZero() {
-				t.Errorf("at 70 s the stretches are %+v and %+v, want them ended", s.LimitCap, s.Control.Cap)
+			if s := sts[70*time.Second]; !s.LimitCap.OverSince.IsZero() || !s.PeakCap.OverSince.IsZero() {
+				t.Errorf("at 70 s the stretches are %+v and %+v, want them ended", s.LimitCap, s.PeakCap)
 			}
 			if s := sts[75*time.Second]; s.LimitCap.OverSince != coretest.At(75*time.Second) {
 				t.Errorf("at 75 s the import limit's stretch begins at %v, want a new one at 75 s", s.LimitCap.OverSince)

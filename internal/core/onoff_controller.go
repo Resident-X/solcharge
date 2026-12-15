@@ -106,7 +106,6 @@ func (cfg Config) WithLearned(w float64) Config {
 	cfg.OnOff.LearnedW = w
 	if w > cfg.OnOff.DeclaredW && w > cfg.Load.OnW {
 		cfg.Load.OnW, cfg.Load.FloorW, cfg.OnOff.OnW = w, w, w
-		cfg.Control.MaxW, cfg.Control.StepW, cfg.Control.FloorW = w, w, w
 	}
 	return cfg
 }

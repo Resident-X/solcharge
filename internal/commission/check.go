@@ -163,7 +163,7 @@ func (c *check) run() error {
 // smallest step above the floor, then evenly spread steps to the top of the
 // configured range, each a whole step of the load.
 func (c *check) levels() []float64 {
-	floor, step, top := c.cfg.Load.FloorW, c.cfg.Control.StepW, c.cfg.MaxW()
+	floor, step, top := c.cfg.Load.FloorW, c.cfg.StepW(), c.cfg.MaxW()
 	if !(step > 0) {
 		return nil
 	}
@@ -396,7 +396,7 @@ func (c *check) step(w float64) (held bool, err error) {
 		}
 	}
 	n := len(c.rec.Steps) + 1
-	resp := c.cfg.Control.ResponseTime
+	resp := c.cfg.ResponseTime()
 	st := Step{RequestedW: w, CommandedW: p.Command().W}
 	limit := limitName(p.Reason())
 	switch {
@@ -414,8 +414,8 @@ func (c *check) step(w float64) (held bool, err error) {
 	}
 	c.cur, c.started = st.CommandedW, true
 	c.reached = max(c.reached, c.cur)
-	st.ExpectedW = wholeStep(st.CommandedW, c.cfg.Control.StepW)
-	tol := c.cfg.Control.StepW
+	st.ExpectedW = wholeStep(st.CommandedW, c.cfg.StepW())
+	tol := c.cfg.StepW()
 	after := t0.Add(resp)
 	// The first reading taken once the response time has passed.
 	got, err := c.await(t0, after, after.Add(2*c.report))
@@ -502,7 +502,7 @@ func (c *check) awaitBaseline(since time.Time) (site.Reading, site.Reading, erro
 	limit := c.clk.Now().Add(bound)
 	for {
 		for i := len(c.grids) - 1; i >= 0 && !c.grids[i].Received.Before(since); i-- {
-			if s, ok := baselinePair(c.samples, c.grids[i].Received, c.cfg.Control.StepW); ok {
+			if s, ok := baselinePair(c.samples, c.grids[i].Received, c.cfg.StepW()); ok {
 				return site.Reading{Value: s.drawW, Received: s.at}, c.grids[i], nil
 			}
 		}
@@ -511,7 +511,7 @@ func (c *check) awaitBaseline(since time.Time) (site.Reading, site.Reading, erro
 				return site.Reading{}, site.Reading{}, c.end(KindNotReady, "no site measurement arrived within %s to take the baseline of the step from; check the site's measurement", bound.Round(time.Second))
 			}
 			return site.Reading{}, site.Reading{}, c.end(KindNotReady, "the load's reported draw did not settle across a site measurement within %s: its reports either side of one differed by more than the resolution of %.0f W; check that the load is drawing steadily and reporting its draw",
-				bound.Round(time.Second), c.cfg.Control.StepW)
+				bound.Round(time.Second), c.cfg.StepW())
 		}
 		if err := c.tick(); err != nil {
 			return site.Reading{}, site.Reading{}, err
@@ -595,7 +595,7 @@ func (c *check) awaitGrid(after, limit time.Time) (site.Reading, error) {
 // interval of the load, the soonest its draw can be seen to have fallen.
 func (c *check) failSafe() error {
 	cfg := c.cfg
-	band := cfg.Control.StepW / 2
+	band := cfg.StepW() / 2
 	if c.cur <= cfg.Load.FailSafeW+band {
 		return c.end(KindFailSafe, "the smallest step above the floor (%.0f W) is no higher than what the device draws under its fail-safe (%.0f W), so engaging cannot be seen", c.cur, cfg.Load.FailSafeW)
 	}
@@ -697,7 +697,7 @@ func (c *check) finish() {
 		c.Sleep(c.poll)
 		return
 	}
-	limit := c.clk.Now().Add(c.cfg.Control.ResponseTime + c.report)
+	limit := c.clk.Now().Add(c.cfg.ResponseTime() + c.report)
 	for c.clk.Now().Before(limit) {
 		c.Sleep(c.poll)
 		snap = c.Path.Snapshot()
@@ -706,7 +706,7 @@ func (c *check) finish() {
 		if rep.Link.IsZero() || len(rep.Conditions) > 0 {
 			return
 		}
-		if d := rep.Draw; !d.Received.IsZero() && d.Value <= floor+snap.Config(c.Load).Control.StepW {
+		if d := rep.Draw; !d.Received.IsZero() && d.Value <= floor+snap.Config(c.Load).StepW() {
 			return
 		}
 	}

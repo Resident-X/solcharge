@@ -17,7 +17,7 @@ func staleDecide(cfg Config, k controller, cmdW, allowanceW float64, siteFresh, 
 	if k2 == nil {
 		k2 = stubController{p: kindProposal{base: rule{on: true, w: propose, binding: BindingLatest}}}
 	}
-	return decideAvailable(cfg, cfg.controlFor(0, 0), k2, in, cmdW, false, &next, siteFresh, drawFresh, t0)
+	return decideAvailable(cfg, cfg.controlFor(State{}, 0), k2, in, cmdW, false, &next, siteFresh, drawFresh, t0)
 }
 
 // OBL-SAFETY-001.C1, OBL-SAFETY-001.C12, DEC-CORE-PER-KIND-CONTROLLER: the
@@ -63,22 +63,22 @@ func TestTheCommandCheckCeilingIsTheLevelTheRulesLeft(t *testing.T) {
 	stub := func(w float64) stubController {
 		return stubController{p: kindProposal{base: rule{on: true, w: w, binding: BindingLatest}}}
 	}
-	d := decideAvailable(cfg, cfg.controlFor(0, 0), stub(1200), freshAt(t0, 0, 0), 0, false, &State{}, true, true, t0)
+	d := decideAvailable(cfg, cfg.controlFor(State{}, 0), stub(1200), freshAt(t0, 0, 0), 0, false, &State{}, true, true, t0)
 	if d.Command.W() > 1200 {
 		t.Errorf("a stopped load proposed 1200 W under its floor was started at %v", d.Command)
 	}
-	d = decideAvailable(cfg, cfg.controlFor(0, 0), stub(1200), freshAt(t0, 0, 3000), 3000, false, &State{}, true, true, t0)
+	d = decideAvailable(cfg, cfg.controlFor(State{}, 0), stub(1200), freshAt(t0, 0, 3000), 3000, false, &State{}, true, true, t0)
 	if d.Command.W() > cfg.Load.FloorW {
 		t.Errorf("a running load proposed 1200 W was raised to %v, past its floor", d.Command)
 	}
-	d = decideAvailable(cfg, cfg.controlFor(0, 0), stub(2500), freshAt(t0, 0, 3000), 3000, false, &State{}, true, true, t0)
+	d = decideAvailable(cfg, cfg.controlFor(State{}, 0), stub(2500), freshAt(t0, 0, 3000), 3000, false, &State{}, true, true, t0)
 	if d.Command.W() > 2500 {
 		t.Errorf("a proposal of 2500 W was raised by the kind's resolution to %v", d.Command)
 	}
 	// A stop request over a running load is never rounded up to a run.
 	in := freshAt(t0, 0, 3000)
 	in.Request = Request{Kind: RequestStop}
-	d = decideAvailable(cfg, cfg.controlFor(0, 0), stub(3000), in, 3000, false, &State{}, true, true, t0)
+	d = decideAvailable(cfg, cfg.controlFor(State{}, 0), stub(3000), in, 3000, false, &State{}, true, true, t0)
 	if d.Command.W() != 0 {
 		t.Errorf("a stop request decided %v", d.Command)
 	}
@@ -195,14 +195,14 @@ func TestPrecedencePairsAtTheDecisionBoundary(t *testing.T) {
 		cfg.MinOffHold = 10 * time.Minute
 		s := stubController{p: kindProposal{base: rule{on: true, w: 3000, binding: BindingLatest}}}
 		next := State{AutoStoppedAt: t0}
-		d := decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(now, 0, 0), 0, false, &next, true, true, now)
+		d := decideAvailable(cfg, cfg.controlFor(State{}, 0), s, freshAt(now, 0, 0), 0, false, &next, true, true, now)
 		if d.Command.W() != 0 || d.Binding != BindingNoSustainedSurplus {
 			t.Errorf("no request decided %v by %q, want off by the minimum off hold", d.Command, d.Binding)
 		}
 		in := freshAt(now, 0, 0)
 		in.Request = Request{Kind: RequestForced, W: 2200}
 		next = State{AutoStoppedAt: t0}
-		d = decideAvailable(cfg, cfg.controlFor(0, 0), s, in, 0, false, &next, true, true, now)
+		d = decideAvailable(cfg, cfg.controlFor(State{}, 0), s, in, 0, false, &next, true, true, now)
 		if d.Command.W() != 2200 || d.Binding != BindingRequest {
 			t.Errorf("a forced run decided %v by %q, want 2200 W by the request", d.Command, d.Binding)
 		}

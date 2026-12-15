@@ -117,7 +117,7 @@ func TestValidFileReadIntoCore(t *testing.T) {
 		{"draw freshness", c.Load.Draw.MaxAge, 25 * time.Second},
 		{"draw plausible", [2]float64{c.Load.Draw.Min, c.Load.Draw.Max}, [2]float64{-40, 9000}},
 		{"import limit", c.ImportLimitW, 5000.0},
-		{"import limit time", c.Control.CapTime, 45 * time.Second},
+		{"import limit time", c.CapTime, 45 * time.Second},
 		{"fallback grace", c.StaleGrace, 3 * time.Minute},
 		{"load maximum", c.Control.MaxW, 20 * 230.0},
 		{"floor", c.Load.FloorW, 6 * 230.0},

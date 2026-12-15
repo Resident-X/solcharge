@@ -30,8 +30,11 @@ type Levels struct {
 // resolution the load has been seen to apply (observedStepW, zero for none
 // coarser than configured).
 func (cfg Config) Levels() Levels {
-	return Levels{Kind: cfg.Kind, OnW: cfg.Load.OnW, MaxW: cfg.Control.MaxW, FloorW: cfg.Load.FloorW,
-		StepW: cfg.Control.StepW, AppliedStepW: cfg.Control.AppliedStepW}
+	l := Levels{Kind: cfg.Kind, OnW: cfg.Load.OnW, MaxW: cfg.MaxW(), FloorW: cfg.Load.FloorW, StepW: cfg.StepW()}
+	if cfg.Kind != KindOnOff {
+		l.AppliedStepW = cfg.Control.AppliedStepW
+	}
+	return l
 }
 
 // Command is the kind's instruction to run at the level w, off at zero: the

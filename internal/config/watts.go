@@ -110,12 +110,11 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 			CycleWindow:     t.CycleWindow,
 			CycleSwingShare: t.CycleSwingShare,
 
-			CapTime:     in.site.ImportLimitTime,
-			CapInterval: t.CapInterval,
-
 			FloorHoldImportWh: t.FloorHoldImportWh,
 			FloorHoldTime:     t.FloorHoldTime,
 		},
+		CapTime:       in.site.ImportLimitTime,
+		CapInterval:   t.CapInterval,
 		ImportLimitW:  in.site.ImportLimitW,
 		StaleGrace:    in.site.FallbackGrace,
 		MinOffHold:    t.MinOffHold,
@@ -127,6 +126,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		// DEC-CORE-PER-KIND-CONTROLLER: an on/off load's controller reads its
 		// own configuration; the shared rules read the shared fields above.
 		cfg.Kind, cfg.Load.OnW = core.KindOnOff, floorW
+		cfg.Control = continuous.Config{} // the continuous kind's own: none for this one
 		cfg.OnOff = onoff.Config{Site: sc, OnW: floorW, DeclaredW: floorW, StartTime: t.StartTime,
 			ExportMarginW: t.ExportMarginW, ToleranceW: t.ToleranceA * v, ResponseTime: l.ResponseTime,
 			LearnRuns: t.LearnRuns, LearnTolerance: t.LearnTolerance, FloorHoldImportWh: t.FloorHoldImportWh,

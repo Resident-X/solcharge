@@ -15,6 +15,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -334,7 +335,20 @@ func (r *Rig) Params() Params {
 	if c.Site.Grid.MaxAge < gap {
 		gap = c.Site.Grid.MaxAge
 	}
+	// An on/off load's own configuration reads through its engine; the shared
+	// values through the core's accessors, whichever kind the load is.
 	k := c.Control
+	if c.Kind == core.KindOnOff {
+		k = c.OnOff.Engine(onoff.State{})
+	}
+	k.MaxW, k.StepW, k.ResponseTime, k.ToleranceW = c.MaxW(), c.StepW(), c.ResponseTime(), c.ToleranceW()
+	k.CapTime, k.CapInterval = c.CapTime, c.CapInterval
+	if c.Kind == core.KindOnOff {
+		// The configured hysteresis, in watts at the load's voltage, is the
+		// slack the scenarios carry a load with above its start margin; an
+		// on/off kind's controller has no hysteresis of its own.
+		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(0, site.Reading{}, start)
+	}
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,

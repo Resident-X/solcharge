@@ -17,9 +17,9 @@ import (
 // The fields a tick sets afresh, as [core.State] documents them: on a
 // connected tick, and on a lost one. Every other field is carried forward.
 var (
-	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "StepW", "CommandedAt",
+	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "PeakCap", "StepW", "CommandedAt",
 		"Available", "LostSince", "LostCountedW", "SentAt"}
-	lostResets = []string{"LimitCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW"}
+	lostResets = []string{"LimitCap", "PeakCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW"}
 	// On a connected tick from a load that runs, confirmed on fresh data, the
 	// rules of the rule-specific fields can fire, so each of these is set
 	// afresh by its own rule: fresh data ends the stale stretch (StaleSince);
@@ -47,6 +47,7 @@ func everyFieldSet(t *testing.T, now time.Time) core.State {
 		Protect: protect.State{Begun: coretest.T0, Known: true, Running: true, StartedAt: coretest.T0,
 			Seen: protect.Running},
 		LimitCap:      continuous.CapStretch{OverSince: now.Add(-time.Minute)},
+		PeakCap:       continuous.CapStretch{OverSince: now.Add(-time.Minute)},
 		AutoStoppedAt: coretest.At(time.Minute),
 		StepW:         200,
 		ReducedAt:     now.Add(-time.Minute), Alternative: true,

@@ -12,6 +12,7 @@ package loop
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -365,6 +366,14 @@ func (l *Loop) restore() {
 			l.saved = nil
 			l.log.say("the learned on draws are lost: %v", derr)
 		}
+		// REQ-DISCRETE-ON-DRAW-001.C2: each saved learned draw is told to the
+		// interface before the first snapshot, so the first decision and the
+		// gate judge one set of levels, the learned ones.
+		for _, n := range l.o.Loads.Names() {
+			if sv, kept := l.saved[n]; kept {
+				l.o.Loads.SetLearned(n, onoff.Restore(sv, onoff.Config{LearnRuns: -1}).Learned)
+			}
+		}
 		ok, err = f.Get(EnergySection, &saved)
 		if err == nil && !ok {
 			err = state.ErrMissing
@@ -386,8 +395,8 @@ const OnOffSection = "onoff-draw"
 
 // stateOf is the decision state of the load: the one the loop holds, or, for a
 // load not decided yet, the zero state carrying the learned draw the state
-// file kept for it, which the load interface is told too so the gate judges
-// the levels the first decision does.
+// file kept for it (the load interface was told it at the restore, before the
+// first snapshot, so the gate judges the levels the first decision does).
 func (l *Loop) stateOf(name string, cfg core.Config) core.State {
 	st, ok := l.states[name]
 	if ok {
@@ -396,7 +405,6 @@ func (l *Loop) stateOf(name string, cfg core.Config) core.State {
 	if sv, kept := l.saved[name]; kept {
 		st.OnOff = onoff.Restore(sv, cfg.OnOff)
 		l.states[name] = st
-		l.o.Loads.SetLearned(name, st.OnOff.Learned)
 		l.learnedNow[name] = st.OnOff.Save()
 	}
 	return st
@@ -406,7 +414,7 @@ func (l *Loop) stateOf(name string, cfg core.Config) core.State {
 // its gate and the next snapshot carry it, and the section is handed to the
 // writer. The caller holds mu.
 func (l *Loop) keepLearned(name string, was, now onoff.State) {
-	if was.Learned == now.Learned && len(was.Runs) == len(now.Runs) && (len(now.Runs) == 0 || was.Runs[len(was.Runs)-1] == now.Runs[len(now.Runs)-1]) {
+	if was.Learned == now.Learned && slices.Equal(was.Runs, now.Runs) {
 		return
 	}
 	if was.Learned != now.Learned {

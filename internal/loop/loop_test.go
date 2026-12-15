@@ -57,6 +57,7 @@ const bound = 5 * time.Second
 // for it; sent is false for one dropped as too late.
 type decision struct {
 	at   time.Time
+	cfg  core.Config
 	in   core.Inputs
 	prev core.State
 	cmd  core.Command
@@ -84,7 +85,7 @@ func (r *recorder) Decide(cfg core.Config, in core.Inputs, prev core.State, now 
 	r.mu.Lock()
 	slow, block, arm := r.slow, r.block, r.arm
 	r.arm = nil
-	r.seen = append(r.seen, decision{at: now, in: in, prev: prev})
+	r.seen = append(r.seen, decision{at: now, cfg: cfg, in: in, prev: prev})
 	r.mu.Unlock()
 	if arm != nil {
 		arm()
@@ -148,7 +149,14 @@ func newRigOn(t *testing.T, text string, passes load.Passes, wrap func(*loadtest
 // options changed by tweak, where set.
 func newRigAt(t *testing.T, start time.Time, text string, passes load.Passes, wrap func(*loadtest.Memory) load.Driver, tweak func(*loop.Options)) *rig {
 	t.Helper()
-	inst, rep := config.Parse([]byte(text), device.Compiled())
+	return newRigIn(t, start, device.Compiled(), text, passes, wrap, tweak)
+}
+
+// newRigIn is [newRigAt] with the device types the installation is read
+// against given.
+func newRigIn(t *testing.T, start time.Time, reg *device.Registry, text string, passes load.Passes, wrap func(*loadtest.Memory) load.Driver, tweak func(*loop.Options)) *rig {
+	t.Helper()
+	inst, rep := config.Parse([]byte(text), reg)
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
 	}

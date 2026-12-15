@@ -41,10 +41,12 @@ func testOnOffCfg() Config {
 	cfg := testCfg()
 	cfg.Kind = KindOnOff
 	cfg.Load.OnW, cfg.Load.FloorW = 3000, 3000
-	cfg.Control.MaxW, cfg.Control.StepW, cfg.Control.FloorW = 3000, 3000, 3000
 	cfg.OnOff = onoff.Config{Site: cfg.Site, OnW: 3000, DeclaredW: 3000, StartTime: 2 * time.Minute,
 		ExportMarginW: cfg.Control.ExportMarginW, ToleranceW: cfg.Control.ToleranceW, ResponseTime: cfg.Control.ResponseTime,
 		LearnRuns: 3, LearnTolerance: 0.1, FloorHoldImportWh: 20, FloorHoldTime: 10 * time.Minute}
+	// The continuous kind's configuration is not this kind's: it carries none
+	// (DEC-CORE-PER-KIND-CONTROLLER).
+	cfg.Control = continuous.Config{}
 	return cfg
 }
 
@@ -54,9 +56,9 @@ func testCfg() Config {
 	return Config{
 		Site: site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
 			Smooth: 30 * time.Second},
-		Load: Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
-		Control: continuous.Config{MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ToleranceW: 300,
-			CapTime: 30 * time.Second, CapInterval: 30 * time.Second},
+		Load:    Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
+		Control: continuous.Config{MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ToleranceW: 300},
+		CapTime: 30 * time.Second, CapInterval: 30 * time.Second,
 		ImportLimitW: 5000, StaleGrace: 2 * time.Minute, LossBound: time.Minute,
 	}
 }
@@ -222,7 +224,7 @@ func TestAReductionByARuleOfSharedCodeIsNotRead(t *testing.T) {
 	for _, id := range []ruleID{ruleProtection, ruleCapReduction} {
 		s := stubController{p: kindProposal{base: rule{on: true, w: 3000, binding: BindingLatest},
 			reductions: []reduction{{id, rule{on: true, w: 0}}}}}
-		d := decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
+		d := decideAvailable(cfg, cfg.controlFor(State{}, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
 		if d.Command.W() != 3000 {
 			t.Errorf("a reduction by rule %d decided %v, want the proposal's 3000 W", id, d.Command)
 		}
@@ -308,24 +310,27 @@ func TestSharedRulesApplyToAnyController(t *testing.T) {
 		}, 3000, floor, BindingNoSustainedSurplus, continuous.State{}},
 		{"a controller that reports no cap reduction is still lowered by the peak cap", func(in *Inputs, n *State, _ *kindProposal, _ *bool) {
 			in.PeakCapW, in.Site.Grid = 4000, site.Reading{Value: 5000, Received: t0}
-			n.Control.Cap = continuous.CapStretch{OverSince: t0.Add(-time.Minute)}
-		}, 3000, 2000, BindingImportCap, continuous.State{CutW: 123, Cap: continuous.CapStretch{OverSince: t0.Add(-time.Minute), CutAt: t0}}},
+			n.PeakCap = continuous.CapStretch{OverSince: t0.Add(-time.Minute)}
+		}, 3000, 2000, BindingImportCap, continuous.State{CutW: 123}},
 		{"the peak cap, from the data, is named before the kind's cut at the same level", func(in *Inputs, n *State, p *kindProposal, _ *bool) {
 			in.PeakCapW, in.Site.Grid = 4000, site.Reading{Value: 5000, Received: t0}
-			n.Control.Cap = continuous.CapStretch{OverSince: t0.Add(-time.Minute)}
+			n.PeakCap = continuous.CapStretch{OverSince: t0.Add(-time.Minute)}
 			p.reductions = []reduction{{ruleImportCut, rule{on: true, w: 2000}}}
-		}, 3000, 2000, BindingImportCap, continuous.State{CutW: 123, Cap: continuous.CapStretch{OverSince: t0.Add(-time.Minute), CutAt: t0}}},
+		}, 3000, 2000, BindingImportCap, continuous.State{CutW: 123}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			in, next, p, fresh := fresh, State{}, proposal, true
 			c.mod(&in, &next, &p, &fresh)
-			d := decideAvailable(cfg, cfg.controlFor(0, 0), stubController{p: p}, in, c.cmdW, false, &next, fresh, fresh, t0)
+			d := decideAvailable(cfg, cfg.controlFor(State{}, 0), stubController{p: p}, in, c.cmdW, false, &next, fresh, fresh, t0)
 			if d.Command != Level(c.wantW) || d.Binding != c.want {
 				t.Errorf("decided %v by %q, want %v W by %q", d.Command, d.Binding, c.wantW, c.want)
 			}
 			if !reflect.DeepEqual(next.Control, c.wantState) {
 				t.Errorf("controller state %+v, want %+v", next.Control, c.wantState)
+			}
+			if c.want == BindingImportCap && next.PeakCap.CutAt != t0 {
+				t.Errorf("the cap stretch's reduction was recorded at %v, want %v", next.PeakCap.CutAt, t0)
 			}
 		})
 	}

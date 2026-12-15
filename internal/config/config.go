@@ -1105,14 +1105,14 @@ func (f *file) checkCore(s *section, l Load, who string) {
 	vr := l.Variant
 	for _, v := range []float64{vr.NominalV, vr.MinV, vr.MaxV} {
 		c := one.coreAt(0, v)
-		ctl := c.Control
+		maxW, stepW, tolW := c.MaxW(), c.StepW(), c.ToleranceW()
 		var why string
 		switch {
-		case !(ctl.StepW > 0):
+		case !(stepW > 0):
 			why = "its step is zero, so it could never be commanded to any level"
-		case !(ctl.MaxW >= c.Load.FloorW) || !(ctl.MaxW > 0):
-			why = fmt.Sprintf("the most it may be commanded to, in whole steps under those limits, is %.4g W, below its lowest running level, %.4g W", ctl.MaxW, c.Load.FloorW)
-		case !(ctl.ToleranceW > 0):
+		case !(maxW >= c.Load.FloorW) || !(maxW > 0):
+			why = fmt.Sprintf("the most it may be commanded to, in whole steps under those limits, is %.4g W, below its lowest running level, %.4g W", maxW, c.Load.FloorW)
+		case !(tolW > 0):
 			why = "it has no tolerance, so it could never be seen to follow its command"
 		default:
 			continue

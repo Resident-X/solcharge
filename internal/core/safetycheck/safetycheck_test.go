@@ -1194,7 +1194,7 @@ func ticks(c core.Config, from float64, ts []tick, edit func(in *core.Inputs), s
 func limitCfg() core.Config {
 	c := coretest.Cfg
 	c.ImportLimitW = 5000
-	c.Control.CapTime = time.Minute
+	c.CapTime = time.Minute
 	return c
 }
 

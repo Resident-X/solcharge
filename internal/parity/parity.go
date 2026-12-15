@@ -288,11 +288,11 @@ func CoreConfig(k Tick) (core.Config, error) {
 			UnderdrawTime: k.Fixed.CarLimitedAfter,
 			HeadroomW:     k.Fixed.CarHeadroomA * v,
 
-			CapTime:           k.Fixed.CeilingHold,
-			CapInterval:       k.Fixed.CeilingHold,
 			FloorHoldImportWh: k.StopImportWh,
 			FloorHoldTime:     k.StopDelay,
 		},
+		CapTime:       k.Fixed.CeilingHold,
+		CapInterval:   k.Fixed.CeilingHold,
 		ImportLimitW:  k.ImportCeilingW,
 		StaleGrace:    k.StaleGrace,
 		MinOffHold:    k.MinOff,
