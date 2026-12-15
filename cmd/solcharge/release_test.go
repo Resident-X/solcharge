@@ -285,7 +285,7 @@ func (r *relRig) framesLanded() bool {
 		LinkSent() (sent int, pending, up bool)
 	})
 	if !ok {
-		return true
+		r.t.Fatalf("the artefact's driver %T cannot report the frames it sent, so the rig cannot tell whether one is in transit (PER-MAINTAINER-001.C2)", r.drv.in)
 	}
 	sent, pending, up := t.LinkSent()
 	got, cpUp := r.cp.LinkReceived()

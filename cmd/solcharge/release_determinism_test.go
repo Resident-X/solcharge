@@ -182,3 +182,50 @@ func TestReleaseRigAdvancesAtOnceWithNoFrameInTransit(t *testing.T) {
 		t.Errorf("an idle rig took %s to advance", took)
 	}
 }
+
+// PER-MAINTAINER-001.C2: a link dropped with a frame held in transit leaves
+// nothing that can still land, so the rig counts as quiet and the clock is
+// not held for ever.
+func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
+	r := newRelRig(t, shortDay().tuning, shortDay().start)
+	r.pubOn = true
+	r.solar = func(time.Time) float64 { return 9000 }
+	r.step = time.Second
+	var out, errOut strings.Builder
+	if code := run([]string{"commission", r.path}, &out, &errOut); code != exitOK {
+		t.Fatalf("commissioning: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	r.step = 2 * time.Second
+	var heldNotQuiet, droppedQuiet bool
+	code, log, _ := r.control(func() {
+		r.advance(40 * time.Second)
+		r.cp.HoldFrames(true)
+		done := make(chan struct{})
+		go func() { r.advance(120 * time.Second); close(done) }()
+		for end := time.Now().Add(20 * time.Second); r.quiet() && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		heldNotQuiet = !r.quiet()
+		r.cp.DropLink()
+		// The charge point may reconnect and send afresh, so quiet is looked
+		// for from the moment of the drop rather than at a later one.
+		for end := time.Now().Add(10 * time.Second); !droppedQuiet && time.Now().Before(end); {
+			droppedQuiet = r.quiet()
+		}
+		r.cp.HoldFrames(false)
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Error("the rig never moved on after the link dropped")
+		}
+	})
+	if code != exitOK {
+		t.Fatalf("the control mode exited %d:\n%s", code, log)
+	}
+	if !heldNotQuiet {
+		t.Error("the rig was quiet with a frame held in transit")
+	}
+	if !droppedQuiet {
+		t.Error("the rig stayed not quiet after the link dropped with a frame held")
+	}
+}

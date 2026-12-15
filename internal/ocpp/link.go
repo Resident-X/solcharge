@@ -167,6 +167,9 @@ func (l *link) kick() {
 	default:
 		l.kicked.Add(-1) // one is already waiting and covers this one
 	}
+	if l.ctx.Err() != nil {
+		l.kicked.Store(0) // the worker has gone or is going: nothing will apply it
+	}
 }
 
 // close drops the link at once.
@@ -570,16 +573,26 @@ func (s *sample) mean() (float64, bool) {
 
 // work establishes the link, then sends each command in turn until it ends.
 func (l *link) work() {
+	// However the worker leaves, no command is left counted as pending: the
+	// count never stays above zero once nothing will apply it
+	// (PER-MAINTAINER-001.C2).
+	defer l.kicked.Store(0)
 	l.establish()
 	for {
 		select {
 		case <-l.ctx.Done():
 			return
 		case <-l.kicks:
-			l.apply()
-			l.kicked.Add(-1)
+			l.applyCounted()
 		}
 	}
+}
+
+// applyCounted applies the waiting command and, even if the apply does not
+// return normally, takes it off the pending count.
+func (l *link) applyCounted() {
+	defer l.kicked.Add(-1)
+	l.apply()
 }
 
 // begin marks a call under way, for tests that wait for the link to settle;
