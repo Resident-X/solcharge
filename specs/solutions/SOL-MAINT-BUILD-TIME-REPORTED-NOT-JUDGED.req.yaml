@@ -1,0 +1,31 @@
+id: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED
+type: deliverable
+category: solution
+title: The check round reports times against their targets and fails only on results or a hang
+status: active
+version: 1
+text: |
+  Restores PER-MAINTAINER-001.C5 on the main branch, where the check round failed with every test passing: the fast suite measured 34s cold and 43s with cached times replayed, against a 30s budget. Per DEC-BUILD-TIME-REPORTED-NOT-JUDGED, the check round in the checks tool stops judging time. The build, suite and per-test times are reported against their configured targets, a time served from the test cache is marked cached, each fast test over the per-test target is named as a candidate to mark slow, and the round's result is set only by the vet, lint, build and test results. The rerun alone of a test over its target is dropped, since nothing is judged on it. A test that hangs still fails: the round runs the tests under a configured hard time limit, below the CI job's own limit, and reports the stopped test as a failure. The Taskfile and the README call the times targets and configure the hard limit next to them.
+
+  Placement: the round's time judging in the checks tool, replaced by a report in the same place, so no second place handles time. Tests in the checks tool's own suite drive the round's judgement with synthetic results and a fake runner, not the real module.
+
+  Out of scope: trimming fast tests or marking tests slow, the daily full run's own selection of tests, and the CI job's time limit.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-MAINT-CITES-VERIFICATION-BOUNDARY
+    type: depends-on
+  - target: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM
+    type: supersedes

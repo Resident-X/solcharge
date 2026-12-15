@@ -1,7 +1,7 @@
 id: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM.C2
 type: criterion
 title: The fast suite fits its headroom share with the cache cold
-status: active
+status: deprecated
 version: 2
 measurement_type: binary
 verification: test

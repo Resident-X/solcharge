@@ -1,0 +1,36 @@
+id: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+type: decision
+category: tactical
+title: Build checks pass or fail on results; time is reported against targets, never judged
+status: active
+version: 1
+decided_by: david
+risk_level: low
+text: |
+  A build's checks pass or fail on what the tests and checks find, never on how long they took. Time measured on a shared runner varies with the runner's load, with how many tests run beside each other, and with the times the test cache replays from earlier runs, so a check that judges it fails sound changes and passes on a rerun. Every round reports how long the checks took, the fast suite's time and its slowest tests against their configured targets, marks a time served from the test cache as cached, and names each fast test over the per-test target as a candidate to mark slow, as a warning that does not fail the round. A test or check that hangs still fails: the configured hard time limit stops it and the round reports it as a failure. The targets and the hard limit are tuning values, not nodes. This holds on every runner the checks run on, and for the daily full run.
+rationale: |
+  ## Context
+  The check round judged the per-test, suite and build times against budgets. On the main branch it failed with every test passing: the fast suite measured 34s cold and 43s with cached times replayed, against a 30s budget, while the same suite measured 23s cold on another run. Fixes that tuned the judgement (a rerun alone, cached times not judged per test, a headroom share) each moved the failure elsewhere, and fitting the suite under a share meant cutting cases out of the fast tests. The owner decided on 2026-12-15 that tests must run whole and the checks must be robust to a slow or inconsistent runner.
+  ## Trade-offs
+  A change that makes a test slow no longer fails its own build; the round names it as a candidate to mark slow, and the maintainer acts on the report. In return no build fails on the runner's timing and no test loses cases to fit a number.
+  ## Reversibility
+  Additive: judging a time again is a new rule in the round's time report, and the targets stay configured.
+  ## Consequences
+  The check round's time budgets become reported targets and a configured hard limit stops a hang; the headroom decision and the items that enforced or fitted it are retired. Which tests are slow is decided by a maintainer reading the round's report, not by a red build.
+options_considered:
+  - option: Judge only results; report times against configured targets; stop a hang at a configured hard limit
+    reason_rejected: ""
+  - option: Fail a test or the suite over its budget
+    reason_rejected: the runner's load and replayed cache times decide the result, so sound changes fail and pass on a rerun
+  - option: Fail at a headroom share of the budgets
+    reason_rejected: still judges a noisy time, only earlier, and fitting the share meant cutting cases from fast tests
+  - option: Trim fast tests until they fit
+    reason_rejected: weakens what each test proves to satisfy a number
+  - option: Raise the budgets
+    reason_rejected: load-inflated and replayed times drift past any fixed number
+chosen: Judge only results; report times against configured targets; stop a hang at a configured hard limit
+links:
+  - target: PER-MAINTAINER-001.C5
+    type: addresses
+  - target: DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS
+    type: supersedes

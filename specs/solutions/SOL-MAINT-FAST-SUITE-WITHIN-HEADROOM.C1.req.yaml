@@ -1,7 +1,7 @@
 id: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM.C1
 type: criterion
 title: Every fast test fits its headroom share alone
-status: active
+status: deprecated
 version: 2
 measurement_type: binary
 verification: test

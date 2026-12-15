@@ -2,7 +2,7 @@ id: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM
 type: deliverable
 category: solution
 title: The fast suite and every fast test fit their headroom share of the budgets with the test cache off
-status: active
+status: deprecated
 version: 3
 text: |
   Restores PER-MAINTAINER-001.C5 on the main branch, where the fast suite took 34.0s against the 30s suite budget on a cold test cache with no test over 1s, and 25 to 26s on a warm one, so a merge passes or fails on the state of the cache. DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS holds every fast test and the suite to a configured share of its budget, and this item brings the existing fast tests within those shares before the check enforces them, so enforcing never turns the main branch red.
@@ -34,6 +34,8 @@ links:
     type: justified-by
   - target: SOL-MAINT-CITES-VERIFICATION-BOUNDARY
     type: depends-on
+attributes:
+  deprecation_reason: 'Replaced by SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED: the owner decided on 2026-12-15 that fast tests are not trimmed to fit a time; the round stops judging time instead.'
 brief_confirmation:
   confirmer: claude-sonnet-5-5 (independent brief reviewer)
   fingerprint: 5f982d87a345fb2520c1eee2fc30c3a66f865e7b68fb0ba97414b338a77339b6

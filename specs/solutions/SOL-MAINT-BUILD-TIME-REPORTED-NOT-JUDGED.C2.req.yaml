@@ -1,0 +1,12 @@
+id: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED.C2
+type: criterion
+title: A hanging test fails the round within the hard limit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The round runs the tests under the configured hard time limit; a test still running at the limit is stopped and the round fails, naming it as a failure, not as a time warning. Out of scope: the CI job's own time limit.
+links:
+  - target: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: criterion-of

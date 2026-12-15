@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Each level is proven by its own kind of test; a requirement through the outside of the behaviour it states, with positive, near-miss and boundary cases
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
   Each level of the graph is proven by the kind of test that can show its own claim, and no higher.
@@ -22,7 +22,7 @@ text: |
 
   A Tier-2 attestation of a requirement-chain criterion attests a clause only when its proof at this level exists and passes. A clause that rests only on solution tests, or on a link from finished work, is left unattested (insufficient) and named; the criterion stays awaiting attestation until that proof lands. Every path that attests a requirement-chain criterion applies this rule, not only build close-out.
 
-  The whole fast suite, scenarios included, finishes within the configured suite budget as well as the configured per-test budget; a test that cannot fit is marked slow under DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY.
+  A scenario that cannot fit the configured per-test target is marked slow under DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY; time is reported, not judged (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
 rationale: |
   ## Context
   DEC-VERIFICATION-LEVELS (2026-12-13) required black-box scenarios for every requirement, obligation and journey criterion, but defined black-box only for control behaviour (the decision boundary). On 2026-12-14 a standalone attestation sweep attested 57 requirement-chain criteria citing solution unit tests: the rule reached only the build close-out step, and the general attest procedure accepts tests that name the clause. An audit on 2026-12-15 found 79 of 97 requirement-chain attestations without proof at the outside of the behaviour, among them criteria whose scenario work was still unbuilt and criteria (configuration refusal, commissioning, persistence, the recorder, the benchmark) for which the decision boundary is not the right outside.
