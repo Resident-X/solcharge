@@ -1,0 +1,20 @@
+id: EVD-REQ-INTENDED-IMPORT-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-INTENDED-IMPORT-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T17:21:13Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-INTENDED-IMPORT-001.C1","synthesised_at":"2026-12-15T17:21:13.640084Z","entries":[{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control; accounting read from the loop's reported ledger through the requirement-scenario harness, readings in, accounts out, virtual time), blind refute pass upheld. Proof per clause: import from guaranteed draw (standing minimum-power allowance and scheduled forced run) is intended -> internal/reqscenario/req_cost_and_intended_test.go::TestImportFromGuaranteedDrawIsIntended (positive: no surplus, whole import intended; near-miss: surplus 1 W short of the guarantee, 1 W intended; boundary: surplus equal to the guarantee, no import; a surplus-only load held at its floor imports unintended).
+links:
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

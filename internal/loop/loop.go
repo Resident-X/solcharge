@@ -541,7 +541,7 @@ func (l *Loop) written(err error) {
 // account runs the core's accounting phase once over all loads, after their
 // decisions. Ranks follow the configuration's order, with no share groups,
 // until an allocator supplies them. Every load counts as one that could take
-// surplus until a demand model supplies otherwise (REQ-MISSED-SURPLUS-001.C2).
+// surplus unless its demand (or its own state) says otherwise (REQ-MISSED-SURPLUS-001.C2).
 // The caller holds mu.
 func (l *Loop) account(snap load.Snapshot, ps []pending, now time.Time) {
 	if len(ps) == 0 {

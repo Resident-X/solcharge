@@ -1,0 +1,20 @@
+id: EVD-REQ-LOSS-BY-CONSTRAINT-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-LOSS-BY-CONSTRAINT-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T17:21:13Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LOSS-BY-CONSTRAINT-001.C2","synthesised_at":"2026-12-15T17:21:13.013938Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control; accounting read from the loop's reported ledger through the requirement-scenario harness, readings in, accounts out, virtual time), blind refute pass upheld. Proof per clause: per-binding unintended import and missed surplus close on the class totals, load and site, today and total, every interval -> internal/reqscenario/req_loss_by_constraint_test.go::TestPerBindingTotalsCloseOnTheClassTotals (positive: several bindings; near-miss: a lossless day closes on zero; boundary: all growth under one binding).
+links:
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
