@@ -85,8 +85,10 @@ type lowerCtx struct {
 	// armed; found whether it was found running at the first decision; fresh
 	// whether the measurements the command relies on are.
 	failSafeConfirmed, found, fresh bool
-	baseW                           float64
-	reductions                      []reduction
+	// capRule is the peak-import reduction, computed in shared code from the
+	// data for every kind (DEC-CORE-PER-KIND-CONTROLLER).
+	capRule    rule
+	reductions []reduction
 	// What the stale-data hold reads: the command in force, whether the
 	// load's own draw is fresh, the guaranteed draw, the level a forced run of
 	// it is held at, and when the data went stale.
@@ -186,7 +188,7 @@ var precedence = []entry{
 	// Safety holds and reductions that only lower the proposal.
 	{rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lower: restartHold(BindingLost), safety: true},
 	{rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lower: restartHold(BindingFault), safety: true},
-	{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: fromController(ruleCapReduction)},
+	{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: func(c lowerCtx) rule { return c.capRule }},
 	{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
 	{rule: ruleStale, binding: BindingStale, phase: phasePropose,
 		lower: staleRule},

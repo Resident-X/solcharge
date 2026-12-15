@@ -178,11 +178,9 @@ func (k continuousController) propose(c proposeCtx) kindProposal {
 		// The shared stale rule lowers this to the stale hold.
 		p.base = rule{on: true, w: c.cmdW, binding: bindingOfRule(ruleStale)}
 	}
-	capW, capOn, cs := ctl.CapReduce(cin, c.cmdW, cs, c.now)
 	holdW, holdOn, cs := ctl.FloorHold(cin, c.cmdW, cs, c.now)
 	cutW, cutOn, cutState := ctl.Cut(cin, c.cmdW, cs, c.now)
 	p.reductions = []reduction{
-		{ruleCapReduction, rule{on: capOn, w: capW}},
 		{ruleImportCut, rule{on: cutOn, w: cutW}},
 		{ruleFloorHold, rule{on: holdOn, w: holdW}},
 	}

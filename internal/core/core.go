@@ -702,6 +702,20 @@ func (cfg Config) advanceStretches(in Inputs, prev State, now time.Time) State {
 	return prev
 }
 
+// controlFor is the control configuration a tick works with: the configured
+// one with the load's floor and site, and the observed step only ever coarser
+// than the configured (REQ-OBSERVED-ONLY-TIGHTENS-001.C1: kept thereafter).
+func (cfg Config) controlFor(keptStepW, observedStepW float64) continuous.Config {
+	ctl := cfg.Control
+	ctl.FloorW, ctl.Site = cfg.Load.FloorW, cfg.Site
+	stepW := keptStepW
+	if o := observedStepW; o > ctl.StepW && o > stepW {
+		stepW = o
+	}
+	ctl.AppliedStepW = stepW // only ever lowers a command (continuous.Config.Applied)
+	return ctl
+}
+
 // tick is one connected decision in progress: what [tick.observe] brought up
 // to date and every later phase of the decision reads.
 type tick struct {
@@ -814,13 +828,7 @@ func (t *tick) changed(d Decision) bool { return d.Command != t.prev.Command || 
 // are not used after it.
 func (t *tick) observe() {
 	cfg, in, prev, now := t.cfg, t.in, t.prev, t.now
-	ctl := cfg.Control
-	ctl.FloorW, ctl.Site = cfg.Load.FloorW, cfg.Site
-	stepW := prev.StepW
-	if o := in.Observed.StepW; o > ctl.StepW && o > stepW {
-		stepW = o // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: kept thereafter
-	}
-	ctl.AppliedStepW = stepW // only ever lowers a command (continuous.Config.Applied)
+	ctl := cfg.controlFor(prev.StepW, in.Observed.StepW)
 	t.ctl = ctl
 	if t.k == nil {
 		t.k = cfg.controllerFor(ctl)
@@ -845,7 +853,7 @@ func (t *tick) observe() {
 	t.next = prev
 	next := &t.next
 	next.Run = site.NextRun(cfg.Site, prev.Run, in.Site, now)
-	next.StepW = stepW
+	next.StepW = ctl.AppliedStepW
 	next.CommandedAt = now        // the core commands the load at this decision
 	next.Available = in.Available // its availability as reported now
 	if !in.Link.IsZero() {
@@ -988,7 +996,7 @@ func (t *tick) propose() {
 	case !t.in.Available:
 		p.d = Decision{Command: commandAt(t.k, 0, noCeiling), Binding: bindingOfRule(ruleUnavailable)}
 	default:
-		p.d = decideAvailable(t.cfg, t.k, t.in, p.cmdW, p.found, &p.next, t.siteFresh, t.drawFresh, t.now)
+		p.d = decideAvailable(t.cfg, t.ctl, t.k, t.in, p.cmdW, p.found, &p.next, t.siteFresh, t.drawFresh, t.now)
 	}
 }
 
@@ -1371,14 +1379,23 @@ type rule struct {
 // over at its floor, cmdW, or by drawing above the tolerance on its own: on
 // that decision it is commanded at no more than its floor, by the one rule,
 // named as an unconfirmed change, and stopping it is a stop like any other.
-func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRunning bool, next *State,
+func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs, cmdW float64, foundRunning bool, next *State,
 	siteFresh, drawFresh bool, now time.Time) Decision {
 	req := in.Request
 	allowanceW := cfg.guaranteedDraw(in)
 	fresh := siteFresh && drawFresh
 	kp := k.propose(proposeCtx{in: in, cmdW: cmdW, next: next, siteFresh: siteFresh, drawFresh: drawFresh, now: now})
 	base := kp.base
+	// REQ-CAP-REDUCTION-001.C1, DEC-CORE-PER-KIND-CONTROLLER: the reduction for
+	// import above the lowest cap in force, the peak cap or the import limit, is
+	// shared code from the data, on the stretch the core advances for it, never
+	// only inside one kind's controller.
+	capIn := cfg.inputsFor(in, next, siteFresh, drawFresh, lowestCap(cfg.ImportLimitW, in.PeakCapW), allowanceW, now)
+	capW, capOn, capStretch := ctl.ReduceFor(capIn, cmdW, next.Control.Cap, now)
 	for _, r := range kp.reductions {
+		if r.id == ruleCapReduction {
+			panic("core: the controller reduces by the peak cap, which the core applies for every kind")
+		}
 		if entryOf(r.id).lower == nil {
 			panic(fmt.Sprintf("core: the controller reduces by rule %d, which does not lower a proposal", r.id))
 		}
@@ -1391,7 +1408,7 @@ func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRun
 	// confirmed armed runs at no more than its floor. Each is an entry of the
 	// table that lowers.
 	lc := lowerCtx{cfg: cfg, next: next, failSafeConfirmed: in.FailSafeConfirmed, found: foundRunning, fresh: fresh,
-		baseW: base.w, reductions: kp.reductions, cmdW: cmdW, drawFresh: drawFresh, allowanceW: allowanceW,
+		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW, drawFresh: drawFresh, allowanceW: allowanceW,
 		guaranteedFn: k.requestLevel, now: now}
 	type lowered struct {
 		e entry
@@ -1454,6 +1471,7 @@ func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRun
 	if kp.finish != nil {
 		kp.finish(next, w)
 	}
+	next.Control.Cap = capStretch
 	if reqRule.on && reqRule.w == w && fresh && !safety {
 		d.Binding = reqRule.binding
 	}

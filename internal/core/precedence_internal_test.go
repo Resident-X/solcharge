@@ -201,7 +201,7 @@ func TestEveryControllerReductionIsALoweringEntry(t *testing.T) {
 		}
 	}()
 	s := stubController{p: kindProposal{base: rule{on: true, w: 3000}, reductions: []reduction{{ruleProtection, rule{on: true, w: 0}}}}}
-	decideAvailable(cfg, s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
+	decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
 }
 
 // stubController is a second kind of controller: it proposes what it is told,
@@ -262,7 +262,9 @@ func (s stubController) quantize(w float64) float64 {
 // its state is written for the level the proposal settled on.
 func TestSharedRulesApplyToAnyController(t *testing.T) {
 	const floor = 1400
-	cfg := Config{Load: Load{FloorW: floor}}
+	cfg := testCfg()
+	cfg.ImportLimitW = 0
+	cfg.Load.FloorW = floor
 	cut := continuous.State{CutW: 123}
 	proposal := kindProposal{
 		base: rule{on: true, w: 5000, binding: BindingLatest},
@@ -297,15 +299,21 @@ func TestSharedRulesApplyToAnyController(t *testing.T) {
 		{"a lower floor hold leaves no cut record", func(_ *Inputs, _ *State, p *kindProposal, _ *bool) {
 			p.reductions = []reduction{{ruleImportCut, rule{on: true, w: 2000}}, {ruleFloorHold, rule{on: true, w: floor}}}
 		}, 3000, floor, BindingNoSustainedSurplus, continuous.State{}},
-		{"the kind's cap reduction is named before its cut at the same level", func(_ *Inputs, _ *State, p *kindProposal, _ *bool) {
-			p.reductions = []reduction{{ruleCapReduction, rule{on: true, w: 2000}}, {ruleImportCut, rule{on: true, w: 2000}}}
-		}, 3000, 2000, BindingImportCap, cut},
+		{"a controller that reports no cap reduction is still lowered by the peak cap", func(in *Inputs, n *State, _ *kindProposal, _ *bool) {
+			in.PeakCapW, in.Site.Grid = 4000, site.Reading{Value: 5000, Received: t0}
+			n.Control.Cap = continuous.CapStretch{OverSince: t0.Add(-time.Minute)}
+		}, 3000, 2000, BindingImportCap, continuous.State{CutW: 123, Cap: continuous.CapStretch{OverSince: t0.Add(-time.Minute), CutAt: t0}}},
+		{"the peak cap, from the data, is named before the kind's cut at the same level", func(in *Inputs, n *State, p *kindProposal, _ *bool) {
+			in.PeakCapW, in.Site.Grid = 4000, site.Reading{Value: 5000, Received: t0}
+			n.Control.Cap = continuous.CapStretch{OverSince: t0.Add(-time.Minute)}
+			p.reductions = []reduction{{ruleImportCut, rule{on: true, w: 2000}}}
+		}, 3000, 2000, BindingImportCap, continuous.State{CutW: 123, Cap: continuous.CapStretch{OverSince: t0.Add(-time.Minute), CutAt: t0}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			in, next, p, fresh := fresh, State{}, proposal, true
 			c.mod(&in, &next, &p, &fresh)
-			d := decideAvailable(cfg, stubController{p: p}, in, c.cmdW, false, &next, fresh, fresh, t0)
+			d := decideAvailable(cfg, cfg.controlFor(0, 0), stubController{p: p}, in, c.cmdW, false, &next, fresh, fresh, t0)
 			if d.Command != Level(c.wantW) || d.Binding != c.want {
 				t.Errorf("decided %v by %q, want %v W by %q", d.Command, d.Binding, c.wantW, c.want)
 			}
