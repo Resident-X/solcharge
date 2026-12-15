@@ -168,7 +168,7 @@ func (r *Recorder) drop(why string) {
 	r.dropped.Add(1)
 	r.noted.Do(func() {
 		if r.o.Log != nil {
-			fmt.Fprintf(r.o.Log, "recording: lines are being dropped (%s); the run goes on, and later drops are counted, not repeated\n", why)
+			_, _ = fmt.Fprintf(r.o.Log, "recording: lines are being dropped (%s); the run goes on, and later drops are counted, not repeated\n", why)
 		}
 	})
 }
