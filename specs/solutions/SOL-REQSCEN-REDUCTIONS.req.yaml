@@ -15,8 +15,6 @@ links:
     type: targets
   - target: DEC-REQUIREMENT-SCENARIO-HARNESS
     type: justified-by
-  - target: DEC-VERIFICATION-LEVELS
-    type: justified-by
   - target: DEC-CORE-PER-KIND-CONTROLLER
     type: justified-by
   - target: DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME
@@ -78,6 +76,8 @@ links:
   - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
     type: justified-by
   - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
 design_question_answers:
   - answered_by: SOL-REQSCEN-REDUCTIONS.C1
