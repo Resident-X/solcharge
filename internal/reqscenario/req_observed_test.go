@@ -11,6 +11,9 @@ import (
 // multipleOf reports whether w is a whole number of steps.
 func multipleOf(w, step float64) bool { return math.Abs(w/step-math.Round(w/step)) < 1e-9 }
 
+// wholeSteps is the largest whole number of steps at or below w.
+func wholeSteps(w, step float64) float64 { return math.Floor(w/step) * step }
+
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a load seen to apply its commands at a
 // coarser resolution than configured is thereafter commanded only in whole
 // steps of it, at or below the intended draw (the surplus less the export
@@ -20,6 +23,8 @@ func TestACoarserLoadIsCommandedCoarsely(t *testing.T) {
 	p := rs.New(t, rs.Setup{}).Params()
 	const surplus = 3000.0
 	intended := surplus - p.ExportMarginW
+	// A level is held a hysteresis under the intended draw before it counts as sustained.
+	settled := intended - p.HysteresisW
 	run := func(observed float64) *rs.Rig {
 		r := rs.New(t, rs.Setup{})
 		r.SetSurplus(surplus)
@@ -40,21 +45,22 @@ func TestACoarserLoadIsCommandedCoarsely(t *testing.T) {
 		return r
 	}
 	t.Run("positive", func(t *testing.T) {
-		r := run(1000)
-		if got := r.LevelW(); got != 2000 {
-			t.Errorf("level %v W, want 2000 W: the surplus less the margin in whole steps of 1000 W", got)
+		coarse := 1000.0
+		r := run(coarse)
+		if got, want := r.LevelW(), wholeSteps(settled, coarse); got != want {
+			t.Errorf("level %v W, want %v W: the surplus less the margin in whole steps of %v W", got, want, coarse)
 		}
 	})
 	t.Run("near-miss: observed no coarser than configured", func(t *testing.T) {
 		r := run(p.StepW)
-		if got := r.LevelW(); !multipleOf(got, p.StepW) || got != 2760 {
-			t.Errorf("level %v W, want the configured resolution's 2760 W unchanged", got)
+		if got, want := r.LevelW(), wholeSteps(settled, p.StepW); got != want {
+			t.Errorf("level %v W, want the configured resolution's %v W unchanged", got, want)
 		}
 	})
 	t.Run("boundary: observed a watt coarser than configured", func(t *testing.T) {
 		r := run(p.StepW + 1)
-		if got := r.LevelW(); !multipleOf(got, p.StepW+1) || got == 0 {
-			t.Errorf("level %v W, want a whole number of steps of %v W", got, p.StepW+1)
+		if got, want := r.LevelW(), wholeSteps(settled, p.StepW+1); got != want {
+			t.Errorf("level %v W, want %v W: whole steps of %v W at or below the intended %v W", got, want, p.StepW+1, intended)
 		}
 	})
 }

@@ -101,6 +101,25 @@ func TestALoadThatLeftIsResumedBoundedAndThenAlerted(t *testing.T) {
 	}
 }
 
+// REQ-SELF-STOPPED-LOAD-001.C2: a load that leaves its state while its demand no
+// longer entitles it (the near-miss of the clause's condition) is neither
+// commanded again nor alerted: a stop is requested as it leaves, so the
+// system is stopping it anyway.
+func TestALoadThatLeftWithoutEntitlementIsNotResumed(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	r.Run(p.MinOn) // past the minimum on time, so the stop takes effect
+	r.RequestStop()
+	at := leaves(r)
+	r.Run(3*p.RetryInterval + time.Minute)
+	if sent := r.Resumes(); len(sent) != 0 {
+		t.Errorf("a load whose demand was withdrawn was sent resumes at %v", since(r, sent))
+	}
+	if got, ok := shownAt(r, at, "not-responding"); ok {
+		t.Errorf("a load whose demand was withdrawn was reported not responding at %v", got)
+	}
+}
+
 // REQ-SELF-STOPPED-LOAD-001.C2: the interval and the count are the configured
 // ones: with a count of two, the second resume is sent exactly a retry
 // interval after the first, no sooner, and the alert a retry interval after

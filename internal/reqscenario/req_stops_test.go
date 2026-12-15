@@ -111,8 +111,8 @@ func TestEveryStopCountsARefusedStopPursuedByTheAlternative(t *testing.T) { stop
 
 // REQ-PROTECTION-STATE-UNKNOWN-001.C3: with no earlier stop in the period the
 // same stop request takes effect at once (the near-miss of the limit being
-// reached: one stop short of it), and a stop that has just left the period no
-// longer counts (the boundary).
+// reached: one stop short of it). The boundary, a stop that has just left the
+// period, is held in stopCounts.
 func TestAStopThatIsNotCountedIsNotHeld(t *testing.T) {
 	t.Run("near-miss: no earlier stop", func(t *testing.T) {
 		r := running(t, rs.Setup{Protections: limitOneStop})
