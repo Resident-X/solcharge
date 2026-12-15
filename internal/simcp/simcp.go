@@ -420,7 +420,8 @@ func (cp *ChargePoint) Plugged() bool {
 }
 
 // SetSoC sets the vehicle's state of charge, as a percentage of full, kept to
-// 0 to 100. It does nothing where the charge model is off.
+// 0 to 100. Where the charge model is off the value is still held, but it
+// drives nothing.
 func (cp *ChargePoint) SetSoC(pct float64) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()

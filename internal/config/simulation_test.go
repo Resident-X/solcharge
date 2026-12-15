@@ -31,6 +31,8 @@ func TestSimulationLiveAndVehicleSettings(t *testing.T) {
 	}
 }
 
+const solarBinding = "  solar:\n    topic: inverter\n    field: p\n    unit: kW\n    sign: inverted\n    freshness: 2m\n    plausible: {min_w: -100, max_w: 15000}\n"
+
 // REQ-LIVE-SIMULATION-001.C2: a simulation run on the file is refused, naming
 // the clash, for every kind of clash with a real measurement or device, and is
 // not refused when there is none.
@@ -46,6 +48,9 @@ func TestSimulationClashes(t *testing.T) {
 		{"a measurement on a command topic", edit(t, "topic: meter/grid", "topic: solcharge/load/car/state_of_charge/set"), "the grid measurement"},
 		{"a measurement under the discovery prefix", edit(t, "topic: meter/grid", "topic: homeassistant/sensor/x"), "the grid measurement"},
 		{"a measurement that is the base topic itself", edit(t, "topic: meter/grid", "topic: solcharge"), "the grid measurement"},
+		{"a solar measurement under the base topic", edit(t, "  zone: Europe/London\n", "  zone: Europe/London\n"+strings.Replace(solarBinding, "topic: inverter", "topic: solcharge/site/solar", 1)), "the solar measurement"},
+		{"a battery power measurement under the base topic", withBattery(t, strings.Replace(batteryPower, "battery/state", "solcharge/site/battery", 1), ""), "the battery power measurement"},
+		{"a battery charge measurement under the discovery prefix", withBattery(t, strings.Replace(batteryPower+batterySoC, "topic: battery/state\n      field: soc", "topic: homeassistant/sensor/soc\n      field: soc", 1), ""), "the battery charge measurement"},
 	} {
 		got := accepted(t, c.file).SimulationClashes("/var/lib/solcharge/simulation")
 		if len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), c.want) {
@@ -59,6 +64,14 @@ func TestSimulationClashes(t *testing.T) {
 	if got := bound.SimulationClashes("/x"); len(got) != 1 || !strings.Contains(got[0], "has a broker draw binding") {
 		t.Errorf("a simulated load with a broker draw binding: %v", got)
 	}
+	// a load's draw binding under the base topic is named as a clash of its own
+	bound.loads[0].Draw.Topic = "solcharge/load/car/draw"
+	if got := strings.Join(bound.SimulationClashes("/x"), "\n"); !strings.Contains(got, "the draw of load") {
+		t.Errorf("a draw binding under the base topic is not reported as a clash: %q", got)
+	}
+	// The state-directory check is defensive: the run's directory is derived
+	// from the site's, so it is not normally reachable, and is kept so a change
+	// to that derivation cannot silently share the site's state.
 	got := in.SimulationClashes("/var/lib/solcharge/")
 	if len(got) != 1 || !strings.Contains(got[0], "state") {
 		t.Errorf("a simulation state in the site's own directory: %v", got)

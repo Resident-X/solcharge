@@ -2,6 +2,7 @@ package ha_test
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -151,5 +152,86 @@ func TestControlsSetTheSimulatedDevice(t *testing.T) {
 	on, socs := r.got()
 	if len(on) != 1 || on[0] || len(socs) != 1 || socs[0] != 77.5 {
 		t.Errorf("acted on %v and %v, want only OFF and 77.5", on, socs)
+	}
+}
+
+func dispatchPub(t *testing.T, c ...ha.Control) *ha.Publisher {
+	t.Helper()
+	p := ha.New(ha.Options{Clock: simsite.NewVirtual(t0), Names: names, Interval: interval, Wait: time.Second, Simulation: &ha.Simulation{}, Controls: c})
+	t.Cleanup(p.Close)
+	return p
+}
+
+func cmdTopic(key string) string { return names.BaseTopic + "/load/car/" + key + "/set" }
+
+// OBL-SAFETY-001.C11: a control whose Set blocks (a slow charger write or a
+// stalled state write) never delays Receive, which runs on the broker's
+// intake, so the real grid feed behind it is still delivered on time; a full
+// queue never blocks the receiver, and the last value sent is the one that
+// ends up applied.
+func TestBlockedControlNeverStallsReceive(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var socs []float64
+	p := dispatchPub(t, ha.Control{Load: "car", Key: "state_of_charge", Name: "SoC", Kind: ha.Number, Min: 0, Max: 100,
+		SetNumber: func(v float64) {
+			<-release
+			mu.Lock()
+			socs = append(socs, v)
+			mu.Unlock()
+		}, Get: func() (string, bool) { return "1", true }})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 1; i <= 500; i++ {
+			p.Receive(broker.Message{Topic: cmdTopic("state_of_charge"), Payload: []byte(strconv.Itoa(i % 100))})
+		}
+		p.Receive(broker.Message{Topic: cmdTopic("state_of_charge"), Payload: []byte("77")})
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("Receive was held up by a control whose Set blocks")
+	}
+	close(release)
+	eventually(t, "the last command is applied", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(socs) > 0 && socs[len(socs)-1] == 77
+	})
+	mu.Lock()
+	if len(socs) > 40 {
+		t.Errorf("%d commands applied from a queue that is bounded", len(socs))
+	}
+	mu.Unlock()
+}
+
+// OBL-SAFETY-001.C11: commands for one control are applied in the order they
+// arrived, off the receiver's goroutine.
+func TestCommandsApplyInOrderOffTheReceiver(t *testing.T) {
+	var mu sync.Mutex
+	var on []bool
+	p := dispatchPub(t, ha.Control{Load: "car", Key: "vehicle_connected", Name: "c", Kind: ha.Switch,
+		SetOn: func(v bool) { mu.Lock(); on = append(on, v); mu.Unlock() }, Get: func() (string, bool) { return "ON", true }})
+	for _, v := range []string{"ON", "OFF", "ON", "OFF", "OFF", "ON"} {
+		p.Receive(broker.Message{Topic: cmdTopic("vehicle_connected"), Payload: []byte(v)})
+	}
+	p.Receive(broker.Message{Topic: cmdTopic("vehicle_connected"), Payload: []byte("ON"), Replayed: true})
+	want := []bool{true, false, true, false, false, true}
+	eventually(t, "every command is applied in order", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(on) >= len(want)
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(on) != len(want) {
+		t.Fatalf("applied %v, want %v", on, want)
+	}
+	for i := range want {
+		if on[i] != want[i] {
+			t.Fatalf("applied %v, want %v", on, want)
+		}
 	}
 }

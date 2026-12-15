@@ -570,8 +570,6 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 			pub.Close()
 			link.Close()
 		}()
-	} else if sim.Live {
-		src.OnArrival(decide)
 	}
 	if sim.Live {
 		say(stderr, "simulating %s: simulated chargers dial %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)

@@ -136,6 +136,22 @@ type Publisher struct {
 	sent    map[string]string
 	online  bool
 	failing bool
+
+	// The command queue: accepted commands wait here for the worker, so a
+	// control's Set callback never runs on the receiver's goroutine.
+	qmu   sync.Mutex
+	queue []queued
+	qwake chan struct{}
+	qdone chan struct{}
+}
+
+// maxQueued bounds the commands waiting for the worker.
+const maxQueued = 32
+
+// queued is one accepted command, applied by the worker.
+type queued struct {
+	topic string
+	apply func()
 }
 
 // New is a publisher that publishes nothing until it has a connection
@@ -148,8 +164,9 @@ func New(o Options) *Publisher {
 	for _, c := range o.Controls {
 		cmds[commandTopic(o.Names.BaseTopic, c)] = c
 	}
-	p := &Publisher{o: o, commands: cmds, full: true, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), sent: map[string]string{}}
+	p := &Publisher{o: o, commands: cmds, full: true, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), sent: map[string]string{}, qwake: make(chan struct{}, 1), qdone: make(chan struct{})}
 	go p.run()
+	go p.work()
 	p.mu.Lock()
 	p.arm()
 	p.mu.Unlock()
@@ -212,7 +229,8 @@ func (p *Publisher) Connected() {
 // home-automation system announces while the system runs is acted on: it
 // announces everything again. A retained one, which the connection brings
 // every time, needs nothing, as the connection's own announcement covers it.
-// It only hands off and returns.
+// A control's command is checked here and handed to the worker. It only hands
+// off and returns.
 func (p *Publisher) Receive(m broker.Message) {
 	// A retained or redelivered message was published before this run, so it is
 	// never acted on (OBL-SAFETY-001.C14, SOL-RUN-SITE-MEASUREMENT-LINK.C4).
@@ -220,7 +238,7 @@ func (p *Publisher) Receive(m broker.Message) {
 		return
 	}
 	if c, ok := p.commands[m.Topic]; ok {
-		p.command(c, strings.TrimSpace(string(m.Payload)))
+		p.command(m.Topic, c, strings.TrimSpace(string(m.Payload)))
 		return
 	}
 	if m.Topic != p.BirthTopic() || strings.TrimSpace(string(m.Payload)) != Online {
@@ -229,23 +247,78 @@ func (p *Publisher) Receive(m broker.Message) {
 	p.Connected()
 }
 
-// command acts on one control's command when its payload is a value within
-// the control's bounds, and has the view published again.
-func (p *Publisher) command(c Control, payload string) {
+// command hands one control's command to the worker when its payload is a
+// value within the control's bounds, and returns at once, so a slow control or
+// storage never stalls the broker's intake, which carries the real
+// measurements (OBL-SAFETY-001.C11). When the queue is full the oldest command
+// for the same control and key is dropped (the last value wins), or the oldest
+// of all when there is none; the receiver is never blocked.
+func (p *Publisher) command(topic string, c Control, payload string) {
+	var apply func()
 	switch c.Kind {
 	case Switch:
 		if c.SetOn == nil || payload != "ON" && payload != "OFF" {
 			return
 		}
-		c.SetOn(payload == "ON")
+		on := payload == "ON"
+		apply = func() { c.SetOn(on) }
 	case Number:
 		v, err := strconv.ParseFloat(payload, 64)
 		if c.SetNumber == nil || err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < c.Min || v > c.Max {
 			return
 		}
-		c.SetNumber(v)
+		apply = func() { c.SetNumber(v) }
+	default:
+		return
 	}
-	p.signal()
+	p.qmu.Lock()
+	if len(p.queue) >= maxQueued {
+		drop := 0
+		for i, q := range p.queue {
+			if q.topic == topic {
+				drop = i
+				break
+			}
+		}
+		p.queue = append(p.queue[:drop], p.queue[drop+1:]...)
+	}
+	p.queue = append(p.queue, queued{topic: topic, apply: apply})
+	p.qmu.Unlock()
+	select {
+	case p.qwake <- struct{}{}:
+	default:
+	}
+}
+
+// work runs the queued commands one at a time, in the order they arrived, and
+// has the view published again after each.
+func (p *Publisher) work() {
+	defer close(p.qdone)
+	for {
+		p.qmu.Lock()
+		var q queued
+		have := len(p.queue) > 0
+		if have {
+			q = p.queue[0]
+			p.queue = p.queue[1:]
+		}
+		p.qmu.Unlock()
+		if !have {
+			select {
+			case <-p.qwake:
+				continue
+			case <-p.stop:
+				return
+			}
+		}
+		select {
+		case <-p.stop:
+			return
+		default:
+		}
+		q.apply()
+		p.signal()
+	}
 }
 
 // Observe is handed each decision. It stores the newest and returns at once.
@@ -277,6 +350,12 @@ func (p *Publisher) Close() {
 	p.mu.Unlock()
 	close(p.stop)
 	<-p.done
+	// The worker stops after the command it is applying; a stuck control
+	// cannot hold shutdown for longer than the publish wait.
+	select {
+	case <-p.qdone:
+	case <-time.After(p.o.Wait):
+	}
 	if conn != nil {
 		_ = conn.Publish(p.StatusTopic(), []byte(Offline), true, p.o.Wait)
 	}
