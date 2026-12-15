@@ -1,0 +1,20 @@
+id: EVD-SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS-C3-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T20:38:30.721475Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/request/request_test.go::TestRequestMadeInTheStepASessionEndsLapsesWithIt,TestRequestsSayWhatEndsThemInPlainWords
+    - internal/core/sessions_requests_test.go::TestRequestMadeInTheStepASessionEndsLapsesWithIt,TestRequestAtTheEndOfAStandingWindow,TestDecisionReasonsSayWhatEndsAStopAndAForcedRun,TestStopHoldsUntilItsStatedTimeThenTheLoadReturnsToSurplus,TestRequestStatesAddNoUndocumentedBinding
+    - internal/core/ledger_sessions_test.go::TestSessionRecordStatesTheTargetOutcome,TestSessionRecordIdenticalTargetSetAgainStaysReached
+    - internal/core/demand/demand_test.go::TestOneOffTargetReplacesTheStandingTargetKeepingRankAndAllowance
+  artifact_version: 61f7fe0aab55e91b5d1399df4c8fe89bb08d3053
+attested_by: crun-223b62885e5ca011
+links:
+  - target: SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS.C3
+    type: satisfies
