@@ -85,6 +85,10 @@ type Options struct {
 	// the home-automation view. It must only enqueue and return: deciding
 	// never waits on it (OBL-SAFETY-001.C11).
 	Observe func(Observation)
+	// Write, where set, writes the state file in place of [state.Write]: the
+	// seam by which a scenario gives the writer slow, blocked or failing
+	// storage. Nil writes the file as the program does.
+	Write func(dir string, f state.File) error
 	// ConfigFile is the installation configuration file the system runs on,
 	// named in the report of an uncommissioned load.
 	ConfigFile string
@@ -191,7 +195,7 @@ func New(o Options) *Loop {
 	if o.StateDir != "" {
 		l.restoreWindows()
 		l.restore()
-		l.saver = state.NewNotifyingWriter(o.StateDir, l.written)
+		l.saver = state.NewNotifyingWriterWith(o.StateDir, o.Write, l.written)
 	}
 	for _, n := range o.Loads.Names() {
 		var s Step = Core{}

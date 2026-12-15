@@ -180,6 +180,18 @@ func NewNotifyingWriter(dir string, onWrite func(error)) *Writer {
 	return w
 }
 
+// NewNotifyingWriterWith is [NewNotifyingWriter] writing with write instead of
+// [Write]; nil write means [Write]. It is the seam by which a scenario gives
+// the writer slow, blocked or failing storage.
+func NewNotifyingWriterWith(dir string, write func(string, File) error, onWrite func(error)) *Writer {
+	if write == nil {
+		write = Write
+	}
+	w := newWriter(dir, write)
+	w.onWrite = onWrite
+	return w
+}
+
 // newWriter is a writer that writes with write, which a test replaces.
 func newWriter(dir string, write func(string, File) error) *Writer {
 	w := &Writer{dir: dir, write: write, wake: make(chan struct{}, 1), done: make(chan struct{})}
