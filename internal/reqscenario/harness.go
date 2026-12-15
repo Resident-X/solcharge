@@ -42,6 +42,9 @@
 //	Rig.Reports()            the observations the latest decision reports and does not apply; Decided.Reports each decision's
 //	Rig.RequestStop()        a one-off request to stop the load; Rig.RequestForced(w) to run it at w; Rig.ClearRequest()
 //	Rig.Observe(Observation) characteristics seen of the load at run time
+//	Setup.Zone/Start         the site's time zone and the virtual time the rig begins at
+//	Setup.ScheduledRuns/StandingDemands  the standing policy's wall-clock windows for the load
+//	Setup.Storage            instant, blocked, slow or failing state storage; Rig.StorageWrites() the writes begun, Rig.ReleaseStorage() lets a blocked one finish
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
 //	Rig.SilenceBattery(bool) the site meter delivers the battery's reading no more, the grid's clean
@@ -107,7 +110,45 @@ type Setup struct {
 	// load's on draw in watts, overriding the device type's declared one in
 	// either direction.
 	OnDrawW string
+	// Zone is the site's time zone as the installation names it (an IANA
+	// name); empty is UTC. Start is the virtual time the rig begins at; zero
+	// is the harness's default.
+	Zone  string
+	Start time.Time
+	// ScheduledRuns are the standing policy's scheduled forced runs for the
+	// load, and StandingDemands its standing demands (PowerW the minimum
+	// power), rendered through the installation's real parse.
+	ScheduledRuns, StandingDemands []Window
+	// Storage is how the system's state storage behaves: instant (the zero
+	// value), blocked, slow (each write takes StorageDelay of virtual time)
+	// or failing. A blocked or slow write is released at the rig's cleanup,
+	// before the loop stops.
+	Storage      Storage
+	StorageDelay time.Duration
 }
+
+// Window is a standing entry's wall-clock window: on Days (mon to sun), from
+// From to Until (hh:mm) in the site's zone, at PowerW.
+type Window struct {
+	Days        []string
+	From, Until string
+	PowerW      float64
+}
+
+// Storage is how the state storage behaves.
+type Storage int
+
+const (
+	// StorageInstant writes at once, as the program does.
+	StorageInstant Storage = iota
+	// StorageBlocked never completes a write until released.
+	StorageBlocked
+	// StorageSlow completes each write only after Setup.StorageDelay of
+	// virtual time.
+	StorageSlow
+	// StorageFailing fails every write.
+	StorageFailing
+)
 
 // Observation is what is seen of the load at run time; a zero field is not
 // observed.

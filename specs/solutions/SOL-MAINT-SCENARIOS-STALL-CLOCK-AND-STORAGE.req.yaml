@@ -3,14 +3,21 @@ type: deliverable
 category: solution
 title: A decision stall, a clock change and slow storage are proven at the outside of the behaviour
 status: active
-version: 1
-text: |-
-  Restores three criteria whose attestation found proof only inside one package: the stall report (REQ-DECISION-TIMING-001.C3), a demand window across a clock change (REQ-LOCAL-TIME-001.C1) and slow storage never delaying a decision (OBL-SAFETY-001.C11), with the code already behaving correctly.
+version: 2
+text: |
+  Restores three criteria whose attestation found proof only inside one package: the stall report, a demand window across a clock change, and slow storage never delaying a decision, with the code already behaving correctly.
 
-  Scope boundary: no new behaviour; run and scenario tests only.
-rationale: |-
+  Approach. The stall is proven by running the program itself on a virtual clock that skips a gap in which the host ran nothing, and reading the stall report the program writes. The clock change and the storage cases are proven at the decision boundary through the requirement-scenario harness, extended additively: the site zone and start instant, a scheduled forced run and a standing demand are scenario inputs rendered through the real configuration parse, and the state-storage behaviour (instant, blocked, slow, failing) is a scenario input reaching the loop through one write seam that is unset by default, so shipped behaviour does not change.
+
+  Scope boundary: no new behaviour; the only production change is the unset-by-default write seam; run and scenario tests otherwise. The home-automation half of the storage obligation is out of scope. Reading the state file off the decision path is not slowed by the seam; the evidence says so.
+rationale: |
   ## Why
-  The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The work shipped short against TSK-REQUIREMENT-SCENARIOS and is restored here.
+  The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (the decision to prove each requirement through the outside of its behaviour). The work shipped short and is restored here.
+
+  ## Placement (settled)
+  Stall: a new program-level test beside the program entry point, using the program's clock seam, with the load check and simulators stubbed as the existing program tests do; the stall report is read from the program's error stream. A harness scenario was rejected because the harness discards the loop log; reusing the loop's own stall test was rejected because it is the inside proof already declined.
+  Clock change and storage: new scenario test files in the harness package. Harness additions are additive (new fields only) because sibling scenario solutions edit the same adapter and vocabulary files. A raw installation text field in the scenario was rejected because it leaks installation syntax into scenarios; a loop-level test was rejected because it sees core types.
+  Storage seam: an optional write function on the loop options (unset means the real state write) and an exported constructor for the state writer taking that function. A package-level mutable variable was rejected (global, races under parallel tests); a pipe or slow filesystem was rejected (temporary files use random exclusive names; not portable).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -26,3 +33,7 @@ links:
     type: targets
   - target: OBL-SAFETY-001.C11
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: d6ed72060da58ff2be1720cc6353678fb89c3b1859f96f7f2110d49f78f360ce
+  gating_profile: ""

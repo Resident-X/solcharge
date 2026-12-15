@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER.C2
+type: criterion
+title: The recorder's storage is shown not to delay a decision, or stated as outside persistent storage here
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With the site recorder's storage unwritable, blocked or failing, decision times, bindings and commands are unchanged, shown at the decision boundary, or the criterion's meaning of persistent storage is recorded as excluding it (OBL-SAFETY-001.C11). Scope boundary: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER
+    type: criterion-of
