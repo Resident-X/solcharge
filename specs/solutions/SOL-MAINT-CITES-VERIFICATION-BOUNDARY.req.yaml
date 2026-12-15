@@ -1,0 +1,23 @@
+id: SOL-MAINT-CITES-VERIFICATION-BOUNDARY
+type: deliverable
+category: solution
+title: Comments cite the decision that replaced the verification-levels decision
+status: active
+version: 1
+text: |
+  Restores PER-MAINTAINER-001.C7 on the main branch. The decision on how each level is proven was replaced by DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, and eight Go comments in five files still cite the deprecated one, so the living-citation check fails the check round on the main branch and on every pull request. Each of those comments cites the replacement instead, with its wording checked against what the replacement says: a comment whose claim the replacement no longer makes is reworded to what it does say.
+
+  Placement: comments only, in the files the living-citation check names; no test logic or production code changes.
+
+  Out of scope: the attestations the replacement re-judges, and any other citation the check does not report.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
