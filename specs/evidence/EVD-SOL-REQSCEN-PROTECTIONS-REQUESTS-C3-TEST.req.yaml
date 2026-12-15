@@ -1,0 +1,18 @@
+id: EVD-SOL-REQSCEN-PROTECTIONS-REQUESTS-C3-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-PROTECTIONS-REQUESTS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:00:11.163615Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_selfstopped_test.go::TestASatisfiedLoadIsIdleNotAFault,TestALoadThatLeftWithoutBeingSatisfiedIsNotIdle,TestSatisfiedAsItLeavesIsNotResumed,TestALoadThatLeftIsResumedBoundedAndThenAlerted,TestResumesAreSpacedByTheConfiguredInterval,TestALoadThatFollowsTheResumeIsNotAlerted,TestALoadThatLeftWithoutEntitlementIsNotResumed,TestTheResumeCountStartsAgainWithEachSession,TestFollowingAgainWithinASessionDoesNotRestartTheCount,TestALoadWithoutSessionsGetsItsCountBackOnceFollowing
+    - internal/reqscenario/req_observed_test.go::TestACoarserLoadIsCommandedCoarsely,TestAHigherMaximumIsReportedAndNotApplied,TestAFinerResolutionIsReportedAndNotApplied,TestAFasterResponseIsReportedAndNotApplied,TestAHigherDrawReadingIsReportedAndNotApplied
+  artifact_version: ca05d70273472d67661b3fce2d5301d32b5308f7
+attested_by: crun-675d2eb7077573af
+links:
+  - target: SOL-REQSCEN-PROTECTIONS-REQUESTS.C3
+    type: satisfies

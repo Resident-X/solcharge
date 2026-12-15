@@ -1,0 +1,16 @@
+id: EVD-SOL-REQSCEN-PROTECTIONS-REQUESTS-C4-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-PROTECTIONS-REQUESTS.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:00:11.251177Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/import_guard_test.go::TestScenarioFilesImportOnlyTheHarnessAndTheStandardLibrary,TestOnlyTheAdapterImportsTheCore
+  artifact_version: ca05d70273472d67661b3fce2d5301d32b5308f7
+attested_by: crun-675d2eb7077573af
+links:
+  - target: SOL-REQSCEN-PROTECTIONS-REQUESTS.C4
+    type: satisfies

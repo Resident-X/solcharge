@@ -1,0 +1,20 @@
+id: EVD-REQ-REFUSED-REDUCTION-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-REFUSED-REDUCTION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:05:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-REFUSED-REDUCTION-001.C1","synthesised_at":"2026-12-15T05:05:42.795019Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 re-attestation of REQ-REFUSED-REDUCTION-001.C1 on black-box scenarios (DEC-VERIFICATION-LEVELS); the earlier attestation rested on solution unit tests. Final-state intent: a refused or unfollowed stop is followed within the configured time by the device type's declared alternative reduction, and the load's measured draw falls. Composition: SOL-REQSCEN-PROTECTIONS-REQUESTS with its passing scenario evidence. Intent fit: internal/reqscenario/req_refused_test.go drives each clause through the received command with positive, near-miss (no alternative declared; stop followed in time) and boundary cases at the response time read from the configuration; a blind refute pass found each clause covered. Acknowledged scope boundary: the draw-falls clause has no boundary-case draw assertion (the binding assertion discriminates at the boundary and the draw fall is asserted on the refusal path); several alternatives are not exercised, the criterion naming the alternative singly. Decision: attest.
+links:
+  - target: REQ-REFUSED-REDUCTION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

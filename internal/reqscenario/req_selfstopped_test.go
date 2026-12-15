@@ -1,0 +1,238 @@
+package reqscenario_test
+
+import (
+	"testing"
+	"time"
+
+	rs "github.com/Resident-X/solcharge/internal/reqscenario"
+)
+
+// REQ-SELF-STOPPED-LOAD-001.C1: a load that reports itself satisfied is shown
+// as idle, raises no alert and is not repeatedly commanded to resume: over
+// several retry intervals it is shown idle, is never reported not responding
+// and is sent no resume.
+func TestASatisfiedLoadIsIdleNotAFault(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	at := r.Elapsed()
+	r.Satisfy(true)
+	r.Run(3*p.RetryInterval + time.Minute)
+	if _, ok := shownAt(r, at, "idle"); !ok {
+		t.Errorf("a satisfied load was never shown as idle")
+	}
+	if got, ok := shownAt(r, at, "not-responding"); ok {
+		t.Errorf("a satisfied load was reported not responding at %v", got)
+	}
+	if sent := r.Resumes(); len(sent) != 0 {
+		t.Errorf("a satisfied load was sent resumes at %v", since(r, sent))
+	}
+	if r.DrawW() != 0 {
+		t.Errorf("the satisfied load draws %v W", r.DrawW())
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1: a load that leaves its commanded state without
+// reporting itself satisfied is the near-miss of the above: it is not shown as
+// idle, is commanded again and, once that fails, is alerted.
+func TestALoadThatLeftWithoutBeingSatisfiedIsNotIdle(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	at := leaves(r)
+	r.Run(2*p.RetryInterval + time.Minute)
+	if _, ok := shownAt(r, at, "idle"); ok {
+		t.Errorf("a load that left without reporting itself satisfied was shown as idle")
+	}
+	if len(r.Resumes()) == 0 {
+		t.Errorf("a load that left without being satisfied was never commanded again")
+	}
+	if _, ok := shownAt(r, at, "not-responding"); !ok {
+		t.Errorf("a load that left and did not come back was never alerted as not responding")
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1: where the load reports itself satisfied is the
+// boundary: reported at the decision that first sees it gone, no resume is
+// sent; reported a decision later, the one resume the first decision sent
+// stands, and no more follow nor an alert.
+func TestSatisfiedAsItLeavesIsNotResumed(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		after time.Duration
+		want  int
+	}{
+		{"boundary: reported as it leaves", 0, 0},
+		{"boundary: reported a decision after it left", decisionEvery, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := runningOnSurplus(t, rs.Setup{})
+			p := r.Params()
+			at := leaves(r)
+			r.Run(c.after)
+			r.Satisfy(true)
+			r.Run(3*p.RetryInterval + time.Minute)
+			if got := len(r.Resumes()); got != c.want {
+				t.Errorf("%d resumes (%v), want %d for a load reporting itself satisfied %v after it left", got, since(r, r.Resumes()), c.want, c.after)
+			}
+			if got, ok := shownAt(r, at, "not-responding"); ok {
+				t.Errorf("reported not responding at %v though it reported itself satisfied", got)
+			}
+		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load that leaves its commanded state without
+// reporting itself satisfied while its demand entitles it is commanded again no
+// more often than the configured interval and no more than the configured
+// number of times, and alerted as not responding when that fails: with the
+// default count of one, one resume is sent and, a retry interval after it, the
+// alert is shown, not before.
+func TestALoadThatLeftIsResumedBoundedAndThenAlerted(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	at := leaves(r)
+	r.Run(4 * p.RetryInterval)
+	resumes := since(r, r.Resumes())
+	if len(resumes) != p.RetryCount || resumes[0] < at {
+		t.Fatalf("resumes at %v after leaving at %v, want exactly %d", resumes, at, p.RetryCount)
+	}
+	alert, ok := shownAt(r, at, "not-responding")
+	if want := resumes[0] + p.RetryInterval; !ok || alert != want {
+		t.Errorf("alerted at %v (%v), want exactly the retry interval after the last resume, %v", alert, ok, want)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load that leaves its state while its demand no
+// longer entitles it (the near-miss of the clause's condition) is neither
+// commanded again nor alerted: a stop is requested as it leaves, so the
+// system is stopping it anyway.
+func TestALoadThatLeftWithoutEntitlementIsNotResumed(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	r.Run(p.MinOn) // past the minimum on time, so the stop takes effect
+	r.RequestStop()
+	at := leaves(r)
+	r.Run(3*p.RetryInterval + time.Minute)
+	if sent := r.Resumes(); len(sent) != 0 {
+		t.Errorf("a load whose demand was withdrawn was sent resumes at %v", since(r, sent))
+	}
+	if got, ok := shownAt(r, at, "not-responding"); ok {
+		t.Errorf("a load whose demand was withdrawn was reported not responding at %v", got)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: the interval and the count are the configured
+// ones: with a count of two, the second resume is sent exactly a retry
+// interval after the first, no sooner, and the alert a retry interval after
+// the second.
+func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
+	setup := rs.Setup{Tuning: map[string]string{"retry_count": "2"}}
+	r := runningOnSurplus(t, setup)
+	p := r.Params()
+	at := leaves(r)
+	r.Run(4 * p.RetryInterval)
+	resumes := since(r, r.Resumes())
+	if p.RetryCount != 2 || len(resumes) != 2 {
+		t.Fatalf("count %d, resumes at %v, want two", p.RetryCount, resumes)
+	}
+	if resumes[1]-resumes[0] != p.RetryInterval {
+		t.Errorf("resumes at %v and %v, %v apart, want exactly the retry interval %v", resumes[0], resumes[1], resumes[1]-resumes[0], p.RetryInterval)
+	}
+	if alert, ok := shownAt(r, at, "not-responding"); !ok || alert != resumes[1]+p.RetryInterval {
+		t.Errorf("alerted at %v (%v), want a retry interval after the second resume, %v", alert, ok, resumes[1]+p.RetryInterval)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load that comes back when resumed is not
+// alerted (the near-miss: the retry succeeds): one resume, the load drawing
+// again, and no alert however long it runs.
+func TestALoadThatFollowsTheResumeIsNotAlerted(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	at := r.Elapsed()
+	r.StopByItself()
+	r.Run(3 * p.RetryInterval)
+	if r.DrawW() == 0 || len(r.Resumes()) == 0 {
+		t.Fatalf("the load draws %v W after %d resumes, want it back", r.DrawW(), len(r.Resumes()))
+	}
+	if alert, ok := shownAt(r, at, "not-responding"); ok {
+		t.Errorf("alerted not responding at %v for a load that came back", alert)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: the count starts again with each session: a
+// load that was resumed and alerted, then unplugged and plugged in again
+// (a new session), is resumed once more when it leaves again, and alerted a
+// retry interval after.
+func TestTheResumeCountStartsAgainWithEachSession(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	leaves(r)
+	r.Run(p.RetryInterval + 2*time.Minute)
+	if len(r.Resumes()) != p.RetryCount {
+		t.Fatalf("resumes %v before the new session, want %d", since(r, r.Resumes()), p.RetryCount)
+	}
+	r.Refuse(false)
+	r.Plug(false)
+	r.Run(time.Minute)
+	r.Plug(true)
+	r.Run(10 * time.Minute)
+	if r.DrawW() == 0 {
+		t.Fatal("the load did not start again in its new session")
+	}
+	before := len(r.Resumes())
+	again := leaves(r)
+	r.Run(2*p.RetryInterval + time.Minute)
+	resumes := since(r, r.Resumes())
+	if len(resumes) != before+p.RetryCount || resumes[len(resumes)-1] < again {
+		t.Errorf("resumes %v, want %d more after leaving again at %v in a new session", resumes, p.RetryCount, again)
+	}
+	if alert, ok := shownAt(r, again, "not-responding"); !ok || alert != resumes[len(resumes)-1]+p.RetryInterval {
+		t.Errorf("alerted at %v (%v), want a retry interval after the new session's resume %v", alert, ok, resumes[len(resumes)-1]+p.RetryInterval)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: within one session a load that is seen following
+// a command again does not get its count back (the near-miss of the above): it
+// leaves again, is sent no further resume and is alerted at once.
+func TestFollowingAgainWithinASessionDoesNotRestartTheCount(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{})
+	p := r.Params()
+	leaves(r)
+	r.Run(p.RetryInterval + time.Minute)
+	r.Refuse(false)
+	r.Run(time.Minute)
+	if r.DrawW() == 0 {
+		t.Fatal("the load did not follow again")
+	}
+	before := len(r.Resumes())
+	again := leaves(r)
+	r.Run(2*p.RetryInterval + time.Minute)
+	if got := len(r.Resumes()); got != before {
+		t.Errorf("%d resumes after leaving again in the same session, want the %d it had", got, before)
+	}
+	if _, ok := shownAt(r, again, "not-responding"); !ok {
+		t.Errorf("a load that left again with its resumes spent was not alerted")
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load without sessions (a synthetic device
+// type declaring none) gets its count back once it is seen following a command
+// again: it leaves again and is resumed again.
+func TestALoadWithoutSessionsGetsItsCountBackOnceFollowing(t *testing.T) {
+	r := runningOnSurplus(t, rs.Setup{Sessionless: true})
+	p := r.Params()
+	leaves(r)
+	r.Run(p.RetryInterval + time.Minute)
+	r.Refuse(false)
+	r.Run(time.Minute)
+	if r.DrawW() == 0 {
+		t.Fatal("the load did not follow again")
+	}
+	before := len(r.Resumes())
+	again := leaves(r)
+	r.Run(2*p.RetryInterval + time.Minute)
+	resumes := since(r, r.Resumes())
+	if len(resumes) != before+p.RetryCount || resumes[len(resumes)-1] < again {
+		t.Errorf("resumes %v, want %d more after the load followed again and left at %v", resumes, p.RetryCount, again)
+	}
+}

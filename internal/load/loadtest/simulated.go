@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -22,6 +23,10 @@ type Behaviour struct {
 	SelfW float64
 	// Unavailable starts the load unavailable (for example no car plugged in).
 	Unavailable bool
+	// AlternativeW is what the load draws once its alternative means of
+	// reducing its draw is engaged, which a command passed under the binding
+	// "alternative-reduction" does; it is honoured whatever the load refuses.
+	AlternativeW float64
 }
 
 // cmdAt is the level the load follows from a moment on.
@@ -55,6 +60,10 @@ type body struct {
 	ignore float64
 	refuse bool
 	silent time.Time
+	// satisfied: the load reports itself satisfied and draws nothing.
+	satisfied bool
+	// alt: the alternative means is engaged by the latest command passed.
+	alt bool
 }
 
 // Delivery is one command the load received, and when.
@@ -84,6 +93,7 @@ func (m *Simulated) Send(p load.Passed) error {
 	t := m.now()
 	c := p.Command()
 	m.sent = append(m.sent, Delivery{At: t, Cmd: c})
+	m.alt = p.Binding() == core.BindingAlternative
 	if m.refuse {
 		return nil
 	}
@@ -95,8 +105,11 @@ func (m *Simulated) Send(p load.Passed) error {
 
 // drawAt is what the load draws at t.
 func (m *Simulated) drawAt(t time.Time) float64 {
-	if !m.avail {
+	if !m.avail || m.satisfied {
 		return 0
+	}
+	if m.alt {
+		return m.b.AlternativeW
 	}
 	if m.ignore > 0 {
 		return m.ignore
@@ -139,7 +152,7 @@ func (m *Simulated) Report() load.Report {
 	t := m.now()
 	r := m.readAt(t)
 	rep := load.Report{Available: m.avail, Link: m.start.Add(-time.Hour), FailSafeArmed: m.start.Add(-time.Hour),
-		Device: "simulated", LastReport: t, Refused: m.refuse}
+		Device: "simulated", LastReport: t, Refused: m.refuse, Satisfied: m.satisfied}
 	rep.Draw = site.Reading{Value: m.drawAt(r), Received: r}
 	rep.RunState = protect.Stopped
 	if rep.Draw.Value > 0 {
@@ -160,6 +173,14 @@ func (m *Simulated) Plug(available bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.avail = available
+}
+
+// Satisfy makes the load report itself satisfied and draw nothing (for
+// example a car that is full); false lets it follow its commands again.
+func (m *Simulated) Satisfy(satisfied bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.satisfied = satisfied
 }
 
 // Cap limits what the load draws to w, whatever it is offered; zero lifts it.
