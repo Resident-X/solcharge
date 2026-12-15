@@ -45,6 +45,8 @@
 //	Setup.Zone/Start         the site's time zone and the virtual time the rig begins at
 //	Setup.ScheduledRuns/StandingDemands  the standing policy's wall-clock windows for the load
 //	Setup.Storage            instant, blocked, slow or failing state storage; Rig.StorageWrites() the writes begun, Rig.ReleaseStorage() lets a blocked one finish
+//	Setup.Link               the home-automation view over a healthy, blocked, slow or failing link; Rig.LinkPublishes() the publishes tried
+//	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
 //	Rig.SilenceBattery(bool) the site meter delivers the battery's reading no more, the grid's clean
@@ -132,6 +134,18 @@ type Setup struct {
 	// before the loop stops.
 	Storage      Storage
 	StorageDelay time.Duration
+	// Link is the home-automation link the system publishes its view over:
+	// none (the zero value: no view), healthy (every publish succeeds at
+	// once), blocked, slow (each publish takes LinkDelay of virtual time) or
+	// failing. The view is handed every decision as the program hands it. A
+	// blocked or slow publish is released at the rig's cleanup.
+	Link      Link
+	LinkDelay time.Duration
+	// Recording is the site recorder's recording location: none (the zero
+	// value: nothing recorded), healthy, unwritable, blocked (each write waits
+	// until the rig's cleanup) or failing (every write fails). The recorder is
+	// handed every decision beside the view, as the program hands it.
+	Recording Recording
 }
 
 // Energy is energy in watt-hours in the three classes load-caused import is
@@ -202,6 +216,40 @@ const (
 	StorageSlow
 	// StorageFailing fails every write.
 	StorageFailing
+)
+
+// Link is how the home-automation link behaves.
+type Link int
+
+const (
+	// LinkNone is no home-automation view at all.
+	LinkNone Link = iota
+	// LinkHealthy publishes every message at once.
+	LinkHealthy
+	// LinkBlocked never completes a publish until the rig's cleanup.
+	LinkBlocked
+	// LinkSlow completes each publish only after Setup.LinkDelay of virtual
+	// time.
+	LinkSlow
+	// LinkFailing fails every publish.
+	LinkFailing
+)
+
+// Recording is how the site recorder's recording location behaves.
+type Recording int
+
+const (
+	// RecordingNone records nothing.
+	RecordingNone Recording = iota
+	// RecordingHealthy writes every line to the location at once.
+	RecordingHealthy
+	// RecordingUnwritable is a location that cannot be written: a regular
+	// file where the location's directory should be.
+	RecordingUnwritable
+	// RecordingBlocked never completes a write until the rig's cleanup.
+	RecordingBlocked
+	// RecordingFailing fails every write.
+	RecordingFailing
 )
 
 // Observation is what is seen of the load at run time; a zero field is not
