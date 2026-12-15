@@ -1,0 +1,12 @@
+id: SOL-SYNTHETIC-DAY-PARITY.C1
+type: criterion
+title: The artefact's synthetic day is recorded reproducibly from the current build
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A synthetic day is played through the released artefact from its entry point: an installation configuration read from a file, the commissioning check passed against the simulated charger, control of that charger over its own protocol on site readings received over the broker, a restart part-way through, energy accounting in the state file and the home-automation view published over the broker. The day is recorded as the readings the artefact took in, the commands it sent and its energy totals, and the recording holds synthetic data only. The comparison always uses the day the current build plays: a change to the artefact that alters any recorded reading, command or energy total fails a build that affects that code, rather than leaving an older recording compared. Positive: two plays of the same build give identical recordings. Near-miss: a build whose day differs by one command from the last recording fails and names the first differing tick. Boundary: the short-day variant runs in the fast suite within the configured fast-test budget and the full-day variant is marked slow and runs on demand and in the daily run on main (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). Out of scope: recorded site days, which the recorded-day parity comparison already covers, and new scripted scenarios beyond the release rig's existing day.
+links:
+  - target: SOL-SYNTHETIC-DAY-PARITY
+    type: criterion-of
