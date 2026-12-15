@@ -1,9 +1,11 @@
 package reqscenario
 
 import (
+	"errors"
 	"io"
 	"math"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // This file is the harness's adapter: the one file that maps the harness's
@@ -77,10 +80,15 @@ type Rig struct {
 	car       *loadtest.Simulated
 	lp        *loop.Loop
 	every     time.Duration
+	start     time.Time // the virtual time the rig began at
+	store     *storage
 	solar     atomic.Uint64
 	silent    atomic.Bool
 	skew      atomic.Int64
 	tick      func()
+
+	text  string // the installation as parsed, kept so a restart can read it with other values
+	snaps []Accounts
 
 	mu      sync.Mutex
 	binding string
@@ -229,6 +237,12 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 			text = mustReplace(text, anchor, anchor+"    on_draw_w: "+s.OnDrawW+"\n")
 		}
 	}
+	if s.ImportValue != "" {
+		text = setValue(t, text, "import_value", s.ImportValue)
+	}
+	if s.ExportValue != "" {
+		text = setValue(t, text, "export_value", s.ExportValue)
+	}
 	if len(s.Protections) > 0 {
 		keys := make([]string, 0, len(s.Protections))
 		for k := range s.Protections {
@@ -258,28 +272,103 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 			text += "  " + k + ": " + s.Tuning[k] + "\n"
 		}
 	}
+	if s.Zone != "" {
+		if strings.ContainsFunc(s.Zone, unicode.IsControl) {
+			t.Fatalf("zone %q: control characters are not allowed", s.Zone)
+		}
+		text = mustReplace(text, "  zone: UTC\n", "  zone: "+s.Zone+"\n")
+	}
+	text += standingPolicy(t, s)
 	// The installation always declares a state directory (the configuration
 	// requires one); the loop is given what the installation says. Whether a
 	// restart keeps what is in it is the setup's: see Restart.
 	text += "state_dir: " + strconv.Quote(t.TempDir()) + "\n"
-	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery, savedCh: make(chan struct{})}
+	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery, savedCh: make(chan struct{}), start: start}
+	if !s.Start.IsZero() {
+		r.start = s.Start
+	}
 	if r.every == 0 {
 		r.every = 10 * time.Second
 	}
-	inst, rep := config.Parse([]byte(text), s.registry(t))
-	if len(rep) > 0 {
-		t.Fatalf("the synthetic installation: %s", rep.Error())
-	}
-	r.inst = inst
-	r.clk = simsite.NewVirtual(start)
+	r.text = text
+	r.inst = r.parse(text)
+	r.clk = simsite.NewVirtual(r.start)
 	r.sim = simsite.New(r.clk)
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
-	r.car = loadtest.NewSimulated(r.clk.Now, start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
+	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
-		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW})
+		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter})
 	r.sim.Register(r.car)
+	r.store = newStorage(s.Storage, r.clk, s.StorageDelay)
 	r.build()
+	// Cleanups run last in, first out: the storage is released before the loop
+	// stops, which waits on its writer.
+	t.Cleanup(r.store.release)
 	return r
+}
+
+// parse reads installation text through the real configuration path.
+func (r *Rig) parse(text string) *config.Installation {
+	inst, rep := config.Parse([]byte(text), r.setup.registry(r.t))
+	if len(rep) > 0 {
+		r.t.Fatalf("the synthetic installation: %s", rep.Error())
+	}
+	return inst
+}
+
+// setValue sets a top-level site value of the installation text.
+func setValue(t testing.TB, text, key, v string) string {
+	t.Helper()
+	if strings.ContainsFunc(v, unicode.IsControl) {
+		t.Fatalf("%s %s: control characters are not allowed", key, strconv.Quote(v))
+	}
+	re := regexp.MustCompile(`(?m)^  ` + key + `: .*$`)
+	if !re.MatchString(text) {
+		t.Fatalf("the installation has no %s", key)
+	}
+	return re.ReplaceAllLiteralString(text, "  "+key+": "+v)
+}
+
+// standingPolicy renders the setup's scheduled forced runs and standing
+// demands as the installation's standing policy section, for the one load.
+func standingPolicy(t *testing.T, s Setup) string {
+	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 {
+		return ""
+	}
+	entry := func(kind string, i int, w Window, powerKey string) string {
+		for _, v := range append([]string{w.From, w.Until}, w.Days...) {
+			if strings.ContainsFunc(v, unicode.IsControl) || strings.ContainsAny(v, "\"[]") {
+				t.Fatalf("window value %q: control characters, quotes and brackets are not allowed", v)
+			}
+		}
+		text := "    - name: " + kind + strconv.Itoa(i) + "\n      load: car\n      days: [" + strings.Join(w.Days, ", ") +
+			"]\n      from: \"" + w.From + "\"\n      until: \"" + w.Until + "\"\n"
+		if w.PowerW > 0 || powerKey == "power_w" {
+			text += "      " + powerKey + ": " + strconv.FormatFloat(w.PowerW, 'f', -1, 64) + "\n"
+		}
+		if w.TargetKWh > 0 {
+			text += "      target_kwh: " + strconv.FormatFloat(w.TargetKWh, 'f', -1, 64) + "\n"
+		}
+		return text
+	}
+	out, runs, demands := "standing_policy:\n", "", ""
+	if len(s.ScheduledRuns) > 0 {
+		out += "  forced_runs:\n"
+		for i, w := range s.ScheduledRuns {
+			out += entry("run", i, w, "power_w")
+			runs += "    - {load: car, demand: run" + strconv.Itoa(i) + "}\n"
+		}
+	}
+	if len(s.StandingDemands) > 0 {
+		out += "  demands:\n"
+		for i, w := range s.StandingDemands {
+			out += entry("demand", i, w, "minimum_power_w")
+			demands += "    - {load: car, demand: demand" + strconv.Itoa(i) + "}\n"
+		}
+	}
+	// The site-wide priority lists each forced run and demand once, demands
+	// before runs: the order a demand and a run at one rank always had.
+	return out + "  priority:\n" + demands + runs
 }
 
 // build makes the load interface and a loop over it and starts both.
@@ -293,7 +382,7 @@ func (r *Rig) build() {
 	st := &step{r: r, check: check}
 	r.st = st
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: load.Passes{"car": true},
-		Steps: func(string) loop.Step { return st }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute,
+		Steps: func(string) loop.Step { return st }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(),
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
@@ -328,7 +417,7 @@ func (r *Rig) schedule() {
 
 // Params are the thresholds read from the rig's configuration.
 func (r *Rig) Params() Params {
-	c := r.inst.CoreConfig(0, site.Reading{}, start)
+	c := r.inst.CoreConfig(0, site.Reading{}, r.start)
 	// The longest gap a run of surplus survives is the core's own rule,
 	// gap > MaxGap || gap >= Grid.MaxAge (internal/core/site Config.gapBreaks).
 	gap := c.Site.MaxGap
@@ -347,7 +436,7 @@ func (r *Rig) Params() Params {
 		// The configured hysteresis, in watts at the load's voltage, is the
 		// slack the scenarios carry a load with above its start margin; an
 		// on/off kind's controller has no hysteresis of its own.
-		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(0, site.Reading{}, start)
+		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(0, site.Reading{}, r.start)
 	}
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
@@ -367,10 +456,19 @@ func (r *Rig) Params() Params {
 func (r *Rig) SetSurplus(w float64) { r.solar.Store(math.Float64bits(w)) }
 
 // Run advances virtual time by d, the site meter delivering on its cadence.
-func (r *Rig) Run(d time.Duration) { r.clk.Advance(d) }
+// It advances one meter interval at a time and takes a snapshot of the
+// accounts after each ([Rig.Snapshots]).
+func (r *Rig) Run(d time.Duration) {
+	for d > 0 {
+		s := min(d, r.every)
+		r.clk.Advance(s)
+		r.snaps = append(r.snaps, r.Accounts())
+		d -= s
+	}
+}
 
 // Elapsed is the virtual time since the rig began.
-func (r *Rig) Elapsed() time.Duration { return r.clk.Now().Sub(start) }
+func (r *Rig) Elapsed() time.Duration { return r.clk.Now().Sub(r.start) }
 
 // Plug makes the load available or not.
 func (r *Rig) Plug(available bool) { r.car.Plug(available) }
@@ -380,6 +478,9 @@ func (r *Rig) SiteSilent(silent bool) { r.silent.Store(silent) }
 
 // SourceClockOffset makes the site meter's own clock wrong by d.
 func (r *Rig) SourceClockOffset(d time.Duration) { r.skew.Store(int64(d)) }
+
+// Fault makes the load report a fault, or no longer.
+func (r *Rig) Fault(fault bool) { r.car.Fault(fault) }
 
 // Satisfy makes the load report itself satisfied and draw nothing.
 func (r *Rig) Satisfy(satisfied bool) { r.car.Satisfy(satisfied) }
@@ -456,9 +557,40 @@ func (r *Rig) SilenceLoadMeter() { r.car.Silence() }
 // the setup declares: with Setup.Persist the record written before the
 // restart is read back from the installation's declared state directory;
 // without, that directory is lost with the restart and nothing survives.
-func (r *Rig) Restart() {
+func (r *Rig) Restart() { r.restart(r.text) }
+
+// RestartWithValues is [Rig.Restart] with the installation's import and
+// export values (per kilowatt-hour) changed, as written in the installation;
+// an empty one stays as it was. The state directory is the same.
+func (r *Rig) RestartWithValues(importValue, exportValue string) {
+	r.RestartAfter(0, importValue, exportValue)
+}
+
+// RestartAfter is [Rig.RestartWithValues] with the program down for d before
+// it comes back: the load goes on drawing meanwhile, and nothing reads its
+// meter until the program returns.
+func (r *Rig) RestartAfter(d time.Duration, importValue, exportValue string) {
+	text := r.text
+	if importValue != "" {
+		text = setValue(r.t, text, "import_value", importValue)
+	}
+	if exportValue != "" {
+		text = setValue(r.t, text, "export_value", exportValue)
+	}
+	r.restartAfter(d, text)
+}
+
+func (r *Rig) restart(text string) { r.restartAfter(0, text) }
+
+func (r *Rig) restartAfter(down time.Duration, text string) {
+	r.text = text
+	r.inst = r.parse(text)
+	r.store.release()
 	r.lp.Stop()
 	r.tick()
+	if down > 0 {
+		r.clk.Advance(down)
+	}
 	if !r.setup.Persist {
 		// The declared directory does not survive this restart.
 		dir := r.inst.StateDir()
@@ -471,6 +603,63 @@ func (r *Rig) Restart() {
 	}
 	r.car = r.car.Restarted()
 	r.build()
+}
+
+// Accounts is the energy accounts as of the latest decision: the load's and
+// the site's, with the session in progress and the ended ones, beside what
+// the site meter last reported.
+func (r *Rig) Accounts() Accounts {
+	l := r.lp.Ledger()
+	a := Accounts{At: l.At, Load: account(l.Loads["car"]), Site: account(l.Site.Totals), LoadDrawW: r.DrawW()}
+	g := r.sim.Grid().Value
+	a.SiteImportW, a.SiteExportW = math.Max(0, g), math.Max(0, -g)
+	if s, ok := l.Open["car"]; ok {
+		v := session(s)
+		a.Open = &v
+	}
+	for _, s := range l.Sessions {
+		a.Ended = append(a.Ended, session(s))
+	}
+	return a
+}
+
+// Snapshots is the accounts after each step Run took, in order.
+func (r *Rig) Snapshots() []Accounts { return append([]Accounts(nil), r.snaps...) }
+
+// ReportedBindings is the set of binding names the program reports.
+func ReportedBindings() []string {
+	var out []string
+	for _, b := range core.Bindings() {
+		out = append(out, string(b))
+	}
+	return out
+}
+
+func classes(c core.Classes) Energy {
+	return Energy{SolarWh: c.SolarWh, IntendedWh: c.IntendedWh, UnintendedWh: c.UnintendedWh}
+}
+
+func costParts(c core.Cost) CostParts {
+	return CostParts{IntendedImport: c.IntendedImport, UnintendedImport: c.UnintendedImport, Solar: c.Solar}
+}
+
+func byName(m map[core.Binding]float64) map[string]float64 {
+	out := map[string]float64{}
+	for b, w := range m {
+		out[string(b)] = w
+	}
+	return out
+}
+
+func account(t core.Totals) Account {
+	return Account{Today: classes(t.Today), Total: classes(t.Total), TodayCost: costParts(t.TodayCost), TotalCost: costParts(t.TotalCost),
+		TodayMissedWh: t.TodayLosses.MissedWh, TotalMissedWh: t.TotalLosses.MissedWh,
+		TodayUnintendedBy: byName(t.TodayLosses.UnintendedByBinding), TotalUnintendedBy: byName(t.TotalLosses.UnintendedByBinding),
+		TodayMissedBy: byName(t.TodayLosses.MissedByBinding), TotalMissedBy: byName(t.TotalLosses.MissedByBinding)}
+}
+
+func session(s core.Session) SessionRecord {
+	return SessionRecord{Start: s.Start, End: s.End, Energy: classes(s.Energy), Cost: costParts(s.Cost)}
 }
 
 // StateSaved reports whether a state record has been written to the
@@ -620,7 +809,7 @@ func (r *Rig) Changes() []Delivery {
 
 // Epoch is the virtual time the rig began at; every elapsed time a scenario
 // reads is counted from it.
-func (r *Rig) Epoch() time.Time { return start }
+func (r *Rig) Epoch() time.Time { return r.start }
 
 // mustReplace splices repl over the first place old stands in a template, and
 // panics when it stands nowhere, so a setup knob cannot silently do nothing.
@@ -630,3 +819,53 @@ func mustReplace(text, old, repl string) string {
 	}
 	return strings.Replace(text, old, repl, 1)
 }
+
+// storage is the state storage a rig's loop writes through: the program's own
+// write, or one that is blocked, slow or failing, behind the loop's unset-by-
+// default write seam.
+type storage struct {
+	kind  Storage
+	clk   *simsite.Virtual
+	delay time.Duration
+	gate  chan struct{}
+	once  sync.Once
+	calls atomic.Int64
+}
+
+func newStorage(k Storage, clk *simsite.Virtual, delay time.Duration) *storage {
+	return &storage{kind: k, clk: clk, delay: delay, gate: make(chan struct{})}
+}
+
+// write is the write function the loop is given, nil for the program's own.
+func (s *storage) write() func(string, state.File) error {
+	if s.kind == StorageInstant {
+		return nil
+	}
+	return func(dir string, f state.File) error {
+		s.calls.Add(1)
+		switch s.kind {
+		case StorageFailing:
+			return errors.New("the storage failed")
+		case StorageSlow:
+			done := make(chan struct{})
+			s.clk.AfterFunc(s.delay, func() { close(done) })
+			select {
+			case <-done:
+			case <-s.gate:
+			}
+		default:
+			<-s.gate
+		}
+		return state.Write(dir, f)
+	}
+}
+
+// release lets every blocked or slow write finish.
+func (s *storage) release() { s.once.Do(func() { close(s.gate) }) }
+
+// StorageWrites is how many state writes the system has begun through a
+// blocked, slow or failing storage; an instant storage counts none.
+func (r *Rig) StorageWrites() int { return int(r.store.calls.Load()) }
+
+// ReleaseStorage lets every blocked or slow write finish.
+func (r *Rig) ReleaseStorage() { r.store.release() }

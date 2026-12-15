@@ -57,3 +57,5 @@ links:
     type: targets
   - target: REQ-ONE-OFF-LIFETIME-001.C4
     type: targets
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: depends-on

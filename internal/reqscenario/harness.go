@@ -42,9 +42,16 @@
 //	Rig.Reports()            the observations the latest decision reports and does not apply; Decided.Reports each decision's
 //	Rig.RequestStop()        a one-off request to stop the load; Rig.RequestForced(w) to run it at w; Rig.ClearRequest()
 //	Rig.Observe(Observation) characteristics seen of the load at run time
+//	Setup.Zone/Start         the site's time zone and the virtual time the rig begins at
+//	Setup.ScheduledRuns/StandingDemands  the standing policy's wall-clock windows for the load
+//	Setup.Storage            instant, blocked, slow or failing state storage; Rig.StorageWrites() the writes begun, Rig.ReleaseStorage() lets a blocked one finish
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
 //	Rig.SilenceBattery(bool) the site meter delivers the battery's reading no more, the grid's clean
+//	Rig.Fault(bool)          the load reports a fault
+//	Rig.Accounts()           the energy accounts as of the latest decision; Rig.Snapshots() after each Run step
+//	ReportedBindings()       the binding names the program reports
+//	Rig.RestartWithValues(i, e)  a restart with the import and export values changed
 //	Rig.Satisfy(bool)        the load reports itself satisfied
 //	Setup.ImportLimitW       the site's import limit, a hard limit from the installation
 //	Setup.Protections        the installation's tightening of the load's declared device protections
@@ -107,7 +114,95 @@ type Setup struct {
 	// load's on draw in watts, overriding the device type's declared one in
 	// either direction.
 	OnDrawW string
+	// ImportValue and ExportValue are the installation's value of a
+	// kilowatt-hour imported and exported; the defaults are the template's.
+	ImportValue, ExportValue string
+	// Zone is the site's time zone as the installation names it (an IANA
+	// name); empty is UTC. Start is the virtual time the rig begins at; zero
+	// is the harness's default.
+	Zone  string
+	Start time.Time
+	// ScheduledRuns are the standing policy's scheduled forced runs for the
+	// load, and StandingDemands its standing demands (PowerW the minimum
+	// power; the demand may carry a TargetKWh), rendered through the installation's real parse.
+	ScheduledRuns, StandingDemands []Window
+	// Storage is how the system's state storage behaves: instant (the zero
+	// value), blocked, slow (each write takes StorageDelay of virtual time)
+	// or failing. A blocked or slow write is released at the rig's cleanup,
+	// before the loop stops.
+	Storage      Storage
+	StorageDelay time.Duration
 }
+
+// Energy is energy in watt-hours in the three classes load-caused import is
+// reported in.
+type Energy struct{ SolarWh, IntendedWh, UnintendedWh float64 }
+
+// Sum is the energy of all three classes.
+func (e Energy) Sum() float64 { return e.SolarWh + e.IntendedWh + e.UnintendedWh }
+
+// CostParts is money in the components it is reported in.
+type CostParts struct{ IntendedImport, UnintendedImport, Solar float64 }
+
+// Account is one load's or the site's energy, cost and losses, for the local
+// day so far and in total. The By maps are keyed by binding name.
+type Account struct {
+	Today, Total         Energy
+	TodayCost, TotalCost CostParts
+	TodayMissedWh        float64
+	TotalMissedWh        float64
+	TodayUnintendedBy    map[string]float64
+	TotalUnintendedBy    map[string]float64
+	TodayMissedBy        map[string]float64
+	TotalMissedBy        map[string]float64
+}
+
+// SessionRecord is one session's energy by class and its cost; End is zero
+// while it is open.
+type SessionRecord struct {
+	Start, End time.Time
+	Energy     Energy
+	Cost       CostParts
+}
+
+// Accounts are the energy accounts as of a decision, with what the site meter
+// last reported beside them.
+type Accounts struct {
+	At         time.Time
+	Load, Site Account
+	// Open is the load's session in progress, nil when none; Ended are its
+	// ended sessions, the latest last.
+	Open  *SessionRecord
+	Ended []SessionRecord
+	// SiteImportW and SiteExportW are the site meter's latest reported grid
+	// import and export; LoadDrawW is what the load truly draws.
+	SiteImportW, SiteExportW, LoadDrawW float64
+}
+
+// Window is a standing entry's wall-clock window: on Days (mon to sun), from
+// From to Until (hh:mm) in the site's zone, at PowerW.
+type Window struct {
+	Days        []string
+	From, Until string
+	PowerW      float64
+	// TargetKWh, above zero, is a standing demand's energy target in kWh.
+	TargetKWh float64
+}
+
+// Storage is how the state storage behaves.
+type Storage int
+
+const (
+	// StorageInstant writes at once, as the program does.
+	StorageInstant Storage = iota
+	// StorageBlocked never completes a write until released.
+	StorageBlocked
+	// StorageSlow completes each write only after Setup.StorageDelay of
+	// virtual time.
+	StorageSlow
+	// StorageFailing fails every write.
+	StorageFailing
+)
 
 // Observation is what is seen of the load at run time; a zero field is not
 // observed.
@@ -141,6 +236,8 @@ type LoadModel struct {
 	// ActualOnW is what an on/off load really draws while it runs, whatever
 	// on draw it declares; zero draws the declared one.
 	ActualOnW float64
+	// EnergyMeter makes each report of the load carry its cumulative energy.
+	EnergyMeter bool
 }
 
 // Params are the thresholds the configuration gives the decision.

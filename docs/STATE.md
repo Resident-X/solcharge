@@ -34,6 +34,35 @@ when an open session's load was first seen unavailable, so a gap shorter than `s
 load, start, end and reason). A missing or unreadable record restarts counting
 from zero, which the system reports once in its log.
 
+The binding constraint names a loss is filed under (the keys of the by-binding
+unintended import and missed surplus) are these, and no others:
+
+- `stale-measurements`
+- `unavailable`
+- `no-sustained-surplus`
+- `latest-measurement`
+- `rise-hysteresis`
+- `load-maximum`
+- `unconfirmed-change`
+- `underdraw-headroom`
+- `awaiting-load-reading`
+- `import-cap`
+- `import-cut`
+- `cycling-house-load`
+- `request`
+- `scheduled-run`
+- `no-demand`
+- `device-protection`
+- `alternative-reduction`
+- `lost-link`
+- `fault`
+- `fail-safe-unconfirmed`
+- `guaranteed-draw-first`
+- `higher-ranked-demand`
+- `shared-rank`
+- `waiting-for-give-way`
+- `one-change-per-step`
+
 ## The demand-windows section
 
 `sections.demand-windows.<load>` is the record of each standing demand's and

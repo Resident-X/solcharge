@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 )
@@ -66,6 +67,13 @@ const (
 	ruleStandClamp
 	ruleScheduledRun
 	ruleNoDemand
+	ruleAllocated
+	ruleAllocAwaiting
+	ruleAllocGuaranteed
+	ruleAllocHigher
+	ruleAllocShared
+	ruleAllocGiveWay
+	ruleOneChange
 	// ruleEnd is one past the last rule: each rule before it has an entry.
 	ruleEnd
 )
@@ -96,6 +104,7 @@ type lowerCtx struct {
 	// load's own draw is fresh, the guaranteed draw, the level a forced run of
 	// it is held at, and when the data went stale.
 	cmdW         float64
+	alloc        Allocation
 	noDemand     bool
 	drawFresh    bool
 	allowanceW   float64
@@ -147,6 +156,14 @@ func staleRule(c lowerCtx) rule {
 func restartHold(b Binding) func(lowerCtx) rule {
 	return func(c lowerCtx) rule {
 		return rule{on: c.next.restartPending() && c.next.Restart == b, w: c.cfg.Load.FloorW}
+	}
+}
+
+// allocCeiling is the allocator's ceiling on the load, in force while the
+// allocator names this wait as what holds the load back.
+func allocCeiling(w allocate.Wait) func(lowerCtx) rule {
+	return func(c lowerCtx) rule {
+		return rule{on: c.alloc.Set && c.alloc.Wait == w, w: c.alloc.CeilW}
 	}
 }
 
@@ -214,6 +231,17 @@ func init() {
 		// No standing demand covers the time: off, within the protections below.
 		{rule: ruleNoDemand, binding: BindingNoDemand, phase: phasePropose,
 			lower: func(c lowerCtx) rule { return rule{on: c.noDemand, w: 0} }},
+		// The cross-load allocator's ceiling, named by what holds the load back
+		// (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST).
+		{rule: ruleAllocAwaiting, binding: BindingAwaitingLoadReading, phase: phasePropose, lower: allocCeiling(allocate.WaitAwaiting)},
+		{rule: ruleAllocGuaranteed, binding: BindingGuaranteedDraw, phase: phasePropose, lower: allocCeiling(allocate.WaitGuaranteed)},
+		{rule: ruleAllocHigher, binding: BindingHigherRank, phase: phasePropose, lower: allocCeiling(allocate.WaitPriority)},
+		{rule: ruleAllocShared, binding: BindingSharedRank, phase: phasePropose, lower: allocCeiling(allocate.WaitShared)},
+		{rule: ruleAllocGiveWay, binding: BindingGiveWay, phase: phasePropose, lower: allocCeiling(allocate.WaitGiveWay)},
+		{rule: ruleAllocated, binding: BindingLatest, phase: phasePropose, lower: allocCeiling(allocate.WaitNone)},
+		// A raise or start the loop holds back for the one change a step allows
+		// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+		{rule: ruleOneChange, binding: BindingOneChange, phase: phaseRecord},
 		// Device protections, then one-off requests, then the standing policy's
 		// scheduled forced runs (a request outranks a scheduled run).
 		{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},

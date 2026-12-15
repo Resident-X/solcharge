@@ -564,3 +564,28 @@ func TestScheduledForcedRunIgnoresAOneOffTarget(t *testing.T) {
 		t.Errorf("a forced run with a reached one-off target: %+v", o)
 	}
 }
+
+// REQ-DEMANDS-ON-ONE-LOAD-001.C1, .C2: a load with several active demands is
+// governed by one of them, so its allowances never add; when it reaches its
+// target the next unmet demand governs at its own rank and allowance.
+func TestAllowancesDoNotAddAndTheNextDemandTakesOverAtItsRank(t *testing.T) {
+	win := sched("00:00", "00:00", time.Monday)
+	hi := demand.Entry{Name: "hi", Kind: demand.KindDemand, Rank: 1, Schedule: win, MinW: 1500, TargetWh: 1000}
+	lo := demand.Entry{Name: "lo", Kind: demand.KindDemand, Rank: 2, Schedule: win, MinW: 2500, Group: "g", Weight: 3}
+	at := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	got := demand.Resolve(time.UTC, []demand.Entry{hi, lo}, nil, at)
+	if got.Entry != "hi" || got.AllowanceW != 1500 || got.Rank != 1 || got.Weight != 1 {
+		t.Errorf("two active demands: %+v, want the higher-ranked one alone, at 1500 W, not 4000 W", got)
+	}
+	// Boundary: one watt-hour short of the target, the first still governs;
+	// at the target, the next takes over at its own rank, group, weight and allowance.
+	occ := map[string]demand.Occurrence{"hi": {Start: at.Truncate(24 * time.Hour), EnergyWh: 999}}
+	if got = demand.Resolve(time.UTC, []demand.Entry{hi, lo}, occ, at); got.Entry != "hi" {
+		t.Errorf("just short of the target: %+v, want the first demand", got)
+	}
+	occ["hi"] = demand.Occurrence{Start: at.Truncate(24 * time.Hour), EnergyWh: 1000}
+	got = demand.Resolve(time.UTC, []demand.Entry{hi, lo}, occ, at)
+	if got.Entry != "lo" || got.AllowanceW != 2500 || got.Rank != 2 || got.Group != "g" || got.Weight != 3 {
+		t.Errorf("at the target: %+v, want the next demand at its own rank, share group and 2500 W allowance", got)
+	}
+}

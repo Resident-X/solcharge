@@ -129,6 +129,15 @@ type gateState struct {
 	inForce Command
 	rec     core.Record
 	lostW   float64
+	// anchor is when the load was last seen connected, whose decision commanded
+	// it, which its device fail-safe time runs from; known says one was seen. A
+	// load first seen lost has none, and is timed from that first sight
+	// ([core.Config.LostCount]).
+	anchor time.Time
+	known  bool
+	// countedW is the draw the load was last counted at against the site's
+	// hard limit.
+	countedW float64
 }
 
 // view is one load as one pass sees it.
@@ -140,6 +149,7 @@ type view struct {
 	// drawW is its latest fresh draw, zero where stale; countW its latest
 	// plausible draw, fresh or not, as the hard limits count it.
 	drawW, countW float64
+	measured      bool // countW is a plausible reading
 	countedA      float64
 }
 
@@ -271,10 +281,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		if v.drawFresh {
 			v.drawW = v.rep.Draw.Value
 		}
-		if r := v.rep.Draw; !r.Received.IsZero() && !r.Received.After(now) && r.Value >= v.cfg.Load.Draw.Min &&
-			r.Value <= v.cfg.Load.Draw.Max {
-			v.countW = r.Value
-		}
+		v.countW, v.measured = v.cfg.PlausibleDraw(v.rep.Draw, now)
 		st := &f.gate[i]
 		if st.rec.Protect.Begun.IsZero() && !st.rec.Lost {
 			st.inForce = offOf(v.cfg.Levels())
@@ -287,7 +294,19 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		if st.rec.Lost && !returning {
 			st.lostW, st.inForce = st.inForce.draw(), offOf(v.cfg.Levels())
 		}
-		v.countedA = f.inst.AmpsAt(i, math.Max(math.Max(st.inForce.draw(), st.lostW), v.countW), v.rep.Voltage, now)
+		if !st.rec.Lost {
+			st.anchor, st.known = now, true
+		} else if st.anchor.IsZero() {
+			st.anchor = now
+		}
+		countedW := math.Max(math.Max(st.inForce.draw(), st.lostW), v.countW)
+		if st.rec.Lost {
+			// REQ-LOST-LOAD-001.C2: the decision step's own count
+			// ([core.Config.LostCount]).
+			countedW = v.cfg.LostCount(math.Max(st.inForce.draw(), st.lostW), st.known, st.anchor, v.rep.Draw, now)
+		}
+		st.countedW = countedW
+		v.countedA = f.inst.AmpsAt(i, countedW, v.rep.Voltage, now)
 		p.totalA += v.countedA
 		p.loads[i] = v
 	}

@@ -3,14 +3,30 @@ type: deliverable
 category: solution
 title: Accounting clauses the core's own tests left unproven are proven by scenarios
 status: active
-version: 1
-text: |-
-  Restores eleven requirement criteria on import conservation, loss, missed surplus, cost, the session record and intended import, whose attestation found only the core's ledger tests behind them, with the code already behaving correctly. The work is black-box scenarios and day runs.
+version: 2
+text: |
+  Restores eleven requirement criteria on import conservation, loss, missed surplus, cost, the session record and intended import, whose attestation found only the core's ledger tests behind them, with the code already behaving correctly. The work is black-box scenarios on the requirement-scenario harness, for one controlled load. The clauses that need more than one controlled load (import conservation for any number of loads; missed surplus bounded by the summed room of the eligible loads and filled in priority order) are proven by a separate leaf that waits on multi-load configuration, because this build refuses a file with more than one controlled load; that leaf also proves that a load asked to stop by a one-off request counts no missed surplus, because no one-off request reaches the running program's accounting until the home-automation request entry exists.
 
-  Scope boundary: no new behaviour; scenario tests only.
-rationale: |-
+  Scope boundary: no new control or accounting behaviour; scenario tests, harness extensions and one documentation list only. A scenario that exposes a defect is fixed in the same change.
+
+  Outside of the behaviour: readings and requests go in through the harness; what comes out is the decision (command, binding, reason) and the ledger the running loop reports, read every interval. Reading the persisted state file is rejected (written only once per write interval, so it cannot show the per-interval bound), and so are the day-runner package (it exposes core types) and a second rig (it would duplicate the harness).
+
+  Placement (extend the existing harness seam, no new seam, no production behaviour change):
+  - The harness gains harness-owned accounting views over the loop's reported ledger: per load and for the site, today and total energy by class (solar, intended import, unintended import), cost components, missed surplus, unintended import and missed surplus keyed by binding name, and open and ended sessions with their classes and cost. A snapshot is taken after each run step so a scenario can check every interval. The harness also exports the documented set of binding names and the site meter's reported import and export. Only the adapter file imports the core or the loop; the views are keyed by string and carry no core type.
+  - Setup additions go through the real configuration path: import and export values, a standing demand (window, minimum power and energy target), a scheduled forced run, and a restart with changed values that keeps the same state directory (today a restart rebuilds from the same installation). One-off requests are not used for accounting cases: the harness adds them only to the decision's inputs, and the loop's accounting never sees them.
+  - The simulated load gains a fault verb, reported through the driver's existing fault path, and a cumulative energy meter on every report, so a standing demand's energy target can be met.
+  - Scenarios go in one file per requirement, following the existing case-table convention.
+  - The documented binding set: the energy section of the state documentation lists every binding name, and a test checks that list matches the set the program reports; REQ-LOSS-BY-CONSTRAINT-001.C1 is judged against that list.
+  - The stale comment in the loop saying every load counts as able to take surplus until a demand model exists is corrected in passing.
+
+  Settled meanings:
+  - "At its minimum power" (intended import) means guaranteed draw: a standing minimum-power allowance or a scheduled forced run. The near-miss is a surplus-only load held at its floor, whose import stays unintended.
+  - A change of the configured import or export value takes effect when the program starts with the new values: totals persisted before the restart keep their cost, and energy found after the restart (drawn while the program was down, or recovered from the device meter) is priced at the new values. The owner confirmed this reading on 2026-12-16.
+  - Session scenarios do not pin when a session ends after the load becomes unavailable; that timing is changing under multi-load sessions.
+  - "At its target" (no missed surplus) means a standing demand whose energy target is met; a load that reports itself satisfied is the "drawing less by its own choice" case.
+rationale: |
   ## Why
-  The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The work shipped short against TSK-REQUIREMENT-SCENARIOS and is restored here.
+  The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The requirement-scenario work shipped short of them, and they are restored here. The parts that need a second controlled load were split to their own leaf because the shipped configuration refuses a second load.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -42,3 +58,11 @@ links:
     type: targets
   - target: REQ-INTENDED-IMPORT-001.C4
     type: targets
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 69e9a6b893df0ccaec37dead346b1b64c887fd5c58352ede66e21832c6ca3b28
+  gating_profile: ""

@@ -24,6 +24,7 @@ on:
       - internal/commission/*
       - internal/config/*
       - internal/core/*
+      - internal/core/allocate/*
       - internal/core/calendar/*
       - internal/core/continuous/*
       - internal/core/demand/*

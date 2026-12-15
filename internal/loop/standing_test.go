@@ -1,6 +1,7 @@
 package loop_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,16 @@ import (
 
 // windowText is the fixture with its load's standing policy. 2026-06-01 is a
 // Monday and London is on summer time, so t0 is 11:00 local.
-func windowText(policy string) string { return fixture + "standing_policy:\n" + policy }
+func windowText(policy string) string {
+	text := fixture + "standing_policy:\n" + policy
+	for _, m := range regexp.MustCompile(`- name: ([^\n]+)\n\s+load: ([^\n]+)\n`).FindAllStringSubmatch(policy, -1) {
+		if !strings.Contains(text, "  priority:") {
+			text += "  priority:\n"
+		}
+		text += "    - {load: " + m[2] + ", demand: " + m[1] + "}\n"
+	}
+	return text
+}
 
 const freePower = `  forced_runs:
     - name: free power
@@ -22,7 +32,6 @@ const freePower = `  forced_runs:
       days: [mon]
       from: "11:30"
       until: "12:30"
-      rank: 1
       power_w: 3000
 `
 
@@ -106,7 +115,6 @@ const targeted = `  demands:
       days: [mon]
       from: "11:30"
       until: "15:00"
-      rank: 1
       minimum_power_w: 1500
       target_kwh: 1
 `
@@ -207,7 +215,6 @@ const durationRun = `  forced_runs:
       days: [mon]
       from: "11:30"
       until: "12:30"
-      rank: 1
       power_w: 3000
       bound: duration
       duration: 10m
@@ -269,7 +276,6 @@ const shortRun = `  forced_runs:
       days: [mon]
       from: "11:30"
       until: "11:35"
-      rank: 1
       power_w: 3000
 `
 

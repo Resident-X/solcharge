@@ -56,9 +56,16 @@ type Entry struct {
 	// Name identifies the entry; it is unique among the load's entries.
 	Name string
 	Kind Kind
-	// Rank orders entries: 1 is the highest, and equal ranks are allowed.
-	// Equal ranks keep the order they are listed in.
+	// Rank is the entry's place in the standing policy's one ordered priority
+	// list, 1 the highest (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+	// Equal ranks exist only among the members of one share group, and keep the
+	// order they are listed in.
 	Rank int
+	// Group names the share group the entry belongs to, empty for none, and
+	// Weight its share of the group's spare surplus, zero taken as one. Weights
+	// affect only spare surplus, never guaranteed draw.
+	Group  string
+	Weight float64
 	// Schedule is when the entry applies: its days (each the day the span
 	// starts on) and its wall-clock window in the site's zone.
 	Schedule calendar.Weekly
@@ -142,6 +149,10 @@ func (e Entry) Check(lim Limits) error {
 		return fmt.Errorf("no days: list the days it applies to")
 	case e.Rank < 1:
 		return fmt.Errorf("rank %d: it must be a whole number from 1 up, 1 the highest", e.Rank)
+	case math.IsNaN(e.Weight) || math.IsInf(e.Weight, 0) || e.Weight < 0:
+		return fmt.Errorf("weight %v: it must be a number above zero", e.Weight)
+	case e.Group == "" && e.Weight != 0:
+		return fmt.Errorf("weight %v: a weight is for a member of a share group", e.Weight)
 	}
 	inRange := func(what string, w float64) error {
 		if math.IsNaN(w) || w < lim.FloorW || w > lim.MaxW {
@@ -293,6 +304,13 @@ type Outcome struct {
 	// AllowanceW is the guaranteed draw a demand entitles: its minimum power,
 	// zero for surplus only.
 	AllowanceW float64
+	// Rank, Group and Weight are the governing entry's place in the priority
+	// list, its share group and its weight (one where unset): the load's rank
+	// is that of the demand it currently serves
+	// (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). Zero Rank for none.
+	Rank   int
+	Group  string
+	Weight float64
 	// RunW is a scheduled forced run's set power, zero when none governs.
 	RunW float64
 	// EndsAt is when the governing entry's window ends, zero for none.
@@ -386,6 +404,10 @@ func ResolveWith(loc *time.Location, entries []Entry, occ map[string]Occurrence,
 			continue
 		}
 		out.Entry, out.Kind, out.EndsAt = e.Name, e.Kind, end
+		out.Rank, out.Group, out.Weight = e.Rank, e.Group, e.Weight
+		if out.Weight == 0 {
+			out.Weight = 1
+		}
 		if e.Kind == KindRun {
 			out.RunW = e.PowerW
 		} else {
