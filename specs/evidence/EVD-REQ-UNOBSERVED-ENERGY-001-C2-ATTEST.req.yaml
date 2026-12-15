@@ -2,17 +2,19 @@ id: EVD-REQ-UNOBSERVED-ENERGY-001-C2-ATTEST
 type: evidence
 title: Attestation of REQ-UNOBSERVED-ENERGY-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T21:31:36Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNOBSERVED-ENERGY-001.C2","synthesised_at":"2026-12-14T21:31:36.543115Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT","kind":"solution","state":"satisfied","status":"active","artifact_version":"03d8c175cfe2b984da7a1938d61a0ec5366d5ac2"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Both clauses of the criterion (unobserved energy is import and never solar; intended only up to a guaranteed draw in force throughout the gap) have positive, near-miss and boundary cases at the ledger's accounting entry point and in the end-to-end accounting day; the blind refute pass found none missing, and the one soft spot (no direct solar assertion on the stale-meter path) was closed with a test.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program). The in-force-throughout clause rests on core package unit tests; the daemon-played day never exercises a guarantee that lapses inside the gap. Missing: intended only up to a guaranteed draw in force throughout the gap: missing guarantee lapsing mid-gap near-miss and boundary exist only in core unit tests; none in the daemon day or a scenario
 links:
   - target: REQ-UNOBSERVED-ENERGY-001.C2
     type: satisfies

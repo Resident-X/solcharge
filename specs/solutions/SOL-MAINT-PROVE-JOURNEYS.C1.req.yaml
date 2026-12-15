@@ -1,0 +1,13 @@
+id: SOL-MAINT-PROVE-JOURNEYS.C1
+type: criterion
+title: The journeys withdrawn from attestation are each walked end to end
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+scope: proof only; no behaviour change
+text: |-
+  An end-to-end demonstration walks each withdrawn journey and shows the outcome the criterion states (JRN-CONFIGURE-SITE-001.C8, JRN-REVIEW-ENERGY-001.C3, JRN-TUNE-CONTROL-001.C3, JRN-TUNE-CONTROL-001.C4, JRN-UNATTENDED-DAY-001.C2).
+links:
+  - target: SOL-MAINT-PROVE-JOURNEYS
+    type: criterion-of

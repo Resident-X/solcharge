@@ -2,11 +2,11 @@ id: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS.C4
 type: criterion
 title: The boundary rule is stated where every attestation path reads it
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: inspection
-text: |
-  The project's agent guide states, under its rules, that a requirement, obligation or journey criterion attests only on proof through the outside of the behaviour it states, per DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, and the session-start attestation sweep names that decision. Scope: agent guide and the start-work skill.
+text: |-
+  The project's agent guide states, under its rules, that a requirement, obligation or journey criterion attests only on proof through the outside of the behaviour it states, per DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, naming each kind of outside and the positive, near-miss and boundary cases; the session-start attestation sweep and the per-build attestation step name that decision, and neither judges against the superseded verification-levels rule. Scope: agent guide, the start-work skill and the stage0-build skill.
 links:
   - target: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS
     type: criterion-of

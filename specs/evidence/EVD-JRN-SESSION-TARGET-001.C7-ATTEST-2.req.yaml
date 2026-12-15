@@ -1,0 +1,20 @@
+id: EVD-JRN-SESSION-TARGET-001.C7-ATTEST-2
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C7","synthesised_at":"2026-12-15T05:46:44.041791Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: draw below offer kept at floor, not off/restarted -> internal/reqscenario/req_underdraw_test.go::TestTaperingLoadIsNeverSwitchedOffForTakingLess. Black-box scenario has positive, near-miss (within tolerance) and boundary (1 W under floor, 1 W) cases, plus the inverse case that a non-taking load is still switched off.
+links:
+  - target: JRN-SESSION-TARGET-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

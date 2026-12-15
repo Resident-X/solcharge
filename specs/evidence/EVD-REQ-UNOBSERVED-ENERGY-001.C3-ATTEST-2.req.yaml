@@ -1,0 +1,20 @@
+id: EVD-REQ-UNOBSERVED-ENERGY-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-UNOBSERVED-ENERGY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNOBSERVED-ENERGY-001.C3","synthesised_at":"2026-12-15T05:46:46.743212Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: persistence), blind refute pass upheld. Proof per clause: each unaccountable interval of a meterless device reported with start and end, bound threshold -> internal/core/stale_interval_test.go::TestGapIsReportedExactlyWhenTheStretchExceedsTheBound (inside, at, past, an hour); internal/core/ledger_gaps_test.go::TestReportedGapIntervalIsTheGapsActualStartAndEnd; reported gaps survive a restart -> internal/core/ledger_gaps_test.go::TestReportedGapsOfAMeterlessDeviceSurviveARestart. Near-miss, boundary and past-bound cases plus actual start/end and restart persistence exist at the ledger's public output; no scenario harness covers accounting reports, so this is the available outside.
+links:
+  - target: REQ-UNOBSERVED-ENERGY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,20 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C1-ATTEST-2
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C1","synthesised_at":"2026-12-15T05:46:42.581912Z","entries":[{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: configuration), blind refute pass upheld. Proof per clause: invalid config does not start control -> cmd/solcharge/main_test.go::TestRunRefusesWhatValidateRefuses; each invalid item reported -> internal/config/config_test.go::TestEveryProblemInOneReport; valid config accepted (near-miss) -> cmd/solcharge/main_test.go::TestRunControlsThroughDrivers. The program is run against an invalid file: it refuses, makes no driver, and reports the same items as validate; the valid example runs.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

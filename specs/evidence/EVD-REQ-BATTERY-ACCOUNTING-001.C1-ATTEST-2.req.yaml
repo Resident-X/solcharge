@@ -1,0 +1,20 @@
+id: EVD-REQ-BATTERY-ACCOUNTING-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-BATTERY-ACCOUNTING-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-ACCOUNTING-001.C1","synthesised_at":"2026-12-15T05:46:45.259368Z","entries":[{"input_id":"SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"87eb3efc7f76789286f44c0d151b7f7eeb15da40"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: battery-cover energy never counted as solar -> internal/scenariorun/battery_test.go::TestBatteryCoverIsNeverSolarAndReportedPerLoad, TestNoBatteryNoCover. Scenario run over generated battery sites checks every decision interval against an independent meter bound, with a no-battery near case.
+links:
+  - target: REQ-BATTERY-ACCOUNTING-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

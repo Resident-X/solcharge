@@ -2,17 +2,19 @@ id: EVD-REQ-IMPORT-CUT-001.C3-ATTEST
 type: evidence
 title: Attestation of REQ-IMPORT-CUT-001.C3
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:32:22Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CUT-001.C3","synthesised_at":"2026-12-14T11:32:22.284099Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-IMPORT-CUT-001.C3. Intent: a cut brings the balance to the export margin and no further, and no repeat cut for the same import within the response time. Composition: SOL-CORE-CUTS-CAPS-HOLDS, TSK-CORE-PARITY. Intent fit: TestImportCutOnTheFirstMeasurementShowingIt, TestNoCutOnExportInsideTheMarginOrEntitledImport, TestHouseStepDuringARiseIsCutWithoutOvershoot, TestSteadyUnderdrawIsCutOnceToTheMarginLevel at the decision boundary (positive, near-miss, margin level exactly), plus continuous.TestCutNotRepeatedForTheSameImport and TestCutForgetsACommandOnceTheResponseTimeHasPassed. Scope boundary: none. Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Both clauses rest on core package tests; no reqscenario exists for cuts or overshoot. Missing: cut brings balance to export margin and no further: missing no black-box scenario; no repeat cut within declared response time: missing no black-box scenario
 links:
   - target: REQ-IMPORT-CUT-001.C3
     type: satisfies

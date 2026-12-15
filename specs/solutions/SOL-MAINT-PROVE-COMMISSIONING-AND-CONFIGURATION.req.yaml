@@ -1,0 +1,37 @@
+id: SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION
+type: deliverable
+category: solution
+title: The commissioning and configuration clauses proven only inside their packages are proven through a commissioning run and the configuration given
+status: active
+version: 1
+text: |-
+  Restores 5 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (REQ-COMMISSIONING-CHECK-001.C1, REQ-COMMISSIONING-CHECK-001.C10, REQ-COMMISSIONING-CHECK-001.C7, REQ-COMMISSIONING-VALIDITY-001.C2, REQ-DEVICE-DECLARATION-001.C3). Commissioning and configuration criteria withdrawn from attestation get the near-miss and boundary cases through a commissioning run against a simulated device and through the configuration the program is given, so they can be attested again. No new behaviour: a test or demonstration that exposes a defect is fixed in the same change, and a criterion leaves this work once it is attested on that proof.
+
+  Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task.
+rationale: |-
+  ## Why
+  The 2026-12-15 re-judge withdrew these attestations against the verification rule for requirements, and no open work covered them, so without this they would be a gap count and not work. Remediation of work that shipped short belongs in the maintenance lane.
+
+  ## Judged shortfalls
+  - REQ-COMMISSIONING-CHECK-001.C1: The commissioning run against the simulated charger covers pass and fail, but no case sits just inside or exactly at the declared response time or resolution, so whether the threshold itself counts is unproven.
+  - REQ-COMMISSIONING-CHECK-001.C10: Commissioning run against a simulated charger is the right outside, but the tolerance clause has only a clear pass and a gross-fail case, no near-miss or boundary at the configured tolerance.
+  - REQ-COMMISSIONING-CHECK-001.C7: The commissioning run against the simulated charger shows agreement and one gross disagreement only; no near-miss or boundary case at the configured tolerance.
+  - REQ-COMMISSIONING-VALIDITY-001.C2: Coverage predicate cases are good, but the clause 'until the check is run again' is never shown through a commissioning run; the restart test runs only an unchanged config.
+  - REQ-DEVICE-DECLARATION-001.C3: Positive (63) and near-miss (81) exist through configuration, but the boundary at the standard's own ceiling (80 A accepted) and the recorded-ground clause are not proven.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C10
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: REQ-DEVICE-DECLARATION-001.C3
+    type: targets

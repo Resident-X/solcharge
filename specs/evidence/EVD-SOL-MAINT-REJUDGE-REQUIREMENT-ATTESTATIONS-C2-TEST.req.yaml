@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:52:06.703137Z"
+artifact:
+  kind: external
+  reference: 'engine-command: ./engine/staircase gaps'
+  artifact_version: 2c3117482b6115ee0251812a0623e853227b01ea
+attested_by: crun-7acab68037ee6b00
+links:
+  - target: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS.C2
+    type: satisfies

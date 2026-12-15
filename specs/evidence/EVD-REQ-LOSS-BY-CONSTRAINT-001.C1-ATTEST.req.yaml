@@ -2,17 +2,19 @@ id: EVD-REQ-LOSS-BY-CONSTRAINT-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-LOSS-BY-CONSTRAINT-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:32:22Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-LOSS-BY-CONSTRAINT-001.C1","synthesised_at":"2026-12-14T11:32:22.351982Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-LOSS-BY-CONSTRAINT-001.C1. Intent: each decision for each load names exactly one binding from a documented set. Composition: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS, TSK-ENERGY-ACCOUNTING. Intent fit: Decision.Binding is a single value; TestEveryDecisionNamesOneDocumentedBinding, requests_test documented-set check across request paths, TestLedgerKeysAreDecisionBindings, documented list test in ledger_linked_test, and undocumented values fall to fail-safe in the ledger. Scope boundary: none. Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Evidence is core-package unit tests and a ledger documented-list test, not scenarios at the decision boundary. Missing: each decision names exactly one binding from documented set: missing no black-box scenario over decision outputs
 links:
   - target: REQ-LOSS-BY-CONSTRAINT-001.C1
     type: satisfies

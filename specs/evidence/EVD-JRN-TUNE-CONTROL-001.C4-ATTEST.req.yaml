@@ -2,11 +2,11 @@ id: EVD-JRN-TUNE-CONTROL-001.C4-ATTEST
 type: evidence
 title: Attestation of JRN-TUNE-CONTROL-001.C4
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-15T02:50:26Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C4","synthesised_at":"2026-12-15T02:50:26.264535Z","entries":[{"input_id":"SOL-BENCH-RECORDED-DAY-COMPARISON","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad13f68c9a155f053cb22a836fb976e9d7fd17b0"},{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none. Ranking is judged on net cost; the criterion does not require more.
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: journey). No end-to-end demonstration that generated scenarios and recorded days rank a change the same way; only bench.Judge is tested on hand-built reports (internal/bench/bench_test.go::TestJudgeAgreesOnTheSameRankingAndNamesADifference), not a benchmark run over both sets. Missing: generated set ranks changes like real days when available: missing end-to-end run of the benchmark over generated and recorded days
 links:
   - target: JRN-TUNE-CONTROL-001.C4
     type: satisfies

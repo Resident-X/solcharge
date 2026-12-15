@@ -1,0 +1,13 @@
+id: SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE.C1
+type: criterion
+title: The program-level, restart and mechanical-gate clauses proven only inside their packages are proven by running the program
+status: active
+version: 1
+measurement_type: binary
+verification: test
+scope: proof only; no behaviour change
+text: |-
+  Running the program or tool, restarting it, or running the gate shows each withdrawn clause with its positive, near-miss and boundary cases (OBL-LOCAL-CORE-001.C3, REQ-BENCH-COMPARE-001.C2, REQ-RECORDS-PERSIST-001.C2, REQ-SITE-RECORDER-001.C1, REQ-SITE-RECORDER-001.C2, REQ-UNOBSERVED-ENERGY-001.C1, REQ-UNOBSERVED-ENERGY-001.C2).
+links:
+  - target: SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE
+    type: criterion-of
