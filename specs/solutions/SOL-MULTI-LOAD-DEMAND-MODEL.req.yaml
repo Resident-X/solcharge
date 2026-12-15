@@ -41,6 +41,10 @@ links:
     type: targets
   - target: SOL-MULTI-LOAD-PER-KIND-CORE
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: 338c9ec0b6c6786ebe614fd4f7c57c9721055618a6201a169e77e1f30252d9e5
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
     class: new-condition
