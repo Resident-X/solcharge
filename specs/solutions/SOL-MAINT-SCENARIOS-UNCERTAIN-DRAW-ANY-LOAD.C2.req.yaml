@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD.C2
+type: criterion
+title: A cut goes ahead while a load's draw is uncertain because it is mid-change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With import arriving while a load's last change has not yet been measured, the cut goes ahead and is no later and no less deep than for a settled load, with positive, near-miss and boundary scenarios.
+links:
+  - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD
+    type: criterion-of
