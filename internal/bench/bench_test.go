@@ -82,7 +82,8 @@ func TestEveryScoreIsReportedPerScenarioAndInTotal(t *testing.T) {
 
 // REQ-BENCH-COMPARE-001.C2: a difference within the tolerance is no change and
 // one beyond it a change, at both sides of the tolerance; the tolerance is
-// inclusive, and the total's is the tolerance times the scenario count.
+// inclusive, and the total's is the tolerance times the number of scenarios the
+// candidate changes.
 func TestToleranceBoundary(t *testing.T) {
 	c := bench.DefaultConfig() // 200 Wh
 	for _, tc := range []struct {
@@ -515,7 +516,7 @@ func TestRowWithoutBindingScoresIsStale(t *testing.T) {
 }
 
 // JRN-TUNE-CONTROL-001.C3: a per-binding difference is judged at its class's
-// tolerance, inclusive, scaled by the scenario count in total; a tolerance
+// tolerance, inclusive, scaled by the number of changed scenarios in total; a tolerance
 // named for a per-binding score in the configuration is refused.
 func TestBindingDifferenceIsJudgedAtItsClassTolerance(t *testing.T) {
 	c := bench.DefaultConfig() // 200 Wh for both classes
@@ -537,7 +538,7 @@ func TestBindingDifferenceIsJudgedAtItsClassTolerance(t *testing.T) {
 			}
 		}
 	}
-	// the total's tolerance is the class's times the scenario count
+	// the total's tolerance is the class's times the changed-scenario count
 	two := func(d float64) bench.Report {
 		mk := func(id string, w float64) bench.Row { return bound(id, map[core.Binding]float64{x: w}, nil) }
 		return bench.Compare([]bench.Row{mk("a/1", 0), mk("b/1", 0)}, []bench.Row{mk("a/1", d), mk("b/1", d)}, c)
@@ -559,5 +560,36 @@ func TestBindingDifferenceIsJudgedAtItsClassTolerance(t *testing.T) {
 	c.Tolerance[n] = 5
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "names no score") {
 		t.Errorf("a per-binding tolerance was accepted: %v", err)
+	}
+}
+
+// REQ-BENCH-COMPARE-001.C2, JRN-TUNE-CONTROL-001.C4: the total of a set read
+// as recorded days gets the same verdict, for plain scores and for net cost at
+// every ratio of the sweep, whether the set holds only the days the candidate
+// changes or many more it cannot.
+func TestRecordedTotalIsNotDilutedByDaysTheCandidateCannotChange(t *testing.T) {
+	c := bench.DefaultConfig()
+	set := func(days int) bench.Report {
+		var b, k []bench.Row
+		for i := 0; i < days; i++ {
+			id := "recorded/" + string(rune('a'+i%26)) + string(rune('a'+i/26))
+			b = append(b, row(id, 0, 0, 0, 0))
+			if i < 2 { // the candidate changes two days, by a loss well beyond the tolerance
+				k = append(k, row(id, 2000, 0, 0, 0))
+			} else {
+				k = append(k, row(id, 0, 0, 0, 0))
+			}
+		}
+		return bench.CompareTotal(b, k, c, "recorded total")
+	}
+	small, large := set(2), set(60)
+	for _, name := range []string{bench.Unintended, bench.NetCost} {
+		s, l := find(t, small, "recorded total", name), find(t, large, "recorded total", name)
+		if s.Verdict != bench.Change || l.Verdict != s.Verdict || l.Outcome != s.Outcome {
+			t.Errorf("%s: two days read %q/%q, sixty read %q/%q", name, s.Verdict, s.Outcome, l.Verdict, l.Outcome)
+		}
+	}
+	if o := find(t, large, "recorded total", bench.NetCost).Outcome; o != "worse" {
+		t.Errorf("net cost outcome %q, want worse", o)
 	}
 }

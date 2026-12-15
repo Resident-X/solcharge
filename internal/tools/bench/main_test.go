@@ -746,3 +746,89 @@ func TestNetCostDifferenceAtItsToleranceReadsNoChange(t *testing.T) {
 		}
 	}
 }
+
+// scoreSet writes a score file of n days copied from a run of the tool, the
+// first changed of them with the named score moved by diff and the rest left as
+// they were, for the tool's baseline and candidate file options.
+func scoreSet(t *testing.T, n, changed int, score string, diff float64) (base, cand string) {
+	t.Helper()
+	b, err := os.ReadFile(edited(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := bench.Decode(b)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("decode: %v (%d rows)", err, len(rows))
+	}
+	var bs, cs []bench.Row
+	for i := 0; i < n; i++ {
+		r := rows[0]
+		r.ID = fmt.Sprintf("day/%d", i+1)
+		r.Scores = map[string]float64{}
+		for k, v := range rows[0].Scores {
+			r.Scores[k] = v
+		}
+		r.Scores[score] = 0 // so a difference is exact, with no rounding of its own
+		c := r
+		c.Scores = map[string]float64{}
+		for k, v := range r.Scores {
+			c.Scores[k] = v
+		}
+		if i < changed {
+			c.Scores[score] += diff
+		}
+		bs, cs = append(bs, r), append(cs, c)
+	}
+	dir := t.TempDir()
+	for name, rs := range map[string][]bench.Row{"base.json": bs, "cand.json": cs} {
+		enc, err := bench.Encode(rs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), enc, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(dir, "base.json"), filepath.Join(dir, "cand.json")
+}
+
+// JRN-TUNE-CONTROL-001.C4, REQ-BENCH-COMPARE-001.C2: a candidate gets the
+// same verdict on the total of sets of any size that show the same per-day
+// difference, however many of their days it cannot change: just within the
+// tolerance and exactly at it read no change, just over it a change. Run
+// through the tool's file options, for an energy score (tolerance 200) and
+// for net cost (tolerance 0.25 from a configuration).
+func TestTotalVerdictDoesNotDependOnHowManyDaysTheSetHolds(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfg, []byte(`{"tolerance": {"net-cost": 0.25}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		score string
+		diffs map[float64]string
+	}{
+		{bench.Solar, map[float64]string{199: "no change", 200: "no change", 200.5: "change", -200: "no change", -200.5: "change"}},
+		{bench.NetCost, map[float64]string{0.24: "no change", 0.25: "no change", 0.2501: "change", -0.25: "no change", -0.2501: "change"}},
+	}
+	// changed days, then days held in all: the same per-day difference over sets of very different size
+	sets := [][2]int{{1, 1}, {2, 2}, {4, 4}, {2, 32}, {1, 64}, {4, 100}}
+	for _, tc := range cases {
+		for diff, want := range tc.diffs {
+			for _, s := range sets {
+				base, cand := scoreSet(t, s[1], s[0], tc.score, diff)
+				code, out, errs := playShort(t, "-config="+cfg, "-baseline-file="+base, "-candidate-file="+cand)
+				if code != 0 {
+					t.Fatalf("exit %d: %s", code, errs)
+				}
+				if r := rowOf(t, out, "total", tc.score); r[5] != want {
+					t.Errorf("%s moved by %v on %d of %d days: total reads %q, want %q", tc.score, diff, s[0], s[1], r[5], want)
+				}
+			}
+		}
+	}
+	// a candidate that changes no day reads no change, whatever the set
+	base, cand := scoreSet(t, 8, 0, bench.Solar, 1e9)
+	if _, out, _ := playShort(t, "-baseline-file="+base, "-candidate-file="+cand); rowOf(t, out, "total", bench.Solar)[5] != "no change" {
+		t.Errorf("a candidate that changes no day reads a change:\n%s", out)
+	}
+}

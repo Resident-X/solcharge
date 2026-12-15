@@ -88,7 +88,9 @@ type Conditions struct {
 type Config struct {
 	ImportValue, ExportValue float64
 	// Tolerance is the most a per-scenario difference may be and still be no
-	// change, per score name; the total's is this times the scenario count.
+	// change, per score name; the total's is this times the number of
+	// scenarios on which the candidate changes that score (REQ-BENCH-COMPARE-001.C2),
+	// so a set's verdict is its per-day difference against this, whatever its size.
 	Tolerance map[string]float64
 	// RatioMin, RatioMax and RatioStep give the import-to-export ratios the
 	// ranking is repeated over, both ends included.
@@ -271,7 +273,6 @@ func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
 		}
 	}
 	ratios, ref := c.Ratios(), c.ImportValue/c.ExportValue
-	n := float64(len(pairs))
 	var total [2]Row
 	total[0].Scores, total[1].Scores = map[string]float64{}, map[string]float64{}
 	for _, p := range pairs {
@@ -279,10 +280,10 @@ func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
 			total[0].Scores[name] += p[0].Scores[name]
 			total[1].Scores[name] += p[1].Scores[name]
 		}
-		rep.Rows = append(rep.Rows, rows(p[0], p[1], p[0].ID, 1, c, ratios, ref)...)
+		rep.Rows = append(rep.Rows, rows(p[0], p[1], p[0].ID, daySpan, c, ratios, ref)...)
 	}
 	if len(pairs) > 0 {
-		rep.Rows = append(rep.Rows, rows(total[0], total[1], totalID, n, c, ratios, ref)...)
+		rep.Rows = append(rep.Rows, rows(total[0], total[1], totalID, changedDays(pairs, c), c, ratios, ref)...)
 	}
 	return rep
 }
@@ -346,15 +347,59 @@ func hasBindingScores(r Row) bool {
 	return have == want
 }
 
-// rows are one day's (or the total's) rows, tolerance scaled by scale.
-func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref float64) []ReportRow {
+// span is how many days a row's tolerance is scaled by: per score, and per
+// ratio for net cost.
+type span struct {
+	score func(name string) float64
+	ratio func(ratio float64) float64
+}
+
+// daySpan is one day's span: a scale of one for every row.
+var daySpan = span{
+	score: func(string) float64 { return 1 },
+	ratio: func(float64) float64 { return 1 },
+}
+
+// changedDays is a set's span for its total: for each row, the number of days
+// on which the candidate changes that row's score at all (a difference of
+// exactly zero is a day it cannot change, and does not widen the allowance),
+// so the total is judged by its per-day difference whatever the set's size
+// (REQ-BENCH-COMPARE-001.C2, JRN-TUNE-CONTROL-001.C4).
+func changedDays(pairs [][2]Row, c Config) span {
+	return span{
+		score: func(name string) float64 {
+			n := 0.0
+			for _, p := range pairs {
+				if p[1].Scores[name]-p[0].Scores[name] != 0 {
+					n++
+				}
+			}
+			return n
+		},
+		ratio: func(ratio float64) float64 {
+			n := 0.0
+			for _, p := range pairs {
+				ev := func(x Row) float64 {
+					return netCost(x.Scores[Unintended], x.Scores[Solar], ratio*c.ExportValue, c.ExportValue)
+				}
+				if ev(p[1])-ev(p[0]) != 0 {
+					n++
+				}
+			}
+			return n
+		},
+	}
+}
+
+// rows are one day's (or the total's) rows, tolerance scaled by sp.
+func rows(b, k Row, id string, sp span, c Config, ratios []float64, ref float64) []ReportRow {
 	var out []ReportRow
 	// plain is a score's row: its verdict is change or no change, judged at
 	// the tolerance of the class the score belongs to.
 	plain := func(name, class string) ReportRow {
 		d := k.Scores[name] - b.Scores[name]
 		r := ReportRow{ID: id, Score: name, Baseline: b.Scores[name], Candidate: k.Scores[name], Diff: d, Verdict: Change}
-		if math.Abs(d) <= c.Tolerance[class]*scale {
+		if math.Abs(d) <= c.Tolerance[class]*sp.score(name) {
 			r.Verdict = NoChange
 		}
 		return r
@@ -362,8 +407,8 @@ func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref fl
 	for _, name := range Names() {
 		r := plain(name, name)
 		if name == NetCost {
-			tol := c.Tolerance[name] * scale
 			at := func(ratio float64) string {
+				tol := c.Tolerance[name] * sp.ratio(ratio)
 				ev := func(x Row) float64 {
 					return netCost(x.Scores[Unintended], x.Scores[Solar], ratio*c.ExportValue, c.ExportValue)
 				}
