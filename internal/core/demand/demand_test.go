@@ -456,6 +456,115 @@ func TestEntryChecks(t *testing.T) {
 	}
 }
 
+var override = func(targetWh, deliveredWh float64) demand.Override {
+	return demand.Override{TargetWh: targetWh, DeliveredWh: deliveredWh,
+		Text: "a one-off target of 5.00 kWh", Ends: "until the session ends"}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4: a
+// one-off target replaces the target of each active standing demand, each
+// keeping its own rank and grid allowance, and is met by the energy delivered
+// in the session, not the window's.
+func TestOneOffTargetReplacesTheStandingTargetKeepingRankAndAllowance(t *testing.T) {
+	// Two active demands: the higher-ranked has a minimum power and a target
+	// its window's energy has already met; the lower is surplus only.
+	top := demand.Entry{Name: "top", Kind: demand.KindDemand, Rank: 1, Schedule: sched("00:00", "00:00", time.Friday),
+		MinW: 1400, TargetWh: 1000}
+	low := solar("low", 2, sched("00:00", "00:00", time.Friday))
+	now := at(2026, 12, 4, 10, 0, 0)
+	occ := map[string]demand.Occurrence{"top": {Start: at(2026, 12, 4, 0, 0, 0), EnergyWh: 1000}}
+
+	if o := demand.Resolve(sydney, []demand.Entry{top, low}, occ, now); o.Entry != "low" {
+		t.Fatalf("setup: the met demand gives way to the next: %+v", o)
+	}
+	o := demand.ResolveWith(sydney, []demand.Entry{top, low}, occ, now, override(5000, 0))
+	if o.Entry != "top" || o.AllowanceW != 1400 || !o.OneOff {
+		t.Fatalf("the one-off target replaces the met target and the demand keeps its rank and allowance: %+v", o)
+	}
+	if !strings.Contains(o.Reason, "a one-off target of 5.00 kWh replaces its target until the session ends") {
+		t.Errorf("reason %q", o.Reason)
+	}
+	// The target is counted in the session's energy: just under serves, exactly
+	// covered and over do not.
+	for _, c := range []struct {
+		name      string
+		delivered float64
+		serving   bool
+	}{{"just under", 4999.9, true}, {"exactly covered", 5000, false}, {"just over", 5000.1, false}} {
+		o := demand.ResolveWith(sydney, []demand.Entry{top, low}, occ, now, override(5000, c.delivered))
+		if (o.Entry != "") != c.serving {
+			t.Errorf("%s: %+v, want serving %v", c.name, o, c.serving)
+		}
+		if !c.serving && (!o.None() || !strings.Contains(o.Reason, "has been reached")) {
+			t.Errorf("%s: a reached target leaves the load off and says so: %+v", c.name, o)
+		}
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4: a
+// request arriving one step before the end of a standing demand's window
+// replaces that demand's target; one arriving at the end instant, when the
+// demand is no longer active, is served on its own, from surplus only, below
+// every standing entry.
+func TestOneOffTargetAtTheEndOfAStandingWindow(t *testing.T) {
+	d := demand.Entry{Name: "evening", Kind: demand.KindDemand, Rank: 1, Schedule: sched("18:00", "21:00", time.Friday),
+		MinW: 1400, TargetWh: 1000}
+	end := at(2026, 12, 4, 21, 0, 0)
+	for _, c := range []struct {
+		name      string
+		now       time.Time
+		entry     string
+		allowance float64
+	}{
+		{"near-miss: one step before the end", end.Add(-5 * time.Second), "evening", 1400},
+		{"boundary: at the end instant", end, demand.OwnEntry, 0},
+		{"positive: one step after the end", end.Add(5 * time.Second), demand.OwnEntry, 0},
+	} {
+		o := demand.ResolveWith(sydney, []demand.Entry{d}, nil, c.now, override(5000, 0))
+		if o.Entry != c.entry || o.AllowanceW != c.allowance || o.RunW != 0 {
+			t.Errorf("%s: %+v, want %q at %v W", c.name, o, c.entry, c.allowance)
+		}
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4: with no standing demand of the load, a
+// one-off target is served as a demand of its own from surplus only, and the
+// load is off once it is reached; with no target the load is as it was.
+func TestOneOffTargetWithNoStandingDemandIsServedOnItsOwn(t *testing.T) {
+	now := at(2026, 12, 4, 10, 0, 0)
+	o := demand.ResolveWith(sydney, nil, nil, now, override(5000, 100))
+	if o.Entry != demand.OwnEntry || o.AllowanceW != 0 || o.RunW != 0 || !o.Governed {
+		t.Fatalf("a one-off target with no standing policy: %+v", o)
+	}
+	if !strings.Contains(o.Reason, "surplus only") || !strings.Contains(o.Reason, "until the session ends") {
+		t.Errorf("reason %q", o.Reason)
+	}
+	if o := demand.ResolveWith(sydney, nil, nil, now, override(5000, 5000)); !o.None() {
+		t.Errorf("reached: %+v, want the load off", o)
+	}
+	if o := demand.ResolveWith(sydney, nil, nil, now, demand.Override{}); o.Governed || o.OneOff {
+		t.Errorf("no target and no entries is no standing policy: %+v", o)
+	}
+	// Entries that do not cover the time: the target is served on its own, and
+	// it is the load's only demand.
+	d := solar("night", 1, sched("22:00", "23:00", time.Friday))
+	if o := demand.ResolveWith(sydney, []demand.Entry{d}, nil, now, override(5000, 0)); o.Entry != demand.OwnEntry {
+		t.Errorf("outside every window: %+v", o)
+	}
+}
+
+// DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: forced runs ignore targets: a
+// scheduled forced run keeps its set power while a one-off target is in
+// force, and the target does not replace its bound.
+func TestScheduledForcedRunIgnoresAOneOffTarget(t *testing.T) {
+	r := run("free", 1, sched("00:00", "00:00", time.Friday), 3000)
+	now := at(2026, 12, 4, 10, 0, 0)
+	o := demand.ResolveWith(sydney, []demand.Entry{r}, nil, now, override(5000, 5000))
+	if o.Entry != "free" || o.RunW != 3000 {
+		t.Errorf("a forced run with a reached one-off target: %+v", o)
+	}
+}
+
 // REQ-DEMANDS-ON-ONE-LOAD-001.C1, .C2: a load with several active demands is
 // governed by one of them, so its allowances never add; when it reaches its
 // target the next unmet demand governs at its own rank and allowance.

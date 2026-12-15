@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: One-off requests and sessions keep their lifetime, a session ends only after the configured absence, and the session record states the target outcome
 status: active
-version: 1
+version: 2
 text: |-
   Add the pure request and session model above the standing demands: one-off targets, stops and forced runs with their lifetime and the later request governing, a one-off target served with no standing demand, sessions that end only after the configured absence, charge-level targets counted from delivered energy, and the session record's target outcome, matched against the predecessor's session tests. Surviving a restart waits for the request channel.
+
+  Placement: a new pure package beside the demand package holds the request in force (kind, target, optional start value and capacity, stated end, time set) and the session state with when the load was last seen unavailable, with one step function giving the request in force at a time and whether the session has ended. The decision reads it through its inputs (the existing request and a target override that goes into demand resolution), and the ledger reads it to close a session only after the absence and to record the target outcome. The existing ledger session record gains the target, whether it was reached and when; the state file's documentation is updated with it, and a record from an older file reads as no target. The configuration gains the session absence (default the predecessor's 30 seconds) and a per-load capacity and efficiency, separate from the simulated vehicle's. The core's own session start and the ledger's session follow the one session rule. A new binding joins the documented binding set and the one precedence table. Not widened: the single-request input of the core stays one at a time; intake rules stay out of the decision step. Deadline carriage and the stop permission with its refusal are out of this leaf (see criterion C1).
 links:
   - target: DEC-LAYERED-PURE-DECISION-CORE
     type: justified-by
@@ -41,3 +43,7 @@ links:
     type: targets
   - target: REQ-SESSION-RECORD-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 63a63ec45307bf82ba69b93b7bed897428b9c2becfd6791262f80d75e5d6581b
+  gating_profile: ""

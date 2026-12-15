@@ -8,6 +8,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/core/request"
 )
 
 // Rule is a predecessor schedule rule as the harness sees it: its days and
@@ -294,5 +295,30 @@ func (s *stream) standing(k Tick, in *core.Inputs) {
 	}
 	s.windows.Observe(k.Zone, entries, k.Now, k.SessionWh, true, k.ChargerW > 0, time.Hour)
 	in.Standing = demand.Resolve(k.Zone, entries, s.windows.Occ, k.Now)
+	in.AllowanceW = in.Standing.AllowanceW
+}
+
+// oneOffTarget gives the core the predecessor's session target as a one-off
+// target (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION): it replaces the target of
+// the demand the effective mode is, and is met by the energy of the session
+// as the predecessor counts it. The predecessor's fast mode is the demand at
+// its maximum power, grid first, so that the target ends it; a forced run
+// ignores a target, so a calibration that sets one is not ended by it. A
+// session target the predecessor applied under a schedule rule is not mapped.
+func oneOffTarget(k Tick, in *core.Inputs) {
+	v := k.volts()
+	e := demand.Entry{Name: "mode", Rank: 1, MinW: in.AllowanceW}
+	e.Schedule.Days = []time.Weekday{time.Sunday, time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday}
+	if k.Mode == "fast" && k.CalibrationA == 0 {
+		e.MinW, in.Request = k.MaxA*v, core.Request{}
+	}
+	zone := k.Zone
+	if zone == nil {
+		zone = time.UTC
+	}
+	tgt := request.Target{Wh: k.SessionTargetKWh * 1000, Text: fmt.Sprintf("a one-off target of %.2f kWh", k.SessionTargetKWh)}
+	in.OneOff = tgt
+	in.Standing = demand.ResolveWith(zone, []demand.Entry{e}, nil, k.Now, demand.Override{
+		TargetWh: tgt.Wh, DeliveredWh: k.SessionWh, Text: tgt.Text, Ends: "until the session ends"})
 	in.AllowanceW = in.Standing.AllowanceW
 }

@@ -77,6 +77,11 @@ type Tuning struct {
 	// SessionHistoryLen is how many ended sessions of each load are kept,
 	// the oldest dropped first (REQ-SESSION-RECORD-001.C1).
 	SessionHistoryLen int
+	// SessionAbsence is how long a load must be unavailable before its
+	// session has ended, so a brief gap keeps the session's targets and energy
+	// (REQ-ONE-OFF-LIFETIME-001.C1); zero ends it at once. The default is the
+	// predecessor's.
+	SessionAbsence time.Duration
 
 	// BrokerKeepAlive is how often the broker link proves itself alive to the
 	// broker; the broker publishes the system's last-will, marking the site
@@ -142,6 +147,7 @@ var tuningRecord = []tuningEntry{
 	{"state_write_interval", time.Minute, false, func(t *Tuning) any { return &t.StateWriteInterval }},
 	{"unaccounted_list_len", 20, false, func(t *Tuning) any { return &t.UnaccountedListLen }},
 	{"session_history_len", 20, false, func(t *Tuning) any { return &t.SessionHistoryLen }},
+	{"session_absence", 30 * time.Second, true, func(t *Tuning) any { return &t.SessionAbsence }},
 	{"broker_keepalive", 30 * time.Second, false, func(t *Tuning) any { return &t.BrokerKeepAlive }},
 }
 

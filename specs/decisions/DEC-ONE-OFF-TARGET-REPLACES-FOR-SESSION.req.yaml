@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: A one-off target replaces the targets of the load's standing demands for its session
 status: active
-version: 1
+version: 3
 decided_by: david
 decided_on: "2026-12-11"
 text: |
@@ -20,6 +20,9 @@ rationale: |
 
   ## Consequences
   No new policy setting is needed.
+
+
+  Admission seam: the request book admits a request only through one validation that every kind passes (a known kind, a stated time after now, a convertible level, a finite non-negative power); a refused request leaves the book, and so every earlier target, stop or forced run, exactly as it was, and no later configuration change revives it. For a load that has sessions the validation also requires a session open to apply to: a request made while none is open is refused with that reason, never held and later dropped as if its session had ended.
 options_considered:
   - option: Replace the standing targets of that load for the session, keeping priorities and allowances
     reason_rejected: ""

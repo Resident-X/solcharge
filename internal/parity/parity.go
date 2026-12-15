@@ -114,6 +114,10 @@ type Tick struct {
 	Zone         *time.Location
 	ScheduleMode bool
 	SessionWh    float64
+	// SessionTargetKWh is the session target the predecessor held in force at
+	// the tick, in kilowatt-hours: zero for none, and for a tick it did not
+	// apply it (a boost, a load with no session).
+	SessionTargetKWh float64
 
 	Oracle OracleCommand
 	// Recorded, where set, is the command the released artefact recorded at
@@ -190,6 +194,10 @@ type Fixed struct {
 	// A charger's measured power is fresh for MeterFreshIntervals of its
 	// metering interval.
 	MeterFreshIntervals int
+
+	// A load reported unavailable for UnplugConfirm is gone: its session is
+	// over, and a gap shorter than that keeps the session and its target.
+	UnplugConfirm time.Duration
 
 	// Its plausibility bounds: the largest grid power either way, the draw
 	// range of the charger and the voltage range it accepts, and the voltage
@@ -323,6 +331,8 @@ func CoreConfig(k Tick) (core.Config, error) {
 		LossBound:     lossBound,
 		RetryInterval: k.Fixed.ResumeWatchdog,
 		RetryCount:    k.Fixed.Wakes,
+
+		SessionAbsence: k.Fixed.UnplugConfirm,
 	}
 	if k.LoadAware {
 		cfg.Control.CycleCuts, cfg.Control.CycleInterval, cfg.Control.CycleTolerance = k.Fixed.CycleCuts, k.Fixed.CycleWindow, k.Fixed.CycleTolerance
@@ -534,6 +544,9 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	in := CoreInputs(k)
 	if len(k.Schedule) > 0 {
 		s.standing(k, &in)
+	}
+	if k.SessionTargetKWh > 0 && !k.ScheduleMode {
+		oneOffTarget(k, &in)
 	}
 	if h.Follow {
 		s.reanchor(k)

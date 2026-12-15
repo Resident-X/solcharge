@@ -196,6 +196,12 @@ loads:
     # The lowest current, in amps, the load is run at: not below 6 A, not
     # above the load's hard limit, and a whole number of steps.
     # floor_a: 6
+    # The energy the load's battery holds, in kilowatt-hours, and the share of
+    # the energy delivered that reaches it (above 0, up to 1; left out is 1).
+    # They turn a target given as a charge level, with its starting level,
+    # into the energy to deliver; a request may give its own capacity.
+    # capacity_kwh: 60
+    # efficiency: 0.9
     # The charge point id the charger connects with: the last part of the
     # address it is set to dial. Only a charger connecting with a configured
     # id is accepted; any other is refused and never commanded. Required, no
@@ -364,6 +370,10 @@ loads:
 #   unaccounted_list_len: 20
 #   # How many ended sessions of each load are kept, the oldest dropped first.
 #   session_history_len: 20
+#   # How long a load must be unavailable (a car unplugged) before its session
+#   # has ended; a shorter gap keeps the session's one-off target and energy.
+#   # 0s ends it at once.
+#   session_absence: 30s
 #   # How often the system proves its link to the broker alive. The broker
 #   # marks the site and every load unavailable in the home-automation
 #   # system once it has heard nothing for one and a half times this.

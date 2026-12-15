@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/device"
 )
 
@@ -278,4 +279,38 @@ func TestControlNeverCommandsBelowRaisedFloor(t *testing.T) {
 	if slices.Max(raised[:96]) != 0 {
 		t.Errorf("on 1700 W of surplus the load with a raised floor ran at %g W", slices.Max(raised[:96]))
 	}
+}
+
+// REQ-CHARGE-LEVEL-TARGET-001.C1, REQ-ONE-OFF-LIFETIME-001.C1: a load's
+// capacity and efficiency and the session absence reach the decision core's
+// configuration; unset, the efficiency counts as one and the absence is the
+// predecessor's 30 seconds; a capacity or efficiency out of range is refused.
+func TestCapacityEfficiencyAndSessionAbsenceReachTheCore(t *testing.T) {
+	c := accepted(t, validFile).CoreConfig(0, nominal, t0)
+	if c.Load.CapacityWh != 0 || c.Load.Efficiency != 0 || c.SessionAbsence != 30*time.Second {
+		t.Errorf("unset: capacity %v, efficiency %v, absence %v", c.Load.CapacityWh, c.Load.Efficiency, c.SessionAbsence)
+	}
+	in := accepted(t, loadKeysFile(t, "    capacity_kwh: 60\n    efficiency: 0.9\n"))
+	c = in.CoreConfig(0, nominal, t0)
+	if c.Load.CapacityWh != 60000 || c.Load.Efficiency != 0.9 {
+		t.Errorf("capacity %v Wh, efficiency %v", c.Load.CapacityWh, c.Load.Efficiency)
+	}
+	if wh, err := (request.Level{Start: 0, Goal: 90}).NeededWh(c.Load.Conversion()); err != nil || wh < 59999.9 || wh > 60000.1 {
+		t.Errorf("a level converted at the configured values: %v Wh, %v", wh, err)
+	}
+	for _, c := range []struct{ lines, path string }{
+		{"    capacity_kwh: 0\n", "loads[0].capacity_kwh"},
+		{"    capacity_kwh: -5\n", "loads[0].capacity_kwh"},
+		{"    capacity_kwh: big\n", "loads[0].capacity_kwh"},
+		{"    efficiency: 0\n", "loads[0].efficiency"},
+		{"    efficiency: 1.01\n", "loads[0].efficiency"},
+	} {
+		refused(t, loadKeysFile(t, c.lines), [2]string{c.path, ""})
+	}
+	accepted(t, loadKeysFile(t, "    efficiency: 1\n"))
+	abs := accepted(t, edit(t, "tuning:\n", "tuning:\n  session_absence: 45s\n"))
+	if got := abs.CoreConfig(0, nominal, t0).SessionAbsence; got != 45*time.Second {
+		t.Errorf("a configured absence: %v", got)
+	}
+	accepted(t, edit(t, "tuning:\n", "tuning:\n  session_absence: 0s\n")) // zero ends a session at once
 }

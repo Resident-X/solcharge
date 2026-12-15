@@ -30,6 +30,7 @@ on:
       - internal/core/demand/*
       - internal/core/onoff/*
       - internal/core/protect/*
+      - internal/core/request/*
       - internal/core/site/*
       - internal/device/*
       - internal/ha/*

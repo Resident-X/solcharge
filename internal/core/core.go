@@ -272,6 +272,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
@@ -403,6 +404,16 @@ type Load struct {
 	// AlwaysAvailable declares a load that is always available, so it has no
 	// sessions (DEF-SESSION).
 	AlwaysAvailable bool
+	// CapacityWh and Efficiency convert the energy delivered to a load into
+	// the quantity a charge-level target is given in: the capacity the load
+	// holds, in watt-hours, and the share of the delivered energy that reaches
+	// it, unset counting as one (REQ-CHARGE-LEVEL-TARGET-001.C1).
+	CapacityWh, Efficiency float64
+}
+
+// Conversion is the load's own conversion of delivered energy to a level.
+func (l Load) Conversion() request.Conversion {
+	return request.Conversion{CapacityWh: l.CapacityWh, Efficiency: l.Efficiency}
 }
 
 // Config is the installation configuration the decision step reads.
@@ -441,6 +452,9 @@ type Config struct {
 	// left its commanded state, and RetryCount the most resumes it is sent.
 	RetryInterval time.Duration
 	RetryCount    int
+	// SessionAbsence is how long a load must be unavailable before its session
+	// has ended; zero ends it at once (REQ-ONE-OFF-LIFETIME-001.C1, DEF-SESSION).
+	SessionAbsence time.Duration
 }
 
 // RequestKind is what a one-off request asks.
@@ -462,6 +476,9 @@ type Request struct {
 	Kind RequestKind
 	// W is a forced run's set power; below the floor it runs at the floor.
 	W float64
+	// Ends says in plain words what ends the request, which the decision's
+	// reason states.
+	Ends string
 }
 
 // Observed are the load's characteristics observed at run time; a zero field
@@ -513,6 +530,11 @@ type Inputs struct {
 	// Request is the one-off request in force, which sets the load's command
 	// in place of its demand.
 	Request Request
+	// OneOff is the one-off target in force, the energy that reaches it, which
+	// the session record states (REQ-SESSION-RECORD-001.C2); the standing
+	// demands are resolved with it ([demand.ResolveWith]). Its zero value is
+	// none.
+	OneOff request.Target
 	// Standing is what the load's standing demands say at the tick: the
 	// scheduled forced run in force, if any, which has its own binding and
 	// never rides as a one-off request, and whether none covers the time.
@@ -640,6 +662,10 @@ type State struct {
 	// current session.
 	Available    bool
 	SessionStart time.Time
+	// AbsentSince is when the load was first seen unavailable in the current
+	// stretch, zero while it is available: the session ends once it has been
+	// unavailable for the configured absence.
+	AbsentSince time.Time
 	// SentAt is when the command in force was last sent as a change or a
 	// resume, which the test for a load that has left its commanded state
 	// runs from.
@@ -763,6 +789,12 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	// binding keeps its own reason.
 	if in.Standing.Governed && in.Standing.Reason != "" && (d.Binding == BindingScheduledRun || d.Binding == BindingNoDemand) {
 		d.Reason = in.Standing.Reason
+	} else if in.Standing.OneOff && in.Standing.Reason != "" && in.Standing.Entry != "" && d.Binding != BindingRequest {
+		// A one-off target in force says what ends it beside the binding.
+		d.Reason += " " + in.Standing.Reason
+	}
+	if d.Binding == BindingRequest && in.Request.Ends != "" {
+		d.Reason += " It holds " + in.Request.Ends + "."
 	}
 	// The allocator's waiting reasons name what holds the load back
 	// (REQ-GUARANTEED-DRAW-FIRST-001.C3).
@@ -972,8 +1004,12 @@ func (t *tick) observe() {
 	next.LostCountedW = 0        // counted against the hard limit as connected, below
 	// REQ-LOST-LOAD-001.C3, DEF-SESSION: a session is the period since the
 	// load last became available; a load declared always available has none.
-	if in.Available && !cfg.Load.AlwaysAvailable && (!prev.Available || prev.SessionStart.IsZero()) {
-		next.SessionStart, next.Retries, next.RetriedAt = now, 0, time.Time{}
+	if !cfg.Load.AlwaysAvailable {
+		sess, _ := request.Session{Start: prev.SessionStart, AbsentSince: prev.AbsentSince}.Step(in.Available, cfg.SessionAbsence, now)
+		if prev.SessionStart.IsZero() && !sess.Start.IsZero() { // a new session
+			next.Retries, next.RetriedAt = 0, time.Time{}
+		}
+		next.SessionStart, next.AbsentSince = sess.Start, sess.AbsentSince
 	}
 	if v := in.LoadDraw; !v.Received.IsZero() && !v.Received.After(now) && v.Value >= cfg.Load.Draw.Min &&
 		v.Value <= cfg.Load.Draw.Max {
@@ -1658,7 +1694,11 @@ func effectiveRequest(in Inputs) (req Request, scheduled bool) {
 	if in.Request.Kind == RequestNone && in.Standing.RunW > 0 {
 		return Request{Kind: RequestForced, W: in.Standing.RunW}, true
 	}
-	return in.Request, false
+	req = in.Request
+	if req.Kind == RequestForced && (math.IsNaN(req.W) || math.IsInf(req.W, 0) || req.W < 0) {
+		req.W = 0 // never commanded: a forced run of no usable power runs at the floor
+	}
+	return req, false
 }
 
 // limitReduction is the reduction for import above the site's import limit

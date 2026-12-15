@@ -61,7 +61,7 @@ func tick(i int, oracle OracleCommand, drawW float64) Tick {
 // predecessor's, which only the oracle's hook passes in.
 var testFixed = Fixed{
 	CarLimitedMarginA: 1.5, CarLimitedAfter: 45 * time.Second, CarHeadroomA: 2,
-	ResumeWatchdog: 5 * time.Minute, Wakes: 1,
+	ResumeWatchdog: 5 * time.Minute, Wakes: 1, UnplugConfirm: 30 * time.Second,
 	CeilingHold: 30 * time.Second,
 	CycleCuts:   3, CycleWindow: 10 * time.Minute, CycleTolerance: 0.35, CycleSwingShare: 0.5, SwingSpan: 4 * time.Minute,
 	MeterFreshIntervals: 3,
