@@ -1,0 +1,19 @@
+id: EVD-SOL-REQSCEN-PROTECTIONS-REQUESTS-C1-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-PROTECTIONS-REQUESTS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:00:10.985827Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_precedence_test.go::TestHardLimitOutranksARequest,TestHardLimitOutranksADeviceProtection,TestDeviceProtectionOutranksARequest,TestStandingPolicyOutranksARequest,TestRequestOutranksTheObjective
+    - internal/reqscenario/req_safety_bounds_test.go::TestNoRequestCommandsBeyondTheConfiguredImportLimit,TestImportMayStayAboveTheLimitOnlyForTheConfiguredTime,TestNoRequestStartsOnSiteDataOlderThanTheConfiguredBound,TestProtectionsComeFromTheConfigurationAndNoRequestPassesThem
+    - internal/reqscenario/req_protections_test.go::TestProtectionsHoldUnderSeededSequencesWithStateKept,TestProtectionsHoldUnderSeededSequencesWithStateLost,TestTheTimelineJudgementFindsBreachesWithoutProtections,TestRestartInsideTheMinimumOffTimeDoesNotShortenIt,TestRestartInsideTheMinimumOnTimeDoesNotShortenIt
+  artifact_version: ca05d70273472d67661b3fce2d5301d32b5308f7
+attested_by: crun-675d2eb7077573af
+links:
+  - target: SOL-REQSCEN-PROTECTIONS-REQUESTS.C1
+    type: satisfies
