@@ -112,42 +112,72 @@ func TestMeterIncreaseBeyondMeasuredPowerWhileObservedIsImport(t *testing.T) {
 
 // JRN-REVIEW-ENERGY-001.C2: a reading received at the decision instant gives
 // the figures it always did; one a tick inside the freshness bound counts its
-// lag once; one at the bound is not usable and moves nothing.
+// lag once; one at the bound is not usable and moves nothing. Decisions are one
+// bound apart, so a reading received a tick inside the bound is first seen in
+// the interval it closes, and its age is what decides whether it is usable.
 func TestMeterReadingFreshnessBoundCountsLagOnce(t *testing.T) {
 	maxAge := Cfg.Load.Draw.MaxAge
 	tick := 100 * time.Millisecond
-	run := func(lag time.Duration, jump float64) core.Ledger {
+	// warm-up readings are received a second before their decision, so a
+	// reading received at the last warm-up decision is still newer than the baseline
+	warm := time.Second
+	run := func(lag time.Duration, jump float64, upTo int) core.Ledger {
 		var l core.Ledger
-		for at := time.Duration(0); at < 100*time.Second; at += 10 * time.Second {
-			l = lagAccount(l, lagTick{at: at, readAt: at, value: 1000 + lagWh(at)})
+		for at := time.Duration(0); at < 3*maxAge; at += maxAge {
+			rd := max(at-warm, 0)
+			l = lagAccount(l, lagTick{at: at, readAt: rd, value: 1000 + lagWh(rd)})
 		}
-		at := 100 * time.Second
+		at := 3 * maxAge
 		l = lagAccount(l, lagTick{at: at, readAt: at - lag, value: 1000 + lagWh(at-lag) + jump})
-		return lagAccount(l, lagTick{at: at + 10*time.Second, readAt: at + 10*time.Second, value: 1000 + lagWh(at+10*time.Second) + jump})
+		if upTo == 1 {
+			return l
+		}
+		return lagAccount(l, lagTick{at: at + maxAge, readAt: at + maxAge, value: 1000 + lagWh(at+maxAge) + jump})
 	}
 	for _, tc := range []struct {
 		name string
 		lag  time.Duration
 	}{{"at the decision instant", 0}, {"one tick inside the bound", maxAge - tick}} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := run(tc.lag, 0).Loads["car"].Total
+			c := run(tc.lag, 0, 2).Loads["car"].Total
 			if imp := c.IntendedWh + c.UnintendedWh; imp > 0.01 {
 				t.Errorf("import %.3f Wh with a reading %s old", imp, tc.lag)
 			}
-			if math.Abs(c.Sum()-lagWh(110*time.Second)) > 0.01 {
-				t.Errorf("total %.3f Wh, want %.3f", c.Sum(), lagWh(110*time.Second))
+			if want := lagWh(4 * maxAge); math.Abs(c.Sum()-want) > 0.01 {
+				t.Errorf("total %.3f Wh, want %.3f", c.Sum(), want)
 			}
 		})
 	}
 	// at the bound the reading is not usable: a jump in it moves nothing, then
 	// the next reading brings the jump in once
-	c := run(maxAge, 500).Loads["car"].Total
+	if imp := impWh(run(maxAge, 500, 1)); imp > 0.01 {
+		t.Errorf("a reading at the bound booked %.3f Wh of import", imp)
+	}
+	c := run(maxAge, 500, 2).Loads["car"].Total
 	if imp := c.IntendedWh + c.UnintendedWh; math.Abs(imp-500) > 0.01 {
 		t.Errorf("import %.3f Wh, the unusable reading's 500 Wh should arrive once with the next", imp)
 	}
-	l := lagAccount(lagAccount(core.Ledger{}, lagTick{at: 0, readAt: 0, value: 1000}), lagTick{at: 10 * time.Second, readAt: 10*time.Second - maxAge, value: 1500})
-	if imp := l.Loads["car"].Total.IntendedWh + l.Loads["car"].Total.UnintendedWh; imp != 0 {
-		t.Errorf("a reading at the bound booked %.3f Wh of import", imp)
+}
+
+// JRN-REVIEW-ENERGY-001.C2, REQ-IMPORT-CONSERVATION-001.C1: with decisions one
+// bound apart and each reading received a different age up to just inside the
+// bound, every reading is first seen in its interval, the classes add to the
+// meter's increase and no import is booked.
+func TestMeterReadingAgesUpToTheBoundBookNoImport(t *testing.T) {
+	maxAge := Cfg.Load.Draw.MaxAge
+	lags := []time.Duration{0, maxAge - 100*time.Millisecond, maxAge / 2, 100 * time.Millisecond, maxAge - 100*time.Millisecond, maxAge / 3}
+	var l core.Ledger
+	var lastRead time.Duration
+	for i, lag := range lags {
+		at := time.Duration(i) * maxAge
+		lastRead = at - lag
+		l = lagAccount(l, lagTick{at: at, readAt: lastRead, value: 1000 + lagWh(lastRead)})
+	}
+	if imp := impWh(l); imp >= 1 {
+		t.Errorf("import %.3f Wh booked with every reading fresh and the site exporting", imp)
+	}
+	if got, want := l.Loads["car"].Total.Sum(), lagWh(time.Duration(len(lags)-1)*maxAge); math.Abs(got-want) > 1 {
+		t.Errorf("classes %.2f Wh, the meter's increase over the same instants %.2f Wh", got, want)
 	}
 }
 
