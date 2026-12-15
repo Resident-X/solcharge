@@ -142,6 +142,16 @@ func TestLostRecordRestartsCountingVisibly(t *testing.T) {
 			if got := r.loop.Ledger().RestartedAt; !got.Equal(t0) {
 				t.Errorf("counting restarted at %v, want %v reported with the totals", got, t0)
 			}
+			// a load with no entry has a total of zero, so any total carried
+			// over from the lost record fails here
+			for n, ld := range r.loop.Ledger().Loads {
+				if s := ld.Total.Sum(); s != 0 {
+					t.Errorf("load %s resumed at %.3f Wh from a lost record, want counting restarted from zero", n, s)
+				}
+			}
+			if s := r.loop.Ledger().Site.Total.Sum(); s != 0 {
+				t.Errorf("the site resumed at %.3f Wh from a lost record, want zero", s)
+			}
 			r.run(5 * time.Minute)
 			if n := len(r.rec.decisions()); n < 10 {
 				t.Errorf("only %d decisions were taken: control did not proceed", n)
