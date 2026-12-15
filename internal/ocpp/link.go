@@ -67,10 +67,6 @@ type link struct {
 	// (zero while the request is unanswered).
 	booted, begun, bootAsked bool
 	bootDue                  time.Time
-	// heard counts the frames read from the charger on this link, whatever
-	// establishment they fall in; answering a call, it is the number of the
-	// call being answered.
-	heard int
 	// clockSet: the charger's clock was set from the system's on it;
 	// skewSeen: a timestamp within the tolerated skew has arrived since;
 	// skewed: the latest timestamp was outside it.
@@ -240,7 +236,6 @@ func (l *link) read() {
 			return // replaced: never read again
 		}
 		d.in++
-		l.heard++
 		if isCall {
 			d.busy++ // pending until its answer is written
 		}
@@ -379,12 +374,9 @@ func (l *link) answer(m ocppj.Message) []byte {
 		// REQ-LINK-ESTABLISHMENT-001.C3, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE:
 		// any boot after the establishment began is the charger restarting, a
 		// new establishment, unless it answers a boot the establishment asked
-		// for and is still waiting on. The boot a charger sends on connecting is
-		// the first frame it sends on the link: it announces the link, however
-		// the establishment's own work happens to be placed against it, so it
-		// is never a restart (PER-MAINTAINER-001.C2).
+		// for and is still waiting on.
 		asked := l.bootAsked && (l.bootDue.IsZero() || !now.After(l.bootDue))
-		if l.begun && !asked && l.heard > 1 {
+		if l.begun && !asked {
 			l.renewLocked()
 		}
 		l.booted, l.bootAsked, l.bootDue, l.clockSet = true, false, time.Time{}, true
