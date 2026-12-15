@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T06:11:06.379503Z"
+artifact:
+  kind: external
+  references:
+    - internal/tools/checks/checks_test.go::TestAHungTestIsNamedAsAFailure,TestRoundRunsTestsUnderTheHardLimit
+    - internal/tools/checks/e2e_test.go::TestChecksEndToEnd
+  artifact_version: 471355f5522f5282f651010a04ebee81a82101e7
+attested_by: crun-81faf84b089c2265
+links:
+  - target: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED.C2
+    type: satisfies
