@@ -24,3 +24,7 @@ links:
     type: targets
   - target: REQ-LOCAL-TIME-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: 89c3f1455e9d59c48dcb8395ca9e7a9ed91ccdcae2055fc4433a6b979aab8774
+  gating_profile: ""
