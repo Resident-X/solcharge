@@ -29,3 +29,7 @@ links:
     type: depends-on
   - target: DEC-MISSED-SURPLUS-UPPER-BOUND
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 35e6bf3135ef538f23fa8b6bd05dbffbb1c9cd7903835ff91db54ac5e0e81620
+  gating_profile: ""
