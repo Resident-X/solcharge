@@ -204,7 +204,7 @@ func dischargeReduces(t *testing.T, ids []string, from, to time.Duration) {
 }
 
 func TestBatteryDischargeReducesNeverRaisesWindow(t *testing.T) {
-	dischargeReduces(t, followingIDs(1, 2), surplusFrom, surplusTo)
+	dischargeReduces(t, followingIDs(1, 2), surplusFrom, surplusFrom+2*time.Hour)
 }
 
 func TestBatteryDischargeReducesNeverRaisesWholeDay(t *testing.T) {
