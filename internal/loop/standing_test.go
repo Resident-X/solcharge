@@ -1,6 +1,7 @@
 package loop_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -254,4 +255,90 @@ func TestDurationBoundCountsRunningTimeOnlyOnAFreshDraw(t *testing.T) {
 	if got < 4*time.Minute+30*time.Second || got > 5*time.Minute+45*time.Second {
 		t.Fatalf("running time %v, want about 5m (not the 25m since the draw went stale)", got)
 	}
+}
+
+// holdText is the fixture with the car's device protection of a ten minute
+// minimum on time.
+func holdText(policy string) string {
+	return strings.Replace(windowText(policy), "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    protections:\n      min_on: 10m\n", 1)
+}
+
+const shortRun = `  forced_runs:
+    - name: short
+      load: car
+      days: [mon]
+      from: "11:30"
+      until: "11:35"
+      rank: 1
+      power_w: 3000
+`
+
+// REQ-DEMAND-WINDOWS-001.C2: a window that ends inside the load's minimum on
+// time does not make the program stop the load early: the device protection
+// holds it on until the time has run, then it goes off. Near miss: still on a
+// minute before the minimum on time elapses. Boundary: off just after.
+func TestWindowEndInsideMinimumOnTimeHoldsTheLoadThenStopsIt(t *testing.T) {
+	r := newRigOn(t, holdText(shortRun), load.Passes{"car": true}, nil)
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	defer stop()
+	u := runner{r}
+	if got := u.to(32 * time.Minute); !atLevel(got, 3000) {
+		t.Fatalf("inside the window the run holds its power: %v W", got)
+	}
+	// The window ended at 11:35; the load started about 11:30, so it may not
+	// stop before about 11:40.
+	if got := u.to(36 * time.Minute); got <= 0 {
+		t.Fatalf("the window ended inside the minimum on time and the load was stopped: %v W", got)
+	}
+	if got := u.to(38 * time.Minute); got <= 0 {
+		t.Fatalf("a minute before the minimum on time elapses the load is stopped: %v W", got)
+	}
+	for _, d := range r.rec.decisions() {
+		if d.sent && d.at.After(t0.Add(35*time.Minute)) && d.at.Before(t0.Add(39*time.Minute)) && d.cmd.W() <= 0 {
+			t.Fatalf("a stop inside the minimum on time at %v: %+v", d.at, d.cmd)
+		}
+	}
+	if got := u.to(42 * time.Minute); got != 0 {
+		t.Fatalf("after the minimum on time the load goes off: %v W", got)
+	}
+	r.loop.Stop()
+}
+
+// REQ-WINDOW-ENERGY-001.C1: energy drawn in two sessions inside one window
+// occurrence adds up toward its target though the second session's register
+// restarts from zero. Near miss: just under the target in sum still draws.
+// Boundary: at the target in sum the load stops.
+func TestWindowEnergyAddsAcrossSessionsWhoseRegisterRestarts(t *testing.T) {
+	r, _ := persistRig2(t, t0, t.TempDir(), targeted)
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	defer stop()
+	u := runner{r}
+	feed := func(at time.Duration, wh float64) float64 {
+		u.to(at)
+		registerAt(r, wh)
+		return u.to(at + 3*time.Second)
+	}
+	if got := feed(35*time.Minute, 0); !atLevel(got, 1500) {
+		t.Fatalf("inside the window the demand holds the minimum: %v W", got)
+	}
+	// First session: 600 Wh.
+	if got := feed(40*time.Minute, 600); !atLevel(got, 1500) {
+		t.Fatalf("600 of 1000 Wh: %v W", got)
+	}
+	// Second session: the register restarts and reads 399 Wh; the sum 999 is
+	// one Wh short of the 1000 Wh target.
+	if got := feed(45*time.Minute, 0); !atLevel(got, 1500) {
+		t.Fatalf("the register restarted: %v W", got)
+	}
+	if got := feed(50*time.Minute, 399); !atLevel(got, 1500) {
+		t.Fatalf("999 of 1000 Wh in sum still draws: %v W", got)
+	}
+	if got := feed(55*time.Minute, 400); got != 0 {
+		t.Fatalf("1000 of 1000 Wh in sum stops: %v W", got)
+	}
+	r.loop.Stop()
 }

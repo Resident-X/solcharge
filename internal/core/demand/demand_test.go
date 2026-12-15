@@ -320,6 +320,34 @@ func TestWindowEndAndBoundInTheSameStep(t *testing.T) {
 	}
 }
 
+// REQ-DEMAND-WINDOWS-001.C2: a window that ends on its own, its bound unmet,
+// leaves the load at what the remaining demand allows and never above it.
+// Positive: well before the end the higher demand governs. Near miss: one
+// second before the end it still does. Boundary: at the end instant the load
+// falls to the remaining entitlement.
+func TestWindowEndAloneFallsToTheRemainingEntitlement(t *testing.T) {
+	win := sched("11:00", "14:00", time.Monday)
+	boost := demand.Entry{Name: "boost", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000, Bound: demand.BoundEnergy, EnergyWh: 2000}
+	base := demand.Entry{Name: "base", Kind: demand.KindDemand, Rank: 2, Schedule: sched("00:00", "00:00", time.Monday), MinW: 1500}
+	e := []demand.Entry{boost, base}
+	occ := map[string]demand.Occurrence{"boost": {Start: at(2026, 12, 7, 11, 0, 0), EnergyWh: 500}}
+	for _, c := range []struct {
+		name         string
+		t            time.Time
+		entry        string
+		runW, allowW float64
+	}{
+		{"positive, mid-window", at(2026, 12, 7, 12, 0, 0), "boost", 3000, 0},
+		{"near miss, one second before the end", at(2026, 12, 7, 13, 59, 59), "boost", 3000, 0},
+		{"boundary, at the end instant", at(2026, 12, 7, 14, 0, 0), "base", 0, 1500},
+	} {
+		o := demand.Resolve(sydney, e, occ, c.t)
+		if o.Entry != c.entry || o.RunW != c.runW || o.AllowanceW != c.allowW {
+			t.Errorf("%s: %+v, want %s run %v W allowance %v W", c.name, o, c.entry, c.runW, c.allowW)
+		}
+	}
+}
+
 // REQ-DEMAND-WINDOWS-001.C2: each state a standing demand introduces
 // says what ends it in plain words, with no identifier of the code or graph.
 func TestEveryStateSaysWhatEndsItInPlainWords(t *testing.T) {
