@@ -351,3 +351,41 @@ func TestWalkEnergyDrawnWhileSiteMeasurementsStaleIsImportNotSolar(t *testing.T)
 	w := walkSiteStale(t, 90*time.Second)
 	w.staleAt(t, w.fresh, 87500*time.Millisecond)
 }
+
+// JRN-CONFIGURE-SITE-001.C8 near-miss: a device whose steps are coarser than
+// the resolution stated for it fails the check naming the key to state, and
+// the load is not controlled on the stated values: it is never raised above
+// its floor.
+func TestWalkDeviceCoarserThanStatedResolutionFailsAndIsNeverRaised(t *testing.T) {
+	out, code, sent, played := walkStated(t, "    resolution_a: 0.5\n    step_a: 0.5\n",
+		func(cp *simcp.ChargePoint) { cp.SetCoarserResolution(2) }, steps(90*time.Second))
+	if code != exitRefused || !strings.Contains(out, "load charger: commissioning check FAILED") || !strings.Contains(out, "resolution") {
+		t.Fatalf("a device coarser than its stated 0.5 A: exit %d\n%s", code, out)
+	}
+	if len(sent) == 0 {
+		t.Fatal("the control mode never decided")
+	}
+	for _, e := range sent {
+		if e.p.Level() > 6 {
+			t.Errorf("at %s the uncommissioned load was sent %v A, above its floor", e.at, e.p.Level())
+		}
+	}
+	for _, s := range played {
+		if s.drawW > relFloorW+1 {
+			t.Errorf("at %s the simulated charger drew %v W, above the floor", s.at, s.drawW)
+		}
+	}
+}
+
+// JRN-CONFIGURE-SITE-001.C8 boundary: a device whose steps are exactly the
+// stated resolution passes the check and is controlled on the stated value.
+func TestWalkDeviceStepsExactlyAtStatedResolutionPassesAndIsControlled(t *testing.T) {
+	out, code, sent, _ := walkStated(t, "    resolution_a: 2\n    step_a: 2\n",
+		func(cp *simcp.ChargePoint) { cp.SetCoarserResolution(2) }, steps(60*time.Second))
+	if code != exitOK || !strings.Contains(out, "load charger: commissioning check PASSED") {
+		t.Fatalf("a device whose steps are exactly its stated 2 A: exit %d\n%s", code, out)
+	}
+	if n := checkPaced(t, sent, 2, 0); n < 2 {
+		t.Errorf("the load was raised %d times above its floor, want at least 2", n)
+	}
+}

@@ -461,3 +461,30 @@ func TestPerBindingDifferenceAtTheClassToleranceReadsNoChange(t *testing.T) {
 		t.Errorf("the boundary row's difference is %q, want exactly 200", r[4])
 	}
 }
+
+// JRN-TUNE-CONTROL-001.C3: a second candidate, whose loss falls under a
+// different binding constraint than the hysteresis candidate's (a maximum gap
+// too short for the site measurements to be counted as sustained), is named
+// under its own constraint, while rise-hysteresis and every other constraint
+// it does not touch read no change.
+func TestSecondCandidateIsNamedUnderItsOwnBindingConstraint(t *testing.T) {
+	code, out, errs := play(t, "-candidate-set=max_gap=5s")
+	if code != 0 || errs != "" {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	r := rowOf(t, out, "clear-summer/2", bindB)
+	if r[5] != "change" || r[2] == r[3] {
+		t.Errorf("the candidate loses surplus under no-sustained-surplus, but the row reads %q", r)
+	}
+	if c := rowOf(t, out, "clear-summer/2", class); c[5] != "change" {
+		t.Errorf("the class row should change when a binding's does: %q", c)
+	}
+	for _, b := range []string{"rise-hysteresis", "unavailable", "lost-link", "fault", "load-maximum", "import-cut"} {
+		if r := rowOf(t, out, "clear-summer/2", class+"/"+b); r[5] != "no change" {
+			t.Errorf("%s was not touched but reads %q", b, r)
+		}
+	}
+	if rowOf(t, out, "total", bindB)[5] != "change" {
+		t.Errorf("the total should name the binding too:\n%s", out)
+	}
+}
