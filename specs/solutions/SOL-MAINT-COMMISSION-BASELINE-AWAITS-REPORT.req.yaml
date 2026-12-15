@@ -21,5 +21,5 @@ links:
     type: justified-by
 brief_confirmation:
   confirmer: claude-sonnet-5-5
-  fingerprint: 999306eea6b40f9eff9e10b6f94ccc15baa3452654e8946ebc406c5665469b23
+  fingerprint: 6dad35ff4a2f711bc1d39355e82af0b96dc248625d9078a44d270d12fbee1a46
   gating_profile: ""
