@@ -1,7 +1,7 @@
 id: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD.C1
 type: criterion
 title: A cut goes ahead while a second load's draw is uncertain or stale
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD
     type: criterion-of
+attributes:
+  deprecation_reason: 'moved to SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD: it needs a second controlled load, which configuration refuses until multi-load control ships'
