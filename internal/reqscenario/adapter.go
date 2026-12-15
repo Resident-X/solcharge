@@ -555,6 +555,17 @@ func (r *Rig) SilenceBattery(silent bool) {
 		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
 }
 
+// BatteryReplayed makes the battery's reading alone arrive marked by the
+// transport as buffered, retained or replayed (or no longer), the grid's clean.
+func (r *Rig) BatteryReplayed(replayed bool) {
+	if !replayed {
+		r.sim.SetMeterFaults(nil)
+		return
+	}
+	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultReplayed, Target: simsite.TargetBattery,
+		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
+}
+
 // Cap makes the load draw no more than w whatever it is offered; zero lifts it.
 func (r *Rig) Cap(w float64) { r.car.Cap(w) }
 

@@ -547,6 +547,10 @@ func TestNoRaiseOnBriefSurplus(t *testing.T) {
 		if got, want := rs[0].At.Sub(r.Epoch())-x, every+need; got != want {
 			t.Errorf("raised %v after the surplus appeared, want %v", got, want)
 		}
+		// The same surplus going one measurement sooner has persisted less.
+		if sooner, b, _ := held(t, need); len(raises(sooner)) != 0 || maxLevel(sooner) > b {
+			t.Errorf("raised to %v W on surplus that went one measurement short of %v", maxLevel(sooner), need)
+		}
 	})
 }
 
@@ -606,11 +610,13 @@ func TestMeasurementInsideTheResponseTimeDoesNotConfirm(t *testing.T) {
 	}
 	t.Run("boundary: not shown by the first measurement past it", func(t *testing.T) {
 		// A load that shows the change a measurement later was not confirmed
-		// by the one before.
-		lag := p.ResponseTime + 2*tick
-		gap, need := ladder(t, lag)
-		if want := p.ResponseTime + tick + need; gap < want || gap < lag {
-			t.Errorf("raised again %v after the change, want no sooner than %v and than the load showed it, at %v", gap, want, lag)
+		// by the one before: it is raised again once the evidence is in from
+		// the measurement that showed it.
+		_, need := ladder(t, 0)
+		lag := p.ResponseTime + tick + need + tick
+		gap, _ := ladder(t, lag)
+		if gap != lag {
+			t.Errorf("raised again %v after the change, want %v: the measurement that first showed it, one past the first the next rise could otherwise be judged at (%v)", gap, lag, p.ResponseTime+tick+need)
 		}
 	})
 }

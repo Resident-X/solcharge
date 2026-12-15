@@ -50,7 +50,8 @@
 //	Setup.Storage            instant, blocked, slow or failing state storage; Rig.StorageWrites() the writes begun, Rig.ReleaseStorage() lets a blocked one finish
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
-//	Rig.SilenceBattery(bool) the site meter delivers the battery's reading no more, the grid's clean
+//	Rig.BatteryReplayed(bool) the battery's reading alone arrives marked buffered, retained or replayed
+//	Rig.SilenceBattery(bool)the site meter delivers the battery's reading no more, the grid's clean
 //	Rig.Fault(bool)          the load reports a fault
 //	Rig.Accounts()           the energy accounts as of the latest decision; Rig.Snapshots() after each Run step
 //	ReportedBindings()       the binding names the program reports

@@ -176,6 +176,23 @@ func TestReplayedReadingIsNeverFresh(t *testing.T) {
 			t.Errorf("the load was raised from %v to %v W on marked readings", level, maxLevel(on))
 		}
 	})
+	t.Run("battery reading alone", func(t *testing.T) {
+		// A battery reading marked replayed while the grid's is clean is not
+		// fresh either: the surplus is zero, and the load never starts.
+		r := rs.New(t, rs.Setup{Battery: true})
+		r.BatteryReplayed(true)
+		r.SetSurplus(3000)
+		r.Run(p.StartTime + p.SiteFreshness)
+		if _, ok := startedAt(r); ok || maxLevel(r) != 0 {
+			t.Errorf("the load was commanded up to %v W on a battery reading marked replayed", maxLevel(r))
+		}
+		// Unmarked again, the same site starts the load.
+		r.BatteryReplayed(false)
+		r.Run(10 * time.Minute)
+		if _, ok := startedAt(r); !ok {
+			t.Errorf("the load never started once the battery reading was unmarked")
+		}
+	})
 	t.Run("near-miss", func(t *testing.T) {
 		// The same readings, unmarked, are fresh: the load starts when a
 		// start time has passed since the first.

@@ -185,5 +185,8 @@ func TestALoadDrawingAboveItsCommandIsCountedAtItsDraw(t *testing.T) {
 		if r.LevelW() > p.SiteLimitW {
 			t.Errorf("commanded %v W over the site limit %v W", r.LevelW(), p.SiteLimitW)
 		}
+		if r.LevelW() != level+p.StepW {
+			t.Errorf("level %v W after the raise, want one step up from %v W", r.LevelW(), level)
+		}
 	})
 }
