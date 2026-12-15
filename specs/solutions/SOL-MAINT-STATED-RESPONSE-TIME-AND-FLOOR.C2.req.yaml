@@ -1,0 +1,12 @@
+id: SOL-MAINT-STATED-RESPONSE-TIME-AND-FLOOR.C2
+type: criterion
+title: Commissioning proposes a response time from the measured response
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The commissioning check passes a load that follows each step within its stated or declared response time and fails one that does not. Where the measured response differs from it, the check proposes the worst measured response plus the configured margin, whether that is longer or shorter, adoptable in one step like any other proposal. Scope: the commissioning check and its proposals. Out of scope: run-time adoption, which still only tightens.
+links:
+  - target: SOL-MAINT-STATED-RESPONSE-TIME-AND-FLOOR
+    type: criterion-of

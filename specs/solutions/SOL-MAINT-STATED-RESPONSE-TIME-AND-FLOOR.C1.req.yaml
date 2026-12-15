@@ -1,0 +1,12 @@
+id: SOL-MAINT-STATED-RESPONSE-TIME-AND-FLOOR.C1
+type: criterion
+title: A load's stated response time replaces the declared one wherever it is used
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load's entry in the installation configuration accepts an optional response time, longer or shorter than its device type declares. When given, the fail-safe time validation, control's change confirmation and not-following judgement, and the commissioning check's per-step wait all use it in place of the declared value; when absent they use the declared value unchanged. A zero, negative or malformed value is refused with the key named, and a fail-safe time not longer than the stated response time plus the report interval is refused. The installer documentation names the key. Scope: configuration reading and validation, and every reader of the declared response time. Out of scope: the device declaration itself.
+links:
+  - target: SOL-MAINT-STATED-RESPONSE-TIME-AND-FLOOR
+    type: criterion-of

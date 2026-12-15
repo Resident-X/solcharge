@@ -12,5 +12,5 @@ links:
     type: derives-from
   - target: JRN-CONFIGURE-SITE-001.C4
     type: derives-from
-  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
+  - target: DEC-INSTALLATION-STATES-ITS-DEVICE-RESPONSE
     type: justified-by

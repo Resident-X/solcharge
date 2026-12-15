@@ -1,0 +1,61 @@
+id: DEC-INSTALLATION-STATES-ITS-DEVICE-RESPONSE
+type: decision
+category: tactical
+title: Limits and protections only tighten, but the installation states how quickly its own device responds, confirmed by commissioning
+status: active
+version: 1
+decided_by: david
+text: |
+  A device type declares its characteristics, with variants where units differ, and the installation configuration describes the installed device against that declaration. Two kinds of declared value are treated differently.
+
+  Limits and protections bound what a load may be commanded to do: its commandable range and resolution, its device protections, and how soon its device fail-safe engages. The installer selects a variant and may only tighten these.
+
+  How quickly the installed device follows a command describes the device rather than bounding it, and depends on the particular appliance at the site; for a charger it depends on the car as well as the charger. The device type's declared response time is therefore a default, and the installation configuration may state the load's own response time, longer or shorter. Like any configuration change, a stated response time is used only once a passed commissioning check has seen the load follow within it.
+
+  Commissioning measures each load and offers every difference from what is declared for it as a proposed change, which the installer adopts in one step through the installer's own access to the installation, never through the home-automation interface. A proposal never loosens a limit or protection, whether the device type declares it or the installer set it; it may state a response time in either direction when the measurement supports it. An adopted change is recorded in the installation configuration, so the configuration keeps describing the site. Commissioning results and proposals are readable by tools as well as people. For a device type described by a device profile, the installer also writes the declaration, so against loosening the site rests on the hard limits in the installation configuration and on commissioning. At run time the system adopts an observed characteristic only where it tightens how the load is commanded.
+rationale: |
+  ## Context
+  The superseded decision let configuration only tighten every declared value. That is right for limits, but a response time is not a limit. For a charger it is the charger and the car together, and these vary between sites: some cars take several times the declared default to follow a raised current, and the default itself was carried over from the predecessor's unmeasured settle allowance, which the predecessor then calibrated per charger. Under tighten-only, a slow device fails commissioning with no proposal it is allowed to adopt, and a fast device (the simulated one included) waits the full default on every commissioning step.
+  ## Trade-offs
+  A shorter stated response time lets the system judge a change sooner. Safety does not rest on it: a load is raised only after it is seen to follow its last change (OBL-SAFETY-001.C2), so a device that later follows more slowly than stated, such as a different car on the same charger, is held where it is until it follows. The cost of a stated time that is too short is responsiveness, and a proposal includes a margin over the measured response for that reason.
+  ## Reversibility
+  Returning to tighten-only removes one configuration value per load; loads configured with it would need commissioning again.
+  ## Consequences
+  The installation configuration gains a per-load response time. Commissioning proposes one from the measured response. A demonstration with a fast simulated device states a short response time exactly as an installer of a fast device would, with no mode that knows it is being tested.
+options_considered:
+  - option: Limits and protections tighten only; the declared response time is a default the configuration may restate in either direction, used once commissioning confirms it; commissioning proposes and the installer adopts in one step; run-time adoption only when tightening
+    reason_rejected: ""
+  - option: Tighten only, for every declared value including response time
+    reason_rejected: A device slower than the declared response time can never pass commissioning and has no proposal it may adopt, and a faster one waits a default it does not need.
+  - option: Describe protocol devices such as a charger by a device profile
+    reason_rejected: A profile maps message-broker topics onto roles and cannot compute, so a protocol device needs a compiled driver (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES); what varies per site is a characteristic, not the mapping.
+  - option: Accept a stated response time without commissioning seeing it
+    reason_rejected: A time shorter than the device achieves would go unchecked until control misjudged the load; commissioning already watches every step, so confirming costs nothing extra.
+  - option: A faster timing mode used only when the system is simulated or tested
+    reason_rejected: The artefact would behave differently when it knows it is being tested, so a demonstration would no longer prove what an installer runs.
+  - option: Commissioning only reports; the installer edits the configuration by hand
+    reason_rejected: Slow to iterate during setup and gains nothing, since the safeguard is that the installer decides, not that they type it.
+  - option: Apply measured values automatically within bounds
+    reason_rejected: A measured value such as a meter scale or a finer step can loosen what bounds raises without the installer, against OBL-SAFETY-001.C3.
+  - option: Adopt proposals through the home-automation interface
+    reason_rejected: Anyone with home-automation access could then change device characteristics, against hard limits coming only from the installation configuration.
+  - option: Probe every variant at each connection
+    reason_rejected: A fail-safe that is accepted but not honoured is only caught by watching it engage, which is commissioning.
+chosen: Limits and protections tighten only; the declared response time is a default the configuration may restate in either direction, used once commissioning confirms it; commissioning proposes and the installer adopts in one step; run-time adoption only when tightening
+links:
+  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
+    type: supersedes
+  - target: OBL-SAFETY-001.C2
+    type: addresses
+  - target: OBL-SAFETY-001.C3
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C2
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C4
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C5
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C6
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: addresses
