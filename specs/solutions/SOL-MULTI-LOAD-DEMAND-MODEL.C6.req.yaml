@@ -1,7 +1,7 @@
 id: SOL-MULTI-LOAD-DEMAND-MODEL.C6
 type: criterion
 title: Every state the demand model introduces says what ends it, shows it on every surface that reads it, and settles concurrent acts
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MULTI-LOAD-DEMAND-MODEL
     type: criterion-of
+attributes:
+  deprecation_reason: 'split: moved to the sessions and requests or deadlines solution'

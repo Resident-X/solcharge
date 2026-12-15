@@ -1,7 +1,7 @@
 id: SOL-MULTI-LOAD-DEMAND-MODEL.C4
 type: criterion
 title: Time to target is learned per load, and the latest start and urgency follow actual progress
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MULTI-LOAD-DEMAND-MODEL
     type: criterion-of
+attributes:
+  deprecation_reason: 'split: moved to the sessions and requests or deadlines solution'
