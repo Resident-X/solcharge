@@ -1,8 +1,9 @@
-# The clean-host demonstration of the release (SOL-RUN-RELEASE-END-TO-END): on a GitHub-hosted Linux amd64
+# The clean-host demonstration of the release (REQ-SELF-CONTAINED-ARTEFACT-001.C1): on a GitHub-hosted Linux amd64
 # runner, `task release:clean-host` builds the release and runs it in a container holding only a minimal
 # operating system, where the binary validates the example configuration, runs its simulation mode in real time
 # against its simulated charger through the commissioning check, and lists its open sockets. The run's log is the
-# demonstration's record. It takes about ten minutes, so it runs on a pull request or by hand, not in the check
+# demonstration's record. The script shortens the example's device fail-safe time and report interval on its own copy, so the
+# job takes about three and a half minutes, the commissioning wait about two of them. It runs on a pull request or by hand, not in the check
 # round. The tool versions and cache are in the shared checks.yml.
 name: clean-host
 
@@ -23,4 +24,8 @@ jobs:
     with:
       task: release:clean-host
       platforms: '[{"platform":"linux/amd64","runner":"ubuntu-24.04"}]'
-      timeout-minutes: 25
+      # The clean-host budget (PER-MAINTAINER-001.C5), measured from the start of the job, so the release build and
+      # image pull count. Three consecutive hosted runs on ubuntu-24.04 took 191s to 200s end to end (the commissioning
+      # wait about 115s of it); eight minutes is about two and a half times that, so a slow runner still passes and a
+      # hang is cut off, with the script's own 300s commissioning bound failing first with its log.
+      timeout-minutes: 8

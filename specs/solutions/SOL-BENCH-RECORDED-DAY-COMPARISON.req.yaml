@@ -3,9 +3,16 @@ type: deliverable
 category: solution
 title: The benchmark compares a candidate and baseline on private recorded days and skips without them
 status: active
-version: 1
+version: 2
 text: |
   Recorded days from the location supplied at run time join the comparison and the check that real and generated days rank a change alike; without them those runs skip and report as skipped.
+
+  Settled design (maintainer-facing; no site owner sees it):
+  - Placement: the scenario runner gains a recorded-day entry that shares one internal setup (site, car, loop, tuning section) with the generated-day run, so the two cannot drift; it drives the simulated site with the existing replay schedule and feeds the loop each grid measurement as it arrives. The recorded-days reader gains one accessor giving a day's measurements in either of its two forms (an export-form sample becomes a grid measurement received at its own time; a missing grid sample is no measurement; a recording day's measurements are used as recorded). The benchmark package gains a recorded-day play beside the generated one (rows keyed `recorded:<folder/file>`, digest from the day's content, the day's own length as its condition) and a pure agreement judgement. The maintainer tool reads the location only from the existing recorded-days environment variable, with no second way to supply it.
+  - Day set: each recorded day runs whole with a car plugged in all day that is never full and no deadline, as the predecessor's replays did (not a divergence); the window flags select generated days only; the installation zone stays UTC.
+  - Report: recorded days are compared with the same tolerance and verdicts as generated days, by one comparison per set, so the generated total keeps its identifier and the recorded total is reported under `recorded total`; the two never mix. After the generated report the tool prints the recorded rows, then one agreement line: `agree`, or `ranking differs` naming both net-cost outcomes (better, worse, or tie within tolerance) of the generated total and the recorded total, followed by one line per recorded day whose own outcome differs from the generated total's. A disagreement is a verdict, not a failure: exit 0.
+  - No location: the tool prints one line `recorded days<TAB>skipped<TAB>SOLCHARGE_REAL_DAYS is unset`, runs the generated comparison in full and exits 0. A location that is set but empty or unreadable exits 1. Every test that needs recorded days goes through the existing recorded-days skip and is also marked slow; the fast suite proves the comparison, agreement line and skip line on short synthetic recorded days written to a temporary directory, with the variable set by the test.
+  - Privacy: committed files and fixtures hold synthetic scenarios only; the `recorded:` prefix keeps recorded rows distinct from generated ones in any score file, and a stored score file with recorded rows is never committed.
 links:
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
@@ -21,3 +28,9 @@ links:
     type: depends-on
   - target: TSK-BENCHMARK.C1
     type: derives-from
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 7ccb8714d860598fb6572024c3457dffed6790d2b16fb97dbcbfa385cf258a88
+  gating_profile: ""

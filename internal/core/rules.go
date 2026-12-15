@@ -121,6 +121,12 @@ func Relinked(seen, in time.Time) bool { return !seen.IsZero() && !in.IsZero() &
 // (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
 func (r Record) Held() bool { return !r.Lost && r.Protect.Known && r.Protect.Running }
 
+// HeldStopped reports whether the record holds the load stopped: its link is
+// not lost and its protection state says it may not run, seen stopped or still
+// answering a stop commanded to it. A refused start of such a load is passed
+// as off (OBL-SAFETY-001.C6).
+func (r Record) HeldStopped() bool { return !r.Lost && !r.Protect.MayRun() }
+
 // Track is the one step that advances a record kept outside the decision step
 // from the load's inputs at now, with cmd the command in force at the load, by
 // the core's own run-state rules (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE):

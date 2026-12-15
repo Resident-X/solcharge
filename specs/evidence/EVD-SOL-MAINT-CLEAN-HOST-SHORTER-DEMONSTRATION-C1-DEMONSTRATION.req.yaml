@@ -1,0 +1,17 @@
+id: EVD-SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION-C1-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-14T23:40:55.218148Z"
+artifact:
+  kind: inline
+  artifact_version: 2dc1e5666462c1e59f1b96b1452c25490bd92880
+attested_by: crun-f7c905783c12bd05
+text: |-
+  Hosted demonstration of the shortened clean-host run on the real clock and real connections, on ubuntu-24.04 linux/amd64 inside the minimal container: four consecutive workflow_dispatch runs of the clean-host workflow on this branch passed (49418082580, 49418723695, 49419330790 at commit 3d9c16f..3c293ef; 49421041867 at the final commit 2dc1e56). Each: the checksum, static-link, clean-host, validate, simulate and open-socket checks passed; the simulated charger passed its commissioning check after about 115s with fail_safe_after 20s and report_interval 2s; the control loop started and the 22s watch (fail-safe time plus report interval) reported nothing stalled, uncommissioned or unreadable; the log shows 'fail-safe: engaged 10s after refreshing stopped'. The product binary and example configuration are unchanged; only the script's own copy of the example is rewritten, and the script fails if the rewrite did not land. Near-miss: the override and rewrite guards are proven by the C3 test; the injected-fault container runs for a corrupted checksum file, an installed tool and an off-loopback socket were not run (no container runtime on the build host, and those checks' code is unchanged).
+links:
+  - target: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C1
+    type: satisfies

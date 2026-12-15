@@ -1,0 +1,20 @@
+id: EVD-SOL-BENCH-RECORDED-DAY-COMPARISON-C1-TEST
+type: evidence
+title: test evidence for SOL-BENCH-RECORDED-DAY-COMPARISON.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T23:52:41.411418Z"
+artifact:
+  kind: external
+  references:
+    - internal/scenariorun/run_test.go::TestRunRecordedPlaysTheDayAndHonoursTuning,TestRunRecordedRefusesAnEmptyDay
+    - internal/realdays/realdays_test.go::TestDayMeasurementsInEitherForm
+    - internal/bench/bench_test.go::TestJudgeAgreesOnTheSameRankingAndNamesADifference,TestCompareTotalKeepsItsOwnTotalIdentifier
+    - internal/tools/bench/main_test.go::TestRecordedDaysAreComparedApartWithAnAgreementLine,TestStoredScoresKeepRecordedRowsApart,TestLocationWithNoRecordedDayFails
+  artifact_version: ad13f68c9a155f053cb22a836fb976e9d7fd17b0
+attested_by: crun-2dad5212adf56b6b
+links:
+  - target: SOL-BENCH-RECORDED-DAY-COMPARISON.C1
+    type: satisfies

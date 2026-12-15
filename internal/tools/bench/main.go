@@ -9,7 +9,12 @@
 //	      [-candidate-set key=value,... | -candidate-file scores.json] [-write scores.json]
 //
 // A set is tuning values run in process; a side with neither is the built-in
-// tuning. -write stores the candidate's scores. Exit status: 0 whenever a
+// tuning. -write stores the candidate's scores. When SOLCHARGE_REAL_DAYS names
+// a directory of recorded days, each side also runs them whole (the window
+// flags select generated days only), they are compared apart from the
+// generated ones under "recorded total", and one line says whether they rank
+// the change as the generated days do; with it unset the recorded runs are
+// reported as skipped (REQ-RECORDED-DATA-PRIVATE-001.C1). Exit status: 0 whenever a
 // report is produced, whatever its verdicts; 1 for a bad configuration,
 // unreadable input or a stale baseline; 2 for bad usage.
 package main
@@ -23,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/Resident-X/solcharge/internal/bench"
+	"github.com/Resident-X/solcharge/internal/realdays"
 	"github.com/Resident-X/solcharge/internal/scenario"
 	"github.com/Resident-X/solcharge/internal/scenariorun"
 )
@@ -54,32 +60,58 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ids := ids(*scen)
-	side := func(set, file string) ([]bench.Row, error) {
+	dir := os.Getenv(realdays.Env)
+	var days []realdays.Day
+	if dir != "" {
+		if days, err = realdays.Days(dir); err != nil {
+			_, _ = fmt.Fprintln(stderr, "bench:", err)
+			return 1
+		}
+	}
+	// side is one side's generated rows and, when recorded days are in use,
+	// its recorded rows: run in process, or split from a score file by the
+	// recorded prefix.
+	side := func(set, file string) (gen, rec []bench.Row, err error) {
 		if file != "" {
 			b, err := os.ReadFile(file)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			return bench.Decode(b)
+			rows, err := bench.Decode(b)
+			for _, r := range rows {
+				switch {
+				case !strings.HasPrefix(r.ID, bench.RecordedPrefix):
+					gen = append(gen, r)
+				case dir != "":
+					rec = append(rec, r)
+				}
+			}
+			return gen, rec, err
 		}
 		t, err := parseSet(set)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return bench.Play(ids, *from, *to, t, c)
+		if gen, err = bench.Play(ids, *from, *to, t, c); err != nil {
+			return nil, nil, err
+		}
+		if dir != "" {
+			rec, err = bench.PlayRecorded(days, t, c)
+		}
+		return gen, rec, err
 	}
-	base, err := side(*bSet, *bFile)
+	base, baseRec, err := side(*bSet, *bFile)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "bench: baseline:", err)
 		return 1
 	}
-	cand, err := side(*cSet, *cFile)
+	cand, candRec, err := side(*cSet, *cFile)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "bench: candidate:", err)
 		return 1
 	}
 	if *write != "" {
-		b, err := bench.Encode(cand)
+		b, err := bench.Encode(append(append([]bench.Row(nil), cand...), candRec...))
 		if err == nil {
 			err = os.WriteFile(*write, append(b, '\n'), 0o644)
 		}
@@ -90,7 +122,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	rep := bench.Compare(base, cand, c)
 	_, _ = fmt.Fprint(stdout, rep.Text())
-	if len(rep.Stale) > 0 {
+	stale := len(rep.Stale) > 0
+	if dir == "" {
+		_, _ = fmt.Fprintf(stdout, "recorded days\tskipped\t%s is unset\n", realdays.Env)
+	} else {
+		recRep := bench.CompareTotal(baseRec, candRec, c, "recorded total")
+		_, _ = fmt.Fprint(stdout, recRep.Text())
+		_, _ = fmt.Fprint(stdout, bench.Judge(rep, recRep).Text())
+		stale = stale || len(recRep.Stale) > 0
+	}
+	if stale {
 		return 1
 	}
 	return 0

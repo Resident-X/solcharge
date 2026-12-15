@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T23:29:18.446628Z"
+artifact:
+  kind: external
+  reference: internal/load/restart_test.go::TestRefusedStartWhileAnsweringACommandedStopPassesNoLevel,TestRestartPastMinimumOffTimeIsDeliveredAfterCommandedStop,TestRestartAtExactlyMinimumOffTimeIsDelivered,TestLostLoadIsPassedNothing,TestBackFromLostLinkRefusedStartIsJudgedByRunState,TestUnknownAtFreshStartHoldsFloor
+  artifact_version: 30183618fcacd7af9303d6a33bbca64c9ef65924
+attested_by: crun-4a715e967dceff4a
+links:
+  - target: SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL.C1
+    type: satisfies
