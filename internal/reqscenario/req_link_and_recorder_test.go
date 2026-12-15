@@ -49,7 +49,9 @@ func eventually(count func() int) int {
 // home-automation link. Two runs fed identical readings give identical
 // decision times, bindings and commands, one publishing its view over a
 // healthy link and one over a blocked, a slow or a failing one; the link is
-// shown to have been tried, and is released before the publisher closes.
+// shown to have been tried, and is released before the publisher closes. The
+// blocked, slow and failing links are the clause's positives; the healthy
+// reference run is its near-miss, where the link behaves and nothing differs.
 func TestDecidingNeverWaitsOnTheHomeAutomationLink(t *testing.T) {
 	base := rs.New(t, rs.Setup{Link: rs.LinkHealthy})
 	playView(base)
@@ -64,8 +66,8 @@ func TestDecidingNeverWaitsOnTheHomeAutomationLink(t *testing.T) {
 		set  rs.Setup
 	}{
 		{"positive: blocked link", rs.Setup{Link: rs.LinkBlocked}},
-		{"near-miss: slow link, each publish minutes of virtual time", rs.Setup{Link: rs.LinkSlow, LinkDelay: 7 * time.Minute}},
-		{"near-miss: link that fails", rs.Setup{Link: rs.LinkFailing}},
+		{"positive: slow link, each publish minutes of virtual time", rs.Setup{Link: rs.LinkSlow, LinkDelay: 7 * time.Minute}},
+		{"positive: link that fails", rs.Setup{Link: rs.LinkFailing}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := rs.New(t, c.set)
@@ -83,12 +85,17 @@ func TestDecidingNeverWaitsOnTheHomeAutomationLink(t *testing.T) {
 // decision times, bindings and commands, one recording to a healthy location
 // and one to an unwritable, a blocked or a failing one; the recorder is shown
 // to have been used by the lines it dropped or the writes it began, and a
-// blocked write is released before the recorder closes.
+// blocked write is released before the recorder closes. The blocked, unwritable
+// and failing locations are the clause's positives; the healthy reference run,
+// shown to have written lines, is its near-miss.
 func TestDecidingNeverWaitsOnTheRecordingLocation(t *testing.T) {
 	base := rs.New(t, rs.Setup{Recording: rs.RecordingHealthy})
 	playView(base)
 	if len(base.Changes()) < 2 {
 		t.Fatalf("the reference run commanded %v: the readings do not exercise the decision", base.Changes())
+	}
+	if eventually(base.RecordedLines) == 0 {
+		t.Fatal("the reference run's recorder wrote no line to the healthy location, so the recorder is not on the decision hook")
 	}
 	for _, c := range []struct {
 		name string
@@ -96,8 +103,8 @@ func TestDecidingNeverWaitsOnTheRecordingLocation(t *testing.T) {
 		used func(*rs.Rig) int
 	}{
 		{"positive: blocked recording location", rs.Setup{Recording: rs.RecordingBlocked}, (*rs.Rig).RecordingWrites},
-		{"near-miss: unwritable recording location", rs.Setup{Recording: rs.RecordingUnwritable}, (*rs.Rig).RecordingDropped},
-		{"near-miss: recording location that fails every write", rs.Setup{Recording: rs.RecordingFailing}, (*rs.Rig).RecordingDropped},
+		{"positive: unwritable recording location", rs.Setup{Recording: rs.RecordingUnwritable}, (*rs.Rig).RecordingDropped},
+		{"positive: recording location that fails every write", rs.Setup{Recording: rs.RecordingFailing}, (*rs.Rig).RecordingDropped},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := rs.New(t, c.set)

@@ -1,10 +1,13 @@
 package reqscenario
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1014,6 +1017,25 @@ func (r *Rig) LinkPublishes() int { return int(r.view.publishes.Load()) }
 // RecordingWrites is how many writes the site recorder has begun to a blocked
 // or failing recording location; the file write itself counts none.
 func (r *Rig) RecordingWrites() int { return int(r.view.writes.Load()) }
+
+// RecordedLines is how many lines the site recorder has written to files under
+// its recording location; a blocked, failing or unwritable location holds none.
+func (r *Rig) RecordedLines() int {
+	if r.view.rec == nil {
+		return 0
+	}
+	n := 0
+	_ = filepath.WalkDir(r.inst.Recording().Location, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if b, err := os.ReadFile(p); err == nil {
+			n += bytes.Count(b, []byte("\n"))
+		}
+		return nil
+	})
+	return n
+}
 
 // RecordingDropped is how many lines the site recorder has dropped.
 func (r *Rig) RecordingDropped() int {
