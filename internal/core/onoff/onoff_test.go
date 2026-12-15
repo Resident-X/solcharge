@@ -13,7 +13,7 @@ var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 func testConfig() Config {
 	return Config{Site: site.Config{MaxGap: 12 * time.Second, Smooth: 30 * time.Second}, OnW: 2000, DeclaredW: 2000,
 		StartTime: 2 * time.Minute, ExportMarginW: 100, ToleranceW: 300, ResponseTime: 10 * time.Second,
-		LearnRuns: 3, LearnTolerance: 0.1}
+		LearnRuns: 3, LearnTolerance: 0.1, HardLimitW: 3000}
 }
 
 // run is one run of the load at drawW: commanded on from `from` for d, its
@@ -192,6 +192,22 @@ func TestLearnedRunAverageAboveTheHardLimitIsNotAdopted(t *testing.T) {
 		}
 		if s.Learned != c.want {
 			t.Errorf("%s: learned %v W, want %v W", c.name, s.Learned, c.want)
+		}
+	}
+}
+
+// DEF-HARD-LIMIT: with no hard limit given, the declared on draw is the bound,
+// so a learned draw above it is never admitted: one watt under and at the
+// declared draw are (near-miss, boundary), one watt over is not.
+func TestAdmitsBoundsAtTheDeclaredDrawWhereNoHardLimitIsGiven(t *testing.T) {
+	cfg := testConfig()
+	cfg.HardLimitW = 0
+	for _, c := range []struct {
+		w    float64
+		want bool
+	}{{cfg.DeclaredW - 1, true}, {cfg.DeclaredW, true}, {cfg.DeclaredW + 1, false}} {
+		if got := cfg.Admits(c.w); got != c.want {
+			t.Errorf("learned %v W against a declared %v W with no hard limit: admitted = %v, want %v", c.w, cfg.DeclaredW, got, c.want)
 		}
 	}
 }

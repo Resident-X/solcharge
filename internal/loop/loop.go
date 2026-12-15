@@ -371,7 +371,7 @@ func (l *Loop) restore() {
 		// gate judge one set of levels, the learned ones.
 		for _, n := range l.o.Loads.Names() {
 			if sv, kept := l.saved[n]; kept {
-				l.o.Loads.SetLearned(n, onoff.Restore(sv, onoff.Config{LearnRuns: -1}).Learned)
+				l.o.Loads.SetLearned(n, onoff.Restore(sv, l.o.Loads.OnOffConfig(n)).Learned)
 			}
 		}
 		ok, err = f.Get(EnergySection, &saved)

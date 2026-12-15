@@ -66,8 +66,8 @@ type Config struct {
 }
 
 // Admits reports whether w is a learned on draw that may be applied: a finite
-// positive number within the configured hard limit (DEF-HARD-LIMIT; the
-// installation configuration always gives one, and none given is no bound). A learned draw above it is never
+// positive number within the configured hard limit (DEF-HARD-LIMIT; where none
+// is given the declared on draw is the bound, never none). A learned draw above it is never
 // applied, so the start judgement, the commands and the persisted record
 // agree on one set of levels (DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS).
 // This is the one rule: the expected draw, the restore, the learning and the
@@ -76,7 +76,19 @@ func (c Config) Admits(w float64) bool {
 	if !(w > 0) || math.IsInf(w, 0) {
 		return false
 	}
-	return !(c.HardLimitW > 0) || w <= c.HardLimitW
+	return w <= c.limitW()
+}
+
+// limitW is the bound on the load's draw: the configured hard limit, else the
+// declared on draw, else the on draw (the same fallback as the core's maximum).
+func (c Config) limitW() float64 {
+	switch {
+	case c.HardLimitW > 0:
+		return c.HardLimitW
+	case c.DeclaredW > 0:
+		return c.DeclaredW
+	}
+	return c.OnW
 }
 
 // Expected is the on draw a start is judged against: the state's learned

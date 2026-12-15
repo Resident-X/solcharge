@@ -11,6 +11,7 @@ package load
 import (
 	"errors"
 	"fmt"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"sync"
 	"time"
 
@@ -370,6 +371,17 @@ type Interface struct {
 	// one set of levels (REQ-DISCRETE-ON-DRAW-001.C2).
 	lmu     sync.Mutex
 	learned []float64
+}
+
+// OnOffConfig is the on/off configuration of the named load as the installation
+// gives it, with its configured hard limit (DEF-HARD-LIMIT), for a record
+// judged before the first snapshot. Zero for a load it does not hold.
+func (f *Interface) OnOffConfig(name string) onoff.Config {
+	i, ok := f.byKey[name]
+	if !ok {
+		return onoff.Config{}
+	}
+	return f.inst.CoreConfig(i, site.Reading{}, f.clock.Now()).OnOff
 }
 
 // SetLearned tells the interface the on draw learned for the named on/off
