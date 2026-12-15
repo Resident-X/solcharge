@@ -61,7 +61,7 @@ func TestStaleHoldIsSharedWhateverTheControllerProposes(t *testing.T) {
 func TestTheCommandCheckCeilingIsTheLevelTheRulesLeft(t *testing.T) {
 	cfg := testCfg()
 	stub := func(w float64) stubController {
-		return stubController{roundUpW: 2000, p: kindProposal{base: rule{on: true, w: w, binding: BindingLatest}}}
+		return stubController{p: kindProposal{base: rule{on: true, w: w, binding: BindingLatest}}}
 	}
 	d := decideAvailable(cfg, cfg.controlFor(0, 0), stub(1200), freshAt(t0, 0, 0), 0, false, &State{}, true, true, t0)
 	if d.Command.W() > 1200 {

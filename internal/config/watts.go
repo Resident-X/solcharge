@@ -6,6 +6,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 )
@@ -47,8 +48,13 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 	limitA := math.Min(l.HardLimitA, in.site.HardLimitA)
 
 	var floorW, maxW, stepW, failSafeW float64
-	switch d.Unit {
-	case device.Watts:
+	discrete := d.Shape == device.Discrete
+	switch {
+	case discrete:
+		// One level, the on draw: its floor, its maximum and its step.
+		floorW, maxW, stepW = l.Floor, l.Floor, l.Floor
+		failSafeW = d.FailSafe.MaxLevel
+	case d.Unit == device.Watts:
 		stepW = l.Resolution
 		floorW = l.Floor
 		maxW = stepDown(math.Min(d.Max, limitA*l.Variant.MinV), stepW)
@@ -73,7 +79,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		sc.Battery = site.Bounds{MaxAge: b.Freshness, Min: b.MinW, Max: b.MaxW}
 		sc.SoC = site.Bounds{MaxAge: soc.Freshness, Min: soc.MinW, Max: soc.MaxW}
 	}
-	return core.Config{
+	cfg := core.Config{
 		Site: sc,
 		Load: core.Load{
 			FloorW:          floorW,
@@ -117,6 +123,16 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		RetryInterval: t.RetryInterval,
 		RetryCount:    t.RetryCount,
 	}
+	if discrete {
+		// DEC-CORE-PER-KIND-CONTROLLER: an on/off load's controller reads its
+		// own configuration; the shared rules read the shared fields above.
+		cfg.Kind, cfg.Load.OnW = core.KindOnOff, floorW
+		cfg.OnOff = onoff.Config{Site: sc, OnW: floorW, DeclaredW: floorW, StartTime: t.StartTime,
+			ExportMarginW: t.ExportMarginW, ToleranceW: t.ToleranceA * v, ResponseTime: l.ResponseTime,
+			LearnRuns: t.LearnRuns, LearnTolerance: t.LearnTolerance, FloorHoldImportWh: t.FloorHoldImportWh,
+			FloorHoldTime: t.FloorHoldTime}
+	}
+	return cfg
 }
 
 // stepDown is x rounded down to a whole number of steps, never above x.

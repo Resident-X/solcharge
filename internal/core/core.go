@@ -250,11 +250,11 @@
 package core
 
 import (
-	"fmt"
 	"math"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -391,6 +391,9 @@ type Config struct {
 	// Control is the continuous-load controller's configuration. Its floor is
 	// the load's: Load.FloorW is the one place the floor is set.
 	Control continuous.Config
+	// OnOff is the on/off controller's configuration, read where Kind is
+	// [KindOnOff]; each kind keeps its own.
+	OnOff onoff.Config
 	// ImportLimitW is the site's import limit; zero for none.
 	ImportLimitW float64
 	// StaleGrace is how long data may stay stale before a load whose
@@ -534,6 +537,9 @@ type State struct {
 	Run     site.Run
 	Window  site.Window
 	Control continuous.State
+	// OnOff is the on/off controller's own state, written only by it; Control
+	// is the continuous controller's and is left alone by an on/off load.
+	OnOff onoff.State
 	// StaleSince is the first tick of the current stretch on which the site's
 	// or the load's measurement was stale; zero while both are fresh.
 	StaleSince time.Time
@@ -621,6 +627,12 @@ type Decision struct {
 	// CountedW is the draw the load is counted at against the site's hard
 	// limit.
 	CountedW float64
+	// Hold is the declared protection that holds the load, and when it ends,
+	// where one does; nil where none does.
+	Hold *ProtectionHold
+	// Reason is the decision's binding constraint in plain words, with the
+	// protection that holds the load and when it ends where one does.
+	Reason string
 	// Resume is set when the command is sent as a resume of a load that has
 	// left its commanded state, distinct from the routine refresh of the same
 	// command.
@@ -778,16 +790,17 @@ func (t *tick) step(p phase) {
 
 // pass runs one of the phases that make a proposal.
 func (t *tick) pass(p phase) {
-	switch p {
-	case phasePropose:
-		t.propose()
-	case phaseGate:
-		t.gate()
-	case phaseLimits:
-		t.limits()
-	default:
-		panic("core: " + p.String() + " is not a proposal phase")
+	if run, ok := proposalPhases[p]; ok {
+		run(t)
 	}
+}
+
+// proposalPhases is what runs each of the phases that make a proposal; a test
+// holds that every phase of the pipeline has one.
+var proposalPhases = map[phase]func(*tick){
+	phasePropose: (*tick).propose,
+	phaseGate:    (*tick).gate,
+	phaseLimits:  (*tick).limits,
 }
 
 // retarget is the command c's kind of instruction (hold or level) at the
@@ -809,10 +822,10 @@ var noCeiling = math.Inf(1)
 func issue(k controller, c Command, ceilW float64) Command { return k.levels().Settle(c, ceilW) }
 
 // commandAt is the kind's command to run at w, checked under ceilW.
-func commandAt(k controller, w, ceilW float64) Command { return issue(k, k.command(w), ceilW) }
+func commandAt(k controller, w, ceilW float64) Command { return issue(k, k.levels().Command(w), ceilW) }
 
 // holdAt is the kind's hold at w, checked under ceilW.
-func holdAt(k controller, w, ceilW float64) Command { return issue(k, k.hold(w), ceilW) }
+func holdAt(k controller, w, ceilW float64) Command { return issue(k, k.levels().Hold(w), ceilW) }
 
 // changed reports whether the decision d changes what was sent: a change, the
 // first command after a lost stretch, or a resume.
@@ -1008,7 +1021,19 @@ func (t *tick) propose() {
 // decision.
 func (t *tick) gate() {
 	p := &t.p
-	if w, keep, held := t.cfg.gate(p.next.Protect, p.on, p.cmdW, p.d.Command.W(), t.now); held {
+	proposedW := p.d.Command.W()
+	if w, keep, held := t.cfg.gate(p.next.Protect, p.on, p.cmdW, proposedW, t.now); held {
+		decl := t.cfg.Load.Protections
+		var h ProtectionHold
+		var ok bool
+		if !p.on && proposedW > 0 {
+			h, ok = decl.StartHold(p.next.Protect, t.now)
+		} else {
+			h, ok = decl.StopHold(p.next.Protect, t.now)
+		}
+		if ok {
+			p.d.Hold = &h
+		}
 		p.d.Command, p.d.Binding = commandAt(t.k, w, w), bindingOfRule(ruleProtection)
 		if keep {
 			p.d.Command = holdAt(t.k, w, w)
@@ -1026,15 +1051,8 @@ func (t *tick) limits() {
 		if e.phase != phaseLimits {
 			continue
 		}
-		switch e.rule {
-		case ruleLimitReduction:
-			t.reduceForLimit()
-		case ruleFloorLift:
-			t.liftToFloor()
-		case ruleStandClamp:
-			t.clampToStanding()
-		default:
-			panic(fmt.Sprintf("core: rule %d is in the hard-limits phase but is not applied there", e.rule))
+		if e.apply != nil {
+			e.apply(t)
 		}
 	}
 }
@@ -1075,7 +1093,7 @@ func (t *tick) liftToFloor() {
 	if !(t.on && t.siteFresh && t.drawFresh && p.d.Command.W() > 0) {
 		return
 	}
-	lifted := t.k.settle(p.d.Command.W())
+	lifted := t.k.levels().Lift(p.d.Command.W())
 	// Never above the command in force or the floor, whatever the kind's
 	// settle gives (DEC-CORE-PER-KIND-CONTROLLER).
 	lifted = math.Min(lifted, math.Max(p.d.Command.W(), t.cfg.Load.FloorW))
@@ -1131,6 +1149,7 @@ func (t *tick) record() {
 	// cannot give is lowered or off, never taken as in force.
 	d.Command = t.k.levels().Settle(d.Command, noCeiling)
 	d.Reports = t.reports
+	d.Reason = reason(d.Binding, d.Hold, now)
 	// A load whose run state is unknown may run: a command to off stops it.
 	// A stop the core commands to a load that has stopped by itself is no
 	// further stop.
@@ -1392,14 +1411,6 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// only inside one kind's controller.
 	capIn := cfg.inputsFor(in, next, siteFresh, drawFresh, lowestCap(cfg.ImportLimitW, in.PeakCapW), allowanceW, now)
 	capW, capOn, capStretch := ctl.ReduceFor(capIn, cmdW, next.Control.Cap, now)
-	for _, r := range kp.reductions {
-		if r.id == ruleCapReduction {
-			panic("core: the controller reduces by the peak cap, which the core applies for every kind")
-		}
-		if entryOf(r.id).lower == nil {
-			panic(fmt.Sprintf("core: the controller reduces by rule %d, which does not lower a proposal", r.id))
-		}
-	}
 	// OBL-SAFETY-001.C7: a load found running at the first decision, by its
 	// report or by its draw alike, is commanded at no more than its floor on it:
 	// one rule, one name. OBL-SAFETY-001.C7, OBL-SAFETY-001.C13: after a lost
@@ -1449,7 +1460,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	if w > 0 && (foundRunning || cmdW > 0) {
 		ceilW = math.Max(w, cfg.Load.FloorW)
 	}
-	w = k.quantize(w)
+	w = k.levels().Quantize(w)
 	d := Decision{Command: commandAt(k, w, ceilW), Binding: base.binding}
 	// The first entry of the table that gives the command names it. Stale
 	// data, a hard limit, and the safety holds at the floor are named over a

@@ -8,6 +8,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -40,6 +41,7 @@ func everyFieldSet(t *testing.T, now time.Time) core.State {
 		Run:     site.Run{Start: now.Add(-time.Minute), Last: now.Add(-10 * time.Second)},
 		Window:  site.Window{Samples: []site.Sample{{At: now.Add(-10 * time.Second), W: 2500, Mean: 2500}}},
 		Control: continuous.State{Commands: []continuous.Commanded{{At: now.Add(-2 * time.Minute), W: 2000}}},
+		OnOff:   onoff.State{Learned: 1800, Runs: []float64{1790, 1810, 1800}},
 		// Within the stale grace, so stale data holds rather than stops.
 		StaleSince: now.Add(-30 * time.Second),
 		Protect: protect.State{Begun: coretest.T0, Known: true, Running: true, StartedAt: coretest.T0,

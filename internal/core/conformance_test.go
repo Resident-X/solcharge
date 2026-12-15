@@ -19,7 +19,7 @@ func TestSharedRulesHoldForEveryKind(t *testing.T) {
 		cfg.Load.Protections = protect.Declared{}
 		k := cfg.controllerFor(cfg.Control)
 		const runW = 3000
-		running := func() State { return State{Command: k.command(runW), SentAt: t0} }
+		running := func() State { return State{Command: k.levels().Command(runW), SentAt: t0} }
 		// run is the load running, ticked each 5 s for d, with mod on each
 		// tick's inputs; it returns the last decision.
 		run := func(d time.Duration, mod func(*Inputs, time.Time)) Decision {
@@ -90,8 +90,14 @@ func TestSharedRulesHoldForEveryKind(t *testing.T) {
 				t.Errorf("kind %d: a stop request decided %v by %q", kind, d.Command, d.Binding)
 			}
 			d = run(5*time.Second, func(in *Inputs, _ time.Time) { in.Request = Request{Kind: RequestForced, W: 2200} })
-			if d.Command.W() != 2200 || d.Binding != BindingRequest {
-				t.Errorf("kind %d: a forced run decided %v by %q", kind, d.Command, d.Binding)
+			// A forced run goes to its set power, rounded to a level the kind
+			// can give: an on/off load's one level is its on draw.
+			wantW := 2200.0
+			if kind == KindOnOff {
+				wantW = cfg.Load.OnW
+			}
+			if d.Command.W() != wantW || d.Binding != BindingRequest {
+				t.Errorf("kind %d: a forced run decided %v by %q, want %v W", kind, d.Command, d.Binding, wantW)
 			}
 		})
 	}

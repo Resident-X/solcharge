@@ -172,6 +172,9 @@ func (d Declaration) Missing() []string {
 	add(d.Unit == Amps || d.Unit == Watts, "command unit")
 	add(pos(d.Min) && pos(d.Max) && d.Min <= d.Max, "commandable range")
 	add(pos(d.Resolution), "resolution")
+	// A discrete device has one level, its on draw, commanded and known in
+	// watts: its commandable range is that one value.
+	add(d.Shape != Discrete || d.Unit == Watts && d.Min == d.Max, "an on draw (a discrete device is commanded in watts, with its minimum its maximum)")
 	add(d.ResponseTime > 0, "response time")
 	add(d.Protections != nil, "device protections")
 	add(d.FailSafe != nil, "device fail-safe")

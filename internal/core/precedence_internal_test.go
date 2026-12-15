@@ -1,13 +1,13 @@
 package core
 
 import (
-	"math"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 )
@@ -30,7 +30,22 @@ func kindLimits() map[Kind][]limitKey {
 func supportedKinds() map[Kind]Config {
 	cfg := testCfg()
 	cfg.Kind = KindContinuous
-	return map[Kind]Config{KindContinuous: cfg}
+	return map[Kind]Config{KindContinuous: cfg, KindOnOff: testOnOffCfg()}
+}
+
+// testOnOffCfg is the configuration of an on/off load that draws 3000 W when
+// on, under the same site, import limit and shared tuning as [testCfg]: the
+// shared fields its controller does not own are set from the one tuning the
+// continuous test configuration has.
+func testOnOffCfg() Config {
+	cfg := testCfg()
+	cfg.Kind = KindOnOff
+	cfg.Load.OnW, cfg.Load.FloorW = 3000, 3000
+	cfg.Control.MaxW, cfg.Control.StepW, cfg.Control.FloorW = 3000, 3000, 3000
+	cfg.OnOff = onoff.Config{Site: cfg.Site, OnW: 3000, DeclaredW: 3000, StartTime: 2 * time.Minute,
+		ExportMarginW: cfg.Control.ExportMarginW, ToleranceW: cfg.Control.ToleranceW, ResponseTime: cfg.Control.ResponseTime,
+		LearnRuns: 3, LearnTolerance: 0.1, FloorHoldImportWh: 20, FloorHoldTime: 10 * time.Minute}
+	return cfg
 }
 
 // testCfg is a continuous-shaped configuration with a 1400 W floor and a
@@ -178,44 +193,40 @@ func TestEveryRestartReasonHoldsTheProposalAtTheFloor(t *testing.T) {
 	}
 }
 
-// DEC-CORE-PER-KIND-CONTROLLER: every rule the continuous controller reduces
-// by is an entry of the table that lowers a proposal, and one that is not is
-// refused loudly rather than ignored.
+// DEC-CORE-PER-KIND-CONTROLLER: every rule a kind's controller reduces by is an
+// entry of the table that lowers a proposal, for every kind, so a reduction
+// can never go unread.
 func TestEveryControllerReductionIsALoweringEntry(t *testing.T) {
-	cfg := testCfg()
-	cfg.Control.FloorW = cfg.Load.FloorW
-	k := continuousController{cfg: cfg, ctl: cfg.Control}
-	next := State{}
-	kp := k.propose(proposeCtx{in: freshAt(t0, -3000, 0), next: &next, siteFresh: true, drawFresh: true, now: t0})
-	if len(kp.reductions) == 0 {
-		t.Fatalf("the continuous controller gives no reductions")
-	}
-	for _, r := range kp.reductions {
-		if entryOf(r.id).lower == nil {
-			t.Errorf("the continuous controller reduces by rule %d, which does not lower a proposal", r.id)
+	for kind, cfg := range supportedKinds() {
+		k := cfg.controllerFor(cfg.Control)
+		next := State{}
+		kp := k.propose(proposeCtx{in: freshAt(t0, -3000, 0), next: &next, siteFresh: true, drawFresh: true, now: t0})
+		if len(kp.reductions) == 0 {
+			t.Fatalf("kind %d: the controller gives no reductions", kind)
+		}
+		for _, r := range kp.reductions {
+			e := entryOf(r.id)
+			if e.lower == nil || r.id == ruleCapReduction {
+				t.Errorf("kind %d: the controller reduces by rule %d, which does not lower a proposal for it alone", kind, r.id)
+			}
 		}
 	}
-	defer func() {
-		if recover() == nil {
-			t.Errorf("a reduction by a rule that does not lower was ignored")
-		}
-	}()
-	s := stubController{p: kindProposal{base: rule{on: true, w: 3000}, reductions: []reduction{{ruleProtection, rule{on: true, w: 0}}}}}
-	decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
 }
 
-// DEC-CORE-PER-KIND-CONTROLLER: the peak-import reduction is shared code from
-// the data, so a controller that reports it is refused rather than kept as a
-// second copy of the rule inside one kind.
-func TestAControllerThatReportsThePeakCapReductionIsRefused(t *testing.T) {
+// DEC-CORE-PER-KIND-CONTROLLER: a reduction a controller gives by a rule that
+// does not lower a proposal, or by the peak cap that shared code applies for
+// every kind, changes nothing: the table's own entries are the only rules that
+// lower, so no controller can set a second copy of one.
+func TestAReductionByARuleOfSharedCodeIsNotRead(t *testing.T) {
 	cfg := testCfg()
-	s := stubController{p: kindProposal{base: rule{on: true, w: 3000}, reductions: []reduction{{ruleCapReduction, rule{on: true, w: 0}}}}}
-	defer func() {
-		if recover() == nil {
-			t.Errorf("a controller's own peak-cap reduction was accepted")
+	for _, id := range []ruleID{ruleProtection, ruleCapReduction} {
+		s := stubController{p: kindProposal{base: rule{on: true, w: 3000, binding: BindingLatest},
+			reductions: []reduction{{id, rule{on: true, w: 0}}}}}
+		d := decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
+		if d.Command.W() != 3000 {
+			t.Errorf("a reduction by rule %d decided %v, want the proposal's 3000 W", id, d.Command)
 		}
-	}()
-	decideAvailable(cfg, cfg.controlFor(0, 0), s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
+	}
 }
 
 // stubController is a second kind of controller: it proposes what it is told,
@@ -224,19 +235,15 @@ func TestAControllerThatReportsThePeakCapReductionIsRefused(t *testing.T) {
 type stubController struct {
 	p      kindProposal
 	asKind Kind
-	// wrong makes it give a level whatever its kind, to show a command its
-	// kind does not give is refused.
-	wrong bool
 	// onW is the on draw of the stub as an on/off kind; 2000 W where zero.
 	onW float64
 	// liftW is the level it lifts a command to run to, as the floor does.
 	liftW float64
-	// roundUpW, where set, makes quantize round a level up to a multiple of it,
-	// as a kind whose resolution gives more than it was asked for would.
-	roundUpW float64
 }
 
-func (s stubController) levels() Levels { return Levels{Kind: s.asKind, OnW: s.onDraw()} }
+func (s stubController) levels() Levels {
+	return Levels{Kind: s.asKind, OnW: s.onDraw(), FloorW: s.liftW}
+}
 
 // onDraw is the stub's on draw, 2000 W unless set.
 func (s stubController) onDraw() float64 {
@@ -251,23 +258,9 @@ func (stubController) observe(c observeCtx) {
 	c.advance(func(time.Time) site.Commands { return site.Commands{} }, 0)
 }
 func (s stubController) propose(proposeCtx) kindProposal { return s.p }
-func (s stubController) command(w float64) Command {
-	if s.asKind == KindOnOff && !s.wrong {
-		return s.levels().OnOff(w > 0)
-	}
-	return Level(w)
-}
-func (stubController) hold(w float64) Command         { return Hold(w) }
-func (s stubController) settle(w float64) float64     { return max(w, s.liftW) }
-func (stubController) record(recordCtx)               {}
-func (stubController) lost(*State)                    {}
-func (stubController) requestLevel(g float64) float64 { return g }
-func (s stubController) quantize(w float64) float64 {
-	if s.roundUpW > 0 {
-		return math.Ceil(w/s.roundUpW) * s.roundUpW
-	}
-	return w
-}
+func (stubController) record(recordCtx)                  {}
+func (stubController) lost(*State)                       {}
+func (stubController) requestLevel(g float64) float64    { return g }
 
 // DEC-CORE-PER-KIND-CONTROLLER: the controller only proposes. The rules that
 // do not depend on the kind (fail-safe, restart, stale data, requests) lower
@@ -371,25 +364,24 @@ func TestStubKindGoesThroughTheSharedGateAndHardLimit(t *testing.T) {
 	t.Fatalf("the hard limit never reduced the gate's hold: last decided %v by %q", d.Command, d.Binding)
 }
 
-// DEC-CORE-PER-KIND-CONTROLLER: a command the load's kind does not give is
-// never sent: a level from the controller of an on/off load is refused and the
-// load is off.
-func TestACommandOfTheWrongKindIsRefusedToOff(t *testing.T) {
+// DEC-CORE-PER-KIND-CONTROLLER: the instruction at a level is built in one
+// place, the kind's level set, so the controller of an on/off load never gives
+// a level between off and its on draw: whatever level the rules leave, the
+// command is off or the on draw.
+func TestAnOnOffLoadIsNeverCommandedBetweenOffAndItsOnDraw(t *testing.T) {
 	cfg := testCfg()
 	cfg.ImportLimitW = 0
-	good := stubController{asKind: KindOnOff, p: kindProposal{base: rule{on: true, w: 2000, binding: BindingLatest}}}
-	d, _ := cfg.decideWith(good, freshAt(t0, -3000, 0), State{}, t0, nil)
-	if d.Command != good.levels().OnOff(true) {
-		t.Fatalf("the on/off controller's command decided %v, want on at its draw", d.Command)
-	}
-	bad := good
-	bad.wrong = true
-	d, st := cfg.decideWith(bad, freshAt(t0, -3000, 0), State{}, t0, nil)
-	if d.Command.W() != 0 || d.Command.None() {
-		t.Fatalf("a level to an on/off load decided %v, want it off", d.Command)
+	s := stubController{asKind: KindOnOff, p: kindProposal{base: rule{on: true, w: 1500, binding: BindingLatest}}}
+	d, st := cfg.decideWith(s, freshAt(t0, -3000, 0), State{}, t0, nil)
+	if d.Command != s.levels().OnOff(false) {
+		t.Fatalf("a proposal between off and the on draw decided %v, want off", d.Command)
 	}
 	if st.Command != d.Command {
 		t.Errorf("the state holds %v, not the decision's %v", st.Command, d.Command)
+	}
+	s.p.base.w = 2000
+	if d, _ = cfg.decideWith(s, freshAt(t0, -3000, 0), State{}, t0, nil); d.Command != s.levels().OnOff(true) {
+		t.Errorf("the on draw decided %v, want on at its draw", d.Command)
 	}
 }
 
