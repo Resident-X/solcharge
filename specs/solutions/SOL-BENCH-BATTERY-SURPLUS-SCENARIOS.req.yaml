@@ -41,3 +41,7 @@ links:
     type: depends-on
   - target: TSK-BENCHMARK.C1
     type: derives-from
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 25b584f2080f9e4535ef6828ec5560a9a1082d1fe549b4debce71a35cde1fd90
+  gating_profile: ""
