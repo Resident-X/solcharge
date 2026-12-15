@@ -1,0 +1,12 @@
+id: SOL-MAINT-BENCH-LOSSES-BY-BINDING.C4
+type: criterion
+title: A per-binding difference is judged at its class's tolerance
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A per-binding difference at its class's tolerance is no change and a difference beyond it is a change, with no tolerance added to site configuration. Out of scope: the class tolerances themselves.
+links:
+  - target: SOL-MAINT-BENCH-LOSSES-BY-BINDING
+    type: criterion-of
