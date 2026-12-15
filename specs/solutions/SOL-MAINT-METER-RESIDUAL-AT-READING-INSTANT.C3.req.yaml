@@ -1,0 +1,12 @@
+id: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT.C3
+type: criterion
+title: A reading's lag is counted once, at the freshness bound
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A reading received at the decision instant yields the same figures as before this change; a reading received one tick inside the freshness bound counts its lag energy once; a reading just past the bound is not usable, as before. Boundary cases of the freshness bound, proven through the accounting boundary with readings stamped before the decision that uses them. Out of scope: gap, restart and reset handling, and control commands.
+links:
+  - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT.C2
+type: criterion
+title: A meter increase beyond measured power while observed is import
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A device-meter increase beyond what measured power explains while the load is observed is attributed as import, and the load's totals follow the meter. Near-miss: while observed the meter rises 5 Wh more than measured power explains; that excess is booked as import and the total equals the meter's increase. Proven through the accounting boundary with readings stamped before the decision that uses them. Out of scope: gap, restart and reset handling, and control commands.
+links:
+  - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
+    type: criterion-of

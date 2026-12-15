@@ -3,11 +3,13 @@ type: decision
 category: tactical
 title: A load's total energy follows the device's own cumulative meter; the unexplained residual is import
 status: active
-version: 1
+version: 2
 decided_by: david
 decided_on: "2026-12-11"
 text: |
   Where a device type reports cumulative energy, a load's total is that meter's increase. The split into solar, intended and unintended import comes from measured power against site measurements, and any residual between meter and split (gaps, restarts, link loss) is import, never solar.
+
+  While a load is observed, the meter's baseline is anchored at a reading's own instant from the ledger's own integrated total, once per reading. A reading first seen only after a later decision (received before the previous decision) is not anchored while the load is observed, and the next reading settles that stretch exactly. While the load was unobserved the ledger integrated none of that span, so such a reading received during the gap closes it at the first observed decision, anchored at the total the gap left; nothing is lost or counted twice. The energy drawn between the previous decision and the one that closes a gap is booked at that closing decision, under the gap's binding, where it was drawn, rather than one reading later.
 rationale: |
   ## Context
   The predecessor took session energy from the charger's meter but its ledger from integrated power, so the two disagreed after any gap.
