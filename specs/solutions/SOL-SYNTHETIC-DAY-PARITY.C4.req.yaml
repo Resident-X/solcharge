@@ -2,11 +2,11 @@ id: SOL-SYNTHETIC-DAY-PARITY.C4
 type: criterion
 title: The day's energy totals agree with the predecessor's within the configured tolerance
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The artefact's energy totals for the day (solar, import and total energy) agree with the predecessor's accounting of the same recorded readings within the named tolerance constant the whole-day accounting check already uses beside its replay, no looser than one percent of the day's load energy, and the two checks share that one constant. Positive: the day as played agrees. Boundary: a difference exactly at the tolerance passes. Near-miss: a difference just beyond it fails and names the total, both figures and the tolerance. Out of scope: per-class loss comparison and benchmark scoring, which the benchmark covers, and any change to where the tolerance is kept.
+  The artefact's energy totals for the day (solar, import and total energy) agree with the predecessor's accounting of the same recorded readings within the named tolerance constant the whole-day accounting check already uses beside its replay, no looser than one percent of the day's load energy, and the two checks share that one constant: this check reuses that comparison on the recorded day and adds a proof of the comparison itself. Positive: the day as played agrees. Boundary: totals that differ by exactly the tolerance pass. Near-miss: totals that differ by just more than the tolerance fail, and the failure names the total, both figures and the tolerance. Out of scope: per-class loss comparison and benchmark scoring, which the benchmark covers, and any change to where the tolerance is kept.
 links:
   - target: SOL-SYNTHETIC-DAY-PARITY
     type: criterion-of

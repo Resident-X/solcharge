@@ -2,11 +2,11 @@ id: SOL-SYNTHETIC-DAY-PARITY.C2
 type: criterion
 title: Every tick of the day's commands matches the predecessor or is attributed to a listed divergence
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The recorded readings are replayed on the recording's own virtual clock through the predecessor inside the existing parity harness, so every reach of the predecessor's decision step is observed, and at every tick of the day the artefact's command equals the predecessor's command on the same readings or the difference is attributed to a key listed in DEC-PREDECESSOR-DIVERGENCES. Positive: the day as played passes. Near-miss: a recording in which one tick's recorded command differs by one step of the load's resolution fails, and the failure names the tick, its readings and both commands so a maintainer can act on it without reading the harness. Boundary: an attribution citing a key that is not listed is refused, and an attribution that no tick uses is reported. Out of scope: adding, removing or rewording divergence entries, which this check only reads.
+  The recorded readings are replayed on the recording's own virtual clock through the predecessor inside the existing parity harness, so every reach of the predecessor's decision step is observed. The predecessor is held on the artefact's own recorded command each tick, so one difference does not carry into the next. At every tick of the day the artefact's recorded command equals the predecessor's command on the same readings or the difference is attributed to a key listed in DEC-PREDECESSOR-DIVERGENCES. Positive: the day as played passes. Near-miss: a recording in which one tick's recorded command differs by one step of the load's resolution fails, and the failure names the tick, its readings and both commands so a maintainer can act on it without reading the harness. Boundary: an attribution citing a key that is not listed is refused, and an attribution that no tick uses is reported; a restart part-way through the day leaves the comparison running on the far side of it. Out of scope: adding, removing or rewording divergence entries, which this check only reads.
 links:
   - target: SOL-SYNTHETIC-DAY-PARITY
     type: criterion-of
