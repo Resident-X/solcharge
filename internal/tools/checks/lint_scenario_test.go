@@ -24,7 +24,7 @@ import (
 // written here. Every synthetic function lives in a non-test file, because the
 // configuration exempts test files from the complexity, size and duplication
 // checks. One linter run serves every case. The run is marked slow: on a CI runner it
-// took 1.5 s against the 1 s per-test budget (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY),
+// took 1.5 s against the 1 s per-test target (DEC-BUILD-TIME-REPORTED-NOT-JUDGED),
 // so it runs on demand for this area and in full daily against the main branch.
 //
 // The exception clauses are proven fast at the exception judgement, by name:

@@ -17,8 +17,10 @@ The checks run through [task](https://taskfile.dev), locally and in CI alike:
 - `task check:round` — a build's checks, run on every pull request and every push to `main` on Linux amd64
   and macOS arm64: vet and compile everything (slow tests included), build the static linux/amd64 binary, and
   run the whole fast suite through Go's test cache, which re-runs only the tests whose code, imports or the
-  files they read changed. Fails a fast test over the per-test budget, a fast suite over the suite budget (its
-  tests' reported times added up) and checks over the build budget (all in `Taskfile.yml`). CI keeps the
+  files they read changed. Fails on a failing check or test, or a test still running at the hard limit
+  (`TEST_TIMEOUT`); never on time. Reports the checks' time, the fast suite's time (its tests' reported times
+  added up) and its slowest tests against their targets (all in `Taskfile.yml`), marks times from the cache, and
+  names each fast test over the per-test target as a candidate to mark slow. CI keeps the
   cache: each push to `main` saves it, and pull requests start from the newest one `main` saved.
 - `task check:full` — every test, slow ones included, with no cached result reused; the daily run on `main`
   runs this.

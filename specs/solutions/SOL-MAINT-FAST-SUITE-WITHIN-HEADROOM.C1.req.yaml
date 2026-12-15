@@ -1,12 +1,12 @@
 id: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM.C1
 type: criterion
 title: Every fast test fits its headroom share alone
-status: active
-version: 1
+status: deprecated
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Every fast test, run alone on the hosted runner with the test cache off, finishes within the configured per-test headroom share of the per-test budget. A test that cannot fit without losing the clause it proves is marked slow, with a smaller fast case that still exercises that clause. Out of scope: raising a budget or a share.
+text: |
+  Every fast test, run alone on the hosted runner with the test cache off, finishes within the per-test headroom share of the per-test budget (half: 0.5s of the 1s budget). A test that cannot fit without losing the clause it proves is marked slow, with a smaller fast case that still exercises that clause. Out of scope: raising a budget or a share.
 links:
   - target: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM
     type: criterion-of

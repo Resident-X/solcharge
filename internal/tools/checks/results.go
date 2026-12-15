@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -25,17 +26,6 @@ type Results struct {
 	// failed outside any test (for example to build) as "package (package
 	// failed)", in order.
 	Failed []string
-	// OverBudget describes each passing fast test that ran longer than the
-	// per-test budget in this run, naming its package, its name and its time.
-	// A test whose result came from the test cache is never listed: its time
-	// is a replay, not a measurement (PER-MAINTAINER-001.C5).
-	OverBudget []string
-	// Candidates are the tests in OverBudget as data, for the solo re-run
-	// that judges them (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
-	Candidates []Candidate
-	// CachedOver describes each test over the budget whose package took its
-	// results from the cache: reported, not judged.
-	CachedOver []string
 	// Output holds the output of each failing test or package, by name.
 	Output map[string]string
 	// Packages is how many packages reported a result.
@@ -53,18 +43,21 @@ type Results struct {
 	Times []TestTime
 }
 
-// Candidate is a passing top-level test that ran over the per-test budget.
-type Candidate struct {
-	Import string // the package's import path, as go test names it
-	Pkg    string // the package relative to the module
-	Test   string
-	Took   time.Duration
-}
-
 // TestTime is one top-level test's reported time.
 type TestTime struct {
 	Name string // package.TestName, the package relative to the module
 	Took time.Duration
+	// Cached is whether the test's result came from the test cache: its time
+	// is then a replay of an earlier run's (PER-MAINTAINER-001.C5).
+	Cached bool
+}
+
+// cachedMark marks a time served from the test cache.
+func cachedMark(cached bool) string {
+	if cached {
+		return " (cached)"
+	}
+	return ""
 }
 
 // Slowest names the n top-level tests that took longest, slowest first, each
@@ -74,31 +67,30 @@ func (r Results) Slowest(n int) []string {
 	sort.SliceStable(times, func(i, j int) bool { return times[i].Took > times[j].Took })
 	var out []string
 	for i := 0; i < n && i < len(times); i++ {
-		out = append(out, fmt.Sprintf("%s %s", times[i].Name, times[i].Took))
+		out = append(out, fmt.Sprintf("%s %s%s", times[i].Name, times[i].Took, cachedMark(times[i].Cached)))
 	}
 	return out
 }
 
 // ParseResults reads `go test -json` output. Package paths are shown relative
-// to module; budget is the per-test budget (zero: none). Only top-level tests
-// are held to the budget, since a test's time includes its subtests'.
-func ParseResults(r io.Reader, module string, budget time.Duration) (Results, error) {
+// to module. A top-level test that started but never reported a result when
+// its package failed (one stopped at the hard time limit, which go reports
+// only as the package failing) is named as a failing test, with its own
+// output (DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5).
+func ParseResults(r io.Reader, module string) (Results, error) {
 	res := Results{Output: map[string]string{}}
 	out := map[string]*strings.Builder{}
-	// Over-budget tests wait, per package, for the package's terminal event:
-	// the cache marker comes after the test events and before it.
-	pending := map[string][]Candidate{}
+	// Each package's times (as indexes into res.Times) and unfinished
+	// top-level tests wait for the package's terminal event: the cache marker
+	// comes after the test events and before it.
+	timesOf := map[string][]int{}
+	unfinished := map[string][]string{}
 	cachedPkg := map[string]bool{}
 	settle := func(imp string) {
-		for _, c := range pending[imp] {
-			if cachedPkg[imp] {
-				res.CachedOver = append(res.CachedOver, fmt.Sprintf("%s %s took %s, over the per-test budget of %s, from the test cache: reported, not judged", c.Pkg, c.Test, c.Took, budget))
-				continue
-			}
-			res.Candidates = append(res.Candidates, c)
-			res.OverBudget = append(res.OverBudget, fmt.Sprintf("%s %s took %s, over the per-test budget of %s (mark it slow if it cannot fit)", c.Pkg, c.Test, c.Took, budget))
+		for _, i := range timesOf[imp] {
+			res.Times[i].Cached = cachedPkg[imp]
 		}
-		delete(pending, imp)
+		delete(timesOf, imp)
 	}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
@@ -116,10 +108,17 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 		if e.Test != "" {
 			name = pkg + "." + e.Test
 		}
-		d := time.Duration(e.Elapsed * float64(time.Second))
-		if top := e.Test != "" && !strings.Contains(e.Test, "/"); top && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip") {
-			res.Suite += d
-			res.Times = append(res.Times, TestTime{Name: name, Took: d})
+		d := time.Duration(e.Elapsed * float64(time.Second)).Round(time.Microsecond)
+		if top := e.Test != "" && !strings.Contains(e.Test, "/"); top {
+			switch e.Action {
+			case "run":
+				unfinished[e.Package] = append(unfinished[e.Package], e.Test)
+			case "pass", "fail", "skip":
+				unfinished[e.Package] = slices.DeleteFunc(unfinished[e.Package], func(t string) bool { return t == e.Test })
+				res.Suite += d
+				timesOf[e.Package] = append(timesOf[e.Package], len(res.Times))
+				res.Times = append(res.Times, TestTime{Name: name, Took: d})
+			}
 		}
 		switch e.Action {
 		case "output":
@@ -135,6 +134,12 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 			if e.Test == "" {
 				settle(e.Package)
 				res.Packages++
+				for _, t := range unfinished[e.Package] {
+					hung := pkg + "." + t
+					res.Failed = append(res.Failed, hung)
+					res.Output[hung] = text(out[hung])
+				}
+				delete(unfinished, e.Package)
 				if !hasPrefix(res.Failed, pkg+".") {
 					name = pkg + " (package failed)"
 					res.Failed = append(res.Failed, name)
@@ -150,9 +155,6 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 				res.Packages++
 				continue
 			}
-			if budget > 0 && !strings.Contains(e.Test, "/") && d > budget {
-				pending[e.Package] = append(pending[e.Package], Candidate{Import: e.Package, Pkg: pkg, Test: e.Test, Took: d})
-			}
 		case "skip":
 			if e.Test == "" {
 				settle(e.Package)
@@ -162,15 +164,9 @@ func ParseResults(r io.Reader, module string, budget time.Duration) (Results, er
 	}
 	// A package that never reported its end (an aborted run) has no cache
 	// marker either, so its results are fresh.
-	for imp := range pending {
+	for imp := range timesOf {
 		settle(imp)
 	}
-	sort.Strings(res.OverBudget)
-	sort.Strings(res.CachedOver)
-	sort.SliceStable(res.Candidates, func(i, j int) bool {
-		a, b := res.Candidates[i], res.Candidates[j]
-		return a.Pkg+"."+a.Test < b.Pkg+"."+b.Test
-	})
 	return res, sc.Err()
 }
 

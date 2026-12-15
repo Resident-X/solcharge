@@ -3,7 +3,7 @@
 // which it takes as required flags with no defaults of its own; CI runs the
 // same tasks.
 //
-//	checks round -build-budget <duration> -suite-budget <duration> -test-budget <duration>
+//	checks round -build-target <duration> -suite-target <duration> -test-target <duration> -test-timeout <duration>
 //	checks full
 //	checks daily -workflow <workflow file>
 //
@@ -21,12 +21,15 @@
 // the whole fast suite (go test -short ./...) through the toolchain's test
 // cache, which re-runs only the tests whose code, imports, or files,
 // directory listings and environment variables read have changed, and reuses
-// every other result. A fast test the round ran over the per-test budget is run
-// again alone and fails only if it is over the budget again (a result from the
-// cache is reported, not judged); a fast suite whose
-// top-level tests' reported times add up to more than the suite budget, or
-// checks over the wall-clock build budget fail it. The cache replays each
-// test's original time, so the suite is measured the same warm or cold.
+// every other result. The round passes or fails on results alone: a failing
+// check or test fails it, and a time over its target never does
+// (DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5). Every round
+// reports the checks' time, the fast suite's time (the cache replays each
+// test's original time, so it is measured the same warm or cold) and its
+// slowest tests against their targets, marks a time from the test cache, and
+// names each fast test over the per-test target as a candidate to mark slow.
+// A test still running at the hard time limit is stopped and fails the round,
+// named as a failure.
 //
 // full runs the same compile checks and static-analysis gate, and every test, slow ones included, with
 // the cache's results never reused (-count=1), so anything the cache would
@@ -44,7 +47,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -55,15 +57,18 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// Budgets are the check round's tuning values.
-type Budgets struct {
-	// Build is the most the whole round may take by the wall clock.
+// Targets are the check round's tuning values.
+type Targets struct {
+	// Build is the time the whole round aims to take by the wall clock.
 	Build time.Duration
-	// Suite is the most the fast suite's top-level tests may take together,
-	// by the times they report.
+	// Suite is the time the fast suite's top-level tests aim to take
+	// together, by the times they report.
 	Suite time.Duration
-	// Test is the most one fast test may take.
+	// Test is the time one fast test aims to take.
 	Test time.Duration
+	// Timeout is the hard limit: a test binary still running at it is
+	// stopped and the round fails. Unlike the targets, it is judged.
+	Timeout time.Duration
 }
 
 // run dispatches one check; a missing or invalid tuning flag refuses to run
@@ -75,12 +80,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "round":
-		b, err := roundFlags(args[1:], stderr)
+		t, err := roundFlags(args[1:], stderr)
 		if err != nil {
 			sayln(stderr, "checks round:", err)
 			return 2
 		}
-		return round(stdout, b)
+		return round(stdout, t)
 	case "full":
 		if err := fullFlags(args[1:], stderr); err != nil {
 			sayln(stderr, "checks full:", err)
@@ -119,29 +124,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// roundFlags reads the round's budgets, each required and above zero.
-func roundFlags(args []string, stderr io.Writer) (Budgets, error) {
+// roundFlags reads the round's targets and hard limit, each required and
+// above zero.
+func roundFlags(args []string, stderr io.Writer) (Targets, error) {
 	fs := flag.NewFlagSet("round", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	var b Budgets
-	fs.DurationVar(&b.Build, "build-budget", 0, "the most the checks may take by the wall clock (required)")
-	fs.DurationVar(&b.Suite, "suite-budget", 0, "the most the fast suite's top-level tests may take together (required)")
-	fs.DurationVar(&b.Test, "test-budget", 0, "the most one fast test may take (required)")
+	var t Targets
+	fs.DurationVar(&t.Build, "build-target", 0, "the time the checks aim to take by the wall clock (required)")
+	fs.DurationVar(&t.Suite, "suite-target", 0, "the time the fast suite's top-level tests aim to take together (required)")
+	fs.DurationVar(&t.Test, "test-target", 0, "the time one fast test aims to take (required)")
+	fs.DurationVar(&t.Timeout, "test-timeout", 0, "the hard limit a test binary may run before it is stopped and the round fails (required)")
 	if err := fs.Parse(args); err != nil {
-		return b, err
+		return t, err
 	}
 	if err := noArgs(fs); err != nil {
-		return b, err
+		return t, err
 	}
-	if err := required(fs, "build-budget", "suite-budget", "test-budget"); err != nil {
-		return b, err
+	if err := required(fs, "build-target", "suite-target", "test-target", "test-timeout"); err != nil {
+		return t, err
 	}
-	for name, d := range map[string]time.Duration{"build-budget": b.Build, "suite-budget": b.Suite, "test-budget": b.Test} {
+	for name, d := range map[string]time.Duration{"build-target": t.Build, "suite-target": t.Suite, "test-target": t.Test, "test-timeout": t.Timeout} {
 		if d <= 0 {
-			return b, fmt.Errorf("-%s must be above zero, got %s", name, d)
+			return t, fmt.Errorf("-%s must be above zero, got %s", name, d)
 		}
 	}
-	return b, nil
+	return t, nil
 }
 
 // fullFlags refuses any flag or argument: the full run takes none.
@@ -249,8 +256,11 @@ func compileChecks(w io.Writer) []string {
 
 // roundTestArgs is the check round's test invocation: the whole fast suite,
 // with no -count, so the toolchain's test cache reuses every result whose
-// inputs have not changed.
-var roundTestArgs = []string{"test", "-json", "-short", "./..."}
+// inputs have not changed, under the hard time limit: go stops a test binary
+// that runs past it, counted from the binary's start.
+func roundTestArgs(limit time.Duration) []string {
+	return []string{"test", "-json", "-short", "-timeout", limit.String(), "./..."}
+}
 
 // fullTestArgs is the full run's test invocation: every test, slow ones
 // included, with -count=1, so no cached result is reused even where a cache
@@ -258,14 +268,14 @@ var roundTestArgs = []string{"test", "-json", "-short", "./..."}
 var fullTestArgs = []string{"test", "-json", "-count=1", "./..."}
 
 // goTest runs go with args (a go test -json invocation) and reports its
-// results, holding each top-level test to the per-test budget (zero: none).
-func goTest(w io.Writer, module string, budget time.Duration, args []string) (Results, error) {
+// results.
+func goTest(w io.Writer, module string, args []string) (Results, error) {
 	sayf(w, "== go %s\n", strings.Join(args, " "))
 	cmd := exec.Command("go", args...)
 	var stdout bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, w
 	runErr := cmd.Run()
-	res, err := ParseResults(&stdout, module, budget)
+	res, err := ParseResults(&stdout, module)
 	if err != nil {
 		return res, err
 	}
@@ -285,7 +295,9 @@ func modulePath() (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-func round(w io.Writer, b Budgets) int {
+// round passes or fails on results alone (PER-MAINTAINER-001.C5): timeReport
+// has no result, so no time can fail it.
+func round(w io.Writer, t Targets) int {
 	start := time.Now()
 	module, err := modulePath()
 	if err != nil {
@@ -293,102 +305,53 @@ func round(w io.Writer, b Budgets) int {
 		return 1
 	}
 	failed := compileChecks(w)
-	res, err := goTest(w, module, b.Test, roundTestArgs)
+	res, err := goTest(w, module, roundTestArgs(t.Timeout))
 	if err != nil {
 		sayln(w, err)
 		return 1
 	}
 	report(w, res)
 	failed = append(failed, res.Failed...)
-	failed = append(failed, budgetFailures(w, res, func(c Candidate) (time.Duration, error) {
-		return soloRun(w, module, c)
-	}, func() time.Duration { return time.Since(start) }, b)...)
+	timeReport(w, res, time.Since(start), t)
 	return finish(w, "Build checks", failed)
 }
 
-// soloRun runs one test again, alone with nothing else running, and returns
-// its own time. -count=1 keeps the result out of the cache in both
-// directions; an error means the run failed or could not be built or started.
-func soloRun(w io.Writer, module string, c Candidate) (time.Duration, error) {
-	args := slices.Clone(roundTestArgs)
-	args[len(args)-1] = c.Import
-	args = append(args, "-count=1", "-run", "^"+regexp.QuoteMeta(c.Test)+"$")
-	sayf(w, "== go %s\n", strings.Join(args, " "))
-	cmd := exec.Command("go", args...)
-	var stdout bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, w
-	runErr := cmd.Run()
-	res, err := ParseResults(&stdout, module, 0)
-	if err != nil {
-		return 0, err
-	}
-	if runErr != nil || len(res.Failed) > 0 {
-		return 0, fmt.Errorf("the run failed")
-	}
-	for _, t := range res.Times {
-		if t.Name == c.Pkg+"."+c.Test {
-			return t.Took, nil
+// timeReport reports the checks' time, the fast suite's time and its slowest
+// tests against their targets, marking a time from the test cache as cached,
+// and warns of each time over its target, naming each fast test over the
+// per-test target as a candidate to mark slow. A time exactly at its target
+// is not over it. It returns nothing and its lines never carry the failure
+// marker, so what it reports never fails the round
+// (DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5).
+func timeReport(w io.Writer, res Results, took time.Duration, t Targets) {
+	var cached time.Duration
+	var over []TestTime
+	for _, tt := range res.Times {
+		if tt.Cached {
+			cached += tt.Took
+		}
+		if tt.Took > t.Test {
+			over = append(over, tt)
 		}
 	}
-	return 0, fmt.Errorf("the run reported no result for it")
+	sayf(w, "time: build checks took %s (target %s)\n", took.Round(time.Millisecond), t.Build)
+	sayf(w, "time: the fast suite took %s (target %s), %s of it from the test cache\n", res.Suite.Round(time.Millisecond), t.Suite, cached.Round(time.Millisecond))
+	if s := res.Slowest(slowestNamed); len(s) > 0 {
+		sayf(w, "time: slowest: %s\n", strings.Join(s, ", "))
+	}
+	if took > t.Build {
+		sayf(w, "warning: the build checks took %s, over the build target of %s\n", took.Round(time.Millisecond), t.Build)
+	}
+	if res.Suite > t.Suite {
+		sayf(w, "warning: the fast suite took %s, over the suite target of %s\n", res.Suite.Round(time.Millisecond), t.Suite)
+	}
+	slices.SortStableFunc(over, func(a, b TestTime) int { return strings.Compare(a.Name, b.Name) })
+	for _, tt := range over {
+		sayf(w, "warning: %s took %s%s, over the per-test target of %s: a candidate to mark slow\n", tt.Name, tt.Took, cachedMark(tt.Cached), t.Test)
+	}
 }
 
-// budgetFailures reports, as failures, each fast test that is over the
-// per-test budget in a run of its own, a fast suite over the suite budget
-// (naming its total and its slowest tests) and checks that took longer than
-// the build budget. A test over the budget in the round is run again alone
-// through solo before it fails (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY,
-// PER-MAINTAINER-001.C5); a test whose result came from the cache is
-// reported, not judged. A test under the budget alone counts at its solo
-// time in the suite total.
-func budgetFailures(w io.Writer, res Results, solo func(Candidate) (time.Duration, error), elapsed func() time.Duration, b Budgets) []string {
-	var failed []string
-	for _, o := range res.CachedOver {
-		sayln(w, "not judged:", o)
-	}
-	res.Times = slices.Clone(res.Times)
-	for _, c := range res.Candidates {
-		name := c.Pkg + "." + c.Test
-		d, err := solo(c)
-		switch {
-		case err != nil:
-			msg := fmt.Sprintf("%s %s failed alone (%v), so it cannot be shown under the per-test budget of %s", c.Pkg, c.Test, err, b.Test)
-			sayln(w, "over budget:", msg)
-			failed = append(failed, "("+msg+")")
-			continue
-		case d > b.Test:
-			msg := fmt.Sprintf("%s %s took %s alone (%s in the suite), over the per-test budget of %s (mark it slow if it cannot fit)", c.Pkg, c.Test, d, c.Took, b.Test)
-			sayln(w, "over budget:", msg)
-			failed = append(failed, "("+msg+")")
-		default:
-			sayf(w, "under budget alone: %s %s took %s alone (%s in the suite), within the per-test budget of %s\n", c.Pkg, c.Test, d, c.Took, b.Test)
-		}
-		res.Suite += d - c.Took
-		for i := range res.Times {
-			if res.Times[i].Name == name {
-				res.Times[i].Took = d
-			}
-		}
-	}
-	took := elapsed()
-	if res.Suite > b.Suite {
-		msg := fmt.Sprintf("the fast suite took %s, over the suite budget of %s; slowest: %s", res.Suite.Round(time.Millisecond), b.Suite, strings.Join(res.Slowest(slowestNamed), ", "))
-		sayln(w, msg)
-		failed = append(failed, "("+msg+")")
-	} else {
-		sayf(w, "the fast suite took %s (budget %s)\n", res.Suite.Round(time.Millisecond), b.Suite)
-	}
-	if took > b.Build {
-		msg := fmt.Sprintf("the build checks took %s, over the build budget of %s", took.Round(time.Millisecond), b.Build)
-		sayln(w, msg)
-		failed = append(failed, "("+msg+")")
-	} else {
-		sayf(w, "build checks took %s (budget %s)\n", took.Round(time.Millisecond), b.Build)
-	}
-	return failed
-}
-
-// slowestNamed is how many of the slowest tests a suite over its budget names.
+// slowestNamed is how many of the slowest tests every round names.
 const slowestNamed = 5
 
 func full(w io.Writer) int {
@@ -398,7 +361,7 @@ func full(w io.Writer) int {
 		return 1
 	}
 	failed := compileChecks(w)
-	res, err := goTest(w, module, 0, fullTestArgs)
+	res, err := goTest(w, module, fullTestArgs)
 	if err != nil {
 		sayln(w, err)
 		return 1

@@ -78,7 +78,7 @@ Part of the point of this repo is to show that staircase fits a small project. G
 - Every claim of "works" needs a command that proves it (a test, a simulator run, a curl).
 - **Fast builds.** A build runs the whole fast suite through the toolchain's test cache, so only the tests a change
   affects re-run; slow tests never run in a build. A test
-  that cannot fit the configured budget (recorded days, benchmark, live simulation, or an end-to-end day that
+  that cannot fit the configured target (recorded days, benchmark, live simulation, or an end-to-end day that
   outgrows it) is marked slow, runs on demand for its area, and runs in full once a day against `main`
   (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 - **Requirements are attested on proof from outside the behaviour.** A requirement, obligation or journey criterion
