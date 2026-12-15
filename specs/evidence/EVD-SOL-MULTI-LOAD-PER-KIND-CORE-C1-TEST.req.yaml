@@ -1,0 +1,24 @@
+id: EVD-SOL-MULTI-LOAD-PER-KIND-CORE-C1-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-PER-KIND-CORE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T14:31:35.313275Z"
+artifact:
+  kind: external
+  references:
+    - internal/parity/parity_test.go::TestShim,TestShimCarriesRaiseAndStartParameters,TestHarnessReanchorsTheCoreToTheFollowedCommand
+    - internal/reqscenario/req_start_test.go::TestLoadIsNotStartedOnADipProneSurplus,TestStartSurplusEdgeIsJudgedWithMarginAndHysteresis
+    - internal/reqscenario/req_import_cut_test.go::TestExportSmallerThanTheMarginCausesNoCut,TestImportWithinTheEntitlementCausesNoCut
+    - internal/core/raise_test.go::TestRiseNeedsPersistedSurplus,TestRiseBoundedByLatestMeasurement
+    - internal/core/requests_test.go::TestStopRequestActsAtTheNextDecision,TestStopDeferredByDeclaredProtectionsTakesEffectWhenAllowed
+    - internal/core/pipeline_test.go::TestEveryPathIsGatedAndReducedForTheImportLimit,TestFirstDecisionReportedStoppedButDrawingIsRunning
+    - internal/core/safetycheck/safetycheck_test.go::TestRaiseOnStaleDataFails
+    - internal/core/precedence_internal_test.go::TestSharedRulesApplyToAnyController
+  artifact_version: 1e444942d976d09a1aa1ba39ce9d9890d22e0b13
+attested_by: crun-ef094fe6294d0747
+links:
+  - target: SOL-MULTI-LOAD-PER-KIND-CORE.C1
+    type: satisfies

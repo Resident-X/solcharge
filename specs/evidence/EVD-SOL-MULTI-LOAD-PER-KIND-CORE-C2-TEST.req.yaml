@@ -1,0 +1,27 @@
+id: EVD-SOL-MULTI-LOAD-PER-KIND-CORE-C2-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-PER-KIND-CORE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T14:31:35.442369Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/precedence_internal_test.go::TestEveryBindingHasAPrecedenceEntry,TestEveryRuleHasAnEntryAndUnnamedOverridesAreLimitsPhase,TestEveryControllerLimitHasABinding,TestEveryRestartReasonHoldsTheProposalAtTheFloor,TestEveryControllerReductionIsALoweringEntry,TestSharedRulesApplyToAnyController,TestStubKindGoesThroughTheSharedGateAndHardLimit,TestACommandOfTheWrongKindIsRefusedToOff,TestFloorLiftIsCappedByTheHardLimit,TestHardLimitComesAfterTheFloorLift,TestOnOffCommandInForceIsTheCheckedReceivedCommand,TestPrecedenceTableShape,TestAControllerThatReportsThePeakCapReductionIsRefused
+    - internal/core/command_test.go::TestCommandStatesItsKindAndLevelAndCannotBeBuiltContradictory
+    - internal/core/continuous/limits_test.go::TestLimitsAreEveryLimitUpToTheSentinel
+    - internal/load/core_test.go::TestCoreCommandKeepsItsInstructionAcrossTheInterface
+    - internal/core/pipeline_test.go::TestEveryPathIsGatedAndReducedForTheImportLimit
+    - internal/core/levels_internal_test.go::TestSettleOverEveryKindInstructionAndLevel,TestHostileControllerResultIsRefusedToOff,TestLimitBelowTheOnDrawGivesOffThroughTheBuilders,TestOnOffFloorMustBeTheOnDraw,TestAtLowersByTheKindsLevels,TestSettleTwiceChangesNothing
+    - internal/core/levels_test.go::TestExportedConstructorsCannotBuildACommandAnOnOffLoadCanBeGiven,TestControllerCommandsAreBuiltOnlyThroughTheCheck
+    - internal/load/command_check_test.go::TestGateLoweringAnOnOffCommandNeverGivesALevelBetween,TestGateRefusedRaiseOnARunningOnOffLoadPassesAHoldNotALevel,TestEveryInstructionRoundTripsThroughTheInterfaceForBothKinds,TestGateRefusesAnOnOffConfigurationWhoseFloorIsNotTheOnDraw,TestGateRefusedRaiseOfAnOnOffLoadPassesAHoldAtTheOnDrawNotALevel
+    - internal/core/safetycheck/safetycheck_test.go::TestOnOffCommandsAreJudgedAgainstTheConfiguredOnDraw
+    - internal/core/precedence_pairs_test.go::TestStaleHoldIsSharedWhateverTheControllerProposes,TestTheCommandCheckCeilingIsTheLevelTheRulesLeft,TestFloorLiftNeverPassesTheFloorWhateverTheKindSettles,TestPrecedencePairsAtTheDecisionBoundary
+    - internal/core/conformance_test.go::TestSharedRulesHoldForEveryKind
+  artifact_version: 1e444942d976d09a1aa1ba39ce9d9890d22e0b13
+attested_by: crun-ef094fe6294d0747
+links:
+  - target: SOL-MULTI-LOAD-PER-KIND-CORE.C2
+    type: satisfies
