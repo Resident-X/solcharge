@@ -361,7 +361,8 @@ func (l *Loop) restoreWindows() {
 // withStanding brings the load's window records up to date at the decision and
 // gives the inputs what its standing demands say: the guaranteed draw a demand
 // entitles, the scheduled forced run in force and whether none covers the time.
-// The energy is the load's own cumulative register, so energy drawn in several
+// Running time counts only while the draw reading is fresh: a stale or missing
+// draw counts none and ends no bound early (AGENTS.md safety rule). The energy is the load's own cumulative register, so energy drawn in several
 // sessions of one occurrence adds up. A load with no standing demands is left as
 // it was (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). The caller
 // holds mu.
@@ -372,7 +373,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, now
 	}
 	r, _ := snap.Report(name)
 	tr, zone := l.windows[name], l.o.Loads.Zone()
-	tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), r.Draw.Value > 0, l.bound)
+	tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), snap.Config(name).DrawFresh(r.Draw, now) && r.Draw.Value > 0, l.bound)
 	in.Standing = demand.Resolve(zone, entries, tr.Occ, now)
 	in.AllowanceW = in.Standing.AllowanceW
 	return in

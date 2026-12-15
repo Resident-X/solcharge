@@ -199,3 +199,59 @@ func persistRig2(t *testing.T, start time.Time, dir, policy string) (*rig, *int)
 	r.site.SetSolar(simsite.Constant(0))
 	return r, &n
 }
+
+const durationRun = `  forced_runs:
+    - name: free power
+      load: car
+      days: [mon]
+      from: "11:30"
+      until: "12:30"
+      rank: 1
+      power_w: 3000
+      bound: duration
+      duration: 10m
+`
+
+// ranOf stops the rig's loop and reads the running time its state file keeps
+// for the car's scheduled run.
+func ranOf(t *testing.T, r *rig, dir string) time.Duration {
+	t.Helper()
+	r.loop.Stop()
+	f, err := state.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]struct {
+		Occ map[string]struct {
+			Ran time.Duration `json:"ran"`
+		} `json:"occurrences"`
+	}
+	if ok, err := f.Get(loop.WindowsSection, &saved); !ok || err != nil {
+		t.Fatalf("no window record: %v %v", ok, err)
+	}
+	return saved["car"].Occ["free power"].Ran
+}
+
+// SOL-MULTI-LOAD-DEMAND-MODEL.C2: a duration-bound run counts the time the load
+// ran only while its draw reading is fresh. Positive: a reporting load's
+// running time counts. Near miss: the load goes silent after five minutes with
+// its last draw above zero, so the minutes after the reading goes stale count
+// none and the run is not ended early.
+func TestDurationBoundCountsRunningTimeOnlyOnAFreshDraw(t *testing.T) {
+	dir := t.TempDir()
+	r, _ := persistRig2(t, t0, dir, durationRun)
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	u := runner{r}
+	u.to(30*time.Minute + time.Second)
+	u.to(35*time.Minute + time.Second)
+	r.car.Silence()
+	u.to(60 * time.Minute)
+	stop()
+	got := ranOf(t, r, dir)
+	// Five minutes of fresh running, plus at most the reading's freshness (25 s)
+	// and a decision interval after it went silent.
+	if got < 4*time.Minute+30*time.Second || got > 5*time.Minute+45*time.Second {
+		t.Fatalf("running time %v, want about 5m (not the 25m since the draw went stale)", got)
+	}
+}
