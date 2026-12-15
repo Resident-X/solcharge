@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C4
+type: criterion
+title: A trial configuration differs from the real one only in where each device is reached
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The shipped example of a site-trial installation configuration differs from the matching real-device example only in where each device is reached, and the setup docs explain running a trial from it with reserved example names only. Checked by inspection of examples/. Does not cover a real site's configuration, which stays out of the repository.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of

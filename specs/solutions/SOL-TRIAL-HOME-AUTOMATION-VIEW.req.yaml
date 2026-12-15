@@ -1,0 +1,59 @@
+id: SOL-TRIAL-HOME-AUTOMATION-VIEW
+type: deliverable
+category: solution
+title: The system publishes its site and every load to home automation with freshness and availability, and recovers the view by itself
+status: active
+version: 1
+text: |-
+  Publish over the site's broker, with a last-will, a discovered site device (real grid, the combined grid control decided on, solar, surplus, each with its freshness) and a device per load with its own availability, re-announced when home automation restarts, without ever holding up a decision; the topics and payloads are documented in docs/MQTT.md.
+links:
+  - target: TSK-SITE-TRIAL.C1
+    type: derives-from
+  - target: REQ-HA-SITE-VIEW-001.C1
+    type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C1
+    type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C2
+    type: targets
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEC-SITE-MEASUREMENTS-FROM-THE-BROKER
+    type: justified-by
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: REQ-HA-UNAVAILABLE-001.C3
+    type: targets
+design_question_answers:
+  - answered_by: SOL-TRIAL-HOME-AUTOMATION-VIEW.C2
+    class: new-condition
+  - answered_by: SOL-TRIAL-HOME-AUTOMATION-VIEW.C3
+    class: whole-set
+  - answered_by: SOL-TRIAL-HOME-AUTOMATION-VIEW.C1
+    class: served-statement
+  - answered_by: SOL-TRIAL-HOME-AUTOMATION-VIEW.C5
+    class: existing-capability
+  - answered_by: SOL-TRIAL-HOME-AUTOMATION-VIEW.C6
+    class: consumer-intent
+  - answered_by: SOL-TRIAL-HOME-AUTOMATION-VIEW.C6
+    class: consumer-self-sufficiency
+interfaces:
+  - internal/broker Options and Connect
+  - internal/loop decision output
+  - internal/config installation configuration
+  - internal/broker/brokertest
+locus:
+  - marking: existing
+    ref: internal/broker (publish and last-will on the link)
+  - marking: created
+    ref: home-automation publisher fed by the control loop
+  - marking: existing
+    ref: cmd/solcharge wiring of the publisher
+  - marking: created
+    ref: docs/MQTT.md
+plan_provenance:
+  approved_plan_id: PLAN-TSK-SITE-TRIAL-1
+  target: TSK-SITE-TRIAL

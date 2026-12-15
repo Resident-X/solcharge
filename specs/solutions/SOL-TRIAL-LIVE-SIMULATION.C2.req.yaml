@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C2
+type: criterion
+title: Live simulation never touches real measurements or devices
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Live simulation never alters the real measurements any other consumer receives and never commands a real device; it refuses to start, naming the clash, when any simulated device or its combined measurement would use the same source or destination as a real measurement or real device in the installation configuration. Proven by tests of every kind of clash and of the real topics staying unchanged. Out of scope: clashes with devices that are not in the installation configuration.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of

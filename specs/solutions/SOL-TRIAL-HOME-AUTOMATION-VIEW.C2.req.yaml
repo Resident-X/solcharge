@@ -1,0 +1,12 @@
+id: SOL-TRIAL-HOME-AUTOMATION-VIEW.C2
+type: criterion
+title: A stopped, crashed or disconnected system is shown unavailable
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When the system stops, crashes or loses its link to the home-automation system, the site and every load are shown unavailable within the configured time, including when the process ends without a clean shutdown. Proven by virtual-time tests against the test broker for a clean stop, an abrupt end and a lost link. Does not cover a single unreachable load, which criterion 3 covers.
+links:
+  - target: SOL-TRIAL-HOME-AUTOMATION-VIEW
+    type: criterion-of
