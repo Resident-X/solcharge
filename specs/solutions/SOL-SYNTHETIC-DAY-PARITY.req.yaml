@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: A synthetic day played through the released artefact gives the predecessor's commands and energy totals
 status: active
-version: 1
+version: 2
 text: |
   Record the released artefact's scripted synthetic day (configuration, commissioning, OCPP-controlled simulated charger, site readings over MQTT, a restart, accounting and the home-automation view) as readings in, commands out and energy totals, then replay its readings on the same virtual clock through the predecessor inside the existing parity harness to compare commands tick by tick apart from listed divergences, and compare energy totals within the named tolerance constant the whole-day accounting check already uses, leaving the oracle-import guard unchanged.
 links:
@@ -30,6 +30,8 @@ links:
   - target: SOL-ACCT-END-TO-END
     type: depends-on
   - target: SOL-CORE-RECORDED-DAY-PARITY
+    type: depends-on
+  - target: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME
     type: depends-on
 brief_confirmation:
   confirmer: claude-sonnet-5-5 independent brief reviewer

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME.C1
+type: criterion
+title: A simulated charger's draw at an instant is the same whichever order its timers ran
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The simulated charge point's draw and limit at a virtual instant do not depend on the order in which its timers or the link's frames ran: a delayed profile is in force from exactly its effective instant, and a reading taken at that instant sees it. Scope: the simulated charge point in internal/simcp and its tests. Out of scope: the virtual clock's same-instant order, the daemon and the recorded day.
+links:
+  - target: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME
+    type: criterion-of
