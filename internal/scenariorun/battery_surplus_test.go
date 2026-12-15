@@ -304,64 +304,43 @@ func TestBatteryOnlyFaultStalesNothingElse(t *testing.T) {
 // drawing from the grid is held only within the configured floor-hold bounds
 // and, above its floor, is reduced within the settle bound.
 //
-// spellOutlast finds the first delivery at which a spell of import beyond
-// entitlement has outlasted its bounds: the spell's unintended import
-// reaching importBoundWh (zero: no bound on import) or its length reaching
-// timeBound, whichever comes first, plus slack. It returns the delivery's
-// index, or -1 if every spell ended in time. A spell starts as the core's
-// judgement starts it (REQ-BATTERY-SURPLUS-001.C4): at the first delivery
-// with the load at or above its floor where the mean grid reading over the
-// configured smoothing span up to that delivery shows import beyond
-// entitlement. Only readings taken once the load's last change had taken
-// effect count, the one taken as it changed not among them, and they must
-// span the smoothing span; import before that does not count. It runs on while the load is held and the grid imports beyond
-// entitlement. Each interval's import is that of the delivery that opened
-// it, attributed to the load up to its own command, less what the demand
-// entitles it to; a delivery at which the load was just reduced opens no
-// spell.
-func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack time.Duration) (int, float64) {
+// spellOutlast judges a floor-held load from its own observed deliveries
+// alone (REQ-FLOOR-HOLD-BOUND-001, DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME): a
+// stretch opens at the first delivery with the load at or above its floor and
+// the grid importing beyond entitlement, and ends when either stops holding.
+// It outlasts its bounds at the first delivery past the stretch's accrued
+// import reaching importBoundWh (zero: no bound on import) or its length
+// reaching timeBound, whichever comes first, plus slack (the stop allowance
+// and the configured smoothing span, the core's latency before it judges a
+// spell to have begun). Each interval's import is that of the delivery that
+// opened it, attributed to the load up to its own command, less what the
+// demand entitles it to. It returns the delivery's index (-1 if every stretch
+// ended in time), the stretch's accrued Wh, and how many stretches opened.
+func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack time.Duration) (int, float64, int) {
 	var start time.Time
 	var acc float64
 	var deadline time.Time
+	stretches := 0
+	var changed time.Time // when the load's command last changed
 	for i, k := range ticks {
-		in := k.cmdW > 0 && k.cmdW >= k.floorW && k.gridW > entW && entW < k.floorW // an entitlement of the floor is no floor hold
+		if i > 0 && ticks[i-1].cmdW != k.cmdW {
+			changed = k.at
+		}
+		// The observation carries the command, not the load's delivered draw, so
+		// a delivery within the load's declared response time of a command change
+		// does not count: the previous draw has not yet settled to the command,
+		// and its import is the change taking effect, not a load held at its
+		// floor (REQ-FLOOR-HOLD-BOUND-001).
+		settled := changed.IsZero() || !k.at.Before(changed.Add(k.response))
+		in := settled && k.cmdW > 0 && k.cmdW >= k.floorW && k.gridW > entW && entW < k.floorW // an entitlement of the floor is no floor hold
 		if !in {
 			start = time.Time{}
 			continue
 		}
 		if start.IsZero() {
-			// the core starts a spell on the mean over the smoothing span
-			// from the readings taken once the last command had taken effect: the
-			// one taken as it changed counts for nothing, and the rest must span
-			// the smoothing span
-			var sum float64
-			var n int
-			from := k.at.Add(-k.smooth)
-			spans := false
-			for j := i; j >= 0; j-- {
-				if j > 0 && ticks[j-1].cmdW != ticks[j].cmdW || j > 1 && ticks[j-2].cmdW != ticks[j-1].cmdW {
-					break
-				}
-				sum, n = sum+ticks[j].gridW, n+1
-				if !ticks[j].at.After(from) {
-					spans = true
-					break
-				}
-			}
-			if !spans {
-				continue
-			}
-			if sum/float64(n) <= entW {
-				continue
-			}
-			// the delivery that opens a spell is one the load was reduced at: the
-			// import it shows is what the reduction is yet to meet, so a spell
-			// accrues from the next delivery, the first with the load held
-			if i > 0 && ticks[i-1].cmdW > k.cmdW {
-				continue
-			}
 			start, acc = k.at, 0
 			deadline = start.Add(timeBound + slack)
+			stretches++
 		} else {
 			p := ticks[i-1]
 			over := math.Max(0, math.Min(p.gridW, p.cmdW)-entW)
@@ -373,13 +352,13 @@ func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack ti
 			}
 		}
 		if k.at.After(deadline) {
-			return i, acc
+			return i, acc, stretches
 		}
 	}
-	return -1, 0
+	return -1, 0, stretches
 }
 
-// TestSpellOutlastCatchesASpellPastItsBounds guards the judgement below with
+// TestSpellOutlastCatchesASpellPastItsBounds guards the judgement above with
 // synthetic deliveries just inside and just beyond each bound.
 func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
 	const every = 5 * time.Second
@@ -392,18 +371,8 @@ func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
 		}
 		return out
 	}
-	slack := 30 * time.Second
-	// the smoothing span must be covered before a spell starts: six deliveries
-	const warm = 6
-	// six deliveries of export, then n of import: the smoothed mean shows
-	// import only once the exports are out of the smoothing span
-	late := func(n int) []tick {
-		out := append(spell(6, -1000), spell(n, 100)...)
-		for i := range out {
-			out[i].at = t0.Add(time.Duration(i) * every)
-		}
-		return out
-	}
+	// the slack is a stop allowance plus the smoothing span
+	slack := 30*time.Second + 30*time.Second
 	cases := []struct {
 		name   string
 		ticks  []tick
@@ -411,32 +380,30 @@ func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
 		bound  time.Duration
 		outlas bool
 	}{
-		{"time bound, inside", spell(int((time.Minute+slack)/every)+1+warm, 100), 0, time.Minute, false},
-		{"time bound, beyond", spell(int((time.Minute+slack)/every)+2+warm, 100), 0, time.Minute, true},
+		{"time bound, inside", spell(int((time.Minute+slack)/every)+1, 100), 0, time.Minute, false},
+		{"time bound, beyond", spell(int((time.Minute+slack)/every)+2, 100), 0, time.Minute, true},
 		// 720 W for 5 s is 1 Wh: ten deliveries reach 9 Wh, the eleventh 10 Wh
-		{"import bound, inside", spell(11+int(slack/every)+warm, 720), 10, time.Hour, false},
-		{"import bound, beyond", spell(11+int(slack/every)+1+warm, 720), 10, time.Hour, true},
-		// import before the smoothing judgement does not count: the spell starts at
-		// delivery 12, so delivery 30 is at its bound and 31 beyond (raw import
-		// from delivery 6 would be beyond it at 25)
-		{"time bound, import before the judgement, inside", late(31 - 6), 0, time.Minute, false},
-		{"time bound, import after the judgement, beyond", late(32 - 6), 0, time.Minute, true},
+		{"import bound, inside", spell(11+int(slack/every), 720), 10, time.Hour, false},
+		{"import bound, beyond", spell(11+int(slack/every)+1, 720), 10, time.Hour, true},
 		{"no import beyond entitlement", spell(1000, 0), 10, time.Minute, false},
 	}
 	for _, c := range cases {
-		i, _ := spellOutlast(c.ticks, 0, c.impWh, c.bound, slack)
+		i, _, n := spellOutlast(c.ticks, 0, c.impWh, c.bound, slack)
 		if (i >= 0) != c.outlas {
 			t.Errorf("%s: outlasted at delivery %d, want outlasted=%v", c.name, i, c.outlas)
 		}
+		if want := 1; c.name != "no import beyond entitlement" && n != want {
+			t.Errorf("%s: %d stretches opened, want %d", c.name, n, want)
+		}
 	}
-	// a spell that ends and begins again is judged from its second start
+	// a stretch that ends and begins again is judged from its second start
 	two := append(spell(10, 100), spell(10, 0)...)
 	two = append(two, spell(10, 100)...)
 	for i := range two {
 		two[i].at = t0.Add(time.Duration(i) * every)
 	}
-	if i, _ := spellOutlast(two, 0, 0, time.Minute, slack); i >= 0 {
-		t.Errorf("two short spells outlasted at delivery %d", i)
+	if i, _, n := spellOutlast(two, 0, 0, time.Minute, slack); i >= 0 || n != 2 {
+		t.Errorf("two short stretches: outlasted at %d, %d opened, want none outlasted and 2", i, n)
 	}
 }
 
@@ -450,9 +417,9 @@ func noYieldIDs(seeds ...int) []string {
 	return out
 }
 
-func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
+func noYieldBounded(t *testing.T, ids []string, from, to time.Duration, needStretch bool) {
 	t.Helper()
-	spells := 0
+	spells, stretches := 0, 0
 	for _, id := range ids {
 		for _, a := range allowances {
 			sc, err := scenario.Generate(id)
@@ -477,8 +444,11 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
 				t.Fatalf("%s: no meter delivery", id)
 			}
 			ent := entitlementW(a, ticks[0].floorW)
-			slack := ticks[0].bound
-			if i, acc := spellOutlast(ticks, ent, impWh, holdTime, slack); i >= 0 {
+			// the stop allowance plus the smoothing span, both from configuration
+			slack := ticks[0].bound + ticks[0].smooth
+			i, acc, n := spellOutlast(ticks, ent, impWh, holdTime, slack)
+			stretches += n
+			if i >= 0 {
 				t.Fatalf("%s %s at %s (delivery %d): load held at %.0f W with the grid importing %.0f W beyond entitlement %.0f W past the floor-hold bounds (%.1f Wh, %s) plus %s; the spell has accrued %.1f Wh",
 					id, a, ticks[i].at.Format(time.TimeOnly), i, ticks[i].cmdW, ticks[i].gridW, ent, impWh, holdTime, slack, acc)
 			}
@@ -509,13 +479,16 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
 	if spells == 0 {
 		t.Error("not exercised: no load ran with the grid importing beyond entitlement in any scenario played")
 	}
+	if needStretch && stretches == 0 {
+		t.Error("not exercised: no floor-hold stretch opened in any scenario played")
+	}
 }
 
 func TestNonYieldingBatteryBoundedImportWindow(t *testing.T) {
-	noYieldBounded(t, noYieldIDs(1, 2), surplusFrom, surplusTo)
+	noYieldBounded(t, noYieldIDs(1, 2), surplusFrom, surplusTo, false)
 }
 
 func TestNonYieldingBatteryBoundedImportWholeDay(t *testing.T) {
 	slow(t)
-	noYieldBounded(t, noYieldIDs(1, 2, 3, 4), 0, scenariorun.Day)
+	noYieldBounded(t, noYieldIDs(1, 2, 3, 4), 0, scenariorun.Day, true)
 }
