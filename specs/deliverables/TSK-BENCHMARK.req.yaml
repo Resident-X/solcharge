@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: A control change can be judged on the benchmark
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 1
 text: |
