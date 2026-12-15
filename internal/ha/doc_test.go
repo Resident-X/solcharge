@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// SOL-TRIAL-HOME-AUTOMATION-VIEW.C6, DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION:
+// DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION:
 // docs/MQTT.md states every topic the system publishes (read back from a real
 // broker, for a site with solar and two loads), every payload word, the
 // availability topic and how the view recovers, so what an installer reads is

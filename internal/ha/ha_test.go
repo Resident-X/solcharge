@@ -161,7 +161,7 @@ var measures = []string{"real_grid_w", "control_grid_w", "solar_w", "surplus_w"}
 
 func siteTopic(k string) string { return "solcharge/site/" + k }
 
-// REQ-HA-SITE-VIEW-001.C1, SOL-TRIAL-HOME-AUTOMATION-VIEW.C1: the site device
+// REQ-HA-SITE-VIEW-001.C1: the site device
 // shows the real grid reading, the grid figure control decided on, solar
 // generation and the surplus, each with its freshness, and every entity lists
 // its freshness topic and the system's status as what makes it available.
@@ -197,7 +197,7 @@ func TestSiteMeasurementsShownWithFreshness(t *testing.T) {
 	}
 }
 
-// REQ-HA-SITE-VIEW-001.C1, SOL-TRIAL-HOME-AUTOMATION-VIEW.C1: with no decision
+// REQ-HA-SITE-VIEW-001.C1: with no decision
 // arriving at all, each measurement is shown stale once it ages past its
 // freshness bound, at the publisher's own time, so a stalled loop never freezes
 // the view as fresh; a fresh reading shows it fresh again; and the surplus is
@@ -257,7 +257,7 @@ func TestSurplusCountsOnlyFreshLoadDraws(t *testing.T) {
 	r.w.expect(t, siteTopic("surplus_w"), "3000.0")
 }
 
-// REQ-HA-UNAVAILABLE-001.C1, SOL-TRIAL-HOME-AUTOMATION-VIEW.C2: a clean stop
+// REQ-HA-UNAVAILABLE-001.C1: a clean stop
 // shows the system unavailable, which every entity lists as what makes it
 // available; the broker would not, for a clean disconnect fires no will, so the
 // system says it itself before it disconnects.
@@ -282,7 +282,7 @@ func TestCleanStopShowsUnavailable(t *testing.T) {
 	}
 }
 
-// REQ-HA-UNAVAILABLE-001.C1, SOL-TRIAL-HOME-AUTOMATION-VIEW.C2: when the
+// REQ-HA-UNAVAILABLE-001.C1: when the
 // process ends without a clean shutdown, or the link to the broker is lost,
 // the broker publishes the system's retained will, "offline", with nobody left
 // to say it; the same word as a clean stop.
@@ -314,7 +314,7 @@ func TestAbruptEndOrLostLinkFiresTheWill(t *testing.T) {
 	}
 }
 
-// REQ-HA-UNAVAILABLE-001.C2, SOL-TRIAL-HOME-AUTOMATION-VIEW.C3: a load the
+// REQ-HA-UNAVAILABLE-001.C2: a load the
 // decision finds lost, or whose report has no link, is shown unavailable on its
 // own availability topic while the site and every other load stay as they were,
 // and it is shown available again when it returns; this is the load's
@@ -361,7 +361,7 @@ func TestOneUnreachableLoadShownUnavailableAlone(t *testing.T) {
 	r.w.expect(t, avail("pump"), "online")
 }
 
-// REQ-HA-UNAVAILABLE-001.C3, SOL-TRIAL-HOME-AUTOMATION-VIEW.C4: once the link
+// REQ-HA-UNAVAILABLE-001.C3: once the link
 // to the broker is back every device and value is published again, freshness
 // and availability before the system is "online", so what the broker kept from
 // before is never shown as current.
@@ -396,7 +396,7 @@ func TestReconnectPublishesEverythingAgain(t *testing.T) {
 	r.w.expect(t, siteTopic("surplus_w"), "3000.0")
 }
 
-// REQ-HA-UNAVAILABLE-001.C3, SOL-TRIAL-HOME-AUTOMATION-VIEW.C4: when the
+// REQ-HA-UNAVAILABLE-001.C3: when the
 // home-automation system announces it has restarted, every device and value is
 // announced again, even those it lost; a birth message that is retained, which
 // each connection brings again, needs nothing.
@@ -448,7 +448,7 @@ func (b *blocked) calling() int {
 	return b.calls
 }
 
-// OBL-SAFETY-001.C11, SOL-TRIAL-HOME-AUTOMATION-VIEW.C5: handing the publisher
+// OBL-SAFETY-001.C11: handing the publisher
 // a decision, a birth message or a connection never waits, however slow or
 // blocked the broker, and what is published once it answers is the newest
 // state, never the backlog.
