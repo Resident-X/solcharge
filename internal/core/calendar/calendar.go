@@ -70,3 +70,37 @@ func (w Window) Contains(loc *time.Location, t time.Time) bool {
 	}
 	return false
 }
+
+// Weekly is a [Window] that applies only on the listed days, each reckoned as
+// the local day the span starts on, so a span past midnight belongs to the
+// day it began (REQ-DEMAND-WINDOWS-001.C1).
+type Weekly struct {
+	Days []time.Weekday
+	Window
+}
+
+func (w Weekly) listed(d time.Weekday) bool {
+	for _, x := range w.Days {
+		if x == d {
+			return true
+		}
+	}
+	return false
+}
+
+// Active is the span that holds t, if any: its start included and its end
+// not. It is the span that starts on t's local day or on the day before, on a
+// listed day, by the local wall clock.
+func (w Weekly) Active(loc *time.Location, t time.Time) (start, end time.Time, ok bool) {
+	l := t.In(loc)
+	for _, day := range []time.Time{l, l.AddDate(0, 0, -1)} {
+		if !w.listed(day.Weekday()) {
+			continue
+		}
+		s, e := w.On(loc, day)
+		if !t.Before(s) && t.Before(e) {
+			return s, e, true
+		}
+	}
+	return time.Time{}, time.Time{}, false
+}

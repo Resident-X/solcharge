@@ -17,6 +17,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/state"
@@ -111,6 +112,9 @@ type LoadView struct {
 	// Lost is whether the decision carries the lost condition, and Linked
 	// whether the load's report has a link.
 	Lost, Linked bool
+	// Reason is what governs the load by its standing demands and what ends it,
+	// in plain words; empty for a load with none.
+	Reason string
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -145,6 +149,12 @@ type Loop struct {
 	tick    clock.Timer
 	stopped bool
 
+	// standing is each load's standing demands, and windows the record of each
+	// one's occurrences, kept in the state file across a restart
+	// (REQ-WINDOW-ENERGY-001); a load with no standing demands has neither.
+	standing map[string][]demand.Entry
+	windows  map[string]*demand.Tracker
+
 	saver   *state.Writer // writes the energy section; nil keeps totals for the run only
 	lastPut time.Time     // when the energy section was last handed to the saver
 
@@ -165,7 +175,14 @@ func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log)}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
+	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
+	for _, n := range o.Loads.Names() {
+		if es := o.Loads.StandingDemands(n); len(es) > 0 {
+			l.standing[n], l.windows[n] = es, &demand.Tracker{}
+		}
+	}
 	if o.StateDir != "" {
+		l.restoreWindows()
 		l.restore()
 		l.saver = state.NewNotifyingWriter(o.StateDir, l.written)
 	}
@@ -268,8 +285,8 @@ func (l *Loop) decide() {
 	var issued []load.Issued
 	for _, n := range l.o.Loads.Names() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.states[n]}
-		// The inputs carry no demand and no request: the core runs on the
-		// site's measurements alone.
+		// The inputs carry the load's standing demands, and no request.
+		p.in = l.withStanding(n, snap, p.in, now)
 		p.d, p.next = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
 		ps = append(ps, p)
 		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command), Binding: p.d.Binding})
@@ -313,6 +330,54 @@ func (l *Loop) decide() {
 	l.current(now)
 }
 
+// WindowsSection is the section of the state file the energy and running time
+// of each standing demand's window occurrence are kept in, beside the energy
+// ledger's (DEC-STATE-IN-ONE-ATOMIC-FILE).
+const WindowsSection = "demand-windows"
+
+// restoreWindows resumes each load's window occurrences from the state file, so
+// a restart inside a window goes on toward the same target and does not draw
+// it again (REQ-WINDOW-ENERGY-001.C1). A record that is missing or unreadable
+// starts every occurrence from zero, as the energy ledger's does.
+func (l *Loop) restoreWindows() {
+	if len(l.windows) == 0 {
+		return
+	}
+	f, err := state.Read(l.o.StateDir)
+	if err != nil {
+		return
+	}
+	var saved map[string]*demand.Tracker
+	if ok, err := f.Get(WindowsSection, &saved); !ok || err != nil {
+		return
+	}
+	for n, t := range saved {
+		if _, has := l.windows[n]; has && t != nil {
+			l.windows[n] = t
+		}
+	}
+}
+
+// withStanding brings the load's window records up to date at the decision and
+// gives the inputs what its standing demands say: the guaranteed draw a demand
+// entitles, the scheduled forced run in force and whether none covers the time.
+// The energy is the load's own cumulative register, so energy drawn in several
+// sessions of one occurrence adds up. A load with no standing demands is left as
+// it was (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). The caller
+// holds mu.
+func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, now time.Time) core.Inputs {
+	entries := l.standing[name]
+	if len(entries) == 0 {
+		return in
+	}
+	r, _ := snap.Report(name)
+	tr, zone := l.windows[name], l.o.Loads.Zone()
+	tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), r.Draw.Value > 0, l.bound)
+	in.Standing = demand.Resolve(zone, entries, tr.Occ, now)
+	in.AllowanceW = in.Standing.AllowanceW
+	return in
+}
+
 // observe hands what the decision saw to the observer, which only enqueues.
 // The caller holds mu.
 func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
@@ -323,7 +388,7 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 	for _, p := range ps {
 		r, _ := snap.Report(p.name)
 		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero()})
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: p.d.Reason})
 	}
 	l.o.Observe(o)
 }
@@ -377,6 +442,11 @@ func (l *Loop) persist(now time.Time) {
 	l.lastPut = now
 	if err := l.saver.PutSection(EnergySection, l.ledger); err != nil {
 		l.written(err)
+	}
+	if len(l.windows) > 0 {
+		if err := l.saver.PutSection(WindowsSection, l.windows); err != nil {
+			l.written(err)
+		}
 	}
 }
 

@@ -1,0 +1,106 @@
+package config
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/demand"
+)
+
+const standingFile = `standing_policy:
+  demands:
+    - name: daytime solar
+      load: car
+      days: [mon, tue, wed, thu, fri]
+      from: "10:00"
+      until: "15:00"
+      rank: 2
+    - name: overnight minimum
+      load: car
+      days: [fri]
+      from: "22:00"
+      until: "06:00"
+      rank: 1
+      minimum_power_w: 1500
+      target_kwh: 2
+  forced_runs:
+    - name: free power
+      load: car
+      days: [sat, sun]
+      from: "11:00"
+      until: "14:00"
+      rank: 3
+      power_w: 3000
+      bound: duration
+      duration: 1h
+`
+
+// REQ-DEMAND-WINDOWS-001.C1, SOL-MULTI-LOAD-DEMAND-MODEL.C2: the standing
+// policy carries each demand's windows, rank and allowance and each scheduled
+// forced run with its power and bound, read in the order the file lists them.
+func TestStandingPolicyReadsDemandsAndForcedRuns(t *testing.T) {
+	in := accepted(t, validFile+standingFile)
+	got := in.Policy().DemandsOf("car")
+	if len(got) != 3 {
+		t.Fatalf("read %d entries, want 3: %+v", len(got), got)
+	}
+	d := got[1]
+	if d.Name != "overnight minimum" || d.Kind != demand.KindDemand || d.Rank != 1 || d.MinW != 1500 || d.TargetWh != 2000 ||
+		len(d.Schedule.Days) != 1 || d.Schedule.Days[0] != time.Friday || d.Schedule.Start.String() != "22:00" || d.Schedule.End.String() != "06:00" {
+		t.Errorf("a demand read as %+v", d)
+	}
+	r := got[2]
+	if r.Kind != demand.KindRun || r.PowerW != 3000 || r.Bound != demand.BoundDuration || r.Duration != time.Hour || r.Rank != 3 {
+		t.Errorf("a forced run read as %+v", r)
+	}
+	if got[0].MinW != 0 || got[0].TargetWh != 0 {
+		t.Errorf("a surplus-only demand read as %+v", got[0])
+	}
+	if n := len(accepted(t, validFile).Policy().DemandsOf("car")); n != 0 {
+		t.Errorf("a file with no standing policy has %d entries", n)
+	}
+}
+
+// SOL-MULTI-LOAD-DEMAND-MODEL.C2: a configuration with an unknown or
+// out-of-range entry is refused with the entry named; the power limits are the
+// load's (a 20 A load at 230 V runs from 1380 W to 4600 W), the target is above
+// zero and within the bound, and names are unique.
+func TestStandingPolicyRefusals(t *testing.T) {
+	one := func(extra string) string {
+		return validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n" + extra
+	}
+	run := func(extra string) string {
+		return validFile + "standing_policy:\n  forced_runs:\n    - name: r\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n" + extra
+	}
+	cases := []struct {
+		name, file, path, want string
+	}{
+		{"unknown key", one("      colour: red\n"), "standing_policy.demands[0].colour", "unknown item"},
+		{"unknown load", validFile + "standing_policy:\n  demands:\n    - name: a\n      load: boiler\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].load", `"boiler" is not a load`},
+		{"no days", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].days", "missing"},
+		{"bad day", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [monday]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].days", `day "monday"`},
+		{"bad time", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"9:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].from", "want hh:mm"},
+		{"hour 24", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"24:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].from", "want hh:mm"},
+		{"no rank", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n", "standing_policy.demands[0].rank", "missing"},
+		{"rank zero", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 0\n", "standing_policy.demands[0].rank", "out of range"},
+		{"target zero", one("      target_kwh: 0\n"), "standing_policy.demands[0].target_kwh", "out of range"},
+		{"target over the bound", one("      target_kwh: 101\n"), "standing_policy.demands[0]", "target"},
+		{"minimum below the floor", one("      minimum_power_w: 1000\n"), "standing_policy.demands[0]", "outside the load's limits"},
+		{"minimum above the load", one("      minimum_power_w: 5000\n"), "standing_policy.demands[0]", "outside the load's limits"},
+		{"run power below the floor", run("      power_w: 1000\n"), "standing_policy.forced_runs[0]", "outside the load's limits"},
+		{"run power above the load", run("      power_w: 4700\n"), "standing_policy.forced_runs[0]", "outside the load's limits"},
+		{"run with no power", run(""), "standing_policy.forced_runs[0].power_w", "missing"},
+		{"duration bound with no duration", run("      power_w: 3000\n      bound: duration\n"), "standing_policy.forced_runs[0].duration", "missing"},
+		{"energy bound with no energy", run("      power_w: 3000\n      bound: energy\n"), "standing_policy.forced_runs[0].energy_kwh", "missing"},
+		{"duration without its bound", run("      power_w: 3000\n      duration: 1h\n"), "standing_policy.forced_runs[0].duration", "only a run bounded by duration"},
+		{"unknown bound", run("      power_w: 3000\n      bound: forever\n"), "standing_policy.forced_runs[0].bound", "not allowed"},
+		{"duplicate name", one("") + "    - name: a\n      load: car\n      days: [tue]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 2\n", "standing_policy.demands", "used twice"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { refused(t, c.file, [2]string{c.path, c.want}) })
+	}
+	// The boundaries are accepted: the load's floor and its most, and a
+	// target at the bound.
+	accepted(t, one("      minimum_power_w: 1380\n      target_kwh: 100\n"))
+	accepted(t, run("      power_w: 4600\n"))
+}

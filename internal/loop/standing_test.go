@@ -1,0 +1,201 @@
+package loop_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/state"
+)
+
+// windowText is the fixture with its load's standing policy. 2026-06-01 is a
+// Monday and London is on summer time, so t0 is 11:00 local.
+func windowText(policy string) string { return fixture + "standing_policy:\n" + policy }
+
+const freePower = `  forced_runs:
+    - name: free power
+      load: car
+      days: [mon]
+      from: "11:30"
+      until: "12:30"
+      rank: 1
+      power_w: 3000
+`
+
+// step is the load's resolution at its nominal voltage: one amp.
+const step = 230.0
+
+// atLevel is whether got is the set power want, or the first level of the load's
+// resolution above it.
+func atLevel(got, want float64) bool {
+	if want == 0 {
+		return got == 0
+	}
+	return got >= want && got < want+step
+}
+
+// drawAt runs the rig's loop to the given offset from t0 and reports what the
+// load is commanded to draw then.
+type runner struct {
+	r *rig
+}
+
+func (u runner) to(d time.Duration) float64 {
+	u.r.clock.Advance(d - u.r.clock.Now().Sub(t0))
+	return u.r.car.Report().Draw.Value
+}
+
+// SOL-MULTI-LOAD-DEMAND-MODEL.C2: the running program, on a simulated load and
+// the standing policy in the configuration, holds the load at a scheduled
+// forced run's set power inside its window and not outside it, on no surplus at
+// all, where the same configuration with no policy leaves it off.
+func TestProgramHoldsALoadAsItsScheduledRunStatesInsideTheWindow(t *testing.T) {
+	r := newRigOn(t, windowText(freePower), load.Passes{"car": true}, nil)
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	defer stop()
+	u := runner{r}
+	for _, c := range []struct {
+		name string
+		at   time.Duration
+		want float64
+	}{
+		{"11:29:59, one second before the window", 29*time.Minute + 59*time.Second, 0},
+		{"11:31, inside the window", 31 * time.Minute, 3000},
+		{"12:29:59, one second before its end", 89*time.Minute + 59*time.Second, 3000},
+		{"12:31, after the window", 91 * time.Minute, 0},
+	} {
+		// t0 is 11:00 local; offsets are from there. The command is the set
+		// power rounded up to the load's step.
+		if got := u.to(c.at); !atLevel(got, c.want) {
+			t.Errorf("%s: the load is held at %v W, want %v W", c.name, got, c.want)
+		}
+	}
+	for _, d := range r.rec.decisions() {
+		if d.sent && d.in.Standing.RunW > 0 && d.cmd.W() > 0 && d.in.Request.Kind != 0 {
+			t.Fatalf("a scheduled run rode in as a one-off request: %+v", d.in.Request)
+		}
+	}
+	r.loop.Stop()
+}
+
+// A load with no standing policy runs as it did: off on no surplus.
+func TestProgramLeavesALoadWithNoStandingPolicyAsItWas(t *testing.T) {
+	r := newRig(t, load.Passes{"car": true})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	defer stop()
+	r.clock.Advance(100 * time.Minute)
+	if got := r.car.Report().Draw.Value; got != 0 {
+		t.Errorf("a load with no standing policy draws %v W on no surplus", got)
+	}
+	r.loop.Stop()
+}
+
+const targeted = `  demands:
+    - name: top up
+      load: car
+      days: [mon]
+      from: "11:30"
+      until: "15:00"
+      rank: 1
+      minimum_power_w: 1500
+      target_kwh: 1
+`
+
+func registerAt(r *rig, wh float64) {
+	now := r.clock.Now()
+	r.car.Set(func(rep *load.Report) { rep.Energy = site.Reading{Value: wh, Received: now} })
+}
+
+// REQ-WINDOW-ENERGY-001.C1, SOL-MULTI-LOAD-DEMAND-MODEL.C1: the energy counted
+// toward a window's target is kept in the state file, so a restart inside the
+// window goes on toward the same target and does not draw it again; the first
+// run draws at the minimum power until the target is reached.
+func TestWindowEnergySurvivesARestartAndIsNotDrawnAgain(t *testing.T) {
+	dir := t.TempDir()
+	r, _ := persistRig2(t, t0, dir, targeted)
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	u := runner{r}
+	registerAt(r, 0)
+	if got := u.to(35 * time.Minute); !atLevel(got, 1500) {
+		t.Fatalf("inside the window the demand holds the minimum: %v W", got)
+	}
+	// 600 Wh drawn by 12:00; the target is 1000.
+	r.clock.Advance(10 * time.Minute)
+	registerAt(r, 600)
+	r.clock.Advance(time.Minute)
+	stop()
+	r.loop.Stop()
+	f, err := state.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]map[string]any
+	if ok, err := f.Get(loop.WindowsSection, &saved); !ok || err != nil || saved["car"] == nil {
+		t.Fatalf("the state file holds no window record: %v %v %v", ok, err, saved)
+	}
+
+	// Restart inside the window, the register 400 Wh further on: the target
+	// of 1000 Wh is reached, so the load is not drawn again.
+	restart := t0.Add(60 * time.Minute) // 12:00 local
+	r2, _ := persistRig2(t, restart, dir, targeted)
+	registerAt(r2, 1000)
+	r2.loop.Start()
+	stop2 := r2.meter(time.Second)
+	r2.clock.Advance(5 * time.Minute)
+	stop2()
+	for _, p := range r2.car.Sent() {
+		if p.Command().W > 0 {
+			t.Fatalf("after the restart the load is drawn again at %v W", p.Command().W)
+		}
+	}
+	r2.loop.Stop()
+
+	// With no record kept, the restart starts the occurrence from zero and the
+	// demand draws it again.
+	r3, _ := persistRig2(t, restart, t.TempDir(), targeted)
+	registerAt(r3, 1000)
+	r3.loop.Start()
+	stop3 := r3.meter(time.Second)
+	r3.clock.Advance(5 * time.Minute)
+	stop3()
+	if got := r3.car.Report().Draw.Value; !atLevel(got, 1500) {
+		t.Fatalf("with no record the occurrence starts afresh: %v W, want 1500", got)
+	}
+	r3.loop.Stop()
+
+	// A restart after the window ended: the next occurrence starts from zero.
+	next := t0.Add(7*24*time.Hour + 35*time.Minute) // the next Monday, 11:35 local
+	r4, _ := persistRig2(t, next, dir, targeted)
+	registerAt(r4, 1000)
+	r4.loop.Start()
+	stop4 := r4.meter(time.Second)
+	r4.clock.Advance(2 * time.Minute)
+	stop4()
+	if got := r4.car.Report().Draw.Value; !atLevel(got, 1500) {
+		t.Fatalf("the next occurrence starts from zero: %v W, want 1500", got)
+	}
+	r4.loop.Stop()
+}
+
+// persistRig2 is a rig on the installation text whose loop keeps its records
+// in dir.
+func persistRig2(t *testing.T, start time.Time, dir, policy string) (*rig, *int) {
+	t.Helper()
+	n := 0
+	r := newRigAt(t, start, windowText(policy), load.Passes{"car": true}, nil, func(o *loop.Options) {
+		o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = dir, time.Minute, 4, 3
+	})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	return r, &n
+}
