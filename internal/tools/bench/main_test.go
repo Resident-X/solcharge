@@ -14,12 +14,25 @@ import (
 
 const window = "-scenarios=clear-summer/2 -from=6h30m -to=11h"
 
+// shortWindow is a one-hour slice for tests that run the tool many times and
+// assert on stored-file handling, not on the control.
+const shortWindow = "-scenarios=clear-summer/2 -from=9h -to=10h"
+
 // play runs the tool over the one-scenario morning window.
 func play(t *testing.T, extra ...string) (code int, out, errs string) {
 	t.Helper()
 	t.Setenv(realdays.Env, "") // generated days only, whatever the machine holds
 	var o, e bytes.Buffer
 	code = run(append(strings.Fields(window), extra...), &o, &e)
+	return code, o.String(), e.String()
+}
+
+// playShort is play over the one-hour slice.
+func playShort(t *testing.T, extra ...string) (code int, out, errs string) {
+	t.Helper()
+	t.Setenv(realdays.Env, "")
+	var o, e bytes.Buffer
+	code = run(append(strings.Fields(shortWindow), extra...), &o, &e)
 	return code, o.String(), e.String()
 }
 
@@ -102,12 +115,12 @@ func TestStoredBaselineAndStaleBaseline(t *testing.T) {
 func TestStoredBaselineConditionsAndDuplicates(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "scores.json")
-	if code, _, errs := play(t, "-write="+f); code != 0 {
+	if code, _, errs := playShort(t, "-write="+f); code != 0 {
 		t.Fatalf("write: %d %s", code, errs)
 	}
-	// wrong window: the file was written over 6h30m-11h
+	// wrong window: the file was written over 9h-10h
 	var o, e bytes.Buffer
-	code := run([]string{"-scenarios=clear-summer/2", "-from=6h30m", "-to=10h", "-baseline-file=" + f}, &o, &e)
+	code := run([]string{"-scenarios=clear-summer/2", "-from=9h", "-to=9h30m", "-baseline-file=" + f}, &o, &e)
 	if code != 1 || !strings.Contains(o.String(), "stale baseline\tclear-summer/2") || strings.Contains(o.String(), "clear-summer/2\tnet-cost") {
 		t.Errorf("wrong window: exit %d\n%s", code, o.String())
 	}
@@ -116,20 +129,20 @@ func TestStoredBaselineConditionsAndDuplicates(t *testing.T) {
 		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		code, out, _ := play(t, "-baseline-file="+f, "-config="+cfg)
+		code, out, _ := playShort(t, "-baseline-file="+f, "-config="+cfg)
 		if code != 1 || !strings.Contains(out, "stale baseline\tclear-summer/2") || strings.Contains(out, "clear-summer/2\tnet-cost") {
 			t.Errorf("wrong %s value: exit %d\n%s", name, code, out)
 		}
 	}
-	if code, out, _ := play(t, "-baseline-file="+f); code != 0 || !strings.Contains(out, "clear-summer/2\tnet-cost") {
+	if code, out, _ := playShort(t, "-baseline-file="+f); code != 0 || !strings.Contains(out, "clear-summer/2\tnet-cost") {
 		t.Errorf("matching conditions: exit %d\n%s", code, out)
 	}
 	// a baseline day absent from the candidate is reported, exit 1
-	code, out, _ := play(t, "-baseline-file="+f, "-candidate-set=export_margin_w=100")
+	code, out, _ := playShort(t, "-baseline-file="+f, "-candidate-set=export_margin_w=100")
 	if code != 0 {
 		t.Fatalf("same day set: exit %d\n%s", code, out)
 	}
-	code = run([]string{"-scenarios=clear-summer/3", "-from=6h30m", "-to=11h", "-baseline-file=" + f}, &o, &e)
+	code = run([]string{"-scenarios=clear-summer/3", "-from=9h", "-to=10h", "-baseline-file=" + f}, &o, &e)
 	if code != 1 || !strings.Contains(o.String(), "stale baseline\tclear-summer/2\tthe candidate holds no such scenario") {
 		t.Errorf("missing candidate day: exit %d\n%s", code, o.String())
 	}
@@ -143,7 +156,7 @@ func TestStoredBaselineConditionsAndDuplicates(t *testing.T) {
 	if err := os.WriteFile(f, dup, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errs := play(t, "-baseline-file="+f); code != 1 || !strings.Contains(errs, "more than once") {
+	if code, _, errs := playShort(t, "-baseline-file="+f); code != 1 || !strings.Contains(errs, "more than once") {
 		t.Errorf("duplicate id: exit %d %q", code, errs)
 	}
 }
@@ -269,7 +282,7 @@ func TestStoredScoresKeepRecordedRowsApart(t *testing.T) {
 	t.Setenv(realdays.Env, recordedDir(t))
 	f := filepath.Join(t.TempDir(), "scores.json")
 	var o, e bytes.Buffer
-	if code := run(append(strings.Fields(window), "-write="+f), &o, &e); code != 0 {
+	if code := run(append(strings.Fields(shortWindow), "-write="+f), &o, &e); code != 0 {
 		t.Fatalf("write: %d %s", code, e.String())
 	}
 	b, _ := os.ReadFile(f)
@@ -277,7 +290,7 @@ func TestStoredScoresKeepRecordedRowsApart(t *testing.T) {
 		t.Fatalf("the score file lacks the recorded row:\n%s", b)
 	}
 	o.Reset()
-	if code := run(append(strings.Fields(window), "-baseline-file="+f), &o, &e); code != 0 || strings.Contains(o.String(), "stale") {
+	if code := run(append(strings.Fields(shortWindow), "-baseline-file="+f), &o, &e); code != 0 || strings.Contains(o.String(), "stale") {
 		t.Errorf("a stored baseline of both sets: exit %d\n%s", code, o.String())
 	}
 }
