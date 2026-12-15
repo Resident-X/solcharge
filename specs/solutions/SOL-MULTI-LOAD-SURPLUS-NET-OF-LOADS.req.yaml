@@ -1,11 +1,11 @@
 id: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS
 type: deliverable
 category: solution
-title: Surplus is net of every controlled load's measured draw, paired conservatively with the site reading
+title: A start or raise rests on no site reading taken while another load is mid-change, and surplus is net of every load's measured draw
 status: active
-version: 1
+version: 3
 text: |
-  Make the decision step take surplus net of every controlled load's own measured draw, pairing each load's measurement with the site measurement by the conservative rule, so a load's raise or start never rests on draw another load started by itself, an unmeasured load, or a reading taken mid-change.
+  Make the decision step take each other controlled load's commands in force and response time as input, through that load's own controller view, so a start or a raise of one load never rests on a site reading taken while another load was mid-change, and the surplus offered to a load is its own paired draw less the paired site reading, which already carries every other load's measured draw whether it started by itself, differs from its command or is unmeasured. Another load's mid-change marks the site reading only, never the first load's own range of draw, so the first load's cuts are unchanged. The pool of every load's draw is not built here: the locus entry that says to extend the battery pairing to every load and reuse the multi-load surplus netting describes the allocator's pool, not this leaf.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C1
     type: derives-from
@@ -35,6 +35,10 @@ links:
     type: uses-term
   - target: DEF-STALE-MEASUREMENT
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 6b45ef01d9a4dbdab60ac224a33da8022a993953c1f4357a579aeb8817b8411c
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1
     class: whole-set

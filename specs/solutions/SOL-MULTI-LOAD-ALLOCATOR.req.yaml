@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Surplus is shared across loads by demand rank and share groups, with guaranteed draw first and import attributed by rank
 status: active
-version: 1
+version: 2
 text: |-
   Add the cross-load allocator: guaranteed draw is fed from surplus first, spare surplus follows the ordered priority list and its weighted share groups, surplus passes on and lower ranks give way without rotation, reductions follow rank, allowances stay with their own load, the site limit holds with a load lost, and import is attributed by rank.
 links:
@@ -79,6 +79,12 @@ links:
     type: depends-on
   - target: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS
     type: depends-on
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C3
     class: new-condition

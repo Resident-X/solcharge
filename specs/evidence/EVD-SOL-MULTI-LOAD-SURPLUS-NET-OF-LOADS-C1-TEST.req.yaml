@@ -1,0 +1,16 @@
+id: EVD-SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS-C1-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T14:59:57.394572Z"
+artifact:
+  kind: external
+  reference: internal/core/others_test.go::TestUncommandedDrawOfAnotherLoadLowersTheOffer,TestAnotherLoadCountsAtItsMeasuredNotItsCommandedDraw,TestAnotherLoadsMidChangeJustifiesNoRaise,TestAnotherLoadsMidChangeLeavesTheFirstLoadsCutAlone
+  artifact_version: 7f24360f3465307b10bcd1b778b5e1dc19fe203d
+attested_by: crun-bfdb31de1624fb82
+links:
+  - target: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1
+    type: satisfies
