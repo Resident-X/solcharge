@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T08:56:44.412052Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/journey_walks_test.go::TestWalkDeviceRespondingExactlyAtStatedTimePassesAndIsControlled
+    - internal/commission/edges_test.go::TestResponseExactlyAtStatedTimePassesWithABaselineOnAReport
+  artifact_version: 2f70d362f6a409ec23a52bdabd650c6b88b725ed
+attested_by: crun-979d8ea213e414db
+links:
+  - target: SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME.C1
+    type: satisfies
