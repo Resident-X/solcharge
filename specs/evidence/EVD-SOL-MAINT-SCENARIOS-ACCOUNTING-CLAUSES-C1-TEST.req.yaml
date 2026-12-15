@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T17:09:06.070226Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_import_conservation_test.go::TestAttributedImportMatchesTheSiteMetersImport,TestImportOfAnotherConsumerIsNotAttributedToTheLoad,TestNoLoadIsBlamedBeyondItsOwnDraw
+  artifact_version: db85a832bcee39dfb6013ad943a6aadb1c9570ee
+attested_by: crun-c9ccc123486896c6
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C1
+    type: satisfies

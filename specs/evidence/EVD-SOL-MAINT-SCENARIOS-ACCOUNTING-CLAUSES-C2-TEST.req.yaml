@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T17:09:06.159182Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_loss_by_constraint_test.go::TestEveryDecisionNamesABindingFromTheDocumentedList,TestPerBindingTotalsCloseOnTheClassTotals
+    - internal/reqscenario/req_missed_surplus_test.go::TestMissedSurplusIsBoundedByExportAndRoom,TestLoadsThatCouldNotTakeSurplusCountNothing
+  artifact_version: db85a832bcee39dfb6013ad943a6aadb1c9570ee
+attested_by: crun-c9ccc123486896c6
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C2
+    type: satisfies
