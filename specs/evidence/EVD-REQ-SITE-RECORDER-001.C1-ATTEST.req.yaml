@@ -1,0 +1,30 @@
+id: EVD-REQ-SITE-RECORDER-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-SITE-RECORDER-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SITE-RECORDER-001.C1","synthesised_at":"2026-12-15T02:50:27.253175Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SITE-RECORDER-001.C1.
+
+  Final-state intent: A recording keeps each controlled load's draw apart from site measurements so a replay derives uncontrolled power independently of the recorded control.
+
+  Composition: SOL-BENCH-SITE-RECORDING-AND-REPLAY with active evidence EVD-SOL-BENCH-SITE-RECORDING-AND-REPLAY-C1-TEST and -C3-TEST (pass, 2026-12-14).
+
+  Intent fit: TestRecordingDerivesUncontrolledPowerIndependentlyOfControl records the same house under two different load draws and asserts the derived uncontrolled power is 1000 W in both; TestUncontrolledPowerIsMissingNotZeroWithoutALoadsDraw covers the missing-draw edge (missing, not zero); C3 evidence shows a simulated draw is never presented as site data. Tests exist.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-SITE-RECORDER-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

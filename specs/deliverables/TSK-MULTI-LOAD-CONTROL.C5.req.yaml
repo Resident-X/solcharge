@@ -1,0 +1,13 @@
+id: TSK-MULTI-LOAD-CONTROL.C5
+type: criterion
+title: A battery shares a rank by weight, and a demand kept off it draws only surplus while it discharges
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  On the benchmark's battery scenarios, a battery sharing a rank with a load keeps its weighted share of spare surplus below its threshold, and a demand the standing policy keeps off the battery draws only surplus while the battery discharges, except as a forced run or once urgent.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL
+    type: criterion-of

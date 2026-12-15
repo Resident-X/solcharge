@@ -1,0 +1,24 @@
+id: REQ-BATTERY-DRAW-001
+type: requirement
+category: functional
+title: A demand the standing policy keeps off a site battery draws only surplus while the battery discharges
+status: active
+priority: must
+version: 1
+text: |
+  Where the site has a battery, the system shall keep a demand that the standing policy keeps off the battery from drawing beyond surplus while the battery is discharging, unless the demand is a forced run or an urgent deadline demand.
+links:
+  - target: OBL-OBJECTIVE-001.C1
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C2
+    type: derives-from
+  - target: DEC-BATTERY-DRAW-PER-DEMAND
+    type: justified-by
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-FORCED-RUN
+    type: uses-term

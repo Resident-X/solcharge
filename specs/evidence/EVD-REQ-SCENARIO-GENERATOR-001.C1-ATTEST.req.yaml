@@ -1,0 +1,30 @@
+id: EVD-REQ-SCENARIO-GENERATOR-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-SCENARIO-GENERATOR-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SCENARIO-GENERATOR-001.C1","synthesised_at":"2026-12-15T02:50:27.072308Z","entries":[{"input_id":"SOL-BENCH-SCENARIO-GENERATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"60e620aa583932c8df8f88cb204cbc8e8513cf31"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SCENARIO-GENERATOR-001.C1.
+
+  Final-state intent: The same scenario identifier yields an identical scenario on every run and every supported platform.
+
+  Composition: SOL-BENCH-SCENARIO-GENERATOR with active evidence EVD-SOL-BENCH-SCENARIO-GENERATOR-C1-TEST (pass, 2026-12-14).
+
+  Intent fit: TestSameIdentifierGivesIdenticalScenario covers repeat runs; TestDigestsMatchStoredOnEveryPlatform compares scenario digests to a stored file so any platform divergence fails; TestScenarioIsIntegersOnlyAndPure removes float/clock sources of divergence. Tests exist. Platform coverage: linux/amd64 on every build, darwin/arm64 tests run in the daily full run (ci.yml/daily.yml); stored digests cover 3 identifiers, with the integer-only purity test supporting the general case.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-SCENARIO-GENERATOR-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

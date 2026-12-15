@@ -1,0 +1,12 @@
+id: REQ-BATTERY-PRIORITY-001.C5
+type: criterion
+title: A battery sharing a rank keeps its weighted share
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While the battery is below its threshold and shares a rank, the demands of its group take no more of that rank's spare surplus than their weighted shares, so the battery is left at least its own.
+links:
+  - target: REQ-BATTERY-PRIORITY-001
+    type: criterion-of

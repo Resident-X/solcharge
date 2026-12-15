@@ -1,0 +1,12 @@
+id: REQ-BATTERY-DRAW-001.C2
+type: criterion
+title: A demand kept off the battery takes its entitlement once the battery stops discharging
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Once the battery is no longer discharging, a demand kept off the battery draws its grid entitlement as its allowance sets.
+links:
+  - target: REQ-BATTERY-DRAW-001
+    type: criterion-of

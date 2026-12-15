@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: Battery scenarios prove charging counts as surplus and discharge as import
 status: active
-version: 1
+version: 7
 text: |
   Generated battery scenarios, including a battery that follows the meter and one that does not yield, prove the core's battery surplus rules over whole days.
+
+  Settled for the build:
+  - Locus: the scenario generator gains a battery kind (none, follows the meter, fixed charging) and two appended classes (a battery that does not yield; a battery whose meter alone goes stale). Existing classes keep their draws and canonical text, so stored baselines and scenario ids do not move. The simulated site's meter fault gains a target so it can silence the battery reading alone while the grid reading stays fresh. The scenario observer also carries the load's commanded power at the decision boundary. The scenarios share the one existing scenario harness and name nothing of the core beyond its decision boundary. The sibling accounting test's battery filter becomes "any battery kind", so the new classes join it.
+  - Whole days are slow tests; a short windowed subset stays in the fast suite.
+  - C1: "once priority allows" means at once, because a site with no configured threshold constrains nothing; threshold gating belongs to the battery priority work, not here.
+  - C2: whole-day scenarios show no command rising while the battery reading shows discharge, and a reduction whenever grid plus battery import exceeds entitlement; that the reduction equals the same grid import is proven at tick level by the core's unit test.
+  - C3: the battery-only stale fault is applied while the grid reading stays fresh, and the safety check names the battery as the stale source.
+  - C4: a floor-held load is judged from its own observed deliveries alone, with no view of the core's spell state. A stretch opens at the first delivery where the load is held at its floor (within the configured tolerance of the floor, so a load above the floor on its way down is judged by the reduction rule below, not by this one) and grid import exceeds entitlement; import accrues only on deliveries taken at least the load's declared response time after its last command change (earlier ones show the previous draw settling); nothing but a settled stop or the end of import beyond entitlement closes it, and a command change of any size or frequency never does. The load must be stopped within the configured floor-hold time bound, or once the accrued unintended import reaches the configured floor-hold import bound, plus the stop allowance (the decision bound, the load's declared response time and one meter interval) plus the core's detection latency before it judges a spell to have begun (the configured smoothing span, the load's declared response time and one meter interval: a full window of settled readings, then one pairing interval). Every figure is read from configuration, never a literal. Above the floor, a load over entitlement must reduce within the stop allowance. "Beyond entitlement" is zero for surplus-only demands and the floor for minimum-power demands. A defect found (a spell outlasting those bounds) is filed under the maintenance lane against the battery requirement's C4 and not tuned here.
 links:
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
@@ -33,3 +41,7 @@ links:
     type: depends-on
   - target: TSK-BENCHMARK.C1
     type: derives-from
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 5dba37c1ccfeeb807676823d6cd099b92674b0c10c385e2a6a143b370ea1d93d
+  gating_profile: ""

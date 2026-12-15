@@ -57,6 +57,23 @@ const (
 	Late        FaultKind = "late"        // a reading received well after the time it was taken
 )
 
+// BatteryKind is the kind of site battery a day has.
+type BatteryKind string
+
+const (
+	NoBattery        BatteryKind = ""               // no site battery
+	BatteryFollowing BatteryKind = "following"      // run by its own controller: it follows the meter
+	BatteryFixed     BatteryKind = "fixed-charging" // charges at its rate in daylight whatever the site draws, so it never yields
+)
+
+// FaultTarget is which of the site meter's readings a fault touches.
+type FaultTarget string
+
+const (
+	AllReadings    FaultTarget = ""        // the grid reading and the battery's alike
+	BatteryReading FaultTarget = "battery" // the battery's reading alone: the grid's stays fresh
+)
+
 // Allowance is the grid allowance of the load's demand.
 type Allowance string
 
@@ -69,18 +86,23 @@ const (
 // classes covers the axes when each axis value appears in at least one class,
 // not as the full cross product (REQ-SCENARIO-GENERATOR-001.C2).
 type Class struct {
-	Name      string
-	Sky       Sky
-	Season    Season
-	House     House
-	Fault     FaultKind // empty for clean measurements
-	Battery   bool
-	Allowance Allowance
+	Name   string
+	Sky    Sky
+	Season Season
+	House  House
+	Fault  FaultKind // empty for clean measurements
+	// FaultTarget is which reading the class's faults touch.
+	FaultTarget FaultTarget
+	Battery     BatteryKind
+	Allowance   Allowance
 }
 
 // Classes is every condition class the generator knows, in a fixed order: the
-// nine sky and season classes, then one class for each measurement fault. The
-// load in every class is one continuous load that comes and goes.
+// nine sky and season classes, then one class for each measurement fault, then
+// the classes added since, in the order they were added (so a stored baseline's
+// scenario identifiers never move): a battery that does not yield, and a
+// battery whose meter alone goes stale. The load in every class is one
+// continuous load that comes and goes.
 func Classes() []Class {
 	var out []Class
 	houses := []House{Steady, Spiking, Cycling}
@@ -92,7 +114,7 @@ func Classes() []Class {
 				al = MinimumPower
 			}
 			out = append(out, Class{Name: string(sk) + "-" + string(se), Sky: sk, Season: se,
-				House: houses[i%3], Battery: i%3 == 1, Allowance: al})
+				House: houses[i%3], Battery: followingIf(i%3 == 1), Allowance: al})
 			i++
 		}
 	}
@@ -102,9 +124,21 @@ func Classes() []Class {
 			al = MinimumPower
 		}
 		out = append(out, Class{Name: "meter-" + string(f), Sky: Broken, Season: Equinox, House: Spiking,
-			Fault: f, Battery: j%2 == 0, Allowance: al})
+			Fault: f, Battery: followingIf(j%2 == 0), Allowance: al})
 	}
+	// Appended classes: only ever added at the end.
+	out = append(out,
+		Class{Name: "battery-no-yield", Sky: Broken, Season: Summer, House: Steady, Battery: BatteryFixed, Allowance: SurplusOnly},
+		Class{Name: "meter-battery-stale", Sky: Clear, Season: Equinox, House: Spiking, Fault: Stale, FaultTarget: BatteryReading,
+			Battery: BatteryFollowing, Allowance: MinimumPower})
 	return out
+}
+
+func followingIf(b bool) BatteryKind {
+	if b {
+		return BatteryFollowing
+	}
+	return NoBattery
 }
 
 // Event is a stretch of a condition: when it begins (seconds from the start of
@@ -118,6 +152,7 @@ type Fault struct {
 	Kind         FaultKind
 	StartS, DurS int
 	LagS         int
+	Target       FaultTarget
 }
 
 // Visit is a stretch in which the load is available (for example a vehicle is
@@ -146,7 +181,11 @@ type Scenario struct {
 	// CycleFromS; all zero unless the house load cycles.
 	CycleW, CycleOnS, CyclePeriodS, CycleFromS int
 
-	BatteryChargeW, BatteryDischargeW int // zero for a site without a battery
+	// BatteryKind is the kind of battery; BatteryChargeW is the most it
+	// charges at, and BatteryDischargeW the most it discharges at, zero for a
+	// site without a battery and for a battery that never discharges.
+	BatteryKind                       BatteryKind
+	BatteryChargeW, BatteryDischargeW int
 
 	Faults []Fault
 	Visits []Visit
@@ -229,12 +268,19 @@ func build(c Class, seed uint64) Scenario {
 		s.CycleFromS = s.SunriseS + r.between(0, 7200)
 	}
 
-	if c.Battery {
+	s.BatteryKind = c.Battery
+	switch c.Battery {
+	case BatteryFollowing:
 		s.BatteryChargeW = r.between(2500, 5000)
 		s.BatteryDischargeW = r.between(2500, 5000)
+	case BatteryFixed:
+		s.BatteryChargeW = r.between(1000, 2000)
 	}
 	if c.Fault != "" {
 		s.Faults = faults(r, c.Fault, s.SunriseS, s.SunsetS)
+		for i := range s.Faults {
+			s.Faults[i].Target = c.FaultTarget
+		}
 	}
 	s.Visits = visits(r)
 	return s
@@ -330,7 +376,16 @@ func (s Scenario) Canonical() []byte {
 	}
 	line("cycle", s.CycleW, s.CycleOnS, s.CyclePeriodS, s.CycleFromS)
 	line("battery", s.BatteryChargeW, s.BatteryDischargeW)
+	// Only a battery that is not the default kind says its kind, so a scenario
+	// of the earlier classes serialises as it always did.
+	if s.BatteryKind == BatteryFixed {
+		line("batterykind", s.BatteryKind)
+	}
 	for _, f := range s.Faults {
+		if f.Target != AllReadings {
+			line("fault", f.Kind, f.StartS, f.DurS, f.LagS, f.Target)
+			continue
+		}
 		line("fault", f.Kind, f.StartS, f.DurS, f.LagS)
 	}
 	for _, v := range s.Visits {
