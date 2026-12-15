@@ -157,6 +157,9 @@ func TestSetCoversTheStatedConditionClasses(t *testing.T) {
 		mark("house " + string(s.House))
 		for _, f := range s.Faults {
 			mark("fault " + string(f.Kind))
+			if f.Target == scenario.BatteryReading {
+				mark("fault target battery")
+			}
 		}
 		if c.Fault != "" && len(s.Faults) == 0 {
 			t.Errorf("%s: no %s measurement in the scenario", c.Name, c.Fault)
@@ -164,14 +167,15 @@ func TestSetCoversTheStatedConditionClasses(t *testing.T) {
 		if c.Fault == "" && len(s.Faults) != 0 {
 			t.Errorf("%s: faults in a clean class", c.Name)
 		}
-		if s.BatteryChargeW > 0 && s.BatteryDischargeW > 0 {
+		if s.BatteryChargeW > 0 {
 			mark("battery with")
 		} else {
 			mark("battery without")
 		}
-		if (s.BatteryChargeW > 0) != c.Battery {
-			t.Errorf("%s: battery class %v, scenario %d W", c.Name, c.Battery, s.BatteryChargeW)
+		if (s.BatteryChargeW > 0) != (c.Battery != scenario.NoBattery) || s.BatteryKind != c.Battery {
+			t.Errorf("%s: battery class %q, scenario %q %d W", c.Name, c.Battery, s.BatteryKind, s.BatteryChargeW)
 		}
+		mark("battery " + string(c.Battery))
 		if len(s.Visits) == 0 {
 			t.Errorf("%s: the load never comes", c.Name)
 		}
@@ -189,7 +193,8 @@ func TestSetCoversTheStatedConditionClasses(t *testing.T) {
 	for _, f := range []string{"stale", "missing", "repeated", "implausible", "late"} {
 		want = append(want, "fault "+f)
 	}
-	want = append(want, "battery with", "battery without", "allowance surplus-only", "allowance minimum-power")
+	want = append(want, "battery with", "battery without", "battery following", "battery fixed-charging", "fault target battery",
+		"allowance surplus-only", "allowance minimum-power")
 	for _, w := range want {
 		if !seen[w] {
 			t.Errorf("no scenario for %q", w)
@@ -276,6 +281,42 @@ func TestClassesHaveEventsToJudge(t *testing.T) {
 		}
 		if c.House == scenario.Spiking && len(s.HouseEvents) < 5 {
 			t.Errorf("%s: %d house-load events", c.Name, len(s.HouseEvents))
+		}
+	}
+}
+
+// REQ-BATTERY-SURPLUS-001.C3, .C4: the appended battery classes are the last
+// classes, in their stated order, so the identifier of every earlier class is
+// unmoved; a battery that does not yield only charges, and a battery-only
+// fault leaves the grid reading alone.
+func TestAppendedBatteryClasses(t *testing.T) {
+	cs := scenario.Classes()
+	if n := len(cs); n < 2 || cs[n-2].Name != "battery-no-yield" || cs[n-1].Name != "meter-battery-stale" {
+		t.Fatalf("the last classes are not the appended battery classes, in order: %v", cs)
+	}
+	fixed := gen(t, "battery-no-yield/1")
+	if fixed.BatteryKind != scenario.BatteryFixed || fixed.BatteryChargeW == 0 || fixed.BatteryDischargeW != 0 {
+		t.Errorf("a battery that does not yield is %q charging %d W discharging %d W", fixed.BatteryKind, fixed.BatteryChargeW, fixed.BatteryDischargeW)
+	}
+	if !strings.Contains(string(fixed.Canonical()), "batterykind=fixed-charging\n") {
+		t.Error("the fixed battery's kind is not in its canonical text")
+	}
+	stale := gen(t, "meter-battery-stale/1")
+	if len(stale.Faults) == 0 {
+		t.Fatal("no battery meter fault")
+	}
+	for _, f := range stale.Faults {
+		if f.Kind != scenario.Stale || f.Target != scenario.BatteryReading {
+			t.Errorf("fault %+v is not a stale battery reading", f)
+		}
+	}
+	// the earlier classes carry no kind or target line, so their text is as it was
+	for _, c := range cs[:len(cs)-2] {
+		txt := string(gen(t, c.Name+"/1").Canonical())
+		for _, ln := range strings.Split(txt, "\n") {
+			if strings.HasPrefix(ln, "batterykind=") || (strings.HasPrefix(ln, "fault=") && strings.Count(ln, ",") > 3) {
+				t.Errorf("%s: canonical line %q is not as it was", c.Name, ln)
+			}
 		}
 	}
 }

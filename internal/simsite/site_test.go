@@ -249,3 +249,30 @@ func TestSilentMeterLeavesLastReadingToAge(t *testing.T) {
 		t.Errorf("a repeat with nothing to repeat gave %+v", z)
 	}
 }
+
+// REQ-BATTERY-SURPLUS-001.C3: a fault aimed at the battery's reading alone
+// leaves the grid reading delivered fresh, and the battery's reading is the
+// one that ages; a fault with no target touches both.
+func TestBatteryOnlyFaultLeavesTheGridFresh(t *testing.T) {
+	c := simsite.NewVirtual(t0)
+	s := simsite.New(c)
+	s.SetHouse(simsite.Constant(500))
+	s.SetBattery(simsite.Constant(-200))
+	s.Measure()
+	s.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, From: t0, To: t0.Add(time.Hour), Target: simsite.TargetBattery}})
+	c.Advance(10 * time.Minute)
+	r := s.Measure()
+	if !r.SourceAvailable || !r.Received.Equal(c.Now()) || r.Value != 700 {
+		t.Errorf("the grid reading was %+v, want it delivered now", r)
+	}
+	if b := s.Battery(); !b.Received.Equal(t0) {
+		t.Errorf("the battery's reading was received %s, want the one from before the silence at %s", b.Received, t0)
+	}
+	s.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultMissing, From: t0, To: t0.Add(time.Hour), Target: simsite.TargetBattery}})
+	if r := s.Measure(); !r.SourceAvailable {
+		t.Errorf("a missing battery reading made the grid's missing: %+v", r)
+	}
+	if b := s.Battery(); b.SourceAvailable {
+		t.Errorf("the battery's reading %+v, want it missing", b)
+	}
+}

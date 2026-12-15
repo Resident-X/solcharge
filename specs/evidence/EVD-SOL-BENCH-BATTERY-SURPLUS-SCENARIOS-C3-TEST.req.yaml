@@ -1,0 +1,18 @@
+id: EVD-SOL-BENCH-BATTERY-SURPLUS-SCENARIOS-C3-TEST
+type: evidence
+title: test evidence for SOL-BENCH-BATTERY-SURPLUS-SCENARIOS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T02:17:25.1334Z"
+artifact:
+  kind: external
+  references:
+    - internal/scenariorun/battery_surplus_test.go::TestStaleBatteryMeansNoSurplusWindow,TestStaleBatteryMeansNoSurplusWholeDay,TestBatteryOnlyFaultStalesNothingElse
+    - internal/simsite/site_test.go::TestBatteryOnlyFaultLeavesTheGridFresh
+  artifact_version: 0088537013c6b601ff7b16c43c8c75decf991404
+attested_by: crun-eb6f3a7a23d77c0e
+links:
+  - target: SOL-BENCH-BATTERY-SURPLUS-SCENARIOS.C3
+    type: satisfies

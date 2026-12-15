@@ -170,16 +170,30 @@ const (
 // ImplausibleW is the value an implausible reading carries.
 const ImplausibleW = 1e9
 
+// FaultTarget is which of the meter's readings a [MeterFault] touches.
+type FaultTarget int
+
+const (
+	// TargetAll faults the grid reading and the battery's alike.
+	TargetAll FaultTarget = iota
+	// TargetBattery faults the battery's reading alone: the grid reading is
+	// delivered clean, fresh and on time throughout.
+	TargetBattery
+)
+
 // MeterFault is a stretch of time, from From until To, in which the meter
-// delivers Kind of fault; Lag is how late a late reading is.
+// delivers Kind of fault; Lag is how late a late reading is. Target is the
+// reading it touches, both by default.
 type MeterFault struct {
 	Kind     FaultKind
 	From, To time.Time
 	Lag      time.Duration
+	Target   FaultTarget
 }
 
-// SetMeterFaults sets the meter's fault schedule, replacing any earlier. The
-// grid reading and the battery's are faulted alike.
+// SetMeterFaults sets the meter's fault schedule, replacing any earlier. A
+// fault touches the grid reading and the battery's alike unless its Target
+// names the battery's alone.
 func (s *Site) SetMeterFaults(fs []MeterFault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -210,12 +224,38 @@ func (s *Site) measure() (site.Reading, bool) {
 	s.mu.Unlock()
 
 	at := now
-	if fault.Kind == FaultLate {
+	if fault.Kind == FaultLate && fault.Target == TargetAll {
 		at = now.Add(-fault.Lag)
 	}
 	g, b := s.flowsAt(at)
 	r := site.Reading{Value: g, Received: now, SourceTime: at, SourceAvailable: true}
 	bat := site.Reading{Value: b, Received: now, SourceTime: at, SourceAvailable: true}
+	if fault.Kind == FaultLate && fault.Target == TargetBattery {
+		// the battery's value is the site's as it was then; the grid's is now
+		lateAt := now.Add(-fault.Lag)
+		_, lb := s.flowsAt(lateAt)
+		bat = site.Reading{Value: lb, Received: now, SourceTime: lateAt, SourceAvailable: true}
+	}
+	if fault.Target == TargetBattery {
+		// the grid reading is clean: the fault is the battery's alone
+		switch fault.Kind {
+		case FaultSilent:
+			bat = prevBat // nothing new from the battery: its last reading ages
+		case FaultMissing:
+			bat.Value, bat.SourceAvailable = math.NaN(), false
+		case FaultRepeated:
+			if !prevBat.Received.IsZero() {
+				bat = prevBat
+				bat.Received = now
+			}
+		case FaultImplausible:
+			bat.Value = ImplausibleW
+		}
+		s.mu.Lock()
+		s.latest, s.batLatest = r, bat
+		s.mu.Unlock()
+		return r, true
+	}
 	switch fault.Kind {
 	case FaultSilent:
 		return site.Reading{}, false
