@@ -1,0 +1,21 @@
+id: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME
+type: deliverable
+category: solution
+title: A simulated charger's draw at a virtual instant depends on the injected clock alone, not on the order its timers ran
+status: active
+version: 1
+text: |
+  Restores the deterministic verdict of the synthetic-day recording (PER-MAINTAINER-001.C2): two plays of the same build must give identical readings. The simulated charge point's limit-apply timer and its meter timer can fall at the same virtual instant, and the virtual clock runs same-instant timers in the order they were armed, which follows which OCPP frame crossed the real link first. A draw read at that instant is then either the old or the new limit (for example 5865 W or 1380 W at one tick of the short day).
+
+  Placement: the simulated charge point (internal/simcp). A delayed charging profile is installed when its frame is handled and stamped with the virtual instant it takes effect (received plus the configured delay); the limit in force at an instant skips a profile whose effective instant is later, so the draw at an instant is a function of the injected clock alone. A timer remains only to report the change (status and confirmation), idempotently. The virtual clock's documented same-instant order stays as it is, so no other user of it moves. At the instant a delayed profile takes effect, the charger now always reports the new limit, which was already one of the two values it could report. Tests: a profile whose effective instant equals a meter tick gives the same draw whichever order the frame and the timers run in (positive, both arrival orders driven), a reading one instant before the effective instant still shows the old limit (near-miss), a reading exactly at it shows the new limit (boundary), and a charger with no delay is unchanged. Out of scope: the virtual clock's ordering, the daemon, and the synthetic day's recording, which consumes this fix.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
