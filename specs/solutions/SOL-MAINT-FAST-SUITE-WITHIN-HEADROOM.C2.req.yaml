@@ -1,12 +1,12 @@
 id: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM.C2
 type: criterion
 title: The fast suite fits its headroom share with the cache cold
-status: active
-version: 1
+status: deprecated
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The fast suite, run on the hosted runner with the test cache off, finishes within the configured suite headroom share of the suite budget, and the check round passes on the main branch. Out of scope: raising a budget or a share.
+text: |
+  The fast suite, run on the hosted runner with the test cache off, finishes within the suite headroom share of the suite budget (seven tenths: 21s of the 30s budget), and the check round passes on the main branch once merged. Out of scope: raising a budget or a share.
 links:
   - target: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM
     type: criterion-of

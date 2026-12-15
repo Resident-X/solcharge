@@ -2,17 +2,19 @@ id: EVD-JRN-UNATTENDED-DAY-001.C2-ATTEST
 type: evidence
 title: Attestation of JRN-UNATTENDED-DAY-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T10:56:19Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"JRN-UNATTENDED-DAY-001.C2","synthesised_at":"2026-12-14T10:56:19.887723Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   All load-caused import is intended or filed under the constraint in force: TestImportSplitsAtExactlyTheGuaranteedDraw (1 W under, at, 1 W over), TestImportIsFiledUnderTheBindingInForceAtTheIntervalStart, TestImportFromRealDecisionsIsFiledUnderTheBindingsTheyNamed (exact per-binding energy from real decisions, binding changes at a tick), TestAllLoadCausedImportIsIntendedOrFiledUnderADocumentedConstraint, and the played day through the daemon. A fresh judge found every clause covered.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: journey). The intended/attributed split at the guaranteed draw and attribution under a changing binding are proven only by core package tests; the played day covers only the restart-gap case. Missing: all load-caused import intended or attributed to constraint in force: missing end-to-end day demonstration of the guaranteed-draw boundary (1 W under/at/over) and binding-change attribution; those rest on internal/core unit tests
 links:
   - target: JRN-UNATTENDED-DAY-001.C2
     type: satisfies

@@ -1,0 +1,51 @@
+id: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+type: decision
+category: tactical
+title: Each level is proven by its own kind of test; a requirement through the outside of the behaviour it states, with positive, near-miss and boundary cases
+status: active
+version: 2
+decided_by: david
+text: |
+  Each level of the graph is proven by the kind of test that can show its own claim, and no higher.
+
+  - A solution criterion is proven by the package tests that exercise the code it builds.
+  - A task, epic or roadmap criterion closes by cascade over the work beneath it; where the result is something a user would notice, it also carries one end-to-end proof closed by direct evidence.
+  - A requirement, obligation or journey criterion is proven through the outside of the behaviour it states, never through one implementation's internals, asserting only what the criterion states:
+    - control behaviour through the decision boundary: readings and requests in, commands and reasons out, in virtual time, on synthetic data;
+    - configuration behaviour through the configuration the program is given and what it reports or refuses;
+    - commissioning through a commissioning run against a simulated device;
+    - persistence through records that survive a restart;
+    - whole-program behaviour (the released artefact, the benchmark, the site recorder) by running the program or tool;
+    - a journey by an end-to-end demonstration of the journey.
+  - Every clause that has a condition or a threshold has three cases: a positive case where the condition holds and the behaviour follows; a near-miss case where the condition falls just short and the behaviour must not follow; and a boundary case at the configured threshold, which pins whether the threshold itself counts.
+  - A standing obligation that constrains every future change attests on the mechanical gate that enforces it, not on present compliance.
+
+  A Tier-2 attestation of a requirement-chain criterion attests a clause only when its proof at this level exists and passes. A clause that rests only on solution tests, or on a link from finished work, is left unattested (insufficient) and named; the criterion stays awaiting attestation until that proof lands. Every path that attests a requirement-chain criterion applies this rule, not only build close-out.
+
+  A scenario that cannot fit the configured per-test target is marked slow under DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY; time is reported, not judged (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
+rationale: |
+  ## Context
+  DEC-VERIFICATION-LEVELS (2026-12-13) required black-box scenarios for every requirement, obligation and journey criterion, but defined black-box only for control behaviour (the decision boundary). On 2026-12-14 a standalone attestation sweep attested 57 requirement-chain criteria citing solution unit tests: the rule reached only the build close-out step, and the general attest procedure accepts tests that name the clause. An audit on 2026-12-15 found 79 of 97 requirement-chain attestations without proof at the outside of the behaviour, among them criteria whose scenario work was still unbuilt and criteria (configuration refusal, commissioning, persistence, the recorder, the benchmark) for which the decision boundary is not the right outside.
+  ## Trade-offs
+  Naming the outside per kind of behaviour keeps the one principle (prove what a requirement says without depending on how the code does it) and makes it applicable to every requirement-chain criterion, instead of either forcing non-control behaviour through a control harness or exempting it. The cost is that each kind needs its own driver (a configuration loader run, a simulated device, a restart, a program run); most already exist from the delivered work. The near-miss case still catches a rule that fires too eagerly.
+  ## Consequences
+  Existing attestations are re-judged against this rule; those that fail are withdrawn so the missing proof shows as open work again. The rule is stated where every session reads it, so any attestation path applies it.
+  ## Reversibility
+  The tests are additive; dropping the rule would return closure to judgement over solution tests without touching code.
+options_considered:
+  - option: Prove each requirement-chain criterion through the outside of the behaviour it states, named per kind of behaviour, with positive, near-miss and boundary cases where a clause has a condition or threshold
+    reason_rejected: ""
+  - option: Keep the decision-boundary definition for every requirement-chain criterion
+    reason_rejected: Configuration, commissioning, persistence and whole-program behaviour have no commands and reasons to observe; forcing them through a control harness is impossible or tests the wrong thing.
+  - option: Limit black-box proof to control behaviour and let other criteria attest on solution tests
+    reason_rejected: Those tests are written against one implementation's internals and a restructure replaces them; it is how 57 criteria were attested on unit tests alone.
+  - option: Attest requirements from solution unit tests alone
+    reason_rejected: Positive-only internal tests cannot show a rule does not fire too eagerly and do not survive restructuring.
+chosen: Prove each requirement-chain criterion through the outside of the behaviour it states, named per kind of behaviour, with positive, near-miss and boundary cases where a clause has a condition or threshold
+links:
+  - target: PER-MAINTAINER-001.C2
+    type: addresses
+  - target: PER-MAINTAINER-001.C5
+    type: addresses
+  - target: DEC-VERIFICATION-LEVELS
+    type: supersedes

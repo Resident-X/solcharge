@@ -78,9 +78,18 @@ Part of the point of this repo is to show that staircase fits a small project. G
 - Every claim of "works" needs a command that proves it (a test, a simulator run, a curl).
 - **Fast builds.** A build runs the whole fast suite through the toolchain's test cache, so only the tests a change
   affects re-run; slow tests never run in a build. A test
-  that cannot fit the configured budget (recorded days, benchmark, live simulation, or an end-to-end day that
+  that cannot fit the configured target (recorded days, benchmark, live simulation, or an end-to-end day that
   outgrows it) is marked slow, runs on demand for its area, and runs in full once a day against `main`
   (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
+- **Requirements are attested on proof from outside the behaviour.** A requirement, obligation or journey criterion
+  attests only on proof through the outside of the behaviour it states, never through one implementation's
+  internals: control through the decision boundary (readings and requests in, commands and reasons out, in virtual
+  time), configuration through the configuration given and what is reported or refused, commissioning through a run
+  against a simulated device, persistence through records that survive a restart, a whole program by running it,
+  a journey by walking it. Every clause with a condition or threshold has a positive, a near-miss and a boundary
+  case. A standing obligation that constrains every future change attests on the mechanical gate that enforces it.
+  A clause resting only on solution tests is left unattested and named
+  (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
 - **Public-clean.** No secrets, no site addresses, hostnames or device identifiers, and no recorded site data
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
   otherwise. Synthetic scenarios are the main test data. Before committing, an agent confirms nothing real

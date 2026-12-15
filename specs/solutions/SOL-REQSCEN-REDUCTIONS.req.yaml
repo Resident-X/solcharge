@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Black-box scenarios for import caps, import cuts, bounded floor holds and battery surplus
 status: active
-version: 3
+version: 4
 text: |
   Proves the cap-reduction, raise-under-cap, import-cut, uncertain-draw reduction, floor-hold and battery-surplus clauses with positive, near-miss and boundary scenarios on the shared requirement-scenario harness, judged by what the simulated load's measured draw does.
 
@@ -12,7 +12,7 @@ text: |
   - Guaranteed draw and forced runs are driven through a forced request, because that is the only way a guaranteed draw reaches the boundary today; the scenarios' doc comment says so.
   - The peak cap's configured time is the site's import-limit time. Cap reductions repeat at the configured cap interval. A floor hold ends when accumulated import or elapsed time reaches its bound, inclusive on both, whichever comes first, and only where the demand entitles no grid draw.
   - Targets already attested stay in scope: their scenarios serve the restructure guard (TSK-REQUIREMENT-SCENARIOS.C2). Existing precedence and safety-bound scenarios already cover parts of the cap clauses; the new files reuse their helpers.
-  - Each new fast test stays within its headroom share of the per-test budget (DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS); use short virtual windows.
+  - The scenarios keep to short virtual windows; the check round reports their times against the targets and fails only on results or a hang (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
@@ -21,8 +21,6 @@ links:
   - target: REQ-FLOOR-HOLD-BOUND-001.C1
     type: targets
   - target: DEC-REQUIREMENT-SCENARIO-HARNESS
-    type: justified-by
-  - target: DEC-VERIFICATION-LEVELS
     type: justified-by
   - target: DEC-CORE-PER-KIND-CONTROLLER
     type: justified-by
@@ -86,12 +84,10 @@ links:
     type: justified-by
   - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
     type: justified-by
-  - target: DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
     type: justified-by
-brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: dfa058f579c209ffea094e8b005af2cb653a53ebdc06c39df5c443960055935a
-  gating_profile: ""
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-REQSCEN-REDUCTIONS.C1
     class: whole-set

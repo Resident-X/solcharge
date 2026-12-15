@@ -2,11 +2,11 @@ id: EVD-REQ-CHANGE-CONFIRMATION-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-CHANGE-CONFIRMATION-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T00:10:03Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-CHANGE-CONFIRMATION-001.C1","synthesised_at":"2026-12-13T00:10:03.972884Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: the implementation treats a reading at exactly the response time as not yet confirming, stricter than the criterion requires. SOL-MAINT-CORE-STATE-AND-BOUNDARIES settles one shared boundary rule; this criterion holds under either choice.
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). The proof is solution-level unit tests inside the core package; no scenario at the decision boundary pins that a reading inside or exactly at the response time does not confirm. Missing: measurement less than response time after a change never confirms (positive, near-miss, boundary): missing no black-box scenario in internal/reqscenario drives a reading at -1ns, at and +1ns of the response time and asserts the change is not confirmed; TestMidChangeMeasurementJustifiesNoRaise targets REQ-NO-OVERSTATED-SURPLUS-001.C2 and does not pin the confirmation boundary
 links:
   - target: REQ-CHANGE-CONFIRMATION-001.C1
     type: satisfies

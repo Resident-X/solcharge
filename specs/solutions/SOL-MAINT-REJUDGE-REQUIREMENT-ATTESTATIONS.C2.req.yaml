@@ -1,0 +1,12 @@
+id: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS.C2
+type: criterion
+title: An attestation without boundary-level proof for every clause is withdrawn
+status: active
+version: 2
+measurement_type: binary
+verification: inspection
+text: |-
+  Every attestation judged short of proof for a clause is deprecated, leaving its criterion awaiting attestation. Where an open scenario deliverable's scope covers the criterion, its target link is restored on that deliverable; where no open deliverable covers it, a maintenance solution that proves it is authored, grouped by kind of outside, so the missing proof is open work and not only a gap count. Scope: attestation evidence, target links and those authored solutions only.
+links:
+  - target: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS
+    type: criterion-of

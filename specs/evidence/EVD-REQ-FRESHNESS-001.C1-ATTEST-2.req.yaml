@@ -1,0 +1,20 @@
+id: EVD-REQ-FRESHNESS-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-FRESHNESS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-FRESHNESS-001.C1","synthesised_at":"2026-12-15T05:46:43.074033Z","entries":[{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: wrong source clock gives same fresh/stale verdict -> internal/reqscenario/req_freshness_test.go::TestSourceClockOffsetNeverChangesTheFreshnessVerdict. Black-box scenario compares decisions and commands across source clock offsets (positive), a silence one measurement short of the bound (near-miss) and the exact bound (boundary).
+links:
+  - target: REQ-FRESHNESS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

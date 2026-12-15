@@ -2,17 +2,19 @@ id: EVD-OBL-LOCAL-CORE-001.C3-ATTEST
 type: evidence
 title: Attestation of OBL-LOCAL-CORE-001.C3
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:32:21Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C3","synthesised_at":"2026-12-14T11:32:21.944302Z","entries":[{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of OBL-LOCAL-CORE-001.C3. Enforcement: gate - TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName fails the fast suite if any non-test code outside the broker link and simulator dials a peer, so an off-site feature cannot be added without deliberately changing the guard; no off-site feature exists today, so nothing can wait on one. Enforcement: review-control for the design properties of any future off-site feature (acts only via standing policy and one-off requests within bounds, failure removes only what it adds); review must check these when the guard is changed. Composition: SOL-RUN-RELEASE-END-TO-END, TSK-RUNNING-SYSTEM. Acknowledged scope boundary: future off-site features. Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: gate). The named gate only fails on an unlisted outbound dial; it does not fail on an off-site feature that blocks the core or overrides it, and the attestation itself leaves those clauses to review. Missing: core decisions never wait on an off-site feature: missing no gate; no off-site feature exists; off-site feature acts only through standing policy and in-bound requests; failure removes only what it adds: missing enforced by review only; no outbound dials outside allowed files: missing covers only dialing (C2-like), not the stated clauses
 links:
   - target: OBL-LOCAL-CORE-001.C3
     type: satisfies

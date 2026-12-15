@@ -1,0 +1,28 @@
+id: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS
+type: deliverable
+category: solution
+title: Requirement-chain attestations resting on solution tests alone are re-judged and withdrawn where unproven
+status: active
+version: 2
+text: |-
+  Restores honest closure of the requirement chain. On 2026-12-14 a standalone attestation sweep attested 57 requirement, obligation and journey criteria citing solution unit tests, and an audit on 2026-12-15 found 79 of 97 requirement-chain attestations with no proof at the outside of the behaviour they state; 22 more were attested before their scenarios existed. Every active attestation of a requirement, obligation, journey or persona criterion is judged again against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by a blind refute pass. An attestation that passes stands, or is re-attested citing the proof found. An attestation that fails is withdrawn, so its criterion returns to awaiting attestation; where an open scenario deliverable's scope covers the criterion (for example SOL-REQSCEN-REDUCTIONS for the import-cap, import-cut and raise-under-cap criteria), its target link is put back on that deliverable. The rule is stated where every session reads it, so no attestation path can skip it again.
+
+  Scope boundary: no new tests or scenarios are written here, and no behaviour changes; missing proof becomes visible open work, not work done. The seven criteria SOL-REQSCEN-PROTECTIONS-REQUESTS targets whose scenarios its build left partial (OBL-SAFETY-001.C3 and .C15, REQ-PROTECTION-STATE-UNKNOWN-001.C3, REQ-REQUEST-PROMPTNESS-001.C2, REQ-SELF-STOPPED-LOAD-001.C2, REQ-OBSERVED-ONLY-TIGHTENS-001.C1 and .C2) are in scope; the two it re-attested on scenario proof are judged like any other. Reporting the general attest procedure's lack of a project verification policy to staircase is done alongside, not as a graph change.
+
+  Settled for the build. A criterion with several active attestations is withdrawn by deprecating every one of them, so an older one cannot still count as proof; the current one is judged. A withdrawal's reason is recorded as the evidence's deprecation reason and names the missing clause and case. A passing attestation is re-attested, never left silent. A standing-obligation or persona criterion is judged on the mechanical gate that enforces it. Where a withdrawn criterion's work is open, nothing is restored: an open leaf that already targets it (for example the reductions scenarios) stays, a single-load control criterion goes back under the requirement-scenarios task, another open deliverable whose scope covers it takes the target link, and otherwise one maintenance solution per kind of outside (configuration, commissioning, persistence, whole program, journey) targets it. The rule goes in one new bullet under the agent guide's rules, citing the decision; the start-work sweep paragraph and the build skill's attestation step name the decision, and the latter stops citing the superseded verification-levels rule. The refute passes are fresh foreground agents given only the criterion, its parent, the composition and the test names, run in batches by kind of outside.
+rationale: |
+  ## Why
+  The graph claimed requirement criteria were met on proof DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY does not accept. Leaving those attestations with a recorded finding would keep the criteria reading as satisfied, so the shortfall would never surface in the queue; withdrawing them makes the missing proof visible work again. This is remediation of work that shipped short, so it belongs in the maintenance lane (DEC-MAINTENANCE-CONTINUOUS-LANE).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 205d265a884ef4d48e759e2aafc297ae252afe30777180a6c1651fbd4e4c080e
+  gating_profile: ""

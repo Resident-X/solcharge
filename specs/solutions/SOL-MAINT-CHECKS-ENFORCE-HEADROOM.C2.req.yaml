@@ -1,7 +1,7 @@
 id: SOL-MAINT-CHECKS-ENFORCE-HEADROOM.C2
 type: criterion
 title: The fast suite over its headroom share fails the round
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

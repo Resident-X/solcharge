@@ -1,0 +1,20 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C2","synthesised_at":"2026-12-15T05:46:45.455083Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF","kind":"solution","state":"satisfied","status":"active","artifact_version":"f369a679d708db3c61eec283467e5965f7f7d4c1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: load found stopped at start treated as just stopped, min off applies -> internal/reqscenario/req_precedence_test.go (forced run waits exactly min off from start; near-miss not delayed after it); internal/reqscenario/req_protections_test.go::TestRestartInsideTheMinimumOffTimeDoesNotShortenIt (state lost, near-miss and boundary). Black-box scenarios start a system with a load found stopped and judge the first start against the minimum off time with a near-miss and a boundary, with state lost.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -2,11 +2,11 @@ id: EVD-REQ-UNOBSERVED-ENERGY-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-UNOBSERVED-ENERGY-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:31:02Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNOBSERVED-ENERGY-001.C1","synthesised_at":"2026-12-14T11:31:02.372895Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: persistence). Restart gap is proven at the loop (internal/loop/persist_test.go::TestRestartWithMeteredDeviceTakesGapEnergyFromTheMeter), but the lost-link gap rests only on core unit tests (ledger_gaps_test.go), and there are no near-miss or boundary gap cases at the outside. Missing: after restart total rises by device cumulative increase: missing near-miss and boundary; after lost link total rises by device increase: missing lost-link run at the loop or scenario boundary
 links:
   - target: REQ-UNOBSERVED-ENERGY-001.C1
     type: satisfies

@@ -2,7 +2,7 @@ id: DEC-VERIFICATION-LEVELS
 type: decision
 category: tactical
 title: Each level is proven by its own kind of test; requirements by black-box scenarios with positive, near-miss and boundary cases
-status: active
+status: deprecated
 version: 1
 decided_by: david
 text: |

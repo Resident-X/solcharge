@@ -2,11 +2,11 @@ id: EVD-REQ-COMMISSIONING-CHECK-001.C7-ATTEST
 type: evidence
 title: Attestation of REQ-COMMISSIONING-CHECK-001.C7
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:30:48Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C7","synthesised_at":"2026-12-14T11:30:48.044115Z","entries":[{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: commissioning). The commissioning run against the simulated charger shows agreement and one gross disagreement only; no near-miss or boundary case at the configured tolerance. Missing: load draw change agrees with site grid change within configured tolerance, else mismatch reported: missing near-miss just inside and just outside the configured tolerance, and the exact-tolerance boundary case
 links:
   - target: REQ-COMMISSIONING-CHECK-001.C7
     type: satisfies

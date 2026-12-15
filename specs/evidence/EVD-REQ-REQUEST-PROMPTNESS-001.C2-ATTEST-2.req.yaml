@@ -1,0 +1,20 @@
+id: EVD-REQ-REQUEST-PROMPTNESS-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-REQUEST-PROMPTNESS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:47Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-REQUEST-PROMPTNESS-001.C2","synthesised_at":"2026-12-15T05:46:47.147469Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: forced run starts without waiting for sustained surplus -> internal/reqscenario/req_forced_test.go::TestAForcedRunDoesNotWaitForSustainedSurplus; nor for the system's own minimum-off hold -> internal/reqscenario/req_forced_test.go::TestAForcedRunDoesNotWaitForTheSystemsOwnHold. Black-box scenarios with positive, near-miss and boundary subtests cover both automatic holds through the decision boundary in virtual time.
+links:
+  - target: REQ-REQUEST-PROMPTNESS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

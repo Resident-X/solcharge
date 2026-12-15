@@ -1,0 +1,20 @@
+id: EVD-REQ-OBSERVED-ONLY-TIGHTENS-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-OBSERVED-ONLY-TIGHTENS-001.C2","synthesised_at":"2026-12-15T05:46:44.54978Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: looser max, resolution, response, draw reading reported not applied -> internal/reqscenario/req_observed_test.go::TestAHigherMaximumIsReportedAndNotApplied, TestAFinerResolutionIsReportedAndNotApplied, TestAFasterResponseIsReportedAndNotApplied, TestAHigherDrawReadingIsReportedAndNotApplied. Black-box scenarios for each of the four characteristics run loose, equal-to-configured and tighter observations and check report plus unchanged commands.
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

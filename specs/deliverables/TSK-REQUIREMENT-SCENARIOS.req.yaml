@@ -4,18 +4,16 @@ category: task
 title: Each requirement the single-load core claims is proven by black-box scenarios
 status: active
 level: task
-version: 2
+version: 3
 text: |
-  Prove each requirement the single-load core claims as a requirement, not only as one implementation's unit tests, so its attestation can close (DEC-VERIFICATION-LEVELS). TSK-CORE-PARITY delivered the core and matched it to the predecessor; no requirement-chain criterion was satisfied when it was sealed, because the only proof was solution tests written against the core's internals.
+  Prove each requirement the single-load core claims as a requirement, not only as one implementation's unit tests, so its attestation can close (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). TSK-CORE-PARITY delivered the core and matched it to the predecessor; no requirement-chain criterion was satisfied when it was sealed, because the only proof was solution tests written against the core's internals.
 
-  Scope: the requirement, obligation and journey criteria of the single-load core that were judged not yet fully met when this task was authored. Each is asserted by black-box scenarios driven only through the decision boundary, in virtual time, on synthetic data, with a positive, a near-miss and a boundary case for each clause. A criterion leaves this task's scope once it is attested: its target link is removed, so no attested criterion waits on the rest of the task. The scenarios then guard behaviour while the core is restructured (DEC-CORE-PER-KIND-CONTROLLER). Criteria that also belong to multi-load control are covered here for one load only.
+  Scope: the requirement, obligation and journey criteria of the single-load core that were judged not yet fully met when this task was authored. Each is asserted by black-box scenarios driven only through the decision boundary, in virtual time, on synthetic data, with a positive, a near-miss and a boundary case for each clause. A criterion leaves this task's scope once it is attested on proof at its own level: its target link is removed, so no attested criterion waits on the rest of the task. An attestation withdrawn because it rested on solution tests alone puts the target link back, so the missing scenarios show as open work again. The scenarios then guard behaviour while the core is restructured (DEC-CORE-PER-KIND-CONTROLLER). Criteria that also belong to multi-load control are covered here for one load only.
 links:
   - target: DEL-SINGLE-LOAD.C1
     type: derives-from
   - target: TSK-CORE-PARITY
     type: depends-on
-  - target: DEC-VERIFICATION-LEVELS
-    type: justified-by
   - target: JRN-SESSION-TARGET-001.C7
     type: targets
   - target: OBL-SAFETY-001.C15
@@ -91,4 +89,58 @@ links:
   - target: REQ-BATTERY-SURPLUS-001.C3
     type: targets
   - target: REQ-BATTERY-SURPLUS-001.C4
+    type: targets
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: OBL-SAFETY-001.C1
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C2
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C3
+    type: targets
+  - target: REQ-FRESHNESS-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C4
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C1
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C1
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-LOST-LOAD-001.C1
+    type: targets
+  - target: REQ-LOST-LOAD-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C2
+    type: targets
+  - target: REQ-REFUSED-REDUCTION-001.C2
+    type: targets
+  - target: REQ-REQUEST-PROMPTNESS-001.C1
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C1
+    type: targets
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C1
     type: targets

@@ -1,0 +1,20 @@
+id: EVD-REQ-CONFIG-REFUSED-001.C4-ATTEST-2
+type: evidence
+title: Attestation of REQ-CONFIG-REFUSED-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CONFIG-REFUSED-001.C4","synthesised_at":"2026-12-15T05:46:44.261963Z","entries":[{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: configuration), blind refute pass upheld. Proof per clause: never-runnable load setting refused and named -> internal/config/config_test.go::TestNeverRunnableRefused; usable values at edges not refused -> internal/config/config_test.go::TestNeverRunnableRefused (loss_bound 11s accepted vs 10s refused; 6 A floor; step 1), TestNeverRunnableCombinationRefused. Given configurations are loaded and refused or accepted by path and message, with refusal, just-usable edge values and exact-landing acceptance.
+links:
+  - target: REQ-CONFIG-REFUSED-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

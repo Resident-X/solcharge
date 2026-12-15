@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C3","synthesised_at":"2026-12-15T05:46:45.757306Z","entries":[{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: commissioning), blind refute pass upheld. Proof per clause: commands within hard limits and site import limit (at limit, one over) -> internal/commission/check_test.go::TestSweepNeverCommandsAboveTheHardLimit, ::TestSweepAtTheImportLimitBoundary; device protections (min off 30/59/61s, no stop) -> internal/commission/check_test.go::TestCheckStartsNoSoonerThanTheMinimumOffTime, ::TestCheckCommandsHonourDeclaredProtections; ends at or below floor however it ends -> internal/commission/check_test.go::TestCheckEndsBelowFloorAfterFailSafeTime, ::TestCheckInterruptedEndsAtTheFloor. Commissioning runs against a simulated charger from the external commission_test package cover each clause with positive, near-miss and boundary cases.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

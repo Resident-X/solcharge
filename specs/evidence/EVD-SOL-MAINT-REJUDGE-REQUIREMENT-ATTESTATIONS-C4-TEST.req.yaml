@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS-C4-TEST
+type: evidence
+title: test evidence for SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T05:52:06.882188Z"
+artifact:
+  kind: external
+  reference: 'engine-command: grep -n DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY AGENTS.md .claude/skills/start-work/SKILL.md .claude/skills/stage0-build/SKILL.md'
+  artifact_version: 2c3117482b6115ee0251812a0623e853227b01ea
+attested_by: crun-7acab68037ee6b00
+links:
+  - target: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS.C4
+    type: satisfies

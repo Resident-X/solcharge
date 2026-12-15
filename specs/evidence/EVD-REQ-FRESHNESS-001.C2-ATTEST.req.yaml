@@ -2,11 +2,11 @@ id: EVD-REQ-FRESHNESS-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-FRESHNESS-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T00:10:34Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-FRESHNESS-001.C2","synthesised_at":"2026-12-13T00:10:34.812927Z","entries":[{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: buffered, retained and replayed share one marker; mapping a transport's own markers onto it is driver work not yet built (SOL-CORE-FOUNDATION.C4 scope).
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Only core unit tests prove it; the black-box freshness scenarios do not drive a replayed or retained reading. Missing: reading marked buffered, retained or replayed is never fresh, whenever it arrives: missing internal/reqscenario has no replayed, retained or buffered reading scenario (its freshness tests cover clock offset and silence only); no positive/near-miss at the decision boundary
 links:
   - target: REQ-FRESHNESS-001.C2
     type: satisfies

@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C2","synthesised_at":"2026-12-15T05:46:45.357703Z","entries":[{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: commissioning), blind refute pass upheld. Proof per clause: reports whether fail-safe engaged within declared time -> internal/commission/check_test.go::TestFailSafeLaterThanDeclaredFailsNamingIt, TestEachDeviationFailsNamingIt. Commissioning run against a simulated charger over OCPP covers as declared, exactly at the declared time, within the reporting interval, well past it, and never engaging.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

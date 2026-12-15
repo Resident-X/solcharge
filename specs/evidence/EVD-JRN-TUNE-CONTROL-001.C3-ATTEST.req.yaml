@@ -2,17 +2,19 @@ id: EVD-JRN-TUNE-CONTROL-001.C3-ATTEST
 type: evidence
 title: Attestation of JRN-TUNE-CONTROL-001.C3
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-15T05:04:46Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C3","synthesised_at":"2026-12-15T05:04:46.728999Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"SOL-MAINT-BENCH-LOSSES-BY-BINDING","kind":"solution","state":"satisfied","status":"active","artifact_version":"784c8f535018a366e8a0e88480da1d1f61ff5d64"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   All three contributing inputs satisfied. Clause 1 (attribution to the binding in force) is proven in the ledger tests with positive, near-miss and interval-edge boundary cases. Clause 2 (the maintainer sees which binding gained or lost) is proven by the benchmark tests: energy moved between bindings is reported against them with the class unchanged, closure to the class total, the tolerance boundary at 199.5, 200 and 200.5, and stale rows without per-binding scores.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: journey). Proof is bench/ledger package unit tests, not a run of the benchmark tool or journey demonstration; a maintainer seeing where a change gains or loses is not demonstrated end to end. Missing: lost energy attributed to binding in force: missing no end-to-end benchmark run / journey demonstration; proof is package unit tests
 links:
   - target: JRN-TUNE-CONTROL-001.C3
     type: satisfies

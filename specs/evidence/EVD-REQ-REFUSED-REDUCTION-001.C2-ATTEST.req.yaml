@@ -2,11 +2,11 @@ id: EVD-REQ-REFUSED-REDUCTION-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-REFUSED-REDUCTION-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T00:10:03Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-REFUSED-REDUCTION-001.C2","synthesised_at":"2026-12-13T00:10:03.892767Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: release is triggered by the core deciding a higher draw, not by the follow itself; a load that follows while the command stays flat keeps the alternative engaged. That is harmless to this criterion because an engaged alternative never holds below the command, so no later command is held below the decision.
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Release is proven only by core unit tests; the black-box refused scenarios do not cover the release clause. Missing: once the load follows again the alternative is released and holds no later command below the decision: missing black-box scenario of release after the load follows; reqscenario req_refused_test covers only C1 (the alternative engaging)
 links:
   - target: REQ-REFUSED-REDUCTION-001.C2
     type: satisfies
