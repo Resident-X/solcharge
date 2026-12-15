@@ -50,6 +50,8 @@
 //	Setup.Protections        the installation's tightening of the load's declared device protections
 //	Setup.Alternative        the load's device type declares an alternative means of reducing its draw
 //	Setup.Sessionless        the load's device type declares no sessions
+//	Setup.OnOff              the load is an on/off load of a synthetic discrete device type; Load.ActualOnW what it really draws
+//	Rig.Reason()             the plain-words reason of the latest decision
 //	SequenceWithRestarts     a seeded input sequence that also restarts the system and requests stops and forced runs
 //	Sequence(seed, n)        a seeded input sequence; Rig.Play applies it
 //
@@ -96,6 +98,15 @@ type Setup struct {
 	// controller and only measured: the site meter delivers its power beside
 	// the grid's.
 	Battery bool
+	// OnOff makes the load an on/off load: a synthetic discrete device type
+	// registered for the scenarios, declaring its on draw (2000 W) and device
+	// protections, read through the installation's real parse. The load's
+	// real on draw is Load.ActualOnW where that is set.
+	OnOff bool
+	// OnDrawW, where set, is the installation's own statement of the on/off
+	// load's on draw in watts, overriding the device type's declared one in
+	// either direction.
+	OnDrawW string
 }
 
 // Observation is what is seen of the load at run time; a zero field is not
@@ -127,6 +138,9 @@ type LoadModel struct {
 	// AlternativeW is what it draws once its alternative means of reducing
 	// its draw is engaged.
 	AlternativeW float64
+	// ActualOnW is what an on/off load really draws while it runs, whatever
+	// on draw it declares; zero draws the declared one.
+	ActualOnW float64
 }
 
 // Params are the thresholds the configuration gives the decision.
@@ -179,6 +193,12 @@ type Params struct {
 	CapInterval       time.Duration
 	FloorHoldImportWh float64
 	FloorHoldTime     time.Duration
+	// LearnRuns is how many runs of an on/off load must agree before its draw
+	// is learned, and LearnTolerance how far apart they may be as a share of
+	// their mean; DeclaredOnW is the on draw its device type declares.
+	LearnRuns      int
+	LearnTolerance float64
+	DeclaredOnW    float64
 }
 
 // Delivery is one command the load received after the command gate.
@@ -198,6 +218,9 @@ type Decided struct {
 	// it reports and does not apply.
 	Shown   []string
 	Reports []Reported
+	// Reason is the decision's binding in plain words, with the protection
+	// that holds the load and when it ends where one does.
+	Reason string
 }
 
 // Input is one step of a seeded sequence: after Dwell, the surplus becomes

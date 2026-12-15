@@ -1,0 +1,20 @@
+id: EVD-SOL-MULTI-LOAD-ON-OFF-CONTROLLER-C6-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C6
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T15:47:36.464027Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/conformance_test.go::TestSharedRulesHoldForEveryKind
+    - internal/core/onoff_test.go::TestAStaleSiteReadingHoldsTheLoadAtItsGuaranteedLevel,TestAControllerWritesOnlyItsOwnState,TestEveryTableRowAndProposalPhaseCarriesWhatAppliesIt,TestAConfigurationNoControllerServesIsRefusedToOff
+    - internal/core/precedence_internal_test.go::TestEveryControllerLimitHasABinding,TestEveryControllerReductionIsALoweringEntry,TestAReductionByARuleOfSharedCodeIsNotRead,TestAnOnOffLoadIsNeverCommandedBetweenOffAndItsOnDraw
+    - internal/core/levels_internal_test.go::TestOnOffFloorMustBeTheOnDraw
+  artifact_version: 64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64
+attested_by: crun-ee02bf16f6b4a019
+links:
+  - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C6
+    type: satisfies

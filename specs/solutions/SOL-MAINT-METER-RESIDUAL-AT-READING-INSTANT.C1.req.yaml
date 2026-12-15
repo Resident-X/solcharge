@@ -1,0 +1,12 @@
+id: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT.C1
+type: criterion
+title: A load observed with fresh readings has its classes add to the meter's increase
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While a load is observed with fresh readings, its solar, import and other classes together equal the device meter's increase over the same instants to within the meter's resolution, and no import is attributed while the site exports. Positive: a steady draw while the site exports, readings arriving at varying ages up to just inside the freshness bound, a whole-Wh meter: the classes add to the meter's increase within one Wh and no import is booked. Proven through the accounting boundary with readings stamped before the decision that uses them. Out of scope: gap, restart and reset handling.
+links:
+  - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
+    type: criterion-of

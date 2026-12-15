@@ -389,7 +389,7 @@ func overCap(t *testing.T, c core.Config, excessW float64) (*coretest.Loop, time
 // REQ-CAP-REDUCTION-001.C1, REQ-CAP-REDUCTION-001.C2
 func TestImportAboveACapReducedWithinTheTime(t *testing.T) {
 	c := coretest.Cfg
-	c.Control.CapTime, c.Control.CapInterval = 30*time.Second, 30*time.Second
+	c.CapTime, c.CapInterval = 30*time.Second, 30*time.Second
 	for _, x := range []struct{ excessW, wantW float64 }{
 		{250, 1700},
 		{500, 1500},
@@ -397,7 +397,7 @@ func TestImportAboveACapReducedWithinTheTime(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%v W over", x.excessW), func(t *testing.T) {
 			l, over := overCap(t, c, x.excessW)
-			for l.Now.Add(5*time.Second).Sub(over) < c.Control.CapTime {
+			for l.Now.Add(5*time.Second).Sub(over) < c.CapTime {
 				if d := l.Tick(); d.Command.W() != 2000 {
 					t.Fatalf("at +%s over the cap: %+v, want no reduction before the configured time", l.Now.Sub(over), d)
 				}
@@ -418,20 +418,20 @@ func TestImportAboveACapReducedWithinTheTime(t *testing.T) {
 // REQ-CAP-REDUCTION-001.C2
 func TestCapReductionsRepeatUntilUnderTheCap(t *testing.T) {
 	c := coretest.Cfg
-	c.Control.CapTime, c.Control.CapInterval = 30*time.Second, 60*time.Second
+	c.CapTime, c.CapInterval = 30*time.Second, 60*time.Second
 	l, over := overCap(t, c, 250)
-	l.Run(c.Control.CapTime)
+	l.Run(c.CapTime)
 	first := l.Now
 	if l.Changes == 0 {
 		t.Fatal("setup: no change")
 	}
-	if l.D.Command.W() != 1700 || first.Sub(over) != c.Control.CapTime {
+	if l.D.Command.W() != 1700 || first.Sub(over) != c.CapTime {
 		t.Fatalf("setup: %+v at +%s", l.D, first.Sub(over))
 	}
 	l.SurplusW -= 300 // at 1700 W, 300 W over again
 	took := l.Until(5*time.Minute, "")
-	if took != c.Control.CapInterval || l.D.Command.W() != 1400 || l.D.Binding != core.BindingImportCap {
-		t.Fatalf("second reduction %s after the first: %+v, want 1400 W at the %s interval", took, l.D, c.Control.CapInterval)
+	if took != c.CapInterval || l.D.Command.W() != 1400 || l.D.Binding != core.BindingImportCap {
+		t.Fatalf("second reduction %s after the first: %+v, want 1400 W at the %s interval", took, l.D, c.CapInterval)
 	}
 	l.Run(5 * time.Minute)
 	if l.D.Command.W() != 1400 || l.In.Site.Grid.Value > 4000 {
@@ -444,7 +444,7 @@ func TestCapReductionsRepeatUntilUnderTheCap(t *testing.T) {
 // cut is named as what set it.
 func TestCapReductionNamedAheadOfTheCut(t *testing.T) {
 	c := coretest.Cfg
-	c.ImportLimitW, c.Control.CapTime = 3000, 0 // reduced at the first measurement above the cap
+	c.ImportLimitW, c.CapTime = 3000, 0 // reduced at the first measurement above the cap
 	for _, x := range []struct {
 		surplusW, wantW float64
 	}{
@@ -824,18 +824,18 @@ func TestFloorHoldAccruesOnSiteMeasurementsPastTheGapBound(t *testing.T) {
 // REQ-CAP-REDUCTION-001.C1
 func TestCapTimeStartsAgainForANewStretch(t *testing.T) {
 	c := coretest.Cfg
-	c.Control.CapTime, c.Control.CapInterval = 30*time.Second, 2*time.Minute
+	c.CapTime, c.CapInterval = 30*time.Second, 2*time.Minute
 	l, over := overCap(t, c, 250)
-	l.Run(c.Control.CapTime)
+	l.Run(c.CapTime)
 	l.Run(20 * time.Second) // under the cap
 	if l.D.Command.W() != 1700 || l.In.Site.Grid.Value >= 4000 {
 		t.Fatalf("setup: %+v importing %v W at +%s", l.D, l.In.Site.Grid.Value, l.Now.Sub(over))
 	}
 	l.SurplusW -= 300                                  // at 1700 W, 250 W over again
 	took := l.Until(5*time.Minute, "") - 5*time.Second // from the next tick's measurement, the first over the cap
-	if took > c.Control.CapTime || l.D.Command.W() != 1400 || l.D.Binding != core.BindingImportCap {
+	if took > c.CapTime || l.D.Command.W() != 1400 || l.D.Binding != core.BindingImportCap {
 		t.Fatalf("the new stretch's first reduction %s after it began: %+v, want 1400 W within %s naming %s",
-			took, l.D, c.Control.CapTime, core.BindingImportCap)
+			took, l.D, c.CapTime, core.BindingImportCap)
 	}
 }
 
@@ -846,7 +846,7 @@ func TestCapTimeStartsAgainForANewStretch(t *testing.T) {
 func TestCutThatDidNotSetTheCommandIsNotCounted(t *testing.T) {
 	t.Run("a cap reduction sets a lower command", func(t *testing.T) {
 		c := cycleCfg()
-		c.ImportLimitW, c.Control.CapTime = 3000, 0
+		c.ImportLimitW, c.CapTime = 3000, 0
 		l := coretest.NewLoop(t, c)
 		l.AllowanceW, l.SurplusW = 2000, 4200
 		l.Run(4 * time.Minute)

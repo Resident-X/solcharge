@@ -29,6 +29,11 @@ type Tuning struct {
 
 	FloorHoldImportWh float64
 	FloorHoldTime     time.Duration
+	// LearnRuns is how many runs of an on/off load must agree before its
+	// draw is learned, and LearnTolerance how far apart they may be, as a
+	// share of their mean (REQ-DISCRETE-ON-DRAW-001.C2).
+	LearnRuns      int
+	LearnTolerance float64
 
 	MinOffHold     time.Duration
 	LossBound      time.Duration
@@ -121,6 +126,8 @@ var tuningRecord = []tuningEntry{
 	{"cap_interval", 30 * time.Second, false, func(t *Tuning) any { return &t.CapInterval }},
 	{"floor_hold_import_wh", 20.0, true, func(t *Tuning) any { return &t.FloorHoldImportWh }},
 	{"floor_hold_time", 10 * time.Minute, false, func(t *Tuning) any { return &t.FloorHoldTime }},
+	{"learn_runs", 3, false, func(t *Tuning) any { return &t.LearnRuns }},
+	{"learn_tolerance", 0.1, false, func(t *Tuning) any { return &t.LearnTolerance }},
 	{"min_off_hold", 5 * time.Minute, true, func(t *Tuning) any { return &t.MinOffHold }},
 	{"loss_bound", time.Minute, false, func(t *Tuning) any { return &t.LossBound }},
 	{"retry_interval", 5 * time.Minute, false, func(t *Tuning) any { return &t.RetryInterval }},

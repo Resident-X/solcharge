@@ -15,6 +15,8 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -95,8 +97,34 @@ type Rig struct {
 // declaration under another name, read through the real parse.
 const scenarioType = "scenario-charger"
 
+// onOffTypeName is the synthetic discrete device type the scenarios register
+// for an on/off load. It declares a 2000 W on draw and the protections the
+// scenarios' near-miss and boundary cases are built from (a minimum on time and
+// a minimum off time; a limit on stops is the installation's tightening), read through the real parse; a
+// scenario tightens them through Setup.Protections.
+const onOffTypeName = "scenario-onoff"
+
+var onOffType = device.Declaration{
+	Type: onOffTypeName, Source: device.CompiledDriver, Shape: device.Discrete, Unit: device.Watts,
+	Min: 2000, Max: 2000, Resolution: 1, ResponseTime: 10 * time.Second,
+	Protections: &protect.Declared{MinOn: 2 * time.Minute, MinOff: 3 * time.Minute},
+	FailSafe:    &device.FailSafe{After: 5 * time.Minute, MaxLevel: 0},
+	States: []device.Report{{Name: "run state", Reported: true}, {Name: "availability", Reported: true},
+		{Name: "fault", Reported: true}, {Name: "fail-safe armed", Reported: true}},
+	Measurements: []device.Report{{Name: device.MeasureDraw, Reported: true}, {Name: device.MeasureVoltage, Reported: true},
+		{Name: device.MeasureEnergy, Reported: true}},
+	Variants: []device.Variant{{Name: "mains", NominalV: 230, MinV: 200, MaxV: 260}},
+}
+
 // registry is the device types the installation is read against.
 func (s Setup) registry(t *testing.T) *device.Registry {
+	if s.OnOff {
+		reg, err := device.NewRegistry(onOffType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reg
+	}
 	if !s.Alternative && !s.Sessionless {
 		return device.Compiled()
 	}
@@ -126,7 +154,7 @@ func (s *step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time
 	}
 	s.r.mu.Lock()
 	s.r.binding = string(d.Binding)
-	s.r.bound = append(s.r.bound, Decided{At: now, Binding: string(d.Binding), Shown: shown(d.Conditions), Reports: reps})
+	s.r.bound = append(s.r.bound, Decided{At: now, Binding: string(d.Binding), Shown: shown(d.Conditions), Reports: reps, Reason: d.Reason})
 	s.r.mu.Unlock()
 	return d, next
 }
@@ -183,6 +211,24 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	if s.Alternative || s.Sessionless {
 		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
 	}
+	anchor := "    charge_point_id: cp-1\n"
+	if s.OnOff {
+		// An on/off load is no charger: it has no charge point id, and its
+		// device type's variant and 10 A hard limit (its on draw at the
+		// variant's lowest voltage) are its own.
+		text = mustReplace(text, anchor, "")
+		text = mustReplace(text, "type: ocpp-charger", "type: "+onOffTypeName)
+		text = mustReplace(text, "variant: single-phase", "variant: mains")
+		text = mustReplace(text, "    hard_limit_a: 20\n", "    hard_limit_a: 10\n")
+		text = mustReplace(text, "plausible: {min_w: -40, max_w: 9000}", "plausible: {min_w: -40, max_w: 4000}")
+		anchor = "    fail_safe_confirm_time: 90s\n"
+		if s.OnDrawW != "" {
+			if strings.ContainsFunc(s.OnDrawW, unicode.IsControl) {
+				t.Fatalf("on draw %q: control characters are not allowed", s.OnDrawW)
+			}
+			text = mustReplace(text, anchor, anchor+"    on_draw_w: "+s.OnDrawW+"\n")
+		}
+	}
 	if len(s.Protections) > 0 {
 		keys := make([]string, 0, len(s.Protections))
 		for k := range s.Protections {
@@ -196,7 +242,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 			}
 			block += "      " + k + ": " + s.Protections[k] + "\n"
 		}
-		text = mustReplace(text, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n"+block)
+		text = mustReplace(text, anchor, anchor+block)
 	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
@@ -230,7 +276,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
-		AlternativeW: s.Load.AlternativeW})
+		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW})
 	r.sim.Register(r.car)
 	r.build()
 	return r
@@ -289,7 +335,20 @@ func (r *Rig) Params() Params {
 	if c.Site.Grid.MaxAge < gap {
 		gap = c.Site.Grid.MaxAge
 	}
+	// An on/off load's own configuration reads through its engine; the shared
+	// values through the core's accessors, whichever kind the load is.
 	k := c.Control
+	if c.Kind == core.KindOnOff {
+		k = c.OnOff.Engine(onoff.State{})
+	}
+	k.MaxW, k.StepW, k.ResponseTime, k.ToleranceW = c.MaxW(), c.StepW(), c.ResponseTime(), c.ToleranceW()
+	k.CapTime, k.CapInterval = c.CapTime, c.CapInterval
+	if c.Kind == core.KindOnOff {
+		// The configured hysteresis, in watts at the load's voltage, is the
+		// slack the scenarios carry a load with above its start margin; an
+		// on/off kind's controller has no hysteresis of its own.
+		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(0, site.Reading{}, start)
+	}
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
@@ -297,6 +356,7 @@ func (r *Rig) Params() Params {
 		MinOn: c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
+		LearnRuns: c.OnOff.LearnRuns, LearnTolerance: c.OnOff.LearnTolerance, DeclaredOnW: c.OnOff.DeclaredW,
 		RiseEvidence: func(riseW float64) time.Duration {
 			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
 			return min(max(d, k.EvidenceMin), max(k.EvidenceFull, k.EvidenceMin))
@@ -463,6 +523,16 @@ func (r *Rig) Binding() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.binding
+}
+
+// Reason is the plain-words reason of the latest decision.
+func (r *Rig) Reason() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.bound) == 0 {
+		return ""
+	}
+	return r.bound[len(r.bound)-1].Reason
 }
 
 // Conditions are the conditions the load reports.

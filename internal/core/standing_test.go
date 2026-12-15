@@ -85,7 +85,7 @@ func TestWithdrawnRunFallsToTheRemainingEntitlementThenOff(t *testing.T) {
 // time, which holds it at its floor.
 func TestNoDemandStopsOnlyWhereTheLoadIsGoverned(t *testing.T) {
 	l := coretest.Steady(t, coretest.Cfg)
-	if l.D.Binding == core.BindingNoDemand || l.D.Reason != "" {
+	if l.D.Binding == core.BindingNoDemand || l.D.Binding == core.BindingScheduledRun {
 		t.Fatalf("a load with no standing demands: %+v", l.D)
 	}
 	l.In.Standing = demand.Outcome{Governed: true, Reason: "no standing demand covers this time, so the load is off"}

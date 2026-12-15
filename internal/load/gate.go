@@ -252,7 +252,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 	p := &pass{f: f, snap: snap, now: now, loads: make([]view, len(f.drv))}
 	for i := range f.drv {
 		v := view{rep: snap.reps[i]}
-		v.cfg = f.inst.CoreConfig(i, v.rep.Voltage, now)
+		v.cfg = f.coreConfig(i, v.rep.Voltage, now)
 		if f.shaped != nil {
 			v.cfg = f.shaped(v.cfg)
 		}

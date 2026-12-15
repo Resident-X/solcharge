@@ -263,7 +263,7 @@ func TestImportCapsJudgeTheGridAlone(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := coretest.BatteryCfg(coretest.Cfg)
-			cfg.Control.CapTime, cfg.Control.CapInterval = 30*time.Second, 30*time.Second
+			cfg.CapTime, cfg.CapInterval = 30*time.Second, 30*time.Second
 			l := coretest.NewLoop(t, cfg)
 			if c.peak {
 				l.In.PeakCapW = 3000

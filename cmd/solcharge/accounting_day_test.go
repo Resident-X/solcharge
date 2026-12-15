@@ -267,9 +267,14 @@ func daemonMeterWh(t *testing.T, p *playedDay, f dayFigures, l core.Ledger, what
 	if lo, hi := meterAt(p.r.sample, m.At.Add(-fresh)), meterAt(p.r.sample, m.At); m.Wh < lo-accountingRoundingWh || m.Wh > hi+accountingRoundingWh {
 		t.Errorf("%s the meter reading the ledger took as its baseline, %.2f Wh, is not one the simulated meter had in the %s before %s (%.2f to %.2f Wh)", what, m.Wh, fresh, m.At.Format("15:04:05"), lo, hi)
 	}
+	// the baseline total is the ledger's at the reading's own instant
+	readAt := m.ReadAt
+	if readAt.IsZero() {
+		readAt = m.At
+	}
 	since := l.Loads[accountingLoadName].Total.Sum() - m.AccountedWh
-	if limit := f.peakW*l.At.Sub(m.At).Hours() + accountingRoundingWh; since > limit {
-		t.Errorf("%s the ledger counted %.2f Wh from measured power since its last meter reading, more than the %.2f Wh the peak draw gives in %s", what, since, limit, l.At.Sub(m.At))
+	if limit := f.peakW*l.At.Sub(readAt).Hours() + accountingRoundingWh; since > limit {
+		t.Errorf("%s the ledger counted %.2f Wh from measured power since its last meter reading, more than the %.2f Wh the peak draw gives in %s", what, since, limit, l.At.Sub(readAt))
 	}
 	return m.Wh + since - meterAt(p.r.sample, f.baselineAt)
 }

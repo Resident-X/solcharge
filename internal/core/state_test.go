@@ -8,6 +8,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -16,9 +17,9 @@ import (
 // The fields a tick sets afresh, as [core.State] documents them: on a
 // connected tick, and on a lost one. Every other field is carried forward.
 var (
-	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "StepW", "CommandedAt",
+	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "PeakCap", "StepW", "CommandedAt",
 		"Available", "LostSince", "LostCountedW", "SentAt"}
-	lostResets = []string{"LimitCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW"}
+	lostResets = []string{"LimitCap", "PeakCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW"}
 	// On a connected tick from a load that runs, confirmed on fresh data, the
 	// rules of the rule-specific fields can fire, so each of these is set
 	// afresh by its own rule: fresh data ends the stale stretch (StaleSince);
@@ -40,11 +41,13 @@ func everyFieldSet(t *testing.T, now time.Time) core.State {
 		Run:     site.Run{Start: now.Add(-time.Minute), Last: now.Add(-10 * time.Second)},
 		Window:  site.Window{Samples: []site.Sample{{At: now.Add(-10 * time.Second), W: 2500, Mean: 2500}}},
 		Control: continuous.State{Commands: []continuous.Commanded{{At: now.Add(-2 * time.Minute), W: 2000}}},
+		OnOff:   onoff.State{Learned: 1800, Runs: []float64{1790, 1810, 1800}},
 		// Within the stale grace, so stale data holds rather than stops.
 		StaleSince: now.Add(-30 * time.Second),
 		Protect: protect.State{Begun: coretest.T0, Known: true, Running: true, StartedAt: coretest.T0,
 			Seen: protect.Running},
 		LimitCap:      continuous.CapStretch{OverSince: now.Add(-time.Minute)},
+		PeakCap:       continuous.CapStretch{OverSince: now.Add(-time.Minute)},
 		AutoStoppedAt: coretest.At(time.Minute),
 		StepW:         200,
 		ReducedAt:     now.Add(-time.Minute), Alternative: true,

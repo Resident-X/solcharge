@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 )
 
 // The decision step runs in named phases, in this fixed order, for every load
@@ -162,6 +163,10 @@ type entry struct {
 	// safety marks those that are safety holds, which a request is named under.
 	lower  func(lowerCtx) rule
 	safety bool
+	// apply, for an entry of the hard-limits phase, is what applies it: the
+	// phase runs each such entry's own, so no switch over a rule keeps the table
+	// and the phase in step.
+	apply func(*tick)
 	// limit, for a controller entry, is the limit of the kind's controller
 	// whose binding this entry names.
 	limit limitKey
@@ -176,50 +181,64 @@ type entry struct {
 // requests, the objective. Every binding a decision names comes from an entry
 // here, and no rule overrides a command outside it. Entries of the same
 // phase apply in table order.
-var precedence = []entry{
-	// Loss and fault handling, shared by every kind.
-	{rule: ruleLost, binding: BindingLost, phase: phaseObserve},
-	{rule: ruleFault, binding: BindingFault, phase: phasePropose},
-	{rule: ruleAlternative, binding: BindingAlternative, phase: phaseRecord},
-	// Hard limits, then the overrides that settle the command under them: a
-	// running load lifted to its floor, a standing command kept, neither ever
-	// over the limit.
-	{rule: ruleLimitReduction, binding: BindingImportCap, phase: phaseLimits, overTie: []ruleID{ruleRequest, ruleProtection}},
-	{rule: ruleFloorLift, phase: phaseLimits},
-	{rule: ruleStandClamp, phase: phaseLimits},
-	{rule: ruleUnavailable, binding: BindingUnavailable, phase: phasePropose},
-	// Safety holds and reductions that only lower the proposal.
-	{rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lower: restartHold(BindingLost), safety: true},
-	{rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lower: restartHold(BindingFault), safety: true},
-	{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: func(c lowerCtx) rule { return c.capRule }},
-	{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
-	{rule: ruleStale, binding: BindingStale, phase: phasePropose,
-		lower: staleRule},
-	{rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, safety: true,
-		lower: func(c lowerCtx) rule { return rule{on: !c.failSafeConfirmed, w: c.cfg.Load.FloorW} }},
-	{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
-		lower: func(c lowerCtx) rule { return rule{on: c.found, w: c.cfg.Load.FloorW} }},
-	{rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lower: fromController(ruleFloorHold)},
-	// No standing demand covers the time: off, within the protections below.
-	{rule: ruleNoDemand, binding: BindingNoDemand, phase: phasePropose,
-		lower: func(c lowerCtx) rule { return rule{on: c.noDemand, w: 0} }},
-	// Device protections, then one-off requests, then the standing policy's
-	// scheduled forced runs (a request outranks a scheduled run).
-	{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},
-	{rule: ruleRequest, binding: BindingRequest, phase: phasePropose},
-	{rule: ruleScheduledRun, binding: BindingScheduledRun, phase: phasePropose},
-	// Control tuning of the system's own, then the objective: the continuous
-	// controller's limits.
-	{rule: ruleMinOffHold, binding: BindingNoSustainedSurplus, phase: phasePropose},
-	{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuousLimit(continuous.NotSustained)},
-	{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuousLimit(continuous.Latest)},
-	{rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuousLimit(continuous.Hysteresis)},
-	{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum)},
-	{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuousLimit(continuous.Unconfirmed)},
-	{rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuousLimit(continuous.Headroom)},
-	{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuousLimit(continuous.Awaiting)},
-	{rule: ruleController, binding: BindingCycling, phase: phasePropose, limit: continuousLimit(continuous.Cycling)},
-	{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: continuousLimit(continuous.ImportCap)},
+var precedence []entry
+
+// The table is built at start, not in a package-level initialiser: its
+// entries name the methods that apply them, which read the table.
+func init() {
+	precedence = []entry{
+		// Loss and fault handling, shared by every kind.
+		{rule: ruleLost, binding: BindingLost, phase: phaseObserve},
+		{rule: ruleFault, binding: BindingFault, phase: phasePropose},
+		{rule: ruleAlternative, binding: BindingAlternative, phase: phaseRecord},
+		// Hard limits, then the overrides that settle the command under them: a
+		// running load lifted to its floor, a standing command kept, neither ever
+		// over the limit.
+		{rule: ruleLimitReduction, binding: BindingImportCap, phase: phaseLimits, overTie: []ruleID{ruleRequest, ruleProtection},
+			apply: (*tick).reduceForLimit},
+		{rule: ruleFloorLift, phase: phaseLimits, apply: (*tick).liftToFloor},
+		{rule: ruleStandClamp, phase: phaseLimits, apply: (*tick).clampToStanding},
+		{rule: ruleUnavailable, binding: BindingUnavailable, phase: phasePropose},
+		// Safety holds and reductions that only lower the proposal.
+		{rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lower: restartHold(BindingLost), safety: true},
+		{rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lower: restartHold(BindingFault), safety: true},
+		{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: func(c lowerCtx) rule { return c.capRule }},
+		{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
+		{rule: ruleStale, binding: BindingStale, phase: phasePropose,
+			lower: staleRule},
+		{rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, safety: true,
+			lower: func(c lowerCtx) rule { return rule{on: !c.failSafeConfirmed, w: c.cfg.Load.FloorW} }},
+		{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
+			lower: func(c lowerCtx) rule { return rule{on: c.found, w: c.cfg.Load.FloorW} }},
+		{rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lower: fromController(ruleFloorHold)},
+		// No standing demand covers the time: off, within the protections below.
+		{rule: ruleNoDemand, binding: BindingNoDemand, phase: phasePropose,
+			lower: func(c lowerCtx) rule { return rule{on: c.noDemand, w: 0} }},
+		// Device protections, then one-off requests, then the standing policy's
+		// scheduled forced runs (a request outranks a scheduled run).
+		{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},
+		{rule: ruleRequest, binding: BindingRequest, phase: phasePropose},
+		{rule: ruleScheduledRun, binding: BindingScheduledRun, phase: phasePropose},
+		// Control tuning of the system's own, then the objective: the continuous
+		// controller's limits.
+		{rule: ruleMinOffHold, binding: BindingNoSustainedSurplus, phase: phasePropose},
+		{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuousLimit(continuous.NotSustained)},
+		{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuousLimit(continuous.Latest)},
+		{rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuousLimit(continuous.Hysteresis)},
+		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum)},
+		{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuousLimit(continuous.Unconfirmed)},
+		{rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuousLimit(continuous.Headroom)},
+		{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuousLimit(continuous.Awaiting)},
+		{rule: ruleController, binding: BindingCycling, phase: phasePropose, limit: continuousLimit(continuous.Cycling)},
+		{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: continuousLimit(continuous.ImportCap)},
+		// The on/off controller's limits.
+		{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: onOffLimit(onoff.NotSustained)},
+		{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: onOffLimit(onoff.Latest)},
+		{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: onOffLimit(onoff.Unconfirmed)},
+		{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: onOffLimit(onoff.Awaiting)},
+		{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: onOffLimit(onoff.ImportCap)},
+		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: onOffLimit(onoff.Running)},
+	}
 }
 
 // entryOf is the table's entry for a rule that has exactly one.

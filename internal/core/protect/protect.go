@@ -7,7 +7,10 @@
 // no clock and performs no input or output.
 package protect
 
-import "time"
+import (
+	"sort"
+	"time"
+)
 
 // Declared are the protections a device type declares to protect the device
 // itself (DEF-DEVICE-PROTECTION), as the installation configuration gives
@@ -235,6 +238,70 @@ func (d Declared) MayStop(s State, now time.Time) bool {
 // minimum off time has passed since it stopped.
 func (d Declared) MayStart(s State, now time.Time) bool {
 	return now.Sub(s.StoppedAt) >= d.MinOff
+}
+
+// Hold is a declared protection that holds a load where the core would change
+// it, and when it ends: the time from which the protections let the change be
+// made (REQ-PROTECTION-STATE-UNKNOWN-001, OBL-SAFETY-001.C6).
+type Hold struct {
+	// What is the protection that ends last, in plain words: the minimum on
+	// time, the minimum off time or the limit on stops.
+	What string
+	// Ends is the first moment the protections let the change be made.
+	Ends time.Time
+}
+
+// The protections a [Hold] names.
+const (
+	HoldMinOn    = "minimum on time"
+	HoldMinOff   = "minimum off time"
+	HoldMaxStops = "limit on stops"
+)
+
+// StopHold is the hold on a stop at now: the protection that keeps the load
+// from stopping, and when the last of them lets it. ok is false where none
+// holds it ([Declared.MayStop]).
+func (d Declared) StopHold(s State, now time.Time) (h Hold, ok bool) {
+	if d.MayStop(s, now) {
+		return Hold{}, false
+	}
+	end, what := s.StartedAt.Add(d.MinOn), HoldMinOn
+	if end.Before(now) {
+		end = now
+	}
+	if d.MaxStops > 0 {
+		// The limit lets a stop through once enough stops have left the
+		// period: each leaves it a period after it was counted, and the stops
+		// before the core began, taken as reaching the limit, all leave it
+		// together a period after the core began.
+		at := append([]time.Time{s.Begun.Add(d.StopPeriod)}, s.Stops...)
+		for i := 1; i < len(at); i++ {
+			at[i] = at[i].Add(d.StopPeriod)
+		}
+		sort.Slice(at, func(i, j int) bool { return at[i].Before(at[j]) })
+		t := end
+		for _, c := range at {
+			if d.MayStop(s, t) {
+				break
+			}
+			if c.After(t) {
+				t = c
+			}
+		}
+		if t.After(end) {
+			end, what = t, HoldMaxStops
+		}
+	}
+	return Hold{What: what, Ends: end}, true
+}
+
+// StartHold is the hold on a start at now: the minimum off time, until it
+// has passed since the load stopped. ok is false where it does not hold.
+func (d Declared) StartHold(s State, now time.Time) (h Hold, ok bool) {
+	if d.MayStart(s, now) {
+		return Hold{}, false
+	}
+	return Hold{What: HoldMinOff, Ends: s.StoppedAt.Add(d.MinOff)}, true
 }
 
 // Reconcile brings the record to the run state f judged from the latest data

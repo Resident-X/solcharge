@@ -323,6 +323,10 @@ loads:
 #   floor_hold_import_wh: 20
 #   # How long a load is held at its floor without surplus before it stops.
 #   floor_hold_time: 10m
+#   # How many runs of an on/off load must agree before its draw is learned.
+#   learn_runs: 3
+#   # How far apart those runs may be, as a share of their mean.
+#   learn_tolerance: 0.1
 #   # How long after the system stopped the load a start from surplus waits.
 #   min_off_hold: 5m
 #   # How long after its last report a load counts as lost.

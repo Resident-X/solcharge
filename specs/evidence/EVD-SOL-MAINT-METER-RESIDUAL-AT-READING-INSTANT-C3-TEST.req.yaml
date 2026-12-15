@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T15:48:46.190685Z"
+artifact:
+  kind: external
+  reference: internal/core/ledger_meter_lag_test.go::TestMeterReadingFreshnessBoundCountsLagOnce,TestStateFileWithoutReadingInstantReadsZeroAndSettlesOnce
+  artifact_version: 1d1cb3f48107beb7642d2bdb2404c434baa89687
+attested_by: crun-f03608260b9f578c
+links:
+  - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT.C3
+    type: satisfies

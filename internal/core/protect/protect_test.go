@@ -220,3 +220,73 @@ func TestReconcileIsLevelWise(t *testing.T) {
 }
 
 func sameState(a, b State) bool { return reflect.DeepEqual(a, b) }
+
+// OBL-SAFETY-001.C6: the hold the protections put on a stop or a start ends
+// exactly where [Declared.MayStop] and [Declared.MayStart] let it through: held
+// one instant before it ends, free at it, and the protection named is the one
+// that ends last.
+func TestHoldsEndWhereTheProtectionsLetTheChangeThrough(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	const tick = time.Nanosecond
+	check := func(t *testing.T, name string, hold func(now time.Time) (Hold, bool), may func(now time.Time) bool, now time.Time, what string, ends time.Time) {
+		t.Helper()
+		h, ok := hold(now)
+		if !ok || h.What != what || !h.Ends.Equal(ends) {
+			t.Fatalf("%s: hold %+v (%v), want %q until %v", name, h, ok, what, ends)
+		}
+		if may(ends.Add(-tick)) {
+			t.Errorf("%s: the protections let the change through before the hold ends", name)
+		}
+		if !may(ends) {
+			t.Errorf("%s: the protections still hold at the end the hold reports", name)
+		}
+		if _, ok := hold(ends); ok {
+			t.Errorf("%s: a hold is reported at its end", name)
+		}
+	}
+	t.Run("minimum on time", func(t *testing.T) {
+		d := Declared{MinOn: 5 * time.Minute}
+		s := State{Begun: t0, Known: true, Running: true, StartedAt: t0}
+		check(t, "stop", func(n time.Time) (Hold, bool) { return d.StopHold(s, n) }, func(n time.Time) bool { return d.MayStop(s, n) },
+			t0.Add(time.Minute), HoldMinOn, t0.Add(5*time.Minute))
+	})
+	t.Run("minimum off time", func(t *testing.T) {
+		d := Declared{MinOff: 3 * time.Minute}
+		s := State{Begun: t0, Known: true, StoppedAt: t0}
+		check(t, "start", func(n time.Time) (Hold, bool) { return d.StartHold(s, n) }, func(n time.Time) bool { return d.MayStart(s, n) },
+			t0.Add(time.Minute), HoldMinOff, t0.Add(3*time.Minute))
+	})
+	t.Run("limit on stops, the earliest counted stop leaving the period", func(t *testing.T) {
+		d := Declared{MaxStops: 2, StopPeriod: time.Hour}
+		begun := t0.Add(-2 * time.Hour) // stops before the core began no longer count
+		s := State{Begun: begun, Known: true, Running: true, StartedAt: begun,
+			Stops: []time.Time{t0.Add(-10 * time.Minute), t0.Add(-5 * time.Minute)}}
+		check(t, "stop", func(n time.Time) (Hold, bool) { return d.StopHold(s, n) }, func(n time.Time) bool { return d.MayStop(s, n) },
+			t0, HoldMaxStops, t0.Add(50*time.Minute))
+	})
+	t.Run("limit on stops, the stops before the core began taken as reaching it", func(t *testing.T) {
+		d := Declared{MaxStops: 2, StopPeriod: time.Hour}
+		s := State{Begun: t0, Known: true, Running: true, StartedAt: t0}
+		check(t, "stop", func(n time.Time) (Hold, bool) { return d.StopHold(s, n) }, func(n time.Time) bool { return d.MayStop(s, n) },
+			t0.Add(time.Minute), HoldMaxStops, t0.Add(time.Hour))
+	})
+	t.Run("both: the one that ends last is named", func(t *testing.T) {
+		d := Declared{MinOn: 90 * time.Minute, MaxStops: 1, StopPeriod: time.Hour}
+		s := State{Begun: t0, Known: true, Running: true, StartedAt: t0}
+		check(t, "stop", func(n time.Time) (Hold, bool) { return d.StopHold(s, n) }, func(n time.Time) bool { return d.MayStop(s, n) },
+			t0.Add(time.Minute), HoldMinOn, t0.Add(90*time.Minute))
+		d = Declared{MinOn: 30 * time.Minute, MaxStops: 1, StopPeriod: time.Hour}
+		check(t, "stop", func(n time.Time) (Hold, bool) { return d.StopHold(s, n) }, func(n time.Time) bool { return d.MayStop(s, n) },
+			t0.Add(time.Minute), HoldMaxStops, t0.Add(time.Hour))
+	})
+	t.Run("a change nothing holds", func(t *testing.T) {
+		d := Declared{MinOn: time.Minute, MinOff: time.Minute}
+		s := State{Begun: t0, Known: true, StartedAt: t0, StoppedAt: t0}
+		if _, ok := d.StopHold(s, t0.Add(time.Minute)); ok {
+			t.Errorf("a stop after the minimum on time is held")
+		}
+		if _, ok := d.StartHold(s, t0.Add(time.Minute)); ok {
+			t.Errorf("a start after the minimum off time is held")
+		}
+	})
+}
