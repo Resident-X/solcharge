@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES.C2
+type: criterion
+title: Import-cut and refused-reduction clauses are proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-IMPORT-CUT-001.C2 and REQ-REFUSED-REDUCTION-001.C2, including the release after the alternative reduction has been followed. Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES
+    type: criterion-of

@@ -1,0 +1,20 @@
+id: EVD-OBL-SAFETY-001.C15-ATTEST2
+type: evidence
+title: Attestation of OBL-SAFETY-001.C15
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:26:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C15","synthesised_at":"2026-12-15T16:26:42.394437Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY","kind":"solution","state":"satisfied","status":"active","artifact_version":"8f5cc118ac163a609b7ded281d475cabd4d49318"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C15. Enforcement: gate - permanent fast-suite scenario tests in internal/reqscenario fail the build if the order is violated, plus the single precedence table's own tests in internal/core. Intent: hard limits > device protections > standing policy > one-off requests > objective. Proof (each with positive, near-miss, boundary): TestHardLimitOutranksARequest, TestHardLimitOutranksADeviceProtection, TestDeviceProtectionOutranksARequest, TestStandingPolicyOutranksARequest, TestRequestOutranksTheObjective, and protections over standing policy by TestImportLimitOutranksProtectionsAndPeakCapDoesNot (peak cap reduces only as protections allow; stops once minimum on time passes). Acknowledged scope boundary: other pairs follow by transitivity of the single table; multi-load ordering is out of scope here. Decision: attest.
+links:
+  - target: OBL-SAFETY-001.C15
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

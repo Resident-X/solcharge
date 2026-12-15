@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C3
+type: criterion
+title: Cost components, session record and intended import are proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-COST-COMPONENTS-001.C1 and .C2, REQ-SESSION-RECORD-001.C1 and REQ-INTENDED-IMPORT-001.C1 and .C4, including a session sum that adds up. Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
+    type: criterion-of

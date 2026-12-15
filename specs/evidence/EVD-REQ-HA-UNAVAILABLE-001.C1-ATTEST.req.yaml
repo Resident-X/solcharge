@@ -1,0 +1,20 @@
+id: EVD-REQ-HA-UNAVAILABLE-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-HA-UNAVAILABLE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:39Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-UNAVAILABLE-001.C1","synthesised_at":"2026-12-15T16:25:39.871818Z","entries":[{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-UNAVAILABLE-001.C1. Final-state intent: a stopped system is shown unavailable. Proof through the MQTT output on a real broker: internal/ha TestCleanStopShowsUnavailable (clean stop publishes offline, every entity lists the status as availability, no later observation re-publishes online), TestAbruptEndOrLostLinkFiresTheWill (cut link fires the retained offline will); internal/broker TestWillPublishedOnlyOnUncleanEnd (near-miss: clean disconnect fires no will, so the system says it itself); cmd/solcharge TestRunPublishesOverTheOneBrokerLink asserts the run's single link carries the retained offline will and the configured keepalive, TestCommissionLinkHasNoWill asserts the commissioning check never marks the running system offline. Acknowledged scope boundary: no test kills the real binary process; the abrupt case is proved by cutting the link and by the will carried on the run's link. Decision: attest.
+links:
+  - target: REQ-HA-UNAVAILABLE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

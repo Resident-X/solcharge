@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:28Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C4","synthesised_at":"2026-12-15T16:25:28.943717Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C4. Final-state intent: a simulated load's configuration entry differs from the real device's only in where it is reached. Proof: cmd/solcharge TestLiveSimulationLoopback runs the program from the shipped example file with only the simulation section added (load entries unchanged) and commissions and controls the simulated charger; TestShippedExampleAndDocsExplainTheLiveTrial asserts the example's simulation section as shown is accepted by validate and the example and setup docs say the load entry is the real device's, unchanged. Acknowledged scope boundary: the proof is that the unmodified real-device entry drives the simulator; no test enumerates and diffs every load field, and the clause has no threshold. Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

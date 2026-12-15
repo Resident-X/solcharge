@@ -1,0 +1,28 @@
+id: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
+type: deliverable
+category: solution
+title: A decision stall, a clock change and slow storage are proven at the outside of the behaviour
+status: active
+version: 1
+text: |-
+  Restores three criteria whose attestation found proof only inside one package: the stall report (REQ-DECISION-TIMING-001.C3), a demand window across a clock change (REQ-LOCAL-TIME-001.C1) and slow storage never delaying a decision (OBL-SAFETY-001.C11), with the code already behaving correctly.
+
+  Scope boundary: no new behaviour; run and scenario tests only.
+rationale: |-
+  ## Why
+  The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The work shipped short against TSK-REQUIREMENT-SCENARIOS and is restored here.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: REQ-DECISION-TIMING-001.C3
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C1
+    type: targets
+  - target: OBL-SAFETY-001.C11
+    type: targets

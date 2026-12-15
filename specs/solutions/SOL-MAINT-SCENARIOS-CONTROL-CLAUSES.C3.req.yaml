@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES.C3
+type: criterion
+title: Lost-load and unknown-protection-state clauses are proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-LOST-LOAD-001.C1, .C3 and .C4 and REQ-PROTECTION-STATE-UNKNOWN-001.C1, including a start with a load already running. Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES
+    type: criterion-of

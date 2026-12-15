@@ -1,0 +1,44 @@
+id: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
+type: deliverable
+category: solution
+title: Accounting clauses the core's own tests left unproven are proven by scenarios
+status: active
+version: 1
+text: |-
+  Restores eleven requirement criteria on import conservation, loss, missed surplus, cost, the session record and intended import, whose attestation found only the core's ledger tests behind them, with the code already behaving correctly. The work is black-box scenarios and day runs.
+
+  Scope boundary: no new behaviour; scenario tests only.
+rationale: |-
+  ## Why
+  The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The work shipped short against TSK-REQUIREMENT-SCENARIOS and is restored here.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C1
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C2
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C4
+    type: targets

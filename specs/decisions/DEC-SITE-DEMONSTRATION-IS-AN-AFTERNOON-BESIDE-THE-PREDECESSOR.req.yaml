@@ -1,0 +1,33 @@
+id: DEC-SITE-DEMONSTRATION-IS-AN-AFTERNOON-BESIDE-THE-PREDECESSOR
+type: decision
+category: tactical
+title: The single-load site demonstration is an afternoon run beside the predecessor, with any cutover problem fixed forward
+status: active
+version: 1
+decided_by: david
+risk_level: low
+text: |
+  The single-load epic's site demonstration is the one shown: the new system running beside the predecessor on the site's measurements, controlling a live simulated charger in real time and operated from home automation, for an afternoon's recorded feed rather than a full day. A full day in the predecessor's place is not required before the epic closes; if running in its place later shows a problem, it is fixed forward as maintenance work against the criterion it restores.
+rationale: |
+  ## Context
+  The epic's site criterion asked for a full day in the predecessor's place with no intervention. The demonstration recorded on the site trial covered about two and a half hours of an exact real-time replay of the site's recorded feed, run beside the predecessor, which was left untouched. Owner ruling, 2026-12-16: accept that demonstration and fix forward if the cutover proves a problem.
+
+  ## Trade-offs
+  A full day in the predecessor's place would prove the cutover but costs a day and touches the deployed site, which needs the owner's confirmation each time. The afternoon shows the control, fail-safe and home-automation operation on real measurements, which is what the epic's later work builds on. Retiring the predecessor remains a separate, owner-confirmed step.
+
+  ## Reversibility
+  Cheap: a later full-day demonstration can still be recorded and the criterion tightened by new work.
+
+  ## Consequences
+  The criterion states what was shown. A problem found when the new system takes the predecessor's place is a maintenance item that traces to the requirement criterion it restores.
+options_considered:
+  - option: Accept the afternoon demonstration beside the predecessor and fix any cutover problem forward
+    reason_rejected: chosen
+  - option: Run a full day in the predecessor's place before closing the epic
+    reason_rejected: costs a day and touches the deployed site, for proof the later work does not depend on
+  - option: Seal with a risk-accepted waiver on the criterion
+    reason_rejected: leaves the criterion stating more than was shown and flags every successor as waived
+chosen: Accept the afternoon demonstration beside the predecessor and fix any cutover problem forward
+links:
+  - target: DEL-SINGLE-LOAD.C2
+    type: addresses

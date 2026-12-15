@@ -1,0 +1,20 @@
+id: EVD-REQ-CAP-REDUCTION-001.C1-ATTEST2
+type: evidence
+title: Attestation of REQ-CAP-REDUCTION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CAP-REDUCTION-001.C1","synthesised_at":"2026-12-15T16:25:26.987788Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS","kind":"solution","state":"satisfied","status":"active","artifact_version":"d178b9eedf9f3f835dce23036051eb05c5678858"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CAP-REDUCTION-001.C1. Final-state intent: the first reduction is commanded no later than the configured time after import first exceeds the cap. Composition: SOL-REQSCEN-REDUCTIONS, SOL-CORE-CUTS-CAPS-HOLDS, SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS, SOL-MULTI-LOAD-ON-OFF-CONTROLLER, TSK-CORE-PARITY, TSK-REQUIREMENT-SCENARIOS, all satisfied. Intent fit: TestFirstReductionComesWithinTheConfiguredTime (internal/reqscenario/req_cap_reduction_test.go, green on this branch), for both the import limit and the peak-import cap: import over the cap is reduced within the configured time plus a meter interval (positive); import exactly at the cap is never reduced (near-miss); one watt over is reduced within the time (boundary); import over for less than the time then back under is not reduced (boundary). Proof is through the decision boundary in virtual time. Acknowledged scope boundary: none. Decision: attest.
+links:
+  - target: REQ-CAP-REDUCTION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

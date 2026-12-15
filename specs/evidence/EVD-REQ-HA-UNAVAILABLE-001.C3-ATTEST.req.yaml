@@ -1,0 +1,20 @@
+id: EVD-REQ-HA-UNAVAILABLE-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-HA-UNAVAILABLE-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-UNAVAILABLE-001.C3","synthesised_at":"2026-12-15T16:25:40.106046Z","entries":[{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-UNAVAILABLE-001.C3. Final-state intent: the view recovers without action after the link or home-automation system returns. Proof: internal/ha TestReconnectPublishesEverythingAgain (after a cut and reconnect every device and value is republished, freshness and availability before the system is online, so retained state is never shown current), TestHomeAutomationRestartAnnouncesAgain (a home-automation birth message announces everything again; a retained or offline birth message does not: near-miss), TestOneUnreachableLoadShownUnavailableAlone (load returns online by itself); cmd/solcharge TestRunPublishesOverTheOneBrokerLink asserts the link tells the publisher of each connection and listens for the birth message. Acknowledged scope boundary: none beyond no real-binary restart run. Decision: attest.
+links:
+  - target: REQ-HA-UNAVAILABLE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
