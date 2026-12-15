@@ -25,6 +25,18 @@ type tick struct {
 	smooth           time.Duration // the configured smoothing span the core judges a spell's start over
 }
 
+// tickOf is the one place a meter delivery becomes a tick: every site that
+// judges deliveries builds them here so the judges cannot diverge (the
+// configured tolerance, floor, response time and smoothing span all come from
+// the run's configuration).
+func tickOf(o scenariorun.Observation) tick {
+	return tick{at: o.Grid.Received, gridW: o.Grid.Value, batteryW: o.Battery.Value,
+		batteryAge: o.Grid.Received.Sub(o.Battery.Received), cmdW: o.CommandW, floorW: o.Config.Load.FloorW,
+		marginW: o.Config.Control.ExportMarginW, tolW: o.Config.Control.ToleranceW,
+		freshness: o.Config.Site.Battery.MaxAge, grace: o.Config.StaleGrace,
+		bound: o.DecisionBound + o.Config.Control.ResponseTime + scenariorun.MeterEvery, response: o.Config.Control.ResponseTime, smooth: o.Config.Site.Smooth}
+}
+
 // playTicks plays the window of a scenario with the given allowance and
 // returns one tick per meter delivery.
 func playTicks(t *testing.T, id string, allowance scenario.Allowance, from, to time.Duration) []tick {
@@ -36,10 +48,7 @@ func playTicks(t *testing.T, id string, allowance scenario.Allowance, from, to t
 	sc.Allowance = allowance
 	var out []tick
 	_, err = scenariorun.RunWindowCommanded(sc, from, to, nil, func(o scenariorun.Observation) {
-		out = append(out, tick{at: o.Grid.Received, gridW: o.Grid.Value, batteryW: o.Battery.Value,
-			batteryAge: o.Grid.Received.Sub(o.Battery.Received), cmdW: o.CommandW, floorW: o.Config.Load.FloorW, marginW: o.Config.Control.ExportMarginW, tolW: o.Config.Control.ToleranceW,
-			freshness: o.Config.Site.Battery.MaxAge, grace: o.Config.StaleGrace,
-			bound: o.DecisionBound + o.Config.Control.ResponseTime + scenariorun.MeterEvery, response: o.Config.Control.ResponseTime, smooth: o.Config.Site.Smooth})
+		out = append(out, tickOf(o))
 	})
 	if err != nil {
 		t.Fatalf("%s: %v", id, err)
@@ -318,6 +327,12 @@ func heldAtFloor(k tick) bool {
 	return k.cmdW > 0 && math.Abs(k.cmdW-k.floorW) <= k.tolW
 }
 
+// stopped is a stop: the load's command is zero or below the floor by more than
+// the configured tolerance. A command above the floor plus tolerance is not.
+func stopped(k tick) bool {
+	return k.cmdW <= 0 || k.cmdW < k.floorW-k.tolW
+}
+
 // settledFlags marks each delivery settled when it is at least the load's
 // configured response time since the command last changed; the first
 // delivery of a run counts as settled.
@@ -346,8 +361,9 @@ func settledFlags(ticks []tick) []bool {
 //	open     held                             any        stay open
 //	open     held, previous delivery settled  settled    accrue the previous delivery's import beyond entitlement
 //	open     held, either end unsettled       -          no accrual for that interval
-//	open     below floor / zero               settled    CLOSE
+//	open     below floor - tolerance / zero   settled    CLOSE (a stop)
 //	open     grid not beyond entitlement      settled    CLOSE
+//	open     above floor + tolerance          any        stay open, no accrual (the reduction rule judges it)
 //	open     not held                         unsettled  nothing: neither accrues nor closes
 //	closed   not held                         any        nothing
 //
@@ -355,7 +371,7 @@ func settledFlags(ticks []tick) []bool {
 // the previous delivery are settled and held at the floor: the core accrues
 // unintended import only between fresh settled measurements, and an unsettled
 // delivery still shows the previous draw settling (REQ-FLOOR-HOLD-BOUND-001,
-// DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME). A command change of any size or frequency opens, closes and resets nothing.
+// DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME). Nothing but a settled stop or the end of import beyond entitlement closes a stretch; a command change of any size or frequency opens, closes and resets nothing.
 // The time bound runs from the opening delivery whether or not any delivery
 // is settled. Outlast: the stretch reached its accrued-import bound
 // (importBoundWh, zero: no bound) or its time bound at time t and is still
@@ -413,7 +429,7 @@ func spellJudge(ticks []tick, entW, importBoundWh float64, timeBound, slack time
 					deadline = d
 				}
 			}
-		case !held && settled[i]:
+		case !held && settled[i] && (stopped(k) || !(k.gridW > entW && entW < k.floorW)):
 			if open {
 				margin = min(margin, deadline.Sub(k.at))
 			}
@@ -655,6 +671,31 @@ func TestSpellOutlastRuleTable(t *testing.T) {
 	if _, _, n := spellOutlast(dip, 0, 0, time.Hour, 0); n != 1 {
 		t.Errorf("unsettled dip below the floor: %d stretches, want 1 (neither closes)", n)
 	}
+	// row: above floor + tolerance, settled, leaves the stretch open without accrual;
+	// floor -> floor+tol+1 -> floor is ONE stretch and the time bound still fires
+	var cyc []float64
+	for i := 0; i < 40; i++ {
+		if i%4 == 1 {
+			cyc = append(cyc, 1006) // floor + tolerance + 1
+		} else {
+			cyc = append(cyc, 1000)
+		}
+	}
+	cy := mk(cyc, rep(720, 40))
+	for i := range cy {
+		cy[i].response = 0 // every delivery settled
+	}
+	if i, _, n := spellOutlast(cy, 0, 0, time.Minute, 0); i < 0 || n != 1 {
+		t.Errorf("floor / above-tolerance cycling: outlasted at %d, %d opened, want caught and 1", i, n)
+	}
+	// row: floor / floor+1 W alternating, all settled, is one stretch and is caught
+	alt := mk(jc, rep(720, 40))
+	for i := range alt {
+		alt[i].response = 0
+	}
+	if i, _, n := spellOutlast(alt, 0, 0, time.Minute, 0); i < 0 || n != 1 {
+		t.Errorf("floor / floor+1 W settled: outlasted at %d, %d opened, want caught and 1", i, n)
+	}
 	// boundary exactly at each bound: time bound 60 s, no slack
 	hold := func(n int) []tick {
 		ts := mk(rep(1000, n), rep(100, n))
@@ -709,9 +750,7 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
 			var impWh float64
 			var holdTime time.Duration
 			_, err = scenariorun.RunWindowCommanded(sc, from, to, nil, func(o scenariorun.Observation) {
-				ticks = append(ticks, tick{at: o.Grid.Received, gridW: o.Grid.Value, batteryW: o.Battery.Value, cmdW: o.CommandW,
-					floorW: o.Config.Load.FloorW, bound: o.DecisionBound + o.Config.Control.ResponseTime + scenariorun.MeterEvery,
-					response: o.Config.Control.ResponseTime, smooth: o.Config.Site.Smooth})
+				ticks = append(ticks, tickOf(o))
 				// the bounds come from the configuration the run decides with
 				impWh, holdTime = o.Config.Control.FloorHoldImportWh, o.Config.Control.FloorHoldTime
 			})
@@ -756,4 +795,25 @@ func TestNonYieldingBatteryBoundedImportWindow(t *testing.T) {
 func TestNonYieldingBatteryBoundedImportWholeDay(t *testing.T) {
 	slow(t)
 	noYieldBounded(t, noYieldIDs(1, 2, 3, 4), 0, scenariorun.Day)
+}
+
+// TestHarnessTicksCarryTheConfiguredTolerance: the ticks the real run judges
+// carry the configured tolerance and floor, so a floor / floor+1 W producer is
+// one held stretch (REQ-BATTERY-SURPLUS-001.C4).
+func TestHarnessTicksCarryTheConfiguredTolerance(t *testing.T) {
+	ticks := playTicks(t, "battery-no-yield/1", scenario.SurplusOnly, surplusFrom, surplusFrom+time.Minute)
+	k := ticks[0]
+	if k.tolW <= 0 || k.floorW <= 0 {
+		t.Fatalf("tolerance %.1f W, floor %.1f W: want both configured", k.tolW, k.floorW)
+	}
+	var alt []tick
+	for i := range 40 {
+		x := k
+		x.at = k.at.Add(time.Duration(i) * 5 * time.Second)
+		x.gridW, x.cmdW, x.response = 720, k.floorW+float64(i%2), 0
+		alt = append(alt, x)
+	}
+	if i, _, n := spellOutlast(alt, 0, 0, time.Minute, 0); i < 0 || n != 1 {
+		t.Errorf("floor / floor+1 W with the configured tolerance: outlasted at %d, %d opened, want caught and 1", i, n)
+	}
 }
