@@ -5,21 +5,21 @@ title: Persistence, gap-energy, benchmark-noise and replay clauses proven only i
 status: active
 version: 2
 text: |
-  Restores 6 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour it states. Each is proven by running the program or tool, or by records that survive a restart, with positive, near-miss and boundary cases. No new behaviour: a test that exposes a defect in delivered behaviour is fixed in the same change.
+  Restores 6 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour it states. Each is proven by records that survive a restart, by the running control loop, or by running the benchmark tool, with positive, near-miss and boundary cases. No new behaviour: a test that exposes a defect in delivered behaviour is fixed in the same change.
 
-  Persistence and gap energy, proven through the restart rig of the control loop and the daemon's played accounting day (reuse; no new harness):
-  - Totals never go backwards: across repeated restarts every total resumes at its stored record, never lower, and never decreases between decisions within a run; a missing or unreadable record restarts that total from zero, reports when counting restarted, and control proceeds. A restart may resume below the last value shown, within the energy a restart may lose (owner ruling 2026-12-15).
-  - Energy across a lost-link gap: on the played day a load's link goes quiet. Positive: a gap well past the staleness bound raises the total by the device meter's increase over the gap. Near-miss: readings that stay just inside the staleness bound are counted from measurement and open no gap. Boundary: a reading aged exactly the staleness bound is stale and opens the gap. The restart gap keeps its existing proof at the loop.
-  - Unobserved energy is never solar: on the played day the gap's energy is import. Positive: with a guaranteed draw in force through every decision of the gap, import up to that draw is intended and the rest attributed. Near-miss: the guarantee lapses at a decision inside the gap, so none of the gap's import is intended. Boundary: the guarantee lapses at the first decision after the readings return, so the gap counts as covered throughout.
+  Persistence and gap energy, proven on the control loop's restart rig (reuse its rig and metered load; a new test file beside it). A one-off request reaches the loop through the same core-wrapping seam the requirement-scenario harness uses, because the daemon has no request entry until the home-automation task builds one; the played accounting day keeps its existing lost-link check as the whole-program positive.
+  - Totals never go backwards: across repeated restarts every total resumes at exactly its stored record, never lower, and the totals read between decisions never decrease within a run; a missing or unreadable record restarts that total from zero, reports when counting restarted, and control proceeds. A restart may resume below the last value shown, within the energy a restart may lose (owner ruling 2026-12-15).
+  - Energy across a lost-link gap: the load's reports stop. Positive: reports stop well past the configured loss bound, the load is lost, and when reports return the total rises by the device meter's increase over the gap. Near-miss: reports resume one step short of the loss bound, so the load is never lost, no gap opens and no interval is listed as unmetered (the stale draw is booked as import, as the staleness definition sets). Boundary: no report for exactly the loss bound counts as lost and opens the gap.
+  - Unobserved energy is never solar: the gap's energy is import. Positive: with a guaranteed draw in force through every decision of the gap, import up to that draw is intended and the rest attributed. Near-miss: the guarantee lapses at a decision inside the gap, so none of the gap's import is intended. Boundary: the guarantee lapses at the first decision after the reports return, so the gap counts as covered throughout.
 
-  Benchmark noise and replay, proven by running the benchmark tool (reuse the tool tests and their stored-score and recorded-days seams):
-  - Noise is no change: on a scenario row, a difference exactly at the configured tolerance and just under it reads no change, and just over it reads a change. The set-total row is the benchmark-footing work's, not this.
-  - Recordings separate site from control, replay half: two synthetic recordings of the same site with different recorded load draws, written to a temporary directory and read as recorded days, give identical scores, and a load that never reported is missing power, not zero. The recording half belongs to the site-recording work that builds the recorder.
-  - Replays keep timing and order: the same lines reordered in the file with unchanged receive times give the same scores; one grid line moved by one recording step changes the score; lines at the same instant keep their file order.
+  Benchmark noise and replay, proven by running the benchmark tool (reuse the tool tests, their edited stored-score seam and their recorded-days seam).
+  - Noise is no change: the tool run on edited stored scores already shows a scenario row at, under and over the tolerance reading no change, no change and a change; that test gains this requirement's citation, and one more case on a score-class row (such as net cost) shows the same at its own tolerance. The set-total row is the benchmark-footing work's, not this.
+  - Recordings separate site from control, replay half: two synthetic recordings of the same site whose recorded load draws differ, with grid readings that keep the same uncontrolled power, written to a temporary directory and read as recorded days, give identical scores; a load that never reported leaves its power missing, which scores differently from a load that reported zero. The recording half belongs to the site-recording work that builds the recorder.
+  - Replays keep timing and order: positive, a grid line moved by one recording step changes the score; near-miss, a load-draw line moved later but still before the same grid line leaves the score unchanged; boundary, swapping a load line and a grid line received at the same instant changes the score, because lines at one instant count in file order. A file whose lines are out of receipt order makes the tool fail and name the line.
 
   Every new run fits the fast target or is marked slow, per the build-checks decision. Fixtures are synthetic.
 
-  Scope boundary: the proof only. Control-behaviour criteria are covered by the requirement-scenarios task, the off-site gate by its own maintenance item, the benchmark total row by the benchmark-footing item, and the recording half by the site-recording solution.
+  Scope boundary: the proof only. Control-behaviour criteria are covered by the requirement-scenarios task, the off-site gate by its own maintenance item, the benchmark total row by the benchmark-footing item, the recording half by the site-recording solution, and a guarantee on the played day by the home-automation task.
 rationale: |
   ## Why
   The 2026-12-15 re-judge withdrew these attestations against the verification rule for requirements, and no open work covered them, so without this they would be a gap count and not work. Remediation of work that shipped short belongs in the maintenance lane.
@@ -64,4 +64,8 @@ links:
   - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
     type: justified-by
   - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
     type: uses-term
