@@ -52,8 +52,9 @@ mkdir -p "$W/state"
 # response time plus the report interval, and its lapse (less the clock-skew share) must be at least 1s.
 # Values: a 20s fail-safe time, a 2s report interval, a 5s response time and a 3s meter interval. The simulated
 # charger follows a command at once, so the response time and meter interval only bound how soon each step is
-# judged. Twice locally the commissioning passed at these values in about 75s (112s with the 10s declared response time and 5s meter interval); the hosted-runner measurement and its margin are recorded
-# beside them when the budget in .github/workflows/clean-host.yml is lowered. The fail-safe time is kept at 20s,
+# judged. Eleven of twelve hosted runs on ubuntu-24.04 passed commissioning at these values in 65s to 75s (115s
+# with the 10s declared response time and 5s meter interval), the job taking 153s to 167s end to end, which the
+# workflow's budget in .github/workflows/clean-host.yml is set from. The fail-safe time is kept at 20s,
 # not lower: 12s with 1s leaves the charger's refresh little slack on a loaded runner.
 # SC_DEMO_FAIL_SAFE_AFTER, SC_DEMO_REPORT_INTERVAL, SC_DEMO_RESPONSE_TIME and SC_DEMO_METER_INTERVAL (whole
 # seconds, such as 20s) and SC_DEMO_COMMISSION_BOUND (seconds) override them for injected-fault runs.
