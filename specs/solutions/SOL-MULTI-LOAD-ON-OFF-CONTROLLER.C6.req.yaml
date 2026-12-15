@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C6
+type: criterion
+title: The on/off kind plugs into the seam without changing its shape, and the shared rules are proven for it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The on/off kind plugs into the per-kind seam by supplying its own pieces, with no change to the seam's shape or to shared code. A kind's instruction at a level is built in one place that the core and the gate both use, and the controller does not rebuild it; each kind keeps its own state and its own configuration, neither typed to another kind; a controller writes only its own state; each row of the precedence table carries what applies it, so no switch over a rule and no panic is needed to keep it in step; and the rounding a kind applies to a level belongs to the kind's level set. The shared rules (stale data, peak-import reduction, import limit, fault, requests) are proven for this kind by the same conformance cases that prove them for the continuous kind. This is a structural solution criterion deriving from the per-kind controller decision and attests no requirement.
+links:
+  - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER
+    type: criterion-of
