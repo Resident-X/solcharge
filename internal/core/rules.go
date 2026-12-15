@@ -32,9 +32,27 @@ func (cfg Config) DrawFresh(draw site.Reading, now time.Time) bool {
 // hands them to the core (DEF-HARD-LIMIT).
 func (cfg Config) MaxW() float64 {
 	if cfg.Kind == KindOnOff {
-		return cfg.Load.OnW // its one level
+		// The configured hard limit, never the learned on draw, which a
+		// guard must be able to find above it (DEF-HARD-LIMIT).
+		if cfg.OnOff.HardLimitW > 0 {
+			return cfg.OnOff.HardLimitW
+		}
+		if cfg.OnOff.DeclaredW > 0 {
+			return cfg.OnOff.DeclaredW
+		}
+		return cfg.Load.OnW
 	}
 	return cfg.Control.MaxW
+}
+
+// CeilingW is the highest level the load runs at: its one level for an on/off
+// load (the on draw, which sits at or below [Config.MaxW]), the hard maximum
+// for any other.
+func (cfg Config) CeilingW() float64 {
+	if cfg.Kind == KindOnOff {
+		return cfg.Load.OnW
+	}
+	return cfg.MaxW()
 }
 
 // StepW is the resolution the load is commanded in: its one level for an

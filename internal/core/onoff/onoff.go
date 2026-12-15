@@ -36,6 +36,11 @@ type Config struct {
 	// device type declares, as the installation states it; it judges a start
 	// until the load has run.
 	OnW, DeclaredW float64
+	// HardLimitW is the installation's hard maximum for the load, in watts, from
+	// the configuration file (DEF-HARD-LIMIT). Nothing learned raises it, and a
+	// learned draw above it is never applied. Zero for none given, where the
+	// declared draw is the limit.
+	HardLimitW float64
 	// LearnedW is the learned on draw the caller knows of beside the state's,
 	// zero for none: the start judgement reads the state's, and this one
 	// where the state has none yet.

@@ -127,7 +127,11 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		// own configuration; the shared rules read the shared fields above.
 		cfg.Kind, cfg.Load.OnW = core.KindOnOff, floorW
 		cfg.Control = continuous.Config{} // the continuous kind's own: none for this one
-		cfg.OnOff = onoff.Config{Site: sc, OnW: floorW, DeclaredW: floorW, StartTime: t.StartTime,
+		hardW := floorW
+		if limitA > 0 && l.Variant.MinV > 0 {
+			hardW = math.Max(floorW, limitA*l.Variant.MinV) // the load's and the site's hard limit, in watts
+		}
+		cfg.OnOff = onoff.Config{Site: sc, OnW: floorW, DeclaredW: floorW, HardLimitW: hardW, StartTime: t.StartTime,
 			ExportMarginW: t.ExportMarginW, ToleranceW: t.ToleranceA * v, ResponseTime: l.ResponseTime,
 			LearnRuns: t.LearnRuns, LearnTolerance: t.LearnTolerance, FloorHoldImportWh: t.FloorHoldImportWh,
 			FloorHoldTime: t.FloorHoldTime}

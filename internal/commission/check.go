@@ -163,7 +163,7 @@ func (c *check) run() error {
 // smallest step above the floor, then evenly spread steps to the top of the
 // configured range, each a whole step of the load.
 func (c *check) levels() []float64 {
-	floor, step, top := c.cfg.Load.FloorW, c.cfg.StepW(), c.cfg.MaxW()
+	floor, step, top := c.cfg.Load.FloorW, c.cfg.StepW(), c.cfg.CeilingW()
 	if !(step > 0) {
 		return nil
 	}
@@ -534,7 +534,7 @@ func (c *check) unreached(limit string) {
 	if c.rec.Unreached != nil {
 		return
 	}
-	c.rec.Unreached = &Unreached{FromW: c.reached, ToW: c.cfg.MaxW(), Limit: limit}
+	c.rec.Unreached = &Unreached{FromW: c.reached, ToW: c.cfg.CeilingW(), Limit: limit}
 }
 
 // await polls until the load has given a draw reading received at or after
