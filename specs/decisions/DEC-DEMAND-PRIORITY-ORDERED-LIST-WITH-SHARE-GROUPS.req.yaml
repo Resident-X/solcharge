@@ -3,16 +3,18 @@ type: decision
 category: tactical
 title: Demand priority is one ordered list whose entries may be share groups with optional weights
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
-  The standing policy ranks demands as one strictly ordered list: position is the priority, so a tie cannot arise by accident. An entry is either a single demand or a share group of demands, possibly on different loads, that hold one rank together. Within a group, spare surplus is split equally by default; a member may carry a weight (default 1) to change its share, and a share a member cannot use (at its maximum, or below its minimum) goes to the others. Weights affect only spare surplus, never guaranteed draw or the energy ledger. A site battery holds a place in the same list. A group does not rotate loads: a load starts only when surplus sustains its floor alongside those running, so sharing is exact when surplus covers every member's minimum and approximate below that. A load's rank for allocation and accounting is the rank of the demand it is currently serving, so it can change between ticks. The allocator hands the ledger each load's current rank and group.
+  The standing policy ranks demands as one strictly ordered list: position is the priority, so a tie cannot arise by accident. An entry is either a single demand or a share group of demands, possibly on different loads, that hold one rank together. Within a group, spare surplus is split equally by default; a member may carry a weight (default 1) to change its share, and a share a member cannot use (at its maximum, or below its minimum) goes to the others. Weights affect only spare surplus, never guaranteed draw or the energy ledger. A site battery holds a place in the same list, alone or as a member of a share group with a weight, up to the state of charge the standing policy sets. Sharing with the battery needs no command to it: its own controller charges from whatever the site would otherwise export, so the loads of its group leave it its share by taking no more than theirs. A group does not rotate loads: a load starts only when surplus sustains its floor alongside those running, so sharing is exact when surplus covers every member's minimum and approximate below that. A load's rank for allocation and accounting is the rank of the demand it is currently serving, so it can change between ticks. The allocator hands the ledger each load's current rank and group.
 rationale: |
   ## Context
   Owner ruling. Two equal cars, or a car and a water heater the household values alike, need to share surplus without one starving the other, while a plain ordered list must stay unambiguous.
 
   ## Trade-offs
   Share groups add a concept beyond a plain list, but explicit grouping avoids accidental ties and arbitrary tie-breaks. Weights only touch spare surplus so guaranteed draw, safety and the ledger stay independent of them. Not rotating loads protects device protections (short cycling) at the cost of approximate sharing below members' minimums.
+
+  A battery in a share group lets an owner say that the car and the battery matter alike; a time-of-day target for the battery ("40% by 6pm") was not taken, because it needs a solar forecast the system does not have, and the order already says what comes first.
 
   ## Reversibility
   Configuration shape (list editing, groups, weights) is easy to change; allocation and ledger rank inputs are load-bearing.
@@ -28,6 +30,10 @@ options_considered:
     reason_rejected: two equal loads cannot share
   - option: Rotating chargers within a tier
     reason_rejected: short-cycles device protections
+  - option: A site battery only as a single entry of its own
+    reason_rejected: the owner could not say that a car and the battery matter alike, though sharing with the battery needs no command to it
+  - option: A site battery's target as a state of charge by a time of day
+    reason_rejected: needs a solar forecast the system does not have, so a cloudy afternoon leaves the battery short; the order and the threshold already say what comes first
 chosen: One strictly ordered list whose entries are single demands or share groups with optional weights affecting only spare surplus
 links:
   - target: OBL-OBJECTIVE-001.C5
@@ -35,4 +41,6 @@ links:
   - target: DEF-DEMAND
     type: uses-term
   - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-SITE-BATTERY
     type: uses-term

@@ -54,3 +54,7 @@ links:
     type: targets
   - target: JRN-SET-POLICY-001.C8
     type: targets
+  - target: REQ-BATTERY-DRAW-001.C4
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C5
+    type: targets

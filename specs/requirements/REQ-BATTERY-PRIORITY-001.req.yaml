@@ -4,9 +4,9 @@ category: functional
 title: A site battery holds its place in the priority order up to its configured state of charge
 status: active
 priority: must
-version: 1
+version: 2
 text: |
-  The system shall leave a site battery the surplus it is charging from, ahead of lower-priority demands, while its state of charge is below the threshold the standing policy sets.
+  The system shall leave a site battery the surplus it is charging from, ahead of lower-priority demands and, where it shares a rank, as its weighted share of that rank's spare surplus, while its state of charge is below the threshold the standing policy sets.
 links:
   - target: OBL-OBJECTIVE-001.C5
     type: derives-from

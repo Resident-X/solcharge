@@ -1,0 +1,12 @@
+id: REQ-BATTERY-DRAW-001.C1
+type: criterion
+title: A demand kept off the battery draws only surplus while it discharges
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While the battery is discharging, a load serving a demand the standing policy keeps off the battery draws no more than surplus sustains, whatever its grid allowance.
+links:
+  - target: REQ-BATTERY-DRAW-001
+    type: criterion-of

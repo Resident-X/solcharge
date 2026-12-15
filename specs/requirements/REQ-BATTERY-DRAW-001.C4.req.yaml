@@ -1,0 +1,12 @@
+id: REQ-BATTERY-DRAW-001.C4
+type: criterion
+title: A load held back for the battery says so
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While a load is held back because the battery is covering the site's draw, its current reason names the battery in plain words.
+links:
+  - target: REQ-BATTERY-DRAW-001
+    type: criterion-of
