@@ -428,8 +428,7 @@ func TestForcedPowerThatIsNotUsableIsNeverCommanded(t *testing.T) {
 // reached, a brief absence within the configured absence does not split the
 // session or restart the target: the load stays off when it returns in the
 // same session. (The record's reached time is pinned in ledger_sessions_test.go;
-// this is a core test of what the
-// of what the predecessor comparison for a session target cannot assert.)
+// this is a core test of what the predecessor comparison for a session target cannot assert.)
 func TestReachedTargetSurvivesABriefAbsence(t *testing.T) {
 	cfg := coretest.Cfg
 	cfg.SessionAbsence = 2 * time.Minute

@@ -576,7 +576,7 @@ func TestSessionRecordIdenticalTargetSetAgainStaysReached(t *testing.T) {
 	}
 	reachedAt := tg.ReachedAt
 	l, at = sessionRun(l, at, 1, sessionTick{available: true}) // the target lapsed
-	l, _ = sessionRun(l, at, 2, on)                             // the same target set again
+	l, _ = sessionRun(l, at, 2, on)                            // the same target set again
 	if tg := l.Open["car"].Target; tg == nil || !tg.Reached || !tg.ReachedAt.Equal(reachedAt) {
 		t.Errorf("an identical target set again: %+v, want reached at %v", tg, reachedAt)
 	}
