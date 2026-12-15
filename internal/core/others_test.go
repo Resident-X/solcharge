@@ -33,7 +33,7 @@ func steadyRise(t *testing.T, surplusW float64, others ...core.OtherLoad) float6
 	return l.D.Command.W()
 }
 
-// REQ-UNCOMMANDED-DRAW-001.C1, SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1: a
+// REQ-UNCOMMANDED-DRAW-001.C1: a
 // second load that starts to draw 1.5 kW by its own choice, uncommanded,
 // lowers what the first is offered by 1.5 kW.
 func TestUncommandedDrawOfAnotherLoadLowersTheOffer(t *testing.T) {
@@ -46,7 +46,7 @@ func TestUncommandedDrawOfAnotherLoadLowersTheOffer(t *testing.T) {
 }
 
 // REQ-UNCOMMANDED-DRAW-001.C2, REQ-NO-OVERSTATED-SURPLUS-001.C1,
-// SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1: another load commanded to 2 kW and
+// REQ-UNCOMMANDED-DRAW-001.C2: another load commanded to 2 kW and
 // measured at 1.2 kW or at 2.8 kW moves the offer by what the site shows of
 // its measured draw (1.6 kW apart), whatever it was commanded.
 func TestAnotherLoadCountsAtItsMeasuredNotItsCommandedDraw(t *testing.T) {
@@ -80,7 +80,7 @@ func firstRise(t *testing.T, other func(first time.Time) core.OtherLoad) time.Du
 	return l.Until(3*time.Minute, "")
 }
 
-// REQ-NO-OVERSTATED-SURPLUS-001.C2, SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1:
+// REQ-NO-OVERSTATED-SURPLUS-001.C2:
 // a site measurement taken while another load is mid-change justifies no
 // raise of the first; it ends no earlier than the first instant past the end
 // of the other's response time, which does count.
@@ -111,7 +111,7 @@ func TestAnotherLoadsMidChangeJustifiesNoRaise(t *testing.T) {
 	}
 }
 
-// REQ-NO-OVERSTATED-SURPLUS-001.C2, SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1:
+// REQ-NO-OVERSTATED-SURPLUS-001.C2:
 // another load's mid-change marks the site reading only, never the first
 // load's own range of draw, so the first load's cut is the same.
 func TestAnotherLoadsMidChangeLeavesTheFirstLoadsCutAlone(t *testing.T) {
