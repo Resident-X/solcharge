@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  On the benchmark's multi-load scenarios with two loads whose demands hold one rank, spare surplus is split between them equally or by their configured weights within the configured tolerance, a share one cannot use passes to the other, and neither load is started or stopped in turn to achieve the split; the benchmark reports each split and the starts and stops attributable to sharing, and fails on either breach. Out of scope: battery share groups, which the battery leaf scores.
+  On the benchmark's multi-load scenarios with two loads whose demands hold one rank, spare surplus is split between them equally or by their configured weights within the configured tolerance, a share one cannot use passes to the other, and neither load is started or stopped in turn to achieve the split; the benchmark reports each split and the starts and stops attributable to sharing, and fails on either breach. The generated scenarios include a share split just inside and one just outside the configured tolerance. Out of scope: battery share groups, which the battery leaf scores.
 links:
   - target: SOL-MULTI-LOAD-BENCH-SCENARIOS
     type: criterion-of

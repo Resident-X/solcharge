@@ -33,6 +33,8 @@ links:
     type: uses-term
   - target: SOL-MULTI-LOAD-ALLOCATOR
     type: depends-on
+  - target: SOL-MULTI-LOAD-BATTERY-RANK
+    type: depends-on
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
     class: served-statement

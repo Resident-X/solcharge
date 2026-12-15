@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  On a site with a battery, a standing policy that does not state, for each demand whose allowance entitles grid draw, whether it may draw from the battery is refused, naming each such demand by its configured name; a surplus-only demand needs no setting (REQ-BATTERY-DRAW-001.C5). While a load is held back because the battery covers the site's draw, its reason names the battery in plain words on its published state, without identifiers internal to the code or the graph, and the hold ends as the battery stops discharging or its measurement goes stale (REQ-BATTERY-DRAW-001.C4). Out of scope: Home Assistant card changes.
+  On a site with a battery, a standing policy that does not state, for each demand whose allowance entitles grid draw, whether it may draw from the battery is refused, naming each such demand by its configured name; a surplus-only demand needs no setting; the cases are one entitled demand with the setting unset (refused), the same demand with it set (accepted), and a surplus-only demand with no setting (accepted) (REQ-BATTERY-DRAW-001.C5). While a load is held back because the battery covers the site's draw, its reason names the battery in plain words on its published state, without identifiers internal to the code or the graph, and the hold ends as the battery stops discharging or its measurement goes stale, with positive, near-miss and boundary cases: the battery discharge exactly at the configured threshold and just either side of it, and the measurement just inside and just outside the configured freshness bound (REQ-BATTERY-DRAW-001.C4). Out of scope: Home Assistant card changes.
 links:
   - target: SOL-MULTI-LOAD-BATTERY-RANK
     type: criterion-of
