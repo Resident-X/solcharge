@@ -1,0 +1,30 @@
+id: DEC-SIMULATED-STATE-SURVIVES-RESTART
+type: decision
+category: tactical
+title: A simulated device's household-set state survives a restart of the run
+status: active
+version: 1
+decided_by: david
+text: |
+  A simulated device's household-set state (for example a vehicle's connection and state of charge) survives a restart of the run. It is kept apart from the site's own state, outside the repository, and a run never rewrites a real device's or the site's records.
+rationale: |
+  ## Context
+  During a long trial the host may restart. Owner choice, 2026-12-15: the household should not have to set the simulated car again. The predecessor also kept this state.
+
+  ## Trade-offs
+  Remembering costs a state record on the trial host and the chance that a stale record surprises a later run. Starting from configured values each run is simpler but loses what the household set.
+
+  ## Reversibility
+  Cheap: the record is separate and can be dropped.
+
+  ## Consequences
+  SOL-TRIAL-LIVE-SIMULATION.C3 covers the restart.
+options_considered:
+  - option: Keep and restore the state
+    reason_rejected: ""
+  - option: Start from configured values each run
+    reason_rejected: the household would have to set the simulated vehicle again after every restart
+chosen: Keep and restore the state
+links:
+  - target: REQ-LIVE-SIMULATION-001.C9
+    type: addresses

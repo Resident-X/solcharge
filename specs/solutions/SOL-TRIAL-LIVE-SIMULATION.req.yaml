@@ -1,11 +1,17 @@
 id: SOL-TRIAL-LIVE-SIMULATION
 type: deliverable
 category: solution
-title: The simulation mode runs simulated loads on a site's live measurements, with household state set from home automation and recordings kept apart
+title: The simulation mode runs simulated loads on a site's live measurements when asked, states which it is, and sets household state from home automation
 status: active
-version: 1
-text: |-
-  Run simulate on the site's live broker measurements, adding each simulated load's draw to the real grid reading as the figure control decides on, stale whenever its real source is, refusing to start on any collision with a real measurement or device, with each simulated device's household state set from home automation and on-site recordings marking which values are real.
+version: 4
+text: |
+  Run simulate on the site's live broker measurements when the installation configuration asks for it, adding each simulated load's draw to the real grid reading as the figure control decides on, stale whenever its real source is, refusing to start on any collision with a real measurement or device, with each simulated device's household state set from home automation and kept across a restart, a simulated vehicle that fills, tapers and stops as a real one does, and the run stating that it is simulated and whether its measurements are real or scripted.
+
+  Placement: extend the simulated site with a live base fed by the site link, so one component yields the combined figure; give the load snapshot a real-grid accessor so the observation carries the real and the combined readings apart (the home-automation view already publishes both); turn the home-automation publisher's receive path into a command-topic dispatcher the later household-request work reuses, ignoring retained or replayed commands; extend the simulated charger with a vehicle charge model, its settings in the simulation section of the configuration so load entries stay identical; add a pure clash check over the installation configuration, also reported by validate. Recording is a separate solution.
+
+  A scripted run publishes its view to the configured broker without needing it (the broker link retries); if it cannot read the broker password it runs without the view and says so, while a live run refuses to start. The clean-host release check and the setup docs, which now say the mode needs no broker, are updated to match. The trial example is the existing real-device example, documented rather than duplicated.
+
+  Every load in a simulate run is simulated (the only compiled protocol is OCPP, which simulate always simulates); runs mixing real and simulated loads are later work. The simulated device state file is kept apart from the site's state file and holds no credentials. A clash is any topic the run publishes to (the home-automation tree including command topics, and the discovery prefix) that equals or matches a measurement topic it reads, a simulated load carrying a broker draw binding, or the simulation state file path equal to the site's. The setup docs tell an owner trialling on a site that already runs the real system to give the trial its own home-automation base topic and node id. The combined measurement keeps the real reading's arrival time and is stale when the real reading is missing, old, non-numeric, replayed or out of its range, even where adding simulated draw would bring it back into range.
 links:
   - target: TSK-SITE-TRIAL.C1
     type: derives-from
@@ -33,10 +39,24 @@ links:
     type: targets
   - target: REQ-LIVE-SIMULATION-001.C5
     type: targets
-  - target: REQ-LIVE-SIMULATION-001.C6
-    type: targets
   - target: SOL-TRIAL-HOME-AUTOMATION-VIEW
     type: depends-on
+  - target: REQ-LIVE-SIMULATION-001.C7
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C8
+    type: targets
+  - target: DEC-SIMULATE-LIVE-IS-EXPLICIT
+    type: justified-by
+  - target: DEC-SIMULATED-STATE-SURVIVES-RESTART
+    type: justified-by
+  - target: REQ-LIVE-SIMULATION-001.C9
+    type: targets
+  - target: SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT
+    type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 51f389f8dc2e7ab693a5043537927ab5cd0d647540704ad5537cea266144deaf
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-TRIAL-LIVE-SIMULATION.C5
     class: new-condition
@@ -53,20 +73,37 @@ design_question_answers:
 interfaces:
   - internal/sitelink Site
   - internal/simsite Site SetState
-  - internal/replay and internal/realdays recording format
+  - internal/load SiteSource and Snapshot
+  - internal/simcp charge point
   - internal/config installation configuration
   - home-automation publisher
 locus:
   - marking: existing
     ref: cmd/solcharge simulate mode
   - marking: existing
-    ref: internal/simsite combined measurement on live readings
+    ref: internal/simsite
   - marking: existing
     ref: internal/sitelink
+  - marking: existing
+    ref: internal/ha
+  - marking: existing
+    ref: internal/load
+  - marking: existing
+    ref: internal/simcp
+  - marking: existing
+    ref: examples/ocpp-charger.yaml
   - marking: created
-    ref: on-site recording writer
+    ref: internal/simsite live base combining real readings with simulated draw
   - marking: created
-    ref: examples/ site-trial configuration
+    ref: internal/load real-grid accessor on the snapshot
+  - marking: created
+    ref: internal/ha command-topic dispatcher
+  - marking: created
+    ref: internal/simcp vehicle charge model
+  - marking: created
+    ref: simulated device state file
+  - marking: created
+    ref: installation configuration clash check
 plan_provenance:
   approved_plan_id: PLAN-TSK-SITE-TRIAL-1
   target: TSK-SITE-TRIAL

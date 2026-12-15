@@ -1,0 +1,15 @@
+id: SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT
+type: deliverable
+category: solution
+title: A commissioning step's baseline waits for the load's reported draw to catch up with its physical draw
+status: active
+version: 1
+text: |
+  Take the commissioning check's baseline for a step only once the load's reported draw has caught up with its physical draw, so a load that starts drawing just after its latest report is not read as drawing nothing while the site measurement already shows it. Found when a live trial's commissioning of a simulated charger failed about one run in eight at the first step: the load's report was still the earlier zero while the combined grid already included the draw. A real charger starting just after its latest sample would fail the same way. The baseline is taken when two consecutive reports agree within the configured step, or one arrives at least one report interval after the previous command or start, bounded like the existing grid wait and ending as not ready on timeout. The simulated site's grid stays the real reading plus the draw at the moment of the read. Control and the home-automation view read the same pairing and are not changed here.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

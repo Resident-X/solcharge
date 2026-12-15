@@ -1,0 +1,32 @@
+id: DEC-SIMULATE-LIVE-IS-EXPLICIT
+type: decision
+category: tactical
+title: Simulation runs on the scripted site unless live measurements are explicitly requested
+status: active
+version: 1
+decided_by: david
+text: |
+  The simulation mode runs on the scripted house and solar unless the installation configuration explicitly asks for the site's live measurements. Without the request it needs no message broker, so a first run, a demonstration and the release checks work anywhere. A run states in the home-automation view that its devices are simulated and whether its measurements are real or scripted.
+rationale: |
+  ## Context
+  Live measurements need a broker link and a real meter, but the grid topic is always configured, so the mode cannot be inferred from the configuration. Owner choice, 2026-12-15: an explicit switch, with the scripted site as the default, and a visible statement of which one is running.
+
+  ## Trade-offs
+  Explicit costs one line in the configuration for a trial. Live by default removes that line but breaks the no-broker demonstration and release checks and lets a stray run read a real meter.
+
+  ## Reversibility
+  Cheap: the default can flip later without changing the configuration of any load.
+
+  ## Consequences
+  The home-automation view states real or scripted (REQ-LIVE-SIMULATION-001.C7).
+options_considered:
+  - option: Explicit request, scripted by default
+    reason_rejected: ""
+  - option: Live by default
+    reason_rejected: needs a broker everywhere, breaking the no-broker demonstration and release checks, and lets a stray run read a real meter
+chosen: Explicit request, scripted by default
+links:
+  - target: REQ-LIVE-SIMULATION-001.C1
+    type: addresses
+  - target: REQ-LIVE-SIMULATION-001.C7
+    type: addresses

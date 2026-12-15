@@ -1,0 +1,12 @@
+id: REQ-LIVE-SIMULATION-001.C8
+type: criterion
+title: A simulated device that stores energy fills, tapers and stops as a real one does
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A simulated device that stores energy (for example a vehicle) fills as it takes energy, accepts progressively less as it nears full, and draws nothing when full. Checked by a run from part full to full, covering just below full and exactly full. The battery size and where the taper begins are configured values.
+links:
+  - target: REQ-LIVE-SIMULATION-001
+    type: criterion-of

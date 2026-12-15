@@ -1,7 +1,7 @@
 id: SOL-TRIAL-LIVE-SIMULATION.C6
 type: criterion
 title: Recordings keep real measurements apart from simulated draw
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
