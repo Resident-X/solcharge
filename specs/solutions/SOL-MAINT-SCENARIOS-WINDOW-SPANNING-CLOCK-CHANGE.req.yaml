@@ -28,3 +28,7 @@ links:
     type: targets
   - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 5274a141ca9b3511c39cefc23cad3efefc6476b2e37787db785d7496e629970c
+  gating_profile: ""
