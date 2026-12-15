@@ -388,3 +388,66 @@ func TestAStaleLoadReadingNeverStartsOrRaises(t *testing.T) {
 		}
 	})
 }
+
+// The load's reading is at least as old as its freshness bound at every
+// other decision here (DEF-STALE-MEASUREMENT), while every site measurement
+// is still paired with a load measurement: the load meter reads at each
+// other site measurement and the site is measured once per freshness bound,
+// so a decision falls exactly at the bound. Nothing but the freshness of the
+// load's own reading keeps a start or raise from happening on that
+// decision; the same surplus that raises the load at the decisions where the
+// reading is younger must not at those where it is as old as the bound or
+// older (REQ-NO-OVERSTATED-SURPLUS-001.C5 binds only while it is fresh).
+func TestALoadReadingAtOrPastItsFreshnessBoundNeverStartsOrRaises(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	// "at the bound" is aligned, so a decision falls exactly at the bound;
+	// "a second inside it" reads a second after a site measurement, so they
+	// fall a second inside it and a second either side; "past it" is a site
+	// meter slower than the bound, so they fall well past it.
+	for name, c := range map[string]struct{ site, period, offset time.Duration }{
+		"at the bound":       {p.LoadFreshness, 2 * p.LoadFreshness, 0},
+		"a second inside it": {p.LoadFreshness, 2 * p.LoadFreshness, time.Second},
+		"past it":            {p.LoadFreshness + 5*time.Second, 2 * (p.LoadFreshness + 5*time.Second), 0},
+	} {
+		period, offset := c.period, c.offset
+		t.Run(name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{MeterEvery: c.site, Load: rs.LoadModel{MeterEvery: period, MeterOffset: offset}})
+			r.SetSurplus(2000)
+			r.Run(10 * period)
+			for w := 2200.0; w < 4600; w += 300 {
+				r.SetSurplus(w)
+				r.Run(3 * period)
+			}
+			// age is how old the newest reading of the load's draw is at a time.
+			age := func(at time.Time) time.Duration {
+				since := at.Sub(r.Epoch()) - offset
+				if since < 0 {
+					return since
+				}
+				return since % period
+			}
+			var younger int
+			prev := 0.0
+			for _, c := range r.Changes() {
+				if c.W > prev {
+					if a := age(c.At); a >= p.LoadFreshness {
+						t.Errorf("raised to %v W at %v, its newest reading %v old (bound %v)", c.W, c.At.Sub(r.Epoch()), a, p.LoadFreshness)
+					} else {
+						younger++
+					}
+				}
+				prev = c.W
+			}
+			if younger < 2 {
+				t.Errorf("only %d starts or raises where the reading is younger than its bound", younger)
+			}
+			var atBound bool
+			for _, d := range r.Decisions() {
+				atBound = atBound || age(d.At) >= p.LoadFreshness
+			}
+			if !atBound {
+				t.Errorf("no decision fell where the reading was as old as its bound")
+			}
+		})
+	}
+}

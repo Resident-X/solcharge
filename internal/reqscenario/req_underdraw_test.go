@@ -89,3 +89,42 @@ func TestTaperingLoadIsNeverSwitchedOffForTakingLess(t *testing.T) {
 		tapers(t, func(float64) float64 { return 1 })
 	})
 }
+
+// JRN-SESSION-TARGET-001.C7 holds only for a load that can still take
+// energy: where the load stops taking energy for a reason other than
+// tapering towards its target, and nothing supports it, switching it off is
+// allowed and happens. A producer that never switches a load off fails these
+// cases; the tapering cases above fail one that does so for drawing less.
+func TestALoadThatTakesNoEnergyAtAllIsSwitchedOffWhenNothingSupportsIt(t *testing.T) {
+	off := func(t *testing.T, stop func(r *rs.Rig), surplusW float64) {
+		t.Helper()
+		r := settled(t, rs.Setup{}, 4000)
+		stop(r)
+		r.SetSurplus(surplusW)
+		r.Run(10 * time.Minute)
+		if r.LevelW() != 0 {
+			t.Errorf("a load that takes no energy, on a surplus of %v W, is still commanded %v W", surplusW, r.LevelW())
+		}
+	}
+	t.Run("positive", func(t *testing.T) {
+		off(t, func(r *rs.Rig) { r.StopByItself() }, 0)
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// Taking the least energy there is, a watt under its minimum draw, is
+		// still taking energy and is kept: tapering, not stopped.
+		p := rs.New(t, rs.Setup{}).Params()
+		r := settled(t, rs.Setup{}, 4000)
+		r.Cap(p.FloorW - 1)
+		r.SetSurplus(0)
+		r.Run(10 * time.Minute)
+		for _, d := range r.Delivered() {
+			if !d.Kept && d.W != 0 && d.W < p.FloorW {
+				t.Errorf("sent %v W, under its minimum draw", d.W)
+			}
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// Drawing nothing at all because it cannot take energy: unavailable.
+		off(t, func(r *rs.Rig) { r.Plug(false) }, 0)
+	})
+}
