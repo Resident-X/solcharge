@@ -137,7 +137,7 @@ is how many days to keep, a day exactly that old being kept, and unset keeps eve
 per local day under `<location>/<year>-<month>-<day>/`, finished days are compressed, and the grid, solar and battery
 readings are always recorded as real while a load's draw is recorded as real in `run` and as simulated in `simulate`,
 so a replay never takes simulated draw for what the meter saw. A simulation on its scripted site records nothing and
-says so at start. A recording that cannot be written drops lines and says so once; it never stops control. To
+says so at start. A recording that cannot be written drops lines and says so once; it never stops control. Give each run its own recording location: a plain feed file written within the last hour is taken as another run's open file and left uncompressed. To
 benchmark the recorded days, `export SOLCHARGE_REAL_DAYS=<location>`.
 
 **The simulated vehicle.** Each simulated charger carries a vehicle that charges as a real one does: its state of

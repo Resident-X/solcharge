@@ -35,6 +35,11 @@ const QueueLen = 4096
 // maxHeld is how many lines are held for a day until its first grid line.
 const maxHeld = 64
 
+// activeWindow is how recently a plain feed file must have been written for it
+// to be taken as another run's open file: compression leaves it for a later
+// pass, and a temporary compression file that new is left too.
+const activeWindow = time.Hour
+
 // Options configures a Recorder.
 type Options struct {
 	// Dir is the recording location; Retention how many days a day is kept
@@ -180,6 +185,15 @@ func (r *Recorder) write() {
 		w.put(e)
 	}
 	w.closeFile()
+	w.discardHeld()
+}
+
+// discardHeld drops each line held for a day that saw no grid line.
+func (w *writer) discardHeld() {
+	for range w.held {
+		w.r.drop("no grid reading yet")
+	}
+	w.held = nil
 }
 
 func (w *writer) today() string { return w.r.o.Clock.Now().In(w.r.o.Zone).Format(DayLayout) }
@@ -203,7 +217,8 @@ func (w *writer) put(e entry) {
 	day := e.m.Received.In(w.r.o.Zone).Format(DayLayout)
 	if day != w.day {
 		w.closeFile()
-		w.day, w.held = day, nil
+		w.discardHeld()
+		w.day = day
 	}
 	if t := w.today(); t != w.maint {
 		w.maintain()
@@ -288,17 +303,24 @@ func (w *writer) maintain() {
 			_ = os.RemoveAll(dir) // a failed removal is tried again at the next start or day
 			continue
 		}
-		compressDay(dir, w.openPath())
+		compressDay(dir, w.openPath(), w.r.o.Clock.Now())
 	}
 }
 
 // compressDay compresses each plain feed file of a finished day: to a name the
 // reader ignores, renamed into place, then the plain file removed. A plain file
 // that already has its compressed copy is removed, so no day is read twice.
-func compressDay(dir, skip string) {
+func compressDay(dir, skip string, now time.Time) {
+	stale, _ := filepath.Glob(filepath.Join(dir, ".tmp-feed*.gz"))
+	for _, t := range stale {
+		if recent(t, now) {
+			continue // another run may be writing it
+		}
+		_ = os.Remove(t) // left by a crash mid-compression
+	}
 	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
 	for _, p := range plain {
-		if p == skip {
+		if p == skip || recent(p, now) {
 			continue
 		}
 		gz := p + ".gz"
@@ -317,6 +339,13 @@ func compressDay(dir, skip string) {
 		}
 		_ = os.Remove(p)
 	}
+}
+
+// recent says the file was modified within the active window of now.
+func recent(p string, now time.Time) bool {
+	fi, err := os.Stat(p)
+	d := now.Sub(fi.ModTime())
+	return err == nil && d < activeWindow && d > -activeWindow
 }
 
 func gzipFile(src, dst string) (err error) {

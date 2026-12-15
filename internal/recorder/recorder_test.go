@@ -325,3 +325,68 @@ func waitFor(t *testing.T, ok func() bool) {
 	}
 	t.Fatal("timed out")
 }
+
+// REQ-SITE-RECORDER-001.C1: lines held for a day that never saw a grid line are
+// dropped and counted when the next day's reading arrives.
+func TestRecorderCountsHeldLinesDiscardedAtADayChange(t *testing.T) {
+	dir := t.TempDir()
+	r, _, _ := newRec(t, dir, 0, local(5, 12, 0, 0), false)
+	t0 := local(5, 12, 0, 0)
+	r.Observe(loop.Observation{Real: site.Inputs{PV: rd(4000, t0.Add(time.Second))}, Loads: []loop.LoadView{draw("ev", rd(1000, t0.Add(time.Second)))}})
+	r.Observe(obs(rd(-100, local(6, 12, 0, 0))))
+	r.Close()
+	if got := r.Dropped(); got != 2 {
+		t.Errorf("dropped %d, want the 2 held lines", got)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: a plain feed file modified recently is another
+// run's open file and is not compressed; an old one is.
+func TestRecorderLeavesARecentlyModifiedPlainFeedFileUncompressed(t *testing.T) {
+	dir := t.TempDir()
+	fresh := writeDay(t, dir, "2026-03-03", "feed-live.jsonl")
+	aged := writeDay(t, dir, "2026-03-03", "feed-done.jsonl")
+	now := local(5, 12, 0, 0)
+	if err := os.Chtimes(fresh, now.Add(-10*time.Minute), now.Add(-10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(aged, now.Add(-2*time.Hour), now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	r, _, _ := newRec(t, dir, 0, now, false)
+	r.Close()
+	if !exists(fresh) || exists(fresh+".gz") {
+		t.Error("a recently modified plain file was compressed")
+	}
+	if exists(aged) || !exists(aged+".gz") {
+		t.Error("an old plain file was not compressed")
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: a temporary compression file left by a crash is
+// removed; one written recently is left.
+func TestRecorderRemovesStaleTemporaryCompressionFiles(t *testing.T) {
+	dir := t.TempDir()
+	day := filepath.Join(dir, "2026-03-03")
+	if err := os.MkdirAll(day, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := local(5, 12, 0, 0)
+	stale, live := filepath.Join(day, ".tmp-feed-old.gz"), filepath.Join(day, ".tmp-feed-new.gz")
+	for p, age := range map[string]time.Duration{stale: 3 * time.Hour, live: time.Minute} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, _, _ := newRec(t, dir, 0, now, false)
+	r.Close()
+	if exists(stale) {
+		t.Error("a stale temporary file was kept")
+	}
+	if !exists(live) {
+		t.Error("a recent temporary file was removed")
+	}
+}
