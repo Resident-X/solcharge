@@ -1,0 +1,23 @@
+id: EVD-TSK-SITE-TRIAL-C1-DEMONSTRATION
+type: evidence
+title: demonstration evidence for TSK-SITE-TRIAL.C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-15T13:31:00Z"
+valid_until: until-superseded
+artifact:
+  kind: inline
+text: |
+  One-off demonstration at the owner's site, run on the released build of main at the artifact version, in live-simulation mode beside the predecessor, which was left untouched. Under the recorded-feed replay rule, the site's measurements were an exact real-time replay of about two and a half hours of a recorded sunny afternoon of the site's own live feed (grid and solar messages, bytes unchanged, at their recorded spacing), published where the predecessor and its recorder never read it.
+
+  What was shown:
+  - Commissioning refused to pass while no site measurement was arriving, then passed once the feed flowed: the simulated charger followed every commanded step, its fail-safe engaged when refreshing stopped, and the reported and measured energy agreed.
+  - The site's grid, solar and surplus measurements, their freshness, the run mode (simulated devices on real site measurements) and the simulated charger's draw were shown in the home-automation system. The simulated vehicle was set as connected from the home-automation system, and its state of charge rose there as it charged.
+  - The simulated charger, controlled in real time, started and ramped up to use the surplus, keeping the grid just short of export with no import. It cut back at once each time a cloud in the recording collapsed the export, and rose again once the surplus had lasted. It stepped down with the fading sun, fell to its floor when the house began to import, and stopped after a few minutes of import at the floor. It then stayed stopped through flickering low export without flapping, and was held off once the replay ended and the measurements went stale.
+
+  Minute-by-minute samples of the home-automation states and the run's log were kept privately by the owner and are not in the repository.
+links:
+  - target: TSK-SITE-TRIAL.C1
+    type: satisfies
