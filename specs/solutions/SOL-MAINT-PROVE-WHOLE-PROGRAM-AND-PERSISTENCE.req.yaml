@@ -1,25 +1,43 @@
 id: SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE
 type: deliverable
 category: solution
-title: The program-level, restart and mechanical-gate clauses proven only inside their packages are proven by running the program
+title: Persistence, gap-energy, benchmark-noise and replay clauses proven only inside their packages are proven by running the program or tool
 status: active
-version: 1
-text: |-
-  Restores 7 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (OBL-LOCAL-CORE-001.C3, REQ-BENCH-COMPARE-001.C2, REQ-RECORDS-PERSIST-001.C2, REQ-SITE-RECORDER-001.C1, REQ-SITE-RECORDER-001.C2, REQ-UNOBSERVED-ENERGY-001.C1, REQ-UNOBSERVED-ENERGY-001.C2). Whole-program, persistence and standing-obligation criteria withdrawn from attestation are proven by running the program or tool (the daemon's played day, the benchmark, the recorder and replay tool), by records that survive a restart, and by a mechanical gate that fails on the violation, so they can be attested again. No new behaviour: a test or demonstration that exposes a defect is fixed in the same change, and a criterion leaves this work once it is attested on that proof.
+version: 2
+text: |
+  Restores 6 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour it states. Each is proven by running the program or tool, or by records that survive a restart, with positive, near-miss and boundary cases. No new behaviour: a test that exposes a defect in delivered behaviour is fixed in the same change.
 
-  Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task.
-rationale: |-
+  Persistence and gap energy, proven through the restart rig of the control loop and the daemon's played accounting day (reuse; no new harness):
+  - Totals never go backwards: across repeated restarts every total resumes at its stored record, never lower, and never decreases between decisions within a run; a missing or unreadable record restarts that total from zero, reports when counting restarted, and control proceeds. A restart may resume below the last value shown, within the energy a restart may lose (owner ruling 2026-12-15).
+  - Energy across a lost-link gap: on the played day a load's link goes quiet. Positive: a gap well past the staleness bound raises the total by the device meter's increase over the gap. Near-miss: readings that stay just inside the staleness bound are counted from measurement and open no gap. Boundary: a reading aged exactly the staleness bound is stale and opens the gap. The restart gap keeps its existing proof at the loop.
+  - Unobserved energy is never solar: on the played day the gap's energy is import. Positive: with a guaranteed draw in force through every decision of the gap, import up to that draw is intended and the rest attributed. Near-miss: the guarantee lapses at a decision inside the gap, so none of the gap's import is intended. Boundary: the guarantee lapses at the first decision after the readings return, so the gap counts as covered throughout.
+
+  Benchmark noise and replay, proven by running the benchmark tool (reuse the tool tests and their stored-score and recorded-days seams):
+  - Noise is no change: on a scenario row, a difference exactly at the configured tolerance and just under it reads no change, and just over it reads a change. The set-total row is the benchmark-footing work's, not this.
+  - Recordings separate site from control, replay half: two synthetic recordings of the same site with different recorded load draws, written to a temporary directory and read as recorded days, give identical scores, and a load that never reported is missing power, not zero. The recording half belongs to the site-recording work that builds the recorder.
+  - Replays keep timing and order: the same lines reordered in the file with unchanged receive times give the same scores; one grid line moved by one recording step changes the score; lines at the same instant keep their file order.
+
+  Every new run fits the fast target or is marked slow, per the build-checks decision. Fixtures are synthetic.
+
+  Scope boundary: the proof only. Control-behaviour criteria are covered by the requirement-scenarios task, the off-site gate by its own maintenance item, the benchmark total row by the benchmark-footing item, and the recording half by the site-recording solution.
+rationale: |
   ## Why
   The 2026-12-15 re-judge withdrew these attestations against the verification rule for requirements, and no open work covered them, so without this they would be a gap count and not work. Remediation of work that shipped short belongs in the maintenance lane.
 
   ## Judged shortfalls
-  - OBL-LOCAL-CORE-001.C3: The named gate only fails on an unlisted outbound dial; it does not fail on an off-site feature that blocks the core or overrides it, and the attestation itself leaves those clauses to review.
   - REQ-BENCH-COMPARE-001.C2: Tolerance edge cases are proven only on bench.Compare inside the implementing package; the tool run shows only the zero-difference case, so the near-miss and boundary are not proven through running the tool.
   - REQ-RECORDS-PERSIST-001.C2: The restart-from-zero clause is proven through a restart in internal/loop/persist_test.go::TestLostRecordRestartsCountingVisibly, but the 'only increases' clause rests on core unit tests (ledger_gaps_test.go neverBack) and TestRestartLosesAtMostTheWriteInterval shows totals can fall back across a restart; no persistence test shows totals never decrease across restarts.
   - REQ-SITE-RECORDER-001.C1: Proof is unit tests on realdays.UncontrolledPower on hand-written lines; the recorder and replay tool are never run, which is the outside for this kind of behaviour.
   - REQ-SITE-RECORDER-001.C2: The proof is an in-package unit test of the replay scheduler, not a run of the replay tool or benchmark.
   - REQ-UNOBSERVED-ENERGY-001.C1: Restart gap is proven at the loop (internal/loop/persist_test.go::TestRestartWithMeteredDeviceTakesGapEnergyFromTheMeter), but the lost-link gap rests only on core unit tests (ledger_gaps_test.go), and there are no near-miss or boundary gap cases at the outside.
   - REQ-UNOBSERVED-ENERGY-001.C2: The in-force-throughout clause rests on core package unit tests; the daemon-played day never exercises a guarantee that lapses inside the gap.
+
+  ## Split (2026-12-15)
+  The readiness pass found three independently provable parts. The off-site gate (an off-site feature never blocks or overrides the core) moved to its own maintenance item, because its override and failure clauses need the policy and request entry the home-automation task builds. The recording half of REQ-SITE-RECORDER-001.C1 moved to the site-recording solution, which builds the recorder. The set-total row of REQ-BENCH-COMPARE-001.C2 stays with the benchmark-footing item, which changes how a total is judged against noise.
+
+  ## Rejected
+  - New core unit tests: inside the behaviour, the proof that was withdrawn.
+  - A new end-to-end harness: the restart rig, the played accounting day and the benchmark tool tests already reach the outside of each behaviour.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -27,8 +45,6 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
-  - target: OBL-LOCAL-CORE-001.C3
-    type: targets
   - target: REQ-BENCH-COMPARE-001.C2
     type: targets
   - target: REQ-RECORDS-PERSIST-001.C2
@@ -41,3 +57,11 @@ links:
     type: targets
   - target: REQ-UNOBSERVED-ENERGY-001.C2
     type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
+    type: justified-by
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term

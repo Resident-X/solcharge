@@ -13,3 +13,5 @@ links:
     type: targets
   - target: SOL-TRIAL-LIVE-SIMULATION
     type: depends-on
+  - target: REQ-SITE-RECORDER-001.C1
+    type: targets
