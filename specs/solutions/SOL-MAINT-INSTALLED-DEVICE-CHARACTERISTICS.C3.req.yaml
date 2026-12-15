@@ -1,0 +1,12 @@
+id: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C3
+type: criterion
+title: A load's floor may be raised above its declared minimum
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load's entry accepts an optional floor above its device type's declared minimum, not above its hard limit and on its step; control never commands the load below it. A floor below the declared minimum, above the hard limit or off the step is refused. Scope: configuration and control's floor. Out of scope: lowering a floor.
+links:
+  - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS
+    type: criterion-of

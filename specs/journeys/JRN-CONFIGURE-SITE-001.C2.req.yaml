@@ -6,7 +6,7 @@ version: 2
 measurement_type: binary
 verification: demonstration
 text: |
-  The installer can run a check per load that commands it and reports whether its measured response matches what is declared for it: its device type's declaration, with any response time its installation configuration states in its place.
+  The installer can run a check per load that commands it and reports whether its measured response matches what is declared for it: its device type's declaration, with any response time or resolution its installation configuration states in its place.
 links:
   - target: JRN-CONFIGURE-SITE-001
     type: criterion-of

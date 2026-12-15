@@ -1,0 +1,34 @@
+id: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS
+type: deliverable
+category: solution
+title: The charger declaration holds only what every charger shares, and the installation states its device's response time, resolution and floor
+status: active
+version: 1
+text: |
+  Restores what commissioning promises an installer (REQ-COMMISSIONING-CHECK-001.C4: every mismatch comes with a proposal the installer can adopt) and lets the installation describe its own device (JRN-CONFIGURE-SITE-001.C8, REQ-DEVICE-DECLARATION-001.C3, DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES). Today the compiled charger declaration models one class of charger: a fixed ceiling refuses larger single-phase chargers, a half-amp step forces finer chargers coarse, and a fixed response time means a charger and car that follow more slowly fail commissioning with nothing to adopt, while a fast device waits the full declared time on every commissioning step. A charger that needs a higher minimum current than the standard's cannot be described either, although raising a floor only tightens.
+
+  Approach: the charger declaration keeps only what every charger shares. Its floor stays the signalling standard's lowest current, its ceiling becomes the most the standard's signalling can express, and each declared value carries a comment naming its ground (standard, protocol or driver); the load's required hard limit is what bounds it. A load's entry in the installation configuration gains an optional response time and resolution, either way from the declared defaults, and an optional raised floor. Wherever the declared response time or resolution is read today (configuration validation of the fail-safe time against response time plus report interval, the step multiple, control's change confirmation, not-following judgement and command rounding, and the commissioning check's per-step wait and resolution test) the load's stated value is read instead, falling back to the declaration. The commissioning check proposes a response time from the worst measured response plus a configured margin, a resolution from the steps the load was seen to honour, and a floor where the load draws only from a higher level; each is adopted like any other proposal. Run-time observation still only tightens (REQ-OBSERVED-ONLY-TIGHTENS-001). The simulated site's meter read interval, today a constant of the simulation mode, becomes a setting of the simulated site so a trial can match the real meter.
+
+  The clean-host demonstration then states a short response time and meter interval in its configuration exactly as an installer of a fast device would; the artefact gains no test mode. Expected effect, from the measured breakdown: the commissioning sweep falls from about 115 s to about 30 s and the clean-host run to about 90-100 s; runner setup, release build and container start (about 60 s) are out of scope. The installer documentation names each new key and how commissioning proposes it. Out of scope: per-load report intervals, a multi-phase variant (REQ-MULTI-PHASE-LOAD-001), and any loosening of a limit or protection.
+rationale: |
+  ## Why
+  The charger declaration fixed values that belong to the installed charger and car, so sites with a larger, finer or slower charger could not be configured or commissioned. Grounding the declaration in the standard and letting the installation state its device's characteristics fixes those sites and, as a consequence, removes most of the clean-host demonstration's wait without a test-only mode.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C4
+    type: targets
+  - target: REQ-DEVICE-DECLARATION-001.C3
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: justified-by

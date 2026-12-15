@@ -1,12 +1,12 @@
 id: JRN-CONFIGURE-SITE-001.C8
 type: criterion
-title: The installer states how quickly the installed device responds
+title: The installer states how quickly and finely the installed device responds
 status: active
 version: 1
 measurement_type: binary
 verification: test
 text: |
-  A load whose installed device follows commands more slowly or more quickly than its device type declares can be configured with its own response time, and is controlled on that time once a passed commissioning check has seen the load follow within it.
+  A load whose installed device follows commands more slowly or more quickly, or in finer or coarser steps, than its device type declares can be configured with its own response time and resolution, and is controlled on them once a passed commissioning check has seen the load behave within them.
 links:
   - target: JRN-CONFIGURE-SITE-001
     type: criterion-of

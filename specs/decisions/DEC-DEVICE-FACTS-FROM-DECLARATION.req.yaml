@@ -40,5 +40,3 @@ links:
     type: addresses
   - target: JRN-CONFIGURE-SITE-001.C6
     type: addresses
-attributes:
-  deprecation_reason: 'Superseded by DEC-INSTALLATION-STATES-ITS-DEVICE-RESPONSE: response time is a characteristic the installation states, not a tighten-only limit'

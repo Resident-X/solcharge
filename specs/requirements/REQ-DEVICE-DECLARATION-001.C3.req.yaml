@@ -1,0 +1,12 @@
+id: REQ-DEVICE-DECLARATION-001.C3
+type: criterion
+title: A declaration's bounds hold for every device of its type
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Every limit, protection and fail-safe bound a device type declares holds for every device the type can drive, grounded in its protocol, the standard its devices follow or its own driver, with that ground recorded beside the value; no installation's device is refused a range the standard allows it.
+links:
+  - target: REQ-DEVICE-DECLARATION-001
+    type: criterion-of

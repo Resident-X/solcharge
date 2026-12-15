@@ -1,0 +1,12 @@
+id: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C1
+type: criterion
+title: A load's stated response time and resolution replace the declared ones wherever they are used
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load's entry in the installation configuration accepts an optional response time and an optional resolution, either finer or coarser, slower or faster than its device type declares. When given, the fail-safe time validation, the step multiple, control's change confirmation, not-following judgement and command rounding, and the commissioning check all use them in place of the declared values; when absent they use the declared values unchanged. A zero, negative or malformed value is refused with the key named, and a fail-safe time not longer than the stated response time plus the report interval is refused. The installer documentation names both keys. Scope: configuration reading and validation, and every reader of the declared response time and resolution. Out of scope: other declared values.
+links:
+  - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS
+    type: criterion-of

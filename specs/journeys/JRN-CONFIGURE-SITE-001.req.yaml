@@ -9,7 +9,7 @@ text: |
   An installer sets the system up at a site, or adds a controlled load to it.
 
   Main success scenario:
-  1. The installer describes the installation in the local configuration: its measurements, and its controlled loads with their device types, their hard limits and, where the installed device differs from its device type's default, how quickly it responds.
+  1. The installer describes the installation in the local configuration: its measurements, and its controlled loads with their device types, their hard limits and, where the installed device differs from its device type's defaults, how quickly and in what steps it responds.
   2. The system validates the configuration and refuses to start control on one that is invalid, naming each problem.
   3. The system connects to each load through its device type's control interface and confirms it can read the load's state and measured draw.
   4. The installer runs a commissioning check that confirms each load responds to commands as declared for it.

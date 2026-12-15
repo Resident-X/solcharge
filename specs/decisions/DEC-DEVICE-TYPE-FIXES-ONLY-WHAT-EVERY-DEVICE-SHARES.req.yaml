@@ -1,0 +1,63 @@
+id: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+type: decision
+category: tactical
+title: A device type fixes only what every device it drives shares; the installation states its device's limits, which only tighten, and its characteristics, confirmed by commissioning
+status: active
+version: 1
+decided_by: david
+text: |
+  A device type's declaration fixes only what holds for every device the type can drive: what its protocol, the standard its devices follow and its own driver guarantee. That is its control shape and unit, the commandable range the standard allows (the lowest level any such device can run at and the most its control can express), the fail-safe it relies on and the longest that may take to engage, the device protections every such device needs, and the states and measurements it reports. Everything that differs between devices of the type belongs to the installation, in one of two kinds.
+
+  Limits and protections of the installed device bound what the load may be commanded to do: its hard limits (the most the device and its circuit may carry), a floor above the declared lowest level, a coarser step, added device protections, and a shorter fail-safe lapse. They come only from the installation configuration and may only tighten the declaration. Because the declared range is the standard's, not one appliance's, it is the hard limit, required and without a default, that bounds each load.
+
+  Characteristics of the installed device describe how it behaves rather than bound it: how quickly it follows a command, and the finest step it honours. These depend on the particular appliance at the site; for a charger they depend on the car as well as the charger. The declared values are defaults, and the installation configuration may state the load's own in either direction. Like any configuration change, a stated characteristic is used only once a passed commissioning check has seen the load behave within it.
+
+  Commissioning measures each load and offers every difference from what is declared for it as a proposed change, which the installer adopts in one step through the installer's own access to the installation, never through the home-automation interface. A proposal never loosens a limit or protection, whether the device type declares it or the installer set it; it may state a characteristic in either direction when the measurement supports it. An adopted change is recorded in the installation configuration, so the configuration keeps describing the site. Commissioning results and proposals are readable by tools as well as people. For a device type described by a device profile, the installer also writes the declaration, so against loosening the site rests on the hard limits in the installation configuration and on commissioning. At run time the system adopts an observed characteristic only where it tightens how the load is commanded.
+rationale: |
+  ## Context
+  The superseded decision let configuration only tighten every declared value, which made each compiled declaration a model of one appliance. Checked against what grounds each value of the first compiled type, a charger, only some hold for every charger: the lowest current comes from the vehicle-charging signalling standard, below which a car will not charge, and a charger needs no device protections. Others were choices for one class of appliance: a ceiling that refuses larger single-phase chargers, a half-amp step that neither the protocol nor the standard fixes, and a response time carried over from the predecessor's unmeasured settle allowance, which the predecessor then calibrated per charger. Under tighten-only, a slow car or a finer charger has no proposal it may adopt, and a larger charger cannot be configured at all. The fail-safe lapse is different again: for a device whose driver installs the fail-safe, how soon it engages is a safety choice of how long a load may keep its last command once control goes silent, so it stays a declared bound the installation may only shorten.
+  ## Trade-offs
+  Declaring the standard's range rather than one appliance's moves the bound on each load onto its hard limit; that limit is already required, has no default and comes only from the installation configuration, so an installer cannot omit it. A stated characteristic that is optimistic costs responsiveness, not safety: a load is raised only after it is seen to follow its last change (OBL-SAFETY-001.C2), so a device that later follows more slowly than stated, such as a different car on the same charger, is held until it follows; a device that rounds a finer step up is seen doing so and commanded more coarsely (REQ-OBSERVED-ONLY-TIGHTENS-001).
+  ## Reversibility
+  Narrowing a declaration later refuses configurations that use the wider range; returning to tighten-only for a characteristic removes one configuration value per load, and the loads using it need commissioning again.
+  ## Consequences
+  Each declared value is grounded in its protocol, standard or driver, and the reason is recorded beside it. The installation configuration gains a per-load response time and step resolution, and a floor that may be raised. Commissioning proposes characteristics from what it measures. A demonstration with a fast simulated device states its short response time exactly as an installer of a fast device would, with no mode that knows it is being tested.
+options_considered:
+  - option: Declarations hold only what every device of the type shares; installation limits and protections tighten only; installed-device characteristics are declared defaults the configuration restates either way, used once commissioning confirms them; commissioning proposes and the installer adopts in one step; run-time adoption only when tightening
+    reason_rejected: ""
+  - option: Each declaration models one class of appliance and configuration only tightens it
+    reason_rejected: A device outside that class, such as a larger, finer or slower charger, can never be configured or pass commissioning, and has no proposal it may adopt.
+  - option: A variant per appliance class (for example per charger rating)
+    reason_rejected: Every new appliance needs a maintainer change, and a characteristic such as response time depends on the car as much as the charger, so no variant can name it.
+  - option: Describe protocol devices such as a charger by a device profile
+    reason_rejected: A profile maps message-broker topics onto roles and cannot compute, so a protocol device needs a compiled driver (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES); what varies per site is a few values, not the mapping.
+  - option: Accept a stated characteristic without commissioning seeing it
+    reason_rejected: A value the device does not achieve would go unchecked until control misjudged the load; commissioning already watches every step, so confirming costs nothing extra.
+  - option: A faster timing mode used only when the system is simulated or tested
+    reason_rejected: The artefact would behave differently when it knows it is being tested, so a demonstration would no longer prove what an installer runs.
+  - option: Commissioning only reports; the installer edits the configuration by hand
+    reason_rejected: Slow to iterate during setup and gains nothing, since the safeguard is that the installer decides, not that they type it.
+  - option: Apply measured values automatically within bounds
+    reason_rejected: A measured value such as a meter scale or a finer step can loosen what bounds raises without the installer, against OBL-SAFETY-001.C3.
+  - option: Adopt proposals through the home-automation interface
+    reason_rejected: Anyone with home-automation access could then change device characteristics, against hard limits coming only from the installation configuration.
+  - option: Probe every variant at each connection
+    reason_rejected: A fail-safe that is accepted but not honoured is only caught by watching it engage, which is commissioning.
+chosen: Declarations hold only what every device of the type shares; installation limits and protections tighten only; installed-device characteristics are declared defaults the configuration restates either way, used once commissioning confirms them; commissioning proposes and the installer adopts in one step; run-time adoption only when tightening
+links:
+  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
+    type: supersedes
+  - target: OBL-SAFETY-001.C2
+    type: addresses
+  - target: OBL-SAFETY-001.C3
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C2
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C4
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C5
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C6
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: addresses
