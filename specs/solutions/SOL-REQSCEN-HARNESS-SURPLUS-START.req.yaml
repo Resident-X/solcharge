@@ -61,6 +61,10 @@ links:
     type: justified-by
   - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 589119bf3a1dbe1bdb87c7bc9a8888bb2544eba952377ecd58f520bbfa8b6112
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-REQSCEN-HARNESS-SURPLUS-START.C3
     class: whole-set
