@@ -153,7 +153,16 @@ type relRig struct {
 
 const relHouseW = 400
 
-func newRelRig(t *testing.T, tuning string, start time.Time) *relRig {
+// relOpt extends the rig's site for one walk, without a second harness: load
+// holds extra lines of the load's stanza (any key of a load entry, indented as
+// the example's are) and sim sets the simulated charge point up (any of its
+// settings) before the artefact first meets it.
+type relOpt struct {
+	load string
+	sim  func(*simcp.ChargePoint)
+}
+
+func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *relRig {
 	t.Helper()
 	passwordSet(t)
 	if start.IsZero() {
@@ -181,6 +190,15 @@ func newRelRig(t *testing.T, tuning string, start time.Time) *relRig {
 		}
 		cfg = strings.Replace(cfg, e[0], e[1], 1)
 	}
+	for _, o := range opts {
+		const at = "    pause_method: zero-limit\n"
+		if o.load != "" {
+			if !strings.Contains(cfg, at) {
+				t.Fatalf("the example has no %q", at)
+			}
+			cfg = strings.Replace(cfg, at, at+o.load, 1)
+		}
+	}
 	if tuning != "" {
 		i := strings.Index(cfg, "\n# tuning:")
 		body := strings.Replace(cfg[i:], "\n# tuning:", "\ntuning:", 1)
@@ -204,6 +222,11 @@ func newRelRig(t *testing.T, tuning string, start time.Time) *relRig {
 	r.solar = func(time.Time) float64 { return 0 }
 	r.site.SetSolar(func(at time.Time) float64 { return r.solar(at) })
 	r.cp = simcp.New(simcp.Options{URL: "ws://127.0.0.1:" + port + "/ocpp", ID: "wallbox", Clock: r.vclk, MaxA: 32, MinA: 6})
+	for _, o := range opts {
+		if o.sim != nil {
+			o.sim(r.cp)
+		}
+	}
 	r.site.Register(r.cp)
 	r.cp.Plug(true)
 	r.tap = &relTap{clk: r.vclk}
