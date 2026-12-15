@@ -44,24 +44,27 @@ var syntheticAttribution = map[parity.Difference]string{
 	// Import above the site's import limit reduces the load to off where the
 	// predecessor held its floor.
 	{Binding: core.BindingImportCap, Direction: parity.Below, Hold: string(HoldStopDelay), Measured: parity.RunAny}: importLimitCutsToOff,
-	// Where a load's link is established again the core commands it to its
-	// floor at once, and holds it there until its draw is confirmed; the
-	// predecessor sent nothing at re-establishment.
-	{Binding: core.BindingLost, Direction: parity.Above, Hold: string(HoldOther), Measured: parity.RunAny}: linkEstablishmentCommandsFloor,
+	// The core commands a load's floor at once where the load is regained (a
+	// first link, a re-link, or a regain after silence) and holds it until its
+	// draw is confirmed; the predecessor, judging the charger itself, holds it
+	// off for its own reason: stale site data, or its start delay.
+	{Binding: core.BindingLost, Direction: parity.Above, Hold: string(HoldStale), Measured: parity.RunAny}:      linkEstablishmentCommandsFloor,
+	{Binding: core.BindingLost, Direction: parity.Above, Hold: string(HoldStartDelay), Measured: parity.RunAny}: linkEstablishmentCommandsFloor,
 }
 
-// syntheticFullAttribution is the full day's: the short day's, and a start the
-// predecessor's start delay still held back, where the core's persisted
-// surplus, counted to the latest site measurement, had come.
-var syntheticFullAttribution = func() map[parity.Difference]string {
-	m := map[parity.Difference]string{
-		{Binding: core.BindingHysteresis, Direction: parity.Above, Hold: string(HoldStartDelay), Measured: parity.RunAny}: persisted,
-	}
-	for k, v := range syntheticAttribution {
-		m[k] = v
-	}
-	return m
-}()
+// syntheticFullAttribution is the full day's, holding only what that day
+// uses: a rise the predecessor's evidence rule still held, a start its start
+// delay still held back (where the core's persisted surplus, counted to the
+// latest site measurement, had come), the import limit cutting a load to off,
+// and a regained load's floor where the predecessor held off for its start
+// delay or because the surplus did not sustain its floor.
+var syntheticFullAttribution = map[parity.Difference]string{
+	{Binding: core.BindingHysteresis, Direction: parity.Above, Hold: string(HoldEvidence), Measured: parity.RunAny}:   afterResponse,
+	{Binding: core.BindingHysteresis, Direction: parity.Above, Hold: string(HoldStartDelay), Measured: parity.RunAny}: persisted,
+	{Binding: core.BindingImportCap, Direction: parity.Below, Hold: string(HoldStopDelay), Measured: parity.RunAny}:   importLimitCutsToOff,
+	{Binding: core.BindingLost, Direction: parity.Above, Hold: string(HoldBelowFloor), Measured: parity.RunAny}:       linkEstablishmentCommandsFloor,
+	{Binding: core.BindingLost, Direction: parity.Above, Hold: string(HoldStartDelay), Measured: parity.RunAny}:       linkEstablishmentCommandsFloor,
+}
 
 const (
 	importLimitCutsToOff           = "import-limit-cuts-to-off"
@@ -259,7 +262,9 @@ func TestSyntheticFullDayCommandsMatchThePredecessor(t *testing.T) {
 		t.Skip("slow: replays a full scripted day; runs in the daily full run and on demand")
 	}
 	d := readSyntheticDay(t, syntheticFullDayFile)
-	t.Run("full", func(t *testing.T) { replaySyntheticDay(t, syntheticHarness(syntheticFullAttribution), d) })
+	h := syntheticHarness(syntheticFullAttribution)
+	t.Run("full", func(t *testing.T) { replaySyntheticDay(t, h, d) })
+	h.CheckAttributionUsed(t)
 }
 
 // replayed is what a replay of the day through a harness of its own reports,
