@@ -48,3 +48,7 @@ links:
     type: justified-by
   - target: DEF-STALE-MEASUREMENT
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: e37b5c6bf93bd7607461b659c5455987dec3ed33ef73dc0660420977327b7a47
+  gating_profile: ""
