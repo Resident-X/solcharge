@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: The requirement-scenario harness, and black-box scenarios for freshness, sustained surplus, starts and raises
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Builds the one requirement-scenario harness (own vocabulary, received-command boundary, safety check on every step, configuration through the real path, closed-loop simulated load, import guard) and proves the freshness, sustained-surplus, start and raise clauses with positive, near-miss and boundary scenarios.
+
+  Placement (settled): the harness reuses the seams the day runner already wires together and adds none to production code. It drives the loop with the independent safety check as its step, over the real command gate, on the one simulated site, with configuration read through the real configuration path, and restarts through the loop's state directory. The closed-loop simulated load extends the simulated site's existing load driver with the response, metering-cadence, metering-offset and source-clock-offset behaviours the clauses need; the core's own test load is left as it is, because it decides below the gate and off the simulated site and so cannot carry received-command scenarios. The harness package exports an API that carries no core, load or configuration type, and the scenario files live in the package's external test package, so the import guard alone proves they name nothing of the core. Exactly one file of the harness imports the core, the gate, the loop, the configuration and the simulated site. The harness's package documentation lists its vocabulary and its case-table convention, since later scenario leaves are built from it. Clauses already attested on unit tests stay in scope: they are re-judged against these scenarios.
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
