@@ -1,0 +1,109 @@
+id: SOL-MULTI-LOAD-ALLOCATOR
+type: deliverable
+category: solution
+title: Surplus is shared across loads by demand rank and share groups, with guaranteed draw first and import attributed by rank
+status: active
+version: 1
+text: |-
+  Add the cross-load allocator: guaranteed draw is fed from surplus first, spare surplus follows the ordered priority list and its weighted share groups, surplus passes on and lower ranks give way without rotation, reductions follow rank, allowances stay with their own load, the site limit holds with a load lost, and import is attributed by rank.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL.C4
+    type: derives-from
+  - target: TSK-MULTI-LOAD-CONTROL.C1
+    type: derives-from
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C4
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C3
+    type: targets
+  - target: DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME
+    type: justified-by
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
+    type: justified-by
+  - target: DEC-ONE-SCHEDULER-FOR-ALL-SITE-LOADS
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-HARD-LIMIT
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: REQ-SURPLUS-PASSES-ON-001.C1
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: targets
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001.C1
+    type: targets
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001.C2
+    type: targets
+  - target: REQ-ENTITLEMENT-OWN-LOAD-001.C1
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C3
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C1
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C2
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C3
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C5
+    type: targets
+  - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER
+    type: depends-on
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C3
+    class: new-condition
+  - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C3
+    class: whole-set
+  - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C1
+    class: served-statement
+  - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C4
+    class: existing-capability
+  - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C1
+    class: consumer-intent
+  - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C1
+    class: consumer-self-sufficiency
+interfaces:
+  - core.Decide decision boundary
+  - energy ledger
+  - per-kind controller seam
+  - standing-policy configuration
+locus:
+  - marking: created
+    ref: internal/core/allocate (cross-load allocator)
+  - marking: existing
+    ref: internal/core/ledger.go (rank and group attribution input)
+  - marking: existing
+    ref: internal/loop/loop.go (decides the site's loads together)
+  - marking: existing
+    ref: internal/config (priority list, share groups, weights)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-MULTI-LOAD-CONTROL-1
+  target: TSK-MULTI-LOAD-CONTROL

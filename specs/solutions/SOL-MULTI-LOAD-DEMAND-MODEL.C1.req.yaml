@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-DEMAND-MODEL.C1
+type: criterion
+title: Demand windows match the predecessor's schedules and window energy
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A demand is active exactly within each window its schedule states by day of week and time of day, including a window past midnight, one spanning a whole day, and windows across a daylight-saving change, reckoned with the core's existing calendar; positive inside a window, near-miss one second outside each end, boundary at the start and end instants as the predecessor's schedule tests fix them (REQ-DEMAND-WINDOWS-001.C1). When a window ends its demand no longer justifies draw and the load falls back to what its remaining entitlement allows, within its device protections (REQ-DEMAND-WINDOWS-001.C2). Energy drawn in several sessions within one occurrence counts toward that occurrence's target, and the next occurrence starts from zero (REQ-WINDOW-ENERGY-001.C1, .C2). On every predecessor engine test of schedules, including their validation and daylight-saving changes, the new windows give the same accept or reject outcome on validation and the same highest-ranked active window at the same instants, with the predecessor's rule order taken as demand priority, the first rule ranked highest, apart from divergences listed by key in DEC-PREDECESSOR-DIVERGENCES; a new intentional divergence is added there in the same change, and an unlisted mismatch fails. Out of scope: sharing surplus across loads by priority, which the allocator leaf covers.
+links:
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: criterion-of

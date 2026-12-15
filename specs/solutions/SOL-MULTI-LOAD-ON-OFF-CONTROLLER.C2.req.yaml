@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C2
+type: criterion
+title: Every on/off command passes the one shared gate, and only declared protections resist requests
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every path that can issue a command to an on/off load (automatic control, one-off requests and forced runs, commissioning, lost and fault handling) hands it to the same load-interface gate the continuous load uses, and a test fails if any on/off command reaches the driver without passing it. The system's own holds (sustained-surplus start time, hysteresis, the minimum-off tuning hold) give way at once to a one-off request, a fault or a hard limit, while declared device protections are never bypassed by a request. Out of scope: device protection kinds beyond minimum on time, minimum off time and a limit on stops.
+links:
+  - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER
+    type: criterion-of

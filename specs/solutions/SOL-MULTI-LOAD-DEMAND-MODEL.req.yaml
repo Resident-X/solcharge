@@ -1,0 +1,123 @@
+id: SOL-MULTI-LOAD-DEMAND-MODEL
+type: deliverable
+category: solution
+title: Demands follow their windows, one-off requests and sessions, and deadline demands plan their latest start from learned time to target
+status: active
+version: 1
+text: |-
+  Add the pure demand model: standing demands with schedules and grid allowances, one-off requests and sessions that survive restarts, per-load learned time to target, the latest start and urgency, and deadline outcome records, matched against the predecessor's schedule and session tests.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL.C2
+    type: derives-from
+  - target: REQ-DEMAND-WINDOWS-001.C1
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C2
+    type: targets
+  - target: REQ-LATEST-START-001.C3
+    type: targets
+  - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-SESSION
+    type: uses-term
+  - target: DEF-LATEST-START
+    type: uses-term
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: REQ-DEMAND-WINDOWS-001.C2
+    type: targets
+  - target: REQ-WINDOW-ENERGY-001.C1
+    type: targets
+  - target: REQ-WINDOW-ENERGY-001.C2
+    type: targets
+  - target: REQ-LATEST-START-001.C1
+    type: targets
+  - target: REQ-LATEST-START-001.C2
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C1
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C2
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C1
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: targets
+  - target: REQ-TIME-TO-TARGET-001.C3
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C2
+    type: targets
+  - target: REQ-NO-PROGRESS-001.C1
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C1
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C3
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
+    type: targets
+  - target: REQ-CHARGE-LEVEL-TARGET-001.C1
+    type: targets
+  - target: REQ-CHARGE-LEVEL-TARGET-001.C2
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C2
+    type: targets
+  - target: SOL-MULTI-LOAD-PER-KIND-CORE
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+    class: new-condition
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C2
+    class: whole-set
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+    class: served-statement
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
+    class: existing-capability
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+    class: consumer-intent
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+    class: consumer-self-sufficiency
+interfaces:
+  - core.Decide decision boundary
+  - predecessor schedule and session tests in internal/oracle
+  - existing request surface
+  - ledger session records
+locus:
+  - marking: created
+    ref: internal/core/demand (demand, window, request, session, time-to-target and latest-start model)
+  - marking: existing
+    ref: internal/core/calendar (local windows across daylight-saving changes)
+  - marking: existing
+    ref: internal/config (standing-policy demands, schedules and allowances)
+  - marking: existing
+    ref: internal/state (persistence of requests, sessions, learned rates and deadline records)
+  - marking: existing
+    ref: internal/core/ledger.go (session record target outcome)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-MULTI-LOAD-CONTROL-1
+  target: TSK-MULTI-LOAD-CONTROL

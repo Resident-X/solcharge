@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-BENCH-SCENARIOS.C3
+type: criterion
+title: On the benchmark's multi-load scenarios, an on/off load's declared protections never fail
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On the benchmark's multi-load scenarios the on/off load is never started within its declared minimum off time, never stopped within its declared minimum on time, and never stopped beyond its declared limit on stops, except where a hard limit or a fault requires the stop; the benchmark counts each violation per scenario and any count above zero fails. Out of scope: the flicker-and-restart scenario, which the on/off leaf proves.
+links:
+  - target: SOL-MULTI-LOAD-BENCH-SCENARIOS
+    type: criterion-of

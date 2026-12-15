@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ALLOCATOR.C3
+type: criterion
+title: Lower ranks give way within protections, reductions follow rank, allowances stay with their load, and the site limit holds
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A lower-ranked load is not stopped against its device protections to give way, and the higher-ranked demand waits, naming that protection, until it may be; surplus that has not persisted for the configured time makes no load give way (REQ-GIVE-WAY-001.C1, .C2), with positive, near-miss and boundary cases on that time. A pending give-way ends when the protection allows the stop or the surplus no longer persists, and a one-off request arriving meanwhile is judged by the precedence table. With several loads drawing, surplus-drawn power is reduced before guaranteed draw and within each the lowest-ranked demand's load first (REQ-CAP-REDUCTION-001.C3). While one load draws on its grid allowance, a surplus-only load is offered no part of it (REQ-ENTITLEMENT-OWN-LOAD-001.C1). With one load lost at a high last command, the others' commanded draws plus the lost load's possible draw stay within the site's hard limit (REQ-LOST-LOAD-001.C2). For every standing-policy setting of priorities, groups, weights and allowances, no command exceeds a hard limit or leaves a device protection (JRN-SET-POLICY-001.C3). Out of scope: commanding a site battery.
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C4
+type: criterion
+title: An on/off load starts only on sustained surplus, does not chase transients, and its unentitled hold is bounded
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  An on/off load starts only when the surplus has sustained its expected on draw over the configured time (REQ-START-SUSTAINED-001.C1 for a discrete load): positive after the full time, near-miss a dip below it one step before the end, boundary a stretch of exactly the configured time. It starts or stops only on sustained evidence and never absorbs a transient a continuous load would. An on load whose demand entitles no grid draw is held while the spell's unintended import stays below the configured amount and the spell is shorter than the configured time, then stopped once its protections allow, and a spell ending before either bound leaves it running (REQ-FLOOR-HOLD-BOUND-001.C1-.C3 for the discrete shape). Out of scope: which of several loads takes the surplus, which the allocator leaf covers.
+links:
+  - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER
+    type: criterion-of

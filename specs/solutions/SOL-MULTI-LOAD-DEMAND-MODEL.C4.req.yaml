@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-DEMAND-MODEL.C4
+type: criterion
+title: Time to target is learned per load, and the latest start and urgency follow actual progress
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Until a load has completed the configured number of runs its predicted time to target is no shorter than the configured cautious default (positive one run short, boundary at the configured count); for a simulated load whose true rate differs from the default, the prediction comes within the configured tolerance of the true time after the configured number of runs; the prediction is the same immediately after a restart as before it (REQ-TIME-TO-TARGET-001.C1-.C3). Energy from surplus before the latest start moves it later by the time it saves; slower progress than predicted moves it earlier and the demand becomes urgent no later than the new latest start; the latest start allows for the draw the load can receive within its hard limits and any import cap and for device protections that can delay its start (REQ-LATEST-START-001.C1-.C3). A deadline demand becomes urgent at its latest start with the configured margin, one that becomes active after its latest start is urgent at once and its load draws the most it may, and after its deadline passes unmet it stays urgent until its target is reached or its window or session ends (REQ-LATE-DEADLINE-001.C1, .C2). Out of scope: how several urgent demands on different loads share surplus, which the allocator leaf covers.
+links:
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: criterion-of

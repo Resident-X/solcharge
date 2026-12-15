@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ALLOCATOR.C1
+type: criterion
+title: Guaranteed draw is fed first, spare surplus follows priority and passes on
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  At the decision boundary with a continuous and an on/off load: while a forced run of either load draws, surplus covers it before any surplus-only demand, whatever their priorities; surplus beyond every load's guaranteed draw is offered to demands in priority order, urgent demands first and among themselves in priority order; a demand waiting because surplus serves guaranteed draw names that draw as its binding constraint (REQ-GUARANTEED-DRAW-FIRST-001.C1-.C3). When surplus is below a higher-ranked demand's floor but covers a lower-ranked one's, the lower runs, and surplus a higher-ranked demand cannot take (target reached, idle, at maximum, held by a protection) goes to the next-ranked demand (REQ-SURPLUS-PASSES-ON-001.C1, .C2): positive below the higher floor, near-miss just above it, boundary exactly at it. A load starts only when the surplus left after loads serving higher-ranked demands has not fallen below its floor within the configured time (REQ-START-SUSTAINED-001.C1 across loads); at most one load is raised or started per step, and reductions apply to every affected load at once. Out of scope: a site battery as a ranked member, which the battery leaf covers.
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: criterion-of
