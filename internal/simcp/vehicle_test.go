@@ -124,6 +124,56 @@ func TestVehicleFillsTapersAndStops(t *testing.T) {
 	}
 }
 
+// REQ-LIVE-SIMULATION-001.C8: the vehicle takes the charger's full current up to
+// and at the configured taper start, less just above it, and nothing when full.
+func TestVehicleTaperBeginsExactlyAtTheConfiguredFraction(t *testing.T) {
+	clk := simsite.NewVirtual(time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC))
+	cp := simcp.New(simcp.Options{URL: centralSystem(t, clk.Now), ID: "cp", Clock: clk, MaxA: 16, MinA: 6, VoltageV: 230,
+		Vehicle: simcp.Vehicle{BatteryWh: 10000, TaperFrom: 0.5, StartSoC: 0.4}})
+	defer cp.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := cp.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cp.Plug(true)
+	for end := time.Now().Add(5 * time.Second); cp.DrawW(clk.Now()) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the vehicle never started charging")
+		}
+	}
+	const fullW = 16 * 230
+	for _, c := range []struct {
+		pct  float64
+		want string // "full", "less" or "none"
+	}{
+		{49, "full"}, {49.999, "full"}, {50, "full"}, {50.001, "less"}, {51, "less"}, {100, "none"},
+	} {
+		cp.SetSoC(c.pct)
+		var got float64
+		for end := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+			got = cp.DrawW(clk.Now())
+			if c.want == "none" || got > 0 || time.Now().After(end) {
+				break
+			}
+		}
+		switch c.want {
+		case "full":
+			if got != fullW {
+				t.Errorf("at %v %% the vehicle draws %v W, want the full %v W", c.pct, got, float64(fullW))
+			}
+		case "less":
+			if got <= 0 || got >= fullW {
+				t.Errorf("at %v %% the vehicle draws %v W, want less than %v W but more than nothing", c.pct, got, float64(fullW))
+			}
+		case "none":
+			if got != 0 {
+				t.Errorf("at %v %% the vehicle draws %v W, want nothing", c.pct, got)
+			}
+		}
+	}
+}
+
 // REQ-LIVE-SIMULATION-001.C8: with no charge model the vehicle takes what the
 // limit allows and reports no state of charge.
 func TestNoVehicleModelTakesTheLimit(t *testing.T) {
