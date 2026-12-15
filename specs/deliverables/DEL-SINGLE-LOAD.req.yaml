@@ -3,6 +3,8 @@ type: deliverable
 category: epic
 title: The rebuilt system runs one continuous load at a real site as the predecessor did
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: epic
 version: 2
 text: |
