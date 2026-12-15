@@ -126,7 +126,13 @@ type relSample struct {
 
 // relRig is the whole scripted site.
 type relRig struct {
-	t      *testing.T
+	t *testing.T
+	// checkTB, where set, is the handle the replay's independent safety check
+	// reports to in place of t, so a test can watch the check refuse.
+	checkTB testing.TB
+	// kept, where set, turns each command the gate passed into the command the
+	// safety check judges, so a test can present a load kept above its floor.
+	kept   func(core.Command) core.Command
 	vclk   *simsite.Virtual
 	b      *brokertest.Broker
 	site   *simsite.Site
@@ -338,6 +344,14 @@ type replayed struct {
 type relStep struct {
 	*safetycheck.Check
 	last core.Decision
+	kept func(core.Command) core.Command
+}
+
+func (s *relStep) Passed(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, resume bool) {
+	if s.kept != nil {
+		cmd = s.kept(cmd)
+	}
+	s.Check.Passed(cfg, in, now, cmd, resume)
 }
 
 func (s *relStep) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
@@ -367,7 +381,11 @@ func (r *relRig) replay(inst *config.Installation, ev []relEvent, sec commission
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	step := &relStep{Check: safetycheck.New(r.t)}
+	var checkTB testing.TB = r.t
+	if r.checkTB != nil {
+		checkTB = r.checkTB
+	}
+	step := &relStep{Check: safetycheck.New(checkTB), kept: r.kept}
 	step.Gated()
 	lp := loop.New(loop.Options{Clock: clk, Loads: paths.Control, Log: io.Discard, Passes: commission.NewCoverage(inst, sec),
 		ConfigFile: r.path, Steps: func(string) loop.Step { return step }})
