@@ -3,12 +3,50 @@
 # operating system, where the binary validates the example configuration, runs its simulation mode in real time
 # against its simulated charger through the commissioning check, and lists its open sockets. The run's log is the
 # demonstration's record. The script shortens the example's device fail-safe time and report interval on its own copy, so the
-# job takes under three minutes, the commissioning wait about 75 seconds of them. It runs on a pull request or by hand, not in the check
-# round. The tool versions and cache are in the shared checks.yml.
+# job takes under three minutes, the commissioning wait about 75 seconds of them. It runs by hand, and on a pull
+# request only when the pull request changes something the release is built from or the demonstration runs, not in the
+# check round. The tool versions and cache are in the shared checks.yml.
 name: clean-host
 
 on:
+  # The paths are what the demonstration depends on, so a pull request that cannot change its outcome (the graph,
+  # tests, other docs, repository tooling) spends no hosted-runner minutes on it (DEC-CI-GITHUB-HOSTED-RUNNERS):
+  # each Go package the binary is built from (its own files, not its tests or test data), the module's
+  # dependencies, the files the release task copies in and the demonstration script it mounts, the task file, and
+  # these workflows. TestCleanHostTriggerCoversTheRelease in cmd/solcharge fails when a package the binary imports
+  # or a file the release takes is missing here, or when a listed package no longer reaches the binary.
   pull_request:
+    paths:
+      - cmd/solcharge/*
+      - internal/binding/*
+      - internal/broker/*
+      - internal/clock/*
+      - internal/commission/*
+      - internal/config/*
+      - internal/core/*
+      - internal/core/calendar/*
+      - internal/core/continuous/*
+      - internal/core/protect/*
+      - internal/core/site/*
+      - internal/device/*
+      - internal/load/*
+      - internal/loop/*
+      - internal/ocpp/*
+      - internal/ocpp/ocppj/*
+      - internal/simcp/*
+      - internal/simsite/*
+      - internal/sitelink/*
+      - internal/state/*
+      - "!**/*_test.go"
+      - go.mod
+      - go.sum
+      - examples/*.yaml
+      - docs/SETUP.md
+      - docs/STATE.md
+      - release/clean-host.sh
+      - Taskfile.yml
+      - .github/workflows/clean-host.yml
+      - .github/workflows/checks.yml
   workflow_dispatch:
 
 permissions:
