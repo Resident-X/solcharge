@@ -16,11 +16,11 @@ text: |
   - **Case tables.** Each clause has the positive, near-miss and boundary case, with a multi-clause criterion split by clause.
 rationale: |
   ## Context
-  TSK-REQUIREMENT-SCENARIOS proves 34 requirement, obligation and journey criteria by black-box scenarios (DEC-VERIFICATION-LEVELS). The core is to be restructured (DEC-CORE-PER-KIND-CONTROLLER), and the scenarios must pass unchanged across it, so they cannot touch the core's types.
+  The requirement scenarios prove 34 requirement, obligation and journey criteria by black-box scenarios (DEC-VERIFICATION-LEVELS). The core is to be restructured (DEC-CORE-PER-KIND-CONTROLLER), and the scenarios must pass unchanged across it, so they cannot touch the core's types.
   ## Trade-offs
   A harness with its own vocabulary and one adapter costs one mapping file and a closed-loop load model. In return the restructure edits one file, not every scenario, and the proofs hold for any implementation. Judging at the load's received command instead of the core's output costs a little more wiring and is the only way to prove gate-held protections and restarts.
   ## Open edge
-  Whether "passes unchanged across a restructure" holds is only shown once that restructure lands; until then the import guard and boundary-only assertions are the proof.
+  Whether "passes unchanged across a restructure" holds is only shown once that restructure lands; until then the import guard and boundary-only assertions are the proof, and the criterion that asks for it stays open for a later slice.
 options_considered:
   - option: Harness with its own vocabulary, boundary at the load's received command
     reason_rejected: ""

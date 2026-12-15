@@ -9,8 +9,6 @@ text: |-
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
-  - target: TSK-REQUIREMENT-SCENARIOS.C2
-    type: derives-from
   - target: TSK-REQUIREMENT-SCENARIOS.C3
     type: derives-from
   - target: REQ-FLOOR-HOLD-BOUND-001.C1
@@ -59,6 +57,16 @@ links:
     type: targets
   - target: REQ-FLOOR-HOLD-BOUND-001.C3
     type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+    type: justified-by
+  - target: DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS
+    type: justified-by
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-REQSCEN-REDUCTIONS.C1
     class: whole-set

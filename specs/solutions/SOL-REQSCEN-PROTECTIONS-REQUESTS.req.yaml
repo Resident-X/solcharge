@@ -9,8 +9,6 @@ text: |-
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
-  - target: TSK-REQUIREMENT-SCENARIOS.C2
-    type: derives-from
   - target: TSK-REQUIREMENT-SCENARIOS.C3
     type: derives-from
   - target: OBL-SAFETY-001.C6
@@ -59,6 +57,8 @@ links:
     type: targets
   - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
     type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-REQSCEN-PROTECTIONS-REQUESTS.C1
     class: whole-set

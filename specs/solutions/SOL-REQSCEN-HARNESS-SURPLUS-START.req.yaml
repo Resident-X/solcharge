@@ -9,8 +9,6 @@ text: |-
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
-  - target: TSK-REQUIREMENT-SCENARIOS.C2
-    type: derives-from
   - target: TSK-REQUIREMENT-SCENARIOS.C3
     type: derives-from
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
@@ -57,6 +55,10 @@ links:
     type: targets
   - target: JRN-SESSION-TARGET-001.C7
     type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-REQSCEN-HARNESS-SURPLUS-START.C3
     class: whole-set
