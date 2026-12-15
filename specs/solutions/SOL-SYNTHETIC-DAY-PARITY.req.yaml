@@ -31,6 +31,10 @@ links:
     type: depends-on
   - target: SOL-CORE-RECORDED-DAY-PARITY
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 648de5213e75939f5eb0617b4ac22def56ca776524d4ad918c85fdeacad1666b
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-SYNTHETIC-DAY-PARITY.C2
     class: whole-set
