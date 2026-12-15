@@ -233,7 +233,7 @@ func (p *Publisher) Connected() {
 // off and returns.
 func (p *Publisher) Receive(m broker.Message) {
 	// A retained or redelivered message was published before this run, so it is
-	// never acted on (OBL-SAFETY-001.C14, SOL-RUN-SITE-MEASUREMENT-LINK.C4).
+	// never acted on (OBL-SAFETY-001.C14).
 	if m.Replayed {
 		return
 	}
@@ -352,10 +352,13 @@ func (p *Publisher) Close() {
 	<-p.done
 	// The worker stops after the command it is applying; a stuck control
 	// cannot hold shutdown for longer than the publish wait.
+	expired := make(chan struct{})
+	t := p.o.Clock.AfterFunc(p.o.Wait, func() { close(expired) })
 	select {
 	case <-p.qdone:
-	case <-time.After(p.o.Wait):
+	case <-expired:
 	}
+	t.Stop()
 	if conn != nil {
 		_ = conn.Publish(p.StatusTopic(), []byte(Offline), true, p.o.Wait)
 	}

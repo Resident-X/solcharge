@@ -462,16 +462,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	defer stop()
 	meterEvery := sim.MeterInterval
-	s := simsite.New(clk)
-	var src *sitelink.Site
-	if sim.Live {
-		src = sitelink.New(inst, clk)
-		g := inst.Site().Grid
-		s.SetLive(src, site.Bounds{MaxAge: g.Freshness, Min: g.MinW, Max: g.MaxW})
-	} else {
-		s.SetHouse(simsite.Constant(simHouseW))
-		s.SetSolar(simsite.Constant(simSolarW))
-	}
+	s, src := newSimSite(inst, clk)
 	loads, err := load.New(inst, clk, s, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
@@ -489,10 +480,71 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stopSims()
-	// The household-set state is kept when it is set and every state write
-	// interval after, so a restart finds the vehicle as it was.
+	keep, finish := keepSimulatedState(clk, inst, simDir, fl)
+	defer finish()
+	var pub *ha.Publisher
+	var observe func(loop.Observation)
+	if view {
+		pub = simPublisher(inst, clk, stderr, fl, keep)
+		observe = pub.Observe
+	}
+	sec := commission.Section{Loads: map[string]commission.Record{}}
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: observe, Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
+	// The control loop decides only once every simulated charger has been
+	// checked: until then the site's reading is kept current for the check
+	// alone.
+	var mu sync.Mutex
+	deciding := false
+	decide := func() {
+		mu.Lock()
+		on := deciding
+		mu.Unlock()
+		if on {
+			l.Measured()
+		}
+	}
+	if view {
+		closeView, err := connectSimView(path, inst, pub, src, decide, password, stderr)
+		if err != nil {
+			return exitRefused
+		}
+		defer closeView()
+	}
+	if sim.Live {
+		say(stderr, "simulating %s: simulated chargers dial %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
+	} else {
+		say(stderr, "simulating %s: simulated chargers dial %s; the site meter reads every %s\n", path, addr, meterEvery)
+		stopMeter := s.Meter(meterEvery, func(site.Reading) { decide() })
+		defer stopMeter()
+		s.Measure()
+	}
+	ctx, cancel := interrupted()
+	defer cancel()
+	allPassed := commissionSimulated(ctx, inst, loads, sleep, sec, stderr)
+	if ctx.Err() != nil {
+		return exitOK
+	}
+	l.Start()
+	mu.Lock()
+	deciding = true
+	mu.Unlock()
+	if allPassed {
+		say(stderr, "controlling the simulated chargers from the simulated site\n")
+	} else {
+		say(stderr, "a simulated charger failed its commissioning check: it is held at its floor, not controlled\n")
+	}
+	stopped()
+	l.Stop()
+	return exitOK
+}
+
+// keepSimulatedState keeps the household-set state of the simulated devices when
+// it is set and every state write interval after, so a restart finds the vehicle
+// as it was (DEC-SIMULATED-STATE-SURVIVES-RESTART). It returns the keep function
+// and the function that stops the keeping and writes the state a last time.
+func keepSimulatedState(clk clock.Clock, inst *config.Installation, simDir string, fl *fleet) (keep, finish func()) {
 	keeper := simstate.NewWriter(simDir)
-	keep := func() {
+	keep = func() {
 		if len(fl.cps) > 0 {
 			keeper.Put(fl.snapshot())
 		}
@@ -512,75 +564,44 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	tmu.Lock()
 	tick = clk.AfterFunc(inst.Tuning().StateWriteInterval, every)
 	tmu.Unlock()
-	defer func() {
+	return keep, func() {
 		tmu.Lock()
 		done = true
 		tick.Stop()
 		tmu.Unlock()
 		keep()
 		_ = keeper.Close()
-	}()
-	var pub *ha.Publisher
-	var observe func(loop.Observation)
-	if view {
-		st := inst.Site()
-		pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
-			Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
-			Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: simControls(fl, keep)})
-		observe = pub.Observe
 	}
-	sec := commission.Section{Loads: map[string]commission.Record{}}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: observe, Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
-	// The control loop decides only once every simulated charger has been
-	// checked: until then the site's reading is kept current for the check
-	// alone.
-	var mu sync.Mutex
-	deciding := false
-	decide := func() {
-		mu.Lock()
-		on := deciding
-		mu.Unlock()
-		if on {
-			l.Measured()
-		}
+}
+
+// newSimSite is the simulated site: scripted house and solar, or the real site's
+// measurements where the simulation is live (DEC-SIMULATE-LIVE-IS-EXPLICIT).
+func newSimSite(inst *config.Installation, clk clock.Clock) (*simsite.Site, *sitelink.Site) {
+	s := simsite.New(clk)
+	if !inst.Simulation().Live {
+		s.SetHouse(simsite.Constant(simHouseW))
+		s.SetSolar(simsite.Constant(simSolarW))
+		return s, nil
 	}
-	if view {
-		topics := pub.Topics()
-		if sim.Live {
-			src.OnArrival(decide)
-			topics = append(topics, src.Topics()...)
-		}
-		link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password, ClientID: clientID(), Topics: topics,
-			Retry: brokerRetry, Log: stderr, KeepAlive: inst.Tuning().BrokerKeepAlive, Will: pub.Will(), OnConnect: pub.Connected}, func(m broker.Message) {
-			if pub.Handles(m.Topic) {
-				pub.Receive(m)
-				return
-			}
-			if src != nil {
-				src.Receive(m)
-			}
-		})
-		if err != nil {
-			pub.Close()
-			say(stderr, "%s: %v\n", path, err)
-			return exitRefused
-		}
-		pub.Attach(link)
-		defer func() {
-			pub.Close()
-			link.Close()
-		}()
-	}
-	if sim.Live {
-		say(stderr, "simulating %s: simulated chargers dial %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
-	} else {
-		say(stderr, "simulating %s: simulated chargers dial %s; the site meter reads every %s\n", path, addr, meterEvery)
-		stopMeter := s.Meter(meterEvery, func(site.Reading) { decide() })
-		defer stopMeter()
-		s.Measure()
-	}
-	ctx, cancel := interrupted()
-	defer cancel()
+	src := sitelink.New(inst, clk)
+	g := inst.Site().Grid
+	s.SetLive(src, site.Bounds{MaxAge: g.Freshness, Min: g.MinW, Max: g.MaxW})
+	return s, src
+}
+
+// simPublisher is the run's view for home-automation, with the simulated
+// devices' controls.
+func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func()) *ha.Publisher {
+	st, sim := inst.Site(), inst.Simulation()
+	return ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
+		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: simControls(fl, keep)})
+}
+
+// commissionSimulated runs the real commissioning check on each simulated
+// charger, records the passes for this run, and reports whether all passed
+// (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
+func commissionSimulated(ctx context.Context, inst *config.Installation, loads load.Paths, sleep func(time.Duration), sec commission.Section, stderr io.Writer) bool {
 	allPassed := true
 	for _, ld := range inst.Loads() {
 		if ld.Declaration.Protocol != device.OCPP16 {
@@ -595,21 +616,39 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 			allPassed = false
 		}
 	}
-	if ctx.Err() != nil {
-		return exitOK
+	return allPassed
+}
+
+// connectSimView connects the run to the broker for the home-automation view
+// and, where the simulation is live, the real site's measurements, and returns
+// what closes them; a failure is said and returned.
+func connectSimView(path string, inst *config.Installation, pub *ha.Publisher, src *sitelink.Site, decide func(), password string, stderr io.Writer) (func(), error) {
+	b := inst.Broker()
+	topics := pub.Topics()
+	if inst.Simulation().Live {
+		src.OnArrival(decide)
+		topics = append(topics, src.Topics()...)
 	}
-	l.Start()
-	mu.Lock()
-	deciding = true
-	mu.Unlock()
-	if allPassed {
-		say(stderr, "controlling the simulated chargers from the simulated site\n")
-	} else {
-		say(stderr, "a simulated charger failed its commissioning check: it is held at its floor, not controlled\n")
+	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password, ClientID: clientID(), Topics: topics,
+		Retry: brokerRetry, Log: stderr, KeepAlive: inst.Tuning().BrokerKeepAlive, Will: pub.Will(), OnConnect: pub.Connected}, func(m broker.Message) {
+		if pub.Handles(m.Topic) {
+			pub.Receive(m)
+			return
+		}
+		if src != nil {
+			src.Receive(m)
+		}
+	})
+	if err != nil {
+		pub.Close()
+		say(stderr, "%s: %v\n", path, err)
+		return nil, err
 	}
-	stopped()
-	l.Stop()
-	return exitOK
+	pub.Attach(link)
+	return func() {
+		pub.Close()
+		link.Close()
+	}, nil
 }
 
 // lockedWriter is a writer several goroutines (the drivers and the control

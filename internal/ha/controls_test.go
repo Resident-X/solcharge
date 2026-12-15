@@ -91,9 +91,8 @@ func TestRunStatesItIsSimulatedAndWhetherLive(t *testing.T) {
 		eventually(t, "the load's device is announced", func() bool {
 			return r.w.get("homeassistant/sensor/solcharge_car/draw_w/config") != ""
 		})
-		dev := map[string]any{}
 		_ = json.Unmarshal([]byte(r.w.get("homeassistant/sensor/solcharge_car/draw_w/config")), &cfg)
-		dev = cfg["device"].(map[string]any)
+		dev := cfg["device"].(map[string]any)
 		if !strings.Contains(dev["name"].(string), "simulated") {
 			t.Errorf("the load's device is named %v, which does not say it is simulated", dev["name"])
 		}
