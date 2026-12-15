@@ -186,7 +186,14 @@ func replaySyntheticDay(t testing.TB, h *parity.Harness, d realdays.SyntheticDay
 		}
 		// the predecessor is held on the command the load follows
 		st.Charging, st.LimitA, st.LastChange = followedW > 0, offeredA, changedAt
-		stream.rec = &parity.Recorded{Command: core.Command{W: k.CommandW, Keep: k.Keep, None: k.None}, Binding: core.Binding(k.Binding)}
+		cmd := core.Level(k.CommandW)
+		switch {
+		case k.None:
+			cmd = core.NoCommand()
+		case k.Keep:
+			cmd = core.Hold(k.CommandW)
+		}
+		stream.rec = &parity.Recorded{Command: cmd, Binding: core.Binding(k.Binding)}
 		parityStep(t, stream, p, s, in, st, k.At)
 		switch {
 		case k.None: // nothing is sent to a lost load: it falls to its device fail-safe, the floor
