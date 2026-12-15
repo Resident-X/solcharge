@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C5
+type: criterion
+title: A combined measurement is stale whenever its real source is
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The combined measurement that adds simulated draw to a real measurement is stale whenever the real measurement it derives from is stale (missing, old, non-numeric or out of its plausible range), and nothing is raised on it while stale. Proven by virtual-time tests of each way the real source goes stale. Out of scope: staleness of the simulated draw itself, which the simulated device's own freshness covers.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of

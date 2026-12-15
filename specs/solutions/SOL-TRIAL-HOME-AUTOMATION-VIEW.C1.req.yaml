@@ -1,0 +1,12 @@
+id: SOL-TRIAL-HOME-AUTOMATION-VIEW.C1
+type: criterion
+title: Every site measurement and the surplus are shown with their freshness, and stale is shown as stale
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The site device presents the real grid reading, the grid figure control decided on (named as such), solar generation and the surplus derived from them, each with whether it is fresh; within the configured time of any of these site measurements becoming stale it is presented as stale, never with its last value as current. Proven by a black-box virtual-time test against the test broker for every presented measurement. Out of scope: how the combined grid figure is formed from simulated draw, which is live simulation's work.
+links:
+  - target: SOL-TRIAL-HOME-AUTOMATION-VIEW
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-TRIAL-HOME-AUTOMATION-VIEW.C4
+type: criterion
+title: The view recovers without human action
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After the link to the broker is restored, or the home-automation system restarts, every device, control and current value is presented again within the configured time without human action. Proven by virtual-time tests of a reconnect and of a home-automation restart announcement. Does not cover history lost while the link was down.
+links:
+  - target: SOL-TRIAL-HOME-AUTOMATION-VIEW
+    type: criterion-of

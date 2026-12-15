@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C1
+type: criterion
+title: Simulated draw is added to the real site measurements
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In simulation mode with live site measurements configured, the site measurement the system controls on is the real site's measured grid power plus each simulated load's draw, read through the existing site link and simulated site rather than a parallel reader. Proven by a virtual-time test feeding real readings over the test broker. Does not cover a site without live measurements, which keeps the existing scripted house load and solar.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of

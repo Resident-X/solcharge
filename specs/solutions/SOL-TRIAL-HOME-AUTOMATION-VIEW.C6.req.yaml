@@ -1,0 +1,12 @@
+id: SOL-TRIAL-HOME-AUTOMATION-VIEW.C6
+type: criterion
+title: The home-automation contract is documented for an installer
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  docs/MQTT.md states every topic, payload, discovered device and entity, the availability topic and its values, and how the view recovers, so an installer with only the shipped artefact and its docs can integrate it; the entity layout is this project's own and uses reserved example names only. Checked by inspection against the published topics. Not in scope: a custom card or any Home Assistant code.
+links:
+  - target: SOL-TRIAL-HOME-AUTOMATION-VIEW
+    type: criterion-of
