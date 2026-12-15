@@ -124,6 +124,23 @@ type relSample struct {
 	energyWh float64 // the simulated charger's meter
 }
 
+// relClock is the rig's virtual clock: each timer that falls due runs, and the
+// frames it sent over the real links have been answered before the next timer
+// runs or the clock reaches the end of its advance, so what the artefact stamps
+// a reading with does not depend on which crossed the links first. Two plays of
+// one build then record the same readings.
+type relClock struct {
+	*simsite.Virtual
+	settle func()
+}
+
+func (c *relClock) AfterFunc(d time.Duration, f func()) clock.Timer {
+	return c.Virtual.AfterFunc(d, func() {
+		f()
+		c.settle()
+	})
+}
+
 // relRig is the whole scripted site.
 type relRig struct {
 	t *testing.T
@@ -133,7 +150,7 @@ type relRig struct {
 	// kept, where set, turns each command the gate passed into the command the
 	// safety check judges, so a test can present a load kept above its floor.
 	kept   func(core.Command) core.Command
-	vclk   *simsite.Virtual
+	vclk   *relClock
 	b      *brokertest.Broker
 	site   *simsite.Site
 	cp     *simcp.ChargePoint
@@ -149,6 +166,9 @@ type relRig struct {
 	sample []relSample
 	marks  map[string]time.Time
 	drv    *tapped
+	// exact, where set, has the artefact finish every decision a timer called
+	// for before the next timer runs, so two plays record the same day.
+	exact bool
 }
 
 const relHouseW = 400
@@ -168,8 +188,9 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, vclk: simsite.NewVirtual(start), step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
+	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settleTimer}
 	r.b = brokertest.Start(t)
 	r.dir = t.TempDir()
 	port := freePort(t)
@@ -301,6 +322,33 @@ func (r *relRig) settle() {
 	r.t.Errorf("the charge point never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
 }
 
+// settleTimer is what the rig does after each timer: the charge point's
+// frames settle and, for an exact play, the artefact goes quiet.
+func (r *relRig) settleTimer() {
+	if r.exact {
+		r.settle()
+		r.quiesce(r.tap, 3, 200*time.Microsecond)
+	}
+}
+
+// quiesce waits, in real time, until the artefact has taken every decision the
+// script's last instant called for: the events the tap records stop coming, on
+// several polls running. A run's last decision is then the same on every play,
+// and so are the totals the artefact keeps when it stops.
+func (r *relRig) quiesce(tap *relTap, polls int, every time.Duration) {
+	last, stable := -1, 0
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(every) {
+		if n := len(tap.events()); n == last {
+			if stable++; stable >= polls {
+				return
+			}
+		} else {
+			last, stable = n, 0
+		}
+	}
+	r.t.Errorf("the artefact never went quiet after the script's last instant")
+}
+
 // publish sends the simulated site's grid power to the broker, and waits for
 // the artefact to have handled it.
 func (r *relRig) publish() {
@@ -348,6 +396,12 @@ func (r *relRig) advance(d time.Duration) {
 			}
 		}
 		r.vclk.Advance(step)
+		if r.exact {
+			// the frames the advance made the charge point send have reached
+			// the artefact before the site publishes, so what a decision rests
+			// on does not depend on which crossed the real links first
+			r.settle()
+		}
 		if r.pubOn && !r.vclk.Now().Before(r.last.Add(r.every)) {
 			r.last = r.vclk.Now()
 			r.publish()
@@ -364,7 +418,12 @@ func (r *relRig) control(script func()) (int, string, *relTap) {
 	r.t.Helper()
 	r.tap = &relTap{clk: r.vclk}
 	tap := r.tap
-	stopped = script
+	stopped = func() {
+		script()
+		if r.exact {
+			r.quiesce(tap, 40, time.Millisecond)
+		}
+	}
 	var out bytes.Buffer
 	errOut := &safeBuf{}
 	code := run([]string{"run", r.path}, &out, errOut)
@@ -485,7 +544,10 @@ type relDay struct {
 	// December morning.
 	start               time.Time
 	preCommission, step time.Duration
-	run1, run2          []relSeg
+	// exact has the rig finish every decision a timer called for before the
+	// next timer runs, so two plays of one build record the same day.
+	exact      bool
+	run1, run2 []relSeg
 }
 
 func linkDown(down bool) func(*relRig) {
@@ -597,7 +659,7 @@ type playedDay struct {
 func playReleaseDay(t *testing.T, day relDay) *playedDay {
 	t.Helper()
 	r := newRelRig(t, day.tuning, day.start)
-	r.pubOn = true
+	r.pubOn, r.exact = true, day.exact
 
 	// (a) Before any pass the control mode neither starts nor raises the load,
 	// whatever surplus the site offers.

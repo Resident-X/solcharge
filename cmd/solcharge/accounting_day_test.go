@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -550,6 +551,25 @@ func (f dayFigures) midnightUpperExtra(l core.Ledger, from time.Time) float64 {
 	return l.Meters[accountingLoadName].CreditWh + f.staleBeforeWh(from.Add(time.Minute))
 }
 
+// agreementTolerance is how far the daemon's totals and the predecessor's may
+// differ over a day whose load took meterWh: the stated share of that energy,
+// capped, never looser than one percent. The recorded synthetic day's check and
+// the whole-day accounting check judge by this one definition
+// (DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS).
+func agreementTolerance(meterWh float64) float64 {
+	return math.Min(accountingAgreement*meterWh, accountingAgreementCapWh)
+}
+
+// agreementErr judges one total of the daemon's against the predecessor's: a
+// difference of exactly the tolerance agrees, one beyond it does not, and the
+// failure names the total, both figures and the tolerance.
+func agreementErr(what string, got, want, tol, meterWh float64) error {
+	if math.Abs(got-want) > tol {
+		return fmt.Errorf("%s: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", what, got, want, tol, 100*accountingAgreement, meterWh)
+	}
+	return nil
+}
+
 // checkAgreesWithPredecessor is DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD on a played day.
 func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 	t.Helper()
@@ -561,26 +581,23 @@ func checkAgreesWithPredecessor(t *testing.T, p *playedDay, f dayFigures) {
 	st := p.start.Loads[accountingLoadName].Total
 	fromMeter := f.meterWh - f.integratedWh + p.end.Meters[accountingLoadName].CreditWh - p.start.Meters[accountingLoadName].CreditWh
 	imp := load.Total.IntendedWh + load.Total.UnintendedWh - st.IntendedWh - st.UnintendedWh
-	tol := math.Min(accountingAgreement*f.meterWh, accountingAgreementCapWh)
+	tol := agreementTolerance(f.meterWh)
 	for _, c := range []struct {
 		what      string
 		got, want float64
 	}{
 		{"solar", load.Total.SolarWh - st.SolarWh, pd.solarWh},
 		{"import", imp - fromMeter, pd.importWh},
+		// The energy the predecessor accounted is what the daemon drew while
+		// observed: its solar and its import net of the meter's part. Both parts
+		// are compared against the predecessor's own accounting at the same
+		// stated tolerance, so the energy row is compared the same way and is
+		// no looser (REQ-UNOBSERVED-ENERGY-001.C2, energy-from-device-meter).
+		{"energy", (load.Total.SolarWh - st.SolarWh) + (imp - fromMeter), pd.energyWh},
 	} {
-		if math.Abs(c.got-c.want) > tol {
-			t.Errorf("%s: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", c.what, c.got, c.want, tol, 100*accountingAgreement, f.meterWh)
+		if err := agreementErr(c.what, c.got, c.want, tol, f.meterWh); err != nil {
+			t.Error(err)
 		}
-	}
-	// The energy the predecessor accounted is what the daemon drew while
-	// observed: its solar and its import net of the meter's part. Both parts
-	// are compared against the predecessor's own accounting above at the same
-	// stated tolerance, so the energy row is compared the same way and
-	// is no looser (REQ-UNOBSERVED-ENERGY-001.C2, energy-from-device-meter).
-	energy := (load.Total.SolarWh - st.SolarWh) + (imp - fromMeter)
-	if math.Abs(energy-pd.energyWh) > tol {
-		t.Errorf("energy: the daemon's %.2f Wh and the predecessor's %.2f Wh differ by more than %.2f Wh (%.0f%% of the day's %.0f Wh)", energy, pd.energyWh, tol, 100*accountingAgreement, f.meterWh)
 	}
 	t.Logf("daemon solar %.2f import %.2f energy %.2f, from the meter %.2f; predecessor %+v; tolerance %.2f", load.Total.SolarWh-st.SolarWh, imp, load.Total.Sum()-st.Sum(), fromMeter, pd, tol)
 }
@@ -930,5 +947,52 @@ func TestAccountedDayMidnightLowerBoundHoldsTheStaleEstimate(t *testing.T) {
 		if err := g.midnightErr(p, l, from); (err != nil) != c.wantErr {
 			t.Errorf("%s: error %v, want error %v", c.name, err, c.wantErr)
 		}
+	}
+}
+
+// PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS,
+// DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY: the day's totals agree with the
+// predecessor's within the one tolerance the whole-day check uses, no looser
+// than one percent of the day's load energy: totals that differ by exactly the
+// tolerance agree (boundary), a total just beyond it does not (near-miss) and
+// the failure names the total, both figures and the tolerance, and the same
+// totals agree (positive).
+func TestEnergyTotalsAgreeWithinTheOneTolerance(t *testing.T) {
+	for _, day := range []float64{100, 400, 5000} {
+		if tol := agreementTolerance(day); tol > accountingAgreement*day || tol <= 0 {
+			t.Errorf("the tolerance for a day of %.0f Wh is %.2f Wh, looser than %.0f%%", day, tol, 100*accountingAgreement)
+		}
+	}
+	const day = 400.0 // a share of 4 Wh, under the cap
+	tol := agreementTolerance(day)
+	if tol != 4 {
+		t.Fatalf("the tolerance for a day of %.0f Wh is %v Wh, want 4", day, tol)
+	}
+	for _, c := range []struct {
+		name      string
+		got, want float64
+		fails     bool
+	}{
+		{"the same", 250, 250, false},
+		{"exactly the tolerance above", 254, 250, false},
+		{"exactly the tolerance below", 246, 250, false},
+		{"just beyond the tolerance above", 254.01, 250, true},
+		{"just beyond the tolerance below", 245.99, 250, true},
+	} {
+		err := agreementErr("solar", c.got, c.want, tol, day)
+		if (err != nil) != c.fails {
+			t.Errorf("%s: error %v, want failure %v", c.name, err, c.fails)
+		}
+		if err != nil {
+			for _, want := range []string{"solar", fmt.Sprintf("%.2f", c.got), fmt.Sprintf("%.2f", c.want), "4.00 Wh"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("%s: the failure %q does not name %q", c.name, err, want)
+				}
+			}
+		}
+	}
+	// a long day is held to the cap, not to the share
+	if got := agreementTolerance(5000); got != accountingAgreementCapWh {
+		t.Errorf("the tolerance for a day of 5000 Wh is %v Wh, want the cap %v", got, accountingAgreementCapWh)
 	}
 }

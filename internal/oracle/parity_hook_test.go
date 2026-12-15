@@ -24,6 +24,10 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 	if o, ok := stream.(ownHarness); ok {
 		h = o.harness()
 	}
+	var recorded *parity.Recorded
+	if o, ok := stream.(ownRecorded); ok {
+		recorded = o.recorded() // a replay that compares the artefact's own command
+	}
 	prevA := 0.0
 	if st.Charging {
 		prevA = st.LimitA
@@ -85,6 +89,7 @@ func parityStep(t testing.TB, stream any, p Params, s Settings, in Inputs, st St
 		PrevA:          prevA,
 		PrevChange:     st.LastChange,
 		Oracle:         parity.OracleCommand{Kind: r.Action.Kind.String(), Amps: r.Action.Amps},
+		Recorded:       recorded,
 		Energy:         predecessorEnergy(next),
 		Hold:           string(r.Hold),
 		SpansChange:    evidenceSpansChange(p, st, next, r, capA, now),
@@ -197,6 +202,11 @@ const (
 
 // ownHarness is a stream observed by a harness of its own.
 type ownHarness interface{ harness() *parity.Harness }
+
+// ownRecorded is a stream that compares the predecessor's command at each
+// step with a command the released artefact recorded for it
+// (DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS).
+type ownRecorded interface{ recorded() *parity.Recorded }
 
 // evidenceSpansChange reports whether the predecessor's run of surplus
 // evidence at this decision starts before its own latest change. The run is
