@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 )
@@ -128,5 +129,51 @@ func TestEveryInstructionRoundTripsThroughTheInterfaceForBothKinds(t *testing.T)
 	// level comes back at the on draw or off.
 	if back := (load.Command{Kind: load.OnOff, W: 1400}).Core(onoff); back != onoff.OnOff(true) {
 		t.Errorf("an on/off command at 1400 W comes back as %+v, want on at its draw", back)
+	}
+}
+
+// OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a refused
+// raise of an on/off load that runs, or whose run state is unknown, with the
+// site reading stale, passes a hold at the on draw with a reason, never a level
+// and never a stop, whatever kind of command was issued over its draw.
+func TestGateRefusedRaiseOfAnOnOffLoadPassesAHoldAtTheOnDrawNotALevel(t *testing.T) {
+	in := installation(t, "ocpp-charger", "40", "5000")
+	for _, c := range []struct {
+		name    string
+		unknown bool
+		cmd     load.Command
+	}{
+		{"running, on/off over the on draw", false, load.Command{Kind: load.OnOff, W: 3000}},
+		{"running, level over the on draw", false, load.Command{Kind: load.Level, W: 3000}},
+		{"run state unknown, on/off over the on draw", true, load.Command{Kind: load.OnOff, W: 3000}},
+		{"run state unknown, level over the on draw", true, load.Command{Kind: load.Level, W: 3000}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := loadtest.New(report(onW, t0))
+			f := gate(t, in, m)
+			load.ShapeAs(f, onOffShape(onW))
+			passOne(t, f, m, control, load.Command{Kind: load.Keep, W: onW}, grid(-6000, t0), covered, t0)
+			later := t0.Add(2 * time.Second)
+			m.Set(func(r *load.Report) {
+				*r = report(onW, later)
+				if c.unknown {
+					r.RunState = protect.Unknown
+				}
+			})
+			p := passOne(t, f, m, control, c.cmd, grid(-6000, t0.Add(-time.Hour)), covered, later)
+			got := p.Command()
+			if !inSet(got) || got.W != onW {
+				t.Errorf("passed %+v, want a command the kind can give at the on draw", got)
+			}
+			if got.Kind == load.OnOff && got.W == 0 || got.Kind == load.None {
+				t.Errorf("passed %+v, a stop or nothing, where the load may run", got)
+			}
+			if got.Kind != load.Keep && got.Kind != load.OnOff {
+				t.Errorf("passed %+v, want a hold or on at the on draw", got)
+			}
+			if p.Reason() == "" {
+				t.Errorf("a lowered command passed with no reason")
+			}
+		})
 	}
 }

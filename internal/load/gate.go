@@ -486,7 +486,8 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 	if p.hold {
 		// The driver held the load at its floor: that is the command in
 		// force, and the one the core is told it received.
-		p.command, p.reason, p.level = Command{Kind: Level, W: v.cfg.Load.FloorW}, ReasonHeldAtFloor, p.floor
+		floorW := v.cfg.Load.FloorW
+		p.command, p.reason, p.level = FromCore(v.cfg.Levels().Settle(core.Level(floorW), floorW)), ReasonHeldAtFloor, p.floor
 	}
 	cmd := p.command
 	if cmd.Kind == None && st.rec.Lost {
