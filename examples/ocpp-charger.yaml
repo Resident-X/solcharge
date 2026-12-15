@@ -254,6 +254,18 @@ loads:
 #   vehicle_taper_from_pct: 80
 #   vehicle_start_pct: 20
 
+# Where a run records the site's measurements (grid, solar, battery and each
+# load's draw), so the benchmark can replay real days. Optional: unset, nothing
+# is recorded. The location must be an absolute path outside any repository;
+# the file is refused otherwise. A simulation on its scripted site records
+# nothing. Hand the same location to the benchmark as SOLCHARGE_REAL_DAYS.
+# recording:
+#   # The directory recordings are written under, one folder per local day.
+#   location: /var/lib/solcharge-recordings
+#   # Days a recorded day is kept, counted from today; a day exactly this old
+#   # is kept. Unset keeps every day. Finished days are always compressed.
+#   retention_days: 90
+
 # The standing policy the site starts from: how it runs hands-off. The
 # section and every value in it are optional; a value left out constrains
 # nothing.

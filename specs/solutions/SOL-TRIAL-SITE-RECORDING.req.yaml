@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: A run can record the site's measurements, keeping real values apart from simulated draw, to a location outside the repository
 status: active
-version: 1
+version: 2
 text: |
-  Write a recording of a run, with or without simulated loads, in the existing recording format, marking each value as a real site measurement or a simulated draw. Recording is off unless the installation configuration sets a recording location, which must lie outside the repository; the run refuses to start if it lies inside it. A recording made during live simulation replays without simulated draw being read as measured site data.
+  Write the site's measurements, as a run receives them, to a recording location the installation configuration names, in the existing recording format that the benchmark's real-day reader and replay already read. The format, its reader, the uncontrolled-power derivation and the replay are already built; this solution adds only the writer and its configuration, and delivers the record-and-replay test the live simulation's recording criterion promised.
+
+  Placement: add a line encoder beside the existing recording reader, in the package that owns the format, so a round-trip test lives with the reader; put the run-time writer (bounded queue, day files, compression, retention) in a new recorder package, because the format's package is a test-data helper. Feed the writer from the control loop's per-decision observation callback, fanned out beside the home-automation publisher in both the control and simulate modes and present whether or not the view is configured. From each observation it writes every reading newer than the last one written for that measurement: the grid, solar and battery readings as site lines marked real (the grid reading is the real one, never the combined figure control decides on), and each load's measured draw as a load line marked simulated in a simulate run and real in a control run. Readings that are replayed or never received are not written. Rejected: tapping the site link's receive path (it never sees a device-reported draw, so lines would come from two sources and could fall out of order); writing from inside the simulated site (not on the control path); putting the writer in the format's package (it would mix a test helper with a run-time writer).
+
+  Order: the reader refuses a file whose receive times go backwards, and readings are stamped before they reach an observation, so each observation's new lines are written sorted by receive time and a line received earlier than the last line written is dropped, counted in the one dropped-lines notice.
+
+  The writer never delays or stops a decision: lines pass through a bounded queue to a writer that does the file work; when the queue is full, or the location is unwritable or the disk full, lines are dropped and the run says so once, and it never refuses to start or stops control over recording. Files follow the reader's layout: one directory per local date in the site's time zone, named year-month-day, under the location, holding one feed file per run with a name unique to the run, so the location can be handed straight to the benchmark as its real-days directory. A file is opened only at its first real grid line, and each line is written whole, so a crash or an empty run never leaves a file the reader refuses. At start and whenever the local date changes, each finished day is compressed (to a temporary name the reader ignores, renamed into place, then the plain file removed; at start a plain file that already has its compressed copy is removed, so no day is read twice), and days older than the configured retention are removed; a day exactly at the retention is kept, and with no retention set every day is kept.
+
+  Configuration: one optional top-level recording section in the installation configuration, read strictly like the rest, holding an absolute location and an optional retention in days, documented in the setup docs and the example configuration (including handing the location to the benchmark). Unset means nothing is written. The location lies inside a repository when it, or the nearest existing directory above it, or any directory above that, after resolving links, holds a version-control entry (a directory or a file); such a location is refused when the configuration is read, so every command reports it with the other configuration problems. A simulate run on the scripted site records nothing and states once at start that recording is off because its measurements are scripted. Tests use synthetic measurements in temporary directories only.
 links:
   - target: TSK-SITE-TRIAL.C1
     type: derives-from
@@ -15,3 +23,17 @@ links:
     type: depends-on
   - target: REQ-SITE-RECORDER-001.C1
     type: targets
+  - target: DEC-RECORD-ONLY-SITE-MEASUREMENTS
+    type: justified-by
+  - target: DEC-SIMULATE-LIVE-IS-EXPLICIT
+    type: justified-by
+  - target: DEC-INSTALLATION-CONFIG-STRICT-YAML
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEF-INSTALLATION-CONFIGURATION
+    type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 8746d42ad24eb70f6adbdcd5a9033d81949b2d0a2b815648140d6106d3e4aae1
+  gating_profile: ""

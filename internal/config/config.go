@@ -232,6 +232,7 @@ type Installation struct {
 	policy Policy
 	sim    Simulation
 	ha     HomeAutomation
+	rec    Recording
 	// stateDir is the directory the one state file is kept in.
 	stateDir string
 	// accepted is set only by [Parse] on a configuration with no problem, so
@@ -256,6 +257,10 @@ func (in *Installation) OCPP() OCPP { return in.ocpp }
 // HomeAutomation is where and under what names the system publishes to the
 // home-automation system (DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION).
 func (in *Installation) HomeAutomation() HomeAutomation { return in.ha }
+
+// Recording is where a run records the site's measurements, if anywhere
+// (REQ-SITE-RECORDER-001.C1).
+func (in *Installation) Recording() Recording { return in.rec }
 
 // Simulation is the simulated site's setting, for the simulation mode.
 func (in *Installation) Simulation() Simulation { return in.sim }
@@ -327,7 +332,7 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation"}
+	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation", "recording"}
 	haKeys      = []string{"base_topic", "discovery_prefix", "node_id"}
 	simKeys     = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
 	ocppKeys    = []string{"listen"}
@@ -414,6 +419,7 @@ func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)
 	in.policy = readPolicy(top, in.site)
 	in.stateDir = readStateDir(top)
 	in.sim = readSimulation(top)
+	in.rec = readRecording(top)
 	in.ha = readHomeAutomation(top.sub("home_automation", haKeys))
 	in.loads = f.readLoads(top, reg)
 	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)

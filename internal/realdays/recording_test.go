@@ -159,3 +159,76 @@ func TestDaysReadsRecordingsAndNamesAnUnknownFormat(t *testing.T) {
 		t.Errorf("unknown format: %v, want an error naming d2/feed.bin", err)
 	}
 }
+
+// REQ-SITE-RECORDER-001.C1: a line the encoder writes is read back by the
+// existing reader as the same measurement, a missing value as null (never
+// zero) and a missing source time as null; a line the reader would refuse is
+// refused by the encoder.
+func TestEncodeLineRoundTripsThroughTheReader(t *testing.T) {
+	rt := time.Date(2026, 1, 2, 3, 4, 5, 6000, time.UTC)
+	in := []Measurement{
+		{Received: rt, Source: rt.Add(-time.Second), Role: RoleSite, Name: NameGrid, Origin: OriginReal, Value: -1234.5},
+		{Received: rt, Role: RoleLoad, Name: "ev", Origin: OriginSimulated, Value: 0},
+		{Received: rt.Add(time.Second), Role: RoleSite, Name: NamePV, Origin: OriginReal, Value: math.NaN()},
+	}
+	var buf bytes.Buffer
+	for _, m := range in {
+		b, err := EncodeLine(m)
+		if err != nil {
+			t.Fatalf("EncodeLine(%+v): %v", m, err)
+		}
+		buf.Write(b)
+	}
+	out, err := ReadRecording(&buf)
+	if err != nil {
+		t.Fatalf("the reader refuses what the encoder wrote: %v", err)
+	}
+	if len(out) != 3 {
+		t.Fatalf("read %d lines, want 3", len(out))
+	}
+	for i, want := range in {
+		got := out[i]
+		same := got.Received.Equal(want.Received) && got.Source.Equal(want.Source) && got.Role == want.Role &&
+			got.Name == want.Name && got.Origin == want.Origin &&
+			(got.Value == want.Value || math.IsNaN(got.Value) && math.IsNaN(want.Value))
+		if !same {
+			t.Errorf("line %d read back as %+v, want %+v", i, got, want)
+		}
+	}
+	for _, bad := range []Measurement{
+		{Role: RoleSite, Name: NameGrid, Origin: OriginReal, Value: 1},                    // no received time
+		{Received: rt, Role: RoleSite, Name: NameGrid, Origin: OriginSimulated, Value: 1}, // simulated site line
+		{Received: rt, Role: RoleSite, Name: "other", Origin: OriginReal, Value: 1},       // unknown measurement
+	} {
+		if _, err := EncodeLine(bad); err == nil {
+			t.Errorf("EncodeLine(%+v) wrote a line the reader refuses", bad)
+		}
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: the valid prefix is the whole lines the reader
+// accepts; a final line without its newline, an unparseable line and a line
+// received before the one above it end it, and it says whether a grid line is held.
+func TestValidPrefixKeepsWholeLinesTheReaderAccepts(t *testing.T) {
+	ln := func(sec int, name string) string { return line(at(sec), "null", "site", name, "real", "1") + "\n" }
+	g1, g2, pv, early := ln(1, "grid"), ln(2, "grid"), ln(3, "pv"), ln(1, "pv")
+	for _, c := range []struct {
+		name string
+		in   string
+		keep int
+		grid bool
+	}{
+		{"whole", g1 + g2, len(g1 + g2), true},
+		{"final line lacks newline", g1 + strings.TrimSuffix(g2, "\n"), len(g1), true},
+		{"unparseable last line", g1 + "{\"x\":1}\n", len(g1), true},
+		{"out of order", g1 + g2 + early, len(g1 + g2), true},
+		{"no grid line", pv, len(pv), false},
+		{"empty", "", 0, false},
+		{"half line", g1[:10], 0, false},
+	} {
+		keep, grid := ValidPrefix([]byte(c.in))
+		if keep != c.keep || grid != c.grid {
+			t.Errorf("%s: ValidPrefix = %d, %v; want %d, %v", c.name, keep, grid, c.keep, c.grid)
+		}
+	}
+}

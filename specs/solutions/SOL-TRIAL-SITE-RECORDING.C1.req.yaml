@@ -2,11 +2,11 @@ id: SOL-TRIAL-SITE-RECORDING.C1
 type: criterion
 title: Recordings keep real measurements apart from simulated draw
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A recording made while loads are simulated marks which values are real site measurements and which are simulated draw, in the existing recording format, so a replay is never given simulated draw as measured site data. Proven by tests that record a live-simulation run and replay it, that a run with no recording location writes nothing, and that a location inside the repository is refused at start. Excluded: any recorded site data in the repository; recordings are written only outside it, and only when the installation configuration asks for one.
+  A run writes each site measurement it receives as a line marked real and each load's measured draw as a line marked simulated in a simulate run or real in a control run, in the existing recording format, so a replay of a live-simulation recording derives the site's uncontrolled power from the real readings alone and is never given simulated draw as measured site data. Proven by running the program: a live simulation on synthetic broker readings recorded to a temporary location, read back with the existing reader and replayed in recorded order; a control run whose load draw is marked real; a run with no recording location that writes nothing; a scripted simulation with a location set that writes nothing and says recording is off; and a location inside a directory holding a version-control entry refused by validate and at start, beside one just outside it that is accepted. Excluded: any recorded site data in the repository, and changes to the recording format, its reader or the replay.
 links:
   - target: SOL-TRIAL-SITE-RECORDING
     type: criterion-of
