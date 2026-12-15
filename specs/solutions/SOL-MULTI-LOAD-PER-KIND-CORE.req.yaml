@@ -23,6 +23,10 @@ links:
     type: uses-term
   - target: DEF-BINDING-CONSTRAINT
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 1c002dce5fbea9d00806bc4c4a76fa782ce597304042c950bd32b04b061a8d4b
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-PER-KIND-CORE.C2
     class: whole-set
