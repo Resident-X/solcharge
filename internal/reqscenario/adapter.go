@@ -83,7 +83,6 @@ type Rig struct {
 	mu      sync.Mutex
 	binding string
 	bound   []Decided
-	conds   []string
 }
 
 // step is the decision step: the core through the safety check, judging the
@@ -275,15 +274,13 @@ func (r *Rig) Restart() {
 }
 
 // StateSaved reports whether a state record has been written to the
-// installation's declared state directory. It waits for the
-// writer's own report of a completed write, not for the clock.
+// installation's declared state directory. It blocks on the
+// writer's own report of a completed write, not on any clock.
 func (r *Rig) StateSaved() bool {
-	select {
-	case <-r.savedCh:
-		return true
-	case <-time.After(5 * time.Second): // only bounds a write that never comes
-		return false
-	}
+	// No timeout: a write that never comes is bounded by the test's own
+	// -timeout, so the harness never reads the real clock.
+	<-r.savedCh
+	return true
 }
 
 // EnergyWh is the energy the system has accounted to its loads in total: it

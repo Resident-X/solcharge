@@ -128,7 +128,8 @@ func TestRestartPassesThroughTheSameGate(t *testing.T) {
 func TestSeededSequencesPassTheSafetyCheck(t *testing.T) {
 	p := rs.New(t, rs.Setup{}).Params()
 	seq := func(seed int64) string { return fmt.Sprint(rs.Sequence(seed, 10, p.MaxW)) }
-	if seq(7) != seq(7) || seq(7) == seq(8) {
+	first, again, other := seq(7), seq(7), seq(8)
+	if first != again || first == other {
 		t.Errorf("the generator is not a function of its seed")
 	}
 	for seed := int64(1); seed <= 6; seed++ {
