@@ -2,11 +2,11 @@ id: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE.C1
 type: criterion
 title: A decision stall is reported, shown through a run of the program
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A run of the program in virtual time with a decision gap equal to the configured stall bound reports no stall, and one nanosecond more reports one (REQ-DECISION-TIMING-001.C3). Scope: scenario tests only; no new behaviour.
+  A run of the program in virtual time, on a clock that skips a gap in which the host ran nothing, reports the stall with when it began and how long it lasted, read from what the program writes. The bound is a non-default configured value. Positive: a gap of twice the bound reports a stall. Near-miss: a gap equal to the bound reports none. Boundary: a gap of the bound plus one nanosecond reports exactly one (REQ-DECISION-TIMING-001.C3). Scope boundary: scenario tests only; no new behaviour.
 links:
   - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
     type: criterion-of
