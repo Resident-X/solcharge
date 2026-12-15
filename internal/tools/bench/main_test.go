@@ -746,3 +746,326 @@ func TestNetCostDifferenceAtItsToleranceReadsNoChange(t *testing.T) {
 		}
 	}
 }
+
+// day is a day of a hand-built score set: the baseline's solar used and
+// whether the candidate moves the score under test on it.
+type day struct {
+	solar   float64
+	changed bool
+}
+
+// scoreSet writes score files, for the tool's baseline and candidate file
+// options, of the given days copied from a run of the tool: the baseline's solar
+// used set per day, and the named score moved by diff on each changed day.
+func scoreSet(t *testing.T, days []day, score string, diff float64) (base, cand string) {
+	t.Helper()
+	b, err := os.ReadFile(edited(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := bench.Decode(b)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("decode: %v (%d rows)", err, len(rows))
+	}
+	cp := func(m map[string]float64) map[string]float64 {
+		o := map[string]float64{}
+		for k, v := range m {
+			o[k] = v
+		}
+		return o
+	}
+	var bs, cs []bench.Row
+	for i, d := range days {
+		r := rows[0]
+		r.ID = fmt.Sprintf("day/%d", i+1)
+		r.Scores = cp(rows[0].Scores)
+		r.Scores[score] = 0 // so a difference is exact, with no rounding of its own
+		r.Scores[bench.Solar] = d.solar
+		if score == bench.Solar {
+			r.Scores[score] = d.solar
+		}
+		c := r
+		c.Scores = cp(r.Scores)
+		if d.changed {
+			c.Scores[score] += diff
+		}
+		bs, cs = append(bs, r), append(cs, c)
+	}
+	dir := t.TempDir()
+	for name, rs := range map[string][]bench.Row{"base.json": bs, "cand.json": cs} {
+		enc, err := bench.Encode(rs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), enc, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(dir, "base.json"), filepath.Join(dir, "cand.json")
+}
+
+// spread is n changed days of solar each, then rest days the candidate cannot change.
+func spread(n int, solar float64, rest int) []day {
+	var d []day
+	for i := 0; i < n; i++ {
+		d = append(d, day{solar, true})
+	}
+	for i := 0; i < rest; i++ {
+		d = append(d, day{20000, false})
+	}
+	return d
+}
+
+// JRN-TUNE-CONTROL-001.C4, REQ-BENCH-COMPARE-001.C2: a candidate gets the same
+// total verdict on sets whose difference is the same share of the baseline's
+// solar used on the days it changes, whatever the days' number and size and
+// however many it cannot change: just within, and exactly at, the allowance
+// read no change; just over it, a change. Run through the tool's file options
+// for an energy score (tolerance 200 Wh a reference day) and for net cost
+// (0.25 from a configuration), at the default reference of 20 kWh: the three
+// sets below each used 40 kWh on the days changed, an allowance of twice one
+// day's.
+func TestTotalVerdictFollowsTheShareOfSolarLost(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfg, []byte(`{"tolerance": {"net-cost": 0.25}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sets := map[string][]day{
+		"one day of 40 kWh":                  spread(1, 40000, 0),
+		"eight days of 5 kWh":                spread(8, 5000, 0),
+		"two days of 20 kWh among 32":        spread(2, 20000, 30),
+		"one day of 40 kWh among sixty-four": spread(1, 40000, 63),
+	}
+	cases := []struct {
+		score string
+		unit  float64 // the allowance per reference day
+	}{{bench.Unintended, 200}, {bench.NetCost, 0.25}}
+	for _, tc := range cases {
+		for name, days := range sets {
+			for _, f := range []struct {
+				share float64
+				want  string
+			}{{0.99, "no change"}, {1, "no change"}, {1.0001, "change"}, {-1, "no change"}, {-1.0001, "change"}} {
+				changed := 0.0
+				for _, d := range days {
+					if d.changed {
+						changed++
+					}
+				}
+				allowance := tc.unit * 2 // 40 kWh shared, 20 kWh a reference day
+				base, cand := scoreSet(t, days, tc.score, f.share*allowance/changed)
+				code, out, errs := playShort(t, "-config="+cfg, "-baseline-file="+base, "-candidate-file="+cand)
+				if code != 0 {
+					t.Fatalf("exit %d: %s", code, errs)
+				}
+				if r := rowOf(t, out, "total", tc.score); r[5] != f.want {
+					t.Errorf("%s, %s, %.4f of the allowance: total reads %q, want %q", tc.score, name, f.share, r[5], f.want)
+				}
+			}
+		}
+		// a candidate that changes no day reads no change, whatever the set
+		base, cand := scoreSet(t, spread(0, 0, 8), tc.score, 1e9)
+		if _, out, _ := playShort(t, "-config="+cfg, "-baseline-file="+base, "-candidate-file="+cand); rowOf(t, out, "total", tc.score)[5] != "no change" {
+			t.Errorf("%s: a candidate that changes no day reads a change:\n%s", tc.score, out)
+		}
+		// floor: changed days that used less solar than the reference are held to one day's tolerance
+		for _, f := range []struct {
+			d    float64
+			want string
+		}{{tc.unit, "no change"}, {tc.unit * 1.0001, "change"}} {
+			base, cand := scoreSet(t, spread(1, 5000, 3), tc.score, f.d)
+			if _, out, _ := playShort(t, "-config="+cfg, "-baseline-file="+base, "-candidate-file="+cand); rowOf(t, out, "total", tc.score)[5] != f.want {
+				t.Errorf("%s: dull-day floor at %v: want %q\n%s", tc.score, f.d, f.want, out)
+			}
+		}
+		// the reference is configuration: a larger one turns the same difference into a change
+		ref := filepath.Join(t.TempDir(), "ref.json")
+		if err := os.WriteFile(ref, []byte(`{"reference_solar_wh": 40000, "tolerance": {"net-cost": 0.25}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		base, cand = scoreSet(t, spread(1, 40000, 0), tc.score, 1.5*tc.unit)
+		for c, want := range map[string]string{cfg: "no change", ref: "change"} {
+			if _, out, _ := playShort(t, "-config="+c, "-baseline-file="+base, "-candidate-file="+cand); rowOf(t, out, "total", tc.score)[5] != want {
+				t.Errorf("%s: 1.5 days' tolerance on 40 kWh with config %s: want %q\n%s", tc.score, filepath.Base(c), want, out)
+			}
+		}
+	}
+	// a reference that is not above zero is refused
+	zero := filepath.Join(t.TempDir(), "zero.json")
+	if err := os.WriteFile(zero, []byte(`{"reference_solar_wh": 0}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	base, cand := scoreSet(t, spread(1, 1, 0), bench.Unintended, 1)
+	if code, _, _ := playShort(t, "-config="+zero, "-baseline-file="+base, "-candidate-file="+cand); code != 1 {
+		t.Errorf("a zero reference exited %d, want 1", code)
+	}
+}
+
+// rankingFixture is a synthetic recorded location, a binary-exact benchmark
+// configuration and a baseline score file the tool wrote itself, with the
+// unintended energy and solar of every row set to round values so a move's
+// net-cost difference is exact. The reference solar is far above any day's, so
+// a total's allowance is the one-day floor: the net-cost tolerance, 0.5, which
+// a 1000 Wh move at the 0.5 reference import value meets exactly.
+type rankingFixture struct {
+	config, baseline string
+	rows             []bench.Row
+}
+
+func newRankingFixture(t *testing.T) rankingFixture {
+	t.Helper()
+	t.Setenv(realdays.Env, recordedDir(t))
+	dir := t.TempDir()
+	f := rankingFixture{config: filepath.Join(dir, "bench.json"), baseline: filepath.Join(dir, "baseline.json")}
+	cfg := `{"import_value":0.5,"export_value":0.25,"tolerance":{"net-cost":0.5},"reference_solar_wh":1e9}`
+	if err := os.WriteFile(f.config, []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	if code := run(append(strings.Fields(shortWindow), "-config="+f.config, "-write="+f.baseline), &o, &e); code != 0 {
+		t.Fatalf("write: %d %s", code, e.String())
+	}
+	b, err := os.ReadFile(f.baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.rows, err = bench.Decode(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range f.rows {
+		r.Scores[bench.Unintended], r.Scores[bench.Solar] = 4000, 8000
+	}
+	f.write(t, f.baseline, 0, 0)
+	return f
+}
+
+// write stores the fixture's rows with the unintended energy of the generated
+// rows and the recorded rows each moved by the given watt-hours.
+func (f rankingFixture) write(t *testing.T, path string, generated, recorded float64) {
+	t.Helper()
+	var rows []bench.Row
+	for _, r := range f.rows {
+		c := r
+		c.Scores = map[string]float64{}
+		for k, v := range r.Scores {
+			c.Scores[k] = v
+		}
+		if strings.HasPrefix(r.ID, bench.RecordedPrefix) {
+			c.Scores[bench.Unintended] += recorded
+		} else {
+			c.Scores[bench.Unintended] += generated
+		}
+		rows = append(rows, c)
+	}
+	b, err := bench.Encode(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// agreementLine runs the tool on a candidate whose generated and recorded
+// unintended energy moved by the given watt-hours and returns the whole
+// `real and generated days` line (and only it: a bare "ranking differs" also
+// begins the ratio sweep's lines).
+func (f rankingFixture) agreementLine(t *testing.T, generated, recorded float64) string {
+	t.Helper()
+	cand := filepath.Join(t.TempDir(), "candidate.json")
+	f.write(t, cand, generated, recorded)
+	var o, e bytes.Buffer
+	args := append(strings.Fields(shortWindow), "-config="+f.config, "-baseline-file="+f.baseline, "-candidate-file="+cand)
+	if code := run(args, &o, &e); code != 0 || e.Len() != 0 {
+		t.Fatalf("exit %d: %s\n%s", code, e.String(), o.String())
+	}
+	var lines []string
+	for _, l := range strings.Split(o.String(), "\n") {
+		if strings.HasPrefix(l, "real and generated days\t") {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("want one agreement line, got %q in\n%s", lines, o.String())
+	}
+	return lines[0]
+}
+
+// JRN-TUNE-CONTROL-001.C4: a candidate both sets judge worse reads as agreeing,
+// naming the shared verdict.
+func TestAgreementLineAgreesWhenBothSetsJudgeWorse(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, 5000, 5000), "real and generated days\tagree\tnet cost: worse"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4: one set judging a candidate worse and the other a
+// tie reads as the ranking differing, naming each set's verdict.
+func TestAgreementLineDiffersWhenGeneratedWorseAndRecordedTie(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, 5000, 0), "real and generated days\tranking differs\tgenerated: worse\trecorded: tie"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4 near-miss: a candidate that moves the recorded set
+// only reads as differing, with the sets' verdicts the other way round.
+func TestAgreementLineDiffersWhenOnlyTheRecordedSetMoves(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, 0, 5000), "real and generated days\tranking differs\tgenerated: tie\trecorded: worse"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4 near-miss: a candidate both sets judge a tie reads as
+// agreeing.
+func TestAgreementLineAgreesWhenBothSetsJudgeATie(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, 0, 0), "real and generated days\tagree\tnet cost: tie"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4 boundary: a recorded difference exactly at the
+// allowance reads as a tie on that set, and one just over it as worse.
+func TestAgreementLineBoundaryIsExactlyAtTheAllowance(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, 5000, 1000), "real and generated days\tranking differs\tgenerated: worse\trecorded: tie"; got != want {
+		t.Errorf("exactly at the allowance: got %q, want %q", got, want)
+	}
+	if got, want := f.agreementLine(t, 5000, 1001), "real and generated days\tagree\tnet cost: worse"; got != want {
+		t.Errorf("just over the allowance: got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4: a candidate both sets judge better (less unintended
+// energy; the baseline's 4000 Wh keeps every score non-negative) reads as
+// agreeing, naming the shared verdict.
+func TestAgreementLineAgreesWhenBothSetsJudgeBetter(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, -3000, -3000), "real and generated days\tagree\tnet cost: better"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4: the sets judging the candidate in opposite
+// directions reads as the ranking differing, naming each set's verdict.
+func TestAgreementLineDiffersWhenGeneratedBetterAndRecordedWorse(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, -3000, 5000), "real and generated days\tranking differs\tgenerated: better\trecorded: worse"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C4 boundary: a recorded decrease exactly at the
+// allowance reads as a tie on that set, and one just over it as better.
+func TestAgreementLineBoundaryIsExactlyAtTheAllowanceTowardBetter(t *testing.T) {
+	f := newRankingFixture(t)
+	if got, want := f.agreementLine(t, -3000, -1000), "real and generated days\tranking differs\tgenerated: better\trecorded: tie"; got != want {
+		t.Errorf("exactly at the allowance: got %q, want %q", got, want)
+	}
+	if got, want := f.agreementLine(t, -3000, -1001), "real and generated days\tagree\tnet cost: better"; got != want {
+		t.Errorf("just over the allowance: got %q, want %q", got, want)
+	}
+}

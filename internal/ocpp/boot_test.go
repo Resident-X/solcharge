@@ -139,3 +139,35 @@ func TestAskedBootIsNoNewEstablishment(t *testing.T) {
 func bootTrigger(c simcp.Call) bool {
 	return c.Action == ocppj.TriggerMessage && strings.Contains(string(c.Payload), ocppj.BootNotification)
 }
+
+// REQ-LINK-ESTABLISHMENT-001.C3, OBL-SAFETY-001.C7: a charger that boots as
+// the first frame on a fresh link has restarted as far as the driver can tell,
+// whichever of the two ends is scheduled first: the link has a new
+// establishment (its time renewed once, the clock not having moved), its
+// fail-safe is unconfirmed until the charger accepts it, and until then the
+// command gate passes no more than the floor.
+func TestBootAsFirstFrameIsNewEstablishment(t *testing.T) {
+	r := newRig(t)
+	r.use(r.newCP("wallbox", ""))
+	r.cp.RefuseProfiles(true) // the charger will not take its fail-safe
+	start := r.clk.Now()
+	r.connect(r.cp)
+	rep := r.d.Report()
+	if want := start.Add(time.Nanosecond); !rep.Link.Equal(want) {
+		t.Errorf("the link's establishment time is %v, want %v: the boot that was the first frame renewed it", rep.Link, want)
+	}
+	if rep.FailSafeConfirmed() {
+		t.Errorf("with the fail-safe refused: %+v, want it unconfirmed", rep)
+	}
+	if q := r.pass(amps(16), core.BindingLatest); q.Command().W > floorA*volts {
+		t.Errorf("passed %+v (%s) before the fail-safe was confirmed, want no more than the floor", q.Command(), q.Reason())
+	}
+	r.cp.RefuseProfiles(false)
+	r.advance(r.inst.Tuning().CallTimeout+30*time.Second, 5*time.Second)
+	if rep := r.d.Report(); !rep.FailSafeConfirmed() {
+		t.Fatalf("once the charger accepts it: %+v, want the fail-safe confirmed", rep)
+	}
+	if q := r.pass(amps(16), core.BindingLatest); q.Command().W != 16*volts {
+		t.Errorf("once confirmed: passed %+v (%s), want 16 A", q.Command(), q.Reason())
+	}
+}

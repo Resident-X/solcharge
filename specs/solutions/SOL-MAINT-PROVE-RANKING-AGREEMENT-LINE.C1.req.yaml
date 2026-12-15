@@ -1,0 +1,13 @@
+id: SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE.C1
+type: criterion
+title: The tool's agreement line reads agree or ranking differs as the two sets rank a candidate
+status: active
+version: 1
+measurement_type: binary
+verification: test
+scope: ranking agreement line
+text: |-
+  A run of the benchmark tool over a synthetic recorded fixture prints that the generated and recorded days agree for a candidate both sets judge worse, and that the ranking differs for a candidate one set judges worse and the other a tie. Near-miss: a candidate both sets judge a tie reads as agreeing, and one that moves the recorded set only reads as differing. Boundary: a candidate whose recorded difference is exactly at the allowance reads as a tie on that set, and one just over it as worse.
+links:
+  - target: SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE
+    type: criterion-of

@@ -1,0 +1,26 @@
+id: EVD-SOL-MAINT-BENCH-VERDICT-SAME-FOOTING-C2-ANALYSIS
+type: evidence
+title: Generated and recorded days rank six candidates alike at the default reference
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T11:46:32Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: go run ./internal/tools/bench -scenarios all -candidate-set <key=value> (SOLCHARGE_REAL_DAYS set; private run, output not recorded)
+  artifact_version: d7e526b735eff964f9adda05afacd4ed893019aa
+  verifier: operator session of david
+text: |
+  One-off private run of the benchmark tool at the default reference, generated scenarios (every class, seed 1) and the recorded real days (path from the environment, not quoted), baseline against six candidates from the tool's tuning settings. Agreement line per candidate (no line naming a recorded day is quoted):
+  - export_margin_w=400: real and generated days agree, net cost: worse
+  - export_margin_w=1000: real and generated days agree, net cost: worse
+  - hysteresis_a=3: real and generated days agree, net cost: worse
+  - hysteresis_a=1.2: real and generated days agree, net cost: tie
+  - export_margin_w=0: real and generated days agree, net cost: tie
+  - start_time=5m: real and generated days agree, net cost: tie
+  Every candidate gives the same outcome over both sets; three are not ties (the wider export margins and the wider rise hysteresis read worse on both), and three small candidates read no change on both. Before the allowance followed the solar shared, the 400 W export margin and the 1.2 A hysteresis disagreed between the sets (tie on the generated days, worse on the recorded ones). Only two recorded days exist, so a verdict near the threshold is fragile; the walk is to be repeated once more days are recorded.
+links:
+  - target: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING.C2
+    type: satisfies

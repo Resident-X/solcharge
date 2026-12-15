@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-PER-KIND-CORE.C3
+type: criterion
+title: Surplus is net of every controlled load's measured draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  At the decision boundary, a load's decision takes every other controlled load's measured draw as input and its surplus is the site reading net of every controlled load's measured draw. Positive: a second load starting to draw 1.5 kW by its own choice, uncommanded, lowers the surplus offered to the first by 1.5 kW (REQ-UNCOMMANDED-DRAW-001.C1). Near-miss: a second load commanded to 2 kW but measured at 1.2 kW, or at 2.8 kW, is counted at its measured draw, not its commanded one (REQ-UNCOMMANDED-DRAW-001.C2). Boundary: while a second load's own draw reading has reached its freshness bound, the first is raised by no more than the surplus would allow with that draw counted as zero, and one reading before the bound it is counted at its measurement (REQ-NO-OVERSTATED-SURPLUS-001.C1); every load's measurement is paired with the site measurement by the conservative rule, so REQ-NO-OVERSTATED-SURPLUS-001.C4 holds for every controlled load, not one. Out of scope: how spare surplus is divided between several loads by priority or share group, which the allocator leaf settles; this criterion does not cover a site battery.
+links:
+  - target: SOL-MULTI-LOAD-PER-KIND-CORE
+    type: criterion-of

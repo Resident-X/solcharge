@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C1
+type: criterion
+title: Declared protections hold under flickering surplus and restarts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On a scenario against a simulated on/off device in which surplus repeatedly crosses the load's start threshold while the system is restarted, and at the decision boundary in virtual time, the load is never started within its declared minimum off time, never stopped within its declared minimum on time, and never stopped beyond its declared limit on stops, except where a hard limit or a fault requires the stop (OBL-SAFETY-001.C6, .C15 precedence): positive a stop once the minimum on time has elapsed, near-miss no stop one step before it elapses, boundary a stop exactly at it, and the same three cases for the minimum off time and the stop limit. Every stop counts toward the declared limit whatever its cause, including a stop the load makes by itself or one the system cannot see, and the first command to run after a lost stretch to a load not seen running is a start its protections hold. Out of scope: the benchmark's multi-load scenarios, which the benchmark leaf covers for the same criterion.
+links:
+  - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER
+    type: criterion-of

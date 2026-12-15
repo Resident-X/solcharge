@@ -1,6 +1,7 @@
 package bench_test
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -82,7 +83,7 @@ func TestEveryScoreIsReportedPerScenarioAndInTotal(t *testing.T) {
 
 // REQ-BENCH-COMPARE-001.C2: a difference within the tolerance is no change and
 // one beyond it a change, at both sides of the tolerance; the tolerance is
-// inclusive, and the total's is the tolerance times the scenario count.
+// inclusive, and a total with no solar is held to one day's.
 func TestToleranceBoundary(t *testing.T) {
 	c := bench.DefaultConfig() // 200 Wh
 	for _, tc := range []struct {
@@ -94,16 +95,17 @@ func TestToleranceBoundary(t *testing.T) {
 			t.Errorf("difference %v: verdict %q, want %q", tc.d, got, tc.verdict)
 		}
 	}
-	// two scenarios, each 150 Wh off: each within 200, the total 300 within 400
+	// the total with no solar is held to one day's tolerance (the floor), however
+	// many days it holds: two days of 100 Wh make 200 (within), of 100.25 make 200.5
 	two := func(d float64) bench.Report {
 		return bench.Compare([]bench.Row{row("a/1", 0, 0, 0, 0), row("b/1", 0, 0, 0, 0)},
 			[]bench.Row{row("a/1", d, 0, 0, 0), row("b/1", d, 0, 0, 0)}, c)
 	}
-	if v := find(t, two(150), "total", bench.Unintended).Verdict; v != bench.NoChange {
-		t.Errorf("total 300 against 2x200: %q", v)
+	if v := find(t, two(100), "total", bench.Unintended).Verdict; v != bench.NoChange {
+		t.Errorf("total 200 against one day's 200: %q", v)
 	}
-	if v := find(t, two(200.5), "total", bench.Unintended).Verdict; v != bench.Change {
-		t.Errorf("total 401 against 2x200: %q", v)
+	if v := find(t, two(100.25), "total", bench.Unintended).Verdict; v != bench.Change {
+		t.Errorf("total 200.5 against one day's 200: %q", v)
 	}
 	// the tolerance is configuration: a tighter one turns the same difference into a change
 	c.Tolerance[bench.Unintended] = 100
@@ -515,7 +517,7 @@ func TestRowWithoutBindingScoresIsStale(t *testing.T) {
 }
 
 // JRN-TUNE-CONTROL-001.C3: a per-binding difference is judged at its class's
-// tolerance, inclusive, scaled by the scenario count in total; a tolerance
+// tolerance, inclusive, scaled by the changed days' solar in total; a tolerance
 // named for a per-binding score in the configuration is refused.
 func TestBindingDifferenceIsJudgedAtItsClassTolerance(t *testing.T) {
 	c := bench.DefaultConfig() // 200 Wh for both classes
@@ -537,17 +539,18 @@ func TestBindingDifferenceIsJudgedAtItsClassTolerance(t *testing.T) {
 			}
 		}
 	}
-	// the total's tolerance is the class's times the scenario count
+	// the total's tolerance is the class's, scaled by the solar of the changed days
+	// (here none, so one day's)
 	two := func(d float64) bench.Report {
 		mk := func(id string, w float64) bench.Row { return bound(id, map[core.Binding]float64{x: w}, nil) }
 		return bench.Compare([]bench.Row{mk("a/1", 0), mk("b/1", 0)}, []bench.Row{mk("a/1", d), mk("b/1", d)}, c)
 	}
 	n := bench.BindingName(bench.Unintended, x)
-	if v := find(t, two(200), "total", n).Verdict; v != bench.NoChange {
-		t.Errorf("total 400 against 2x200: %q", v)
+	if v := find(t, two(100), "total", n).Verdict; v != bench.NoChange {
+		t.Errorf("total 200 against one day's 200: %q", v)
 	}
-	if v := find(t, two(200.5), "total", n).Verdict; v != bench.Change {
-		t.Errorf("total 401 against 2x200: %q", v)
+	if v := find(t, two(100.25), "total", n).Verdict; v != bench.Change {
+		t.Errorf("total 200.5 against one day's 200: %q", v)
 	}
 	// the class tolerance is the one that moves it
 	c.Tolerance[bench.Unintended] = 100
@@ -559,5 +562,88 @@ func TestBindingDifferenceIsJudgedAtItsClassTolerance(t *testing.T) {
 	c.Tolerance[n] = 5
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "names no score") {
 		t.Errorf("a per-binding tolerance was accepted: %v", err)
+	}
+}
+
+// solarRow is a recorded-style day: unintended import and the baseline's solar used.
+func solarRow(id string, unint, solar float64) bench.Row { return row(id, unint, 0, solar, 0) }
+
+// REQ-BENCH-COMPARE-001.C2, JRN-TUNE-CONTROL-001.C4: the total's allowance is
+// the tolerance scaled by the baseline's solar used on the days the candidate
+// changes, relative to the configured reference, for plain scores and for net
+// cost at every ratio of the sweep (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR).
+// Days it cannot change add nothing, so one changed day among sixty reads as it
+// does alone; 2 changed days of 20 kWh give a 2x allowance (400 Wh), which a
+// difference of 400 meets and 400.5 exceeds; below the reference it is floored
+// at one day; a smaller configured reference turns the same difference into a change.
+func TestTotalAllowanceFollowsSolarOfChangedDays(t *testing.T) {
+	c := bench.DefaultConfig() // tolerance 200 Wh, reference 20000 Wh
+	set := func(days int, each, solar float64, c bench.Config) bench.Report {
+		var b, k []bench.Row
+		for i := 0; i < days; i++ {
+			id := fmt.Sprintf("recorded/%d", i)
+			b = append(b, solarRow(id, 0, solar))
+			if i < 2 {
+				k = append(k, solarRow(id, each, solar))
+			} else {
+				k = append(k, solarRow(id, 0, solar))
+			}
+		}
+		return bench.CompareTotal(b, k, c, "recorded total")
+	}
+	verdict := func(r bench.Report) string { return find(t, r, "recorded total", bench.Unintended).Verdict }
+	for _, days := range []int{2, 60} {
+		if v := verdict(set(days, 200, 20000, c)); v != bench.NoChange { // total 400 within 2 x 200
+			t.Errorf("%d days, total at the allowance: %q", days, v)
+		}
+		if v := verdict(set(days, 200.25, 20000, c)); v != bench.Change { // 400.5 beyond it
+			t.Errorf("%d days, total just over the allowance: %q", days, v)
+		}
+		// more solar than the reference widens it, less is floored at one day
+		if v := verdict(set(days, 300, 40000, c)); v != bench.NoChange { // 600 within 4 x 200
+			t.Errorf("%d days of 40 kWh: %q", days, v)
+		}
+		if v := verdict(set(days, 100.25, 5000, c)); v != bench.Change { // 200.5 beyond the floor of 200
+			t.Errorf("%d days of 5 kWh: %q", days, v)
+		}
+	}
+	// net cost reads the same way, by its ranking outcome at the reference ratio:
+	// 2 changed days of 20 kWh allow 0.05 x 2; 50 Wh a day of import is 0.03 in all
+	// (a tie), 400 Wh a day is 0.24 (worse), however many days the set holds
+	nc := func(r bench.Report) bench.ReportRow { return find(t, r, "recorded total", bench.NetCost) }
+	for _, days := range []int{2, 60} {
+		if o := nc(set(days, 50, 20000, c)).Outcome; o != "tie" {
+			t.Errorf("%d days, net cost within the allowance: %q", days, o)
+		}
+		if o := nc(set(days, 400, 20000, c)).Outcome; o != "worse" {
+			t.Errorf("%d days, net cost beyond the allowance: %q", days, o)
+		}
+	}
+	// a candidate that changes no day reads no change, whatever the set
+	if v := verdict(set(8, 0, 20000, c)); v != bench.NoChange {
+		t.Errorf("no changed day: %q", v)
+	}
+	// the reference is configuration: a larger one turns the same difference into a change
+	large := bench.DefaultConfig()
+	large.ReferenceSolarWh = 40000
+	if v := verdict(set(2, 300, 40000, c)); v != bench.NoChange { // 600 within 4 x 200
+		t.Errorf("600 against 800: %q", v)
+	}
+	if v := verdict(set(2, 300, 40000, large)); v != bench.Change { // 600 beyond 2 x 200
+		t.Errorf("600 against 400 at a larger reference: %q", v)
+	}
+}
+
+// REQ-BENCH-COMPARE-001.C2: a reference solar that is not above zero is refused.
+func TestReferenceSolarMustBeAboveZero(t *testing.T) {
+	for _, v := range []float64{0, -1} {
+		c := bench.DefaultConfig()
+		c.ReferenceSolarWh = v
+		if err := c.Validate(); err == nil {
+			t.Errorf("reference solar %v was accepted", v)
+		}
+	}
+	if err := bench.DefaultConfig().Validate(); err != nil {
+		t.Errorf("default refused: %v", err)
 	}
 }

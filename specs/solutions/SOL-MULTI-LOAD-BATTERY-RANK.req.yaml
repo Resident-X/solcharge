@@ -1,0 +1,89 @@
+id: SOL-MULTI-LOAD-BATTERY-RANK
+type: deliverable
+category: solution
+title: A site battery holds its rank or share, and demands kept off it draw only surplus while it discharges
+status: active
+version: 1
+text: |-
+  Make a declared site battery a member of the priority list, alone or in a weighted share group up to its threshold, and hold back demands the standing policy keeps off it while it discharges, with the battery setting required per entitled demand and battery scenarios on the benchmark.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL.C5
+    type: derives-from
+  - target: REQ-BATTERY-PRIORITY-001.C5
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C1
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C3
+    type: targets
+  - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: justified-by
+  - target: DEC-BATTERY-DRAW-PER-DEMAND
+    type: justified-by
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT
+    type: justified-by
+  - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: REQ-BATTERY-PRIORITY-001.C1
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C2
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C3
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C4
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C2
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C4
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C5
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C6
+    type: targets
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: depends-on
+design_question_answers:
+  - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
+    class: new-condition
+  - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
+    class: whole-set
+  - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
+    class: served-statement
+  - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C1
+    class: existing-capability
+  - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
+    class: consumer-intent
+  - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
+    class: consumer-self-sufficiency
+interfaces:
+  - cross-load allocator priority list and share groups
+  - core.Decide decision boundary
+  - configuration refusal report
+  - benchmark runner
+locus:
+  - marking: existing
+    ref: internal/core/site (battery charging and discharge in surplus)
+  - marking: existing
+    ref: internal/config (battery threshold, rank and per-demand battery setting)
+  - marking: existing
+    ref: internal/scenario (battery scenario classes)
+  - marking: existing
+    ref: internal/bench (battery scenario scoring)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-MULTI-LOAD-CONTROL-1
+  target: TSK-MULTI-LOAD-CONTROL

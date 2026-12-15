@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T12:13:20.237539Z"
+artifact:
+  kind: external
+  reference: internal/tools/bench/main_test.go::TestAgreementLineAgreesWhenBothSetsJudgeWorse,TestAgreementLineDiffersWhenGeneratedWorseAndRecordedTie,TestAgreementLineDiffersWhenOnlyTheRecordedSetMoves,TestAgreementLineAgreesWhenBothSetsJudgeATie,TestAgreementLineBoundaryIsExactlyAtTheAllowance
+  artifact_version: a40ee43e347b35d67a48e63743e0bb06c64c3da5
+attested_by: crun-05e3491ce61fc40a
+links:
+  - target: SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE.C1
+    type: satisfies

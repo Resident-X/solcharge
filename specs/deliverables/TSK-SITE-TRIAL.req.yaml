@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: The new system runs at a real site with simulated loads, operated from home automation
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 2
 text: |

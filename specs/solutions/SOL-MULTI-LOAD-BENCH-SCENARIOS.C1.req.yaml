@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-BENCH-SCENARIOS.C1
+type: criterion
+title: The generated set covers every stated condition class, reproducibly
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The existing seeded generator and scenario runner are extended, not duplicated, so that the generated set includes every condition class REQ-SCENARIO-GENERATOR-001.C2 lists: clear, broken-cloud and overcast days across the year; steady, spiking and cycling house load; stale, missing, repeated, implausible and late measurements; sites with and without a battery; and loads of both control shapes that come and go, with demands of every grid allowance (surplus only, minimum power, grid first, by a deadline), several loads per site and share groups. A test checks the generated set against that class list and fails if any class is missing, and the same seed gives identical scenarios. Out of scope: recorded site days, which stay private.
+links:
+  - target: SOL-MULTI-LOAD-BENCH-SCENARIOS
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+type: criterion
+title: Every state the demand model introduces says what ends it, shows it on every surface that reads it, and settles concurrent acts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For each state this leaf introduces (a demand active in its window, a one-off request in force, a session, an urgent deadline demand, a missed deadline still urgent, a no-progress alert), the decision names what ends it (window end, session end, stated time, target reached, withdrawal, a later request), every surface that reads the load's state (the decision's reason and binding, the published load state and the session and deadline records) shows it in plain words without identifiers internal to the code or the graph, and concurrent acts are settled: a request arriving in the same step as a window end or a restart is judged by the later-request rule and the restored records. Out of scope: new Home Assistant entities or card changes.
+links:
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: criterion-of

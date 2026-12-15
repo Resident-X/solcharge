@@ -105,3 +105,17 @@ func (c *Virtual) Skip(d time.Duration) {
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
 }
+
+// Next is the instant the earliest timer set falls due, and false where none
+// is set. It reads the clock and changes nothing.
+func (c *Virtual) Next() (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var at time.Time
+	for i, t := range c.timers {
+		if i == 0 || t.at.Before(at) {
+			at = t.at
+		}
+	}
+	return at, len(c.timers) > 0
+}

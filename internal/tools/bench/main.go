@@ -17,6 +17,14 @@
 // reported as skipped (REQ-RECORDED-DATA-PRIVATE-001.C1). Exit status: 0 whenever a
 // report is produced, whatever its verdicts; 1 for a bad configuration,
 // unreadable input or a stale baseline; 2 for bad usage.
+//
+// The configuration file (JSON) may set import_value, export_value, tolerance
+// (per score), reference_solar_wh and the ratio range. A total's allowance is a
+// score's tolerance scaled by the solar the baseline used on the days the
+// candidate changes that score, relative to reference_solar_wh (default 20000)
+// and never below one day's, so a set's verdict is the share of solar it loses
+// (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR); a larger reference makes the
+// same difference read as a change.
 package main
 
 import (

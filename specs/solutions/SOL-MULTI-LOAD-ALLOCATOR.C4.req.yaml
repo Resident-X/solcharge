@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ALLOCATOR.C4
+type: criterion
+title: Import is attributed by the rank of the demand each load serves
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The allocator hands the existing energy ledger each load's current rank and share group every step, rather than the ledger deriving them separately: guaranteed draws claim surplus in priority order and the uncovered part of a lower-ranked load's guaranteed draw is its intended import, shared within a rank in proportion to each one's guaranteed draw whatever the weights (REQ-INTENDED-IMPORT-001.C5); surplus-drawn power taken while another load's guaranteed draw imports is unintended import attributed to the load drawing on surplus (REQ-INTENDED-IMPORT-001.C2); import measured after an entitlement ends but drawn while it was in force is classed under that entitlement (REQ-INTENDED-IMPORT-001.C3). Proven through the ledger's records at the decision boundary. Out of scope: tariff and cost reporting changes.
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: criterion-of

@@ -3,14 +3,26 @@ type: deliverable
 category: solution
 title: The benchmark judges every set of days on the same footing, and generated and real days rank candidates alike
 status: active
-version: 1
+version: 3
 text: |
-  Restores JRN-TUNE-CONTROL-001.C4 and the noise rule of REQ-BENCH-COMPARE-001.C2 for sets of different sizes. The benchmark judges whether a candidate differs from the baseline on the same footing for any set of days: the noise allowance for a set's total does not grow with how many days the set holds, and is not widened by days on which the candidate cannot change the score. Generated scenarios and recorded days that show the same loss per day then get the same verdict, so the ranking-agreement check compares like with like. Once fixed, the ranking-agreement journey is walked by a one-off run of the tool over the generated scenarios and the recorded days.
+  Restores JRN-TUNE-CONTROL-001.C4 and the noise rule of REQ-BENCH-COMPARE-001.C2 for sets of different sizes and different amounts of sun. A set's total is judged by the share of solar it loses: the allowance for a scored row is the configured per-day tolerance for that score, scaled by how much solar the baseline used on the days the candidate changes that score, relative to the configured reference solar for one day (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR). A day on which the candidate leaves the score exactly unchanged adds nothing, so it cannot widen the allowance. Generated scenarios and recorded days that lose the same share of the solar available then get the same verdict, so the ranking-agreement check compares like with like. Once fixed, the ranking-agreement journey is walked by a one-off run of the tool over the generated scenarios and the recorded days.
 
-  Scope boundary: how a set's total is judged against noise, and the walk of the ranking-agreement journey. The per-scenario tolerances and the scenario set itself are unchanged.
+  Settled before the build:
+  - The fault is not only dilution. Counting the days the candidate changes removes the effect of unchanged days, but money lost scales with how much solar a day has to share, and recorded days carry several times the solar per day of the generated changed days, so a wider export margin or rise hysteresis loses a similar share of solar on both sets and still read as a tie on one and worse on the other.
+  - The allowance for a scored row is the per-day tolerance times the span, where the span is zero when no day changed that score, and otherwise the baseline's solar used (the solar-used score, in watt-hours) summed over the days that changed, divided by the configured reference solar per day, and never less than one. Rejected: counting days or changed days; a share-of-solar tolerance for a single day too (a day with no solar would get zero tolerance); solar used plus missed surplus; the set's own mean solar per day as the reference; a different rule per kind of score.
+  - A day the candidate cannot change is one whose difference for that score is exactly zero. The simulation is deterministic, so a setting that does nothing on a day leaves an identical ledger.
+  - The span is computed per scored row (each plain score, each per-binding score, and net cost at each ratio of the sweep), not once per set. A row with no changed day reads no change. The floor of one day means a set with no solar, or a score that is not solar-like, is never judged more strictly than one day.
+  - The reference solar per day is a new configured value of the benchmark with a default of 20000 watt-hours, validated to be above zero, read through the tool's existing configuration file; its default and the reason for it are recorded beside the benchmark's default configuration. A larger reference makes the same difference read as a change.
+  - Placement: extend the one comparison both the generated and recorded sets already share (the total comparison in the benchmark package, internal/bench), so the two sets cannot drift apart. No second comparison path for recorded days.
+  - The per-scenario rule is unchanged (one day keeps its flat configured tolerance, a scale of one). The report's fixed columns and the stored score file format are unchanged.
+  - The comments and the documentation of the tolerance that describe the old rule are updated with the change.
+  - The test for the first criterion runs the tool over hand-built score files through its baseline and candidate file options, once for an energy score and once for net cost, with the baseline's solar used set per day. The recorded set's total goes through the same comparison.
+  - The recorded-day walk is analysis evidence from a private one-off run, using the recorded days named by the environment, at the default reference; the evidence quotes only the agreement lines, never a line naming a recorded day. It includes a candidate that loses a similar share of solar on both sets (a wider export margin) and reads worse on both, and a small candidate that reads no change on both. Changing the per-scenario tolerances or the scenario set is out of scope.
+
+  Scope boundary: how a set's total is judged against noise, the configured reference it needs, and the walk of the ranking-agreement journey. The per-scenario tolerances and the scenario set itself are unchanged.
 rationale: |
   ## Why
-  On 2026-12-15 the first end-to-end walk of the ranking-agreement journey ran the benchmark tool over the generated scenarios and the recorded days for seven candidates. Two candidates (a wider export margin and a wider rise hysteresis) were a tie on the generated set and worse on the recorded days. Homework found both sets measure nearly the same loss per day under the same binding constraints; the verdicts differ only because a total's tolerance is the per-scenario tolerance times the number of scenarios, so a larger set absorbs a loss a smaller set reports. That is a fault in delivered benchmark behaviour, not a gap in the scenario set, so it belongs in the maintenance lane tracing to the criteria it restores.
+  On 2026-12-15 the first end-to-end walk of the ranking-agreement journey ran the benchmark tool over the generated scenarios and the recorded days for seven candidates. Two candidates (a wider export margin and a wider rise hysteresis) were a tie on the generated set and worse on the recorded days. The first reading was that a total's tolerance is the per-scenario tolerance times the number of scenarios, so a larger set absorbs a loss a smaller set reports. Building that fix (count only the days the candidate changes) and walking again showed the sets still disagreed: the totals lost were alike, and the share of solar lost was alike (about 8% on each), but the recorded days carry about four times the solar per day of the generated changed days, so the same share is more money per day on recorded days. The allowance therefore has to follow the solar a set had to share (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR). That is a fault in delivered benchmark behaviour, not a gap in the scenario set, so it belongs in the maintenance lane tracing to the criteria it restores. The owner chose to judge the share of solar lost so that generated days stand in for real days when tuning.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -24,3 +36,9 @@ links:
     type: targets
   - target: REQ-BENCH-COMPARE-001.C2
     type: targets
+  - target: DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 01833633f26753eaaad1638571fcd1cfbbf077e4b97c0ab1be24b695b2111cfc
+  gating_profile: ""

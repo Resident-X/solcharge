@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
+type: criterion
+title: On the benchmark's multi-load scenarios, demands on two loads are served in priority order and meet achievable deadlines
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On the benchmark's multi-load scenarios, demands on a continuous and an on/off load are served in priority order, and each deadline demand reaches its target by its deadline whenever the loads' limits allow; the benchmark reports, per scenario and load, each deadline met or missed with its cause and any priority-order violation, and a run with a missed achievable deadline or a violation fails. The generated scenarios include a deadline that is just achievable and one that is just unachievable. Out of scope: the live run at the site.
+links:
+  - target: SOL-MULTI-LOAD-BENCH-SCENARIOS
+    type: criterion-of

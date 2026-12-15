@@ -1,0 +1,41 @@
+id: SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE
+type: deliverable
+category: solution
+title: The ranking-agreement line is proven through the tool on a synthetic recorded fixture
+status: active
+version: 2
+text: |
+  Restores JRN-TUNE-CONTROL-001.C4 for attestation. The benchmark tool's agreement line (whether generated and recorded days rank a candidate alike) is judged today only by calling the judging function directly, apart from one private walk on two recorded days that cannot be repeated. A journey criterion attests only on proof through the outside of the behaviour, with a positive, a near-miss and a boundary case.
+
+  Needed: runs of the tool itself, in tests that drive its entry point with arguments and environment and read what it prints, over a synthetic recorded fixture (no recorded site data, nothing checked in). The fixture is a temporary directory holding one synthetic recorded day (so the tool accepts it as the recorded-days location) and per-scenario score files holding generated rows and `recorded:` rows. The baseline score file is written by the tool itself; each candidate score file is that file decoded, with the unintended energy moved by set amounts on the generated rows, the recorded rows, or both, and encoded again with digest and conditions unchanged (so nothing reads as stale and the run exits cleanly). Candidates are not tuning values run over recorded days: which outcome a tuning change gives on each set cannot be steered, and an exact-boundary move cannot be reached.
+
+  The runs show, by the tool's own `real and generated days` line:
+  - both sets judge a candidate worse: the line reads agree, naming the shared verdict;
+  - the generated set judges it worse and the recorded set a tie: the line reads that the ranking differs, naming each set's verdict (the positive case);
+  - the recorded set only moves (generated a tie): the line reads that the ranking differs (the one-set-only near-miss);
+  - both sets judge it a tie: the line reads agree;
+  - a move exactly at the allowance reads as a tie and a move just over it as worse (the boundary). The boundary uses a configuration file whose prices and tolerance are exact in binary arithmetic, with the reference solar set above the changed days' solar so the allowance is the one-day floor, and the same configuration for the baseline run and the candidate runs.
+
+  Assertions match the whole agreement line and never a bare `ranking differs`, because the ratio sweep prints the same words. The tests live in the benchmark tool's own test file beside its existing recorded-day tests and change no production code. Once they pass, the criterion is judged again from the ranking-agreement walk and these runs.
+
+  Scope boundary: proof of the agreement line through the tool. The rule that judges a total, the scenario set and the recorded-day format are unchanged.
+rationale: |
+  ## Why
+  The independent judgement of JRN-TUNE-CONTROL-001.C4 after SOL-MAINT-BENCH-VERDICT-SAME-FOOTING found the criterion not yet attestable: the walk shows six candidates agree, but the tool-level tests only check that an agreement line exists, or call the judging function directly, which DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY does not accept as outside proof. This is the remediation of work that shipped short, so it belongs in the maintenance lane tracing to the criterion it restores.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: targets
+  - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: b26255db7794c5d3d5c50f74d427fdbadc5260b3fd4657d007ae36c81e4bc1c0
+  gating_profile: ""
