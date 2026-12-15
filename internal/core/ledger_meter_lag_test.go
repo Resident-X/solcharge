@@ -1,0 +1,205 @@
+package core_test
+
+import (
+	"encoding/json"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	. "github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/site"
+)
+
+const lagDrawW = 7500.0
+
+// lagWh is the energy a steady lagDrawW draw takes in d.
+func lagWh(d time.Duration) float64 { return lagDrawW * d.Hours() }
+
+// lagTick is one decision at At(at) of a load drawing lagDrawW with the site
+// exporting. Its cumulative reading is value, taken at At(readAt), which may be
+// before the decision; none when noMeter.
+type lagTick struct {
+	at, readAt time.Duration
+	value      float64
+	noMeter    bool
+}
+
+func lagAccount(prev core.Ledger, g lagTick) core.Ledger {
+	now := At(g.at)
+	in := Fresh(now)
+	in.LoadDraw = R(lagDrawW, now)
+	ll := core.LedgerLoad{Name: "car", Cfg: Cfg, In: in, Next: core.State{DrawW: lagDrawW, DrawSeen: true}}
+	if !g.noMeter {
+		ll.Energy = R(g.value, At(g.readAt))
+	}
+	prev.MaxUnaccounted = 5
+	return core.Account(prev, Cfg.Site, site.Inputs{Grid: R(-1000, now)}, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
+}
+
+// lagRun decides every 2.5 s from 0 to span with a whole-Wh meter whose frame
+// arrives every frame, the first one lead before the first decision. A
+// reading is the latest frame at its decision, so it is stamped before it.
+func lagRun(frame, lead, span time.Duration) core.Ledger {
+	meter := func(t time.Duration) float64 { return math.Round(1000 + lagWh(t)) }
+	var l core.Ledger
+	for at := time.Duration(0); at <= span; at += 2500 * time.Millisecond {
+		fr := at - ((at + lead) % frame)
+		if fr < -lead {
+			fr = -lead
+		}
+		l = lagAccount(l, lagTick{at: at, readAt: fr, value: meter(fr)})
+	}
+	return l
+}
+
+// JRN-REVIEW-ENERGY-001.C2, REQ-IMPORT-CONSERVATION-001.C1: with fresh
+// readings of every age up to just inside the bound and the site exporting, the
+// classes add to the meter's increase within one Wh and no import is booked.
+func TestMeterReadingLagIsNotBookedAsImport(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		frame, lead time.Duration
+	}{
+		{"frames every 10 s, first 2.5 s before the baseline", 10 * time.Second, 2500 * time.Millisecond},
+		{"frames every 10 s, first on the baseline", 10 * time.Second, 0},
+		{"frames far apart, ages up to just inside the bound", 27500 * time.Millisecond, 10 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := lagRun(tc.frame, tc.lead, 500*time.Second)
+			c := l.Loads["car"].Total
+			if got := c.IntendedWh + c.UnintendedWh; got >= 1 {
+				t.Errorf("import booked while the site exports and every reading is fresh: %.2f Wh", got)
+			}
+			if d := c.Sum() - lagWh(500*time.Second); math.Abs(d) > 1 {
+				t.Errorf("classes %.2f Wh, the meter's increase over the same instants %.2f Wh", c.Sum(), lagWh(500*time.Second))
+			}
+			if l.Site.Total.IntendedWh+l.Site.Total.UnintendedWh >= 1 {
+				t.Errorf("site import %.2f Wh", l.Site.Total.IntendedWh+l.Site.Total.UnintendedWh)
+			}
+		})
+	}
+}
+
+// DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER, JRN-REVIEW-ENERGY-001.C2: while
+// observed, a meter increase 5 Wh beyond what measured power explains is
+// booked as import and the total follows the meter.
+func TestMeterIncreaseBeyondMeasuredPowerWhileObservedIsImport(t *testing.T) {
+	var l core.Ledger
+	extra := 0.0
+	for at := time.Duration(0); at <= 200*time.Second; at += 2500 * time.Millisecond {
+		fr := at - at%(10*time.Second) - 2500*time.Millisecond
+		if fr < -2500*time.Millisecond {
+			fr = -2500 * time.Millisecond
+		}
+		if fr >= 100*time.Second {
+			extra = 5
+		}
+		l = lagAccount(l, lagTick{at: at, readAt: fr, value: 1000 + lagWh(fr) + extra})
+	}
+	c := l.Loads["car"].Total
+	// the whole-Wh arithmetic is exact here: the excess is the import
+	if imp := c.IntendedWh + c.UnintendedWh; math.Abs(imp-5) > 0.01 {
+		t.Errorf("import %.3f Wh, want the 5 Wh the meter showed beyond measured power", imp)
+	}
+	// the meter ran 5 Wh above its own power-explained increase, to the last
+	// frame at 200 s less 2.5 s: the totals follow it
+	want := lagWh(200*time.Second) + 5
+	if math.Abs(c.Sum()-want) > 0.01 {
+		t.Errorf("total %.3f Wh, the meter's increase is %.3f Wh", c.Sum(), want)
+	}
+}
+
+// JRN-REVIEW-ENERGY-001.C2: a reading received at the decision instant gives
+// the figures it always did; one a tick inside the freshness bound counts its
+// lag once; one at the bound is not usable and moves nothing.
+func TestMeterReadingFreshnessBoundCountsLagOnce(t *testing.T) {
+	maxAge := Cfg.Load.Draw.MaxAge
+	tick := 100 * time.Millisecond
+	run := func(lag time.Duration, jump float64) core.Ledger {
+		var l core.Ledger
+		for at := time.Duration(0); at < 100*time.Second; at += 10 * time.Second {
+			l = lagAccount(l, lagTick{at: at, readAt: at, value: 1000 + lagWh(at)})
+		}
+		at := 100 * time.Second
+		l = lagAccount(l, lagTick{at: at, readAt: at - lag, value: 1000 + lagWh(at-lag) + jump})
+		return lagAccount(l, lagTick{at: at + 10*time.Second, readAt: at + 10*time.Second, value: 1000 + lagWh(at+10*time.Second) + jump})
+	}
+	for _, tc := range []struct {
+		name string
+		lag  time.Duration
+	}{{"at the decision instant", 0}, {"one tick inside the bound", maxAge - tick}} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := run(tc.lag, 0).Loads["car"].Total
+			if imp := c.IntendedWh + c.UnintendedWh; imp > 0.01 {
+				t.Errorf("import %.3f Wh with a reading %s old", imp, tc.lag)
+			}
+			if math.Abs(c.Sum()-lagWh(110*time.Second)) > 0.01 {
+				t.Errorf("total %.3f Wh, want %.3f", c.Sum(), lagWh(110*time.Second))
+			}
+		})
+	}
+	// at the bound the reading is not usable: a jump in it moves nothing, then
+	// the next reading brings the jump in once
+	c := run(maxAge, 500).Loads["car"].Total
+	if imp := c.IntendedWh + c.UnintendedWh; math.Abs(imp-500) > 0.01 {
+		t.Errorf("import %.3f Wh, the unusable reading's 500 Wh should arrive once with the next", imp)
+	}
+	l := lagAccount(lagAccount(core.Ledger{}, lagTick{at: 0, readAt: 0, value: 1000}), lagTick{at: 10 * time.Second, readAt: 10*time.Second - maxAge, value: 1500})
+	if imp := l.Loads["car"].Total.IntendedWh + l.Loads["car"].Total.UnintendedWh; imp != 0 {
+		t.Errorf("a reading at the bound booked %.3f Wh of import", imp)
+	}
+}
+
+// DEC-STATE-IN-ONE-ATOMIC-FILE: a state file written before the reading's
+// instant was kept reads it as zero and gives the figures it always gave, once.
+func TestStateFileWithoutReadingInstantReadsZeroAndSettlesOnce(t *testing.T) {
+	lag := 2500 * time.Millisecond
+	var l core.Ledger
+	for _, at := range []time.Duration{0, 10 * time.Second, 20 * time.Second} {
+		l = lagAccount(l, lagTick{at: at, readAt: at - lag, value: 1000 + lagWh(at-lag)})
+	}
+	// as an older build wrote it: the total at the decision, no reading instant
+	m := l.Meters["car"]
+	m.AccountedWh = l.Loads["car"].Total.Sum()
+	l.Meters["car"] = m
+	b, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	delete(raw["Meters"].(map[string]any)["car"].(map[string]any), "read_at")
+	b, _ = json.Marshal(raw)
+	var saved core.Ledger
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.Meters["car"].ReadAt.IsZero() {
+		t.Fatalf("an older file's reading instant reads %v, want zero", saved.Meters["car"].ReadAt)
+	}
+	imp := func(l core.Ledger) float64 { c := l.Loads["car"].Total; return c.IntendedWh + c.UnintendedWh }
+	// the file is read as a restart reads it; the first decision after it does
+	// not settle, the second brings the meter's increase in
+	a := core.Restore(saved, 5, 5, []string{"car"})
+	was := imp(a)
+	var at time.Duration
+	for _, at = range []time.Duration{50 * time.Second, 60 * time.Second} {
+		a = lagAccount(a, lagTick{at: at, readAt: at, value: 1000 + lagWh(at)})
+	}
+	// the older baseline holds the decision's total, as ever: the reading's lag
+	// and the downtime settle as import, once
+	if want := lagWh(40*time.Second+lag) - lagWh(10*time.Second); math.Abs(imp(a)-was-want) > 0.01 {
+		t.Errorf("the first settle booked %.3f Wh, want %.3f Wh, the figure an older file always gave", imp(a)-was, want)
+	}
+	first := imp(a)
+	for i := 1; i <= 4; i++ {
+		at += 10 * time.Second
+		a = lagAccount(a, lagTick{at: at, readAt: at, value: 1000 + lagWh(at)})
+	}
+	if math.Abs(imp(a)-first) > 0.01 {
+		t.Errorf("import went from %.3f to %.3f Wh: the older file's skew was booked more than once", first, imp(a))
+	}
+}
