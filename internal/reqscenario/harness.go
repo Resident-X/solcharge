@@ -36,7 +36,19 @@
 //	Rig.LevelW()             the level the load is commanded at now, zero for off
 //	Rig.Binding()            the constraint that set the latest decision; Rig.Decisions() every one
 //	Rig.Changes()            the commands that changed the level, in order
-//	Rig.Conditions()         the conditions reported
+//	Rig.Conditions()         the conditions the load's driver reports
+//	Rig.Shown()              the conditions the latest decision shows (idle, not responding, ...); Decided.Shown each decision's
+//	Rig.Resumes()            when the load was sent a resume after the gate, apart from the routine refresh
+//	Rig.Reports()            the observations the latest decision reports and does not apply; Decided.Reports each decision's
+//	Rig.RequestStop()        a one-off request to stop the load; Rig.RequestForced(w) to run it at w; Rig.ClearRequest()
+//	Rig.Observe(Observation) characteristics seen of the load at run time
+//	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
+//	Rig.Satisfy(bool)        the load reports itself satisfied
+//	Setup.ImportLimitW       the site's import limit, a hard limit from the installation
+//	Setup.Protections        the installation's tightening of the load's declared device protections
+//	Setup.Alternative        the load's device type declares an alternative means of reducing its draw
+//	Setup.Sessionless        the load's device type declares no sessions
+//	SequenceWithRestarts     a seeded input sequence that also restarts the system and requests stops and forced runs
 //	Sequence(seed, n)        a seeded input sequence; Rig.Play applies it
 //
 // Case-table convention: a clause is one test function holding a table of
@@ -65,6 +77,36 @@ type Setup struct {
 	Persist bool
 	// Unplugged starts the load unavailable.
 	Unplugged bool
+	// Protections are the installation's tightening of the load's declared
+	// device protections, by their keys in the installation's protections
+	// section (min_on, min_off, max_stops, stop_period).
+	Protections map[string]string
+	// ImportLimitW is the site's import limit in watts, a hard limit set in
+	// the installation; the default is none.
+	ImportLimitW string
+	// Alternative makes the load's device type declare an alternative means
+	// of reducing its draw, which draws Load.AlternativeW once engaged;
+	// Sessionless that it declares no sessions. Either is a synthetic device
+	// type registered for the scenarios and read through the installation's
+	// real parse.
+	Alternative, Sessionless bool
+}
+
+// Observation is what is seen of the load at run time; a zero field is not
+// observed.
+type Observation struct {
+	// StepW is the resolution the load applies its commands at, MaxW the most
+	// it was seen to draw, ResponseTime how soon it was seen to follow a
+	// change and DrawScale the ratio of its true draw to its own reading.
+	StepW, MaxW  float64
+	ResponseTime time.Duration
+	DrawScale    float64
+}
+
+// Reported is one observation a decision reports and does not apply.
+type Reported struct {
+	What                 string
+	Observed, Configured float64
 }
 
 // LoadModel is how the closed-loop load follows and measures.
@@ -76,6 +118,9 @@ type LoadModel struct {
 	MeterEvery, MeterOffset time.Duration
 	// SelfW is what it draws on its own while commanded off.
 	SelfW float64
+	// AlternativeW is what it draws once its alternative means of reducing
+	// its draw is engaged.
+	AlternativeW float64
 }
 
 // Params are the thresholds the configuration gives the decision.
@@ -101,11 +146,26 @@ type Params struct {
 	// ExportMarginW is the surplus left unused below every level, and
 	// HysteresisW how far above a new level evidence must be.
 	ExportMarginW, HysteresisW float64
+	// ImportLimitW is the site's import limit, zero for none, and
+	// ImportLimitTime how long import may stay above it.
+	ImportLimitW    float64
+	ImportLimitTime time.Duration
 	// ToleranceW is how far below its command the load may draw and count as
 	// drawing it; HeadroomW how far above its draw an under-drawing load is
 	// offered; UnderdrawTime how long it must under-draw before that.
 	ToleranceW, HeadroomW float64
 	UnderdrawTime         time.Duration
+	// MinOn, MinOff, MaxStops and StopPeriod are the load's device
+	// protections as the configuration gives them: it may not be stopped
+	// within MinOn of starting nor started within MinOff of stopping, and
+	// makes at most MaxStops stops within any StopPeriod (zero for no limit).
+	MinOn, MinOff, StopPeriod time.Duration
+	MaxStops                  int
+	// MinOffHold is the system's own hold on an automatic start after it
+	// stopped the load; RetryInterval the least time between two resumes of a
+	// load that left its commanded state and RetryCount the most resumes.
+	MinOffHold, RetryInterval time.Duration
+	RetryCount                int
 }
 
 // Delivery is one command the load received after the command gate.
@@ -121,6 +181,10 @@ type Delivery struct {
 type Decided struct {
 	At      time.Time
 	Binding string
+	// Shown are the conditions the decision shows, Reports the observations
+	// it reports and does not apply.
+	Shown   []string
+	Reports []Reported
 }
 
 // Input is one step of a seeded sequence: after Dwell, the surplus becomes
@@ -131,4 +195,10 @@ type Input struct {
 	SurplusW float64
 	Plugged  bool
 	Silent   bool
+	// Restart restarts the system before the step's surplus is set; Stop and
+	// ForcedW are the one-off request in force from the step on (a stop, a
+	// forced run at ForcedW watts, or none).
+	Restart bool
+	Stop    bool
+	ForcedW float64
 }
