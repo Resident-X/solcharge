@@ -46,34 +46,33 @@ brief_confirmation:
   fingerprint: 338c9ec0b6c6786ebe614fd4f7c57c9721055618a6201a169e77e1f30252d9e5
   gating_profile: ""
 design_question_answers:
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: new-condition
   - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C2
     class: whole-set
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: served-statement
   - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: existing-capability
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: consumer-intent
-  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C6
+  - answered_by: SOL-MULTI-LOAD-DEMAND-MODEL.C3
     class: consumer-self-sufficiency
 interfaces:
   - core.Decide decision boundary
-  - predecessor schedule and session tests in internal/oracle
-  - existing request surface
-  - ledger session records
+  - predecessor schedule tests in internal/oracle
+  - standing policy in the configuration
 locus:
   - marking: created
-    ref: internal/core/demand (demand, window, request, session, time-to-target and latest-start model)
+    ref: internal/core/demand (standing demand, window, allowance and scheduled forced-run model)
   - marking: existing
     ref: internal/core/calendar (local windows across daylight-saving changes)
   - marking: existing
     ref: internal/config (standing-policy demands, schedules and allowances)
   - marking: existing
-    ref: internal/state (persistence of requests, sessions, learned rates and deadline records)
+    ref: internal/state (persistence of each window occurrence's energy and forced-run time)
   - marking: existing
-    ref: internal/core/ledger.go (session record target outcome)
+    ref: internal/core/precedence.go (the scheduled forced run's binding and its place in the precedence table)
 plan_provenance:
   approved_plan_id: PLAN-TSK-MULTI-LOAD-CONTROL-1
   target: TSK-MULTI-LOAD-CONTROL
