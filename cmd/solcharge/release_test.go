@@ -255,6 +255,22 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	return r
 }
 
+// driverIdle reports whether the artefact's driver has no command in hand or
+// queued, so none is still on its way to the charge point.
+func (r *relRig) driverIdle() bool {
+	if r.drv == nil {
+		return true
+	}
+	t, ok := r.drv.in.(interface {
+		Traffic() (in, out, busy int, queued bool)
+	})
+	if !ok {
+		return true
+	}
+	_, _, busy, queued := t.Traffic()
+	return busy == 0 && !queued
+}
+
 // settle waits, in real time, until the charge point has answered every call
 // the artefact sent it, on three polls running.
 func (r *relRig) settle() {
@@ -273,7 +289,7 @@ func (r *relRig) settle() {
 			time.Sleep(50 * time.Microsecond)
 		}
 		sent, recv = r.cp.Frames()
-		if r.cp.Awaiting() == 0 && [2]int{sent, recv} == last {
+		if r.cp.Awaiting() == 0 && r.driverIdle() && [2]int{sent, recv} == last {
 			if stable++; stable >= 3 {
 				return
 			}
@@ -311,8 +327,12 @@ func (r *relRig) publish() {
 
 // advance moves virtual time on by d, in steps; at each the simulated site
 // publishes its measurement when it is due, the charge point settles and the
-// site's own record is sampled.
+// site's own record is sampled. It first lets the frames the artefact has in
+// flight reach the charge point, so a command is held at the instant it was
+// given and a response time runs from that instant exactly
+// (REQ-COMMISSIONING-CHECK-001.C1, JRN-CONFIGURE-SITE-001.C8).
 func (r *relRig) advance(d time.Duration) {
+	r.settle()
 	for done := time.Duration(0); done < d; {
 		step := min(r.step, d-done)
 		done += step
