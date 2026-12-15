@@ -59,6 +59,10 @@ links:
     type: targets
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 2eda7ecf6bc2272d564277e812a80be08ee6e66d73be5211a34cb151a8e4bf52
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-REQSCEN-PROTECTIONS-REQUESTS.C1
     class: whole-set
