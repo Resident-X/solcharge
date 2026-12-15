@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T09:10:16.884564Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_no_overstated_surplus_test.go::TestACutGoesAheadWhileTheLoadIsMidChange
+    - internal/reqscenario/req_import_cut_test.go::TestALoadStillRespondingIsNotCutAgainForTheSameImport
+  artifact_version: 0b471a68569e32946c303250e445358f42c0cb63
+attested_by: crun-5b37c43d7cee384c
+links:
+  - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD.C2
+    type: satisfies

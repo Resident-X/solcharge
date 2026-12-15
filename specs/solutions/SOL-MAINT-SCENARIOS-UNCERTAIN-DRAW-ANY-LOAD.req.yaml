@@ -1,21 +1,29 @@
 id: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD
 type: deliverable
 category: solution
-title: A cut goes ahead while any load's draw is uncertain, stale or mid-change, proven by scenarios
+title: A cut goes ahead while a load's draw is uncertain because it is mid-change, proven by scenarios
 status: active
-version: 1
+version: 4
 text: |
-  Proves the part of REQ-NO-OVERSTATED-SURPLUS-001.C3 that the single-load scenarios of the reductions work leave unproven: a cut goes ahead while another load's draw is uncertain or stale (the clause says "any load"), and while a load's draw is uncertain because it is mid-change rather than because its meter is silent. The work is black-box scenarios on the shared requirement-scenario harness, extended with a second simulated load, each with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
+  Proves the part of REQ-NO-OVERSTATED-SURPLUS-001.C3 that the single-load scenarios of the reductions work leave unproven: a cut goes ahead while a load's draw is uncertain because it is mid-change rather than because its meter is silent. (The clause's "any load" across several loads needs a second controlled load, which this build's configuration refuses; that part is held by the second-load solution.) The work is black-box scenarios on the shared requirement-scenario harness, with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
+
+  Placement: scenarios go in the requirement's own scenario file, on the existing single-load rig and its verbs; the harness needs no second load. No production code changes unless a scenario exposes a defect.
+
+  Judging: the cut for a load part-way through a raise or a start is compared with the cut for a settled load at the commanded level under the same import: it comes no later and no less deep. A load part-way through a reduction is not cut again for the same import. Near-miss: no import means no cut. Boundary: the declared response time from both sides.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
-  - target: DEC-VERIFICATION-LEVELS
-    type: justified-by
   - target: DEC-REQUIREMENT-SCENARIO-HARNESS
     type: justified-by
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
     type: targets
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
   - target: SOL-REQSCEN-REDUCTIONS
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: 6f529e1625d3fe7727d0b2e5a86523472fccf2d27a4ab0f44e0611e576c16966
+  gating_profile: ""

@@ -1,0 +1,29 @@
+id: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD
+type: deliverable
+category: solution
+title: A cut goes ahead while a second load's draw is uncertain or stale, proven by scenarios
+status: active
+version: 1
+text: |
+  Proves the part of REQ-NO-OVERSTATED-SURPLUS-001.C3 that needs more than one controlled load: a cut goes ahead while another load's draw is uncertain or stale (the clause says "any load"). The work is black-box scenarios on the shared requirement-scenario harness, extended with a second simulated load, each with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
+
+  It waits on multi-load configuration: this build refuses a file with more than one controlled load, so the shipped path cannot declare a second load, and a harness that built one around the configuration would prove a state the product refuses. The leaf is built once that refusal is lifted.
+
+  Placement: the harness's synthetic installation and rig gain an opt-in second continuous load on the same simulated site, with a harness-owned per-load handle for the per-load verbs (silence the meter, level received, changes, delivered); the existing verbs keep meaning the first load, and the package vocabulary is updated. Scenarios go in the requirement's own scenario file. A separate multi-load rig and name-suffixed copies of every verb are rejected, and an on/off second load is out of scope.
+
+  Judging: the check is made at the site level, never on which load is cut, so it holds when the allocation of cuts across loads changes. Against a twin site where every load is measured and settled under the same import, the first reduction of any load comes no later and the summed level the loads receive ends no higher. A stale load is allowed to fall to its own floor. Near-miss: no import means no cut. Boundary: the smallest import, and the freshness bound from both sides.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
+    type: targets
+  - target: SOL-REQSCEN-REDUCTIONS
+    type: depends-on
+  - target: TSK-MULTI-LOAD-CONTROL
+    type: depends-on
