@@ -216,7 +216,6 @@ tuning:
 		{2, "site.import_limit_w", "missing"},
 		{8, "site.grid.plausible.min_w", "missing"},
 		{19, "loads[0].step_a", "can never run"},
-		{25, "loads[1]", "more than one controlled load"},
 		{31, "loads[1].draw.topic", "no source"},
 		{27, "loads[1].variant", "not a variant"},
 		{34, "loads[2].type", "not a supported device type"},
@@ -538,17 +537,44 @@ func TestLoadLimitNoLooserThanDevice(t *testing.T) {
 	}
 }
 
-// REQ-CONFIG-REFUSED-001.C3: a file with more than one controlled load is
-// refused and named, while each load is still read and checked.
-func TestMoreThanOneLoadRefused(t *testing.T) {
-	two := validFile[:strings.Index(validFile, "tuning:")]
-	two += strings.NewReplacer("name: car", "name: van", "cp-1", "cp-2").Replace(two[strings.Index(two, "  - name: car"):])
-	rep := refused(t, two, [2]string{"loads[1]", "more than one controlled load"})
-	if len(rep) != 1 {
-		t.Errorf("two valid loads give %d problems, want only the one naming the second load:\n%s", len(rep), Report(rep).Error())
+// REQ-CONFIG-REFUSED-001.C3: a file of two valid loads is accepted and both
+// reach the core's configuration; a defect in the second is named by its place
+// and leaves the first unaffected; one load reads as before.
+func TestSeveralLoadsReadForEveryLoad(t *testing.T) {
+	head := validFile[:strings.Index(validFile, "tuning:")]
+	van := strings.NewReplacer("name: car", "name: van", "cp-1", "cp-2").Replace(head[strings.Index(head, "  - name: car"):])
+	two := head + van
+	set := accepted(t, two)
+	if ls := set.Loads(); len(ls) != 2 || ls[0].Name != "car" || ls[1].Name != "van" {
+		t.Errorf("two valid loads: want car and van, got %+v", set.Loads())
 	}
-	refused(t, strings.Replace(two, "name: van\n    type: ocpp-charger", "name: van\n    type: nope", 1),
-		[2]string{"loads[1]", "more than one"}, [2]string{"loads[1].type", "not a supported"})
+	// Near-miss: the second load's type is not supported; it alone is named.
+	rep := refused(t, strings.Replace(two, "name: van\n    type: ocpp-charger", "name: van\n    type: nope", 1),
+		[2]string{"loads[1].type", "not a supported"})
+	for _, p := range rep {
+		if strings.HasPrefix(p.Path, "loads[0]") {
+			t.Errorf("the first load is named though it is fine: %s", p.Path)
+		}
+	}
+	// Near-miss: the second load lacks its draw measurement; it is named.
+	drawless := strings.Replace(two, "name: van\n    type: ocpp-charger\n    variant: single-phase\n    hard_limit_a: 20\n    fail_safe_confirm_time: 90s\n    charge_point_id: cp-2\n    draw:\n      freshness: 25s\n      plausible:\n        min_w: -40\n        max_w: 9000\n",
+		"name: van\n    type: ocpp-charger\n    variant: single-phase\n    hard_limit_a: 20\n    fail_safe_confirm_time: 90s\n    charge_point_id: cp-2\n", 1)
+	if drawless == two {
+		t.Fatal("test fixture: the second load's draw was not removed")
+	}
+	rep = refused(t, drawless, [2]string{"loads[1].draw.freshness", "missing"})
+	for _, p := range rep {
+		if strings.HasPrefix(p.Path, "loads[0]") {
+			t.Errorf("the first load is named though it is fine: %s", p.Path)
+		}
+	}
+	// Boundary: a demand listed for a load the file does not describe is named.
+	refused(t, two+"standing_policy:\n  demands:\n    - name: a\n      load: boiler\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n",
+		[2]string{"standing_policy.demands[0].load", `"boiler" is not a load`})
+	// Boundary: exactly one load is read as before.
+	if ls := accepted(t, validFile).Loads(); len(ls) != 1 {
+		t.Errorf("one load: got %d loads", len(ls))
+	}
 }
 
 // REQ-CONFIG-REFUSED-001.C3: a measurement binding that lacks its plausible

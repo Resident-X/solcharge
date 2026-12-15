@@ -726,9 +726,6 @@ func (f *file) readLoads(top *section, reg *device.Registry) []Load {
 	var loads []Load
 	ids := map[string]bool{}
 	for i, item := range n.Content {
-		if i == 1 {
-			top.r.add(item, "loads[1]", "more than one controlled load is not supported yet: this version cannot share surplus between loads; describe one load")
-		}
 		s := top.r.section(item, item, fmt.Sprintf("loads[%d]", i), loadKeys)
 		l := f.readLoad(s, reg)
 		// DEC-CHARGER-ADMISSION-AND-PAUSE: an id admits one charger load only.
