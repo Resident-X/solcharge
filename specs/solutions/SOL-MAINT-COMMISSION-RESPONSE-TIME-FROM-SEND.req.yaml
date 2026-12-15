@@ -1,0 +1,21 @@
+id: SOL-MAINT-COMMISSION-RESPONSE-TIME-FROM-SEND
+type: deliverable
+category: solution
+title: A device responding exactly at its stated time passes the commissioning check whatever the cadence phase
+status: active
+version: 1
+text: |
+  Restores JRN-CONFIGURE-SITE-001.C8 on main: the check run for a device that responds exactly at its stated response time no longer passes since a step's baseline began waiting for the load's reports to agree with the site measurement. Each step's command and response clock now land at a different phase of the report and grid cadences. The device counts its response time from receiving the command, while the check counts from before the command is sent, so a device responding exactly at its stated time can have its effect land after the first report at or after the stated time. The reading taken then is the stale pre-change report, within the step's tolerance, so it counts as followed; the site measurement then disagrees with the load's reported change, and the following steps read as late. The walk of the installer journey (the device responding exactly at its stated time) goes red on main on every platform.
+
+  Direction: the response time is judged from the moment the command was received by the load's side of the link (the check's own send), not from before the command was prepared, so a device responding exactly at its stated time passes whatever phase the cadences fall in; a device slower than stated still fails and is still named with the time it took, measured against the stated time. Judging, through a run of the check against the simulated device: positive (exactly at the stated time passes, across several cadence phases), near-miss (one report interval slower than stated fails and names the response time it needs), boundary (the stated time itself). No fix by moving the walk's device off the boundary.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: targets
+  - target: SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT
+    type: depends-on
