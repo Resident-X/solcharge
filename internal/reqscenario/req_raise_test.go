@@ -1,0 +1,219 @@
+package reqscenario_test
+
+import (
+	"testing"
+	"time"
+
+	rs "github.com/Resident-X/solcharge/internal/reqscenario"
+)
+
+// settled is a rig whose load has started on the given surplus and has
+// settled at the level it was started at.
+func settled(t *testing.T, s rs.Setup, w float64) *rs.Rig {
+	t.Helper()
+	r := rs.New(t, s)
+	r.SetSurplus(w)
+	r.Run(every + r.Params().StartTime + 60*time.Second)
+	if r.LevelW() < r.Params().FloorW {
+		t.Fatalf("the load did not start on a surplus of %v W", w)
+	}
+	return r
+}
+
+// REQ-RAISE-BOUND-001.C1: no raise takes a load above the level the newest
+// site measurement supports with the configured export margin.
+func TestNoRaiseExceedsTheLatestMeasurement(t *testing.T) {
+	t.Run("positive", func(t *testing.T) {
+		// A surplus that climbs, falls and climbs: after every measurement
+		// the commanded level is within what that measurement supports.
+		p := rs.New(t, rs.Setup{}).Params()
+		r := rs.New(t, rs.Setup{})
+		var peak float64
+		for _, w := range []float64{4000, 3000, 5000, 2000, 4300, 4300, 4300} {
+			r.SetSurplus(w)
+			for i := 0; i < 20; i++ {
+				r.Run(every)
+				if bound := w - p.ExportMarginW; r.LevelW() > bound && r.LevelW() > p.FloorW {
+					t.Fatalf("at %v the load is commanded %v W on a surplus of %v W, above the %v W it supports", r.Elapsed(), r.LevelW(), w, bound)
+				}
+				peak = max(peak, r.LevelW())
+			}
+		}
+		if peak <= p.FloorW {
+			t.Errorf("the load never rose above its floor (%v W)", p.FloorW)
+		}
+	})
+	// A raise by one step needs the surplus to support the new level with the
+	// margin and the hysteresis.
+	raiseSurplus := func(base float64, p rs.Params) float64 {
+		return base + p.StepW + p.ExportMarginW + p.HysteresisW
+	}
+	t.Run("near-miss", func(t *testing.T) {
+		p := rs.New(t, rs.Setup{}).Params()
+		r := settled(t, rs.Setup{}, 4000)
+		base := r.LevelW()
+		r.SetSurplus(raiseSurplus(base, p) - 1)
+		r.Run(300 * time.Second)
+		if r.LevelW() != base {
+			t.Errorf("raised from %v W to %v W on a surplus one watt short of supporting it", base, r.LevelW())
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		p := rs.New(t, rs.Setup{}).Params()
+		r := settled(t, rs.Setup{}, 4000)
+		base := r.LevelW()
+		w := raiseSurplus(base, p)
+		r.SetSurplus(w)
+		r.Run(300 * time.Second)
+		if r.LevelW() != base+p.StepW {
+			t.Errorf("level %v W on a surplus that exactly supports %v W, want it raised one step", r.LevelW(), base+p.StepW)
+		}
+		if r.LevelW() > w-p.ExportMarginW {
+			t.Errorf("level %v W above the %v W the surplus supports", r.LevelW(), w-p.ExportMarginW)
+		}
+	})
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken between a
+// commanded change and the first measurement showing the load's response, or
+// the end of its declared response time if that comes first, justifies
+// holding or reducing and never raising; a load that has not responded by
+// then is treated as not following.
+func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	ladder := func(t *testing.T, lag time.Duration) *rs.Rig {
+		r := rs.New(t, rs.Setup{Load: rs.LoadModel{FollowLag: lag}})
+		r.SetSurplus(3000)
+		r.Run(200 * time.Second)
+		r.SetSurplus(3600)
+		r.Run(15 * time.Second)
+		r.SetSurplus(5000) // more than the load is yet drawing can show
+		r.Run(300 * time.Second)
+		return r
+	}
+	// onlyAfterResponse asserts each raise came after the response time and
+	// after the load, at its lag, had followed the change before it.
+	onlyAfterResponse := func(t *testing.T, r *rs.Rig, lag time.Duration) {
+		t.Helper()
+		rs := raises(r)
+		if len(rs) < 2 {
+			t.Fatalf("%d raises, want the surplus to raise the load twice", len(rs))
+		}
+		for _, x := range rs {
+			if d := x.At.Sub(x.Prev); d <= p.ResponseTime || d <= lag {
+				t.Errorf("raised to %v W %v after the change before it, inside the response time (%v) or the load's lag (%v)", x.W, d, p.ResponseTime, lag)
+			}
+		}
+	}
+	t.Run("positive", func(t *testing.T) {
+		// A load slower than its response time is not raised again until it
+		// has followed.
+		lag := p.ResponseTime + 5*time.Second
+		onlyAfterResponse(t, ladder(t, lag), lag)
+		// One that never follows is treated as not following: never raised.
+		r := rs.New(t, rs.Setup{})
+		r.SetSurplus(3000)
+		r.Run(150 * time.Second)
+		r.Ignore(p.FloorW)
+		r.SetSurplus(5000)
+		r.Run(600 * time.Second)
+		for _, x := range raises(r) {
+			t.Errorf("raised to %v W a load that was not following its commands", x.W)
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// A load that follows just inside its response time.
+		lag := p.ResponseTime - time.Second
+		onlyAfterResponse(t, ladder(t, lag), lag)
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// A load that follows exactly at its response time, and one that
+		// follows at once.
+		onlyAfterResponse(t, ladder(t, p.ResponseTime), p.ResponseTime)
+		onlyAfterResponse(t, ladder(t, 0), 0)
+	})
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C4: no raise or start rests on a surplus
+// figure that a change in a load's own draw, between that load's measurement
+// and the site measurement it is combined with, could have overstated.
+func TestNoRaiseRestsOnAFigureTheLoadsOwnChangeOverstated(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	const w = 3000
+	// A load measured every 2 x the site's cadence, 5 s out of step, that
+	// stops by itself at the given time after one of its readings: the
+	// site measurements that follow are paired with a reading still showing
+	// its draw, which would count that draw as surplus.
+	stopsAfterReading := func(t *testing.T, after time.Duration) {
+		t.Helper()
+		lm := rs.LoadModel{MeterEvery: 2 * every, MeterOffset: every / 2}
+		r := settled(t, rs.Setup{Load: lm}, w)
+		// move to just after a reading of the load
+		for r.Elapsed()%lm.MeterEvery != lm.MeterOffset {
+			r.Run(time.Second)
+		}
+		r.Run(after)
+		before := len(r.Changes())
+		level := r.LevelW()
+		r.StopByItself()
+		r.Refuse(true) // and stays stopped, so no later command masks the change
+		for i := 0; i < 30; i++ {
+			r.Run(every)
+			if r.LevelW() > w-p.ExportMarginW {
+				t.Fatalf("at %v the load is commanded %v W on a surplus of %v W: its own stop was counted as surplus", r.Elapsed(), r.LevelW(), w)
+			}
+		}
+		for _, x := range raises(r)[min(len(raises(r)), before):] {
+			if x.W > level {
+				t.Errorf("raised to %v W above the %v W it was at, after the load stopped by itself", x.W, level)
+			}
+		}
+	}
+	t.Run("positive", func(t *testing.T) { stopsAfterReading(t, time.Second) })
+	t.Run("near-miss", func(t *testing.T) { stopsAfterReading(t, every) })
+	t.Run("boundary", func(t *testing.T) {
+		// Stopping at the instant of the reading: the reading shows it.
+		stopsAfterReading(t, 0)
+	})
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C5: while the site and a load's own draw
+// keep being freshly measured, the moments at which they are measured never
+// stop surplus that has persisted for the configured time from starting or
+// raising that load.
+func TestMeasurementTimingNeverStallsAStartOrRaise(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	cases := map[string]rs.LoadModel{
+		"positive":   {MeterEvery: every, MeterOffset: 3 * time.Second},
+		"near-miss":  {MeterEvery: 2 * every, MeterOffset: 7 * time.Second},
+		"boundary":   {MeterEvery: p.LoadFreshness - time.Second, MeterOffset: 11 * time.Second},
+		"aligned":    {MeterEvery: every},
+		"every read": {},
+	}
+	for name, lm := range cases {
+		t.Run(name, func(t *testing.T) {
+			cadence := max(every, lm.MeterEvery)
+			r := rs.New(t, rs.Setup{Load: lm})
+			r.SetSurplus(3000)
+			r.Run(10 * time.Minute)
+			got, ok := startedAt(r)
+			if limit := every + p.StartTime + 4*cadence; !ok || got > limit {
+				t.Fatalf("started at %v (%v), want within %v: timing alone held back a persisted surplus", got, ok, limit)
+			}
+			before := r.LevelW()
+			bump := r.Elapsed()
+			r.SetSurplus(4000)
+			r.Run(10 * time.Minute)
+			var at time.Duration
+			for _, x := range raises(r) {
+				if x.At.After(r.Epoch().Add(bump)) {
+					at = x.At.Sub(r.Epoch()) - bump
+					break
+				}
+			}
+			if limit := p.EvidenceMin + 4*cadence; at == 0 || at > limit {
+				t.Errorf("raised %v after the surplus rose from %v W (level now %v W), want within %v", at, before, r.LevelW(), limit)
+			}
+		})
+	}
+}

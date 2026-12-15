@@ -1,0 +1,91 @@
+package reqscenario_test
+
+import (
+	"testing"
+	"time"
+
+	rs "github.com/Resident-X/solcharge/internal/reqscenario"
+)
+
+// underdrawn is a rig whose load, started on a large surplus, has been held
+// to a draw of capW long enough to be offered less than it was; it returns
+// the rig, the level it was offered before, and the level it is offered now.
+func underdrawn(t *testing.T, capW float64) (r *rs.Rig, offered, now float64) {
+	t.Helper()
+	r = settled(t, rs.Setup{}, 4000)
+	offered = r.LevelW()
+	r.Cap(capW)
+	r.Run(2 * r.Params().UnderdrawTime)
+	now = r.LevelW()
+	if now >= offered {
+		t.Fatalf("a load held to %v W is still offered %v W", capW, now)
+	}
+	return r, offered, now
+}
+
+// REQ-UNDERDRAW-HEADROOM-001.C2: when the load again draws within the
+// configured tolerance of its commanded level, raises resume under the
+// normal rules.
+func TestRaisesResumeWhenTheLoadDrawsWithinTolerance(t *testing.T) {
+	const capW = 2000
+	// resumes lifts the cap to draw, and reports whether the load is raised
+	// again within a few minutes on the surplus that supports it.
+	resumes := func(t *testing.T, draw func(now float64, p rs.Params) float64) bool {
+		r, _, now := underdrawn(t, capW)
+		r.Cap(draw(now, r.Params()))
+		before := len(raises(r))
+		r.Run(60 * time.Second)
+		return len(raises(r)) > before
+	}
+	t.Run("positive", func(t *testing.T) {
+		if !resumes(t, func(now float64, p rs.Params) float64 { return now }) {
+			t.Errorf("a load drawing its whole commanded level was not raised again")
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// One watt beyond the tolerance below the command: still under-drawing.
+		if resumes(t, func(now float64, p rs.Params) float64 { return now - p.ToleranceW - 1 }) {
+			t.Errorf("raised a load drawing more than the tolerance below its command")
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// Drawing exactly the tolerance below the command counts as within it.
+		if !resumes(t, func(now float64, p rs.Params) float64 { return now - p.ToleranceW }) {
+			t.Errorf("a load drawing exactly the tolerance below its command was not raised again")
+		}
+	})
+}
+
+// JRN-SESSION-TARGET-001.C7: a load that draws less than it is offered while
+// it can still take energy is kept at no less than its minimum draw, and is
+// not switched off or restarted for drawing less.
+func TestTaperingLoadIsNeverSwitchedOffForTakingLess(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	tapers := func(t *testing.T, capAt func(offered float64) float64) {
+		t.Helper()
+		r := settled(t, rs.Setup{}, 4000)
+		began := len(r.Delivered())
+		r.Cap(capAt(r.LevelW()))
+		for i := 0; i < 90; i++ {
+			r.Run(every)
+			if r.LevelW() < p.FloorW {
+				t.Fatalf("at %v the load is commanded %v W, under its floor (%v W)", r.Elapsed(), r.LevelW(), p.FloorW)
+			}
+		}
+		for _, d := range r.Delivered()[began:] {
+			if !d.Kept && d.W < p.FloorW {
+				t.Errorf("at %v the load was sent %v W: switched off or restarted for drawing less", d.At.Sub(r.Epoch()), d.W)
+			}
+		}
+	}
+	t.Run("positive", func(t *testing.T) { tapers(t, func(float64) float64 { return p.FloorW + 400 }) })
+	t.Run("near-miss", func(t *testing.T) {
+		// Drawing just within the tolerance of what it is offered: nothing to do.
+		tapers(t, func(offered float64) float64 { return offered - p.ToleranceW })
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// Drawing one watt less than its minimum draw, and nothing at all.
+		tapers(t, func(float64) float64 { return p.FloorW - 1 })
+		tapers(t, func(float64) float64 { return 1 })
+	})
+}

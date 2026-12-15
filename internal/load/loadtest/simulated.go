@@ -1,0 +1,206 @@
+package loadtest
+
+import (
+	"sync"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
+)
+
+// Behaviour is how a [Simulated] load answers the commands it receives and
+// how often it measures itself.
+type Behaviour struct {
+	// FollowLag is how long after a command the load's draw takes to reach it.
+	FollowLag time.Duration
+	// MeterEvery is how often the load's own meter reads its draw, zero for a
+	// reading taken at each report; MeterOffset is how long after each
+	// multiple of it, counted from the load's start, the reading is taken.
+	MeterEvery, MeterOffset time.Duration
+	// SelfW is what the load draws on its own while commanded off.
+	SelfW float64
+	// Unavailable starts the load unavailable (for example no car plugged in).
+	Unavailable bool
+}
+
+// cmdAt is the level the load follows from a moment on.
+type cmdAt struct {
+	at time.Time
+	w  float64
+}
+
+// Simulated is a closed-loop simulated load of the simulated site: its draw
+// follows each command the gate passed after a lag, up to its cap, and it can
+// refuse commands, stop by itself, ignore its command or fall silent, each
+// on request. Its own meter reads that draw at its own cadence and offset, so
+// each report carries a reading taken at a moment, as a real meter's does.
+// It is a device of the simulated site (DEC-ONE-SIMULATED-SITE).
+type Simulated struct {
+	load.Binding
+	*body
+}
+
+// body is the load's physical state, which outlives the system's binding to
+// it: a restart of the system binds a new driver to the same body.
+type body struct {
+	mu     sync.Mutex
+	now    func() time.Time
+	start  time.Time
+	b      Behaviour
+	avail  bool
+	cmds   []cmdAt
+	sent   []Delivery
+	capW   float64
+	ignore float64
+	refuse bool
+	silent time.Time
+}
+
+// Delivery is one command the load received, and when.
+type Delivery struct {
+	At  time.Time
+	Cmd load.Command
+}
+
+// NewSimulated is a simulated load with the given behaviour, linked since
+// start, read on the given clock.
+func NewSimulated(now func() time.Time, start time.Time, b Behaviour) *Simulated {
+	return &Simulated{body: &body{now: now, start: start, b: b, avail: !b.Unavailable}}
+}
+
+// Restarted is the same load as a fresh driver, for a system that has
+// restarted and binds to its loads anew: its draw, caps and meter go on.
+func (m *Simulated) Restarted() *Simulated { return &Simulated{body: m.body} }
+
+// Send keeps a command its own interface's gate passed, and follows it unless
+// the load refuses.
+func (m *Simulated) Send(p load.Passed) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.AcceptsOn(p, m.start.Add(-time.Hour)); err != nil {
+		return err
+	}
+	t := m.now()
+	c := p.Command()
+	m.sent = append(m.sent, Delivery{At: t, Cmd: c})
+	if m.refuse {
+		return nil
+	}
+	if c.Kind == load.Level || c.Kind == load.OnOff {
+		m.cmds = append(m.cmds, cmdAt{at: t, w: c.W})
+	}
+	return nil
+}
+
+// drawAt is what the load draws at t.
+func (m *Simulated) drawAt(t time.Time) float64 {
+	if !m.avail {
+		return 0
+	}
+	if m.ignore > 0 {
+		return m.ignore
+	}
+	w, seen := 0.0, false
+	for _, c := range m.cmds {
+		if !c.at.Add(m.b.FollowLag).After(t) {
+			w, seen = c.w, true
+		}
+	}
+	if m.capW > 0 && w > m.capW {
+		w = m.capW
+	}
+	if w == 0 || !seen {
+		return m.b.SelfW
+	}
+	return w
+}
+
+// readAt is when the load's meter last read its draw, as of t.
+func (m *Simulated) readAt(t time.Time) time.Time {
+	r := t
+	if e := m.b.MeterEvery; e > 0 {
+		since := t.Sub(m.start) - m.b.MeterOffset
+		if since < 0 {
+			since = 0
+		}
+		r = m.start.Add(m.b.MeterOffset + since/e*e)
+	}
+	if !m.silent.IsZero() && r.After(m.silent) {
+		r = m.silent
+	}
+	return r
+}
+
+// Report is the load's report as of now.
+func (m *Simulated) Report() load.Report {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.now()
+	r := m.readAt(t)
+	rep := load.Report{Available: m.avail, Link: m.start.Add(-time.Hour), FailSafeArmed: m.start.Add(-time.Hour),
+		Device: "simulated", LastReport: t, Refused: m.refuse}
+	rep.Draw = site.Reading{Value: m.drawAt(r), Received: r}
+	rep.RunState = protect.Stopped
+	if rep.Draw.Value > 0 {
+		rep.RunState = protect.Running
+	}
+	return rep
+}
+
+// DrawW is what the load draws, as a device of the simulated site.
+func (m *Simulated) DrawW(t time.Time) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.drawAt(t)
+}
+
+// Plug makes the load available or not.
+func (m *Simulated) Plug(available bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.avail = available
+}
+
+// Cap limits what the load draws to w, whatever it is offered; zero lifts it.
+func (m *Simulated) Cap(w float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.capW = w
+}
+
+// Ignore makes the load draw w whatever its command; zero lifts it.
+func (m *Simulated) Ignore(w float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ignore = w
+}
+
+// Refuse makes the load refuse each command from now on, reporting that it
+// does; false accepts them again.
+func (m *Simulated) Refuse(refuse bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refuse = refuse
+}
+
+// StopByItself makes the load stop at once, with no command from the system.
+func (m *Simulated) StopByItself() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cmds = append(m.cmds, cmdAt{at: m.now().Add(-m.b.FollowLag), w: 0})
+}
+
+// Silence stops the load's meter reading: its draw reading ages from now.
+func (m *Simulated) Silence() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.silent = m.now()
+}
+
+// Sent is every command the load received, in order, with when.
+func (m *Simulated) Sent() []Delivery {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]Delivery(nil), m.sent...)
+}
