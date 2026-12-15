@@ -162,3 +162,53 @@ func TestAChangeWithdrawsThePassUntilTheCheckIsRunAgain(t *testing.T) {
 		t.Errorf("a check run again and passed does not cover the load: %s", why)
 	}
 }
+
+// REQ-COMMISSIONING-VALIDITY-001.C2: a change to the device that reports for
+// the load withdraws the pass until the check is run again. Shown through the
+// commissioning run and the state kept: the identity recorded is the one the
+// simulated charge point reported, a restart with the same device keeps the
+// cover (the near-miss: nothing changed), a different serial number, the
+// smallest change of identity, withdraws it with the reason, and a check run
+// again against that device and passing records its identity and restores the
+// cover, while the old device is then no longer the one covered.
+// The device type is declared by the load's configuration and the only type
+// the artefact serves is the charger, so a run cannot report a different type;
+// a changed type is shown on the record and coverage in
+// TestPassOfAnotherDeviceTypeDoesNotCover.
+func TestAChangedDeviceIdentityWithdrawsThePassUntilTheCheckIsRunAgain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger for each run; runs in the daily full run and on demand")
+	}
+	first := newRig(t)
+	rec := first.check(t.Context(), nil)
+	if !rec.Passed {
+		t.Fatalf("the check did not pass: %+v", rec.Findings)
+	}
+	if !strings.Contains(rec.Identity, "S-1") {
+		t.Fatalf("the record does not hold the identity the device reported: %q", rec.Identity)
+	}
+	if got, why := keep(t, rec, first.inst).Covers("charger", load.Report{Identity: rec.Identity}); !got {
+		t.Errorf("the same device after a restart is not covered: %s", why)
+	}
+	swapped := newRigWithSerial(t, "S-2")
+	rec2 := swapped.check(t.Context(), nil)
+	if !rec2.Passed {
+		t.Fatalf("the check on the other device did not pass: %+v", rec2.Findings)
+	}
+	if rec2.Identity == rec.Identity || !strings.Contains(rec2.Identity, "S-2") {
+		t.Fatalf("the record kept a stale identity: %q after %q", rec2.Identity, rec.Identity)
+	}
+	// The first pass, kept across a restart, no longer covers the device now reporting.
+	got, why := keep(t, rec, swapped.inst).Covers("charger", load.Report{Identity: rec2.Identity})
+	if got || !strings.Contains(why, "not the one") {
+		t.Errorf("a changed device is covered by the old pass: %v (%q)", got, why)
+	}
+	// Run again against it: the cover is restored, and is for it alone.
+	cov := keep(t, rec2, swapped.inst)
+	if got, why := cov.Covers("charger", load.Report{Identity: rec2.Identity}); !got {
+		t.Errorf("a check run again and passed does not cover the device: %s", why)
+	}
+	if got, _ := cov.Covers("charger", load.Report{Identity: rec.Identity}); got {
+		t.Error("the new pass covers the device it replaced")
+	}
+}
