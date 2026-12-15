@@ -1,0 +1,23 @@
+id: EVD-SOL-MULTI-LOAD-ON-OFF-CONTROLLER-C2-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T15:47:36.118968Z"
+artifact:
+  kind: external
+  references:
+    - internal/load/onoff_gate_test.go::TestEveryPathHandsAnOnOffCommandToTheSameGate,TestGateAndDecisionJudgeOneSetOfLevelsWithALearnedDraw,TestOnOffLevelsDoNotMoveWithVoltage
+    - internal/core/onoff_test.go::TestOnOffGivesWayOnlyWhereTheProtectionsAllow,TestOnOffOwnHoldsGiveWayToARequest
+    - internal/reqscenario/req_onoff_test.go::TestOnOffForcedRunWaitsOnlyForTheDeclaredMinimumOffTime
+    - internal/loop/onoff_restart_test.go::TestFirstDecisionAfterARestartJudgesTheSavedLearnedDraw
+    - internal/core/onoff_hardlimit_test.go::TestLearnedOnDrawNeverRaisesTheOnOffHardLimit
+    - internal/core/safetycheck/safetycheck_test.go::TestOnOffCommandAboveTheConfiguredHardLimitIsRefused
+    - internal/core/onoff/onoff_test.go::TestRestoreDropsASavedLearnedDrawAboveTheHardLimit,TestLearnedRunAverageAboveTheHardLimitIsNotAdopted
+  artifact_version: 64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64
+attested_by: crun-ee02bf16f6b4a019
+links:
+  - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C2
+    type: satisfies

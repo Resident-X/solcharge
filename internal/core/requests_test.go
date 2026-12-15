@@ -902,7 +902,7 @@ func guaranteedUnderPeakCap(t *testing.T) (*coretest.Loop, core.Config) {
 	t.Helper()
 	c := coretest.Cfg
 	c.Load.Alternative = true
-	c.Control.CapTime, c.Control.CapInterval = c.Control.ResponseTime, c.Control.ResponseTime
+	c.CapTime, c.CapInterval = c.Control.ResponseTime, c.Control.ResponseTime
 	l := coretest.NewLoop(t, c)
 	l.AllowanceW = 5000
 	l.Run(3 * time.Minute)

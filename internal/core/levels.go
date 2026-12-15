@@ -17,11 +17,65 @@ type Levels struct {
 	OnW float64
 	// MaxW is a continuous load's configured maximum; zero where none is set.
 	MaxW float64
+	// FloorW is the lowest non-zero level a load that runs is commanded at.
+	FloorW float64
+	// StepW is the resolution a continuous load is commanded in, and
+	// AppliedStepW a coarser one it has been seen to apply, zero for none
+	// (REQ-OBSERVED-ONLY-TIGHTENS-001.C1): the rounding a kind applies to a
+	// level belongs to its level set.
+	StepW, AppliedStepW float64
 }
 
-// Levels is the level set of the load the configuration describes.
+// Levels is the level set of the load the configuration describes, with the
+// resolution the load has been seen to apply (observedStepW, zero for none
+// coarser than configured).
 func (cfg Config) Levels() Levels {
-	return Levels{Kind: cfg.Kind, OnW: cfg.Load.OnW, MaxW: cfg.Control.MaxW}
+	l := Levels{Kind: cfg.Kind, OnW: cfg.Load.OnW, MaxW: cfg.CeilingW(), FloorW: cfg.Load.FloorW, StepW: cfg.StepW()}
+	if cfg.Kind != KindOnOff {
+		l.AppliedStepW = cfg.Control.AppliedStepW
+	}
+	return l
+}
+
+// Command is the kind's instruction to run at the level w, off at zero: the
+// one place a kind's instruction at a level is built, which the decision
+// step and the load gate both use (DEC-CORE-PER-KIND-CONTROLLER).
+func (l Levels) Command(w float64) Command {
+	if l.Kind == KindOnOff {
+		return l.OnOff(w > 0)
+	}
+	return Level(w)
+}
+
+// Hold is the kind's instruction to leave whether the load runs unchanged, a
+// running one drawing no more than w.
+func (l Levels) Hold(w float64) Command { return Hold(w) }
+
+// Lift is the level a command to run at w is lifted to for a load that runs
+// (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR): the floor where w is below it, w
+// itself where it is not or w is no command to run; an on/off load runs at
+// its on draw.
+func (l Levels) Lift(w float64) float64 {
+	switch {
+	case !(w > 0):
+		return w
+	case l.Kind == KindOnOff:
+		return l.OnW
+	case w < l.FloorW:
+		return l.FloorW
+	}
+	return w
+}
+
+// Quantize applies the resolution the load is commanded at to a level: a
+// running level brought down to a whole number of a coarser resolution the
+// load has been seen to apply, never below the floor; off, any level where
+// none is coarser, and an on/off level, which has one resolution, unchanged.
+func (l Levels) Quantize(w float64) float64 {
+	if st := l.AppliedStepW; l.Kind == KindContinuous && w > 0 && st > l.StepW {
+		return math.Max(l.FloorW, math.Floor(w/st+1e-9)*st)
+	}
+	return w
 }
 
 // CheckKind refuses a configuration whose kind cannot be commanded

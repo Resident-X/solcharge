@@ -23,6 +23,9 @@ type Behaviour struct {
 	SelfW float64
 	// Unavailable starts the load unavailable (for example no car plugged in).
 	Unavailable bool
+	// ActualOnW is what an on/off load really draws while it is commanded on,
+	// whatever on draw its device type declares; zero draws the command.
+	ActualOnW float64
 	// AlternativeW is what the load draws once its alternative means of
 	// reducing its draw is engaged, which a command passed under the binding
 	// "alternative-reduction" does; it is honoured whatever the load refuses.
@@ -119,6 +122,9 @@ func (m *Simulated) drawAt(t time.Time) float64 {
 		if !c.at.Add(m.b.FollowLag).After(t) {
 			w, seen = c.w, true
 		}
+	}
+	if w > 0 && m.b.ActualOnW > 0 {
+		w = m.b.ActualOnW
 	}
 	if m.capW > 0 && w > m.capW {
 		w = m.capW

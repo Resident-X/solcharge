@@ -135,12 +135,9 @@ func TestOnOffFloorMustBeTheOnDraw(t *testing.T) {
 		t.Errorf("an on/off load with no on draw was accepted")
 	}
 	cfg.Load.OnW, cfg.Load.FloorW = 2300, 1400
-	defer func() {
-		if recover() == nil {
-			t.Errorf("a controller was built for an on/off load whose floor is not its on draw")
-		}
-	}()
-	cfg.controllerFor(cfg.Control)
+	if _, ok := cfg.controllerFor(cfg.Control).(refusingController); !ok {
+		t.Errorf("a controller was built for an on/off load whose floor is not its on draw")
+	}
 }
 
 // DEC-CORE-PER-KIND-CONTROLLER: the controller's levels are the kind's from the

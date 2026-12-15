@@ -345,7 +345,7 @@ var (
 	bindingKeys = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	loadKeys    = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
 		"charge_point_id", "password", "pause_method",
-		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w"}
+		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
 
@@ -768,7 +768,14 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 	}
 	readCharacteristics(s, decl, &l)
 	l.StepA = readStep(s, l)
-	readFloor(s, decl, &l)
+	if decl.Shape == device.Discrete {
+		readOnDraw(s, decl, &l)
+	} else {
+		if s.has("on_draw_w") {
+			s.r.add(s.vals["on_draw_w"], join(s.path, "on_draw_w"), "device type %s is continuous, so it has no on draw; it has a floor", decl.Type)
+		}
+		readFloor(s, decl, &l)
+	}
 	l.FailSafeAfter = decl.FailSafe.After
 	if d, ok := s.duration("fail_safe_after", false); ok {
 		if d > decl.FailSafe.After {
@@ -864,6 +871,28 @@ func readCharacteristics(s *section, d device.Declaration, l *Load) {
 	}
 	if x, ok := s.atLeast(key, 0, true); ok {
 		l.Resolution = x
+	}
+}
+
+// readOnDraw gives a discrete load its on draw, which is its floor: the one
+// its device type declares, or the one the load's entry states, either way
+// round (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES: a device type
+// holds only what every device of it shares, and the draw of the one
+// installed is the installation's to say). A floor or step of its own is
+// refused: it has one level.
+func readOnDraw(s *section, d device.Declaration, l *Load) {
+	l.Floor = d.Min
+	for _, k := range []string{"floor_w", "floor_a", "resolution_w", "resolution_a"} {
+		if s.has(k) {
+			s.r.add(s.vals[k], join(s.path, k), "device type %s is discrete, with one level: state its draw as on_draw_w", d.Type)
+		}
+	}
+	if x, ok := s.atLeast("on_draw_w", 0, true); ok {
+		if l.floorAboveHardLimit(x) {
+			s.r.add(s.vals["on_draw_w"], join(s.path, "on_draw_w"), "%v W is above the load's hard limit, %v A; the load could never run", x, l.HardLimitA)
+			return
+		}
+		l.Floor = x
 	}
 }
 
@@ -1076,14 +1105,14 @@ func (f *file) checkCore(s *section, l Load, who string) {
 	vr := l.Variant
 	for _, v := range []float64{vr.NominalV, vr.MinV, vr.MaxV} {
 		c := one.coreAt(0, v)
-		ctl := c.Control
+		maxW, stepW, tolW := c.MaxW(), c.StepW(), c.ToleranceW()
 		var why string
 		switch {
-		case !(ctl.StepW > 0):
+		case !(stepW > 0):
 			why = "its step is zero, so it could never be commanded to any level"
-		case !(ctl.MaxW >= c.Load.FloorW) || !(ctl.MaxW > 0):
-			why = fmt.Sprintf("the most it may be commanded to, in whole steps under those limits, is %.4g W, below its lowest running level, %.4g W", ctl.MaxW, c.Load.FloorW)
-		case !(ctl.ToleranceW > 0):
+		case !(maxW >= c.Load.FloorW) || !(maxW > 0):
+			why = fmt.Sprintf("the most it may be commanded to, in whole steps under those limits, is %.4g W, below its lowest running level, %.4g W", maxW, c.Load.FloorW)
+		case !(tolW > 0):
 			why = "it has no tolerance, so it could never be seen to follow its command"
 		default:
 			continue
