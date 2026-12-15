@@ -18,8 +18,8 @@ vars:
   # one fast test's. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
   # workflow schedule cannot read these.
   BUILD_BUDGET: 60s
-  SUITE_BUDGET: 30s
-  TEST_BUDGET: 1s
+  SUITE_BUDGET: 21s # TEMPORARY: the suite headroom share, reverted before merge
+  TEST_BUDGET: 500ms # TEMPORARY: the per-test headroom share, reverted before merge
   DAILY_WORKFLOW: daily.yml
   # The static-analysis gate (DEC-STATIC-ANALYSIS-GATE): the pinned golangci-lint release and the SHA-256 of
   # its prebuilt archive for each supported platform (DEC-SUPPORTED-PLATFORMS), copied from the release's
