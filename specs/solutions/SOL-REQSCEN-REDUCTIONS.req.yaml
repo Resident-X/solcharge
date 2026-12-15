@@ -88,6 +88,10 @@ links:
     type: justified-by
   - target: DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: dfa058f579c209ffea094e8b005af2cb653a53ebdc06c39df5c443960055935a
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-REQSCEN-REDUCTIONS.C1
     class: whole-set
