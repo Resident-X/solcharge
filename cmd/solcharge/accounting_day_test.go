@@ -436,8 +436,14 @@ func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]
 		// the credit is judged on its own (PER-MAINTAINER-001.C2): never
 		// negative, and no more than the draw rises since the meter baseline
 		// can have made measured power over-count
-		if limit := creditLimitWh(p.r.sample, f.baselineAt, c.l.At, p.inst.Tuning().DecisionBound); credit < 0 || credit > limit {
-			t.Errorf("%s the credit is %.2f Wh, outside 0 to the %.2f Wh the draw rises since the meter baseline give", c.what, credit, limit)
+		// (credit the start ledger carried in is held beside the rises)
+		carried := 0.0
+		if sm := p.start.Meters[accountingLoadName]; sm.Valid {
+			carried = sm.CreditWh
+		}
+		limit := creditLimitWh(p.r.sample, f.baselineAt, c.l.At, p.inst.Tuning().DecisionBound, carried)
+		if err := creditErr(credit, limit); err != nil {
+			t.Errorf("%s %v", c.what, err)
 		}
 		// today is the total less the total at midnight
 		if err := f.midnightErr(p, c.l, from); err != nil {
@@ -446,14 +452,23 @@ func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]
 	}
 }
 
+// creditErr judges a credit against its limit: never negative, never above it.
+func creditErr(credit, limit float64) error {
+	if credit < 0 || credit > limit {
+		return fmt.Errorf("the credit is %.2f Wh, outside 0 to the %.2f Wh the draw rises since the meter baseline give", credit, limit)
+	}
+	return nil
+}
+
 // creditLimitWh is the most credit the ledger can hold at to: the shortfall
 // it keeps against later meter increases is the over-count of measured power,
 // and a rise in the draw is over-counted for at most the interval it is
 // applied over (the longer of the decision bound and the samples' spacing),
 // while a fall only reduces the credit. It sums the rises in the samples
-// since from, and adds the meter's rounding (REQ-UNOBSERVED-ENERGY-001.C2).
-func creditLimitWh(samples []relSample, from, to time.Time, decision time.Duration) float64 {
-	limit := accountingRoundingWh
+// since from, and adds the meter's rounding and any credit carried in from the
+// start ledger (REQ-UNOBSERVED-ENERGY-001.C2).
+func creditLimitWh(samples []relSample, from, to time.Time, decision time.Duration, carried float64) float64 {
+	limit := accountingRoundingWh + carried
 	for i := 1; i < len(samples); i++ {
 		a, b := samples[i-1], samples[i]
 		if !b.at.After(from) || b.at.After(to) {
@@ -476,10 +491,21 @@ func midnightSplit(p *playedDay, l core.Ledger) float64 {
 func (f dayFigures) midnightErr(p *playedDay, l core.Ledger, from time.Time) error {
 	ref := meterAt(p.r.sample, from) - meterAt(p.r.sample, f.baselineAt)
 	tol := f.referenceTolWh(p.r.sample, from, p.inst.Tuning().DecisionBound)
-	// credit held at the snapshot may have been counted before midnight (it
-	// carries across meter readings), so it is admitted above unconditionally
-	extra := l.Meters[accountingLoadName].CreditWh + f.staleBeforeWh(from.Add(time.Minute))
-	return midnightSplitErr(midnightSplit(p, l), ref, tol, extra)
+	return midnightSplitErr(midnightSplit(p, l), ref, tol, f.midnightUpperExtra(l, from))
+}
+
+// midnightUpperExtra is what the ledger l may hold above the meter at local
+// midnight (from). Credit held at the snapshot may have been counted before
+// midnight (it carries across meter readings), and an interval taken on a
+// stale reading holds the estimate, not the energy; both are real bounds the
+// ledger keeps (settleResidual holds an over-count as credit and never lowers
+// a total; stale spans are estimated from measured power), so they are
+// admitted above unconditionally. The lower side is held to the tolerance
+// alone: an under-estimated stale span is settled only by energy after
+// midnight, and nothing here derives that it cannot fall below ref - tol, so
+// the lower bound is enforced empirically, not derived from the ledger.
+func (f dayFigures) midnightUpperExtra(l core.Ledger, from time.Time) float64 {
+	return l.Meters[accountingLoadName].CreditWh + f.staleBeforeWh(from.Add(time.Minute))
 }
 
 // checkAgreesWithPredecessor is DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD on a played day.
@@ -666,8 +692,10 @@ func TestMidnightSplitJudgedByTheStatedTolerance(t *testing.T) {
 // REQ-LOCAL-TIME-001.C2, REQ-UNOBSERVED-ENERGY-001.C2, PER-MAINTAINER-001.C2:
 // on the played short day the daemon's split at midnight is right to within
 // the stated tolerance whatever the scheduling, and a split moved by just more
-// than it fails while one moved to exactly it passes; midnight falls in the
-// steady stretch that makes the daemon's own proportional split exact.
+// than it fails while one moved to exactly it passes, on the lower side and
+// on the upper side (the tolerance plus the credit and stale estimate the
+// ledger holds); where the draw changed across midnight the tolerance widens
+// by its non-steady term rather than the test failing.
 func TestAccountedDayMidnightSplitToleranceBoundary(t *testing.T) {
 	p := sharedShortDay(t)
 	f := accountedDay(t, p)
@@ -676,15 +704,15 @@ func TestAccountedDayMidnightSplitToleranceBoundary(t *testing.T) {
 	if from.Before(f.baselineAt) {
 		from = f.baselineAt
 	}
-	if _, steady := sampleSpan(p.r.sample, from); !steady {
-		t.Fatalf("the draw changed across the samples either side of local midnight %s", from)
-	}
 	if err := f.midnightErr(p, p.mid, from); err != nil {
 		t.Fatalf("the daemon's own split at midnight: %v", err)
 	}
 	tol := f.referenceTolWh(p.r.sample, from, p.inst.Tuning().DecisionBound)
 	ref := meterAt(p.r.sample, from) - meterAt(p.r.sample, f.baselineAt)
 	got := midnightSplit(p, p.mid)
+	// the upper bound is the tolerance plus what the ledger holds beyond the
+	// meter, computed from the ledger as midnightErr does
+	upper := f.midnightUpperExtra(p.mid, from)
 	for _, c := range []struct {
 		name    string
 		target  float64 // the split the shifted ledger is made to hold
@@ -692,6 +720,8 @@ func TestAccountedDayMidnightSplitToleranceBoundary(t *testing.T) {
 	}{
 		{"exactly at the tolerance", ref - tol + 1e-6, false},
 		{"just beyond the tolerance", ref - tol - 0.01, true},
+		{"exactly at the upper bound", ref + tol + upper - 1e-6, false},
+		{"just beyond the upper bound", ref + tol + upper + 0.01, true},
 	} {
 		l := p.mid
 		site := l.Site
@@ -714,15 +744,65 @@ func TestCreditLimitFollowsTheDrawRises(t *testing.T) {
 	s := []relSample{at(0, 0), at(4, 3600), at(8, 3600), at(12, 0), at(16, 3600)}
 	dec := 2 * time.Second
 	// two rises of 3600 W over a 4 s spacing: 4 Wh each, plus the rounding
-	if got, want := creditLimitWh(s, t0.Add(-time.Second), t0.Add(time.Minute), dec), accountingRoundingWh+8; math.Abs(got-want) > 1e-9 {
+	if got, want := creditLimitWh(s, t0.Add(-time.Second), t0.Add(time.Minute), dec, 0), accountingRoundingWh+8; math.Abs(got-want) > 1e-9 {
 		t.Errorf("limit is %.3f Wh, want %.3f", got, want)
 	}
 	// only the first rise lies since the baseline and before the snapshot
-	if got, want := creditLimitWh(s, t0, t0.Add(10*time.Second), dec), accountingRoundingWh+4; math.Abs(got-want) > 1e-9 {
+	if got, want := creditLimitWh(s, t0, t0.Add(10*time.Second), dec, 0), accountingRoundingWh+4; math.Abs(got-want) > 1e-9 {
 		t.Errorf("limit is %.3f Wh, want %.3f", got, want)
 	}
 	// a decision bound longer than the spacing governs
-	if got, want := creditLimitWh(s, t0.Add(-time.Second), t0.Add(6*time.Second), 10*time.Second), accountingRoundingWh+10; math.Abs(got-want) > 1e-9 {
+	if got, want := creditLimitWh(s, t0.Add(-time.Second), t0.Add(6*time.Second), 10*time.Second, 0), accountingRoundingWh+10; math.Abs(got-want) > 1e-9 {
 		t.Errorf("limit is %.3f Wh, want %.3f", got, want)
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-UNOBSERVED-ENERGY-001.C2: credit carried in from
+// the start ledger is added whole to the limit.
+func TestCreditLimitAddsTheCarriedCredit(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 0, 0, time.UTC)
+	s := []relSample{{at: t0, drawW: 0}, {at: t0.Add(4 * time.Second), drawW: 3600}}
+	if got, want := creditLimitWh(s, t0, t0.Add(10*time.Second), 2*time.Second, 2.5), accountingRoundingWh+4+2.5; math.Abs(got-want) > 1e-9 {
+		t.Errorf("limit with carried credit is %.3f Wh, want %.3f", got, want)
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-UNOBSERVED-ENERGY-001.C2: a credit within its
+// limit passes (positive), exactly at it passes (boundary), one beyond it
+// fails (near-miss) and a negative one fails.
+func TestCreditJudgedAgainstItsLimit(t *testing.T) {
+	const limit = 5.0
+	for _, c := range []struct {
+		name    string
+		credit  float64
+		wantErr bool
+	}{
+		{"within", 2, false},
+		{"none", 0, false},
+		{"exactly at the limit", limit, false},
+		{"just beyond the limit", limit + 0.01, true},
+		{"negative", -0.01, true},
+	} {
+		if err := creditErr(c.credit, limit); (err != nil) != c.wantErr {
+			t.Errorf("%s: error %v, want error %v", c.name, err, c.wantErr)
+		}
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-LOCAL-TIME-001.C2: where the draw changed across
+// the samples either side of an instant the tolerance widens by a quarter of
+// the peak draw over a decision interval, so the verdict does not depend on
+// which side of a change midnight fell.
+func TestReferenceTolWidensWhereTheDrawChanged(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 58, 0, time.UTC)
+	s := []relSample{{at: t0, drawW: 3600}, {at: t0.Add(4 * time.Second), drawW: 0}, {at: t0.Add(8 * time.Second), drawW: 0}}
+	f := dayFigures{peakW: 3600}
+	dec := 2 * time.Second
+	base := 1 + 3600*(4*time.Second).Hours()/4
+	if got, want := f.referenceTolWh(s, t0.Add(time.Second), dec), base+3600*dec.Hours()/4; math.Abs(got-want) > 1e-9 {
+		t.Errorf("changed span tolerance %.4f Wh, want %.4f", got, want)
+	}
+	if got := f.referenceTolWh(s, t0.Add(6*time.Second), dec); math.Abs(got-base) > 1e-9 {
+		t.Errorf("steady span tolerance %.4f Wh, want %.4f", got, base)
 	}
 }
