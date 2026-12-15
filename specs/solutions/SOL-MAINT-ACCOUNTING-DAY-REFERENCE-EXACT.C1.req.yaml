@@ -1,0 +1,12 @@
+id: SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT.C1
+type: criterion
+title: The reference energy at an instant is interpolated between the samples either side of it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The accounting-day test reads the meter's energy at local midnight and at the restart in proportion between the two rig samples either side, whatever the sample spacing, and judges the restart credit apart from the midnight bound. Scope: the reference and bounds in the accounting-day test file in cmd/solcharge. Out of scope: the daemon's accounting and the simulated clock.
+links:
+  - target: SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT
+    type: criterion-of
