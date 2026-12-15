@@ -117,10 +117,6 @@ type Setup struct {
 	// ImportValue and ExportValue are the installation's value of a
 	// kilowatt-hour imported and exported; the defaults are the template's.
 	ImportValue, ExportValue string
-	// Standing is the body of the installation's standing_policy section
-	// (the demands and forced_runs lists, each line indented two spaces),
-	// read through the real configuration; the load is named "car".
-	Standing string
 	// Zone is the site's time zone as the installation names it (an IANA
 	// name); empty is UTC. Start is the virtual time the rig begins at; zero
 	// is the harness's default.
@@ -128,7 +124,7 @@ type Setup struct {
 	Start time.Time
 	// ScheduledRuns are the standing policy's scheduled forced runs for the
 	// load, and StandingDemands its standing demands (PowerW the minimum
-	// power), rendered through the installation's real parse.
+	// power; the demand may carry a TargetKWh), rendered through the installation's real parse.
 	ScheduledRuns, StandingDemands []Window
 	// Storage is how the system's state storage behaves: instant (the zero
 	// value), blocked, slow (each write takes StorageDelay of virtual time)
@@ -189,6 +185,8 @@ type Window struct {
 	Days        []string
 	From, Until string
 	PowerW      float64
+	// TargetKWh, above zero, is a standing demand's energy target in kWh.
+	TargetKWh float64
 }
 
 // Storage is how the state storage behaves.

@@ -41,7 +41,7 @@ func TestCostComponentsAreReportedAtEveryScale(t *testing.T) {
 		}
 	}
 	t.Run("positive: intended import and solar, at the configured values", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Standing: forcedRunAllDay(runW)})
+		r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 		r.SetSurplus(1000)
 		r.Run(5 * time.Minute)
 		a := r.Accounts()
@@ -63,7 +63,7 @@ func TestCostComponentsAreReportedAtEveryScale(t *testing.T) {
 		}
 	})
 	t.Run("boundary: a free import is energy at no cost", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{ImportValue: "0", ExportValue: "0.10", Standing: forcedRunAllDay(runW)})
+		r := rs.New(t, rs.Setup{ImportValue: "0", ExportValue: "0.10", ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 		r.SetSurplus(1000)
 		r.Run(5 * time.Minute)
 		a := r.Accounts()
@@ -83,7 +83,7 @@ func TestPastEnergyIsNotRevalued(t *testing.T) {
 	// component before and after the restart, which tells the two values apart.
 	restarted := func(t *testing.T, newImport, newExport string) (after, end rs.Accounts) {
 		t.Helper()
-		r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Persist: true, Standing: forcedRunAllDay(runW)})
+		r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Persist: true, ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 		r.SetSurplus(1000)
 		r.Run(150 * time.Second)
 		r.StateSaved()
@@ -130,7 +130,7 @@ func TestPastEnergyIsNotRevalued(t *testing.T) {
 // force then; totals persisted before keep their cost.
 func TestEnergyDrawnWhileDownIsPricedAtTheNewValues(t *testing.T) {
 	const down = 3 * time.Minute
-	r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Persist: true, Standing: forcedRunAllDay(runW),
+	r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Persist: true, ScheduledRuns: []rs.Window{forcedRunAllDay(runW)},
 		Load: rs.LoadModel{EnergyMeter: true}})
 	r.SetSurplus(1000)
 	r.Run(150 * time.Second)
@@ -164,7 +164,7 @@ func TestEnergyDrawnWhileDownIsPricedAtTheNewValues(t *testing.T) {
 // complete, the next one starting from none.
 func TestSessionClassesAddUpToItsEnergy(t *testing.T) {
 	t.Run("positive: the session in progress holds all the energy drawn", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{Standing: forcedRunAllDay(runW)})
+		r := rs.New(t, rs.Setup{ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 		r.SetSurplus(1000)
 		r.Run(5 * time.Minute)
 		for _, s := range r.Snapshots() {
@@ -181,7 +181,7 @@ func TestSessionClassesAddUpToItsEnergy(t *testing.T) {
 		}
 	})
 	t.Run("near-miss: a session that ends is complete and the next starts from none", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", Standing: forcedRunAllDay(runW)})
+		r := rs.New(t, rs.Setup{ImportValue: "0.40", ExportValue: "0.10", ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 		r.SetSurplus(1000)
 		r.Run(3 * time.Minute)
 		drawn := r.Accounts().Load.Total
@@ -245,8 +245,8 @@ func TestImportFromGuaranteedDrawIsIntended(t *testing.T) {
 		name  string
 		setup rs.Setup
 	}{
-		{"a standing minimum-power allowance", rs.Setup{Standing: allowanceAllDay(floor, 0)}},
-		{"a scheduled forced run at the minimum", rs.Setup{Standing: forcedRunAllDay(floor)}},
+		{"a standing minimum-power allowance", rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(floor, 0)}}},
+		{"a scheduled forced run at the minimum", rs.Setup{ScheduledRuns: []rs.Window{forcedRunAllDay(floor)}}},
 	} {
 		t.Run(g.name, func(t *testing.T) {
 			t.Run("positive: no surplus, the whole import is intended", func(t *testing.T) {
@@ -309,10 +309,10 @@ func TestStaleDataChangesTheSourceNotTheEntitlement(t *testing.T) {
 			iv.To.Load.Total.SolarWh - iv.From.Load.Total.SolarWh
 	}
 	t.Run("positive: past the freshness bound the guaranteed draw is intended import", func(t *testing.T) {
-		r, from := silent(t, rs.Setup{Standing: allowanceAllDay(floor, 0)}, floor)
+		r, from := silent(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(floor, 0)}}, floor)
 		judged := 0
 		for _, iv := range intervalsOf(r) {
-			if iv.at() < from+p.SiteFreshness+2*every {
+			if iv.at() < from+p.SiteFreshness+every {
 				continue
 			}
 			in, un, so := growth(iv)
@@ -326,11 +326,11 @@ func TestStaleDataChangesTheSourceNotTheEntitlement(t *testing.T) {
 		}
 	})
 	t.Run("positive: a draw above the guarantee has the rest unintended", func(t *testing.T) {
-		r, from := silent(t, rs.Setup{Standing: allowanceAllDay(floor, 0), Load: rs.LoadModel{FollowLag: 90 * time.Second}}, 6000)
+		r, from := silent(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(floor, 0)}, Load: rs.LoadModel{FollowLag: 90 * time.Second}}, 6000)
 		judged := 0
 		for _, iv := range intervalsOf(r) {
 			// Only intervals over which the load still draws above its guarantee, steadily.
-			if iv.at() < from+p.SiteFreshness+2*every || iv.From.LoadDrawW != iv.To.LoadDrawW || iv.To.LoadDrawW <= floor {
+			if iv.at() < from+p.SiteFreshness+every || iv.From.LoadDrawW != iv.To.LoadDrawW || iv.To.LoadDrawW <= floor {
 				continue
 			}
 			in, un, so := growth(iv)
@@ -348,7 +348,7 @@ func TestStaleDataChangesTheSourceNotTheEntitlement(t *testing.T) {
 		r, from := silent(t, rs.Setup{}, 6000)
 		judged := 0
 		for _, iv := range intervalsOf(r) {
-			if iv.at() < from+p.SiteFreshness+2*every {
+			if iv.at() < from+p.SiteFreshness+every {
 				continue
 			}
 			in, un, so := growth(iv)
@@ -362,10 +362,10 @@ func TestStaleDataChangesTheSourceNotTheEntitlement(t *testing.T) {
 		}
 	})
 	t.Run("boundary: while the site's data is not yet stale it is solar as before", func(t *testing.T) {
-		r, from := silent(t, rs.Setup{Standing: allowanceAllDay(floor, 0)}, floor)
+		r, from := silent(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(floor, 0)}}, floor)
 		judged := 0
 		for _, iv := range intervalsOf(r) {
-			if iv.at() <= from || iv.at() >= from+p.SiteFreshness-every {
+			if iv.at() <= from || iv.at() > from+p.SiteFreshness-every {
 				continue
 			}
 			in, un, so := growth(iv)
@@ -376,6 +376,40 @@ func TestStaleDataChangesTheSourceNotTheEntitlement(t *testing.T) {
 		}
 		if judged == 0 {
 			t.Fatal("no interval was judged")
+		}
+	})
+	// The data's age at the end of an interval is iv.at()-from. Data is stale
+	// from an age of the configured freshness bound (fresh only below it), so
+	// the interval ending at age SiteFreshness-every is wholly fresh, the one
+	// ending at SiteFreshness is the one the flip falls inside, and the one
+	// ending at SiteFreshness+every is wholly stale.
+	t.Run("boundary: the flip falls inside the interval ending at the freshness bound", func(t *testing.T) {
+		r, from := silent(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(floor, 0)}}, floor)
+		var flip, judged int
+		for _, iv := range intervalsOf(r) {
+			age := iv.at() - from
+			if age != p.SiteFreshness-every && age != p.SiteFreshness && age != p.SiteFreshness+every {
+				continue
+			}
+			judged++
+			in, un, so := growth(iv)
+			whole := floor * iv.hours()
+			if un != 0 || !near(in+so, whole, 1e-6) {
+				t.Errorf("interval ending at age %v: intended %v, unintended %v, solar %v Wh, want %v Wh split between intended and solar", age, in, un, so, whole)
+			}
+			switch {
+			case age < p.SiteFreshness && so != in+so: // still fresh: all solar
+				t.Errorf("age %v: intended %v Wh while the data is still fresh", age, in)
+			case age > p.SiteFreshness && !near(in, whole, 1e-6): // stale: all intended
+				t.Errorf("age %v: solar %v Wh after the data went stale", age, so)
+			case age == p.SiteFreshness:
+				if in > 0 && so > 0 {
+					flip++
+				}
+			}
+		}
+		if judged != 3 || flip != 1 {
+			t.Errorf("judged %d intervals, %d of them split at the bound; want 3 and 1", judged, flip)
 		}
 	})
 }

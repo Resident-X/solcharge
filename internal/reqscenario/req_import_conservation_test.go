@@ -44,7 +44,7 @@ func intervalsOf(r *rs.Rig) []interval {
 // whose surplus is surplusW, run for three minutes.
 func runForced(t *testing.T, surplusW float64) *rs.Rig {
 	t.Helper()
-	r := rs.New(t, rs.Setup{Standing: forcedRunAllDay(runW)})
+	r := rs.New(t, rs.Setup{ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 	r.SetSurplus(surplusW)
 	r.Run(3 * time.Minute)
 	return r

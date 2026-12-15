@@ -1,7 +1,6 @@
 package reqscenario_test
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -17,15 +16,8 @@ func missedGrowth(r *rs.Rig, d time.Duration) float64 {
 
 // window is a standing demand of the load on every day between two times of
 // day (hh:mm, in the site's zone), entitled to nothing from the grid.
-func window(from, until string) string {
-	return fmt.Sprintf(`  demands:
-    - name: top up
-      load: car
-      days: %s
-      from: %q
-      until: %q
-      rank: 1
-`, allDays, from, until)
+func window(from, until string) rs.Window {
+	return rs.Window{Days: allDaysList, From: from, Until: until}
 }
 
 // REQ-MISSED-SURPLUS-001.C1: missed surplus is bounded by the export and by the
@@ -180,9 +172,9 @@ func TestLoadsThatCouldNotTakeSurplusCountNothing(t *testing.T) {
 	t.Run("without a demand that permits surplus", func(t *testing.T) {
 		// The standing policy's one demand covers 12:00 to 12:03; the load is
 		// off wherever no demand covers the time.
-		setup := rs.Setup{Standing: window("12:00", "12:03")}
+		setup := rs.Setup{StandingDemands: []rs.Window{window("12:00", "12:03")}}
 		t.Run("positive: outside the window counts nothing", func(t *testing.T) {
-			r := held(t, rs.Setup{Standing: window("01:00", "02:00")}, nil)
+			r := held(t, rs.Setup{StandingDemands: []rs.Window{window("01:00", "02:00")}}, nil)
 			if got := missedGrowth(r, look); got != 0 {
 				t.Errorf("%v Wh of surplus missed with no demand covering the time", got)
 			}
@@ -245,7 +237,7 @@ func TestLoadsThatCouldNotTakeSurplusCountNothing(t *testing.T) {
 		// meters its energy: surplus is missed while the target is unmet and
 		// not once it is met.
 		const targetKWh = 0.1
-		setup := rs.Setup{Standing: allowanceAllDay(0, targetKWh), Load: rs.LoadModel{EnergyMeter: true}}
+		setup := rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(0, targetKWh)}, Load: rs.LoadModel{EnergyMeter: true}}
 		run := func(t *testing.T, s rs.Setup) []interval {
 			t.Helper()
 			r := rs.New(t, s)
@@ -272,7 +264,7 @@ func TestLoadsThatCouldNotTakeSurplusCountNothing(t *testing.T) {
 			}
 		})
 		t.Run("near-miss: surplus is missed while the target is unmet", func(t *testing.T) {
-			ivs := run(t, rs.Setup{Standing: allowanceAllDay(0, 100), Load: rs.LoadModel{EnergyMeter: true}})
+			ivs := run(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(0, 100)}, Load: rs.LoadModel{EnergyMeter: true}})
 			for _, iv := range ivs[len(ivs)-12:] {
 				if got := iv.To.Load.TotalMissedWh - iv.From.Load.TotalMissedWh; got <= 0 {
 					t.Errorf("interval ending %v: %v Wh missed with the target far from met", iv.at(), got)

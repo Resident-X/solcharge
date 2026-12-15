@@ -154,7 +154,7 @@ func TestPerBindingTotalsCloseOnTheClassTotals(t *testing.T) {
 		}
 	})
 	t.Run("near-miss: a day with no losses closes on zero", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{Standing: forcedRunAllDay(runW)})
+		r := rs.New(t, rs.Setup{ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 		r.SetSurplus(runW)
 		r.Run(5 * time.Minute)
 		closes(t, r)

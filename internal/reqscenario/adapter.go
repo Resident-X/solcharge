@@ -279,15 +279,6 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 		text = mustReplace(text, "  zone: UTC\n", "  zone: "+s.Zone+"\n")
 	}
 	text += standingPolicy(t, s)
-	if s.Standing != "" {
-		if len(s.ScheduledRuns)+len(s.StandingDemands) > 0 {
-			t.Fatalf("standing policy: give either Standing or ScheduledRuns/StandingDemands, not both")
-		}
-		if strings.ContainsFunc(strings.ReplaceAll(s.Standing, "\n", ""), unicode.IsControl) {
-			t.Fatalf("standing policy %q: control characters are not allowed", s.Standing)
-		}
-		text += "standing_policy:\n" + s.Standing
-	}
 	// The installation always declares a state directory (the configuration
 	// requires one); the loop is given what the installation says. Whether a
 	// restart keeps what is in it is the setup's: see Restart.
@@ -350,9 +341,15 @@ func standingPolicy(t *testing.T, s Setup) string {
 				t.Fatalf("window value %q: control characters, quotes and brackets are not allowed", v)
 			}
 		}
-		return "    - name: " + kind + strconv.Itoa(i) + "\n      load: car\n      days: [" + strings.Join(w.Days, ", ") +
-			"]\n      from: \"" + w.From + "\"\n      until: \"" + w.Until + "\"\n      rank: 1\n      " + powerKey + ": " +
-			strconv.FormatFloat(w.PowerW, 'f', -1, 64) + "\n"
+		text := "    - name: " + kind + strconv.Itoa(i) + "\n      load: car\n      days: [" + strings.Join(w.Days, ", ") +
+			"]\n      from: \"" + w.From + "\"\n      until: \"" + w.Until + "\"\n      rank: 1\n"
+		if w.PowerW > 0 || powerKey == "power_w" {
+			text += "      " + powerKey + ": " + strconv.FormatFloat(w.PowerW, 'f', -1, 64) + "\n"
+		}
+		if w.TargetKWh > 0 {
+			text += "      target_kwh: " + strconv.FormatFloat(w.TargetKWh, 'f', -1, 64) + "\n"
+		}
+		return text
 	}
 	out := "standing_policy:\n"
 	if len(s.ScheduledRuns) > 0 {
