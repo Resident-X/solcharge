@@ -250,10 +250,13 @@ func (l *Loop) Stop() {
 // source into the decision's snapshot, never handed over here.
 func (l *Loop) Measured() { l.decide() }
 
-// Request sets the accepted one-off request of the named load, in force until
+// request sets the accepted one-off request of the named load, in force until
 // a request of kind none clears it, and decides on it at once
-// (REQ-REQUEST-PROMPTNESS-001.C2).
-func (l *Loop) Request(name string, q core.Request) {
+// (REQ-REQUEST-PROMPTNESS-001.C2). It is unexported on purpose: the entry that
+// accepts a request from outside, with the bounds the installation
+// configuration and the standing policy set (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION),
+// is not built yet, so only the loop's own tests reach it.
+func (l *Loop) request(name string, q core.Request) {
 	l.mu.Lock()
 	if q.Kind == core.RequestNone {
 		delete(l.requests, name)
