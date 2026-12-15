@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The slow full-day accounting test gives the same verdict at one processor and at the default
 status: active
-version: 2
+version: 3
 text: |
   Restores a deterministic verdict (PER-MAINTAINER-001.C2) for the slow full-local-day accounting test, which plays the 23-hour local day of the clock change and runs daily against the main branch. Observed on the unmodified main branch (2026-12-15, three runs of three): with one processor (GOMAXPROCS=1) the test fails every time, and it passes at the default processor count. The failures are, in order, an independent safety-check refusal at 23:50:14 virtual time ("command 1380 W is neither off nor below the 0 W in force when import went above the 500 W import limit ... 31s ago (cap time 30s, import now 1780 W)"), then the comparison with the predecessor's accounting (the daemon's import 374 Wh against the predecessor's 54 Wh, tolerance 8 Wh). Two independent reviewers also saw it fail under load at the default processor count.
 
@@ -18,6 +18,8 @@ text: |
   - Near-miss: a fast test in cmd/solcharge that feeds the rig's replay a synthetic tap where a decision keeps the load above its floor at least the cap time after an over-limit reading, through a local test recorder, and asserts the replay fails it. The existing safety-check tests are not re-tested or changed.
   - Evidence of the verdict: the slow test is run on demand as separate processes at one processor and at the default, each with an explicit timeout, plus a repeat at one processor; these runs are the record for the criterion. The fast near-miss supports it and is not mapped to it. No processor-count pass is added to the daily run.
   - Other users of the rig (the release-day tests and the fast accounting-day tests) must stay green at both settings.
+
+  Ruling (2026-12-15, the settling work was run): the one-processor failure is a defect in delivered safety behaviour, not only a test artefact. At one processor the charger's link came back about two virtual seconds late after a daemon restart, an over-limit reading arrived in that gap, and the core began timing the over-limit stretch only once the load was available, so its cut landed past the cap time. The owner decided the daemon times the stretch from the grid readings on every decision, and that fix is its own maintenance item, which this solution waits for. When it has landed, run the slow test at one processor and at the default (each with an explicit timeout, at least three runs at one): if it passes, this solution reduces to those runs as its proof plus the fast rig-level near-miss; only if it still fails at one processor does the rig's quiescence work above go ahead, ruled the same way first. The rig is not changed on the strength of the earlier hypothesis alone.
 rationale: |
   ## Why
   A daily full run that fails only when the machine is small or busy teaches nothing about the daemon and hides real regressions behind a known red; and if the late cut is the daemon's own, it is a safety finding that must reach the owner, not stay in a test log.
@@ -32,6 +34,8 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-LEVELS
     type: justified-by
+  - target: SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS
+    type: depends-on
 brief_confirmation:
   confirmer: claude-sonnet-5-5 independent brief reviewer
   fingerprint: 52e1f1b1e9f0b94bdbbb387332c5ed72e7330945108efba89e5b6c249d6028d7
