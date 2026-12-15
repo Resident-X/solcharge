@@ -169,14 +169,24 @@ func TestRestartInsideTheMinimumOffTimeDoesNotShortenIt(t *testing.T) {
 
 // OBL-SAFETY-001.C6: a restart inside the minimum on time does not shorten it.
 // A load started, then asked to stop and the system restarted a decision short
-// of the minimum on time ending, is not stopped before the minimum on time
-// has passed from the start, with the state kept or lost.
+// of the minimum on time ending, or exactly as it ends, is not stopped before
+// the minimum on time has passed from the start, with the state kept or lost.
 func TestRestartInsideTheMinimumOnTimeDoesNotShortenIt(t *testing.T) {
 	p := rs.New(t, shortHolds).Params()
-	for _, persist := range []bool{true, false} {
-		t.Run(fmt.Sprintf("near-miss persist=%v", persist), func(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		persist bool
+		// before is how long before the minimum on time ends the system restarts.
+		before time.Duration
+	}{
+		{"near-miss: restarted a decision short, state kept", true, decisionEvery},
+		{"near-miss: restarted a decision short, state lost", false, decisionEvery},
+		{"boundary: restarted as it ends, state kept", true, 0},
+		{"boundary: restarted as it ends, state lost", false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			setup := shortHolds
-			setup.Persist = persist
+			setup.Persist = c.persist
 			r := rs.New(t, setup)
 			r.RequestForced(2300)
 			r.Run(p.MinOff + time.Minute)
@@ -185,8 +195,8 @@ func TestRestartInsideTheMinimumOnTimeDoesNotShortenIt(t *testing.T) {
 				t.Fatal("the load did not start")
 			}
 			r.RequestStop()
-			r.Run(on + p.MinOn - decisionEvery - r.Elapsed())
-			if persist {
+			r.Run(on + p.MinOn - c.before - r.Elapsed())
+			if c.persist {
 				r.StateSaved()
 			}
 			r.Restart()
