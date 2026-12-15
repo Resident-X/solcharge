@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS.C1
+type: criterion
+title: One-off requests keep their lifetime, the later one governs, and a one-off target is served with no standing demand
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A one-off target, with its optional deadline, replaces for its session or stated time the target of each active standing demand of that load, each keeping its own priority and grid allowance; with no standing demand active the one-off target is served as a demand of its own at the lowest priority, by its deadline if given and from surplus only otherwise (REQ-ONE-OFF-LIFETIME-001.C4: positive no demand active, near-miss one active so it is replaced, boundary the window's end instant). A request lapses after its session ends or its stated time passes, and the later of two conflicting requests on one load governs and the earlier ends (REQ-ONE-OFF-LIFETIME-001.C1, .C3: positive, near-miss one step before the end, boundary at it). Where the standing policy allows stop requests, a stop holds the load at zero until the session ends or the request is withdrawn, and is refused where it does not. Proven at the decision boundary in virtual time. Out of scope: surviving a restart, which waits for the request channel; new request entities beyond the existing request surface.
+links:
+  - target: SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS
+    type: criterion-of

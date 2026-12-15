@@ -1,0 +1,43 @@
+id: SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS
+type: deliverable
+category: solution
+title: One-off requests and sessions keep their lifetime, a session ends only after the configured absence, and the session record states the target outcome
+status: active
+version: 1
+text: |-
+  Add the pure request and session model above the standing demands: one-off targets, stops and forced runs with their lifetime and the later request governing, a one-off target served with no standing demand, sessions that end only after the configured absence, charge-level targets counted from delivered energy, and the session record's target outcome, matched against the predecessor's session tests. Surviving a restart waits for the request channel.
+links:
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: SOL-MULTI-LOAD-PER-KIND-CORE
+    type: depends-on
+  - target: SOL-MULTI-LOAD-DEMAND-MODEL
+    type: depends-on
+  - target: TSK-MULTI-LOAD-CONTROL.C2
+    type: derives-from
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+  - target: DEC-REBUILD-WITH-PREDECESSOR-PARITY
+    type: justified-by
+  - target: DEF-SESSION
+    type: uses-term
+  - target: REQ-ONE-OFF-LIFETIME-001.C1
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C3
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
+    type: targets
+  - target: REQ-CHARGE-LEVEL-TARGET-001.C1
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C2
+    type: targets

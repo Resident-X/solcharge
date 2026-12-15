@@ -1,29 +1,17 @@
 id: SOL-MULTI-LOAD-DEMAND-MODEL
 type: deliverable
 category: solution
-title: Demands follow their windows, one-off requests and sessions, and deadline demands plan their latest start from learned time to target
+title: Standing demands follow their windows by day and time, with their grid allowances and scheduled forced runs
 status: active
 version: 1
 text: |-
-  Add the pure demand model: standing demands with schedules and grid allowances, one-off requests and sessions that survive restarts, per-load learned time to target, the latest start and urgency, and deadline outcome records, matched against the predecessor's schedule and session tests.
+  Add the pure standing-demand model: policy demands with weekday and time-of-day windows and grid allowances, scheduled forced runs bounded by a duration, energy or window, the energy of each window occurrence and the withdrawal of a demand's justification when its window ends, read from the standing policy in the configuration and matched against the predecessor's schedule tests. One-off requests and sessions, and deadlines, are the sessions-and-requests and deadlines leaves.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C2
     type: derives-from
   - target: REQ-DEMAND-WINDOWS-001.C1
     type: targets
-  - target: REQ-ONE-OFF-LIFETIME-001.C2
-    type: targets
-  - target: REQ-LATEST-START-001.C3
-    type: targets
   - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
-    type: justified-by
-  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
-    type: justified-by
-  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
-    type: justified-by
-  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
-    type: justified-by
-  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
     type: justified-by
   - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
     type: justified-by
@@ -39,10 +27,6 @@ links:
     type: justified-by
   - target: DEF-DEMAND
     type: uses-term
-  - target: DEF-SESSION
-    type: uses-term
-  - target: DEF-LATEST-START
-    type: uses-term
   - target: DEF-FORCED-RUN
     type: uses-term
   - target: DEF-STANDING-POLICY
@@ -54,38 +38,6 @@ links:
   - target: REQ-WINDOW-ENERGY-001.C1
     type: targets
   - target: REQ-WINDOW-ENERGY-001.C2
-    type: targets
-  - target: REQ-LATEST-START-001.C1
-    type: targets
-  - target: REQ-LATEST-START-001.C2
-    type: targets
-  - target: REQ-LATE-DEADLINE-001.C1
-    type: targets
-  - target: REQ-LATE-DEADLINE-001.C2
-    type: targets
-  - target: REQ-TIME-TO-TARGET-001.C1
-    type: targets
-  - target: REQ-TIME-TO-TARGET-001.C2
-    type: targets
-  - target: REQ-TIME-TO-TARGET-001.C3
-    type: targets
-  - target: REQ-DEADLINE-OUTCOME-001.C1
-    type: targets
-  - target: REQ-DEADLINE-OUTCOME-001.C2
-    type: targets
-  - target: REQ-NO-PROGRESS-001.C1
-    type: targets
-  - target: REQ-ONE-OFF-LIFETIME-001.C1
-    type: targets
-  - target: REQ-ONE-OFF-LIFETIME-001.C3
-    type: targets
-  - target: REQ-ONE-OFF-LIFETIME-001.C4
-    type: targets
-  - target: REQ-CHARGE-LEVEL-TARGET-001.C1
-    type: targets
-  - target: REQ-CHARGE-LEVEL-TARGET-001.C2
-    type: targets
-  - target: REQ-SESSION-RECORD-001.C2
     type: targets
   - target: SOL-MULTI-LOAD-PER-KIND-CORE
     type: depends-on
