@@ -222,7 +222,9 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	// wants more, and only once that has persisted.
 	for i, l := range loads {
 		g := &res.Grants[i]
-		if !(g.CeilW < l.CmdW) {
+		if !(g.CeilW < l.CmdW) || l.CannotReduce {
+			// REQ-GIVE-WAY-001.C1: a load that cannot be lowered now (lost,
+			// unavailable or faulted) cannot give way, so none waits for it.
 			delete(next.Since, l.Name)
 			continue
 		}

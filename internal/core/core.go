@@ -1343,8 +1343,7 @@ func (cfg Config) decideLost(k controller, in Inputs, prev State, now time.Time)
 	if !known {
 		anchor = next.LostSince
 	}
-	measuredW, measured := cfg.PlausibleDraw(in.LoadDraw, now)
-	counted := cfg.LostCount(prev.Command.W(), known, anchor, measuredW, measured, now)
+	counted := cfg.LostCount(prev.Command.W(), known, anchor, in.LoadDraw, now)
 	next.LostCountedW = counted
 	return Decision{Command: NoCommand(), Binding: BindingLost, CountedW: counted,
 		Conditions: Conditions{Lost: true, NotResponding: prev.NotResponding}}, next

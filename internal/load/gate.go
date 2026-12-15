@@ -303,7 +303,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		if st.rec.Lost {
 			// REQ-LOST-LOAD-001.C2: the decision step's own count
 			// ([core.Config.LostCount]).
-			countedW = v.cfg.LostCount(math.Max(st.inForce.draw(), st.lostW), st.known, st.anchor, v.countW, v.measured, now)
+			countedW = v.cfg.LostCount(math.Max(st.inForce.draw(), st.lostW), st.known, st.anchor, v.rep.Draw, now)
 		}
 		st.countedW = countedW
 		v.countedA = f.inst.AmpsAt(i, countedW, v.rep.Voltage, now)

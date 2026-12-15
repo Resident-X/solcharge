@@ -165,13 +165,15 @@ type Record struct {
 // was found lost before any, or the daemon restarted with it lost), from when it
 // was first seen lost. Until that time has passed it is counted at the higher
 // of its last command and its latest plausible measured draw, and at the
-// highest it may draw (its ceiling) where it has neither; from then at its
-// declared fail-safe draw.
-func (cfg Config) LostCount(lastCmdW float64, commandKnown bool, anchor time.Time, measuredW float64, measured bool, now time.Time) float64 {
+// highest it may draw (its ceiling) where it has neither, and where no command
+// is known and the draw reading is not fresh (a stale reading must not lower
+// the count: OBL-SAFETY-001.C8); from then at its declared fail-safe draw.
+func (cfg Config) LostCount(lastCmdW float64, commandKnown bool, anchor time.Time, draw site.Reading, now time.Time) float64 {
 	if !(now.Sub(anchor) < cfg.Load.FailSafeTime) {
 		return cfg.Load.FailSafeW
 	}
-	if !commandKnown && !measured {
+	measuredW, measured := cfg.PlausibleDraw(draw, now)
+	if !commandKnown && !(measured && cfg.DrawFresh(draw, now)) {
 		return cfg.CeilingW()
 	}
 	w := lastCmdW

@@ -381,3 +381,19 @@ func TestReductionWaitsForAHeldLoadOnlyAboveItsFloor(t *testing.T) {
 		t.Errorf("held one watt above its floor: reduce %v %v, want the lowest rank", r.Grants[0].Reduce, r.Grants[1].Reduce)
 	}
 }
+
+// REQ-GIVE-WAY-001.C1: a load that cannot be lowered now (lost, unavailable or
+// faulted) cannot give way, so no demand is told to wait for it; the same
+// load, reducible, is named.
+func TestNoDemandWaitsForALoadThatCannotGiveWay(t *testing.T) {
+	for _, cannot := range []bool{false, true} {
+		hi, lo := ev("hi", 1), hw("water", 2)
+		lo.CmdW, lo.DrawW, lo.CannotReduce = 2000, 2000, cannot
+		r, _ := allocate.Allocate(allocate.Config{GiveWay: 0}, allocate.State{}, t0, allocate.Pool{W: 2000, OK: true}, []allocate.Load{hi, lo})
+		g := r.Grants[0]
+		named := g.Wait == allocate.WaitGiveWay && strings.Contains(g.Why, "water")
+		if named == cannot {
+			t.Errorf("cannot give way %v: the demand says %v %q", cannot, g.Wait, g.Why)
+		}
+	}
+}

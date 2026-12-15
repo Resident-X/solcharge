@@ -116,8 +116,8 @@ func checkLostCount(t *testing.T, c lostCountCase, failSafe time.Duration) {
 		switch {
 		case !(now.Sub(anchor) < failSafe):
 			return failSafeW
-		case !known && c.noDraw:
-			return ceiling
+		case !known && (c.noDraw || !cfg(now).DrawFresh(last.Draw, now)):
+			return ceiling // no command known: a reading that is not fresh does not lower the count
 		case c.noDraw:
 			return cmdW
 		default:
@@ -147,5 +147,59 @@ func checkLostCount(t *testing.T, c lostCountCase, failSafe time.Duration) {
 				t.Errorf("at %v (repeat %d) the gate counts it at %v W, want %v W", now.Sub(anchor), rep, got, want)
 			}
 		}
+	}
+}
+
+// OBL-SAFETY-001.C8, REQ-LOST-LOAD-001.C2: a lost load of no known command is
+// counted at its ceiling unless its draw reading is fresh by the configured
+// bound; a retained old 0 W reading never lowers the count. Positive (fresh),
+// near-miss (just inside the bound), boundary (exactly at it) and past it, the
+// core and the gate alike, and a re-tick on the same readings changes nothing.
+func TestLostLoadOfUnknownCommandNeedsAFreshDrawToCountBelowItsCeiling(t *testing.T) {
+	inst := installation(t, "ocpp-charger", "30", "0").WithLoadAs(0, "van")
+	probeCfg := inst.CoreConfig(0, report(0, t0).Voltage, t0)
+	maxAge, ceiling := probeCfg.Load.Draw.MaxAge, probeCfg.CeilingW()
+	if !(maxAge > 0 && maxAge < probeCfg.Load.FailSafeTime) {
+		t.Fatalf("draw freshness bound %v is not inside the fail-safe time %v", maxAge, probeCfg.Load.FailSafeTime)
+	}
+	for _, c := range []struct {
+		name  string
+		drawW float64
+		age   time.Duration // of the reading when the load is first seen lost
+		want  float64
+	}{
+		{"fresh reading counts at itself", 1200, time.Second, 1200},
+		{"fresh zero reading counts at zero", 0, time.Second, 0},
+		{"just inside the bound", 1200, maxAge - time.Millisecond, 1200},
+		{"exactly at the bound", 1200, maxAge, ceiling},
+		{"retained old zero reading", 0, maxAge + time.Minute, ceiling},
+		{"retained old reading", 1200, maxAge + time.Minute, ceiling},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			car, van := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
+			f := gate(t, inst, car, van)
+			check := safetycheck.New(t)
+			now := t0.Add(time.Hour)
+			last := report(c.drawW, now.Add(-10*time.Minute)) // the link fell silent
+			last.Draw.Received = now.Add(-c.age)              // the draw reading kept its own age
+			car.Set(func(x *load.Report) { *x = last })
+			var st core.State
+			for rep := 0; rep < 2; rep++ { // the second tick is on the same readings
+				van.Set(func(x *load.Report) { *x = report(0, now) })
+				passAt(t, f, f.Control, []load.Issued{{Load: "van", Command: level(0)}}, grid(-10000, now), covered, now)
+				cin := last.Inputs(site.Reading{Value: -10000, Received: now}, 0)
+				d, next := check.Decide(inst.CoreConfig(0, last.Voltage, now), cin, st, now)
+				st = next
+				if !d.Conditions.Lost {
+					t.Fatalf("the core does not see the load lost")
+				}
+				if d.CountedW != c.want {
+					t.Errorf("repeat %d: the core counts it at %v W, want %v W", rep, d.CountedW, c.want)
+				}
+				if got := load.CountedWOf(f, "car"); got != c.want {
+					t.Errorf("repeat %d: the gate counts it at %v W, want %v W", rep, got, c.want)
+				}
+			}
+		})
 	}
 }
