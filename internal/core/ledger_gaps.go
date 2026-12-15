@@ -28,9 +28,9 @@ type Meter struct {
 	Wh    float64   `json:"wh"`
 	At    time.Time `json:"at"`
 	// AccountedWh is the load's total in the ledger at the baseline reading's
-	// own instant, ReadAt: the total at the decision less what measured power
-	// put in since the reading was taken, so that energy is not counted again
-	// when the next reading settles (JRN-REVIEW-ENERGY-001.C2,
+	// own instant, ReadAt, taken from the ledger's own integration up to it, so
+	// energy measured power put in since is not counted again when the next
+	// reading settles (JRN-REVIEW-ENERGY-001.C2,
 	// REQ-IMPORT-CONSERVATION-001.C1). A file written before ReadAt existed
 	// holds zero there and the total at the decision, as it always had.
 	AccountedWh float64   `json:"accounted_wh"`
@@ -152,18 +152,6 @@ func (l LedgerLoad) usableEnergy(now time.Time) bool {
 	return age >= 0 && age < l.Cfg.Load.Draw.MaxAge
 }
 
-// drawW is the draw the ledger counts for the load over the interval that
-// ends at now: its fresh measured draw, else the latest plausible draw.
-func (l LedgerLoad) drawW(now time.Time) float64 {
-	if l.Cfg.Load.Draw.Fresh(l.In.LoadDraw, now) {
-		return math.Max(0, l.In.LoadDraw.Value)
-	}
-	if l.Next.DrawSeen {
-		return math.Max(0, l.Next.DrawW)
-	}
-	return 0
-}
-
 // settleMeters takes each load's device meter into the totals after the
 // interval is integrated: the meter's increase since its baseline less what
 // measured power already put in the ledger is import, never solar, intended
@@ -182,11 +170,11 @@ func (l *Ledger) settleMeters(prev Ledger, loads []LedgerLoad, now time.Time, lo
 	}
 	dayStart, _ := calendar.Day(loc, now)
 	for _, ld := range loads {
-		l.settle(ld, prev.At, now, dayStart)
+		l.settle(ld, prev.At, prev.Loads[ld.Name].Total.Sum(), now, dayStart)
 	}
 }
 
-func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
+func (l *Ledger) settle(ld LedgerLoad, prevAt time.Time, prevTotal float64, now, dayStart time.Time) {
 	name := ld.Name
 	m := l.Meters[name]
 	observed := l.seen[name]
@@ -204,15 +192,40 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
 		l.Meters[name] = m
 		return
 	}
-	usable := ld.usableEnergy(now)
+	// A reading settles once, when a decision first sees it: one received
+	// after the baseline's reading, or any usable one without a baseline. The
+	// same reading at later decisions, and one received before the baseline's,
+	// settle nothing and move nothing (JRN-REVIEW-ENERGY-001.C2,
+	// REQ-IMPORT-CONSERVATION-001.C1).
+	// A reading received before the interval just integrated (the previous
+	// decision, or, with nothing integrated yet, now) has no exact place in the
+	// ledger's own figures, and a clamp to the previous total would count the
+	// draw since its receipt again, so it is passed over for the next reading
+	// (JRN-REVIEW-ENERGY-001.C2, REQ-IMPORT-CONSERVATION-001.C1).
+	integrated := !prevAt.IsZero() && now.After(prevAt)
+	since := now
+	if integrated {
+		since = prevAt
+	}
+	usable := ld.usableEnergy(now) && (!m.Valid || ld.Energy.Received.After(m.ReadAt)) && !ld.Energy.Received.Before(since)
 	from := m.At
-	// The load's total at the reading's own instant: measured power has put
-	// the draw since the reading into the total at this decision, and the
-	// reading does not hold it (JRN-REVIEW-ENERGY-001.C2,
-	// REQ-IMPORT-CONSERVATION-001.C1, DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER).
-	var lagWh float64
+	// The load's total at the reading's own instant, from the ledger's own
+	// figures: the total at the previous decision plus the share of this
+	// interval's integrated increment that lies before the reading. The driver
+	// stamps a reading on receipt, so a reading first seen now was received in
+	// [previous decision, now] (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). With no
+	// interval integrated the increment is zero (JRN-REVIEW-ENERGY-001.C2,
+	// REQ-IMPORT-CONSERVATION-001.C1).
+	var anchor, totalBefore float64
 	if usable {
-		lagWh = ld.drawW(now) * now.Sub(ld.Energy.Received).Hours()
+		totalBefore = l.Loads[name].Total.Sum()
+		anchor = totalBefore
+		if integrated {
+			anchor = prevTotal
+			span := now.Sub(prevAt)
+			frac := math.Min(1, math.Max(0, float64(ld.Energy.Received.Sub(prevAt))/float64(span)))
+			anchor += (totalBefore - prevTotal) * frac
+		}
 	}
 	// A gap lives exactly as long as the baseline it refers to: with a
 	// baseline and no usable reading yet it stays open, flags, start and
@@ -236,10 +249,11 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt, now, dayStart time.Time) {
 		}
 		l.report(name, start, now, ReasonReset)
 	default:
-		l.settleResidual(ld, &m, g, now, dayStart, from, l.Loads[name].Total.Sum()-lagWh)
+		l.settleResidual(ld, &m, g, now, dayStart, from, anchor)
 	}
 	if usable {
-		m.Valid, m.Wh, m.At, m.AccountedWh, m.ReadAt = true, ld.Energy.Value, now, l.Loads[name].Total.Sum()-lagWh, ld.Energy.Received
+		// what settling booked is in the total at the reading's instant too
+		m.Valid, m.Wh, m.At, m.AccountedWh, m.ReadAt = true, ld.Energy.Value, now, anchor+l.Loads[name].Total.Sum()-totalBefore, ld.Energy.Received
 	}
 	m.gap, m.gapLost, m.gapRestart, m.gapDowntime, m.gapStart = false, false, false, false, time.Time{}
 	m.GapAt, m.GapGuaranteedW, m.GapCoveredWh = time.Time{}, 0, 0

@@ -203,3 +203,139 @@ func TestStateFileWithoutReadingInstantReadsZeroAndSettlesOnce(t *testing.T) {
 		t.Errorf("import went from %.3f to %.3f Wh: the older file's skew was booked more than once", first, imp(a))
 	}
 }
+
+// varTick is one decision at At(at) of a load drawing drawW with the site
+// exporting, whose reading (value, taken at At(readAt)) may be absent.
+type varTick struct {
+	at, readAt time.Duration
+	drawW      float64
+	value      float64
+	noMeter    bool
+}
+
+func varAccount(prev core.Ledger, g varTick) core.Ledger {
+	now := At(g.at)
+	in := Fresh(now)
+	in.LoadDraw = R(g.drawW, now)
+	ll := core.LedgerLoad{Name: "car", Cfg: Cfg, In: in, Next: core.State{DrawW: g.drawW, DrawSeen: true}}
+	if !g.noMeter {
+		ll.Energy = R(g.value, At(g.readAt))
+	}
+	prev.MaxUnaccounted = 5
+	return core.Account(prev, Cfg.Site, site.Inputs{Grid: R(-1000, now)}, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
+}
+
+func impWh(l core.Ledger) float64 {
+	c := l.Loads["car"].Total
+	return c.IntendedWh + c.UnintendedWh
+}
+
+// stepRun decides every 5 s for len(draws) decisions, the ledger counting each
+// interval at the draw of the decision that closes it; its meter follows the
+// same intervals, so the figures are exact. Each reading is taken lag before
+// its decision (the first at it), and extra is added to every reading from the
+// decision index extraFrom on.
+func stepRun(draws []float64, lag time.Duration, extra float64, extraFrom int) core.Ledger {
+	step := 5 * time.Second
+	meter := func(t time.Duration) float64 {
+		wh := 1000.0
+		for k := 1; k < len(draws); k++ {
+			lo, hi := time.Duration(k-1)*step, time.Duration(k)*step
+			if t > lo {
+				wh += draws[k] * (min(t, hi) - lo).Hours()
+			}
+		}
+		return wh
+	}
+	var l core.Ledger
+	for i, d := range draws {
+		at := time.Duration(i) * step
+		rd := at - lag
+		if i == 0 {
+			rd = at
+		}
+		v := meter(rd)
+		if i >= extraFrom {
+			v += extra
+		}
+		l = varAccount(l, varTick{at: at, readAt: rd, drawW: d, value: v})
+	}
+	return l
+}
+
+// JRN-REVIEW-ENERGY-001.C2, REQ-IMPORT-CONSERVATION-001.C1: a draw that steps
+// down to zero inside the reading's lag books no import and the classes add to
+// the meter (the old estimate of lag at the current draw read zero there).
+func TestMeterReadingLagWithDrawSteppingDownBooksNoImport(t *testing.T) {
+	l := stepRun([]float64{lagDrawW, lagDrawW, lagDrawW, 0, 0, 0}, 2*time.Second, 0, 99)
+	if imp := impWh(l); imp > 0.01 {
+		t.Errorf("import %.3f Wh booked with the draw stepping down inside the lag", imp)
+	}
+	if want := lagWh(10 * time.Second); math.Abs(l.Loads["car"].Total.Sum()-want) > 1 {
+		t.Errorf("classes %.2f Wh, meter's increase %.2f Wh", l.Loads["car"].Total.Sum(), want)
+	}
+}
+
+// A draw that steps up inside the lag credits nothing: a genuine meter excess
+// afterwards is still booked as import.
+func TestMeterReadingLagWithDrawSteppingUpHidesNoImport(t *testing.T) {
+	draws := []float64{0, 0, 0, lagDrawW, lagDrawW, lagDrawW, lagDrawW, lagDrawW}
+	if imp := impWh(stepRun(draws, 2*time.Second, 0, 99)); imp > 0.01 {
+		t.Fatalf("import %.3f Wh booked with the draw stepping up inside the lag", imp)
+	}
+	if got := impWh(stepRun(draws, 2*time.Second, 50, 6)); math.Abs(got-50) > 0.01 {
+		t.Errorf("a genuine 50 Wh excess booked %.3f Wh of import: credit from the step hid it", got)
+	}
+}
+
+// The same reading at several decisions with a varying draw is counted once.
+func TestMeterReadingSeenAtSeveralDecisionsIsCountedOnce(t *testing.T) {
+	var l core.Ledger
+	l = varAccount(l, varTick{at: 0, readAt: 0, drawW: lagDrawW, value: 1000})
+	draws := []float64{lagDrawW, 2000, 0, 5000, lagDrawW}
+	want := 0.0
+	for i, d := range draws {
+		at := time.Duration(i+1) * 5 * time.Second
+		// the frame was received at 2 s and is the only reading seen
+		l = varAccount(l, varTick{at: at, readAt: 2 * time.Second, drawW: d, value: 1000})
+		want += d * (5 * time.Second).Hours()
+	}
+	if imp := impWh(l); imp > 0.01 {
+		t.Errorf("import %.3f Wh from one reading seen at %d decisions", imp, len(draws))
+	}
+	if d := l.Loads["car"].Total.Sum() - want; math.Abs(d) > 0.01 {
+		t.Errorf("total %.3f Wh, integrated %.3f Wh", l.Loads["car"].Total.Sum(), want)
+	}
+}
+
+// A reading received before the baseline's is not usable for settling.
+func TestMeterReadingOlderThanBaselineIsNotUsable(t *testing.T) {
+	var l core.Ledger
+	l = varAccount(l, varTick{at: 0, readAt: 0, drawW: lagDrawW, value: 1000})
+	l = varAccount(l, varTick{at: 10 * time.Second, readAt: 10 * time.Second, drawW: lagDrawW, value: 1000 + lagWh(10*time.Second)})
+	b := l.Meters["car"]
+	l = varAccount(l, varTick{at: 20 * time.Second, readAt: 5 * time.Second, drawW: lagDrawW, value: 1000 + lagWh(5*time.Second) + 400})
+	if got := l.Meters["car"]; got.Wh != b.Wh || !got.ReadAt.Equal(b.ReadAt) || got.AccountedWh != b.AccountedWh {
+		t.Errorf("an older reading moved the baseline: %+v -> %+v", b, got)
+	}
+	if imp := impWh(l); imp > 0.01 {
+		t.Errorf("an older reading booked %.3f Wh of import", imp)
+	}
+}
+
+// After a gap the first reading anchors on the interval actually integrated:
+// with the load unobserved nothing is double counted.
+func TestMeterFirstReadingAfterResetAnchorsOnIntegratedInterval(t *testing.T) {
+	var l core.Ledger
+	l = varAccount(l, varTick{at: 0, readAt: 0, drawW: lagDrawW, value: 1000, noMeter: true})
+	// first decision with a reading received 5 s before it: no baseline yet
+	l = varAccount(l, varTick{at: 10 * time.Second, readAt: 5 * time.Second, drawW: lagDrawW, value: 1000 + lagWh(5*time.Second)})
+	l = varAccount(l, varTick{at: 20 * time.Second, readAt: 15 * time.Second, drawW: lagDrawW, value: 1000 + lagWh(15*time.Second)})
+	l = varAccount(l, varTick{at: 30 * time.Second, readAt: 25 * time.Second, drawW: lagDrawW, value: 1000 + lagWh(25*time.Second)})
+	if imp := impWh(l); imp > 0.01 {
+		t.Errorf("import %.3f Wh after the first reading", imp)
+	}
+	if d := l.Loads["car"].Total.Sum() - lagWh(30*time.Second); math.Abs(d) > 1 {
+		t.Errorf("total %.3f Wh, want %.3f", l.Loads["car"].Total.Sum(), lagWh(30*time.Second))
+	}
+}
