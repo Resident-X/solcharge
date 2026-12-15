@@ -16,7 +16,13 @@ import (
 // just carries it, and the parameters.
 func atFloor(t *testing.T) (*rs.Rig, rs.Params) {
 	t.Helper()
-	r := rs.New(t, rs.Setup{})
+	return atFloorWith(t, rs.Setup{})
+}
+
+// atFloorWith is atFloor for a load with the given setup.
+func atFloorWith(t *testing.T, setup rs.Setup) (*rs.Rig, rs.Params) {
+	t.Helper()
+	r := rs.New(t, setup)
 	p := r.Params()
 	r.SetSurplus(carryW(p))
 	r.Run(5 * time.Minute)
@@ -136,17 +142,49 @@ func TestTheTimeBoundStopsTheLoad(t *testing.T) {
 		}
 	})
 	t.Run("boundary", func(t *testing.T) {
+		// the stop comes no sooner than the configured time and within the
+		// first measurement of the spell plus one decision tick after it (the
+		// spell begins at the first measurement after the drop, and the stop
+		// is taken on the tick that follows reaching the time).
 		r, p := atFloor(t)
-		from := spell(r, p, 50, p.FloorHoldTime)
-		// at the time itself the spell, which began a measurement after the drop, has not yet reached it
-		if after, ok := stoppedAfter(r, from); ok && after < p.FloorHoldTime {
-			t.Errorf("the load was stopped %v into a spell, before the configured %v", after, p.FloorHoldTime)
-		}
-		r.Run(3 * every)
-		if _, ok := stoppedAfter(r, from); !ok {
-			t.Errorf("the load was not stopped %v after the spell's import began, past the configured %v", p.FloorHoldTime+3*every, p.FloorHoldTime)
+		from := spell(r, p, 50, p.FloorHoldTime+time.Minute)
+		after, ok := stoppedAfter(r, from)
+		// the spell begins at the first site measurement of the import
+		if !ok || after < p.FloorHoldTime || after > p.FloorHoldTime+2*every {
+			t.Errorf("a spell was stopped %v (%v) after the drop, want no sooner than the configured %v and within a measurement and a decision tick (%v) of it", after, ok, p.FloorHoldTime, 2*every)
 		}
 	})
+}
+
+// REQ-FLOOR-HOLD-BOUND-001.C1, .C2: a bound reached inside the load's minimum
+// on time holds the load at its floor until the protection allows the stop,
+// and stops it as soon as it does.
+func TestAFloorHoldBoundInsideTheMinimumOnTimeStopsWhenItEnds(t *testing.T) {
+	setup := rs.Setup{Protections: map[string]string{"min_on": "20m"}}
+	for _, c := range []struct {
+		name string
+		rate func(p rs.Params) float64
+	}{
+		{"import bound", func(p rs.Params) float64 { return importRateForBound(p, time.Minute) }},
+		{"time bound", func(p rs.Params) float64 { return 50 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, p := atFloorWith(t, setup)
+			started, _ := startedAt(r)
+			if p.FloorHoldTime+time.Minute >= p.MinOn-r.Elapsed()+started {
+				t.Skipf("the time bound %v does not fall inside the minimum on time %v", p.FloorHoldTime, p.MinOn)
+			}
+			r.SetSurplus(p.FloorW - c.rate(p))
+			r.Run(started + p.MinOn + time.Minute - r.Elapsed())
+			at, ok := firstChange(r, started, isOff)
+			if !ok || at < started+p.MinOn || at > started+p.MinOn+every+decisionEvery {
+				t.Errorf("stopped at %v (%v), want no sooner than %v and within one decision tick after: the minimum on time from the start at %v", at, ok, started+p.MinOn, started)
+			}
+			if r.Elapsed() < started+p.MinOn {
+				t.Fatalf("ran short of the minimum on time")
+			}
+		})
+	}
 }
 
 // REQ-FLOOR-HOLD-BOUND-001.C3: a spell that ends before reaching either bound
