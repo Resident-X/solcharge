@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"bytes"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -447,4 +448,139 @@ func TestRecorderCompressesItsOwnClosedDayImmediately(t *testing.T) {
 		t.Error("plain file of the ended day remains")
 	}
 	r.Close()
+}
+
+func measurements(t *testing.T, dir string) []realdays.Measurement {
+	t.Helper()
+	days, err := realdays.Days(dir)
+	if err != nil || len(days) == 0 {
+		t.Fatalf("Days: %v, %d days", err, len(days))
+	}
+	var out []realdays.Measurement
+	for _, d := range days {
+		out = append(out, d.Measurements()...)
+	}
+	return out
+}
+
+func gridLine(t *testing.T, at time.Time, v float64) string {
+	t.Helper()
+	b, err := realdays.EncodeLine(realdays.Measurement{Received: at, Source: at, Role: realdays.RoleSite, Name: realdays.NameGrid, Origin: realdays.OriginReal, Value: v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func craft(t *testing.T, dir, day, name, content string, mtime time.Time) string {
+	t.Helper()
+	d := filepath.Join(dir, day)
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(d, name)
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// REQ-SITE-RECORDER-001.C1: a short write when the disk fills mid-line is cut
+// back, so the file reads back whole with the lines written before it.
+func TestRecorderShortWriteLeavesAFileTheReaderAccepts(t *testing.T) {
+	dir := t.TempDir()
+	t0 := local(5, 12, 0, 0)
+	var calls int
+	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
+		writeFn: func(f *os.File, b []byte) (int, error) {
+			calls++
+			if calls == 3 {
+				n, _ := f.Write(b[:len(b)/2])
+				return n, io.ErrShortWrite
+			}
+			return f.Write(b)
+		}})
+	for i := 1; i <= 3; i++ {
+		r.Observe(obs(rd(float64(i), t0.Add(time.Duration(i)*time.Second))))
+	}
+	r.Close()
+	if got := measurements(t, dir); len(got) != 2 {
+		t.Errorf("read back %d lines, want the 2 written whole", len(got))
+	}
+	if r.Dropped() == 0 {
+		t.Error("the failed line was not counted as dropped")
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: a failed first write leaves no file at all.
+func TestRecorderFailedFirstWriteLeavesNoFile(t *testing.T) {
+	dir := t.TempDir()
+	t0 := local(5, 12, 0, 0)
+	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
+		writeFn: func(*os.File, []byte) (int, error) { return 0, io.ErrClosedPipe }})
+	r.Observe(obs(rd(1, t0.Add(time.Second))))
+	r.Close()
+	if got := feeds(t, dir); len(got) != 0 {
+		t.Errorf("files left after a failed first write: %v", got)
+	}
+	if r.Dropped() != 1 {
+		t.Errorf("dropped %d, want 1", r.Dropped())
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: a plain file ending in a partial line from a
+// crashed run is repaired at start and read back; a file with no whole line is
+// removed; a file whose last line the reader cannot parse loses that line.
+func TestRecorderRepairsACrashedRunsFileAtStart(t *testing.T) {
+	dir := t.TempDir()
+	now := local(5, 12, 0, 0)
+	old := now.Add(-4 * time.Hour)
+	l1, l2 := gridLine(t, local(5, 8, 0, 1), 1), gridLine(t, local(5, 8, 0, 2), 2)
+	craft(t, dir, "2026-03-05", "feed-crash.jsonl", l1+l2+l2[:len(l2)/2], old)
+	empty := craft(t, dir, "2026-03-05", "feed-empty.jsonl", l1[:len(l1)/2], old)
+	craft(t, dir, "2026-03-03", "feed-garbled.jsonl", gridLine(t, local(3, 8, 0, 1), 7)+"{\"not\":\"a line\"}\n", old)
+	r, _, _ := newRec(t, dir, 0, now, false)
+	r.Close()
+	if exists(empty) {
+		t.Error("a file with no whole line was kept")
+	}
+	got := measurements(t, dir)
+	if len(got) != 3 {
+		t.Errorf("read back %d lines, want 3 (two repaired, one before the unparseable)", len(got))
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: a crashed run's partial file in a finished day is
+// repaired before compression, so the compressed copy reads back.
+func TestRecorderRepairsAPartialFileBeforeCompressing(t *testing.T) {
+	dir := t.TempDir()
+	now := local(5, 12, 0, 0)
+	l1 := gridLine(t, local(4, 8, 0, 1), 1)
+	p := craft(t, dir, "2026-03-04", "feed-crash.jsonl", l1+gridLine(t, local(4, 8, 0, 2), 2)[:20], now.Add(-4*time.Hour))
+	r, _, _ := newRec(t, dir, 0, now, false)
+	r.Close()
+	if exists(p) || !exists(p+".gz") {
+		t.Errorf("plain file kept or no compressed copy: plain=%v gz=%v", exists(p), exists(p+".gz"))
+	}
+	if got := measurements(t, dir); len(got) != 1 {
+		t.Errorf("read back %d lines, want 1", len(got))
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: a recent partial file may be another run's open
+// file and is left alone.
+func TestRecorderLeavesARecentPartialFileFromAnotherRunAlone(t *testing.T) {
+	dir := t.TempDir()
+	now := local(5, 12, 0, 0)
+	content := gridLine(t, local(5, 11, 59, 59), 1) + "{\"recei"
+	p := craft(t, dir, "2026-03-05", "feed-other.jsonl", content, now.Add(-time.Minute))
+	r, _, _ := newRec(t, dir, 0, now, false)
+	r.Close()
+	b, err := os.ReadFile(p)
+	if err != nil || string(b) != content {
+		t.Errorf("another run's recent file changed: %q, %v", b, err)
+	}
 }

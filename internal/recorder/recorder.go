@@ -8,6 +8,7 @@
 package recorder
 
 import (
+	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
@@ -59,6 +60,9 @@ type Options struct {
 	// panicOn, when set, is called with each line the writer takes, so a test
 	// can force a panic inside the writer.
 	panicOn func(entry)
+	// writeFn, when set, replaces the file write, so a test can force a short or
+	// failed write.
+	writeFn func(f *os.File, b []byte) (int, error)
 }
 
 type entry struct {
@@ -175,6 +179,7 @@ func (r *Recorder) drop(why string) {
 type writer struct {
 	r      *Recorder
 	f      *os.File
+	off    int64  // bytes of whole lines in f, the point a failed write is cut back to
 	day    string // the day f, or the held lines, belong to
 	failed string // a day whose file failed; its lines are dropped
 	held   []entry
@@ -303,14 +308,77 @@ func (w *writer) fail(day string, err error, n int) {
 }
 
 func (w *writer) out(e entry) bool {
-	if n, err := w.f.Write(e.line); err != nil || n != len(e.line) {
+	write := func(f *os.File, b []byte) (int, error) { return f.Write(b) }
+	if w.r.o.writeFn != nil {
+		write = w.r.o.writeFn
+	}
+	n, err := write(w.f, e.line)
+	if err != nil || n != len(e.line) {
 		if err == nil {
 			err = io.ErrShortWrite
 		}
+		w.rollback()
 		w.fail(w.day, err, 1)
 		return false
 	}
+	w.off += int64(len(e.line))
 	return true
+}
+
+// rollback cuts the open file back to its last whole line after a failed or
+// short write, and removes it when no whole line was ever written to it, so
+// the file never holds a partial line (REQ-SITE-RECORDER-001.C1).
+func (w *writer) rollback() {
+	if w.f == nil {
+		return
+	}
+	_ = w.f.Truncate(w.off) // a failure here is left to the repair at the next start
+	if w.off == 0 {
+		_ = os.Remove(w.f.Name())
+		_ = w.f.Close()
+		w.f = nil
+	}
+}
+
+// repairFile cuts a trailing partial line, or a final line the reader cannot
+// parse, off a plain feed file, and removes the file when no whole line
+// remains, so a crash or a full disk never leaves a file the reader refuses
+// (REQ-SITE-RECORDER-001.C1).
+func repairFile(p string) {
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	keep := bytes.LastIndexByte(data, '\n') + 1
+	if keep > 0 {
+		start := bytes.LastIndexByte(data[:keep-1], '\n') + 1
+		last := data[start:keep]
+		if len(bytes.TrimSpace(last)) > 0 {
+			if _, perr := realdays.ReadRecording(bytes.NewReader(last)); perr != nil {
+				keep = start
+			}
+		}
+	}
+	if len(bytes.TrimSpace(data[:keep])) == 0 {
+		_ = os.Remove(p)
+		return
+	}
+	if keep != len(data) {
+		_ = os.Truncate(p, int64(keep))
+	}
+}
+
+// repairDay repairs each plain feed file of a day that this run does not have
+// open and that is not another run's recently written file; this run's own
+// closed files are repaired too.
+func repairDay(dir, skip string, now time.Time, own map[string]bool) {
+	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
+	for _, p := range plain {
+		if p == skip || (!own[p] && recent(p, now)) {
+			continue
+		}
+		repairFile(p)
+	}
 }
 
 func (w *writer) open(day string) (*os.File, error) {
@@ -318,7 +386,15 @@ func (w *writer) open(day string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	return os.OpenFile(filepath.Join(dir, "feed-"+w.r.o.RunID+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, "feed-"+w.r.o.RunID+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	w.off = 0
+	if fi, err := f.Stat(); err == nil {
+		w.off = fi.Size()
+	}
+	return f, nil
 }
 
 // maintain compresses each finished day and removes the days past the
@@ -334,10 +410,14 @@ func (w *writer) maintain() {
 	now, _ := time.Parse(DayLayout, today)
 	for _, e := range ents {
 		d, err := time.Parse(DayLayout, e.Name())
-		if err != nil || !e.IsDir() || e.Name() >= today {
+		if err != nil || !e.IsDir() {
 			continue
 		}
 		dir := filepath.Join(w.r.o.Dir, e.Name())
+		if e.Name() >= today {
+			repairDay(dir, w.openPath(), w.r.o.Clock.Now(), w.own)
+			continue
+		}
 		if n := w.r.o.Retention; n > 0 && int(now.Sub(d).Hours()/24) > n {
 			_ = os.RemoveAll(dir) // a failed removal is tried again at the next start or day
 			continue
@@ -357,6 +437,7 @@ func compressDay(dir, skip string, now time.Time, own map[string]bool) {
 		}
 		_ = os.Remove(t) // left by a crash mid-compression
 	}
+	repairDay(dir, skip, now, own)
 	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
 	for _, p := range plain {
 		if p == skip || (!own[p] && recent(p, now)) {
