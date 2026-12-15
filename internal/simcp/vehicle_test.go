@@ -182,3 +182,80 @@ func TestNoVehicleModelTakesTheLimit(t *testing.T) {
 		t.Error("a charge point with no vehicle model reports a state of charge")
 	}
 }
+
+// chargingVehicle connects a charge point with the given vehicle and waits for
+// it to start drawing.
+func chargingVehicle(t *testing.T, v simcp.Vehicle) (*simcp.ChargePoint, *simsite.Virtual) {
+	t.Helper()
+	clk := simsite.NewVirtual(time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC))
+	cp := simcp.New(simcp.Options{URL: centralSystem(t, clk.Now), ID: "cp", Clock: clk, MaxA: 16, MinA: 6, VoltageV: 230, Vehicle: v})
+	t.Cleanup(cp.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := cp.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cp.Plug(true)
+	for end := time.Now().Add(5 * time.Second); cp.DrawW(clk.Now()) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the vehicle never started charging")
+		}
+	}
+	return cp, clk
+}
+
+// REQ-LIVE-SIMULATION-001.C8: the energy to fill scales with the configured
+// battery size, and the taper starts at the configured fraction, not a fixed one.
+func TestVehicleHonoursItsConfiguredSizeAndTaperStart(t *testing.T) {
+	cp, clk := chargingVehicle(t, simcp.Vehicle{BatteryWh: 20000, TaperFrom: 0.8, StartSoC: 0.7})
+	const fullW = 16 * 230
+	for _, pct := range []float64{70, 75, 79.999, 80} {
+		cp.SetSoC(pct)
+		if got := cp.DrawW(clk.Now()); got != fullW {
+			t.Errorf("at %v %% (not past the 80 %% taper start) the vehicle draws %v W, want %v", pct, got, float64(fullW))
+		}
+	}
+	cp.SetSoC(80.001)
+	if got := cp.DrawW(clk.Now()); got <= 0 || got >= fullW {
+		t.Errorf("just past the 80 %% taper start the vehicle draws %v W, want less than %v", got, float64(fullW))
+	}
+	cp.SetSoC(70)
+	before := cp.EnergyWh()
+	for steps := 0; steps < 20000 && cp.DrawW(clk.Now()) > 0; steps++ {
+		clk.Advance(10 * time.Second)
+	}
+	if soc, _ := cp.SoC(); soc != 100 {
+		t.Fatalf("the vehicle stopped at %v %%, want full", soc)
+	}
+	// 30 % of 20 kWh was taken, to within the energy of one tick.
+	if got := cp.EnergyWh() - before; got < 5900 || got > 6100 {
+		t.Errorf("delivered %v Wh filling 30 %% of 20 kWh, want about 6000", got)
+	}
+}
+
+// REQ-LIVE-SIMULATION-001.C8: between the taper start and full the accepted
+// current falls progressively, never in one step, and stays above nothing
+// until full.
+func TestVehicleTapersProgressively(t *testing.T) {
+	cp, clk := chargingVehicle(t, simcp.Vehicle{BatteryWh: 20000, TaperFrom: 0.8, StartSoC: 0.7})
+	const fullW = 16 * 230
+	prev := float64(fullW)
+	for _, pct := range []float64{80.5, 85, 90, 95, 98, 99, 99.9} {
+		cp.SetSoC(pct)
+		w := cp.DrawW(clk.Now())
+		if w <= 0 {
+			t.Errorf("at %v %% (not yet full) the vehicle draws %v W, want more than nothing", pct, w)
+		}
+		if w >= prev {
+			t.Errorf("at %v %% the vehicle draws %v W, want less than %v W at the lower state of charge", pct, w, prev)
+		}
+		if prev-w >= fullW {
+			t.Errorf("at %v %% the draw fell by %v W in one step, want less than the full %v W", pct, prev-w, float64(fullW))
+		}
+		prev = w
+	}
+	cp.SetSoC(100)
+	if got := cp.DrawW(clk.Now()); got != 0 {
+		t.Errorf("full vehicle draws %v W, want nothing", got)
+	}
+}
