@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: An on/off load runs through its own controller and the shared protection gate, judged on its real on draw
 status: active
-version: 2
+version: 3
 text: |-
-  Supply the on/off load kind's controller through the per-kind seam: it starts only on surplus that has sustained its expected on draw, declared until it has run and learned after, holds and stops on the import and time bounds, and sends every command through the shared protection gate so its declared protections hold under flickering surplus and restarts.
+  Supply the on/off load kind's controller through the per-kind seam: it starts only on surplus that has sustained its expected on draw, declared until it has run and learned after, holds and stops on the import and time bounds, and sends every command through the shared protection gate so its declared protections hold under flickering surplus and restarts. The leaf also carries the minimum a real on/off load needs to reach the controller on the shipped path: the installation configuration maps a discrete load shape to this kind with its declared on draw, a simulated on/off device joins the shared simulated loads, and the learned draw persists as its own section of the one state file. Commissioning a real discrete device type belongs to device onboarding.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C3
     type: derives-from
@@ -63,6 +63,8 @@ links:
     type: targets
   - target: OBL-SAFETY-001.C12
     type: targets
+  - target: DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C5
     class: new-condition
