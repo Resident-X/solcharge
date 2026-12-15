@@ -1,0 +1,344 @@
+// Package recorder writes the site's measurements, as a run receives them, to
+// a recording location in the format internal/realdays reads
+// (REQ-SITE-RECORDER-001.C1, REQ-LIVE-SIMULATION-001.C6).
+//
+// The writer never delays a decision (OBL-SAFETY-001.C11): lines pass through
+// a bounded queue to a goroutine that does the file work, and a line that
+// cannot be queued or written is dropped and counted, the run saying so once.
+package recorder
+
+import (
+	"compress/gzip"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/realdays"
+)
+
+// DayLayout names a day's folder: the local date, so name order is date order.
+const DayLayout = "2006-01-02"
+
+// QueueLen is how many lines may wait for the writer before more are dropped.
+const QueueLen = 4096
+
+// maxHeld is how many lines are held for a day until its first grid line.
+const maxHeld = 64
+
+// Options configures a Recorder.
+type Options struct {
+	// Dir is the recording location; Retention how many days a day is kept
+	// (zero keeps every day).
+	Dir       string
+	Retention int
+	// Zone is the site's time zone, which decides each line's day.
+	Zone  *time.Location
+	Clock clock.Clock
+	// RunID names this run's feed files; unique to the run.
+	RunID string
+	// Simulated marks each load's draw as a simulated device's, not real.
+	Simulated bool
+	// Log is where the one notice of dropped lines is written.
+	Log io.Writer
+}
+
+type entry struct {
+	m    realdays.Measurement
+	line []byte
+}
+
+// Recorder records what a control loop observes.
+type Recorder struct {
+	o  Options
+	ch chan entry
+
+	mu     sync.Mutex // guards the observer's state and closed
+	closed bool
+	last   map[string]time.Time // latest received time written per measurement
+	lastW  time.Time            // receive time of the latest line queued
+
+	dropped atomic.Int64
+	noted   sync.Once
+	done    chan struct{}
+}
+
+// New starts a recorder. At start the writer compresses each finished day and
+// removes the days older than the retention.
+func New(o Options) *Recorder {
+	if o.Zone == nil {
+		o.Zone = time.UTC
+	}
+	r := &Recorder{o: o, ch: make(chan entry, QueueLen), last: map[string]time.Time{}, done: make(chan struct{})}
+	go r.write()
+	return r
+}
+
+// Dropped is how many lines were dropped.
+func (r *Recorder) Dropped() int64 { return r.dropped.Load() }
+
+// Close writes what is queued and closes the file.
+func (r *Recorder) Close() {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return
+	}
+	r.closed = true
+	close(r.ch)
+	r.mu.Unlock()
+	<-r.done
+}
+
+// Observe queues each reading the observation holds that is newer than the
+// last one written for that measurement, in order of receipt. It never
+// blocks.
+func (r *Recorder) Observe(o loop.Observation) {
+	var ms []realdays.Measurement
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	add := func(key, role, name, origin string, rd site.Reading) {
+		if rd.Replayed || rd.Received.IsZero() || !rd.Received.After(r.last[key]) {
+			return
+		}
+		r.last[key] = rd.Received
+		ms = append(ms, realdays.Measurement{Received: rd.Received, Source: rd.SourceTime, Role: role, Name: name, Origin: origin, Value: rd.Value})
+	}
+	in := o.Real
+	add("site/grid", realdays.RoleSite, realdays.NameGrid, realdays.OriginReal, in.Grid)
+	add("site/pv", realdays.RoleSite, realdays.NamePV, realdays.OriginReal, in.PV)
+	if o.Cfg.BatteryDeclared {
+		add("site/battery", realdays.RoleSite, realdays.NameBattery, realdays.OriginReal, in.Battery)
+	}
+	origin := realdays.OriginReal
+	if r.o.Simulated {
+		origin = realdays.OriginSimulated
+	}
+	for _, l := range o.Loads {
+		add("load/"+l.Name, realdays.RoleLoad, l.Name, origin, l.Draw)
+	}
+	sort.SliceStable(ms, func(i, j int) bool { return ms[i].Received.Before(ms[j].Received) })
+	for _, m := range ms {
+		if m.Received.Before(r.lastW) {
+			r.drop("a reading arrived out of order of receipt")
+			continue
+		}
+		if math.IsInf(m.Value, 0) {
+			m.Value = math.NaN()
+		}
+		b, err := realdays.EncodeLine(m)
+		if err != nil {
+			r.drop(err.Error())
+			continue
+		}
+		select {
+		case r.ch <- entry{m, b}:
+			r.lastW = m.Received
+		default:
+			r.drop("the queue to the writer is full")
+		}
+	}
+}
+
+// drop counts a dropped line and says so once.
+func (r *Recorder) drop(why string) {
+	r.dropped.Add(1)
+	r.noted.Do(func() {
+		if r.o.Log != nil {
+			fmt.Fprintf(r.o.Log, "recording: lines are being dropped (%s); the run goes on, and later drops are counted, not repeated\n", why)
+		}
+	})
+}
+
+// writer is the file work, on its own goroutine.
+type writer struct {
+	r      *Recorder
+	f      *os.File
+	day    string // the day f, or the held lines, belong to
+	failed string // a day whose file failed; its lines are dropped
+	held   []entry
+	maint  string // the local date maintenance last ran for
+}
+
+func (r *Recorder) write() {
+	defer close(r.done)
+	w := &writer{r: r}
+	w.maintain()
+	for e := range r.ch {
+		w.put(e)
+	}
+	w.closeFile()
+}
+
+func (w *writer) today() string { return w.r.o.Clock.Now().In(w.r.o.Zone).Format(DayLayout) }
+
+// openPath is the file being written, empty when none is.
+func (w *writer) openPath() string {
+	if w.f == nil {
+		return ""
+	}
+	return w.f.Name()
+}
+
+func (w *writer) closeFile() {
+	if w.f != nil {
+		_ = w.f.Close() // every line was written whole; a close error loses nothing more
+		w.f = nil
+	}
+}
+
+func (w *writer) put(e entry) {
+	day := e.m.Received.In(w.r.o.Zone).Format(DayLayout)
+	if day != w.day {
+		w.closeFile()
+		w.day, w.held = day, nil
+	}
+	if t := w.today(); t != w.maint {
+		w.maintain()
+	}
+	if day == w.failed {
+		w.r.drop("the recording location cannot be written")
+		return
+	}
+	if w.f == nil {
+		isGrid := e.m.Role == realdays.RoleSite && e.m.Name == realdays.NameGrid
+		if !isGrid {
+			if len(w.held) >= maxHeld {
+				w.r.drop("no grid reading yet")
+				return
+			}
+			w.held = append(w.held, e)
+			return
+		}
+		f, err := w.open(day)
+		if err != nil {
+			w.fail(day, err, 1+len(w.held))
+			return
+		}
+		w.f = f
+		held := w.held
+		w.held = nil
+		for _, h := range held {
+			if !w.out(h) {
+				return
+			}
+		}
+	}
+	w.out(e)
+}
+
+// fail gives up the day's file and drops n lines.
+func (w *writer) fail(day string, err error, n int) {
+	w.failed, w.held = day, nil
+	w.closeFile()
+	for i := 0; i < n; i++ {
+		w.r.drop("the recording location cannot be written: " + err.Error())
+	}
+}
+
+func (w *writer) out(e entry) bool {
+	if n, err := w.f.Write(e.line); err != nil || n != len(e.line) {
+		if err == nil {
+			err = io.ErrShortWrite
+		}
+		w.fail(w.day, err, 1)
+		return false
+	}
+	return true
+}
+
+func (w *writer) open(day string) (*os.File, error) {
+	dir := filepath.Join(w.r.o.Dir, day)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(filepath.Join(dir, "feed-"+w.r.o.RunID+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+}
+
+// maintain compresses each finished day and removes the days past the
+// retention, for the local date now. It touches only day folders under the
+// recording location.
+func (w *writer) maintain() {
+	today := w.today()
+	w.maint = today
+	ents, err := os.ReadDir(w.r.o.Dir)
+	if err != nil {
+		return
+	}
+	now, _ := time.Parse(DayLayout, today)
+	for _, e := range ents {
+		d, err := time.Parse(DayLayout, e.Name())
+		if err != nil || !e.IsDir() || e.Name() >= today {
+			continue
+		}
+		dir := filepath.Join(w.r.o.Dir, e.Name())
+		if n := w.r.o.Retention; n > 0 && int(now.Sub(d).Hours()/24) > n {
+			_ = os.RemoveAll(dir) // a failed removal is tried again at the next start or day
+			continue
+		}
+		compressDay(dir, w.openPath())
+	}
+}
+
+// compressDay compresses each plain feed file of a finished day: to a name the
+// reader ignores, renamed into place, then the plain file removed. A plain file
+// that already has its compressed copy is removed, so no day is read twice.
+func compressDay(dir, skip string) {
+	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
+	for _, p := range plain {
+		if p == skip {
+			continue
+		}
+		gz := p + ".gz"
+		if _, err := os.Stat(gz); err == nil {
+			_ = os.Remove(p)
+			continue
+		}
+		tmp := filepath.Join(dir, ".tmp-"+strings.TrimSuffix(filepath.Base(p), ".jsonl")+".gz")
+		if err := gzipFile(p, tmp); err != nil {
+			_ = os.Remove(tmp)
+			continue
+		}
+		if err := os.Rename(tmp, gz); err != nil {
+			_ = os.Remove(tmp)
+			continue
+		}
+		_ = os.Remove(p)
+	}
+}
+
+func gzipFile(src, dst string) (err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }() // read-only
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	zw := gzip.NewWriter(out)
+	_, err = io.Copy(zw, in)
+	if e := zw.Close(); err == nil {
+		err = e
+	}
+	if e := out.Sync(); err == nil {
+		err = e
+	}
+	if e := out.Close(); err == nil {
+		err = e
+	}
+	return err
+}

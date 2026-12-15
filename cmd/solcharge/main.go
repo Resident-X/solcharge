@@ -39,6 +39,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/ocpp"
+	"github.com/Resident-X/solcharge/internal/recorder"
 	"github.com/Resident-X/solcharge/internal/simcp"
 	"github.com/Resident-X/solcharge/internal/simsite"
 	"github.com/Resident-X/solcharge/internal/simstate"
@@ -267,7 +268,9 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	st := inst.Site()
 	pub := ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr})
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: pub.Observe, Passes: keptPasses(path, inst, stderr), ConfigFile: path,
+	record, stopRecording := startRecording(inst, clk, false, stderr)
+	defer stopRecording()
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: keptPasses(path, inst, stderr), ConfigFile: path,
 		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen})
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
@@ -488,8 +491,10 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		pub = simPublisher(inst, clk, stderr, fl, keep)
 		observe = pub.Observe
 	}
+	record, stopRecording := startRecording(inst, clk, true, stderr)
+	defer stopRecording()
 	sec := commission.Section{Loads: map[string]commission.Record{}}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: observe, Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
 	// The control loop decides only once every simulated charger has been
 	// checked: until then the site's reading is kept current for the check
 	// alone.
@@ -572,6 +577,49 @@ func keepSimulatedState(clk clock.Clock, inst *config.Installation, simDir strin
 		keep()
 		_ = keeper.Close()
 	}
+}
+
+// fanOut hands each observation to every observer that is set, nil when none
+// is. Each only enqueues (OBL-SAFETY-001.C11).
+func fanOut(obs ...func(loop.Observation)) func(loop.Observation) {
+	var set []func(loop.Observation)
+	for _, o := range obs {
+		if o != nil {
+			set = append(set, o)
+		}
+	}
+	switch len(set) {
+	case 0:
+		return nil
+	case 1:
+		return set[0]
+	}
+	return func(o loop.Observation) {
+		for _, f := range set {
+			f(o)
+		}
+	}
+}
+
+// startRecording starts the recording the installation configuration names
+// (REQ-SITE-RECORDER-001.C1): nil and a no-op stop where it names none. A
+// simulation on the scripted site records nothing and says so, since its
+// measurements are not the site's (DEC-RECORD-ONLY-SITE-MEASUREMENTS); a live
+// simulation records the real measurements apart from the simulated draw
+// (REQ-LIVE-SIMULATION-001.C6). Recording never stops a run.
+func startRecording(inst *config.Installation, clk clock.Clock, simulating bool, stderr io.Writer) (func(loop.Observation), func()) {
+	rec := inst.Recording()
+	if rec.Location == "" {
+		return nil, func() {}
+	}
+	if simulating && !inst.Simulation().Live {
+		say(stderr, "recording is off: the simulation runs on scripted measurements, which are not the site's\n")
+		return nil, func() {}
+	}
+	now := clk.Now()
+	r := recorder.New(recorder.Options{Dir: rec.Location, Retention: rec.RetentionDays, Zone: inst.Site().Zone, Clock: clk,
+		RunID: fmt.Sprintf("%s-%d", now.UTC().Format("20060102T150405Z"), os.Getpid()), Simulated: simulating, Log: stderr})
+	return r.Observe, r.Close
 }
 
 // newSimSite is the simulated site: scripted house and solar, or the real site's

@@ -197,3 +197,36 @@ func hasGrid(ms []Measurement) bool {
 	}
 	return false
 }
+
+// EncodeLine is one measurement as one line of a recording, newline included:
+// the inverse of what [ReadRecording] reads. A NaN or infinite value is
+// written as a missing one, null, never zero, and a zero source time as null
+// (REQ-SITE-RECORDER-001.C1). A line the reader would refuse is an error here.
+func EncodeLine(m Measurement) ([]byte, error) {
+	if m.Received.IsZero() {
+		return nil, errors.New("no received time")
+	}
+	l := recordingLine{Received: &m.Received, Role: m.Role, Name: m.Name, Origin: m.Origin}
+	if !m.Source.IsZero() {
+		l.Source = &m.Source
+	}
+	if !math.IsNaN(m.Value) && !math.IsInf(m.Value, 0) {
+		l.Value = &m.Value
+	}
+	b, err := json.Marshal(struct {
+		Received time.Time  `json:"received"`
+		Source   *time.Time `json:"source"`
+		Role     string     `json:"role"`
+		Name     string     `json:"name"`
+		Origin   string     `json:"origin"`
+		Value    *float64   `json:"value"`
+	}{m.Received, l.Source, l.Role, l.Name, l.Origin, l.Value})
+	if err != nil {
+		return nil, err
+	}
+	b = append(b, '\n')
+	if _, err := parseLine(b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}

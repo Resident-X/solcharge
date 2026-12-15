@@ -1,0 +1,327 @@
+package recorder
+
+import (
+	"bytes"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/realdays"
+)
+
+var zone = time.FixedZone("test", 10*3600)
+
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time  { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
+func (c *fakeClock) set(t time.Time) { c.mu.Lock(); c.now = t; c.mu.Unlock() }
+func (c *fakeClock) AfterFunc(time.Duration, func()) clock.Timer {
+	panic("the recorder sets no timer")
+}
+
+type safeBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *safeBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *safeBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+func rd(v float64, at time.Time) site.Reading {
+	return site.Reading{Value: v, Received: at, SourceTime: at.Add(-time.Second)}
+}
+
+func obs(grid site.Reading, loads ...loop.LoadView) loop.Observation {
+	return loop.Observation{Real: site.Inputs{Grid: grid}, Loads: loads}
+}
+
+func draw(name string, r site.Reading) loop.LoadView { return loop.LoadView{Name: name, Draw: r} }
+
+func local(day, h, m, s int) time.Time { return time.Date(2026, 3, day, h, m, s, 0, zone) }
+
+func newRec(t *testing.T, dir string, retention int, now time.Time, simulated bool) (*Recorder, *fakeClock, *safeBuf) {
+	t.Helper()
+	clk := &fakeClock{now: now}
+	log := &safeBuf{}
+	return New(Options{Dir: dir, Retention: retention, Zone: zone, Clock: clk, RunID: "r1", Simulated: simulated, Log: log}), clk, log
+}
+
+func feeds(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	days, _ := filepath.Glob(filepath.Join(dir, "*", "feed*"))
+	for _, p := range days {
+		rel, _ := filepath.Rel(dir, p)
+		out = append(out, rel)
+	}
+	return out
+}
+
+// REQ-LIVE-SIMULATION-001.C6, REQ-SITE-RECORDER-001.C1: a simulate run records
+// each site reading as real and each load's draw as simulated, and a control
+// run records the load's draw as real; the existing reader reads it back, and
+// the uncontrolled power derived from it never nets the simulated draw. A
+// reading seen again is not written twice, a replayed one never, and a missing
+// value is null, not zero.
+func TestRecorderKeepsRealMeasurementsApartFromSimulatedDraw(t *testing.T) {
+	for _, simulated := range []bool{true, false} {
+		dir := t.TempDir()
+		r, _, _ := newRec(t, dir, 0, local(5, 12, 0, 0), simulated)
+		t0 := local(5, 12, 0, 0)
+		r.Observe(obs(rd(-3000, t0.Add(time.Second)), draw("ev", rd(2000, t0))))
+		r.Observe(obs(rd(-3000, t0.Add(time.Second)), draw("ev", rd(2000, t0)))) // seen again
+		replayed := rd(-1, t0.Add(2*time.Second))
+		replayed.Replayed = true
+		r.Observe(obs(replayed, draw("ev", rd(math.NaN(), t0.Add(2*time.Second)))))
+		r.Observe(loop.Observation{Real: site.Inputs{Grid: rd(-2500, t0.Add(3*time.Second)), PV: rd(4100, t0.Add(3*time.Second))}})
+		r.Close()
+
+		days, err := realdays.Days(dir)
+		if err != nil || len(days) != 1 {
+			t.Fatalf("simulated=%v: days %v, err %v", simulated, days, err)
+		}
+		ms := days[0].Measurements()
+		wantOrigin := realdays.OriginReal
+		if simulated {
+			wantOrigin = realdays.OriginSimulated
+		}
+		var grids, pvs, loads int
+		for _, m := range ms {
+			switch {
+			case m.Role == realdays.RoleSite && m.Name == realdays.NameGrid:
+				grids++
+				if m.Origin != realdays.OriginReal {
+					t.Errorf("a grid line is %s", m.Origin)
+				}
+			case m.Role == realdays.RoleSite && m.Name == realdays.NamePV:
+				pvs++
+			case m.Role == realdays.RoleLoad:
+				loads++
+				if m.Origin != wantOrigin {
+					t.Errorf("simulated=%v: a load line is %s, want %s", simulated, m.Origin, wantOrigin)
+				}
+				if m.Name == "ev" && m.Received.Equal(t0.Add(2*time.Second)) && !math.IsNaN(m.Value) {
+					t.Errorf("a missing draw was written as %v", m.Value)
+				}
+			}
+		}
+		if grids != 2 || pvs != 1 || loads != 2 {
+			t.Errorf("simulated=%v: %d grid, %d pv, %d load lines, want 2, 1, 2 (replayed and repeated readings skipped): %+v", simulated, grids, pvs, loads, ms)
+		}
+		up := realdays.UncontrolledPower(ms)
+		if simulated && (up[0].PowerW != -3000) {
+			t.Errorf("a replay netted simulated draw: uncontrolled power %v, want the real grid -3000", up[0].PowerW)
+		}
+		if !simulated && up[0].PowerW != -5000 {
+			t.Errorf("control run: uncontrolled power %v, want -3000 less the real draw 2000", up[0].PowerW)
+		}
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: lines are written in order of receipt, a reading
+// stamped earlier than a line already queued is dropped and counted once in
+// one notice, and no file is made before the first grid line.
+func TestRecorderOrdersLinesAndDropsOneReceivedEarlier(t *testing.T) {
+	dir := t.TempDir()
+	r, _, log := newRec(t, dir, 0, local(5, 12, 0, 0), true)
+	t0 := local(5, 12, 0, 0)
+	r.Observe(obs(site.Reading{}, draw("ev", rd(1, t0)))) // no grid yet: held, no file
+	r.Observe(obs(rd(10, t0.Add(3*time.Second)), draw("ev", rd(2, t0.Add(time.Second)))))
+	r.Observe(obs(rd(11, t0.Add(4*time.Second)), draw("ev", rd(3, t0.Add(2*time.Second))))) // earlier than the grid line above
+	r.Observe(obs(rd(12, t0.Add(5*time.Second)), draw("ev2", rd(4, t0.Add(time.Second)))))  // earlier, again
+	r.Close()
+	if r.Dropped() != 2 {
+		t.Errorf("dropped %d, want 2", r.Dropped())
+	}
+	if n := strings.Count(log.String(), "dropped"); n != 1 {
+		t.Errorf("%d dropped-lines notices, want 1:\n%s", n, log.String())
+	}
+	days, err := realdays.Days(dir) // the reader refuses a file out of order
+	if err != nil {
+		t.Fatalf("the recording is unreadable: %v", err)
+	}
+	if got := len(days[0].Measurements()); got != 5 {
+		t.Errorf("%d lines, want 5", got)
+	}
+
+	empty := t.TempDir()
+	e, _, _ := newRec(t, empty, 0, t0, true)
+	e.Observe(obs(site.Reading{}, draw("ev", rd(1, t0))))
+	e.Close()
+	if f := feeds(t, empty); len(f) != 0 {
+		t.Errorf("a run with no grid line left %v", f)
+	}
+}
+
+// OBL-SAFETY-001.C11, REQ-SITE-RECORDER-001.C1: an unwritable location drops
+// lines, says so once, and never stops or delays the caller.
+func TestRecorderWithAnUnwritableLocationDropsAndSaysOnce(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "afile")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, _, log := newRec(t, file, 0, local(5, 12, 0, 0), false)
+	t0 := local(5, 12, 0, 0)
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 10; i++ {
+			r.Observe(obs(rd(float64(i), t0.Add(time.Duration(i)*time.Second))))
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Observe blocked on an unwritable location")
+	}
+	r.Close()
+	if r.Dropped() == 0 || strings.Count(log.String(), "dropped") != 1 {
+		t.Errorf("dropped %d, notices:\n%s", r.Dropped(), log.String())
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: when the queue to the writer is full, lines are
+// dropped and counted, and Observe returns at once.
+func TestRecorderDropsWhenTheQueueIsFull(t *testing.T) {
+	dir := t.TempDir()
+	clk := &fakeClock{now: local(5, 12, 0, 0)}
+	r := &Recorder{o: Options{Dir: dir, Zone: zone, Clock: clk, Log: &safeBuf{}}, ch: make(chan entry, 2), last: map[string]time.Time{}}
+	t0 := local(5, 12, 0, 0)
+	for i := 0; i < 5; i++ {
+		r.Observe(obs(rd(1, t0.Add(time.Duration(i)*time.Second)))) // no writer is draining
+	}
+	if r.Dropped() != 3 {
+		t.Errorf("dropped %d with a queue of 2 and 5 lines, want 3", r.Dropped())
+	}
+}
+
+func writeDay(t *testing.T, dir, day, name string) string {
+	t.Helper()
+	d := filepath.Join(dir, day)
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line, err := realdays.EncodeLine(realdays.Measurement{Received: time.Date(2026, 1, 1, 0, 0, 1, 0, time.UTC), Role: realdays.RoleSite, Name: realdays.NameGrid, Origin: realdays.OriginReal, Value: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(d, name)
+	if err := os.WriteFile(p, line, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// REQ-SITE-RECORDER-001.C1: with the injected clock at local noon on 5 March
+// and a retention of 30 days, the day 31 days old is removed, the day exactly
+// 30 days old is kept, finished days are compressed and still read back, the
+// current day is never compressed or removed, and a plain file that already
+// has its compressed copy is removed so no day is read twice.
+func TestRecorderCompressesFinishedDaysAndPrunesPastRetention(t *testing.T) {
+	dir := t.TempDir()
+	old := writeDay(t, dir, "2026-02-02", "feed-a.jsonl")  // 31 days before 5 March
+	edge := writeDay(t, dir, "2026-02-03", "feed-a.jsonl") // exactly 30 days
+	recent := writeDay(t, dir, "2026-03-03", "feed-a.jsonl")
+	dup := writeDay(t, dir, "2026-03-02", "feed-b.jsonl")
+	if err := os.WriteFile(dup+".gz", []byte("copy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "notes")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r, _, _ := newRec(t, dir, 30, local(5, 12, 0, 0), true)
+	r.Observe(obs(rd(1, local(5, 12, 0, 1))))
+	r.Close()
+
+	if exists(old) || exists(old+".gz") || exists(filepath.Dir(old)) {
+		t.Error("the day just past the retention was kept")
+	}
+	if !exists(edge+".gz") || exists(edge) {
+		t.Error("the day at the retention was not kept and compressed")
+	}
+	if !exists(recent+".gz") || exists(recent) {
+		t.Error("a finished day was not compressed")
+	}
+	if exists(dup) || !exists(dup+".gz") {
+		t.Error("a plain file beside its compressed copy was not removed")
+	}
+	if !exists(other) {
+		t.Error("something outside the day folders was removed")
+	}
+	today := filepath.Join(dir, "2026-03-05", "feed-r1.jsonl")
+	if !exists(today) || exists(today+".gz") {
+		t.Error("the current day was compressed or missing")
+	}
+	// the compressed copy reads back through the existing reader
+	f, err := os.Open(edge + ".gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if ms, err := realdays.ReadRecording(f); err != nil || len(ms) != 1 || ms[0].Value != 5 {
+		t.Errorf("compressed day reads back as %v, %v", ms, err)
+	}
+	for _, p := range feeds(t, dir) {
+		if strings.Contains(filepath.Base(p), ".tmp") {
+			t.Errorf("a temporary name is left: %s", p)
+		}
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: with no retention set every day is kept, however
+// old.
+func TestRecorderKeepsEveryDayWithoutARetention(t *testing.T) {
+	dir := t.TempDir()
+	ancient := writeDay(t, dir, "2001-01-01", "feed-a.jsonl")
+	r, _, _ := newRec(t, dir, 0, local(5, 12, 0, 0), true)
+	r.Close()
+	if !exists(ancient + ".gz") {
+		t.Error("an old day was removed with no retention set, or not compressed")
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: a day is the local date in the site's zone: a
+// reading at 23:30 UTC the day before is already the next local day; and when
+// the local date changes, the day that ended is compressed while the new
+// day's file is not.
+func TestRecorderDaysAreLocalAndCompressedWhenTheDateChanges(t *testing.T) {
+	dir := t.TempDir()
+	r, clk, _ := newRec(t, dir, 0, local(5, 23, 0, 0), false)
+	r.Observe(obs(rd(1, local(5, 23, 59, 59)))) // 13:59:59 UTC on the 5th: local 5 March
+	waitFor(t, func() bool { return exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl")) })
+	clk.set(local(6, 0, 0, 5))
+	r.Observe(obs(rd(2, local(6, 0, 0, 1))))
+	r.Close()
+	if !exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl.gz")) || exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl")) {
+		t.Errorf("the ended day was not compressed: %v", feeds(t, dir))
+	}
+	if !exists(filepath.Join(dir, "2026-03-06", "feed-r1.jsonl")) {
+		t.Errorf("the new local day has no plain file: %v", feeds(t, dir))
+	}
+	if _, err := realdays.Days(dir); err != nil {
+		t.Errorf("the days do not read back: %v", err)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal("timed out")
+}
