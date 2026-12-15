@@ -300,6 +300,13 @@ func viewOf(t *testing.T, load string) []viewMsg {
 	return out
 }
 
+// configuredDrawFreshness is the load's draw freshness limit as the
+// installation configuration the day was played with gives it, not the limit
+// the recording carries.
+func configuredDrawFreshness(p *playedDay) time.Duration {
+	return p.inst.Load(0).Draw.Freshness
+}
+
 // PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS,
 // DEF-STALE-MEASUREMENT: at each tick the day recorded, the view the artefact
 // published (the last message on each topic at that tick) agrees with the
@@ -310,7 +317,10 @@ func viewOf(t *testing.T, load string) []viewMsg {
 func TestSyntheticDayViewAgreesWithTheRecordedReadings(t *testing.T) {
 	p := sharedSyntheticDay(t)
 	played := recordDay(p)
-	limit, step := played.Tuning.DrawFreshness, p.inst.Tuning().DecisionBound
+	limit, step := configuredDrawFreshness(p), p.inst.Tuning().DecisionBound
+	if played.Tuning.DrawFreshness != limit {
+		t.Fatalf("the recording's draw freshness limit is %s, the configuration the day was played with gives %s", played.Tuning.DrawFreshness, limit)
+	}
 	view := viewOf(t, ha.Slug(p.inst.Load(0).Name))
 	last := func(leaf string, at time.Time) (viewMsg, bool) {
 		var got viewMsg
@@ -441,7 +451,10 @@ func TestSyntheticDayViewFollowsTheFreshnessLimitAtEachTick(t *testing.T) {
 	p := sharedSyntheticDay(t)
 	played := recordDay(p)
 	name := p.inst.Load(0).Name
-	limit := played.Tuning.DrawFreshness
+	limit := configuredDrawFreshness(p)
+	if played.Tuning.DrawFreshness != limit {
+		t.Fatalf("the recording's draw freshness limit is %s, the configuration the day was played with gives %s", played.Tuning.DrawFreshness, limit)
+	}
 	bounds := site.Bounds{MaxAge: limit, Min: -40, Max: 9000}
 	step := p.inst.Tuning().DecisionBound
 

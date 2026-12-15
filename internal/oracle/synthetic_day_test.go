@@ -165,6 +165,11 @@ func replaySyntheticDay(t testing.TB, h *parity.Harness, d realdays.SyntheticDay
 		if k.DrawReceived != nil {
 			drawAt = *k.DrawReceived
 		}
+		// The predecessor is told only what the recording observed: the link is
+		// present, and the charger was last heard from when its last draw frame
+		// was received (the one receive time the recording holds for the
+		// charger). It judges a silent or lost charger by its own staleness rules.
+		lastHeard := drawAt
 		if !link.IsZero() && !link.Equal(lastLink) {
 			connection++
 		}
@@ -178,7 +183,7 @@ func replaySyntheticDay(t testing.TB, h *parity.Harness, d realdays.SyntheticDay
 			status = StatusCharging
 		}
 		in := Inputs{
-			Charger: ChargerState{Connected: !link.IsZero() && k.Binding != string(core.BindingLost), LastSeen: k.At, Status: status, TxActive: k.Available, TxID: 1,
+			Charger: ChargerState{Connected: !link.IsZero(), LastSeen: lastHeard, Status: status, TxActive: k.Available, TxID: 1,
 				TxStart: d.Ticks[0].At, TxSeenStart: true, PowerW: k.DrawW, CurrentA: k.DrawW / volts, VoltageV: volts,
 				OfferedA: offeredA, MeterAt: drawAt, MeterInterval: p.MeterInterval, FailsafeInstalled: true,
 				Connection: connection, ConnectedSince: link},
