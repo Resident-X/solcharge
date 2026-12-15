@@ -116,6 +116,13 @@ type Tick struct {
 	SessionWh    float64
 
 	Oracle OracleCommand
+	// Recorded, where set, is the command the released artefact recorded at
+	// this tick, with the binding constraint of its decision: the harness
+	// compares the predecessor's command with it, in place of the command it
+	// would recompute for the tick through the shim
+	// (DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS). Nil for every
+	// other replay.
+	Recorded *Recorded
 	// Energy is the predecessor's cumulative energy accounting after the
 	// tick; nil for a tick that gives none. It is compared only for a test
 	// whose registry entry compares its accounting ([Entry.Accounts]).
@@ -135,6 +142,13 @@ type Tick struct {
 
 	// Fixed are the predecessor's fixed values, passed in from its code.
 	Fixed Fixed
+}
+
+// Recorded is a command the artefact sent at a tick, and the constraint that
+// bound it.
+type Recorded struct {
+	Command core.Command
+	Binding core.Binding
 }
 
 // Fixed are the predecessor's fixed values and rules the shim maps across:
@@ -505,6 +519,13 @@ func (h *Harness) Observe(tb testing.TB, key any, k Tick) {
 	}
 	h.mu.Unlock()
 
+	if k.Recorded != nil {
+		// The artefact's own command is the one compared; the predecessor
+		// is held on it by its caller, so nothing is recomputed and no
+		// difference carries into the next tick.
+		s.ticks = append(s.ticks, record{tick: k, core: core.Decision{Command: k.Recorded.Command, Binding: k.Recorded.Binding}})
+		return
+	}
 	cfg, err := CoreConfig(k)
 	if err != nil {
 		tb.Fatalf("parity: stream %d at %s: %v", s.n, k.Now.Format(time.RFC3339), err)

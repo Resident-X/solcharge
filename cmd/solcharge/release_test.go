@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
@@ -124,6 +126,24 @@ type relSample struct {
 	energyWh float64 // the simulated charger's meter
 }
 
+// relClock is the rig's virtual clock: each timer that falls due runs, and the
+// system is settled (every frame either end sent has been handled, every call
+// answered, the home-automation view caught up) before the next timer runs or
+// the clock reaches the end of its advance, so what the artefact stamps a
+// reading with does not depend on which crossed the links first. Two plays of
+// one build then record the same readings (PER-MAINTAINER-001.C2).
+type relClock struct {
+	*simsite.Virtual
+	settle func()
+}
+
+func (c *relClock) AfterFunc(d time.Duration, f func()) clock.Timer {
+	return c.Virtual.AfterFunc(d, func() {
+		f()
+		c.settle()
+	})
+}
+
 // relRig is the whole scripted site.
 type relRig struct {
 	t *testing.T
@@ -133,7 +153,7 @@ type relRig struct {
 	// kept, where set, turns each command the gate passed into the command the
 	// safety check judges, so a test can present a load kept above its floor.
 	kept   func(core.Command) core.Command
-	vclk   *simsite.Virtual
+	vclk   *relClock
 	b      *brokertest.Broker
 	site   *simsite.Site
 	cp     *simcp.ChargePoint
@@ -149,6 +169,8 @@ type relRig struct {
 	sample []relSample
 	marks  map[string]time.Time
 	drv    *tapped
+	// pub is the artefact's home-automation publisher, once it exists.
+	pub *atomic.Pointer[ha.Publisher]
 }
 
 const relHouseW = 400
@@ -168,8 +190,9 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, vclk: simsite.NewVirtual(start), step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
+	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
 	r.dir = t.TempDir()
 	port := freePort(t)
@@ -234,6 +257,9 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	wasRun, wasStopped, wasConnect, wasDrv := runClock, stopped, connect, drivers["ocpp-charger"]
 	t.Cleanup(func() { runClock, stopped, connect, drivers["ocpp-charger"] = wasRun, wasStopped, wasConnect, wasDrv })
 	runClock = func() (clock.Clock, func(time.Duration)) { return r.vclk, r.advance }
+	wasMade := publisherMade
+	t.Cleanup(func() { publisherMade = wasMade })
+	publisherMade = func(p *ha.Publisher) { r.pub.Store(p) }
 	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
 		tap := r.tap
 		return wasConnect(o, func(m broker.Message) {
@@ -295,41 +321,46 @@ func (r *relRig) framesLanded() bool {
 	return !pending && sent == got
 }
 
-// quiet is one look at whether nothing the artefact sent is still on its way
-// or being handled: the charge point has answered every call it sent, the
-// driver holds no command, and every frame the driver wrote has landed.
+// quiet is one look at whether nothing is still on its way or being handled:
+// the charge point has answered every call it sent, the driver holds no
+// command, every frame the driver wrote has landed, and the publisher has no
+// round pending (PER-MAINTAINER-001.C2).
 func (r *relRig) quiet() bool {
-	return r.cp.Awaiting() == 0 && r.driverIdle() && r.framesLanded()
+	return r.cp.Awaiting() == 0 && r.driverIdle() && r.framesLanded() && r.viewCaughtUp()
 }
 
-// settle waits, in real time, until the charge point has answered every call
-// the artefact sent it, on three polls running.
+// viewCaughtUp reports whether the home-automation publisher has no round
+// asked for and not finished, so what it published shows the last decision.
+func (r *relRig) viewCaughtUp() bool {
+	p := r.pub.Load()
+	return p == nil || !p.RoundPending()
+}
+
+// settle waits until nothing is in transit either way, and returns on the first
+// look at which every count is quiet. By construction, a frame the charge point
+// sent is a call the artefact has not yet answered (Awaiting) until the artefact
+// has handled it and written its reply; a frame the artefact sent is counted on
+// the link against what the charge point has handled (framesLanded) and by the
+// driver's calls under way (driverIdle); the publisher's round is counted too
+// (viewCaughtUp). With the charge point not connected the same counts hold for
+// the parties still present. Each count moves on an event, never on elapsed
+// time: success never depends on a time having passed. The yield only gives the
+// goroutines that must move the counts a turn, and the short sleep after many
+// yields only avoids spinning; the deadline is a failure report, never a
+// success (PER-MAINTAINER-001.C2).
 func (r *relRig) settle() {
-	if !r.cp.Connected() {
-		time.Sleep(200 * time.Microsecond)
-		return
-	}
-	sent, recv := r.cp.Frames()
-	last, stable := [2]int{-1, -1}, 0
-	for polls, end := 0, time.Now().Add(5*time.Second); time.Now().Before(end); polls++ {
-		// yield rather than sleep while the exchange is plausibly still in
-		// flight: a timer wake costs a scheduler round trip on a loaded runner
+	for polls, end := 0, time.Now().Add(30*time.Second); time.Now().Before(end); polls++ {
+		if r.quiet() {
+			return
+		}
 		if polls < 200 {
 			runtime.Gosched()
 		} else {
 			time.Sleep(50 * time.Microsecond)
 		}
-		sent, recv = r.cp.Frames()
-		if r.quiet() && [2]int{sent, recv} == last {
-			if stable++; stable >= 3 {
-				return
-			}
-		} else {
-			stable = 0
-		}
-		last = [2]int{sent, recv}
 	}
-	r.t.Errorf("the charge point never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
+	sent, recv := r.cp.Frames()
+	r.t.Errorf("the rig never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
 }
 
 // publish sends the simulated site's grid power to the broker, and waits for

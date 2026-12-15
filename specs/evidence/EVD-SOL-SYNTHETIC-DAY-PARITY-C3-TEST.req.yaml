@@ -1,0 +1,16 @@
+id: EVD-SOL-SYNTHETIC-DAY-PARITY-C3-TEST
+type: evidence
+title: test evidence for SOL-SYNTHETIC-DAY-PARITY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T16:05:01.382125Z"
+artifact:
+  kind: external
+  reference: internal/oracle/guard_test.go::TestDecisionStepOnlyThroughParityStep,TestDecisionStepGuardCatchesBypasses
+  artifact_version: aabcdc16d725c8cd60da2cf3bf768f8bf141d0bf
+attested_by: crun-a90cf3c588508fdf
+links:
+  - target: SOL-SYNTHETIC-DAY-PARITY.C3
+    type: satisfies

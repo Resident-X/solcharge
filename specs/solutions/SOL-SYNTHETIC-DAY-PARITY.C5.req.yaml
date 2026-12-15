@@ -2,11 +2,11 @@ id: SOL-SYNTHETIC-DAY-PARITY.C5
 type: criterion
 title: The home-automation view over the day agrees with the recorded readings
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The home-automation view the artefact publishes over the synthetic day is captured, and at each recorded tick the load's published draw and availability agree with the recorded readings: the draw is published while the measurement is within the configured freshness limit and its availability is offline while the load's link is down. Positive: the day as played agrees. Boundary: a draw measured exactly at the freshness limit is still published. Near-miss: a draw one tick past the limit is not published as fresh, and a link-down tick shows offline. Out of scope: new home-automation entities, and the view's discovery announcements, which existing tests already cover.
+  The home-automation view the artefact publishes over the synthetic day is captured, and at each recorded tick the load's published draw and availability agree with the recorded readings: the draw is published while the measurement is inside the configured freshness limit and withdrawn at the limit and beyond, and its availability is offline while the load's link is down. Positive: the day as played agrees. Boundary: a draw measured exactly at the freshness limit is withdrawn, because a reading exactly at its bound is stale (DEF-STALE-MEASUREMENT), and one just inside the limit is still published. Near-miss: a draw one tick past the limit is not published as fresh, and a link-down tick shows offline. Out of scope: new home-automation entities, and the view's discovery announcements, which existing tests already cover.
 links:
   - target: SOL-SYNTHETIC-DAY-PARITY
     type: criterion-of

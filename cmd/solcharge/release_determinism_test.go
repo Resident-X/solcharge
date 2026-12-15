@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/realdays"
 )
 
 // relPlays is the configured number of plays of the short day, each in its own
@@ -54,6 +55,24 @@ func TestReleasePlayChild(t *testing.T) {
 	}
 }
 
+// PER-MAINTAINER-001.C2: relPlayChildSynthetic is one play of the synthetic short
+// day, run only as the child of the test that compares plays; it writes its
+// record, and the recording made from it, to the file the parent names.
+func TestReleasePlayChildSynthetic(t *testing.T) {
+	out := os.Getenv(relPlayEnv)
+	if out == "" {
+		t.Skip("runs only as a child of the plays comparison")
+	}
+	p := playReleaseDay(t, syntheticShortDay())
+	var b strings.Builder
+	if err := realdays.WriteSyntheticDay(&b, recordDay(p)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, []byte(relDigest(p)+b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // firstDifference names where two records first differ.
 func firstDifference(a, b string) string {
 	la, lb := strings.Split(a, "\n"), strings.Split(b, "\n")
@@ -67,12 +86,12 @@ func firstDifference(a, b string) string {
 
 // relPlayDigests plays the short day n times, each in its own process of this
 // test binary, and returns each play's record.
-func relPlayDigests(t *testing.T, n int) []string {
+func relPlayDigests(t *testing.T, child string, n int) []string {
 	t.Helper()
 	var out []string
 	for i := 0; i < n; i++ {
 		f := t.TempDir() + "/day.txt"
-		cmd := exec.Command(os.Args[0], "-test.run=^TestReleasePlayChild$", "-test.count=1")
+		cmd := exec.Command(os.Args[0], "-test.run=^"+child+"$", "-test.count=1")
 		cmd.Env = append(os.Environ(), relPlayEnv+"="+f)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("play %d failed: %v\n%s", i+1, err, b)
@@ -89,6 +108,17 @@ func relPlayDigests(t *testing.T, n int) []string {
 // PER-MAINTAINER-001.C2: plays of the same build of the short day, each in its own process,
 // record identical readings, commands and energy totals through the release rig.
 func TestReleasePlaysOfTheShortDayRecordIdenticalDays(t *testing.T) {
+	comparePlays(t, "TestReleasePlayChild")
+}
+
+// PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS: plays of the synthetic short day, each
+// in its own process, record identical days and identical recordings.
+func TestReleasePlaysOfTheSyntheticDayRecordIdenticalDays(t *testing.T) {
+	comparePlays(t, "TestReleasePlayChildSynthetic")
+}
+
+func comparePlays(t *testing.T, child string) {
+	t.Helper()
 	if os.Getenv(relPlayEnv) != "" {
 		t.Skip("a child play")
 	}
@@ -101,7 +131,7 @@ func TestReleasePlaysOfTheShortDayRecordIdenticalDays(t *testing.T) {
 			t.Fatalf("SOLCHARGE_REL_PLAYS %q is not a number: %v", n, err)
 		}
 	}
-	d := relPlayDigests(t, plays)
+	d := relPlayDigests(t, child, plays)
 	if len(d[0]) < 1000 {
 		t.Fatalf("the day recorded too little to compare: %q", d[0])
 	}

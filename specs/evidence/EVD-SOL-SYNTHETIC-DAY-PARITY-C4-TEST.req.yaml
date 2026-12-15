@@ -1,0 +1,18 @@
+id: EVD-SOL-SYNTHETIC-DAY-PARITY-C4-TEST
+type: evidence
+title: test evidence for SOL-SYNTHETIC-DAY-PARITY.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T16:05:01.465514Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/accounting_day_test.go::TestAccountedDayAgreesWithThePredecessor,TestEnergyTotalsAgreeWithinTheOneTolerance
+    - cmd/solcharge/synthetic_day_test.go::TestSyntheticDayTotalsAgreeWithThePredecessor,TestSyntheticFullDayIsRecordedReproducibly
+  artifact_version: aabcdc16d725c8cd60da2cf3bf768f8bf141d0bf
+attested_by: crun-a90cf3c588508fdf
+links:
+  - target: SOL-SYNTHETIC-DAY-PARITY.C4
+    type: satisfies

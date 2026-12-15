@@ -164,6 +164,11 @@ func chargers(inst *config.Installation, clk clock.Clock, listen string, log io.
 	}, nil
 }
 
+// publisherMade is told the control mode's home-automation publisher once it
+// exists, for a test that waits on its rounds (PER-MAINTAINER-001.C2). It does
+// nothing in the daemon.
+var publisherMade = func(*ha.Publisher) {}
+
 // stopped waits until the control mode is told to stop.
 var stopped = func() {
 	ch := make(chan os.Signal, 1)
@@ -268,6 +273,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	st := inst.Site()
 	pub := ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr})
+	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
 	defer stopRecording()
 	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: keptPasses(path, inst, stderr), ConfigFile: path,
