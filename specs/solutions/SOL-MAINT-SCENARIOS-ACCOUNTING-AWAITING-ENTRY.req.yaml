@@ -1,0 +1,38 @@
+id: SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY
+type: deliverable
+category: solution
+title: Accounting clauses that need a second load or a one-off request are proven by scenarios
+status: active
+version: 1
+text: |
+  Proves the accounting clauses the shipped program cannot yet receive the input for. Two need more than one controlled load: import conservation for any number of loads (the loads' attributed import together matches the site's, and none is blamed beyond its own draw), and missed surplus bounded by the summed room of the eligible loads and filled in priority order. One needs a one-off request: a load asked to stop counts no missed surplus. The work is black-box scenarios on the requirement-scenario harness, using the single-load accounting views and the opt-in second simulated load, each clause with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
+
+  It waits on multi-load configuration: this build refuses a file with more than one controlled load, so the shipped path cannot declare a second load, and a harness that built one around the configuration would prove a state the product refuses. A one-off request reaches only the decision today, never the running program's accounting, so the asked-to-stop case waits on the home-automation request entry. It also waits on the second simulated load the harness gains for proving cuts under an uncertain second draw, and on the single-load accounting views, and reuses both rather than adding its own.
+
+  Judging: conservation is checked at the site level each interval (the sum over loads against the metered import), so it holds whatever the allocation across loads. Missed surplus is checked against export and the summed room of the loads eligible for surplus, with the higher-priority load's room filled first. Asked to stop: no missed surplus while the request holds, and missed surplus counted again once it ends. Near-miss: an ineligible second load adds no room. Boundary: export equal to the summed room.
+rationale: |
+  ## Why
+  Split from the single-load accounting scenarios when their readiness pass found these clause parts unreachable on the shipped path: the configuration refuses a second controlled load, and a one-off request never reaches the loop's accounting, so a scenario could only reach them by building a state the product refuses (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The same refusal holds the uncertain-second-draw scenarios, whose second-load harness design this leaf reuses.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: TSK-MULTI-LOAD-CONTROL
+    type: depends-on
+  - target: TSK-HOME-AUTOMATION
+    type: depends-on
+  - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD
+    type: depends-on
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
+    type: depends-on

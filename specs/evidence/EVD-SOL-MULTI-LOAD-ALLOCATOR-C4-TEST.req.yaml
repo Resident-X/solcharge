@@ -1,0 +1,18 @@
+id: EVD-SOL-MULTI-LOAD-ALLOCATOR-C4-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-ALLOCATOR.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T18:47:05.543299Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/ledger_test.go::TestLedgerGuaranteedDrawTakesSurplusInRankOrder,TestLedgerShareGroupsShareInProportion,TestLedgerBlamesSurplusDrawnPowerLowestRankFirst,TestLedgerSurplusDrawnPowerBesideImportingGuaranteedDrawIsUnintended,TestLedgerClassesEnergyByTheEntitlementItWasDrawnUnder
+    - internal/loop/multiload_test.go::TestLedgerIsHandedTheAllocatorsRankAndGroup
+  artifact_version: 7b18759c09f9242f2bdf2f5093f82108c215e491
+attested_by: crun-48f9bf71ce8664e3
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR.C4
+    type: satisfies

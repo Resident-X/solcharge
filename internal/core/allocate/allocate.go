@@ -1,0 +1,495 @@
+// Package allocate is the cross-load allocator: the pure layer between the plan
+// (each load's governing demand) and the per-kind controllers
+// (DEC-LAYERED-PURE-DECISION-CORE). From the surplus the loads share and each
+// load's demand it works out what each load may draw: guaranteed draw is fed
+// from surplus first, spare surplus follows the standing policy's one ordered
+// priority list and its weighted share groups, surplus a demand cannot take
+// passes on, and a lower rank gives way to a higher one only once the surplus
+// has persisted (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST,
+// DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME). It has no input or output
+// and reads no clock: the pool, the loads and the time are passed in.
+package allocate
+
+import (
+	"math"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Load is one controlled load as the allocator sees it at a decision.
+type Load struct {
+	Name string
+	// Rank is the place in the priority list of the demand the load serves, 1
+	// the highest; a load serving no listed demand ranks below every listed
+	// one, in configuration order. Group names its share group, empty for
+	// none, and Weight its share of the group's spare surplus, zero taken as
+	// one.
+	Rank   int
+	Group  string
+	Weight float64
+	// GuaranteedW is the load's guaranteed draw as the level it runs at
+	// (DEF-GUARANTEED-DRAW), zero for none or below its floor.
+	GuaranteedW float64
+	// TakesSpare is whether its unmet demand permits surplus draw: it is
+	// available, not idle or at its target, and not under a forced run, a stop
+	// request or no demand.
+	TakesSpare bool
+	// FloorW, MaxW and StepW are its lowest running power, the most it may be
+	// commanded to and the resolution it is commanded in.
+	FloorW, MaxW, StepW float64
+	// CmdW is the command in force and DrawW its fresh measured draw, zero
+	// where none: the pool counts a load at what it draws, never at what it
+	// was commanded (REQ-UNCOMMANDED-DRAW-001.C2).
+	CmdW, DrawW float64
+	// HeldBy, where not empty, says in plain words which device protection
+	// holds the load as it is and until when: a load that is off cannot be
+	// started, one that runs cannot be stopped.
+	HeldBy string
+	// CannotReduce is set for a load that cannot be lowered now (lost,
+	// unavailable or faulted): a reduction never waits for it.
+	CannotReduce bool
+}
+
+// running is whether the load runs or is commanded to.
+func (l Load) running() bool { return l.CmdW > 0 || l.DrawW > 0 }
+
+func (l Load) weight() float64 {
+	if l.Weight > 0 {
+		return l.Weight
+	}
+	return 1
+}
+
+// Wait is what holds a load below the level it could otherwise reach.
+type Wait int
+
+// The things a load waits for.
+const (
+	WaitNone Wait = iota
+	// WaitAwaiting: a site measurement has not yet been paired with every
+	// load's own, so nothing is started or raised.
+	WaitAwaiting
+	// WaitGuaranteed: surplus serves another load's guaranteed draw
+	// (REQ-GUARANTEED-DRAW-FIRST-001.C3).
+	WaitGuaranteed
+	// WaitPriority: surplus serves a higher-ranked demand.
+	WaitPriority
+	// WaitShared: surplus is shared with the other members of its rank.
+	WaitShared
+	// WaitGiveWay: a lower-ranked load has to give way first.
+	WaitGiveWay
+)
+
+// Grant is what the allocator lets one load do.
+type Grant struct {
+	// CeilW is the most the load may draw in total: a start or raise goes no
+	// higher, and a load above it, once the surplus has persisted, is lowered
+	// to it. It is never below the load's guaranteed draw.
+	CeilW float64
+	// Wait names what holds the load below the level its demand could reach,
+	// and Why says so in plain words, naming the load or protection.
+	Wait Wait
+	Why  string
+	// Reduce is whether an import cut or peak-cap reduction may lower the
+	// load now: surplus-drawn power is reduced before guaranteed draw, and
+	// within each the lowest-ranked demand's load first
+	// (REQ-CAP-REDUCTION-001.C3). The site's import limit never waits on it.
+	Reduce bool
+	// Rank and Group are what the energy ledger attributes by.
+	Rank  int
+	Group string
+}
+
+// Result is the allocation for one decision.
+type Result struct {
+	// Grants are the loads' grants, in the order the loads were given.
+	Grants []Grant
+	// RaiseOrder lists the loads by the order in which a start or raise may
+	// go ahead, at most one a step: guaranteed draws first, then by rank, then
+	// in the order given.
+	RaiseOrder []int
+}
+
+// Config is what the allocator is tuned by.
+type Config struct {
+	// GiveWay is how long surplus must have persisted before a load gives way
+	// (REQ-GIVE-WAY-001.C2).
+	GiveWay time.Duration
+}
+
+// State is the allocator's memory between decisions: since when each load has
+// been above the ceiling a higher-ranked demand needs it to give way to.
+type State struct {
+	Since map[string]time.Time
+}
+
+// Pool is the surplus the loads share: the loads' measured draw less the grid
+// reading, paired only once every load has been measured at or after the site
+// reading. Where it is not OK nothing is started or raised.
+type Pool struct {
+	W  float64
+	OK bool
+}
+
+// Allocate is the allocation for loads, given in the installation's order.
+func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Result, State) {
+	n := len(loads)
+	res := Result{Grants: make([]Grant, n)}
+	next := State{Since: map[string]time.Time{}}
+	for i, l := range loads {
+		res.Grants[i] = Grant{CeilW: math.Max(l.GuaranteedW, 0), Rank: l.Rank, Group: l.Group}
+	}
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return loads[order[a]].Rank < loads[order[b]].Rank })
+	res.RaiseOrder = raiseOrder(loads, order)
+	reduceOrder(loads, order, res.Grants)
+	if !pool.OK {
+		holdUnpaired(loads, res.Grants)
+		return res, next
+	}
+	rem := unclaimedSurplus(loads, pool)
+	covered := claimGuaranteed(loads, order, &rem)
+	grantSpare(loads, order, covered, &rem, res.Grants)
+	giveWay(cfg, st, now, loads, order, res.Grants, next)
+	return res, next
+}
+
+// holdUnpaired is the grants on a pool that is not paired: nothing is started
+// or raised, and no load gives way.
+func holdUnpaired(loads []Load, grants []Grant) {
+	for i, l := range loads {
+		grants[i].CeilW = math.Max(math.Max(l.CmdW, l.GuaranteedW), 0)
+		grants[i].Wait, grants[i].Why = WaitAwaiting, "waiting for every load's own measurement before using the newest site measurement"
+	}
+}
+
+// unclaimedSurplus is the pool less what loads that cannot take surplus but
+// draw hold: they are counted at their measured draw, as house load is.
+func unclaimedSurplus(loads []Load, pool Pool) float64 {
+	rem := math.Max(pool.W, 0)
+	for _, l := range loads {
+		if !l.TakesSpare && l.GuaranteedW <= 0 && l.DrawW > 0 {
+			rem -= l.DrawW
+		}
+	}
+	return math.Max(rem, 0)
+}
+
+// claimGuaranteed lets guaranteed draws claim the surplus first, in priority
+// order, whatever any surplus-only demand's rank
+// (REQ-GUARANTEED-DRAW-FIRST-001.C1). It gives what each was covered.
+func claimGuaranteed(loads []Load, order []int, rem *float64) []float64 {
+	covered := make([]float64, len(loads))
+	for _, i := range order {
+		covered[i] = math.Min(loads[i].GuaranteedW, *rem)
+		*rem -= covered[i]
+	}
+	return covered
+}
+
+// grantSpare gives the spare surplus by rank; the members of one rank share it.
+func grantSpare(loads []Load, order []int, covered []float64, rem *float64, grants []Grant) {
+	n := len(loads)
+	var spareHolders []string
+	for k := 0; k < n; {
+		j := k
+		for j < n && loads[order[j]].Rank == loads[order[k]].Rank {
+			j++
+		}
+		var members []int
+		for _, i := range order[k:j] {
+			l := loads[i]
+			if !l.TakesSpare || l.StepW < 0 {
+				continue
+			}
+			if !l.running() && l.HeldBy != "" {
+				continue // a protection holds it off: its share passes on
+			}
+			members = append(members, i)
+		}
+		take := share(loads, members, *rem)
+		var held []string
+		for _, i := range members {
+			*rem -= take[i]
+			if take[i] > 0 {
+				held = append(held, loads[i].Name)
+			}
+		}
+		for _, i := range members {
+			l := loads[i]
+			g := &grants[i]
+			g.CeilW = l.GuaranteedW + take[i]
+			if l.MaxW > 0 && g.CeilW > l.MaxW {
+				g.CeilW = l.MaxW
+			}
+			if g.CeilW < l.GuaranteedW {
+				g.CeilW = l.GuaranteedW
+			}
+			if g.CeilW < l.MaxW {
+				g.Wait, g.Why = waitFor(loads, i, covered, spareHolders, held)
+			}
+		}
+		spareHolders = append(spareHolders, held...)
+		k = j
+	}
+}
+
+// giveWay holds a load above its ceiling to it only for a higher-ranked demand
+// that wants more, and only once that has persisted; next carries the times.
+func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, grants []Grant, next State) {
+	for i, l := range loads {
+		g := &grants[i]
+		if !(g.CeilW < l.CmdW) || l.CannotReduce {
+			// REQ-GIVE-WAY-001.C1: a load that cannot be lowered now (lost,
+			// unavailable or faulted) cannot give way, so none waits for it.
+			delete(next.Since, l.Name)
+			continue
+		}
+		wanted := ""
+		for _, j := range order {
+			o := loads[j]
+			if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW {
+				wanted = o.Name
+				break
+			}
+		}
+		if wanted == "" {
+			g.CeilW = l.CmdW // nothing above it needs the surplus: its own control judges it
+			delete(next.Since, l.Name)
+			continue
+		}
+		since, ok := st.Since[l.Name]
+		if !ok {
+			since = now
+		}
+		next.Since[l.Name] = since
+		if now.Sub(since) < cfg.GiveWay {
+			g.CeilW = l.CmdW // the surplus has not persisted: no give-way yet
+		}
+		why := "waiting for " + l.Name + " to give way"
+		if now.Sub(since) < cfg.GiveWay {
+			why += " once the surplus has lasted " + cfg.GiveWay.String()
+		} else if l.HeldBy != "" && g.CeilW < l.FloorW {
+			why += ", which " + l.HeldBy
+		}
+		for j, o := range loads {
+			if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW && grants[j].Wait != WaitAwaiting {
+				grants[j].Wait, grants[j].Why = WaitGiveWay, why
+			}
+		}
+	}
+}
+
+// waitFor names what holds load i below its maximum: another load's
+// guaranteed draw that surplus serves, a higher rank's spare draw, or the
+// members of its own rank.
+func waitFor(loads []Load, i int, covered []float64, spareHolders, members []string) (Wait, string) {
+	var gh []string
+	for j, c := range covered {
+		if j != i && c > 0 {
+			gh = append(gh, loads[j].Name)
+		}
+	}
+	switch {
+	case len(spareHolders) > 0:
+		return WaitPriority, "surplus serves the higher-ranked demand of " + strings.Join(spareHolders, ", ")
+	case len(gh) > 0:
+		return WaitGuaranteed, "surplus serves the guaranteed draw of " + strings.Join(gh, ", ")
+	}
+	var others []string
+	for _, m := range members {
+		if m != loads[i].Name {
+			others = append(others, m)
+		}
+	}
+	if len(others) > 0 {
+		return WaitShared, "surplus is shared with " + strings.Join(others, ", ") + ", which hold its rank"
+	}
+	return WaitNone, ""
+}
+
+// share splits rem among the members of one rank: equally, or by weight, each
+// within its own bounds. A member that runs keeps at least its floor while the
+// surplus covers every running member's floor; one that is off starts only
+// where its share reaches its floor, so the set is not stopped and started in
+// turn (REQ-START-SUSTAINED-001.C3). A share a member cannot use goes to the
+// others (REQ-GUARANTEED-DRAW-FIRST-001.C4). Shares are in whole steps, rounded
+// down, so the split holds within a step of the load.
+func share(loads []Load, members []int, rem float64) map[int]float64 {
+	out := map[int]float64{}
+	if len(members) == 0 || rem <= 0 {
+		return out
+	}
+	active := slicesClone(members)
+	for len(active) > 0 {
+		lo, hi := map[int]float64{}, map[int]float64{}
+		sumLo := 0.0
+		for _, i := range active {
+			l := loads[i]
+			room := math.Max(l.MaxW-l.GuaranteedW, 0)
+			hi[i] = room
+			if l.running() {
+				lo[i] = math.Min(math.Max(l.FloorW-l.GuaranteedW, 0), room)
+			}
+			sumLo += lo[i]
+		}
+		var s map[int]float64
+		if sumLo > rem {
+			// The surplus cannot hold every running member at its floor:
+			// those first in the installation's order keep it.
+			s = map[int]float64{}
+			left := rem
+			for _, i := range active {
+				if lo[i] > 0 && lo[i] <= left {
+					s[i], left = lo[i], left-lo[i]
+				}
+			}
+		} else {
+			s = fill(loads, active, lo, hi, rem)
+		}
+		worst, deficit := -1, 0.0
+		for _, i := range active {
+			l := loads[i]
+			s[i] = roundDown(s[i], l.StepW)
+			if !l.running() && l.GuaranteedW < l.FloorW && s[i] > 0 && l.GuaranteedW+s[i] < l.FloorW {
+				if d := l.FloorW - l.GuaranteedW - s[i]; d > deficit {
+					worst, deficit = i, d
+				}
+			}
+		}
+		if worst >= 0 {
+			// This member cannot start on its share: it is left out and the
+			// others share what it would have had.
+			active = removeIdx(active, worst)
+			continue
+		}
+		for _, i := range active {
+			l := loads[i]
+			if !l.running() && l.GuaranteedW < l.FloorW && l.GuaranteedW+s[i] < l.FloorW {
+				s[i] = 0
+			}
+			out[i] = s[i]
+		}
+		return out
+	}
+	return out
+}
+
+// fill is the weighted split of rem within [lo, hi] per member: the share of
+// each is its weight times one factor, held to its bounds, with the factor
+// found so the shares sum to rem or every member is at its upper bound.
+func fill(loads []Load, active []int, lo, hi map[int]float64, rem float64) map[int]float64 {
+	sumHi := 0.0
+	for _, i := range active {
+		sumHi += hi[i]
+	}
+	out := map[int]float64{}
+	if sumHi <= rem {
+		for _, i := range active {
+			out[i] = hi[i]
+		}
+		return out
+	}
+	at := func(f float64) (map[int]float64, float64) {
+		m, t := map[int]float64{}, 0.0
+		for _, i := range active {
+			v := math.Min(math.Max(f*loads[i].weight(), lo[i]), hi[i])
+			m[i], t = v, t+v
+		}
+		return m, t
+	}
+	a, b := 0.0, rem/minWeight(loads, active)+1
+	for range 80 {
+		mid := (a + b) / 2
+		if _, t := at(mid); t > rem {
+			b = mid
+		} else {
+			a = mid
+		}
+	}
+	out, _ = at(a)
+	return out
+}
+
+func minWeight(loads []Load, active []int) float64 {
+	m := math.Inf(1)
+	for _, i := range active {
+		m = math.Min(m, loads[i].weight())
+	}
+	return m
+}
+
+func roundDown(w, step float64) float64 {
+	if step <= 0 {
+		return w
+	}
+	return math.Floor(w/step+1e-9) * step
+}
+
+func slicesClone(a []int) []int { return append([]int(nil), a...) }
+
+func removeIdx(a []int, v int) []int {
+	out := a[:0:0]
+	for _, x := range a {
+		if x != v {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// raiseOrder is the order in which a start or raise goes ahead, one a step:
+// a load whose guaranteed draw is not yet reached first, then by rank.
+func raiseOrder(loads []Load, byRank []int) []int {
+	var first, rest []int
+	for _, i := range byRank {
+		if l := loads[i]; l.GuaranteedW > l.CmdW {
+			first = append(first, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	return append(first, rest...)
+}
+
+// reduceOrder marks which loads an import cut or peak-cap reduction may lower
+// now: surplus-drawn power before guaranteed draw, and within each the
+// lowest-ranked demand's load first; a load that cannot be reduced now (a
+// protection holds it, it draws nothing, or it is lost, unavailable or faulted)
+// is not the one waited for.
+func reduceOrder(loads []Load, byRank []int, gs []Grant) {
+	tiers := []func(Load) bool{
+		func(l Load) bool { return l.CmdW > math.Max(l.FloorW, l.GuaranteedW) }, // surplus-drawn power above its floor
+		func(l Load) bool { return l.CmdW > l.GuaranteedW },                     // surplus-drawn power at its floor
+		func(l Load) bool { return l.CmdW > 0 },                                 // guaranteed draw
+	}
+	// reducible is whether the tier's load can be lowered now: the core acts
+	// on a reduction of it, and no protection holds it where it is.
+	reducible := func(l Load) bool { return !l.CannotReduce && (l.HeldBy == "" || l.CmdW > l.FloorW) }
+	for _, in := range tiers {
+		low := 0
+		for _, i := range byRank {
+			if l := loads[i]; in(l) && reducible(l) && l.Rank > low {
+				low = l.Rank
+			}
+		}
+		if low == 0 {
+			continue
+		}
+		for _, i := range byRank {
+			if l := loads[i]; in(l) && reducible(l) && l.Rank == low {
+				gs[i].Reduce = true
+			}
+		}
+		return
+	}
+	// Nothing draws: nothing to wait for.
+	for i := range gs {
+		gs[i].Reduce = true
+	}
+}

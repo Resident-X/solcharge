@@ -38,6 +38,11 @@ var reasons = map[Binding]string{
 	BindingLost:                "The load has not reported, so it is left to its own fail-safe.",
 	BindingFault:               "The load reports a fault, so it is stopped.",
 	BindingFailSafe:            "The load's own fail-safe is not confirmed, so it is held at its lowest running level.",
+	BindingGuaranteedDraw:      "Surplus serves another load's guaranteed draw first.",
+	BindingHigherRank:          "Surplus serves a higher-ranked demand first.",
+	BindingSharedRank:          "Surplus is shared with the other loads of its rank.",
+	BindingGiveWay:             "A lower-ranked load has to give way first.",
+	BindingOneChange:           "Another load is started or raised this step.",
 }
 
 // holdWords is how each declared protection a [Hold] names reads in a reason.

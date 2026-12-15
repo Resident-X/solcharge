@@ -1,0 +1,399 @@
+package allocate_test
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/allocate"
+)
+
+var t0 = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+const giveWay = 30 * time.Second
+
+// ev is a continuous load of 1400 W to 7000 W in 100 W steps at the given rank.
+func ev(name string, rank int) allocate.Load {
+	return allocate.Load{Name: name, Rank: rank, FloorW: 1400, MaxW: 7000, StepW: 100, TakesSpare: true}
+}
+
+// hw is an on/off load whose one level, its floor, is 2000 W.
+func hw(name string, rank int) allocate.Load {
+	return allocate.Load{Name: name, Rank: rank, FloorW: 2000, MaxW: 2000, StepW: 2000, TakesSpare: true}
+}
+
+func alloc(poolW float64, loads ...allocate.Load) allocate.Result {
+	r, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay}, allocate.State{}, t0, allocate.Pool{W: poolW, OK: true}, loads)
+	return r
+}
+
+func ceil(t *testing.T, r allocate.Result, i int, want float64) {
+	t.Helper()
+	if got := r.Grants[i].CeilW; math.Abs(got-want) > 1e-6 {
+		t.Errorf("load %d may draw %v W, want %v W", i, got, want)
+	}
+}
+
+// REQ-GUARANTEED-DRAW-FIRST-001.C1: a forced run is
+// fed from the sun before any surplus-only demand, whatever the priorities.
+func TestForcedRunTakesSurplusBeforeAHigherRankedSurplusOnlyDemand(t *testing.T) {
+	// the surplus-only demand ranks first, the forced run second.
+	first := ev("car", 1)
+	forced := hw("water", 2)
+	forced.GuaranteedW, forced.TakesSpare = 2000, false
+	r := alloc(3000, first, forced)
+	ceil(t, r, 1, 2000)
+	ceil(t, r, 0, 0) // 1000 W is left, below the car's floor
+	// Positive: with the forced run's draw covered, 4000 W leaves the car 2000 W.
+	r = alloc(4000, first, forced)
+	ceil(t, r, 0, 2000)
+	// Near-miss and boundary: the car's floor is covered only when the surplus
+	// left after the forced run reaches it.
+	r = alloc(3399, first, forced)
+	ceil(t, r, 0, 0)
+	r = alloc(3400, first, forced)
+	ceil(t, r, 0, 1400)
+	// REQ-GUARANTEED-DRAW-FIRST-001.C3: the waiting demand names that draw.
+	if g := alloc(3399, first, forced).Grants[0]; g.Wait != allocate.WaitGuaranteed || !strings.Contains(g.Why, "water") {
+		t.Errorf("the waiting demand says %v %q, want it to name the water's guaranteed draw", g.Wait, g.Why)
+	}
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C1: surplus below a
+// higher-ranked demand's floor but covering a lower one's goes to the lower:
+// positive below the higher floor, near-miss just above it, boundary at it.
+func TestSmallerLoadFillsInBelowTheHigherFloor(t *testing.T) {
+	car, heater := ev("car", 1), hw("water", 2)
+	car.FloorW = 2500
+	r := alloc(1999, car, heater) // below both floors: nothing runs
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 0)
+	r = alloc(2400, car, heater) // below the car's floor, over the heater's: the heater runs
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 2000)
+	r = alloc(2499, car, heater) // just below the car's floor
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 2000)
+	r = alloc(2500, car, heater) // exactly at the car's floor: the higher rank takes it
+	ceil(t, r, 0, 2500)
+	ceil(t, r, 1, 0)
+	car.MaxW = 2500
+	r = alloc(4500, car, heater) // the car at its maximum leaves the heater its level
+	ceil(t, r, 0, 2500)
+	ceil(t, r, 1, 2000)
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C2: what a higher-ranked demand cannot take passes
+// on: its target reached or idle, at its maximum, held by a protection.
+func TestSurplusAHigherDemandCannotTakePassesOn(t *testing.T) {
+	car, heater := ev("car", 1), hw("water", 2)
+	car.TakesSpare = false // target reached, idle
+	r := alloc(5000, car, heater)
+	ceil(t, r, 1, 2000)
+	// At its maximum: the load takes its maximum and the rest is left.
+	car.TakesSpare, car.MaxW = true, 3000
+	r = alloc(5000, car, heater)
+	ceil(t, r, 0, 3000)
+	ceil(t, r, 1, 2000)
+	r = alloc(4999, car, heater) // just under the maximum plus the heater's level
+	ceil(t, r, 0, 3000)
+	ceil(t, r, 1, 0)
+	// Held off by a protection: it cannot start, so its share passes on.
+	car.MaxW, car.HeldBy = 7000, "is held by its minimum off time"
+	r = alloc(5000, car, heater)
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 2000)
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C1, REQ-UNCOMMANDED-DRAW-001.C2: a load that
+// cannot take surplus but draws is counted at its measured draw, never its
+// command, and shrinks what the others share.
+func TestLoadDrawingOnItsOwnShrinksThePoolByItsMeasuredDraw(t *testing.T) {
+	car, heater := ev("car", 1), hw("water", 2)
+	car.TakesSpare, car.CmdW = false, 2000
+	for _, c := range []struct{ drawW, wantW float64 }{{1200, 2000}, {2800, 2000}} {
+		car.DrawW = c.drawW
+		r := alloc(4800, car, heater)
+		// 4800 less the measured draw leaves 3600 or 2000 W: the heater fits both.
+		ceil(t, r, 1, c.wantW)
+	}
+	car.DrawW = 2800
+	ceil(t, alloc(4799, car, heater), 1, 0) // 4799 - 2800 = 1999 W: just under the heater's level
+	car.DrawW = 1200
+	ceil(t, alloc(3200, car, heater), 1, 2000) // the pool minus the measured 1200 W is exactly 2000 W
+	ceil(t, alloc(3199, car, heater), 1, 0)
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C4: a pool whose site reading has not been
+// paired with every load's measurement starts and raises nothing, and no load
+// gives way on it.
+func TestUnpairedPoolHoldsEveryLoadAtItsCommand(t *testing.T) {
+	car, heater := ev("car", 1), hw("water", 2)
+	car.CmdW, car.DrawW = 3000, 3000
+	r, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay}, allocate.State{}, t0, allocate.Pool{W: 9000}, []allocate.Load{car, heater})
+	ceil(t, r, 0, 3000)
+	ceil(t, r, 1, 0)
+	if r.Grants[1].Wait != allocate.WaitAwaiting {
+		t.Errorf("the load waits for %v, want the awaited measurement", r.Grants[1].Wait)
+	}
+}
+
+// REQ-GUARANTEED-DRAW-FIRST-001.C4: loads holding
+// one rank split spare surplus equally, or by weight, within the load's step;
+// a share a member cannot use goes to the others.
+func TestShareGroupSplitsSpareSurplusByWeight(t *testing.T) {
+	a, b := ev("a", 1), ev("b", 1)
+	r := alloc(4000, a, b) // positive: covers both floors, equal split
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 2000)
+	a.Weight, b.Weight = 3, 1
+	r = alloc(4000, a, b)
+	ceil(t, r, 0, 4000) // b's 1000 W share is below its floor: it does not start, and a takes it
+	ceil(t, r, 1, 0)
+	r = alloc(5600, a, b) // both floors covered: split three to one
+	ceil(t, r, 0, 4200)
+	ceil(t, r, 1, 1400)
+	// Boundary: exactly both floors, equal weights.
+	a.Weight, b.Weight = 0, 0
+	r = alloc(2800, a, b)
+	ceil(t, r, 0, 1400)
+	ceil(t, r, 1, 1400)
+	// A share one member cannot use goes to the other: a is at its maximum.
+	a.MaxW = 2000
+	r = alloc(6000, a, b)
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 4000)
+	// Weights never change guaranteed draw.
+	a.MaxW, a.GuaranteedW, a.Weight, b.Weight = 7000, 1500, 1, 9
+	r = alloc(1500, a, b)
+	ceil(t, r, 0, 1500)
+}
+
+// REQ-START-SUSTAINED-001.C3: a load starts only
+// where the surplus sustains its floor alongside those running, and neither is
+// stopped and started in turn: near-miss covering one floor and less than the
+// other's, boundary exactly both floors.
+func TestSharingARankDoesNotRotateLoads(t *testing.T) {
+	a, b := ev("a", 1), ev("b", 1)
+	a.CmdW, a.DrawW = 1400, 1400
+	// One floor plus less than the other's: the running load keeps it and the
+	// idle one does not start.
+	r := alloc(2799, a, b)
+	ceil(t, r, 0, 2799-2799%100)
+	ceil(t, r, 1, 0)
+	// Exactly both floors: it starts alongside.
+	r = alloc(2800, a, b)
+	ceil(t, r, 0, 1400)
+	ceil(t, r, 1, 1400)
+	// The same near-miss with the roles swapped does not rotate them.
+	a.CmdW, a.DrawW, b.CmdW, b.DrawW = 0, 0, 1400, 1400
+	r = alloc(2799, a, b)
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 2700)
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a start or raise goes ahead
+// one load a step, guaranteed draws first and then by rank.
+func TestRaiseOrderIsGuaranteedDrawThenRank(t *testing.T) {
+	a, b, c := ev("a", 1), ev("b", 2), ev("c", 3)
+	c.GuaranteedW = 1500
+	r := alloc(0, a, b, c)
+	want := []int{2, 0, 1}
+	for i, w := range want {
+		if r.RaiseOrder[i] != w {
+			t.Fatalf("raise order %v, want %v", r.RaiseOrder, want)
+		}
+	}
+	c.CmdW = 1500 // its guaranteed draw is reached: it ranks as the rest do
+	if r = alloc(0, a, b, c); r.RaiseOrder[0] != 0 {
+		t.Errorf("raise order %v, want rank order once guaranteed draws are reached", r.RaiseOrder)
+	}
+}
+
+// REQ-GIVE-WAY-001.C2: surplus that has not persisted for the configured time
+// makes no load give way: positive just over the time, near-miss just under,
+// boundary exactly at it; a dip in between starts it again.
+func TestGiveWayNeedsTheSurplusToPersist(t *testing.T) {
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	lo.CmdW, lo.DrawW = 1400, 1400
+	cfg := allocate.Config{GiveWay: giveWay}
+	var st allocate.State
+	step := func(at time.Time, poolW float64) allocate.Result {
+		var r allocate.Result
+		r, st = allocate.Allocate(cfg, st, at, allocate.Pool{W: poolW, OK: true}, []allocate.Load{hi, lo})
+		return r
+	}
+	r := step(t0, 2000) // the higher demand now has its floor covered by the lower load's surplus
+	ceil(t, r, 1, 1400)
+	if r.Grants[0].Wait != allocate.WaitGiveWay || !strings.Contains(r.Grants[0].Why, "lo") {
+		t.Errorf("the higher demand says %v %q, want it to name the load that gives way", r.Grants[0].Wait, r.Grants[0].Why)
+	}
+	ceil(t, step(t0.Add(giveWay-time.Second), 2000), 1, 1400) // near-miss: just under the time
+	ceil(t, step(t0.Add(giveWay), 2000), 1, 0)                // boundary: exactly the time
+	// A dip below the higher floor ends the pending give-way: the timer starts again.
+	step(t0.Add(giveWay+time.Second), 1000)
+	ceil(t, step(t0.Add(giveWay+2*time.Second), 2000), 1, 1400)
+	ceil(t, step(t0.Add(2*giveWay+2*time.Second), 2000), 1, 0)
+}
+
+// REQ-GIVE-WAY-001.C1: a lower-ranked load a protection holds is still named
+// as what the higher-ranked demand waits for, and the demand waits.
+func TestHigherDemandNamesTheProtectionThatHoldsTheLowerLoad(t *testing.T) {
+	hi, lo := ev("hi", 1), hw("water", 2)
+	lo.CmdW, lo.DrawW, lo.HeldBy = 2000, 2000, "is held by its minimum on time, which has to pass before it is stopped, until 12:10:00 UTC on 1 Jun"
+	cfg := allocate.Config{GiveWay: 0}
+	r, _ := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 2000, OK: true}, []allocate.Load{hi, lo})
+	if g := r.Grants[0]; g.Wait != allocate.WaitGiveWay || !strings.Contains(g.Why, "minimum on time") {
+		t.Errorf("the waiting demand says %v %q, want the minimum on time named", g.Wait, g.Why)
+	}
+}
+
+// REQ-GIVE-WAY-001: a load above its ceiling gives
+// way only for a higher-ranked demand that wants more; otherwise its own
+// control judges it.
+func TestNoGiveWayWhenNothingAboveWantsTheSurplus(t *testing.T) {
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	hi.TakesSpare = false
+	lo.CmdW, lo.DrawW = 3000, 3000
+	r := alloc(1500, hi, lo)
+	ceil(t, r, 1, 3000)
+}
+
+// REQ-CAP-REDUCTION-001.C3: surplus-drawn power is
+// reduced before guaranteed draw, and within each the lowest-ranked demand's
+// load first. The lowest-ranked load is not the largest.
+func TestReductionsFollowRank(t *testing.T) {
+	reduce := func(r allocate.Result) []bool {
+		var out []bool
+		for _, g := range r.Grants {
+			out = append(out, g.Reduce)
+		}
+		return out
+	}
+	big, mid, small := ev("big", 1), ev("mid", 2), ev("small", 3)
+	big.CmdW, mid.CmdW, small.CmdW = 6000, 3000, 1800
+	// Surplus-drawn power above floors: the lowest rank, not the largest, first.
+	got := reduce(alloc(0, big, mid, small))
+	if got[0] || got[1] || !got[2] {
+		t.Errorf("reducible now %v, want only the lowest-ranked load", got)
+	}
+	// Once it is at its floor with nothing above, the next rank above is next.
+	small.CmdW = 1400
+	small.GuaranteedW = 1400 // its guaranteed draw is all it draws
+	got = reduce(alloc(0, big, mid, small))
+	if got[0] || !got[1] || got[2] {
+		t.Errorf("reducible now %v, want the middle load: guaranteed draw is reduced last", got)
+	}
+	// Surplus-drawn and guaranteed draw both exist: surplus-drawn goes first
+	// even in a higher-ranked load.
+	mid.CmdW, mid.GuaranteedW = 1400, 1400
+	big.CmdW = 3000
+	got = reduce(alloc(0, big, mid, small))
+	if !got[0] || got[1] || got[2] {
+		t.Errorf("reducible now %v, want the surplus-drawn load before any guaranteed draw", got)
+	}
+}
+
+// REQ-ENTITLEMENT-OWN-LOAD-001.C1: while one load draws on its grid allowance,
+// a surplus-only load is offered no part of it, used or not.
+func TestAllowanceIsNotBorrowedBySurplusOnlyLoad(t *testing.T) {
+	owner, other := ev("owner", 2), ev("other", 1)
+	owner.GuaranteedW = 1500
+	owner.CmdW, owner.DrawW = 1500, 1500
+	r := alloc(0, other, owner) // no surplus at all: the allowance is import
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 1500)
+	// Unused: the owner has not started; the allowance is still not offered.
+	owner.CmdW, owner.DrawW = 0, 0
+	r = alloc(1399, other, owner)
+	ceil(t, r, 0, 0)
+	// With 1500 W of surplus, the owner's guaranteed draw takes it first, even
+	// at the lower rank.
+	r = alloc(1500, other, owner)
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 1500)
+}
+
+// REQ-CAP-REDUCTION-001.C2, REQ-CAP-REDUCTION-001.C3,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a reduction waits only for a
+// load that can be lowered now. Whichever tier the lowest-ranked load's draw
+// falls in (surplus-drawn above its floor, surplus-drawn at its floor,
+// guaranteed draw), a load that cannot be reduced is not the one waited for, and
+// the next reducible rank above reduces; the decision is the same on every
+// repeat of the same loads.
+func TestReductionNeverWaitsForALoadThatCannotBeReduced(t *testing.T) {
+	reduce := func(loads ...allocate.Load) []bool {
+		r1 := alloc(0, loads...)
+		r2 := alloc(0, loads...)
+		var out []bool
+		for i, g := range r1.Grants {
+			if g.Reduce != r2.Grants[i].Reduce {
+				t.Errorf("a repeat on the same loads changes load %d's reduction", i)
+			}
+			out = append(out, g.Reduce)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		tier func(*allocate.Load)
+	}{
+		{"surplus-drawn above its floor", func(l *allocate.Load) { l.CmdW = 3000 }},
+		{"surplus-drawn at its floor", func(l *allocate.Load) { l.CmdW = 1400 }},
+		{"guaranteed draw", func(l *allocate.Load) { l.CmdW, l.GuaranteedW = 1400, 1400 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			high, low := ev("high", 1), ev("low", 2)
+			c.tier(&high)
+			c.tier(&low)
+			if got := reduce(high, low); got[0] || !got[1] {
+				t.Errorf("both reducible: %v, want only the lowest-ranked load", got)
+			}
+			low.CannotReduce = true // lost, unavailable or faulted, at its last command
+			if got := reduce(high, low); !got[0] {
+				t.Errorf("the lowest-ranked load cannot be reduced: %v, want the higher rank to reduce", got)
+			}
+		})
+	}
+	// Nothing that draws can be reduced: nobody waits.
+	high, low := ev("high", 1), ev("low", 2)
+	high.CmdW, low.CmdW = 3000, 3000
+	high.CannotReduce, low.CannotReduce = true, true
+	if got := reduce(high, low); !got[0] || !got[1] {
+		t.Errorf("no load can be reduced: %v, want none waited for", got)
+	}
+}
+
+// REQ-CAP-REDUCTION-001.C3: near-miss and boundary of a protection hold. The
+// lowest-ranked load held at its floor cannot be lowered, so the rank above
+// reduces; one watt above its floor it can be, and it is the one waited for.
+func TestReductionWaitsForAHeldLoadOnlyAboveItsFloor(t *testing.T) {
+	high, low := ev("high", 1), ev("low", 2)
+	high.CmdW = 3000
+	low.HeldBy = "is held by a protection"
+	low.CmdW = low.FloorW
+	if r := alloc(0, high, low); !r.Grants[0].Reduce || r.Grants[1].Reduce {
+		t.Errorf("held at its floor: reduce %v %v, want the higher rank", r.Grants[0].Reduce, r.Grants[1].Reduce)
+	}
+	low.CmdW = low.FloorW + 1
+	if r := alloc(0, high, low); r.Grants[0].Reduce || !r.Grants[1].Reduce {
+		t.Errorf("held one watt above its floor: reduce %v %v, want the lowest rank", r.Grants[0].Reduce, r.Grants[1].Reduce)
+	}
+}
+
+// REQ-GIVE-WAY-001.C1: a load that cannot be lowered now (lost, unavailable or
+// faulted) cannot give way, so no demand is told to wait for it; the same
+// load, reducible, is named.
+func TestNoDemandWaitsForALoadThatCannotGiveWay(t *testing.T) {
+	for _, cannot := range []bool{false, true} {
+		hi, lo := ev("hi", 1), hw("water", 2)
+		lo.CmdW, lo.DrawW, lo.CannotReduce = 2000, 2000, cannot
+		r, _ := allocate.Allocate(allocate.Config{GiveWay: 0}, allocate.State{}, t0, allocate.Pool{W: 2000, OK: true}, []allocate.Load{hi, lo})
+		g := r.Grants[0]
+		named := g.Wait == allocate.WaitGiveWay && strings.Contains(g.Why, "water")
+		if named == cannot {
+			t.Errorf("cannot give way %v: the demand says %v %q", cannot, g.Wait, g.Why)
+		}
+	}
+}

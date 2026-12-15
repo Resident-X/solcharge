@@ -1,0 +1,24 @@
+id: EVD-SOL-MULTI-LOAD-ALLOCATOR-C3-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-ALLOCATOR.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T18:47:05.459183Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/allocate/allocate_test.go::TestGiveWayNeedsTheSurplusToPersist,TestHigherDemandNamesTheProtectionThatHoldsTheLowerLoad,TestNoGiveWayWhenNothingAboveWantsTheSurplus,TestReductionsFollowRank,TestAllowanceIsNotBorrowedBySurplusOnlyLoad,TestReductionNeverWaitsForALoadThatCannotBeReduced,TestReductionWaitsForAHeldLoadOnlyAboveItsFloor,TestNoDemandWaitsForALoadThatCannotGiveWay
+    - internal/core/allocation_test.go::TestGivingWayRespectsDeviceProtections,TestImportCutWaitsForItsTurnButTheImportLimitNeverDoes
+    - internal/core/demand/demand_test.go::TestAllowancesDoNotAddAndTheNextDemandTakesOverAtItsRank
+    - internal/loop/rankchange_test.go::TestLoadContinuesAtTheNextDemandsRankWhenItsFirstReachesItsTarget
+    - internal/loop/lostbound_test.go::TestLostLoadAtItsHighCommandBoundsTheOtherLoadsGrants
+    - internal/loop/quiet_test.go::TestReductionDoesNotWaitForALostLowestRankedLoad
+    - internal/load/lostcount_test.go::TestLostLoadCountedAlikeByCoreAndGateOnEveryPath,TestLostLoadOfUnknownCommandNeedsAFreshDrawToCountBelowItsCeiling
+    - internal/load/restart_test.go::TestLostLoadCountsAtLastCommandUntilItsFailSafeTime
+  artifact_version: 7b18759c09f9242f2bdf2f5093f82108c215e491
+attested_by: crun-48f9bf71ce8664e3
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR.C3
+    type: satisfies

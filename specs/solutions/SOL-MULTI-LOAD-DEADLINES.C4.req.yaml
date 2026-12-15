@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-DEADLINES.C4
+type: criterion
+title: Deadline demands on two loads are met in priority order, urgent demands first, at the decision boundary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In virtual time at the decision boundary, with a continuous and an on/off load whose demands interleave in the priority list, demands are served in priority order, with an urgent demand (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST) taking surplus ahead of every non-urgent demand on either load and among urgent demands by priority, and each deadline demand reaches its target by its deadline whenever the loads' limits allow (positive); a deadline the limits cannot allow is recorded missed naming its binding constraint (near-miss); and a deadline that the limits just allow is met (boundary). A deadline demand on an on/off load that has just stopped has a latest start that allows for the load's declared minimum off time, so it starts early enough to reach its target (REQ-LATEST-START-001.C3 for the discrete shape). Out of scope: the benchmark's multi-load scenarios, on which the benchmark leaf proves the same statement.
+links:
+  - target: SOL-MULTI-LOAD-DEADLINES
+    type: criterion-of

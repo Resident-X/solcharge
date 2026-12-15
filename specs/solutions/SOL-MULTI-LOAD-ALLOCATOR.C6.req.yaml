@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-ALLOCATOR.C6
+type: criterion
+title: A configuration describing several controlled loads is read for every load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Given an installation configuration file that describes two or more controlled loads, each load is read, checked and refused or accepted by the same rules as a single load, and a file with no problem is read into the decision core's configuration for every load it describes: a second load is no longer refused for want of surplus sharing. Positive: a file of two loads, each with a supported device type, its own draw measurement and usable values, is accepted and both loads reach the decision core. Near-miss: the same file with one load lacking its own draw measurement is refused naming that load's place in the file, the first load unaffected. Boundary: exactly one load is read as before, and a file whose standing policy lists a demand for a load the file does not describe is refused naming the entry. Proven through the configuration given and what is reported or refused (a file read by the program's own configuration entry point). Out of scope: device types served through a device profile.
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR
+    type: criterion-of

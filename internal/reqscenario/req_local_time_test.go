@@ -8,22 +8,43 @@ import (
 	rs "github.com/Resident-X/solcharge/internal/reqscenario"
 )
 
-// REQ-LOCAL-TIME-001.C1: a demand window keeps its wall-clock times across a
-// clock change. A run in the zone Europe/London, started before the change and
-// spanning it in both directions, gives a window of 06:00 to 09:30 local on
-// the change day its local-time meaning, for a scheduled forced run and for a
-// standing demand alike. Positive: on at 06:00 local at the demanded power.
-// Near-miss: off at 05:59:59 local, and at the instants the window's edges would fall
-// if the offset in force before the change still applied, as the local-time
-// meaning says (off for the start edge after the clock goes back, off for
-// the end edge after it goes forward). Boundary: on at 09:29:59 and off at 09:30 local.
-func TestAWindowKeepsItsWallClockTimesAcrossAClockChange(t *testing.T) {
+// localWindow is a window as the owner states it: its days, local from and
+// until, and the local interval it makes on the change day (the start may
+// lie on the evening before it).
+type localWindow struct {
+	days        []string
+	from, until string
+	// the window's local edges as offsets from local midnight of the change
+	// day, so a past-midnight window starts at a negative offset.
+	startOff, endOff time.Duration
+}
+
+// changeCase is one direction of the clock change in Europe/London, with the
+// rig started before the window's start.
+type changeCase struct {
+	name     string
+	day      [3]int // the change day, local
+	preShift time.Duration
+}
+
+var londonChanges = []changeCase{
+	{"forward (spring)", [3]int{2027, 3, 28}, 0},
+	{"back (autumn)", [3]int{2027, 10, 31}, time.Hour},
+}
+
+// proveWindow runs the window as a scheduled forced run and as a standing
+// demand across the change and checks, at each edge, a positive, a near-miss
+// and a boundary probe against the window's local-time meaning. The probes
+// include the instants each edge would fall if the offset in force before the
+// change still applied, and the case fails unless at least one of them tells
+// the local-time meaning from that offset's.
+func proveWindow(t *testing.T, w localWindow, rigStart func(c changeCase) time.Time) {
 	london, err := time.LoadLocation("Europe/London")
 	if err != nil {
 		t.Skip("no zone database")
 	}
 	const demanded = 3000.0
-	window := rs.Window{Days: []string{"sun"}, From: "06:00", Until: "09:30", PowerW: demanded}
+	window := rs.Window{Days: w.days, From: w.from, Until: w.until, PowerW: demanded}
 	kinds := []struct {
 		name  string
 		setup func(rs.Setup) rs.Setup
@@ -31,64 +52,65 @@ func TestAWindowKeepsItsWallClockTimesAcrossAClockChange(t *testing.T) {
 		{"scheduled forced run", func(s rs.Setup) rs.Setup { s.ScheduledRuns = []rs.Window{window}; return s }},
 		{"standing demand", func(s rs.Setup) rs.Setup { s.StandingDemands = []rs.Window{window}; return s }},
 	}
-	changes := []struct {
-		name     string
-		start    time.Time // before the change, a day earlier than it in UTC
-		day      [3]int
-		forward  bool
-		preShift time.Duration // the offset in force before the change
-	}{
-		{"forward (spring)", time.Date(2027, 3, 27, 23, 0, 0, 0, time.UTC), [3]int{2027, 3, 28}, true, 0},
-		{"back (autumn)", time.Date(2027, 10, 30, 23, 0, 0, 0, time.UTC), [3]int{2027, 10, 31}, false, time.Hour},
-	}
 	for _, k := range kinds {
-		for _, c := range changes {
+		for _, c := range londonChanges {
 			t.Run(k.name+", "+c.name, func(t *testing.T) {
-				local := func(h, m, s int) time.Time {
-					return time.Date(c.day[0], time.Month(c.day[1]), c.day[2], h, m, s, 0, london)
+				start := rigStart(c)
+				pre := time.FixedZone("pre", int(c.preShift/time.Second))
+				// at returns the instant the wall clock of zone z reads the
+				// offset from local midnight of the change day.
+				at := func(z *time.Location, off time.Duration, sec int) time.Time {
+					// Wall-clock arithmetic: time.Date normalises the seconds.
+					return time.Date(c.day[0], time.Month(c.day[1]), c.day[2], 0, 0, int((off+time.Duration(sec)*time.Second)/time.Second), 0, z)
 				}
-				// The window's local meaning, and the meaning a run that held
-				// the offset in force before the change would give.
-				inLocal := func(at time.Time) bool {
-					l := at.In(london)
-					m := l.Hour()*60 + l.Minute()
-					return m >= 6*60 && m < 9*60+30
+				// The interval a zone's clock makes of the window.
+				in := func(z *time.Location, instant time.Time) bool {
+					return !instant.Before(at(z, w.startOff, 0)) && instant.Before(at(z, w.endOff, 0))
 				}
-				inPre := func(at time.Time) bool {
-					l := at.In(time.FixedZone("pre", int(c.preShift/time.Second)))
-					m := l.Hour()*60 + l.Minute()
-					return m >= 6*60 && m < 9*60+30
-				}
-				preEdge := func(h, m, sec int) time.Time {
-					return time.Date(c.day[0], time.Month(c.day[1]), c.day[2], h, m, sec, 0, time.FixedZone("pre", int(c.preShift/time.Second)))
-				}
-				probes := []struct {
+				type probe struct {
 					name string
 					at   time.Time
 					on   bool
-				}{
-					{"05:59:59 local", local(5, 59, 59), false},
-					{"06:00 local", local(6, 0, 0), true},
-					{"09:29:59 local", local(9, 29, 59), true},
-					{"09:30 local", local(9, 30, 0), false},
-					{"the pre-change equivalent of 06:00", preEdge(6, 0, 0), inLocal(preEdge(6, 0, 0))},
-					{"the pre-change equivalent of 09:29:59", preEdge(9, 29, 59), inLocal(preEdge(9, 29, 59))},
 				}
+				edges := []struct {
+					name string
+					off  time.Duration
+					sec  int
+				}{
+					{"start-1s", w.startOff, -1}, {"start", w.startOff, 0},
+					{"end-1s", w.endOff, -1}, {"end", w.endOff, 0},
+				}
+				var probes []probe
 				discriminating := 0
-				for _, p := range probes[4:] {
-					if inPre(p.at) != inLocal(p.at) {
+				for _, e := range edges {
+					l := at(london, e.off, e.sec)
+					probes = append(probes, probe{e.name + " local", l, in(london, l)})
+					p := at(pre, e.off, e.sec)
+					probes = append(probes, probe{"the pre-change equivalent of " + e.name, p, in(london, p)})
+					if in(pre, p) != in(london, p) {
 						discriminating++
 					}
 				}
 				if discriminating == 0 {
 					t.Fatal("no probe tells the local-time meaning from the pre-change offset's")
 				}
+				// The edges the scenario pins: off before the start, on at it,
+				// on one second before the end, off at it.
+				want := map[string]bool{"start-1s local": false, "start local": true, "end-1s local": true, "end local": false}
+				for _, p := range probes {
+					if exp, ok := want[p.name]; ok && exp != p.on {
+						t.Fatalf("setup: %s is %v in the local meaning, want %v", p.name, p.on, exp)
+					}
+				}
 				sort.SliceStable(probes, func(i, j int) bool { return probes[i].at.Before(probes[j].at) })
 
-				r := rs.New(t, k.setup(rs.Setup{Zone: "Europe/London", Start: c.start, MeterEvery: 30 * time.Second}))
+				r := rs.New(t, k.setup(rs.Setup{Zone: "Europe/London", Start: start, MeterEvery: 30 * time.Second}))
 				step := r.Params().StepW
 				for _, p := range probes {
-					r.Run(p.at.Sub(c.start) - r.Elapsed())
+					if p.at.Before(start) {
+						t.Fatalf("probe %s precedes the run's start", p.name)
+					}
+					r.Run(p.at.Sub(start) - r.Elapsed())
 					got := r.LevelW()
 					if p.on && (got < demanded || got >= demanded+step) {
 						t.Errorf("%s (%s): the load is commanded at %v W, want the demanded %v W", p.name, p.at.UTC().Format("15:04:05 UTC"), got, demanded)
@@ -100,4 +122,54 @@ func TestAWindowKeepsItsWallClockTimesAcrossAClockChange(t *testing.T) {
 			})
 		}
 	}
+}
+
+// dayBefore23 starts the rig at 23:00 UTC the day before the change day.
+func dayBefore23(c changeCase) time.Time {
+	return time.Date(c.day[0], time.Month(c.day[1]), c.day[2]-1, 23, 0, 0, 0, time.UTC)
+}
+
+// REQ-LOCAL-TIME-001.C1: a demand window keeps its wall-clock times across a
+// clock change. A run in the zone Europe/London, started before the change and
+// spanning it in both directions, gives a window of 06:00 to 09:30 local on
+// the change day its local-time meaning, for a scheduled forced run and for a
+// standing demand alike. Positive: on at 06:00 local at the demanded power.
+// Near-miss: off at 05:59:59 local, and at the instants the window's edges would fall
+// if the offset in force before the change still applied, as the local-time
+// meaning says (off for the start edge after the clock goes back, off for
+// the end edge after it goes forward). Boundary: on at 09:29:59 and off at 09:30 local.
+func TestAWindowKeepsItsWallClockTimesAcrossAClockChange(t *testing.T) {
+	proveWindow(t, localWindow{
+		days: []string{"sun"}, from: "06:00", until: "09:30",
+		startOff: 6 * time.Hour, endOff: 9*time.Hour + 30*time.Minute,
+	}, dayBefore23)
+}
+
+// REQ-LOCAL-TIME-001.C1: a window that starts before the change instant and
+// ends after it (00:30 to 03:00 local on the change day) starts and ends at
+// those local times in both directions, for a scheduled forced run and a
+// standing demand. Positive: on at 00:30 and off at 03:00 local. Near-miss:
+// off at 00:29:59 local, and at the instants the edges would fall under the
+// pre-change offset. Boundary: on at 02:59:59 local and off at 03:00 local.
+func TestAWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd(t *testing.T) {
+	proveWindow(t, localWindow{
+		days: []string{"sun"}, from: "00:30", until: "03:00",
+		startOff: 30 * time.Minute, endOff: 3 * time.Hour,
+	}, dayBefore23)
+}
+
+// REQ-LOCAL-TIME-001.C1: a window that starts the evening before the change
+// day and runs past midnight (sat 23:00 to 02:30 local) belongs to the day it
+// starts and ends at 02:30 local after the change, in both directions, for a
+// scheduled forced run and a standing demand. Positive: on at 23:00 and off
+// at 02:30 local. Near-miss: off at 22:59:59 local, and at the instants the
+// edges would fall under the pre-change offset. Boundary: on at 02:29:59 local
+// and off at 02:30 local.
+func TestAPastMidnightWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd(t *testing.T) {
+	proveWindow(t, localWindow{
+		days: []string{"sat"}, from: "23:00", until: "02:30",
+		startOff: -time.Hour, endOff: 2*time.Hour + 30*time.Minute,
+	}, func(c changeCase) time.Time {
+		return time.Date(c.day[0], time.Month(c.day[1]), c.day[2]-1, 20, 0, 0, 0, time.UTC)
+	})
 }

@@ -30,6 +30,9 @@ type Behaviour struct {
 	// reducing its draw is engaged, which a command passed under the binding
 	// "alternative-reduction" does; it is honoured whatever the load refuses.
 	AlternativeW float64
+	// EnergyMeter makes every report carry the load's cumulative energy in
+	// watt-hours, the integral of the draw it truly has, counted from start.
+	EnergyMeter bool
 }
 
 // cmdAt is the level the load follows from a moment on.
@@ -67,6 +70,11 @@ type body struct {
 	satisfied bool
 	// alt: the alternative means is engaged by the latest command passed.
 	alt bool
+	// fault: the load reports a fault.
+	fault bool
+	// energyWh is the energy the load has drawn up to energyAt.
+	energyWh float64
+	energyAt time.Time
 }
 
 // Delivery is one command the load received, and when.
@@ -160,11 +168,36 @@ func (m *Simulated) Report() load.Report {
 	rep := load.Report{Available: m.avail, Link: m.start.Add(-time.Hour), FailSafeArmed: m.start.Add(-time.Hour),
 		Device: "simulated", LastReport: t, Refused: m.refuse, Satisfied: m.satisfied}
 	rep.Draw = site.Reading{Value: m.drawAt(r), Received: r}
+	rep.Fault = m.fault
+	if m.b.EnergyMeter {
+		m.advanceEnergy(t)
+		rep.Energy = site.Reading{Value: m.energyWh, Received: t}
+	}
 	rep.RunState = protect.Stopped
 	if rep.Draw.Value > 0 {
 		rep.RunState = protect.Running
 	}
 	return rep
+}
+
+// advanceEnergy integrates the true draw up to t in steps of a second, each
+// at the draw at its start.
+func (m *Simulated) advanceEnergy(t time.Time) {
+	if m.energyAt.IsZero() {
+		m.energyAt = m.start
+	}
+	for m.energyAt.Before(t) {
+		step := min(time.Second, t.Sub(m.energyAt))
+		m.energyWh += m.drawAt(m.energyAt) * step.Hours()
+		m.energyAt = m.energyAt.Add(step)
+	}
+}
+
+// Fault makes the load report a fault, or no longer.
+func (m *Simulated) Fault(fault bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fault = fault
 }
 
 // DrawW is what the load draws, as a device of the simulated site.
