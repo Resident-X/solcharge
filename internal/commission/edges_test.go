@@ -73,11 +73,11 @@ func (e edge) judge(t *testing.T, rec commission.Record) {
 // REQ-COMMISSIONING-CHECK-001.C1: a step's response is followed when the draw
 // at the first reading taken once the response time has passed is within the
 // resolution of the commanded level, and a response that completes exactly at
-// the response time counts as within it. The report interval is set short so a
-// late response is told from an on-time one to the nearest 2 s reading, and the
-// response time is stated in a fraction of a second so no reading falls on the
-// very instant it completes; the check resolves a response to one reading, so a
-// response late by less than that can still pass, and is not what this proves.
+// the response time counts as within it. The report interval is 2 s and the
+// stated response time a whole multiple of it, so the reading taken at the
+// instant the response completes is the one the check reads: a response
+// half an interval late is stale at that reading and fails, whereas a bound
+// that excluded the instant or drifted by an interval would pass it.
 func TestResponseTimeEdges(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs a full check over a real OCPP link for each case, over 1s on a CI runner; runs in the daily full run and on demand")
@@ -85,12 +85,12 @@ func TestResponseTimeEdges(t *testing.T) {
 	at := func(d time.Duration) func(*simcp.ChargePoint) {
 		return func(cp *simcp.ChargePoint) { cp.SetSlowResponse(d) }
 	}
-	edits := append(stated("    response_time: 10500ms\n"), tuned("report_interval: 2s")...)
+	edits := append(stated("    response_time: 10s\n"), tuned("report_interval: 2s")...)
 	for _, c := range []edge{
 		{name: "positive: well within the stated response time", edits: edits, set: at(4 * time.Second)},
-		{name: "boundary: exactly the stated response time", edits: edits, set: at(10500 * time.Millisecond)},
-		{name: "near-miss: one report interval past it", edits: edits, set: at(12500 * time.Millisecond),
-			want: commission.KindSlowResponse, says: []string{"response time of 10.5s", "response_time"}},
+		{name: "boundary: exactly the stated response time", edits: edits, set: at(10 * time.Second)},
+		{name: "near-miss: half a report interval past it", edits: edits, set: at(10500 * time.Millisecond),
+			want: commission.KindSlowResponse, says: []string{"response time of 10s", "response_time"}},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.judge(t, c.run(t)) })
 	}
@@ -101,7 +101,8 @@ func TestResponseTimeEdges(t *testing.T) {
 // off by exactly the resolution passes and one off by more fails naming the
 // measured value and the key to state. The declared resolution is 0.5 A, so a
 // charger rounding down to whole amps is off by exactly it on the half-amp
-// steps, and one rounding down to 1.5 A steps by twice it.
+// steps, and one rounding down to 1.2 A steps is off by up to 0.8 A (184 W),
+// 69 W over it.
 func TestResolutionEdges(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs a full check over a real OCPP link for each case, over 1s on a CI runner; runs in the daily full run and on demand")
@@ -113,7 +114,7 @@ func TestResolutionEdges(t *testing.T) {
 	for _, c := range []edge{
 		{name: "positive: as declared", edits: tuned(), set: coarse(0.5)},
 		{name: "boundary: off by exactly the resolution", edits: tuned(), set: coarse(1)},
-		{name: "near-miss: off by more than the resolution", edits: tuned(), set: coarse(1.5),
+		{name: "near-miss: off by more than the resolution", edits: tuned(), set: coarse(1.2),
 			want: commission.KindCoarseResolution, says: []string{"resolution_a", "within the resolution of 115 W"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -127,25 +128,35 @@ func TestResolutionEdges(t *testing.T) {
 					t.Errorf("no step was off by exactly the resolution of %g W: %+v", tol, rec.Steps)
 				}
 			}
+			if c.name[:9] == "near-miss" {
+				worst := 0.0
+				for _, s := range rec.Steps {
+					worst = math.Max(worst, math.Abs(s.MeasuredW-s.ExpectedW))
+				}
+				if worst <= tol || worst > tol+100 {
+					t.Errorf("the worst step is off by %g W, want just over the resolution of %g W", worst, tol)
+				}
+			}
 		})
 	}
 }
 
 // REQ-COMMISSIONING-CHECK-001.C7: the change in the load's reported draw
 // agrees with the change at the site when they differ by no more than the
-// configured tolerance. The simulated site counts 0.7 of the draw, so the
-// largest step (9 A, 2070 W) disagrees by 621 W: a tolerance above it passes,
-// exactly it passes and one watt under it fails naming the disagreement.
+// configured tolerance. The simulated site counts half of the draw, so the
+// largest step (9 A, 2070 W) disagrees by 0.5 of it, 1035 W, exactly: a
+// tolerance above it passes, exactly it passes and one watt under it fails
+// naming the disagreement.
 func TestSiteAgreementEdges(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs a full check over a real OCPP link for each case, over 1s on a CI runner; runs in the daily full run and on demand")
 	}
-	site := func(cp *simcp.ChargePoint) { cp.SetDrawAtSite(0.7) }
+	site := func(cp *simcp.ChargePoint) { cp.SetDrawAtSite(0.5) }
 	for _, c := range []edge{
-		{name: "positive: inside the tolerance", edits: tuned("commission_site_tolerance_w: 700"), set: site},
-		{name: "boundary: exactly the tolerance", edits: tuned("commission_site_tolerance_w: 621"), set: site},
-		{name: "near-miss: one watt past the tolerance", edits: tuned("commission_site_tolerance_w: 620"), set: site,
-			want: commission.KindSiteDisagrees, says: []string{"further apart than the configured 620 W"}},
+		{name: "positive: inside the tolerance", edits: tuned("commission_site_tolerance_w: 1100"), set: site},
+		{name: "boundary: exactly the tolerance", edits: tuned("commission_site_tolerance_w: 1035"), set: site},
+		{name: "near-miss: one watt past the tolerance", edits: tuned("commission_site_tolerance_w: 1034"), set: site,
+			want: commission.KindSiteDisagrees, says: []string{"further apart than the configured 1034 W"}},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.judge(t, c.run(t)) })
 	}
