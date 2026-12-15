@@ -89,9 +89,13 @@ tasks:
         ln -sfn "$cache" .staircase/models
 
   sc:index:
-    desc: Rebuild the graph index from specs/ (after a pull or a hand edit)
+    desc: Rebuild the graph index from specs/ and validate the graph (after a pull or a hand edit)
+    # Validation runs here rather than in CI (DEC-CI-GITHUB-HOSTED-RUNNERS): the engine comes from a private module
+    # CI does not install, and two pull requests that are each valid can merge into an invalid graph, which the
+    # next pull of main then reports.
     cmds:
       - ./engine/staircase build ./{{.SPECS_DIR}}
+      - ./engine/staircase validate ./{{.SPECS_DIR}}
 
   sc:init:
     desc: Bootstrap a fresh clone (binary, skills, embedder, index, git hooks)

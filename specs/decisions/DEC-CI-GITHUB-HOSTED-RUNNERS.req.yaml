@@ -22,6 +22,8 @@ rationale: |
 
   ## Consequences
   The check tasks must not depend on anything installed only on the owner's machines. A darwin/arm64 test failure is fixed through the maintenance lane like any red scheduled run.
+
+  Graph validation does not run in CI: the engine is installed from a private module, and CI installs only from public sources with no secret. It runs with every rebuild of the graph index, which follows every pull, so a graph that two individually valid pull requests broke when merged is reported on the next pull of main.
 options_considered:
   - option: GitHub-hosted Linux amd64 runner for pull requests with a darwin/arm64 vet and build; Linux amd64 and macOS arm64 runners for the scheduled full run
     reason_rejected: ""
