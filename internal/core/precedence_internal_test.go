@@ -7,11 +7,48 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
+var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+
+// kindLimits are every kind's limit numbers, the registry the table is checked
+// against; a kind adds its own here.
+var kindLimits = map[Kind][]limitKey{
+	KindContinuous: func() (keys []limitKey) {
+		for _, l := range continuous.Limits() {
+			keys = append(keys, continuousLimit(l))
+		}
+		return keys
+	}(),
+}
+
+// testCfg is a continuous-shaped configuration with a 1400 W floor and a
+// 5000 W import limit, for the controllers these tests stand in for.
+func testCfg() Config {
+	return Config{
+		Site: site.Config{Grid: site.Bounds{MaxAge: 60 * time.Second, Min: -30000, Max: 30000}, MaxGap: 12 * time.Second,
+			Smooth: 30 * time.Second},
+		Load: Load{FloorW: 1400, Draw: site.Bounds{MaxAge: 30 * time.Second, Min: -50, Max: 10800}},
+		Control: continuous.Config{MaxW: 7400, StepW: 100, ResponseTime: 10 * time.Second, ToleranceW: 300,
+			CapTime: 30 * time.Second, CapInterval: 30 * time.Second},
+		ImportLimitW: 5000, StaleGrace: 2 * time.Minute, LossBound: time.Minute,
+	}
+}
+
+// freshAt is a tick's inputs with every measurement received at now, for an
+// available load drawing loadW.
+func freshAt(now time.Time, gridW, loadW float64) Inputs {
+	r := func(w float64) site.Reading { return site.Reading{Value: w, Received: now} }
+	return Inputs{Site: site.Inputs{Grid: r(gridW), PV: r(4000)}, LoadDraw: r(loadW), Available: true,
+		LastReport: now, FailSafeConfirmed: true}
+}
+
 // DEC-CORE-PER-KIND-CONTROLLER: every binding the core can report has an
-// entry in the one precedence table, and every entry names a documented
-// binding, so a binding added without its entry (or the reverse) fails here.
+// entry in the one precedence table, and every entry that names a binding
+// names a documented one, so a binding added without its entry (or the
+// reverse) fails here.
 func TestEveryBindingHasAPrecedenceEntry(t *testing.T) {
 	documented := Bindings()
 	for _, b := range documented {
@@ -20,32 +57,52 @@ func TestEveryBindingHasAPrecedenceEntry(t *testing.T) {
 		}
 	}
 	for _, e := range precedence {
-		if !slices.Contains(documented, e.binding) {
+		if e.binding != "" && !slices.Contains(documented, e.binding) {
 			t.Errorf("table entry %d names %q, which is not a documented binding", e.rule, e.binding)
 		}
 	}
 }
 
+// DEC-CORE-PER-KIND-CONTROLLER: no rule overrides a command outside the
+// table, so every rule has an entry, and one that overrides without naming a
+// constraint sits in the hard-limits phase where the limit caps it.
+func TestEveryRuleHasAnEntryAndUnnamedOverridesAreLimitsPhase(t *testing.T) {
+	for id := ruleLost; id < ruleEnd; id++ {
+		if !slices.ContainsFunc(precedence, func(e entry) bool { return e.rule == id }) {
+			t.Errorf("rule %d has no entry in the precedence table", id)
+		}
+	}
+	for _, e := range precedence {
+		if e.binding == "" && e.phase != phaseLimits {
+			t.Errorf("rule %d overrides a command without a binding outside the hard-limits phase", e.rule)
+		}
+	}
+}
+
 // DEC-CORE-PER-KIND-CONTROLLER: a limit a controller reports has a binding,
-// never a silently unnamed one: every limit of the continuous controller
-// resolves through the table, and one with no entry is refused loudly.
+// never a silently unnamed one. Every limit of every kind has exactly one
+// entry, every controller entry belongs to a limit of a kind, and one with no
+// entry is refused loudly.
 func TestEveryControllerLimitHasABinding(t *testing.T) {
-	limits := continuous.Limits()
-	for i, l := range limits {
-		if int(l) != i+1 {
-			t.Fatalf("Limits() is not the contiguous set of limits: %v", limits)
-		}
-		if b := limitBinding(l); b == "" || !slices.Contains(Bindings(), b) {
-			t.Errorf("limit %d has binding %q", l, b)
-		}
-		n := 0
-		for _, e := range precedence {
-			if e.rule == ruleController && e.limit == l {
-				n++
+	for kind, keys := range kindLimits {
+		for _, key := range keys {
+			if b := limitBinding(key); b == "" || !slices.Contains(Bindings(), b) {
+				t.Errorf("kind %d limit %d has binding %q", kind, key.n, b)
+			}
+			n := 0
+			for _, e := range precedence {
+				if e.rule == ruleController && e.limit == key {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Errorf("kind %d limit %d has %d table entries, want exactly one", kind, key.n, n)
 			}
 		}
-		if n != 1 {
-			t.Errorf("limit %d has %d table entries, want exactly one", l, n)
+	}
+	for _, e := range precedence {
+		if e.rule == ruleController && !slices.Contains(kindLimits[e.limit.kind], e.limit) {
+			t.Errorf("controller entry %q names limit %d of kind %d, which that kind does not report", e.binding, e.limit.n, e.limit.kind)
 		}
 	}
 	defer func() {
@@ -53,43 +110,33 @@ func TestEveryControllerLimitHasABinding(t *testing.T) {
 			t.Errorf("a limit with no binding was named instead of refused")
 		}
 	}()
-	limitBinding(continuous.Limit(len(limits) + 1))
+	limitBinding(limitKey{KindContinuous, len(kindLimits[KindContinuous]) + 1})
 }
 
 // OBL-SAFETY-001.C15: the table orders the rules hard limits first, then
-// device protections, standing policy, one-off requests and the objective;
-// each rule has exactly one entry per binding it can name, and the phases run
-// in their fixed order.
-func TestPrecedenceTableOrderAndPhases(t *testing.T) {
+// device protections, standing policy, one-off requests and the objective, and
+// the rules that lower a proposal apply in the order the table gives.
+func TestPrecedenceTableOrder(t *testing.T) {
 	at := func(id ruleID) int {
 		return slices.IndexFunc(precedence, func(e entry) bool { return e.rule == id })
 	}
-	order := []ruleID{ruleLimitReduction, ruleRestartLost, ruleStale, ruleProtection, ruleRequest, ruleMinOffHold, ruleController}
+	order := []ruleID{ruleLimitReduction, ruleFloorLift, ruleStandClamp, ruleRestartLost, ruleStale, ruleProtection,
+		ruleRequest, ruleMinOffHold, ruleController}
 	for i := 1; i < len(order); i++ {
 		if at(order[i-1]) >= at(order[i]) {
 			t.Errorf("rule %d does not precede rule %d in the table", order[i-1], order[i])
 		}
 	}
-	if want := []phase{phaseObserve, phasePropose, phaseGate, phaseLimits, phaseRecord}; !slices.Equal(phases, want) {
-		t.Errorf("phases %v run out of order", phases)
-	}
-	seen := map[phase]bool{}
 	for _, e := range precedence {
-		seen[e.phase] = true
 		if e.rule != ruleController && slices.ContainsFunc(precedence, func(o entry) bool {
 			return o.rule == e.rule && o.binding != e.binding
 		}) {
 			t.Errorf("rule %d has entries naming different bindings", e.rule)
 		}
 	}
-	for _, p := range phases {
-		if !seen[p] {
-			t.Errorf("phase %s has no rule in the table", p)
-		}
-	}
 	var lowering []ruleID
 	for _, e := range precedence {
-		if e.lowers {
+		if e.lower != nil {
 			lowering = append(lowering, e.rule)
 		}
 	}
@@ -99,31 +146,111 @@ func TestPrecedenceTableOrderAndPhases(t *testing.T) {
 	}
 }
 
-// stubController is a second kind of controller: it proposes what it is told,
-// to show the shared rules and the table's naming apply to any controller.
-type stubController struct {
-	p kindProposal
+// OBL-SAFETY-001.C13, DEC-CORE-PER-KIND-CONTROLLER: every reason a load
+// restarts at no more than its floor has an entry that holds the proposal
+// there, so a restart the hard limit honours is honoured by the proposal too.
+func TestEveryRestartReasonHoldsTheProposalAtTheFloor(t *testing.T) {
+	cfg := testCfg()
+	var reasons []Binding
+	lostIn := freshAt(t0, 0, 0)
+	lostIn.LastReport = time.Time{}
+	_, st := cfg.decideWith(nil, lostIn, State{}, t0, nil)
+	reasons = append(reasons, st.Restart)
+	faultIn := freshAt(t0, 0, 0)
+	faultIn.Fault = true
+	_, st = cfg.decideWith(nil, faultIn, State{}, t0, nil)
+	reasons = append(reasons, st.Restart)
+	for _, reason := range reasons {
+		if !(State{Restart: reason}).restartPending() {
+			t.Errorf("restart %q is not pending", reason)
+		}
+		holds := slices.ContainsFunc(precedence, func(e entry) bool {
+			if e.lower == nil || e.binding != reason {
+				return false
+			}
+			r := e.lower(lowerCtx{cfg: cfg, next: &State{Restart: reason}})
+			return r.on && r.w == cfg.Load.FloorW
+		})
+		if !holds {
+			t.Errorf("no rule holds a load that restarts for %q at its floor", reason)
+		}
+	}
 }
 
-func (s stubController) propose(Inputs, float64, *State, bool, bool, time.Time) kindProposal {
-	return s.p
+// DEC-CORE-PER-KIND-CONTROLLER: every rule the continuous controller reduces
+// by is an entry of the table that lowers a proposal, and one that is not is
+// refused loudly rather than ignored.
+func TestEveryControllerReductionIsALoweringEntry(t *testing.T) {
+	cfg := testCfg()
+	cfg.Control.FloorW = cfg.Load.FloorW
+	k := continuousController{cfg: cfg, ctl: cfg.Control}
+	next := State{}
+	kp := k.propose(proposeCtx{in: freshAt(t0, -3000, 0), next: &next, siteFresh: true, drawFresh: true, now: t0})
+	if len(kp.reductions) == 0 {
+		t.Fatalf("the continuous controller gives no reductions")
+	}
+	for _, r := range kp.reductions {
+		if entryOf(r.id).lower == nil {
+			t.Errorf("the continuous controller reduces by rule %d, which does not lower a proposal", r.id)
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Errorf("a reduction by a rule that does not lower was ignored")
+		}
+	}()
+	s := stubController{p: kindProposal{base: rule{on: true, w: 3000}, reductions: []reduction{{ruleProtection, rule{on: true, w: 0}}}}}
+	decideAvailable(cfg, s, freshAt(t0, -3000, 0), 0, false, &State{}, true, true, t0)
 }
-func (s stubController) requestLevel(g float64) float64 { return g }
-func (s stubController) quantize(w float64) float64     { return w }
+
+// stubController is a second kind of controller: it proposes what it is told,
+// to show the shared rules, the shared gate and the shared hard limit apply to
+// any controller.
+type stubController struct {
+	p      kindProposal
+	asKind Kind
+	// wrong makes it give a level whatever its kind, to show a command its
+	// kind does not give is refused.
+	wrong bool
+	// liftW is the level it lifts a command to run to, as the floor does.
+	liftW float64
+}
+
+func (s stubController) kind() Kind { return s.asKind }
+func (stubController) observe(t *tick) {
+	t.advanceWindow(func(time.Time) site.Commands { return site.Commands{} }, 0)
+}
+func (s stubController) propose(proposeCtx) kindProposal { return s.p }
+func (s stubController) command(w float64) Command {
+	if s.asKind == KindOnOff && !s.wrong {
+		return OnOff(w > 0, 2000)
+	}
+	return Level(w)
+}
+func (stubController) hold(w float64) Command         { return Hold(w) }
+func (s stubController) settle(w float64) float64     { return max(w, s.liftW) }
+func (stubController) record(*tick, Decision)         {}
+func (stubController) lost(*State)                    {}
+func (stubController) requestLevel(g float64) float64 { return g }
+func (stubController) quantize(w float64) float64     { return w }
 
 // DEC-CORE-PER-KIND-CONTROLLER: the controller only proposes. The rules that
 // do not depend on the kind (fail-safe, restart, stale data, requests) lower
 // or set its proposal and the binding comes from the table, whichever
-// controller proposed it; its own reductions are named by the table too.
+// controller proposed it; its own reductions are named by the table too, and
+// its state is written for the level the proposal settled on.
 func TestSharedRulesApplyToAnyController(t *testing.T) {
 	const floor = 1400
 	cfg := Config{Load: Load{FloorW: floor}}
-	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	cutState := continuous.State{CutW: 123}
+	cut := continuous.State{CutW: 123}
 	proposal := kindProposal{
-		base:     rule{on: true, w: 5000, binding: BindingLatest},
-		state:    continuous.State{},
-		cutState: cutState,
+		base: rule{on: true, w: 5000, binding: BindingLatest},
+		finish: func(next *State, w float64) {
+			next.Control = continuous.State{}
+			if w == 2000 {
+				next.Control = cut
+			}
+		},
 	}
 	fresh := Inputs{FailSafeConfirmed: true, Available: true}
 	cases := []struct {
@@ -143,43 +270,136 @@ func TestSharedRulesApplyToAnyController(t *testing.T) {
 		{"a forced run is held at the level the controller gives it", func(in *Inputs, _ *State, _ *kindProposal, _ *bool) {
 			in.Request = Request{Kind: RequestForced, W: 2200}
 		}, 0, 2200, BindingRequest, continuous.State{}},
-		{"the kind's own cut is named and its record kept where it sets the command", func(_ *Inputs, _ *State, p *kindProposal, _ *bool) { p.importCut = rule{on: true, w: 2000} }, 3000, 2000, BindingImportCut, cutState},
+		{"the kind's own cut is named and its record kept where it sets the command", func(_ *Inputs, _ *State, p *kindProposal, _ *bool) {
+			p.reductions = []reduction{{ruleImportCut, rule{on: true, w: 2000}}}
+		}, 3000, 2000, BindingImportCut, cut},
 		{"a lower floor hold leaves no cut record", func(_ *Inputs, _ *State, p *kindProposal, _ *bool) {
-			p.importCut = rule{on: true, w: 2000}
-			p.floorHold = rule{on: true, w: floor}
+			p.reductions = []reduction{{ruleImportCut, rule{on: true, w: 2000}}, {ruleFloorHold, rule{on: true, w: floor}}}
 		}, 3000, floor, BindingNoSustainedSurplus, continuous.State{}},
 		{"the kind's cap reduction is named before its cut at the same level", func(_ *Inputs, _ *State, p *kindProposal, _ *bool) {
-			p.capReduction = rule{on: true, w: 2000}
-			p.importCut = rule{on: true, w: 2000}
-		}, 3000, 2000, BindingImportCap, cutState},
+			p.reductions = []reduction{{ruleCapReduction, rule{on: true, w: 2000}}, {ruleImportCut, rule{on: true, w: 2000}}}
+		}, 3000, 2000, BindingImportCap, cut},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			in, next, p, fresh := fresh, State{}, proposal, true
 			c.mod(&in, &next, &p, &fresh)
-			d, st := decideAvailable(cfg, stubController{p}, in, c.cmdW, false, &next, fresh, fresh, now)
+			d := decideAvailable(cfg, stubController{p: p}, in, c.cmdW, false, &next, fresh, fresh, t0)
 			if d.Command != Level(c.wantW) || d.Binding != c.want {
 				t.Errorf("decided %v by %q, want %v W by %q", d.Command, d.Binding, c.wantW, c.want)
 			}
-			if !reflect.DeepEqual(st, c.wantState) {
-				t.Errorf("controller state %+v, want %+v", st, c.wantState)
+			if !reflect.DeepEqual(next.Control, c.wantState) {
+				t.Errorf("controller state %+v, want %+v", next.Control, c.wantState)
 			}
 		})
 	}
 }
 
-// DEC-CORE-PER-KIND-CONTROLLER: the one hard limit is applied last, over the
-// gate, and the table names it over a request and a device protection on an
-// equal command but not over the safety holds.
-func TestHardLimitIsNamedOverTheRulesTheTableListsOnATie(t *testing.T) {
-	for _, over := range []Binding{BindingRequest, BindingProtection} {
-		if !namedOverTie(ruleLimitReduction, over) {
-			t.Errorf("the import limit is not named over %q on a tie", over)
+// OBL-SAFETY-001.C6, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: the one
+// protection gate and the one hard limit are shared by every kind: a second
+// kind's controller proposing a stop is held at the floor by a declared
+// minimum on time, and the import limit, applied over the gate, reduces it
+// once the grid has been over it for the cap time.
+func TestStubKindGoesThroughTheSharedGateAndHardLimit(t *testing.T) {
+	cfg := testCfg()
+	cfg.Load.Protections = protect.Declared{MinOn: 10 * time.Minute}
+	s := stubController{p: kindProposal{base: rule{on: true, w: 0, binding: BindingLatest}}}
+	// The load runs at 3000 W by a command of the core's: the proposal to stop
+	// it is held at the floor by the gate.
+	st := State{Command: Level(3000), SentAt: t0}
+	in := freshAt(t0, 1000, 3000)
+	in.RunState = protect.Running
+	_, st = cfg.decideWith(stubController{p: kindProposal{base: rule{on: true, w: 3000}}}, in, st, t0, nil)
+	now := t0.Add(5 * time.Second)
+	d, st := cfg.decideWith(s, freshAt(now, 1000, 3000), st, now, nil)
+	if d.Command != Level(1400) || d.Binding != BindingProtection {
+		t.Fatalf("a stop within the minimum on time decided %v by %q, want the floor by the protection", d.Command, d.Binding)
+	}
+	// The grid imports over the limit for the cap time: the limit reduces what
+	// the gate held, and names itself.
+	for at := 10 * time.Second; at <= 60*time.Second; at += 5 * time.Second {
+		now = t0.Add(at)
+		in := freshAt(now, 8000, 3000)
+		d, st = cfg.decideWith(s, in, st, now, nil)
+		if d.Command.W() < 1400 && d.Binding == BindingImportCap {
+			return
 		}
 	}
-	for _, under := range []Binding{BindingStale, BindingLost, BindingFailSafe, BindingUnconfirmed, BindingLatest} {
-		if namedOverTie(ruleLimitReduction, under) {
-			t.Errorf("the import limit is named over %q on a tie", under)
+	t.Fatalf("the hard limit never reduced the gate's hold: last decided %v by %q", d.Command, d.Binding)
+}
+
+// DEC-CORE-PER-KIND-CONTROLLER: a command the load's kind does not give is
+// never sent: a level from the controller of an on/off load is refused and the
+// load is off.
+func TestACommandOfTheWrongKindIsRefusedToOff(t *testing.T) {
+	cfg := testCfg()
+	cfg.ImportLimitW = 0
+	good := stubController{asKind: KindOnOff, p: kindProposal{base: rule{on: true, w: 2000, binding: BindingLatest}}}
+	d, _ := cfg.decideWith(good, freshAt(t0, -3000, 0), State{}, t0, nil)
+	if d.Command != OnOff(true, 2000) {
+		t.Fatalf("the on/off controller's command decided %v, want on at its draw", d.Command)
+	}
+	bad := good
+	bad.wrong = true
+	d, st := cfg.decideWith(bad, freshAt(t0, -3000, 0), State{}, t0, nil)
+	if d.Command.W() != 0 || d.Command.None() {
+		t.Fatalf("a level to an on/off load decided %v, want it off", d.Command)
+	}
+	if st.Command != d.Command {
+		t.Errorf("the state holds %v, not the decision's %v", st.Command, d.Command)
+	}
+}
+
+// OBL-SAFETY-001.C15, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: the hard limit caps
+// every override that settles a command under it: a lift to the floor never
+// takes a command above the limit's level, and one under it is lifted.
+func TestFloorLiftIsCappedByTheHardLimit(t *testing.T) {
+	cfg := testCfg()
+	lifts := func(limited bool, limitW float64) float64 {
+		tk := &tick{cfg: cfg, k: continuousController{cfg: cfg, ctl: cfg.Control}, on: true, siteFresh: true, drawFresh: true}
+		tk.p.d.Command = Level(1000)
+		tk.p.limited, tk.p.limitW = limited, limitW
+		tk.liftToFloor()
+		return tk.p.d.Command.W()
+	}
+	if got := lifts(false, 0); got != 1400 {
+		t.Errorf("a running load under its floor with no limit lifts to %v, want 1400", got)
+	}
+	if got := lifts(true, 2000); got != 1400 {
+		t.Errorf("under a limit above the floor it lifts to %v, want 1400", got)
+	}
+	if got := lifts(true, 1200); got != 1200 && got != 1000 {
+		t.Errorf("under a limit below the floor it lifts to %v, want no more than 1200", got)
+	}
+}
+
+// DEC-CORE-PER-KIND-CONTROLLER, OBL-SAFETY-001.C15, DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR:
+// the phases run in their fixed order, the hard limit last over every other
+// rule. A running load proposed under its floor is lifted to it, and once the
+// grid has imported over the limit for the cap time the limit takes it off
+// whatever lift is pending, naming itself; it is never lifted over the limit.
+func TestHardLimitComesAfterTheFloorLift(t *testing.T) {
+	cfg := testCfg()
+	s := stubController{liftW: 1400, p: kindProposal{base: rule{on: true, w: 1000, binding: BindingLatest}}}
+	st := State{Command: Level(1000), SentAt: t0}
+	var lifted, limited bool
+	for at := time.Duration(0); at <= 90*time.Second; at += 5 * time.Second {
+		now := t0.Add(at)
+		in := freshAt(now, 9000, 1000)
+		in.RunState = protect.Running
+		var d Decision
+		d, st = cfg.decideWith(s, in, st, now, nil)
+		switch {
+		case d.Binding == BindingImportCap:
+			limited = true
+			if d.Command.W() != 0 {
+				t.Fatalf("at %s the hard limit left %v, want the load off", at, d.Command)
+			}
+		case d.Command == Level(1400) && d.Binding == BindingLatest:
+			lifted = true // the proposal's 1000 W, lifted to the floor, still named for the proposal
 		}
+	}
+	if !lifted || !limited {
+		t.Errorf("lifted %v, limited %v: want the floor lift on fresh data and the limit over it", lifted, limited)
 	}
 }

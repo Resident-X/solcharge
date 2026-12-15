@@ -176,12 +176,19 @@ const (
 	// ImportCap: the headroom between the latest measured import and the
 	// lowest import cap in force holds the start or rise.
 	ImportCap
+	// limitEnd is one past the last limit: a limit is added before it, so
+	// [Limits] holds it without being listed again.
+	limitEnd
 )
 
 // Limits are every limit the controller can report, so a caller can check
 // each has its binding (DEC-CORE-PER-KIND-CONTROLLER).
 func Limits() []Limit {
-	return []Limit{NotSustained, Latest, Hysteresis, Maximum, Unconfirmed, Headroom, Awaiting, Cycling, ImportCap}
+	out := make([]Limit, 0, limitEnd-1)
+	for l := NotSustained; l < limitEnd; l++ {
+		out = append(out, l)
+	}
+	return out
 }
 
 // Inputs are what the controller decides on for one tick, for a load that is

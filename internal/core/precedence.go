@@ -29,8 +29,13 @@ var phaseNames = [...]string{"observe", "propose", "protection-gate", "hard-limi
 // String names the phase.
 func (p phase) String() string { return phaseNames[p] }
 
-// phases are the phases in the order the decision step runs them.
+// phases are the phases in the order the decision step runs them
+// ([tick.step] runs each).
 var phases = []phase{phaseObserve, phasePropose, phaseGate, phaseLimits, phaseRecord}
+
+// pipeline is the phases that make a proposal: the part of the step that may
+// be run on a trial command, and not kept, to judge a resume.
+var pipeline = phases[phasePropose : phaseLimits+1]
 
 // ruleID names one rule that can set or override a command.
 type ruleID int
@@ -54,22 +59,73 @@ const (
 	ruleRequest
 	ruleMinOffHold
 	ruleController
+	ruleFloorLift
+	ruleStandClamp
+	// ruleEnd is one past the last rule: each rule before it has an entry.
+	ruleEnd
 )
 
-// entry is one rule's place in the precedence table.
+// limitKey names one limit of one kind's controller, by the kind's own number.
+type limitKey struct {
+	kind Kind
+	n    int
+}
+
+// continuousLimit is the key of a limit of the continuous controller.
+func continuousLimit(l continuous.Limit) limitKey { return limitKey{KindContinuous, int(l)} }
+
+// lowerCtx is what a rule that lowers a proposal reads to say whether it
+// applies and to what.
+type lowerCtx struct {
+	cfg  Config
+	next *State
+	// failSafeConfirmed is whether the load's device fail-safe is confirmed
+	// armed; found whether it was found running at the first decision; fresh
+	// whether the measurements the command relies on are.
+	failSafeConfirmed, found, fresh bool
+	baseW                           float64
+	reductions                      []reduction
+}
+
+// reduction is the controller's reduction for rule id: none that applies when
+// it gave none.
+func (c lowerCtx) reduction(id ruleID) rule {
+	for _, r := range c.reductions {
+		if r.id == id {
+			return r.rule
+		}
+	}
+	return rule{}
+}
+
+// fromController is a rule the kind's controller gives.
+func fromController(id ruleID) func(lowerCtx) rule {
+	return func(c lowerCtx) rule { return c.reduction(id) }
+}
+
+// restartHold holds the load at its floor on the restart whose reason is b.
+func restartHold(b Binding) func(lowerCtx) rule {
+	return func(c lowerCtx) rule {
+		return rule{on: c.next.restartPending() && c.next.Restart == b, w: c.cfg.Load.FloorW}
+	}
+}
+
+// entry is one rule's place in the precedence table. An entry with no
+// binding overrides a command without naming a constraint.
 type entry struct {
 	rule    ruleID
 	binding Binding
 	phase   phase
-	// lowers marks a rule of the propose phase that can only lower the
-	// proposal: the command is the lowest of the proposal and every such
-	// rule in force, and the binding is the first of them, in table order,
-	// that gives it. safety marks those that are safety holds, which a request
-	// is named under.
-	lowers, safety bool
+	// lower, where set, marks a rule of the propose phase that can only lower
+	// the proposal and says what it lets the load draw and whether it applies:
+	// the command is the lowest of the proposal and every such rule in force,
+	// and the binding is the first of them, in table order, that gives it.
+	// safety marks those that are safety holds, which a request is named under.
+	lower  func(lowerCtx) rule
+	safety bool
 	// limit, for a controller entry, is the limit of the kind's controller
 	// whose binding this entry names.
-	limit continuous.Limit
+	limit limitKey
 	// overTie lists the rules this one is named over on an equal command,
 	// where it would otherwise be named under them.
 	overTie []ruleID
@@ -86,33 +142,40 @@ var precedence = []entry{
 	{rule: ruleLost, binding: BindingLost, phase: phaseObserve},
 	{rule: ruleFault, binding: BindingFault, phase: phasePropose},
 	{rule: ruleAlternative, binding: BindingAlternative, phase: phaseRecord},
-	// Hard limits.
+	// Hard limits, then the overrides that settle the command under them: a
+	// running load lifted to its floor, a standing command kept, neither ever
+	// over the limit.
 	{rule: ruleLimitReduction, binding: BindingImportCap, phase: phaseLimits, overTie: []ruleID{ruleRequest, ruleProtection}},
+	{rule: ruleFloorLift, phase: phaseLimits},
+	{rule: ruleStandClamp, phase: phaseLimits},
 	{rule: ruleUnavailable, binding: BindingUnavailable, phase: phasePropose},
 	// Safety holds and reductions that only lower the proposal.
-	{rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lowers: true, safety: true},
-	{rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lowers: true, safety: true},
-	{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lowers: true},
-	{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lowers: true},
-	{rule: ruleStale, binding: BindingStale, phase: phasePropose, lowers: true},
-	{rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, lowers: true, safety: true},
-	{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose, lowers: true},
-	{rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lowers: true},
+	{rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lower: restartHold(BindingLost), safety: true},
+	{rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lower: restartHold(BindingFault), safety: true},
+	{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: fromController(ruleCapReduction)},
+	{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
+	{rule: ruleStale, binding: BindingStale, phase: phasePropose,
+		lower: func(c lowerCtx) rule { return rule{on: !c.fresh, w: c.baseW} }},
+	{rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, safety: true,
+		lower: func(c lowerCtx) rule { return rule{on: !c.failSafeConfirmed, w: c.cfg.Load.FloorW} }},
+	{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
+		lower: func(c lowerCtx) rule { return rule{on: c.found, w: c.cfg.Load.FloorW} }},
+	{rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lower: fromController(ruleFloorHold)},
 	// Device protections, then one-off requests.
 	{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},
 	{rule: ruleRequest, binding: BindingRequest, phase: phasePropose},
 	// Control tuning of the system's own, then the objective: the continuous
 	// controller's limits.
 	{rule: ruleMinOffHold, binding: BindingNoSustainedSurplus, phase: phasePropose},
-	{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuous.NotSustained},
-	{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuous.Latest},
-	{rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuous.Hysteresis},
-	{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuous.Maximum},
-	{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuous.Unconfirmed},
-	{rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuous.Headroom},
-	{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuous.Awaiting},
-	{rule: ruleController, binding: BindingCycling, phase: phasePropose, limit: continuous.Cycling},
-	{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: continuous.ImportCap},
+	{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuousLimit(continuous.NotSustained)},
+	{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuousLimit(continuous.Latest)},
+	{rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuousLimit(continuous.Hysteresis)},
+	{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum)},
+	{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuousLimit(continuous.Unconfirmed)},
+	{rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuousLimit(continuous.Headroom)},
+	{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuousLimit(continuous.Awaiting)},
+	{rule: ruleController, binding: BindingCycling, phase: phasePropose, limit: continuousLimit(continuous.Cycling)},
+	{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: continuousLimit(continuous.ImportCap)},
 }
 
 // entryOf is the table's entry for a rule that has exactly one.
@@ -131,13 +194,13 @@ func bindingOfRule(id ruleID) Binding { return entryOf(id).binding }
 // limitBinding is the binding the table gives a limit the kind's controller
 // reports. A limit with no entry is a defect caught by test
 // (TestEveryControllerLimitHasABinding), never a silently unnamed binding.
-func limitBinding(l continuous.Limit) Binding {
+func limitBinding(l limitKey) Binding {
 	for _, e := range precedence {
 		if e.rule == ruleController && e.limit == l {
 			return e.binding
 		}
 	}
-	panic(fmt.Sprintf("core: controller limit %d has no binding", l))
+	panic(fmt.Sprintf("core: controller limit %d of kind %d has no binding", l.n, l.kind))
 }
 
 // namedOverTie reports whether rule id is named over the binding b on an equal

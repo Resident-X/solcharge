@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
@@ -28,10 +29,28 @@ func TestCommandStatesItsKindAndLevelAndCannotBeBuiltContradictory(t *testing.T)
 		{"off", core.Level(0), 0, false, false},
 		{"a hold of the run state", core.Hold(1400), 1400, true, false},
 		{"no command", core.NoCommand(), 0, false, true},
+		{"an on/off load on at its draw", core.OnOff(true, 2300), 2300, false, false},
+		{"an on/off load off", core.OnOff(false, 2300), 0, false, false},
 	}
 	for _, c := range cases {
 		if c.cmd.W() != c.w || c.cmd.Keep() != c.keep || c.cmd.None() != c.none {
 			t.Errorf("%s: level %v keep %v none %v, want %v %v %v", c.name, c.cmd.W(), c.cmd.Keep(), c.cmd.None(), c.w, c.keep, c.none)
+		}
+	}
+	if !core.OnOff(true, 2300).IsOnOff() || !core.OnOff(false, 2300).IsOnOff() || core.Level(2300).IsOnOff() {
+		t.Errorf("an on/off instruction is not told from a level")
+	}
+	if core.OnOff(false, 2300) != core.OnOff(false, 0) {
+		t.Errorf("an on/off command off carries a level")
+	}
+	if core.OnOff(false, 2300) == core.Level(0) {
+		t.Errorf("an on/off command off is the same as a level of none")
+	}
+	// A level is never negative or non-numeric, and an on/off command has no
+	// level between off and the on draw.
+	for _, w := range []float64{-5, math.NaN(), math.Inf(-1)} {
+		if core.Level(w) != core.Level(0) || core.Hold(w) != core.Hold(0) || core.OnOff(true, w) != core.OnOff(false, 0) {
+			t.Errorf("a level of %v was built as one", w)
 		}
 	}
 	if core.Level(0) != (core.Command{}) {

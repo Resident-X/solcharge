@@ -4,38 +4,97 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/site"
 )
+
+// Kind is which kind of load a configuration describes, and so which
+// controller decides for it (DEC-CORE-PER-KIND-CONTROLLER). The zero value is
+// a continuous load.
+type Kind uint8
+
+// The load kinds.
+const (
+	KindContinuous Kind = iota
+	KindOnOff
+)
+
+// reduction is a rule of the precedence table that lowers a proposal, as its
+// kind's controller gives it for this tick: the most it lets the load draw and
+// whether it applies.
+type reduction struct {
+	id   ruleID
+	rule rule
+}
 
 // kindProposal is what a load kind's controller proposes for an available
 // load: a base command with the binding that set it, and the reductions of
-// its own that may lower it, each with whether it applies.
+// its own that may lower it, each a rule of the precedence table.
 type kindProposal struct {
-	base                               rule
-	capReduction, importCut, floorHold rule
-	// state is the controller's state after the proposal and the reductions
-	// but the cut; cutState is it with the cut's record, kept only where the
-	// cut gives the command (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD).
-	state, cutState continuous.State
+	base       rule
+	reductions []reduction
+	// finish writes the kind's own state for the proposal, given the level the
+	// decision settled on (a record kept only where it gave the command, for
+	// example DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD). Nil for none.
+	finish func(next *State, w float64)
+}
+
+// proposeCtx is what a controller proposes on: the tick's inputs, the command
+// in force, the state as the proposal sees it, and the freshness.
+type proposeCtx struct {
+	in                   Inputs
+	cmdW                 float64
+	next                 *State
+	siteFresh, drawFresh bool
+	now                  time.Time
 }
 
 // controller is what a load kind supplies (DEC-CORE-PER-KIND-CONTROLLER): it
-// proposes a command and the binding that set it. The rules that do not
+// proposes a command and the binding that set it, builds its kind's
+// instructions, and keeps its own state in step with the tick. It is the only
+// builder of the commands the decision step gives. The rules that do not
 // depend on the kind (the protection gate, lost and fault handling, retries,
 // the import limit and accounting) run once in shared code and are not here.
 type controller interface {
-	// propose is the kind's proposal for an available load whose command in
-	// force is cmdW, on the tick's freshness.
-	propose(in Inputs, cmdW float64, next *State, siteFresh, drawFresh bool, now time.Time) kindProposal
-	// requestLevel is the level a forced run at guaranteed draw g is held at.
+	kind() Kind
+	// observe brings the kind's own state up to the tick, and has the shared
+	// code advance the site window ([tick.advanceWindow]).
+	observe(t *tick)
+	// propose is the kind's proposal for an available load.
+	propose(c proposeCtx) kindProposal
+	// command is the kind's instruction to run at the level w, off at zero;
+	// hold is its instruction to leave whether the load runs unchanged.
+	command(w float64) Command
+	hold(w float64) Command
+	// settle is the level a command to run at w is lifted to for a load that
+	// runs (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR); w itself where it is not.
+	settle(w float64) float64
+	// record keeps the kind's state for the command decided.
+	record(t *tick, d Decision)
+	// lost keeps it for a lost link.
+	lost(next *State)
+	// requestLevel is the level a forced run at guaranteed draw g is held at,
+	// and quantize applies the resolution the load is commanded at to a level.
 	requestLevel(g float64) float64
-	// quantize applies the resolution the load is commanded at to a level.
 	quantize(w float64) float64
 }
 
-// controllerFor is the controller of the load's kind. The continuous
-// controller is the first member.
+// controllerFor is the controller of the load's kind. A kind with no
+// controller is a defect caught by test, never a silently continuous load.
 func (cfg Config) controllerFor(ctl continuous.Config) controller {
-	return continuousController{cfg: cfg, ctl: ctl}
+	switch cfg.Kind {
+	case KindContinuous:
+		return continuousController{cfg: cfg, ctl: ctl}
+	}
+	panic("core: no controller for the load's kind")
+}
+
+// inputsFor is the inputs every cap, reduction and cut judges
+// (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT: the grid's own measurement,
+// fresh or not whatever a declared battery's is), at the import cap capW.
+func (cfg Config) inputsFor(in Inputs, next *State, siteFresh, drawFresh bool, capW, allowanceW float64,
+	now time.Time) continuous.Inputs {
+	return continuous.Inputs{AllowanceW: allowanceW, Draw: in.LoadDraw, DrawFresh: drawFresh, Grid: in.Site.Grid,
+		GridFresh: cfg.Site.Grid.Fresh(in.Site.Grid, now), SurplusStale: !siteFresh, CapW: capW, Window: next.Window}
 }
 
 // continuousController is the controller of a continuous load
@@ -45,31 +104,88 @@ type continuousController struct {
 	ctl continuous.Config
 }
 
-func (k continuousController) propose(in Inputs, cmdW float64, next *State, siteFresh, drawFresh bool,
-	now time.Time) kindProposal {
+func (continuousController) kind() Kind { return KindContinuous }
+
+func (k continuousController) observe(t *tick) {
+	next := &t.next
+	// REQ-IMPORT-CUT-001.C3: a command to run of the core's
+	// holds at the load: not on the tick its link returns (the device's
+	// fail-safe commanded it while lost) and not under a kept command. Only
+	// under one can its draw set its usual excess over its command, and then
+	// only a measurement showing it drawing at least that command less the
+	// tolerance does, judged by [continuous.State.Observe] from the
+	// measurement alone, never from a run state or a floor
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+	holds := t.cmdW > 0 && !t.lapsed && !t.prev.Command.Keep()
+	next.Control = t.prev.Control.Observe(k.ctl, t.cmdW, t.in.LoadDraw, t.drawFresh, holds, t.now)
+	t.advanceWindow(func(at time.Time) site.Commands { return next.Control.Commanded(k.ctl, at) }, k.ctl.Keep())
+	next.Control = next.Control.Settle(k.ctl, next.Window, t.now)
+}
+
+func (k continuousController) propose(c proposeCtx) kindProposal {
 	cfg, ctl := k.cfg, k.ctl
-	c := next.Control
-	allowanceW := cfg.guaranteedDraw(in)
-	// DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT: the caps judge the grid's
-	// own measurement, fresh or not whatever a declared battery's is.
-	gridFresh := cfg.Site.Grid.Fresh(in.Site.Grid, now)
-	cin := continuous.Inputs{AllowanceW: allowanceW, Draw: in.LoadDraw,
-		DrawFresh: drawFresh, Grid: in.Site.Grid, GridFresh: gridFresh, SurplusStale: !siteFresh,
-		CapW: lowestCap(cfg.ImportLimitW, in.PeakCapW), Window: next.Window}
+	cs := c.next.Control
+	cin := cfg.inputsFor(c.in, c.next, c.siteFresh, c.drawFresh, lowestCap(cfg.ImportLimitW, c.in.PeakCapW),
+		cfg.guaranteedDraw(c.in), c.now)
 	var p kindProposal
-	if siteFresh && drawFresh {
-		w, limit, cs := continuous.Command(ctl, cin, cmdW, c)
-		c, p.base = cs, rule{on: true, w: w, binding: limitBinding(limit)}
+	if c.siteFresh && c.drawFresh {
+		var w float64
+		var limit continuous.Limit
+		w, limit, cs = continuous.Command(ctl, cin, c.cmdW, cs)
+		p.base = rule{on: true, w: w, binding: limitBinding(continuousLimit(limit))}
 	} else {
-		p.base = rule{on: true, w: staleHold(cfg, ctl, cin, cmdW, drawFresh, next.StaleSince, now),
+		p.base = rule{on: true, w: staleHold(cfg, ctl, cin, c.cmdW, c.drawFresh, c.next.StaleSince, c.now),
 			binding: bindingOfRule(ruleStale)}
 	}
-	p.capReduction.w, p.capReduction.on, c = ctl.CapReduce(cin, cmdW, c, now)
-	p.floorHold.w, p.floorHold.on, c = ctl.FloorHold(cin, cmdW, c, now)
-	p.importCut.w, p.importCut.on, p.cutState = ctl.Cut(cin, cmdW, c, now)
-	p.state = c
+	capW, capOn, cs := ctl.CapReduce(cin, c.cmdW, cs, c.now)
+	holdW, holdOn, cs := ctl.FloorHold(cin, c.cmdW, cs, c.now)
+	cutW, cutOn, cutState := ctl.Cut(cin, c.cmdW, cs, c.now)
+	p.reductions = []reduction{
+		{ruleCapReduction, rule{on: capOn, w: capW}},
+		{ruleImportCut, rule{on: cutOn, w: cutW}},
+		{ruleFloorHold, rule{on: holdOn, w: holdW}},
+	}
+	p.finish = func(next *State, w float64) {
+		next.Control = cs
+		if cutOn && cutW == w {
+			next.Control = cutState
+		}
+	}
 	return p
 }
+
+func (continuousController) command(w float64) Command { return Level(w) }
+func (continuousController) hold(w float64) Command    { return Hold(w) }
+
+func (k continuousController) settle(w float64) float64 {
+	if w > 0 && w < k.cfg.Load.FloorW {
+		return k.cfg.Load.FloorW
+	}
+	return w
+}
+
+func (k continuousController) record(t *tick, d Decision) {
+	next := &t.next
+	if !(d.Command.W() > 0) {
+		next.Control = next.Control.Stopped()
+	}
+	if t.changed(d) {
+		// A return after a lost link and a change from a kept command are each
+		// from no command to run of the core's, so [continuous.State.Changed]
+		// forgets the load's usual excess on them as on every other start
+		// (REQ-IMPORT-CUT-001.C3).
+		fromW := t.cmdW
+		if t.lapsed || t.prev.Command.Keep() {
+			fromW = 0
+		}
+		next.Control = next.Control.Changed(k.ctl, t.now, fromW, d.Command.W())
+	}
+}
+
+// lost forgets the usual excess over its command: a lost link is no change of
+// command and [continuous.State.Changed] does not see it
+// (REQ-IMPORT-CUT-001.C3).
+func (continuousController) lost(next *State) { next.Control = next.Control.LinkLost() }
 
 func (k continuousController) requestLevel(g float64) float64 { return k.ctl.GuaranteedLevel(g) }
 

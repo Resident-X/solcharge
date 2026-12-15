@@ -64,6 +64,8 @@ func FromCore(c core.Command) Command {
 		return Command{Kind: None}
 	case c.Keep():
 		return Command{Kind: Keep, W: c.W()}
+	case c.IsOnOff():
+		return Command{Kind: OnOff, W: c.W()}
 	}
 	return Command{Kind: Level, W: c.W()}
 }
@@ -75,6 +77,8 @@ func (c Command) Core() core.Command {
 		return core.NoCommand()
 	case Keep:
 		return core.Hold(c.W)
+	case OnOff:
+		return core.OnOff(c.W > 0, c.W)
 	}
 	return core.Level(c.W)
 }

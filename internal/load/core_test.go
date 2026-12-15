@@ -187,3 +187,33 @@ func TestRestartedGateAssumesUnknownState(t *testing.T) {
 			p.Command(), p.Reason())
 	}
 }
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, DEC-CORE-PER-KIND-CONTROLLER: a
+// command crosses between the core and the load interface with its kind of
+// instruction kept, so an on/off command is never read as a level on the way
+// to the gate and back.
+func TestCoreCommandKeepsItsInstructionAcrossTheInterface(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		core core.Command
+		kind load.Kind
+		w    float64
+	}{
+		{"a level", core.Level(1800), load.Level, 1800},
+		{"off as a level", core.Level(0), load.Level, 0},
+		{"a hold", core.Hold(1400), load.Keep, 1400},
+		{"no command", core.NoCommand(), load.None, 0},
+		{"on at its draw", core.OnOff(true, 2300), load.OnOff, 2300},
+		{"off as on/off", core.OnOff(false, 2300), load.OnOff, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := load.FromCore(c.core)
+			if got.Kind != c.kind || got.W != c.w {
+				t.Errorf("the load interface reads %v at %v W, want kind %v at %v W", got.Kind, got.W, c.kind, c.w)
+			}
+			if back := got.Core(); back != c.core {
+				t.Errorf("the command comes back as %+v, want %+v", back, c.core)
+			}
+		})
+	}
+}
