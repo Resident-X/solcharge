@@ -167,8 +167,8 @@ func TestAChangeWithdrawsThePassUntilTheCheckIsRunAgain(t *testing.T) {
 // the load withdraws the pass until the check is run again. Shown through the
 // commissioning run and the state kept: the identity recorded is the one the
 // simulated charge point reported, a restart with the same device keeps the
-// cover (the near-miss: nothing changed), a different serial number, the
-// smallest change of identity, withdraws it with the reason, and a check run
+// cover (the positive: nothing changed), a different serial number, the
+// smallest change of identity (the near-miss), withdraws it with the reason, and a check run
 // again against that device and passing records its identity and restores the
 // cover, while the old device is then no longer the one covered.
 // The device type is declared by the load's configuration and the only type
