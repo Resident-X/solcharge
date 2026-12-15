@@ -1,0 +1,33 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C6-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T10:29:06Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C6","synthesised_at":"2026-12-15T10:29:06.684633Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-TRIAL-SITE-RECORDING","kind":"solution","state":"satisfied","status":"active","artifact_version":"941643b9a2a55ea278d0bef5ebc3c99e0367aa02"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C6.
+
+  Final-state intent: a recording made while loads are simulated keeps the real site measurements separate from the simulated draw, so a replay is never given simulated draw as measured site data.
+
+  Composition: SOL-TRIAL-SITE-RECORDING (EVD-SOL-TRIAL-SITE-RECORDING-C1-TEST, -C2-TEST) and SOL-BENCH-SITE-RECORDING-AND-REPLAY (its evidence), with TSK-BENCHMARK and TSK-SITE-TRIAL satisfied.
+
+  Intent fit, through the outside of the behaviour (the program run and its recording read back and replayed):
+  - Positive: cmd/solcharge/recording_test.go::TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw runs `simulate` live on an in-test broker, waits until a non-zero simulated draw is recorded before a grid reading, reads the recording back with the existing reader (site lines real, load lines simulated), derives uncontrolled power (the real -3000 W alone, non-empty) and replays it on the simulated site, which is given -3000 W at every grid reading. A mutation marking the load line real fails it.
+  - Near-miss: TestScriptedSimulationRecordsNothingAndSaysSo (scripted measurements are not site measurements: nothing recorded, stated once); TestRunRecordsTheSiteWithTheLoadDrawMarkedReal (a control run's real draw is marked real and netted, -500 grid less 1500 draw = -2000).
+  - Boundary: internal/replay::TestReplayNeverGivesSimulatedDrawAsSiteData and internal/realdays::TestSimulatedDrawIsNeverSiteMeasurement (a site line marked simulated is refused by the reader).
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -97,6 +97,36 @@ func ReadRecording(r io.Reader) ([]Measurement, error) {
 	return out, nil
 }
 
+// ValidPrefix is the length of the longest prefix of data made only of whole
+// newline-terminated lines that [ReadRecording] accepts (each line parses and
+// none is received before the one above it), and whether the prefix holds a
+// real grid measurement. A last line with no newline is not whole, however
+// well it parses, so a later append can never fuse two lines
+// (REQ-SITE-RECORDER-001.C1).
+func ValidPrefix(data []byte) (keep int, hasGrid bool) {
+	var prev time.Time
+	n := 0
+	for {
+		i := bytes.IndexByte(data[n:], '\n')
+		if i < 0 {
+			return keep, hasGrid
+		}
+		raw := data[n : n+i+1]
+		n += i + 1
+		if len(bytes.TrimSpace(raw)) > 0 {
+			m, err := parseLine(raw)
+			if err != nil || m.Received.Before(prev) {
+				return keep, hasGrid
+			}
+			prev = m.Received
+			if m.Role == RoleSite && m.Name == NameGrid {
+				hasGrid = true
+			}
+		}
+		keep = n
+	}
+}
+
 func parseLine(raw []byte) (Measurement, error) {
 	var l recordingLine
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -196,4 +226,37 @@ func hasGrid(ms []Measurement) bool {
 		}
 	}
 	return false
+}
+
+// EncodeLine is one measurement as one line of a recording, newline included:
+// the inverse of what [ReadRecording] reads. A NaN or infinite value is
+// written as a missing one, null, never zero, and a zero source time as null
+// (REQ-SITE-RECORDER-001.C1). A line the reader would refuse is an error here.
+func EncodeLine(m Measurement) ([]byte, error) {
+	if m.Received.IsZero() {
+		return nil, errors.New("no received time")
+	}
+	l := recordingLine{Received: &m.Received, Role: m.Role, Name: m.Name, Origin: m.Origin}
+	if !m.Source.IsZero() {
+		l.Source = &m.Source
+	}
+	if !math.IsNaN(m.Value) && !math.IsInf(m.Value, 0) {
+		l.Value = &m.Value
+	}
+	b, err := json.Marshal(struct {
+		Received time.Time  `json:"received"`
+		Source   *time.Time `json:"source"`
+		Role     string     `json:"role"`
+		Name     string     `json:"name"`
+		Origin   string     `json:"origin"`
+		Value    *float64   `json:"value"`
+	}{m.Received, l.Source, l.Role, l.Name, l.Origin, l.Value})
+	if err != nil {
+		return nil, err
+	}
+	b = append(b, '\n')
+	if _, err := parseLine(b); err != nil {
+		return nil, err
+	}
+	return b, nil
 }
