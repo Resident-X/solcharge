@@ -163,13 +163,32 @@ loads:
     type: ocpp-charger
     # The variant installed: single-phase (the only variant so far).
     variant: single-phase
-    # The load's hard limit: the most current, in amps, its circuit may carry.
-    # The load is never commanded above this or the site's hard limit.
-    # Required, no default.
+    # The load's hard limit: the most current, in amps, its circuit may carry,
+    # set from the charger's rating (a 7.4 kW single-phase charger is rated
+    # 32 A; the most a single-phase charger of this type may be given is 80 A,
+    # the most its signalling can express). The load is never commanded above
+    # this or the site's hard limit. Required, no default.
     hard_limit_a: 32
     # How long the system allows to confirm the charger's own fail-safe is
     # armed before reporting it. Required, no default.
     fail_safe_confirm_time: 2m
+    # What the installed charger and car are like, if they differ from what
+    # every charger of the type shares. Each is optional, and left out takes
+    # the device type's own value: a response time of 10s, a resolution of
+    # 0.5 A and a floor of 6 A, the lowest current the charging standard
+    # defines. Remove the leading "# " from a line to state it. Commissioning
+    # names the key to set when the charger follows a command more slowly or
+    # more coarsely than these. Changing the response time or the resolution
+    # in either direction, or lowering the floor, needs the load commissioned
+    # again; raising the floor does not.
+    # How long the charger and car take to follow a new limit.
+    # response_time: 10s
+    # The finest step, in amps, the charger resolves a limit in; the load's
+    # step is a whole multiple of it.
+    # resolution_a: 0.5
+    # The lowest current, in amps, the load is run at: not below 6 A, not
+    # above the load's hard limit, and a whole number of steps.
+    # floor_a: 6
     # The charge point id the charger connects with: the last part of the
     # address it is set to dial. Only a charger connecting with a configured
     # id is accepted; any other is refused and never commanded. Required, no
@@ -194,6 +213,13 @@ loads:
       plausible:
         min_w: -50
         max_w: 10800
+
+# The simulated site the simulation mode (solcharge simulate) runs. Optional,
+# and read by no other mode.
+# simulation:
+#   # How often the simulated site's meter reads; above 0s. Set it to match
+#   # the real meter when trialling a site.
+#   meter_interval: 5s
 
 # The standing policy the site starts from: how it runs hands-off. The
 # section and every value in it are optional; a value left out constrains

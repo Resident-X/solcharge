@@ -185,10 +185,7 @@ func TestSimulationOpensOnlyLoopbackSockets(t *testing.T) {
 		t.Skip("reads the process's sockets from /proc: Linux only")
 	}
 	passwordSet(t)
-	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+freePort(t)+`"`)
-	was := meterEvery
-	defer func() { meterEvery = was }()
-	meterEvery = 10 * time.Millisecond
+	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+freePort(t)+`"`+fastMeter)
 	wasCheck := checkLoad
 	defer func() { checkLoad = wasCheck }()
 	checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }

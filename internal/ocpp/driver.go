@@ -69,7 +69,7 @@ type Driver struct {
 }
 
 func newDriver(c *Central, l config.Load) *Driver {
-	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password, floorA: l.Declaration.Min,
+	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password, floorA: l.Floor,
 		failSafeA: math.Min(l.Declaration.FailSafe.MaxLevel, l.Declaration.Min), failSafeAfter: l.FailSafeAfter,
 		confirmTime: l.FailSafeConfirmTime}
 	// The tolerated skew is the configured share of the fail-safe time, so a

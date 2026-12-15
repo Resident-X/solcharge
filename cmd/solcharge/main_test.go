@@ -89,6 +89,10 @@ func TestValidateCommand(t *testing.T) {
 }
 
 // writeEdited writes the shipped example with old replaced by new.
+// fastMeter sets the simulated site's meter to read often, in a test of the
+// simulation mode on the real clock (DEC-ONE-SIMULATED-SITE).
+const fastMeter = "\n\nsimulation:\n  meter_interval: 10ms"
+
 func writeEdited(t *testing.T, old, new string) string {
 	t.Helper()
 	b, err := os.ReadFile(example)
@@ -399,10 +403,9 @@ func freePort(t *testing.T) string {
 func TestSimulateRunsASimulatedChargerAgainstTheSystem(t *testing.T) {
 	passwordSet(t)
 	port := freePort(t)
-	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+port+`"`)
-	was, wasEvery, wasSim := startSimulators, meterEvery, simulated
-	defer func() { startSimulators, meterEvery, simulated = was, wasEvery, wasSim }()
-	meterEvery = 10 * time.Millisecond
+	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+port+`"`+fastMeter)
+	was, wasSim := startSimulators, simulated
+	defer func() { startSimulators, simulated = was, wasSim }()
 	simulated = func(cp *simcp.ChargePoint) { cp.NoSmartCharging(true) }
 	// This test is of the control loop in the simulation mode, not of the
 	// check, which commission_test.go runs for real in virtual time.
@@ -438,6 +441,41 @@ func TestSimulateRunsASimulatedChargerAgainstTheSystem(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "load charger lacks a capability its device type relies on") {
 		t.Errorf("the control loop of the simulation mode did not report the charger:\n%s", errOut.String())
+	}
+}
+
+// DEC-ONE-SIMULATED-SITE: the simulation mode reads the
+// simulated site's meter at the interval the configuration sets for the
+// simulated site, every 5 s where it sets none, and refuses one that is not
+// positive.
+func TestSimulateReadsTheMeterAtTheConfiguredInterval(t *testing.T) {
+	passwordSet(t)
+	wasCheck, wasStop, wasSim := checkLoad, stopped, startSimulators
+	defer func() { checkLoad, stopped, startSimulators = wasCheck, wasStop, wasSim }()
+	checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }
+	stopped = func() {}
+	startSimulators = func(*config.Installation, clock.Clock, *simsite.Site, string) (func(), error) { return func() {}, nil }
+	for _, c := range []struct{ section, every string }{
+		{"", "5s"},
+		{"\n\nsimulation:\n  meter_interval: 750ms", "750ms"},
+		{"\n\nsimulation:\n  meter_interval: 2m", "2m0s"},
+	} {
+		path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+freePort(t)+`"`+c.section)
+		var out bytes.Buffer
+		errOut := &safeBuf{}
+		if code := run([]string{"simulate", path}, &out, errOut); code != exitOK {
+			t.Fatalf("exit %d: %s", code, errOut.String())
+		}
+		if want := "the site meter reads every " + c.every + "\n"; !strings.Contains(errOut.String(), want) {
+			t.Errorf("the simulation mode did not report %q:\n%s", want, errOut.String())
+		}
+	}
+	for _, v := range []string{"0s", "-1s"} {
+		path := writeEdited(t, `  listen: ":8887"`, `  listen: ":8887"`+"\n\nsimulation:\n  meter_interval: "+v)
+		var out, errOut bytes.Buffer
+		if code := run([]string{"simulate", path}, &out, &errOut); code != exitRefused || !strings.Contains(out.String(), "simulation.meter_interval") {
+			t.Errorf("a meter interval of %s: exit %d, want it refused naming simulation.meter_interval:\n%s%s", v, code, out.String(), errOut.String())
+		}
 	}
 }
 

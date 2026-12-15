@@ -35,6 +35,20 @@ The settings you will certainly change:
 - `loads`: each controlled load, with its `charge_point_id` and its `hard_limit_a`. A charger is set to dial
   `ws://<this host>:<port>/ocpp/<its charge point id>`.
 
+Optionally, state what your own charger and car are like in the load's entry; each key left out takes the device
+type's own value, and the keys of a load commanded in watts end `_w` instead of `_a`:
+
+- `response_time`: how long the charger and car take to follow a new limit (the charger type declares 10s). The
+  fail-safe time must be longer than it plus `tuning.report_interval`.
+- `resolution_a`: the finest step, in amps, the charger resolves a limit in (declared 0.5 A). `step_a` must be a
+  whole multiple of it.
+- `floor_a`: the lowest current, in amps, the load is run at, for a charger that needs more than the 6 A the
+  charging standard defines. It may only be raised: not below the declared 6 A, not above `hard_limit_a`, and a whole
+  number of steps.
+
+A charger may be given a `hard_limit_a` up to 80 A, the most its signalling can express; set it from the charger's
+rating.
+
 ## 2. Check it: `validate`
 
 ```
@@ -60,7 +74,10 @@ first. It takes several minutes, because it waits for the device's fail-safe to 
 
 It exits 0 when every load it checked passed and 1 otherwise, and keeps the result in the state file. A pass is
 for the device and the configuration it was earned on: a different device, or a changed load entry in the file,
-needs the check again. A load without a covering pass is neither started nor raised, and the control mode says
+needs the check again. Changing `response_time` or `resolution_a` in either direction, or lowering `floor_a`, needs
+it again; raising `floor_a` does not. When a charger follows a step more slowly or more coarsely than stated, the
+report names the value measured and the key to set. After upgrading from a version that declared a charger's most as
+32 A, every existing pass is withdrawn once: run `commission` again. A load without a covering pass is neither started nor raised, and the control mode says
 so, naming this command.
 
 ## 4. Run it: `run`
@@ -90,7 +107,8 @@ for each charger load and a simulated site meter. It needs no broker and no real
 real device: it listens for chargers on this host's loopback address only (127.0.0.1, at the port of
 `ocpp.listen`), and each simulated charger dials that address with the load's `charge_point_id` and password. It
 commissions each simulated charger before controlling it, in real time, so expect the check to take minutes, and it
-keeps those passes for that run only: it never writes the state file. Use it to see the system work before a
+keeps those passes for that run only: it never writes the state file. The simulated site's meter reads every 5s
+unless the file's optional `simulation.meter_interval` sets another, which must be above 0s. Use it to see the system work before a
 charger is installed, or to try a configuration safely.
 
 ## What leaves the host

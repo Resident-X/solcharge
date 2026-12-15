@@ -271,9 +271,6 @@ const (
 	simSolarW = 4000
 )
 
-// meterEvery is how often the simulation mode's site meter reads.
-var meterEvery = 5 * time.Second
-
 // loopback is listen on this host's loopback address: the simulation mode
 // listens nowhere a real device can reach (DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT).
 func loopback(listen string) string {
@@ -303,7 +300,7 @@ var startSimulators = func(inst *config.Installation, clk clock.Clock, s *simsit
 			continue
 		}
 		cp := simcp.New(simcp.Options{URL: "ws://" + addr + "/ocpp", ID: l.ChargePointID, Password: l.Password,
-			Clock: clk, MaxA: l.Declaration.Max, MinA: l.Declaration.Min})
+			Clock: clk, MaxA: l.HardLimitA, MinA: l.Declaration.Min})
 		s.Register(cp)
 		cp.Plug(true)
 		simulated(cp)
@@ -347,6 +344,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stop()
+	meterEvery := inst.Simulation().MeterInterval
 	s := simsite.New(clk)
 	s.SetHouse(simsite.Constant(simHouseW))
 	s.SetSolar(simsite.Constant(simSolarW))
