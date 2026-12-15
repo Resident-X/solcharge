@@ -1,4 +1,3 @@
-// harness-internal test
 package reqscenario
 
 import (

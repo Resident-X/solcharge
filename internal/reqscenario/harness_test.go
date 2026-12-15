@@ -1,4 +1,3 @@
-// harness-internal test
 package reqscenario_test
 
 import (
@@ -96,6 +95,10 @@ func TestRestartPassesThroughTheSameGate(t *testing.T) {
 			t.Fatalf("persist=%v: the load never started", persist)
 		}
 		saved[persist] = r.StateSaved()
+		energy := r.EnergyWh()
+		if energy == 0 {
+			t.Fatalf("persist=%v: no energy accounted before the restart", persist)
+		}
 		before := len(r.Delivered())
 		r.Restart()
 		r.Run(60 * time.Second)
@@ -104,6 +107,13 @@ func TestRestartPassesThroughTheSameGate(t *testing.T) {
 		}
 		if r.LevelW() > level {
 			t.Errorf("persist=%v: restarted to %v W, above the %v W it was at, on no new evidence", persist, r.LevelW(), level)
+		}
+		// What survives is what the installation declares: the totals carry on
+		// where a state directory is declared and count again from zero where
+		// it is not.
+		kept := r.EnergyWh()
+		if persist && kept < energy || !persist && kept >= energy {
+			t.Errorf("persist=%v: %v Wh accounted after the restart, %v Wh before: a persisted state must differ from a lost one", persist, kept, energy)
 		}
 	}
 	if saved[false] || !saved[true] {

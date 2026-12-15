@@ -3,7 +3,6 @@ package reqscenario
 import (
 	"io"
 	"math"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -62,21 +61,23 @@ var start = time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 // Rig is one load on the one simulated site, driven in virtual time through
 // the loop, the command gate and the independent safety check.
 type Rig struct {
-	t      *testing.T
-	tb     testing.TB // what the safety check reports to: the test, but for the harness's own wiring test
-	st     *step
-	setup  Setup
-	inst   *config.Installation
-	clk    *simsite.Virtual
-	sim    *simsite.Site
-	car    *loadtest.Simulated
-	lp     *loop.Loop
-	dir    string
-	every  time.Duration
-	solar  atomic.Uint64
-	silent atomic.Bool
-	skew   atomic.Int64
-	tick   func()
+	t         *testing.T
+	tb        testing.TB // what the safety check reports to: the test, but for the harness's own wiring test
+	st        *step
+	savedCh   chan struct{} // closed on the first completed state write
+	savedOnce sync.Once
+	setup     Setup
+	inst      *config.Installation
+	clk       *simsite.Virtual
+	sim       *simsite.Site
+	car       *loadtest.Simulated
+	lp        *loop.Loop
+	dir       string
+	every     time.Duration
+	solar     atomic.Uint64
+	silent    atomic.Bool
+	skew      atomic.Int64
+	tick      func()
 
 	mu      sync.Mutex
 	binding string
@@ -130,7 +131,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 		}
 	}
 	text += "state_dir: STATEDIR\n"
-	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery}
+	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery, savedCh: make(chan struct{})}
 	if r.every == 0 {
 		r.every = 10 * time.Second
 	}
@@ -166,7 +167,12 @@ func (r *Rig) build() {
 	st := &step{r: r, check: check}
 	r.st = st
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: load.Passes{"car": true},
-		Steps: func(string) loop.Step { return st }, StateDir: r.dir, WriteInterval: time.Minute})
+		Steps: func(string) loop.Step { return st }, StateDir: r.dir, WriteInterval: time.Minute,
+		OnWrite: func(err error) {
+			if err == nil {
+				r.savedOnce.Do(func() { close(r.savedCh) })
+			}
+		}})
 	r.t.Cleanup(r.lp.Stop)
 	r.lp.Start()
 	r.schedule()
@@ -255,18 +261,29 @@ func (r *Rig) Restart() {
 }
 
 // StateSaved reports whether a state record has been written to the declared
-// state directory; it is always false without Setup.Persist.
+// state directory; it is always false without Setup.Persist. It waits for the
+// writer's own report of a completed write, not for the clock.
 func (r *Rig) StateSaved() bool {
 	if r.dir == "" {
 		return false
 	}
-	for i := 0; i < 200; i++ { // the write runs off the decision path
-		if es, _ := os.ReadDir(r.dir); len(es) > 0 {
-			return true
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-r.savedCh:
+		return true
+	case <-time.After(5 * time.Second): // only bounds a write that never comes
+		return false
 	}
-	return false
+}
+
+// EnergyWh is the energy the system has accounted to its loads in total: it
+// carries on from the record read back after a restart that kept its state,
+// and counts again from zero after one that lost it.
+func (r *Rig) EnergyWh() float64 {
+	sum := 0.0
+	for _, tot := range r.lp.Ledger().Loads {
+		sum += tot.Total.Sum()
+	}
+	return sum
 }
 
 // Delivered is every command the load received after the command gate.

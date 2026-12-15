@@ -31,6 +31,7 @@
 //	Rig.Cap/Refuse/StopByItself/Ignore/SilenceLoadMeter  how the closed-loop load misbehaves
 //	Rig.Restart()            the system restarts; its state is lost or persisted as Setup declares
 //	Rig.StateSaved()         a state record has been written to the declared state directory
+//	Rig.EnergyWh()           the energy accounted to the loads in total, kept only where state persists
 //	Rig.Delivered()          every command the load received after the gate
 //	Rig.LevelW()             the level the load is commanded at now, zero for off
 //	Rig.Binding()            the constraint that set the latest decision; Rig.Decisions() every one

@@ -236,9 +236,36 @@ func TestNoRaiseRestsOnAFigureTheLoadsOwnChangeOverstated(t *testing.T) {
 			t.Errorf("started at %v W at %v on a lost surplus: the draw it just stopped was counted as surplus", c.W, c.At.Sub(r.Epoch()))
 		}
 	}
+	// A start the stale draw reading alone would justify: the load stops by
+	// itself with the true surplus half its floor, while the
+	// reading still showing its draw would count that draw too and make the
+	// surplus look ample.
+	startsOnOverstatedSurplus := func(t *testing.T, after time.Duration) {
+		t.Helper()
+		r := settled(t, rs.Setup{Load: slow}, w)
+		afterReading(r, after)
+		changes := len(r.Changes())
+		r.StopByItself()
+		r.SetSurplus(p.FloorW / 2)
+		r.Run(10 * time.Minute)
+		off := -1
+		for i, c := range r.Changes() {
+			if i >= changes && c.W == 0 {
+				off = i
+				break
+			}
+		}
+		if off < 0 {
+			t.Fatalf("the load was never taken off on a surplus short of its floor")
+		}
+		for _, c := range r.Changes()[off+1:] {
+			t.Errorf("started at %v W at %v on a true surplus of %v W, short of the %v W floor: the stale draw was counted", c.W, c.At.Sub(r.Epoch()), p.FloorW/2, p.FloorW)
+		}
+	}
 	t.Run("positive", func(t *testing.T) {
 		stopsAfterReading(t, time.Second)
 		startsAfterOwnStop(t, time.Second)
+		startsOnOverstatedSurplus(t, time.Second)
 	})
 	t.Run("near-miss", func(t *testing.T) {
 		// A reading taken after the change shows it: the surplus is the true
@@ -254,11 +281,13 @@ func TestNoRaiseRestsOnAFigureTheLoadsOwnChangeOverstated(t *testing.T) {
 		}
 		stopsAfterReading(t, every)
 		startsAfterOwnStop(t, every)
+		startsOnOverstatedSurplus(t, every)
 	})
 	t.Run("boundary", func(t *testing.T) {
 		// Stopping at the instant of the reading: the reading shows it.
 		stopsAfterReading(t, 0)
 		startsAfterOwnStop(t, 0)
+		startsOnOverstatedSurplus(t, 0)
 	})
 }
 
