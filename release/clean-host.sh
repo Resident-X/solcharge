@@ -8,13 +8,27 @@
 # judgement of what is sent. Started by `task release:clean-host`.
 set -eu
 
-R=/release
+# SC_DEMO_RELEASE points the script at another release directory (the test of its input guards uses a missing one).
+R=${SC_DEMO_RELEASE:-/release}
 W=$(mktemp -d)
 log="$W/simulate.log"
 cd "$W"
 
 say() { printf '== %s\n' "$*"; }
 fail() { printf 'FAILED: %s\n' "$*" >&2; [ -f "$log" ] && cat "$log" >&2; exit 1; }
+
+# The overrides of the demonstration's timings are judged before anything runs, so a malformed one is refused
+# at once (REQ-SELF-CONTAINED-ARTEFACT-001.C1).
+fail_safe_after=${SC_DEMO_FAIL_SAFE_AFTER:-20s}
+report_interval=${SC_DEMO_REPORT_INTERVAL:-2s}
+commission_bound=${SC_DEMO_COMMISSION_BOUND:-300}
+for v in "$fail_safe_after" "$report_interval"; do
+	case "$v" in
+	[1-9]*s) case "${v%s}" in *[!0-9]*) fail "a timing override must be whole seconds such as 20s, not $v" ;; esac ;;
+	*) fail "a timing override must be whole seconds such as 20s, not $v" ;;
+	esac
+done
+case "$commission_bound" in [1-9]*) case "$commission_bound" in *[!0-9]*) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac ;; *) fail "the commissioning bound must be whole seconds, not $commission_bound" ;; esac
 
 say "the release, checked against its checksum file"
 (cd "$R" && sha256sum -c SHA256SUMS) || fail "the release does not match its checksum file"
@@ -27,7 +41,24 @@ done
 
 say "validate the example installation configuration"
 mkdir -p "$W/state"
-sed -e "s|state_dir: /var/lib/solcharge|state_dir: $W/state|" "$R/examples/ocpp-charger.yaml" > site.yaml
+# The commissioning check waits on the real clock for the device fail-safe to engage (the configured fail-safe
+# time plus one report interval), so the demonstration shortens both on its own copy of the example
+# (REQ-SELF-CONTAINED-ARTEFACT-001.C1, PER-MAINTAINER-001.C5). Only the copy changes; the artefact has no clock
+# seam or flag. The validation limits bound the values: the fail-safe time must exceed the charger's response
+# time (10s) plus the report interval, and its lapse (less the clock-skew share) must be at least 1s.
+# Values: 20s and 2s passed three consecutive hosted runs on ubuntu-24.04 (commissioning in about 115s each, the
+# watch 22s, the job 191s to 200s). The fail-safe time is kept at 20s, not lower: 10s with a 2s interval is refused
+# by validation and 12s with 1s leaves the charger's refresh little slack on a loaded runner, while the commissioning
+# sweep, not the fail-safe wait, is most of the time, so a lower value saves only seconds. SC_DEMO_FAIL_SAFE_AFTER and SC_DEMO_REPORT_INTERVAL (whole seconds, such as 20s) and
+# SC_DEMO_COMMISSION_BOUND (seconds) override them for injected-fault runs.
+awk -v sd="$W/state" -v fs="$fail_safe_after" '
+	{ sub(/state_dir: \/var\/lib\/solcharge/, "state_dir: " sd); print }
+	/^ *fail_safe_confirm_time: / { match($0, /^ */); printf "%*sfail_safe_after: %s\n", RLENGTH, "", fs }' "$R/examples/ocpp-charger.yaml" > site.yaml
+printf 'tuning:\n  report_interval: %s\n' "$report_interval" >> site.yaml
+# The rewrite must have landed: an example that dropped the anchor key would otherwise run with the default
+# five-minute fail-safe and fail only on the bound, with no hint why.
+grep -q "state_dir: $W/state" site.yaml || fail "the example has no state_dir line at the shipped path to point at the scratch directory"
+grep -q "fail_safe_after: $fail_safe_after" site.yaml || fail "the example has no fail_safe_confirm_time line to set the shortened fail-safe time after"
 SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" validate site.yaml || fail "validate refused the example"
 
 say "simulate: one process, real time, a simulated charger and site on this host"
@@ -35,27 +66,30 @@ SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" simulate site.yaml >"$log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 
-# The commissioning check runs on the real clock, so it takes minutes.
+# The commissioning check runs on the real clock; with the shortened fail-safe it takes a minute or two (measured on the hosted runner: about 115s, recorded beside the values above).
 waited=0
 until grep -q "commissioning check PASSED" "$log"; do
 	kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped before the commissioning check passed"
 	grep -q "commissioning check FAILED" "$log" && fail "the commissioning check failed"
-	[ "$waited" -lt 900 ] || fail "the commissioning check did not pass within 15 minutes"
+	[ "$waited" -lt "$commission_bound" ] || fail "the commissioning check did not pass within ${commission_bound}s"
 	sleep 5
 	waited=$((waited + 5))
 done
 say "the simulated charger passed its commissioning check after about ${waited}s"
 
 # Controlled from the simulated site: the control loop starts on the pass (a line the log must carry, with the
-# simulated charger's connection), and nothing reports it stalled, lost or uncommissioned over the next minute.
+# simulated charger's connection), and nothing reports it stalled, lost or uncommissioned over a watch of one
+# full fail-safe time plus one report interval (never under 15s).
 grep -q "controlling the simulated chargers from the simulated site" "$log" || fail "the control loop never started on the pass (it starts only when every simulated charger passed)"
 grep -q "charger .* connected from " "$log" || fail "no simulated charger was seen connecting"
-sleep 60
+watch=$(( $(printf %s "$fail_safe_after" | tr -d 's') + $(printf %s "$report_interval" | tr -d 's') ))
+[ "$watch" -ge 15 ] || watch=15
+sleep "$watch"
 kill -0 "$pid" 2>/dev/null || fail "the simulation mode stopped while controlling the simulated charger"
 for bad in "stalled" "uncommissioned" "cannot be read"; do
 	if grep -q "$bad" "$log"; then fail "the simulation mode reported: $bad"; fi
 done
-say "the simulation mode kept controlling the simulated charger for a minute with nothing reported"
+say "the simulation mode kept controlling the simulated charger for ${watch}s with nothing reported"
 cat "$log"
 
 say "the process's open sockets: only loopback listeners and connections"

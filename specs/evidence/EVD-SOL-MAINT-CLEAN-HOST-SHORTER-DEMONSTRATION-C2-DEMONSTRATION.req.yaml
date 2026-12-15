@@ -1,0 +1,17 @@
+id: EVD-SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION-C2-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C2
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-14T23:40:55.307663Z"
+artifact:
+  kind: inline
+  artifact_version: 2dc1e5666462c1e59f1b96b1452c25490bd92880
+attested_by: crun-f7c905783c12bd05
+text: |-
+  Hosted job time of the shortened clean-host demonstration, from the start of the job to its result, on ubuntu-24.04: 200s, 194s and 191s (runs 49418082580, 49418723695, 49419330790) and 197s at the final commit (run 49421041867), against the previous 7.5 minutes (run 49412154784). The budget is the workflow job's timeout-minutes, now 8 minutes: 2.4 times the longest measured run, recorded beside the value with the measurement; the script's own 300s commissioning bound (measured wait about 115s) fails first with its log.
+links:
+  - target: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C2
+    type: satisfies

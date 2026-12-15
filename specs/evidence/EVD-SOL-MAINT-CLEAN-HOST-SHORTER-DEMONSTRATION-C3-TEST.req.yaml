@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-14T23:40:55.396784Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/clean_host_script_test.go::TestCleanHostScriptRefusesMalformedTimingOverrides
+  artifact_version: 2dc1e5666462c1e59f1b96b1452c25490bd92880
+attested_by: crun-f7c905783c12bd05
+links:
+  - target: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C3
+    type: satisfies

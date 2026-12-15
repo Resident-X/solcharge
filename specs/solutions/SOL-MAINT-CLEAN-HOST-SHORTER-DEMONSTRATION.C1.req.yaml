@@ -2,11 +2,11 @@ id: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION.C1
 type: criterion
 title: The clean-host demonstration still validates, passes commissioning and controls the simulated charger on the real clock
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
-text: |-
-  The clean-host demonstration validates the example configuration, passes the commissioning check and controls the simulated charger on the real clock and the real connections, with the product unchanged and only the example configuration's timing settings set to the shortest values it accepts. Its checksum, static-link, clean-host and open-socket checks still fail the run when they find a fault. Scope: the demonstration script and its workflow.
+text: |
+  The clean-host demonstration validates the example configuration, passes the commissioning check and controls the simulated charger on the real clock and the real connections, with the product unchanged and only the example configuration's charger fail-safe time and report interval set to the shortest values a measured run on the hosted runner passes with, the measurement and margin recorded beside them. Its checksum, static-link, clean-host and open-socket checks still fail the run when they find a fault. Scope: the demonstration script and its workflow. Out of scope: the product's own timing settings and limits.
 links:
   - target: SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION
     type: criterion-of
