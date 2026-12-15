@@ -17,6 +17,8 @@ import (
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/realdays"
+	"github.com/Resident-X/solcharge/internal/replay"
+	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
 // withRecording is the example with a recording section at loc, inserted after
@@ -157,12 +159,7 @@ func TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw(t *testing.T) {
 			if err != nil {
 				return false
 			}
-			var grid, load bool
-			for _, m := range days[0].Measurements() {
-				grid = grid || m.Role == realdays.RoleSite
-				load = load || m.Role == realdays.RoleLoad
-			}
-			return grid && load
+			return drawThenGrid(days[0].Measurements())
 		})
 	}
 	var out bytes.Buffer
@@ -183,11 +180,53 @@ func TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw(t *testing.T) {
 			}
 		}
 	}
-	for _, u := range realdays.UncontrolledPower(ms) {
+	if !drawThenGrid(ms) {
+		t.Fatal("the recording holds no grid reading after a non-zero simulated draw, so netting could not be seen")
+	}
+	up := realdays.UncontrolledPower(ms)
+	if len(up) == 0 {
+		t.Fatal("the recording yields no uncontrolled power")
+	}
+	for _, u := range up {
 		if u.PowerW != -3000 {
-			t.Errorf("replayed uncontrolled power %v, want the real reading -3000 alone", u.PowerW)
+			t.Errorf("uncontrolled power %v, want the real reading -3000 alone", u.PowerW)
 		}
 	}
+	// Replayed on the simulated site with no simulated device registered, every
+	// grid reading the site is given is the real one, never netted by the draw.
+	c := simsite.NewVirtual(time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC))
+	s := simsite.New(c)
+	var given []float64
+	replay.Schedule(c, s, ms, func(m realdays.Measurement) {
+		if m.Role == realdays.RoleSite && m.Name == realdays.NameGrid {
+			given = append(given, s.Grid().Value)
+		}
+	})
+	c.Advance(time.Hour)
+	if len(given) == 0 {
+		t.Fatal("the replay presented no grid reading")
+	}
+	for _, g := range given {
+		if g != -3000 {
+			t.Errorf("replay gave the site %v, want the real reading -3000 alone", g)
+		}
+	}
+}
+
+// drawThenGrid reports whether a simulated load line with a non-zero draw is
+// followed by a grid line, so a recording that netted the draw into the site
+// reading would show it.
+func drawThenGrid(ms []realdays.Measurement) bool {
+	drew := false
+	for _, m := range ms {
+		switch {
+		case m.Role == realdays.RoleLoad && m.Origin == realdays.OriginSimulated && m.Value > 0:
+			drew = true
+		case drew && m.Role == realdays.RoleSite && m.Name == realdays.NameGrid:
+			return true
+		}
+	}
+	return false
 }
 
 // REQ-SITE-RECORDER-001.C1, REQ-CONFIG-REFUSED-001: a location inside a directory
