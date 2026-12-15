@@ -334,7 +334,7 @@ func TestUnconvertibleLevelTargetIsRefusedAndLeavesTheEarlierInForce(t *testing.
 	}
 }
 
-// REQ-CHARGE-LEVEL-TARGET-001.C1, SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS.C2: Set
+// REQ-CHARGE-LEVEL-TARGET-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: Set
 // admits every kind of request through one check; a refused request of any
 // kind leaves the earlier stop, forced run and target in force, and none
 // comes back when the configuration changes.
