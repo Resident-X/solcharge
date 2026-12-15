@@ -129,6 +129,9 @@ type gateState struct {
 	inForce Command
 	rec     core.Record
 	lostW   float64
+	// sentAt is when the gate last passed a command to the load, which its
+	// device fail-safe time runs from.
+	sentAt time.Time
 }
 
 // view is one load as one pass sees it.
@@ -287,7 +290,15 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		if st.rec.Lost && !returning {
 			st.lostW, st.inForce = st.inForce.draw(), offOf(v.cfg.Levels())
 		}
-		v.countedA = f.inst.AmpsAt(i, math.Max(math.Max(st.inForce.draw(), st.lostW), v.countW), v.rep.Voltage, now)
+		countedW := math.Max(math.Max(st.inForce.draw(), st.lostW), v.countW)
+		if st.rec.Lost && !(now.Sub(st.sentAt) < v.cfg.Load.FailSafeTime) {
+			// REQ-LOST-LOAD-001: a lost load is counted at its last command
+			// until its declared fail-safe time has passed since it was last
+			// commanded, and at its fail-safe draw after it, as the decision
+			// step counts it.
+			countedW = v.cfg.Load.FailSafeW
+		}
+		v.countedA = f.inst.AmpsAt(i, countedW, v.rep.Voltage, now)
 		p.totalA += v.countedA
 		p.loads[i] = v
 	}
@@ -505,5 +516,8 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 		*pr = pr.Stopped(now)
 	}
 	st.inForce = cmd
+	if cmd.Kind != None {
+		st.sentAt = now
+	}
 	return p
 }

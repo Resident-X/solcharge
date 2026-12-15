@@ -22,6 +22,7 @@ var layers = map[string]int{
 	"internal/core/demand":     1,
 	"internal/core/protect":    1,
 	"internal/core/onoff":      2,
+	"internal/core/allocate":   2,
 	"internal/core":            3,
 }
 

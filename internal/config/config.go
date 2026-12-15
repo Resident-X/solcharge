@@ -345,20 +345,21 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation", "recording"}
-	haKeys      = []string{"base_topic", "discovery_prefix", "node_id"}
-	simKeys     = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
-	ocppKeys    = []string{"listen"}
-	policyKeys  = []string{"battery_threshold_pct", "max_target_kwh", "demands", "forced_runs"}
-	demandKeys  = []string{"name", "load", "days", "from", "until", "rank", "minimum_power_w", "target_kwh"}
-	runKeys     = []string{"name", "load", "days", "from", "until", "rank", "power_w", "bound", "duration", "energy_kwh"}
-	batteryKeys = []string{"power", "state_of_charge"}
-	socKeys     = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
-	brokerKeys  = []string{"url", "username", "password_file"}
-	siteKeys    = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "import_value", "export_value", "grid", "solar", "battery"}
-	sourceKeys  = []string{"topic", "field", "unit", "scale", "sign"}
-	bindingKeys = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
-	loadKeys    = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
+	topKeys      = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation", "recording"}
+	haKeys       = []string{"base_topic", "discovery_prefix", "node_id"}
+	simKeys      = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
+	ocppKeys     = []string{"listen"}
+	policyKeys   = []string{"battery_threshold_pct", "max_target_kwh", "demands", "forced_runs", "priority"}
+	priorityKeys = []string{"load", "demand", "weight"}
+	demandKeys   = []string{"name", "load", "days", "from", "until", "minimum_power_w", "target_kwh"}
+	runKeys      = []string{"name", "load", "days", "from", "until", "power_w", "bound", "duration", "energy_kwh"}
+	batteryKeys  = []string{"power", "state_of_charge"}
+	socKeys      = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
+	brokerKeys   = []string{"url", "username", "password_file"}
+	siteKeys     = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "import_value", "export_value", "grid", "solar", "battery"}
+	sourceKeys   = []string{"topic", "field", "unit", "scale", "sign"}
+	bindingKeys  = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
+	loadKeys     = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
 		"charge_point_id", "password", "pause_method",
 		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}

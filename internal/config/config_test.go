@@ -2,6 +2,7 @@ package config
 
 import (
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -65,7 +66,23 @@ func edit(t *testing.T, pairs ...string) string {
 
 func parse(t *testing.T, file string) (*Installation, Report) {
 	t.Helper()
-	return Parse([]byte(file), device.Compiled())
+	return Parse([]byte(listed(file)), device.Compiled())
+}
+
+// listed is the file with a priority list added, in the order the entries are
+// written, for a file whose standing policy lists demands and has none.
+func listed(file string) string {
+	if !strings.Contains(file, "standing_policy:") || strings.Contains(file, "priority:") {
+		return file
+	}
+	var out string
+	for _, m := range regexp.MustCompile(`- name: ([^\n]+)\n\s+load: ([^\n]+)\n`).FindAllStringSubmatch(file, -1) {
+		out += "    - {load: " + m[2] + ", demand: " + strings.Trim(m[1], `"`) + "}\n"
+	}
+	if out == "" {
+		return file
+	}
+	return file + "  priority:\n" + out
 }
 
 // refused parses file and checks it is refused, with no installation, and

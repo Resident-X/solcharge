@@ -15,13 +15,11 @@ const standingFile = `standing_policy:
       days: [mon, tue, wed, thu, fri]
       from: "10:00"
       until: "15:00"
-      rank: 2
     - name: overnight minimum
       load: car
       days: [fri]
       from: "22:00"
       until: "06:00"
-      rank: 1
       minimum_power_w: 1500
       target_kwh: 2
   forced_runs:
@@ -30,10 +28,13 @@ const standingFile = `standing_policy:
       days: [sat, sun]
       from: "11:00"
       until: "14:00"
-      rank: 3
       power_w: 3000
       bound: duration
       duration: 1h
+  priority:
+    - {load: car, demand: overnight minimum}
+    - {load: car, demand: daytime solar}
+    - {load: car, demand: free power}
 `
 
 // REQ-DEMAND-WINDOWS-001.C1: the standing
@@ -68,22 +69,20 @@ func TestStandingPolicyReadsDemandsAndForcedRuns(t *testing.T) {
 // zero and within the bound, and names are unique.
 func TestStandingPolicyRefusals(t *testing.T) {
 	one := func(extra string) string {
-		return validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n" + extra
+		return validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n" + extra
 	}
 	run := func(extra string) string {
-		return validFile + "standing_policy:\n  forced_runs:\n    - name: r\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n" + extra
+		return validFile + "standing_policy:\n  forced_runs:\n    - name: r\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n" + extra
 	}
 	cases := []struct {
 		name, file, path, want string
 	}{
 		{"unknown key", one("      colour: red\n"), "standing_policy.demands[0].colour", "unknown item"},
-		{"unknown load", validFile + "standing_policy:\n  demands:\n    - name: a\n      load: boiler\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].load", `"boiler" is not a load`},
-		{"no days", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].days", "missing"},
-		{"bad day", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [monday]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].days", `day "monday"`},
-		{"bad time", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"9:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].from", "want hh:mm"},
-		{"hour 24", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"24:00\"\n      until: \"17:00\"\n      rank: 1\n", "standing_policy.demands[0].from", "want hh:mm"},
-		{"no rank", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n", "standing_policy.demands[0].rank", "missing"},
-		{"rank zero", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 0\n", "standing_policy.demands[0].rank", "out of range"},
+		{"unknown load", validFile + "standing_policy:\n  demands:\n    - name: a\n      load: boiler\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n", "standing_policy.demands[0].load", `"boiler" is not a load`},
+		{"no days", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      from: \"09:00\"\n      until: \"17:00\"\n", "standing_policy.demands[0].days", "missing"},
+		{"bad day", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [monday]\n      from: \"09:00\"\n      until: \"17:00\"\n", "standing_policy.demands[0].days", `day "monday"`},
+		{"bad time", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"9:00\"\n      until: \"17:00\"\n", "standing_policy.demands[0].from", "want hh:mm"},
+		{"hour 24", one("")[:0] + validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"24:00\"\n      until: \"17:00\"\n", "standing_policy.demands[0].from", "want hh:mm"},
 		{"target zero", one("      target_kwh: 0\n"), "standing_policy.demands[0].target_kwh", "out of range"},
 		{"target over the bound", one("      target_kwh: 101\n"), "standing_policy.demands[0]", "target"},
 		{"minimum below the floor", one("      minimum_power_w: 1000\n"), "standing_policy.demands[0]", "outside the load's limits"},
@@ -95,7 +94,13 @@ func TestStandingPolicyRefusals(t *testing.T) {
 		{"energy bound with no energy", run("      power_w: 3000\n      bound: energy\n"), "standing_policy.forced_runs[0].energy_kwh", "missing"},
 		{"duration without its bound", run("      power_w: 3000\n      duration: 1h\n"), "standing_policy.forced_runs[0].duration", "only a run bounded by duration"},
 		{"unknown bound", run("      power_w: 3000\n      bound: forever\n"), "standing_policy.forced_runs[0].bound", "not allowed"},
-		{"duplicate name", one("") + "    - name: a\n      load: car\n      days: [tue]\n      from: \"09:00\"\n      until: \"17:00\"\n      rank: 2\n", "standing_policy.demands", "used twice"},
+		{"demand missing from the list", one("") + "  priority: []\n", "standing_policy.priority", `"a" of "car" is not listed`},
+		{"duplicate name", one("") + "    - name: a\n      load: car\n      days: [tue]\n      from: \"09:00\"\n      until: \"17:00\"\n", "standing_policy.demands", "used twice"},
+		{"unlisted demand", one("") + "  priority:\n    - {load: car, demand: other}\n", "standing_policy.priority[0]", `no demand or forced run called "other"`},
+		{"listed twice", one("") + "  priority:\n    - {load: car, demand: a}\n    - {load: car, demand: a}\n", "standing_policy.priority[1]", "listed twice"},
+		{"weight outside a group", one("") + "  priority:\n    - {load: car, demand: a, weight: 2}\n", "standing_policy.priority[0].weight", "member of a share group"},
+		{"weight zero", one("") + "  priority:\n    - group:\n        - {load: car, demand: a, weight: 0}\n        - {load: car, demand: b}\n", "standing_policy.priority[0].group[0].weight", "out of range"},
+		{"group of one", one("") + "  priority:\n    - group:\n        - {load: car, demand: a}\n", "standing_policy.priority[0].group", "at least two"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { refused(t, c.file, [2]string{c.path, c.want}) })
@@ -125,7 +130,7 @@ func TestStandingPolicyMaxTargetKWh(t *testing.T) {
 		if bound != "" {
 			head += "  max_target_kwh: " + bound + "\n"
 		}
-		return validFile + head + "  forced_runs:\n    - name: e\n      load: car\n      days: [sat]\n      from: \"11:00\"\n      until: \"14:00\"\n      rank: 1\n      power_w: 3000\n      bound: energy\n      energy_kwh: " + energy + "\n"
+		return validFile + head + "  forced_runs:\n    - name: e\n      load: car\n      days: [sat]\n      from: \"11:00\"\n      until: \"14:00\"\n      power_w: 3000\n      bound: energy\n      energy_kwh: " + energy + "\n"
 	}
 	// Unset: the default of 100 kWh.
 	accepted(t, file("", "100"))

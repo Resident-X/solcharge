@@ -263,9 +263,11 @@
 package core
 
 import (
+	"fmt"
 	"math"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
@@ -298,6 +300,12 @@ const (
 	BindingLost                Binding = "lost-link"
 	BindingFault               Binding = "fault"
 	BindingFailSafe            Binding = "fail-safe-unconfirmed"
+	// The allocator's waiting reasons (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+	BindingGuaranteedDraw Binding = "guaranteed-draw-first"
+	BindingHigherRank     Binding = "higher-ranked-demand"
+	BindingSharedRank     Binding = "shared-rank"
+	BindingGiveWay        Binding = "waiting-for-give-way"
+	BindingOneChange      Binding = "one-change-per-step"
 )
 
 // Bindings returns the documented binding-constraint set.
@@ -305,7 +313,7 @@ func Bindings() []Binding {
 	return []Binding{BindingStale, BindingUnavailable, BindingNoSustainedSurplus, BindingLatest, BindingHysteresis,
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
 		BindingImportCut, BindingCycling, BindingRequest, BindingScheduledRun, BindingNoDemand, BindingProtection, BindingAlternative, BindingLost,
-		BindingFault, BindingFailSafe}
+		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange}
 }
 
 // instruction is which kind of instruction a [Command] is.
@@ -532,6 +540,17 @@ type Inputs struct {
 	// Link is when the load's current link was established, zero while it
 	// has none or where its driver does not say.
 	Link time.Time
+	// Alloc is what the cross-load allocator lets the load do; unset, nothing
+	// beyond the load's own controller limits it.
+	Alloc Allocation
+}
+
+// Allocation is the cross-load allocator's grant to one load, handed to the
+// decision step as an input (DEC-LAYERED-PURE-DECISION-CORE). Set is false
+// where the site has no other load to share with.
+type Allocation struct {
+	Set bool
+	allocate.Grant
 }
 
 // Report is a run-time observation that would loosen how the load is
@@ -744,6 +763,11 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	// binding keeps its own reason.
 	if in.Standing.Governed && in.Standing.Reason != "" && (d.Binding == BindingScheduledRun || d.Binding == BindingNoDemand) {
 		d.Reason = in.Standing.Reason
+	}
+	// The allocator's waiting reasons name what holds the load back
+	// (REQ-GUARANTEED-DRAW-FIRST-001.C3).
+	if in.Alloc.Set && in.Alloc.Why != "" && allocBinding(d.Binding, in.Alloc.Wait) {
+		d.Reason = in.Alloc.Why + "."
 	}
 	return d, t.next
 }
@@ -1491,6 +1515,20 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// only inside one kind's controller.
 	capIn := cfg.inputsFor(in, next, siteFresh, drawFresh, lowestCap(cfg.ImportLimitW, in.PeakCapW), allowanceW, now)
 	capW, capOn, capStretch := ctl.ReduceFor(capIn, cmdW, next.PeakCap, now)
+	// REQ-CAP-REDUCTION-001.C3: with several loads drawing, a reduction that is
+	// not the site's import limit, which never waits, lowers surplus-drawn power
+	// before guaranteed draw and, within each, the lowest-ranked demand's load
+	// first: a load that is not next is left as it is.
+	if in.Alloc.Set && !in.Alloc.Reduce {
+		capOn = false
+		kept := kp.reductions[:0:0]
+		for _, r := range kp.reductions {
+			if r.id != ruleImportCut && r.id != ruleFloorHold {
+				kept = append(kept, r)
+			}
+		}
+		kp.reductions = kept
+	}
 	// OBL-SAFETY-001.C7: a load found running at the first decision, by its
 	// report or by its draw alike, is commanded at no more than its floor on it:
 	// one rule, one name. OBL-SAFETY-001.C7, OBL-SAFETY-001.C13: after a lost
@@ -1501,7 +1539,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	lc := lowerCtx{cfg: cfg, next: next, failSafeConfirmed: in.FailSafeConfirmed, found: foundRunning, fresh: fresh,
 		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW,
 		noDemand: in.Standing.None() && req.Kind == RequestNone, drawFresh: drawFresh, allowanceW: allowanceW,
-		guaranteedFn: k.requestLevel, now: now}
+		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc}
 	type lowered struct {
 		e entry
 		r rule
@@ -1685,4 +1723,62 @@ func lowestCap(caps ...float64) float64 {
 		}
 	}
 	return low
+}
+
+// allocBinding reports whether b is one of the allocator's waiting reasons.
+func allocBinding(b Binding, w allocate.Wait) bool {
+	switch b {
+	case BindingGuaranteedDraw:
+		return w == allocate.WaitGuaranteed
+	case BindingHigherRank:
+		return w == allocate.WaitPriority
+	case BindingSharedRank:
+		return w == allocate.WaitShared
+	case BindingGiveWay:
+		return w == allocate.WaitGiveWay
+	case BindingAwaitingLoadReading:
+		return w == allocate.WaitAwaiting
+	}
+	return false
+}
+
+// Lost reports whether the load is lost at now (REQ-LOST-LOAD-001.C1).
+func (cfg Config) Lost(in Inputs, now time.Time) bool { return cfg.lost(in, now) }
+
+// GuaranteedLevelW is the level the load's guaranteed draw (DEF-GUARANTEED-DRAW)
+// runs it at on the inputs: the level its kind gives a forced run of it, never
+// above the most it may be commanded to, and none where the guaranteed draw is
+// below its floor. It is what the allocator feeds from surplus first.
+func (cfg Config) GuaranteedLevelW(in Inputs, prev State) float64 {
+	g := cfg.guaranteedDraw(in)
+	if !(g >= cfg.Load.FloorW) || !(g > 0) {
+		return 0
+	}
+	k := cfg.controllerFor(cfg.controlFor(prev, in.Observed.StepW))
+	return math.Min(k.requestLevel(g), cfg.CeilingW())
+}
+
+// HoldWords says in plain words which declared protection holds the load and
+// when it ends, for a demand that waits on it.
+func HoldWords(h ProtectionHold, now time.Time) string {
+	what := holdWords[h.What]
+	if what == "" {
+		what = "a protection of the device"
+	}
+	return fmt.Sprintf("is held by %s, until %s", what, h.Ends.In(now.Location()).Format("15:04:05 MST on 2 Jan"))
+}
+
+// HeldForOneChange is the decision d with its raise or start held back for the
+// one change a step allows (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME):
+// the command is the one in force, or off for a load never commanded, and the
+// binding says which load changes this step.
+func HeldForOneChange(cfg Config, d Decision, prev State, by string) Decision {
+	d.Command = prev.Command
+	if prev.Command.None() {
+		d.Command = cfg.Levels().Command(0)
+	}
+	d.Binding = BindingOneChange
+	d.Reason = "Another load is changed this step, so this one waits: " + by + " is started or raised first."
+	d.Resume = false
+	return d
 }
