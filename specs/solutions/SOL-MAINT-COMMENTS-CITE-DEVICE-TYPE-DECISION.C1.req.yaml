@@ -1,0 +1,12 @@
+id: SOL-MAINT-COMMENTS-CITE-DEVICE-TYPE-DECISION.C1
+type: criterion
+title: No comment cites the deprecated device-facts decision
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  No comment in the code cites the deprecated device-facts decision; the comments that did cite the decision now in force, and the device package's overview describes its two kinds of installation values. Scope: the three comments named in the solution and the citation check passing on the branch. Out of scope: any behaviour of the device or configuration packages.
+links:
+  - target: SOL-MAINT-COMMENTS-CITE-DEVICE-TYPE-DECISION
+    type: criterion-of
