@@ -1,0 +1,18 @@
+id: EVD-SOL-REQSCEN-REDUCTIONS-C1-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-REDUCTIONS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T07:00:38.66951Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_cap_reduction_test.go::TestFirstReductionComesWithinTheConfiguredTime,TestEachReductionCoversTheExcess,TestReductionsRepeatAtTheConfiguredInterval,TestImportLimitOutranksProtectionsAndPeakCapDoesNot
+    - internal/reqscenario/req_raise_under_cap_test.go::TestRaiseOfGuaranteedDrawIsLimitedToTheHeadroom,TestRaiseOfSurplusDrawnPowerIsLimitedToTheHeadroom,TestNoStartWhileHeadroomIsBelowTheFloor,TestNothingStartsOrRisesWhileImportIsUnknown
+  artifact_version: fdab9229239683412a89bd84aaa0321be2cfaaa1
+attested_by: crun-6b423468d23ebed9
+links:
+  - target: SOL-REQSCEN-REDUCTIONS.C1
+    type: satisfies
