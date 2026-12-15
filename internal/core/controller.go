@@ -93,35 +93,54 @@ type controller interface {
 	observe(c observeCtx)
 	// propose is the kind's proposal for an available load.
 	propose(c proposeCtx) kindProposal
-	// command is the kind's instruction to run at the level w, off at zero;
-	// hold is its instruction to leave whether the load runs unchanged.
-	command(w float64) Command
-	hold(w float64) Command
-	// settle is the level a command to run at w is lifted to for a load that
-	// runs (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR); w itself where it is not.
-	settle(w float64) float64
 	// record keeps the kind's state for the command decided.
 	record(c recordCtx)
 	// lost keeps it for a lost link.
 	lost(next *State)
-	// requestLevel is the level a forced run at guaranteed draw g is held at,
-	// and quantize applies the resolution the load is commanded at to a level.
+	// requestLevel is the level a forced run at guaranteed draw g is held at.
+	// The instruction at a level, the lift of a running load to its floor and
+	// the resolution a level is rounded at are the kind's level set's
+	// ([Levels]), built in one place for the core and the gate.
 	requestLevel(g float64) float64
-	quantize(w float64) float64
 }
 
-// controllerFor is the controller of the load's kind. A kind with no
-// controller is a defect caught by test, never a silently continuous load.
-func (cfg Config) controllerFor(ctl continuous.Config) controller {
-	if err := cfg.CheckKind(); err != nil {
-		panic("core: " + err.Error())
-	}
-	switch cfg.Kind {
-	case KindContinuous:
-		return continuousController{cfg: cfg, ctl: ctl}
-	}
-	panic("core: no controller for the load's kind")
+// controllers is the one registry of the load kinds that have a controller:
+// a kind is supported by adding its constructor here.
+var controllers = map[Kind]func(cfg Config, ctl continuous.Config) controller{
+	KindContinuous: func(cfg Config, ctl continuous.Config) controller { return continuousController{cfg: cfg, ctl: ctl} },
+	KindOnOff:      func(cfg Config, _ continuous.Config) controller { return onOffController{cfg: cfg} },
 }
+
+// controllerFor is the controller of the load's kind. A configuration whose
+// kind has no controller, or that cannot be commanded under it, gives the
+// refusing controller, which stops the load and names a fault: never a
+// silently continuous load, and never a command the kind cannot give
+// (OBL-SAFETY-001: every uncertain path falls to off).
+func (cfg Config) controllerFor(ctl continuous.Config) controller {
+	if cfg.CheckKind() != nil {
+		return refusingController{}
+	}
+	if mk, ok := controllers[cfg.Kind]; ok {
+		return mk(cfg, ctl)
+	}
+	return refusingController{}
+}
+
+// refusingController is the controller of a configuration no controller can
+// serve: it proposes off, and every command it gives is off.
+type refusingController struct{}
+
+func (refusingController) levels() Levels     { return Levels{} }
+func (refusingController) limits() []limitKey { return nil }
+func (refusingController) observe(c observeCtx) {
+	c.advance(func(time.Time) site.Commands { return site.Commands{} }, 0)
+}
+func (refusingController) propose(proposeCtx) kindProposal {
+	return kindProposal{base: rule{on: true, w: 0, binding: BindingFault}}
+}
+func (refusingController) record(recordCtx)             {}
+func (refusingController) lost(*State)                  {}
+func (refusingController) requestLevel(float64) float64 { return 0 }
 
 // inputsFor is the inputs every cap, reduction and cut judges
 // (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT: the grid's own measurement,
@@ -139,7 +158,11 @@ type continuousController struct {
 	ctl continuous.Config
 }
 
-func (k continuousController) levels() Levels { return k.cfg.Levels() }
+func (k continuousController) levels() Levels {
+	l := k.cfg.Levels()
+	l.AppliedStepW = k.ctl.AppliedStepW // the coarser resolution this tick has seen
+	return l
+}
 
 func (continuousController) limits() (keys []limitKey) {
 	for _, l := range continuous.Limits() {
@@ -193,16 +216,6 @@ func (k continuousController) propose(c proposeCtx) kindProposal {
 	return p
 }
 
-func (continuousController) command(w float64) Command { return Level(w) }
-func (continuousController) hold(w float64) Command    { return Hold(w) }
-
-func (k continuousController) settle(w float64) float64 {
-	if w > 0 && w < k.cfg.Load.FloorW {
-		return k.cfg.Load.FloorW
-	}
-	return w
-}
-
 func (k continuousController) record(c recordCtx) {
 	if !(c.d.Command.W() > 0) {
 		c.next.Control = c.next.Control.Stopped()
@@ -226,5 +239,3 @@ func (k continuousController) record(c recordCtx) {
 func (continuousController) lost(next *State) { next.Control = next.Control.LinkLost() }
 
 func (k continuousController) requestLevel(g float64) float64 { return k.ctl.GuaranteedLevel(g) }
-
-func (k continuousController) quantize(w float64) float64 { return k.ctl.Applied(w) }

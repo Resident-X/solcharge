@@ -489,7 +489,7 @@ func TestShimCarriesCutCapAndHoldParameters(t *testing.T) {
 	}
 	c := got.Control
 	if got.ImportLimitW != 7000 || got.StaleGrace != 2*time.Minute || c.FloorHoldTime != 5*time.Minute ||
-		c.FloorHoldImportWh != 150 || c.CapTime != 30*time.Second || c.CapInterval != 30*time.Second || c.CycleCuts != 0 {
+		c.FloorHoldImportWh != 150 || got.CapTime != 30*time.Second || got.CapInterval != 30*time.Second || c.CycleCuts != 0 {
 		t.Errorf("config %+v", got)
 	}
 	if in := CoreInputs(k); in.AllowanceW != 0 || in.PeakCapW != 0 {

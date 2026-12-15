@@ -1,0 +1,23 @@
+id: DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS
+type: decision
+category: tactical
+title: A learned on draw judges the start in either direction while commands and limit accounting use the higher of declared and learned
+status: active
+version: 1
+text: |
+  An on/off load's expected on draw judges whether surplus sustains a start, and it is learned from the load's own runs in either direction: once the configured number of runs agree within the configured tolerance, a draw below the declared one lets the load start on less surplus than the declaration would, and a draw above it needs more. The learned draw is used for the start judgement only. Hard-limit and import accounting and every command level the gate applies use the higher of the declared and the learned draw, so nothing a load is commanded or counted at ever falls below what it is known to draw. A learned draw is kept across a restart.
+rationale: |
+  The owner chose, for a water heater labelled 3.6 kW that really draws 3.4 kW, that it starts on 3.4 kW of spare solar once three heats agree, rather than waiting for 3.6 kW. The rule that a characteristic observed at run time is applied only where it lowers, coarsens or slows a load's commands concerns what a load is commanded at; a start judgement is not a command level, and commands and limit accounting still use the higher draw, so the rule is kept as written. The cost is that the start judgement can loosen on measured data; the near-miss of one run short keeps the declared draw. The learning keys are tuning: the configured run count and tolerance, defaulting to three runs and a tenth.
+options_considered:
+  - option: Learn the on draw both ways for the start judgement only; commands and accounting use the higher value
+    reason_rejected: ""
+  - option: Learn upward only
+    reason_rejected: loses solar heating whenever the declared draw overstates the real one
+  - option: Apply the learned draw to commands and accounting as well
+    reason_rejected: could command or count a load below what it is known to draw
+chosen: Learn the on draw both ways for the start judgement only; commands and accounting use the higher value
+links:
+  - target: REQ-DISCRETE-ON-DRAW-001.C2
+    type: addresses
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+    type: addresses

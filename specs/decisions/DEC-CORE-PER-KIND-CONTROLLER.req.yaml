@@ -3,9 +3,9 @@ type: decision
 category: tactical
 title: Before a second load kind, the decision step runs in named phases with one precedence table, and each load kind supplies its own controller
 status: active
-version: 3
+version: 4
 decided_by: david
-text: |
+text: |-
   Before a second kind of load is built, the decision step is restructured so that adding a kind, a rule or a binding constraint is one entry, not another special case.
 
   - The decision step runs as named phases in a fixed order: observe the inputs, propose a command, apply the protection gate, apply the hard limits, then record state and accounting.
@@ -16,6 +16,7 @@ text: |
   - Every command passes one check on its way out, applied once in shared code after each controller's command or hold, and by the load gate whenever it lowers a command, both through one function over the same inputs: its instruction fits the load's kind; its level is one the kind can give (for a continuous load any level up to its maximum; for an on/off load off or its on draw, nothing between); its level is no higher than the limit or protection that applied to it; and a hold is never turned into a stop. An on/off load's on draw is part of its kind's configuration, never carried by the command, and its floor is its on draw. A lowering of an on/off command gives its command in force, held, or off. A controller's result that fails the check is lowered, or off where it cannot be, never passed on, and is a defect caught by test.
   - Surplus is computed net of the draw of every controlled load, not of one.
   - A limit a controller reports that has no binding is an error caught by test, never a silently unnamed binding.
+  - The core's shared configuration and state carry no kind's own fields: the values every kind's shared rules need (the response time, the tolerance, the peak-import reduction timing and the reduction's own state) are kind-neutral fields of the core or come from the kind through an accessor, and a kind that reuses another kind's judgement engine as a library holds it in its own configuration and state types, built where the engine is used and never stored in the core's shared types.
 rationale: |
   ## Context
   A code review on 2026-12-13 found the core shaped for one continuous load throughout. The decision step grew from 99 to 1,179 lines over six solutions, and its main function reached a cyclomatic complexity of 74. Rule precedence sat partly in an ordered rule list and partly in about six overrides elsewhere, so the documented binding order could only be checked by reading all of them together. The command was drifting into a set of flags that can contradict each other, the site's surplus was net of one load, and a limit with no mapped binding was named with an empty string.

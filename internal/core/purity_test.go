@@ -20,7 +20,8 @@ var layers = map[string]int{
 	"internal/core/calendar":   0,
 	"internal/core/continuous": 1,
 	"internal/core/protect":    1,
-	"internal/core":            2,
+	"internal/core/onoff":      2,
+	"internal/core":            3,
 }
 
 // notCore are packages under internal/core that are test helpers, not layers

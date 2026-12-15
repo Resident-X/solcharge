@@ -12,16 +12,23 @@ import (
 // at its floor and the import it causes is unintended. The stale-data grace of
 // a load without entitlement is not a floor-hold clause and is not judged.
 
+// floorHoldSetup is the base setup the floor-hold scenarios build on: the
+// continuous load, or, where the on/off kind's scenarios swap it
+// ([TestOnOffFloorHoldBounds]), an on/off load, which every one of them
+// holds for (REQ-FLOOR-HOLD-BOUND-001 for the discrete shape).
+var floorHoldSetup = rs.Setup{}
+
 // atFloor is a rig whose load has started at its floor on the surplus that
 // just carries it, and the parameters.
 func atFloor(t *testing.T) (*rs.Rig, rs.Params) {
 	t.Helper()
-	return atFloorWith(t, rs.Setup{})
+	return atFloorWith(t, floorHoldSetup)
 }
 
 // atFloorWith is atFloor for a load with the given setup.
 func atFloorWith(t *testing.T, setup rs.Setup) (*rs.Rig, rs.Params) {
 	t.Helper()
+	setup.OnOff = floorHoldSetup.OnOff
 	r := rs.New(t, setup)
 	p := r.Params()
 	r.SetSurplus(carryW(p))
@@ -83,7 +90,7 @@ func TestTheImportBoundStopsTheLoad(t *testing.T) {
 		}
 	})
 	t.Run("near-miss entitled import", func(t *testing.T) {
-		r := rs.New(t, rs.Setup{})
+		r := rs.New(t, floorHoldSetup)
 		p := r.Params()
 		r.RequestForced(p.FloorW) // its set power is a guaranteed draw
 		r.SetSurplus(p.FloorW - importRateForBound(p, time.Minute))
@@ -101,7 +108,7 @@ func TestTheImportBoundStopsTheLoad(t *testing.T) {
 			}
 			return after
 		}
-		p := rs.New(t, rs.Setup{}).Params()
+		p := rs.New(t, floorHoldSetup).Params()
 		rate := importRateForBound(p, 100*time.Second) // whole ticks: exactly the amount at 100 s
 		exact, short := stopAt(rate), stopAt(rate-1)
 		if !(exact < short) {
@@ -213,7 +220,7 @@ func TestASpellThatEndsShortOfTheBoundsLeavesTheLoadRunning(t *testing.T) {
 		}
 	})
 	t.Run("near-miss", func(t *testing.T) {
-		p := rs.New(t, rs.Setup{}).Params()
+		p := rs.New(t, floorHoldSetup).Params()
 		rate := importRateForBound(p, time.Minute)
 		r, _, from := ends(rate, time.Minute-3*every)
 		if _, ok := stoppedAfter(r, from); ok || r.LevelW() != p.FloorW {
@@ -223,7 +230,7 @@ func TestASpellThatEndsShortOfTheBoundsLeavesTheLoadRunning(t *testing.T) {
 	t.Run("boundary", func(t *testing.T) {
 		// the spell begins at the drop (a site measurement) and ends exactly at
 		// the bound, or one decision tick short of it
-		p := rs.New(t, rs.Setup{}).Params()
+		p := rs.New(t, floorHoldSetup).Params()
 		r, _, from := ends(50, p.FloorHoldTime-decisionEvery)
 		if _, ok := stoppedAfter(r, from); ok || r.LevelW() != p.FloorW {
 			t.Errorf("a spell that ended a tick short of the time bound left the load at %v W (stopped: %v), want it running", r.LevelW(), ok)

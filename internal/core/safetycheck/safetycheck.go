@@ -402,8 +402,8 @@ func (c *Check) raiseBarred(cfg core.Config, in core.Inputs, now time.Time, cmd 
 func (c *Check) limits(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept bool, prevW float64) []string {
 	var out []string
 	// DEF-HARD-LIMIT: the load's configured maximum draw.
-	if cmd.W() > cfg.Control.MaxW {
-		out = append(out, fmt.Sprintf("is above the load's configured maximum draw of %v W", cfg.Control.MaxW))
+	if cmd.W() > cfg.MaxW() {
+		out = append(out, fmt.Sprintf("is above the load's configured maximum draw of %v W", cfg.MaxW()))
 	}
 	// DEC-CORE-PER-KIND-CONTROLLER: a command is one its load's kind can give,
 	// judged from the configuration alone, not through the core's own check:
@@ -430,7 +430,7 @@ func (c *Check) limits(cfg core.Config, in core.Inputs, now time.Time, cmd core.
 	// for no longer than the configured time.
 	if since, fromW, due := c.overLimit(cfg, in, now, prevW); due && cmd.W() > 0 && !(cmd.W() < fromW) {
 		out = append(out, fmt.Sprintf("is neither off nor below the %v W in force when import went above the %v W import limit at %s, %s ago (cap time %s, import now %v W)",
-			fromW, cfg.ImportLimitW, since.Format(time.RFC3339), now.Sub(since), cfg.Control.CapTime, g.Value))
+			fromW, cfg.ImportLimitW, since.Format(time.RFC3339), now.Sub(since), cfg.CapTime, g.Value))
 	}
 	// REQ-RAISE-UNDER-CAP-001.C1, .C2: no rise or start into more than the
 	// headroom the lowest import cap in force leaves.
@@ -461,7 +461,7 @@ func (c *Check) overLimit(cfg core.Config, in core.Inputs, now time.Time, fromW 
 	if c.over.since.IsZero() {
 		c.over = overStretch{since: g.Received, fromW: fromW}
 	}
-	return c.over.since, c.over.fromW, now.Sub(c.over.since) >= cfg.Control.CapTime
+	return c.over.since, c.over.fromW, now.Sub(c.over.since) >= cfg.CapTime
 }
 
 // lowestCap is the lowest non-zero of the caps, zero for none.
@@ -501,7 +501,7 @@ func lostLoad(cfg core.Config, in core.Inputs, now time.Time) bool {
 // or it is unavailable; otherwise unknown.
 func runs(cfg core.Config, in core.Inputs, now time.Time) protect.Found {
 	fresh := stale(in.LoadDraw, cfg.Load.Draw, now) == ""
-	drawing := fresh && in.LoadDraw.Value > cfg.Control.ToleranceW
+	drawing := fresh && in.LoadDraw.Value > cfg.ToleranceW()
 	switch {
 	case in.RunState == protect.Running || drawing:
 		return protect.Running
@@ -545,7 +545,7 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, obs protect.Found, now ti
 	if stale(in.LoadDraw, cfg.Load.Draw, now) == "" {
 		at = in.LoadDraw.Received
 	}
-	settled := r.startSent.IsZero() || at.After(r.startSent.Add(cfg.Control.ResponseTime))
+	settled := r.startSent.IsZero() || at.After(r.startSent.Add(cfg.ResponseTime()))
 	if in.Fault || !in.Available && obs != protect.Running {
 		obs, settled = protect.Stopped, true
 	}

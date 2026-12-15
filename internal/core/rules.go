@@ -30,7 +30,57 @@ func (cfg Config) DrawFresh(draw site.Reading, now time.Time) bool {
 // MaxW is the most the load may be commanded to: the lower of its hard limit,
 // the site's and its declared maximum, as the installation configuration
 // hands them to the core (DEF-HARD-LIMIT).
-func (cfg Config) MaxW() float64 { return cfg.Control.MaxW }
+func (cfg Config) MaxW() float64 {
+	if cfg.Kind == KindOnOff {
+		// The configured hard limit, never the learned on draw, which a
+		// guard must be able to find above it (DEF-HARD-LIMIT).
+		if cfg.OnOff.HardLimitW > 0 {
+			return cfg.OnOff.HardLimitW
+		}
+		if cfg.OnOff.DeclaredW > 0 {
+			return cfg.OnOff.DeclaredW
+		}
+		return cfg.Load.OnW
+	}
+	return cfg.Control.MaxW
+}
+
+// CeilingW is the highest level the load runs at: its one level for an on/off
+// load (the on draw, which sits at or below [Config.MaxW]), the hard maximum
+// for any other.
+func (cfg Config) CeilingW() float64 {
+	if cfg.Kind == KindOnOff {
+		return cfg.Load.OnW
+	}
+	return cfg.MaxW()
+}
+
+// StepW is the resolution the load is commanded in: its one level for an
+// on/off load.
+func (cfg Config) StepW() float64 {
+	if cfg.Kind == KindOnOff {
+		return cfg.Load.OnW
+	}
+	return cfg.Control.StepW
+}
+
+// ResponseTime is how long after a change the load's draw may take to follow
+// it, from its kind's configuration.
+func (cfg Config) ResponseTime() time.Duration {
+	if cfg.Kind == KindOnOff {
+		return cfg.OnOff.ResponseTime
+	}
+	return cfg.Control.ResponseTime
+}
+
+// ToleranceW is how far from zero, or from a command, a draw reads as none or
+// as following it, from its kind's configuration.
+func (cfg Config) ToleranceW() float64 {
+	if cfg.Kind == KindOnOff {
+		return cfg.OnOff.ToleranceW
+	}
+	return cfg.Control.ToleranceW
+}
 
 // LowestCap is the lowest import cap in force, of the site's import limit and
 // the standing policy's peak-import cap; zero when neither is.
@@ -43,7 +93,7 @@ func (cfg Config) LowestCap(peakCapW float64) float64 {
 // by the core's one headroom rule ([continuous.Config.CapHeadroom]): a load
 // still moving toward an earlier command counts at no more than it can draw.
 func (cfg Config) CapLevel(capW, gridW, cmdW, drawW float64) float64 {
-	return cfg.Control.CapHeadroom(capW, gridW, cmdW, drawW-gridW)
+	return cfg.engine(State{}).CapHeadroom(capW, gridW, cmdW, drawW-gridW)
 }
 
 // RunState is the load's run state as the inputs show it at now, by the
@@ -90,7 +140,7 @@ func (cfg Config) reconcile(p protect.State, seen protect.Found, in Inputs, draw
 	if drawFresh {
 		at = in.LoadDraw.Received
 	}
-	settled := p.StartSent.IsZero() || cfg.Control.Responded(p.StartSent, at)
+	settled := p.StartSent.IsZero() || cfg.engine(State{}).Responded(p.StartSent, at)
 	if in.Fault || !in.Available && seen == protect.Stopped {
 		seen, settled = protect.Stopped, true
 	}

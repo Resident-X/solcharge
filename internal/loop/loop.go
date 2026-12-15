@@ -12,11 +12,13 @@ package loop
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/state"
@@ -145,6 +147,11 @@ type Loop struct {
 	tick    clock.Timer
 	stopped bool
 
+	// saved is what the state file kept of each on/off load's learned draw,
+	// read once at the start; learnedNow is what is kept now, by load.
+	saved      map[string]onoff.Saved
+	learnedNow map[string]onoff.Saved
+
 	saver   *state.Writer // writes the energy section; nil keeps totals for the run only
 	lastPut time.Time     // when the energy section was last handed to the saver
 
@@ -163,7 +170,8 @@ type Loop struct {
 // New is a loop on the given options; it decides nothing until started.
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
-		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log)}
+		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log),
+		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	if o.StateDir != "" {
 		l.restore()
@@ -267,7 +275,7 @@ func (l *Loop) decide() {
 	var ps []pending
 	var issued []load.Issued
 	for _, n := range l.o.Loads.Names() {
-		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.states[n]}
+		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.stateOf(n, snap.Config(n))}
 		// The inputs carry no demand and no request: the core runs on the
 		// site's measurements alone.
 		p.d, p.next = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
@@ -304,6 +312,7 @@ func (l *Loop) decide() {
 		}
 		cmd := passed[i].Command().Core(p.cfg.Levels())
 		l.states[p.name] = core.Received(p.cfg, p.in, p.prev, now, cmd)
+		l.keepLearned(p.name, p.prev.OnOff, l.states[p.name].OnOff)
 		l.steps[p.name].Passed(p.cfg, p.in, now, cmd, p.d.Resume && cmd == p.d.Command)
 	}
 	if late {
@@ -353,6 +362,18 @@ func (l *Loop) restore() {
 	var saved core.Ledger
 	ok := false
 	if err == nil {
+		if _, derr := f.Get(OnOffSection, &l.saved); derr != nil {
+			l.saved = nil
+			l.log.say("the learned on draws are lost: %v", derr)
+		}
+		// REQ-DISCRETE-ON-DRAW-001.C2: each saved learned draw is told to the
+		// interface before the first snapshot, so the first decision and the
+		// gate judge one set of levels, the learned ones.
+		for _, n := range l.o.Loads.Names() {
+			if sv, kept := l.saved[n]; kept {
+				l.o.Loads.SetLearned(n, onoff.Restore(sv, l.o.Loads.OnOffConfig(n)).Learned)
+			}
+		}
 		ok, err = f.Get(EnergySection, &saved)
 		if err == nil && !ok {
 			err = state.ErrMissing
@@ -364,6 +385,48 @@ func (l *Loop) restore() {
 		return
 	}
 	l.ledger = core.Restore(saved, l.o.MaxUnaccounted, l.o.MaxSessions, l.o.Loads.Names())
+}
+
+// OnOffSection is the section of the state file an on/off load's learned draw
+// is kept in, by load name, beside the sections of other records
+// (DEC-STATE-IN-ONE-ATOMIC-FILE): the learned draw is the same immediately
+// after a restart (REQ-DISCRETE-ON-DRAW-001.C2).
+const OnOffSection = "onoff-draw"
+
+// stateOf is the decision state of the load: the one the loop holds, or, for a
+// load not decided yet, the zero state carrying the learned draw the state
+// file kept for it (the load interface was told it at the restore, before the
+// first snapshot, so the gate judges the levels the first decision does).
+func (l *Loop) stateOf(name string, cfg core.Config) core.State {
+	st, ok := l.states[name]
+	if ok {
+		return st
+	}
+	if sv, kept := l.saved[name]; kept {
+		st.OnOff = onoff.Restore(sv, cfg.OnOff)
+		l.states[name] = st
+		l.learnedNow[name] = st.OnOff.Save()
+	}
+	return st
+}
+
+// keepLearned keeps a learned draw that changed: the load interface is told, so
+// its gate and the next snapshot carry it, and the section is handed to the
+// writer. The caller holds mu.
+func (l *Loop) keepLearned(name string, was, now onoff.State) {
+	if was.Learned == now.Learned && slices.Equal(was.Runs, now.Runs) {
+		return
+	}
+	if was.Learned != now.Learned {
+		l.o.Loads.SetLearned(name, now.Learned)
+	}
+	l.learnedNow[name] = now.Save()
+	if l.saver == nil {
+		return
+	}
+	if err := l.saver.PutSection(OnOffSection, l.learnedNow); err != nil {
+		l.written(err)
+	}
 }
 
 // persist hands the energy section to the writer once per write interval,

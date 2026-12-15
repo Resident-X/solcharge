@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  An on/off load that has not yet run is judged against its declared on draw (REQ-DISCRETE-ON-DRAW-001.C1). For a simulated on/off load whose actual on draw differs from the declared one, after the configured number of runs the start decision uses a draw within the configured tolerance of the actual one: near-miss one run short still uses the declared draw, boundary at the configured count (REQ-DISCRETE-ON-DRAW-001.C2); the learned draw is the same immediately after a restart. Out of scope: time-to-target learning, which the demand-model leaf covers.
+  An on/off load that has not yet run is judged against its declared on draw (REQ-DISCRETE-ON-DRAW-001.C1). For a simulated on/off load whose actual on draw differs from the declared one, after the configured number of runs the start decision uses a draw within the configured tolerance of the actual one, whether it is below or above the declared draw, while every command level and the limit accounting use the higher of the declared and the learned draw: near-miss one run short still uses the declared draw, boundary at the configured count (REQ-DISCRETE-ON-DRAW-001.C2); the learned draw is the same immediately after a restart. Out of scope: time-to-target learning, which the demand-model leaf covers.
 links:
   - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER
     type: criterion-of

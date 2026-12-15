@@ -1194,7 +1194,7 @@ func ticks(c core.Config, from float64, ts []tick, edit func(in *core.Inputs), s
 func limitCfg() core.Config {
 	c := coretest.Cfg
 	c.ImportLimitW = 5000
-	c.Control.CapTime = time.Minute
+	c.CapTime = time.Minute
 	return c
 }
 
@@ -1516,5 +1516,36 @@ func TestOnOffCommandsAreJudgedAgainstTheConfiguredOnDraw(t *testing.T) {
 	New(rec).Judge(coretest.Cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), on.OnOff(true))
 	if len(rec.errs) == 0 || !strings.Contains(strings.Join(rec.errs, ""), "on/off") {
 		t.Errorf("an on/off instruction to a continuous load was not flagged: %v", rec.errs)
+	}
+}
+
+// DEF-HARD-LIMIT, OBL-SAFETY-001.C6: an on/off load's configured maximum is the
+// installation's hard limit, which a learned draw never moves, so a command
+// above it is refused: a positive above the limit, a near-miss just under it and
+// the boundary exactly at it.
+func TestOnOffCommandAboveTheConfiguredHardLimitIsRefused(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.Kind, cfg.Load.OnW, cfg.Load.FloorW = core.KindOnOff, 2000, 2000
+	cfg.Control.FloorW = 2000
+	cfg.OnOff.DeclaredW, cfg.OnOff.OnW, cfg.OnOff.HardLimitW = 2000, 2000, 2500
+	for _, c := range []struct {
+		name string
+		w    float64
+		bad  bool
+	}{
+		{"above the limit", 2501, true},
+		{"just under the limit", 2499, false},
+		{"exactly at the limit", 2500, false},
+	} {
+		learned := cfg.WithLearned(c.w)
+		rec := &recorder{}
+		New(rec).Judge(cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), core.Levels{Kind: core.KindOnOff, OnW: c.w}.OnOff(true))
+		got := strings.Contains(strings.Join(rec.errs, ";"), "configured maximum draw of 2500")
+		if got != c.bad {
+			t.Errorf("%s: refused as above the maximum %v (%v), want %v", c.name, got, rec.errs, c.bad)
+		}
+		if c.bad && learned.Load.OnW != 2000 || !c.bad && learned.Load.OnW != c.w {
+			t.Errorf("%s: learned on draw applied as %v W", c.name, learned.Load.OnW)
+		}
 	}
 }

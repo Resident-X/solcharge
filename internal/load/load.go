@@ -11,6 +11,7 @@ package load
 import (
 	"errors"
 	"fmt"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"sync"
 	"time"
 
@@ -363,6 +364,52 @@ type Interface struct {
 
 	mu   sync.Mutex // one pass at a time: every path's commands pass in turn
 	gate []gateState
+
+	// learned are, by load, the on draws the control loop has learned for
+	// on/off loads, which the decision core and this gate both read the
+	// load's configuration with ([core.Config.WithLearned]), so they judge
+	// one set of levels (REQ-DISCRETE-ON-DRAW-001.C2).
+	lmu     sync.Mutex
+	learned []float64
+}
+
+// OnOffConfig is the on/off configuration of the named load as the installation
+// gives it, with its configured hard limit (DEF-HARD-LIMIT), for a record
+// judged before the first snapshot. Zero for a load it does not hold.
+func (f *Interface) OnOffConfig(name string) onoff.Config {
+	i, ok := f.byKey[name]
+	if !ok {
+		return onoff.Config{}
+	}
+	return f.inst.CoreConfig(i, site.Reading{}, f.clock.Now()).OnOff
+}
+
+// SetLearned tells the interface the on draw learned for the named on/off
+// load, zero for none. The configuration every later snapshot and pass gives
+// for the load carries it ([core.Config.WithLearned]).
+func (f *Interface) SetLearned(name string, w float64) {
+	i, ok := f.byKey[name]
+	if !ok {
+		return
+	}
+	f.lmu.Lock()
+	defer f.lmu.Unlock()
+	if f.learned == nil {
+		f.learned = make([]float64, len(f.names))
+	}
+	f.learned[i] = w
+}
+
+// coreConfig is the decision core's configuration for load i at now, with the
+// on draw learned for it.
+func (f *Interface) coreConfig(i int, reported site.Reading, now time.Time) core.Config {
+	cfg := f.inst.CoreConfig(i, reported, now)
+	f.lmu.Lock()
+	defer f.lmu.Unlock()
+	if i < len(f.learned) {
+		cfg = cfg.WithLearned(f.learned[i])
+	}
+	return cfg
 }
 
 // unreported are the relied-on states a load's declaration says it cannot
@@ -593,7 +640,7 @@ func (s Snapshot) Report(name string) (Report, bool) {
 // snapshot's time, at the voltage its report in the snapshot gives.
 func (s Snapshot) Config(name string) core.Config {
 	i := s.by.byKey[name]
-	return s.by.inst.CoreConfig(i, s.reps[i].Voltage, s.at)
+	return s.by.coreConfig(i, s.reps[i].Voltage, s.at)
 }
 
 // Zone is the site's local time zone.
