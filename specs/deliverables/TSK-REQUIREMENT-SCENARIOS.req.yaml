@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: Each requirement the single-load core claims is proven by black-box scenarios
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 3
 text: |

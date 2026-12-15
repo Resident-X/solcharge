@@ -1,0 +1,13 @@
+id: TSK-MULTI-LOAD-CONTROL.C6
+type: criterion
+title: The requirement scenarios pass unchanged across the core's restructure
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |
+  The requirement scenarios, which name nothing of the decision core beyond its decision boundary, pass unchanged across the restructure of the core into per-kind controllers, which keeps the core's decisions the same, with only the harness's single point of adaptation edited.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL
+    type: criterion-of
