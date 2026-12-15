@@ -130,6 +130,11 @@ func (d *Driver) attach(ws *websocket.Conn) *link {
 	d.mu.Lock()
 	d.cur = l
 	l.at = d.nextLinkLocked()
+	// The establishment has begun from the moment the link is current, before
+	// any frame of it can be read, so a boot that is the first frame is a
+	// restart in every ordering of the two ends: never taken for the answer to
+	// one not asked for (REQ-LINK-ESTABLISHMENT-001.C3, PER-MAINTAINER-001.C2).
+	l.begun = true
 	d.mu.Unlock()
 	if old != nil {
 		old.wmu.Unlock()
@@ -143,7 +148,11 @@ func (d *Driver) attach(ws *websocket.Conn) *link {
 		l.close()
 		return l
 	}
-	go l.work()
+	// The worker counts as under way from the moment the link is current, not
+	// from when it is first scheduled, so a driver that has a link but has not
+	// yet begun to establish it is never taken for idle (PER-MAINTAINER-001.C2).
+	end := l.begin()
+	go l.work(end)
 	return l
 }
 

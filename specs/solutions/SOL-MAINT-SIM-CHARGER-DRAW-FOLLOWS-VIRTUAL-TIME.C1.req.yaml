@@ -1,0 +1,12 @@
+id: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME.C1
+type: criterion
+title: Plays of the same build through the release rig record identical days
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Plays of the same build of the short synthetic day through the release rig record identical readings, commands and energy totals, however the link's frames interleave with the rig's advance of the virtual clock, and the rig moves the clock only after every frame the artefact has sent has been received and handled by the simulated device. Positive: a configured number of plays, each in its own process, agree on every tick. Near-miss: a frame held in transit keeps the clock where it is. Boundary: with no frame in transit the clock advances at once. Out of scope: the daemon, the virtual clock's ordering and the recorded day's comparison.
+links:
+  - target: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME
+    type: criterion-of
