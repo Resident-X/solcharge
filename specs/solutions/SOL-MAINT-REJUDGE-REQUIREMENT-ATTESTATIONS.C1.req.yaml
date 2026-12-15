@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: inspection
 text: |
-  Each active attestation of a requirement, obligation, journey or persona criterion outside SOL-REQSCEN-PROTECTIONS-REQUESTS's targets, including those attested before their scenarios existed, has a blind refute judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY that names, per clause, the proof found at the outside of the behaviour, or the missing clause and case. Scope: judgement records kept with the change; no tests written.
+  Each active attestation of a requirement, obligation, journey or persona criterion including those attested before their scenarios existed, has a blind refute judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY that names, per clause, the proof found at the outside of the behaviour, or the missing clause and case. Scope: judgement records kept with the change; no tests written.
 links:
   - target: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS
     type: criterion-of
