@@ -71,10 +71,10 @@ func entitlementW(a scenario.Allowance, floorW float64) float64 {
 
 var allowances = []scenario.Allowance{scenario.SurplusOnly, scenario.MinimumPower}
 
-// The morning window of the whole-day scenarios below that the fast suite plays:
-// the late-morning hours, where the sun is high enough on every season's day
-// for the load to run, and every generated battery meter fault of the class
-// that has them falls inside the early part; the whole day is the slow tests.
+// Where the fast suite starts playing the whole-day scenarios below: the
+// late-morning hour, where the sun is high enough on every season's day for the
+// load to run. Each fast test plays only a short window from here, and the
+// whole day is the slow tests.
 const (
 	surplusFrom = 9 * time.Hour
 )
