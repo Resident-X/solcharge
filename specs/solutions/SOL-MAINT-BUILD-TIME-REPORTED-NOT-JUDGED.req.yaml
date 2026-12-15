@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM
     type: supersedes
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 10379638f3355745967dfe5d037f25f2cb78fa941ac4e50e20e3f9d14e69c8d9
+  gating_profile: ""
