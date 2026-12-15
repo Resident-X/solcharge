@@ -55,6 +55,11 @@ unintended import and missed surplus) are these, and no others:
 - `lost-link`
 - `fault`
 - `fail-safe-unconfirmed`
+- `guaranteed-draw-first`
+- `higher-ranked-demand`
+- `shared-rank`
+- `waiting-for-give-way`
+- `one-change-per-step`
 
 ## The demand-windows section
 
