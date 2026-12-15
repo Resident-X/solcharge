@@ -106,6 +106,25 @@ unavailable alone: the site and every other load keep their state. This is the
 load's reachability, not whether a vehicle is plugged in, which is a different
 report.
 
+## A simulated run
+
+A run of `solcharge simulate` adds to the view, so a trial is never taken for a live system.
+
+| Entity | Topic | Meaning |
+| --- | --- | --- |
+| `run_mode` (Run mode), diagnostic, on the site device | `<base>/site/run_mode` | `simulated devices on scripted site measurements` or `simulated devices on real site measurements`, retained. Absent from a run with no simulated device. |
+
+Each simulated load's device is named `<load> (simulated)` and carries two controls that set the simulated vehicle:
+
+| Entity | Command topic | State topic | Payload |
+| --- | --- | --- | --- |
+| `vehicle_connected` (switch) | `<base>/load/<load>/vehicle_connected/set` | `<base>/load/<load>/vehicle_connected` | `ON` or `OFF` |
+| `state_of_charge` (number, %) | `<base>/load/<load>/state_of_charge/set` | `<base>/load/<load>/state_of_charge` | a number from 0 to 100 |
+
+A command is acted on only if it is published while the system runs: a retained or redelivered one is ignored, as
+is a payload that is not one of the above or is out of range. The state topics are retained and show the device's
+state, which is kept across a restart of the run.
+
 ## Discovery
 
 Each entity is announced, retained, as JSON on
@@ -114,6 +133,9 @@ Each entity is announced, retained, as JSON on
 <prefix>/sensor/<node>/<entity>/config              site sensors
 <prefix>/binary_sensor/<node>/<entity>_fresh/config site fresh/stale indicators
 <prefix>/sensor/<node>_<load>/draw_w/config         a load's draw
+<prefix>/sensor/<node>/run_mode/config              a simulated run's mode
+<prefix>/switch/<node>_<load>/vehicle_connected/config   a simulated load's controls
+<prefix>/number/<node>_<load>/state_of_charge/config
 ```
 
 The JSON carries `name`, `unique_id` (`<node>_<entity>`, `<node>_<load>_draw_w`,

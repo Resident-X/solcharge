@@ -179,7 +179,32 @@ const (
 type Simulation struct {
 	// MeterInterval is how often the simulated site's meter reads.
 	MeterInterval time.Duration
+	// Live is set where the installation configuration explicitly asks for the
+	// site's live measurements from the broker, with each simulated load's
+	// draw added; unset, the run uses the scripted house load and solar
+	// (DEC-SIMULATE-LIVE-IS-EXPLICIT).
+	Live bool
+	// Vehicle is the simulated vehicle every simulated charger carries
+	// (REQ-LIVE-SIMULATION-001.C8).
+	Vehicle Vehicle
 }
+
+// Vehicle is a simulated vehicle's charge model: the battery's size, the
+// fraction of full at which the current it accepts begins to fall, and the
+// state of charge it is plugged in at.
+type Vehicle struct {
+	BatteryKWh float64
+	TaperFrom  float64 // fraction of full, above 0 and below 1
+	StartSoC   float64 // fraction of full, 0 to 1
+}
+
+// The simulated vehicle's defaults: a typical battery, a taper from 80 % and a
+// partly charged start.
+const (
+	DefaultVehicleKWh       = 60.0
+	DefaultVehicleTaperFrom = 0.8
+	DefaultVehicleStartSoC  = 0.2
+)
 
 // DefaultMeterInterval is how often the simulated site's meter reads where the
 // file does not say.
@@ -304,7 +329,7 @@ func (l Load) clone() Load {
 var (
 	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation"}
 	haKeys      = []string{"base_topic", "discovery_prefix", "node_id"}
-	simKeys     = []string{"meter_interval"}
+	simKeys     = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
 	ocppKeys    = []string{"listen"}
 	policyKeys  = []string{"battery_threshold_pct"}
 	batteryKeys = []string{"power", "state_of_charge"}
@@ -1129,10 +1154,35 @@ func readCharger(s *section, l *Load) {
 // reads, [DefaultMeterInterval] where not set. A value that is not positive is
 // refused.
 func readSimulation(top *section) Simulation {
-	sim := Simulation{MeterInterval: DefaultMeterInterval}
+	sim := Simulation{MeterInterval: DefaultMeterInterval,
+		Vehicle: Vehicle{BatteryKWh: DefaultVehicleKWh, TaperFrom: DefaultVehicleTaperFrom, StartSoC: DefaultVehicleStartSoC}}
 	s := top.sub("simulation", simKeys)
 	if d, ok := s.duration("meter_interval", false); ok {
 		sim.MeterInterval = d
+	}
+	if n := s.vals["live"]; n != nil {
+		if n.Kind == yaml.ScalarNode && n.Tag == "!!bool" {
+			sim.Live = n.Value == "true"
+		} else {
+			s.r.add(n, join(s.path, "live"), "must be true or false, not %s", describe(n))
+		}
+	}
+	if x, ok := s.atLeast("vehicle_kwh", 0, true); ok {
+		sim.Vehicle.BatteryKWh = x
+	}
+	if x, ok := s.atLeast("vehicle_taper_from_pct", 0, true); ok {
+		if x >= 100 {
+			s.r.add(s.vals["vehicle_taper_from_pct"], join(s.path, "vehicle_taper_from_pct"), "%v is out of range: it must be below 100", x)
+		} else {
+			sim.Vehicle.TaperFrom = x / 100
+		}
+	}
+	if x, ok := s.atLeast("vehicle_start_pct", 0, false); ok {
+		if x > 100 {
+			s.r.add(s.vals["vehicle_start_pct"], join(s.path, "vehicle_start_pct"), "%v is out of range: it must be at most 100", x)
+		} else {
+			sim.Vehicle.StartSoC = x / 100
+		}
 	}
 	return sim
 }

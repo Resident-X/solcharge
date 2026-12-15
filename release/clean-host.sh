@@ -69,6 +69,8 @@ grep -q "response_time: $response_time" site.yaml || fail "the example has no fa
 grep -q "fail_safe_after: $fail_safe_after" site.yaml || fail "the example has no fail_safe_confirm_time line to set the shortened fail-safe time after"
 SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" validate site.yaml || fail "validate refused the example"
 
+# The run is scripted (no simulation.live), so it needs no broker: it still tries the example's broker for its
+# home-automation view, which is unreachable on this host, retrying and logging each failed attempt while control goes on.
 say "simulate: one process, real time, a simulated charger and site on this host"
 SOLCHARGE_MQTT_PASSWORD=unused "$R/solcharge" simulate site.yaml >"$log" 2>&1 &
 pid=$!

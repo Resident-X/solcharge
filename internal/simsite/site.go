@@ -40,6 +40,70 @@ type Site struct {
 	chargeW, dischargeW float64
 	batLatest           site.Reading
 	faults              []MeterFault
+	// live, where set, is the real site the measurements are read from, with
+	// gridBounds judging its grid reading
+	// (REQ-LIVE-SIMULATION-001.C1).
+	live       Real
+	gridBounds site.Bounds
+}
+
+// Real is the real site's measurements as the site link delivers them: the
+// measurements a live simulated site carries through, the grid reading with
+// each simulated device's draw added.
+type Real interface {
+	Grid() site.Reading
+	PV() site.Reading
+	Battery() site.Reading
+	SoC() site.Reading
+	BatteryThreshold() site.Threshold
+}
+
+// SetLive makes the site a live base: its grid reading is the real site's
+// measured grid power plus every registered device's draw, keeping the real
+// reading's arrival, source time and replay mark, and stale whenever the real
+// reading is stale by bounds (missing, old, replayed, non-numeric or out of its
+// plausible range), even where the draw would bring the sum back into range;
+// its solar, battery and state of charge are the real site's. The scripted house
+// load, solar and meter are not used.
+func (s *Site) SetLive(r Real, grid site.Bounds) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.live, s.gridBounds = r, grid
+}
+
+// Live reports whether the site is a live base ([Site.SetLive]).
+func (s *Site) Live() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.live != nil
+}
+
+// RealGrid is the real site's grid reading with no simulated draw in it: the
+// live base's real reading, and the meter's own where the site is scripted.
+func (s *Site) RealGrid() site.Reading {
+	s.mu.Lock()
+	live := s.live
+	s.mu.Unlock()
+	if live == nil {
+		return s.Grid()
+	}
+	return live.Grid()
+}
+
+// combined is the real reading with the devices' draw added, the draw as it is
+// at the moment of the read, on every call, so the grid and a load's draw are
+// paired at the same instant; stale when the real reading is
+// (DEC-ONE-SIMULATED-SITE, REQ-LIVE-SIMULATION-001.C1, .C5).
+func (s *Site) combined(real Real, bounds site.Bounds, devices []Device, now time.Time) site.Reading {
+	r := real.Grid()
+	if !bounds.Fresh(r, now) {
+		r.Value, r.SourceAvailable = math.NaN(), false
+		return r
+	}
+	for _, d := range devices {
+		r.Value += d.DrawW(now)
+	}
+	return r
 }
 
 // New is a simulated site on the given clock with no house load, solar
@@ -298,18 +362,37 @@ func (s *Site) MeasureSourced(source time.Time) site.Reading {
 // delivers again, so a meter gone quiet leaves it stale.
 func (s *Site) Grid() site.Reading {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.latest
+	live, bounds, devices := s.live, s.gridBounds, append([]Device(nil), s.devices...)
+	latest := s.latest
+	s.mu.Unlock()
+	if live != nil {
+		return s.combined(live, bounds, devices, s.clock.Now())
+	}
+	return latest
 }
 
 // PV is the latest solar generation reading the site delivered: none, as the
 // simulated site has no solar meter.
-func (s *Site) PV() site.Reading { return site.Reading{} }
+func (s *Site) PV() site.Reading {
+	if live := s.liveBase(); live != nil {
+		return live.PV()
+	}
+	return site.Reading{}
+}
+
+func (s *Site) liveBase() Real {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.live
+}
 
 // Battery is the latest reading of the site battery's power its meter
 // delivered with the grid's ([Site.Measure]); the zero reading before the
 // first.
 func (s *Site) Battery() site.Reading {
+	if live := s.liveBase(); live != nil {
+		return live.Battery()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.batLatest
@@ -317,10 +400,20 @@ func (s *Site) Battery() site.Reading {
 
 // SoC is the battery's state of charge as the site reads it: none, as the
 // simulated battery has no state of charge.
-func (s *Site) SoC() site.Reading { return site.Reading{} }
+func (s *Site) SoC() site.Reading {
+	if live := s.liveBase(); live != nil {
+		return live.SoC()
+	}
+	return site.Reading{}
+}
 
 // BatteryThreshold is the standing policy's battery threshold: none.
-func (s *Site) BatteryThreshold() site.Threshold { return site.Threshold{} }
+func (s *Site) BatteryThreshold() site.Threshold {
+	if live := s.liveBase(); live != nil {
+		return live.BatteryThreshold()
+	}
+	return site.Threshold{}
+}
 
 // Draw is a load's draw as the site reads it: never, as each simulated
 // device's draw is reported by its own driver.

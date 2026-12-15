@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C9-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C9
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T09:00:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C9","synthesised_at":"2026-12-15T09:00:08.5373Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"}]}'
+attested_by: david
+text: |-
+  Tier 2, persistence through records that survive a restart, by running the program twice (cmd/solcharge TestLiveSimulationLoopback, slow, passes): household sets SoC 63 and unplugs over the broker, run ends, state is kept in the simulation state dir apart from the site state file and holds no credential; a second run starts unplugged at about 63 percent, and a retained replayed command (SoC 5, plugged) is not acted on. Note: EVD-SOL-TRIAL-LIVE-SIMULATION-C9-TEST cites TestVehicleFillsTapersAndStops, which is the C8 test; the restart proof is the loopback test. Refute pass: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C9
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
