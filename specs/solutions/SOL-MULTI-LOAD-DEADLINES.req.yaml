@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Deadline demands plan their latest start from learned time to target, stay urgent when late, and record each occurrence's outcome with its cause
 status: active
-version: 1
+version: 2
 text: |-
-  Add the pure deadline model above the standing demands and requests: per-load learned time to target persisted with the records, the latest start and urgency following actual progress, a late or missed deadline staying urgent, and a record of each deadline occurrence's outcome with its cause. The no-progress alert waits for a reported progress reading.
+  Add the pure deadline model above the standing demands and requests: per-load learned time to target persisted with the records, the latest start and urgency following actual progress, a late or missed deadline staying urgent, and a record of each deadline occurrence's outcome with its cause, and a one-off deadline carried by the load's highest-priority active demand. The no-progress alert waits for a reported progress reading.
 links:
   - target: DEC-LAYERED-PURE-DECISION-CORE
     type: justified-by
@@ -54,4 +54,6 @@ links:
   - target: REQ-DEADLINE-OUTCOME-001.C1
     type: targets
   - target: REQ-DEADLINE-OUTCOME-001.C2
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
     type: targets
