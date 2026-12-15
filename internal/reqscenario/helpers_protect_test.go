@@ -38,9 +38,6 @@ func isOn(w float64) bool  { return w > 0 }
 // long covers any one decision.
 const decisionEvery = 2500 * time.Millisecond
 
-// finalLevel is the level the load is commanded at when the run ends.
-func finalLevel(r *rs.Rig) float64 { return r.LevelW() }
-
 // maxLevel is the highest level the load was ever commanded at.
 func maxLevel(r *rs.Rig) float64 {
 	m := 0.0
