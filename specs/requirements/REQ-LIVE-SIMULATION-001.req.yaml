@@ -1,7 +1,7 @@
 id: REQ-LIVE-SIMULATION-001
 type: requirement
 category: functional
-title: Simulated devices run live against a site's real measurements
+title: Simulated devices run in real time at a site and behave as real devices do
 status: active
 priority: must
 version: 4

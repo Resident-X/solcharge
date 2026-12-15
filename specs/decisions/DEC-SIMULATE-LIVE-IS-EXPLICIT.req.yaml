@@ -6,7 +6,7 @@ status: active
 version: 1
 decided_by: david
 text: |
-  The simulation mode runs on the scripted house and solar unless the installation configuration explicitly asks for the site's live measurements. Without the request it needs no message broker, so a first run, a demonstration and the release checks work anywhere. A run that has asked for live measurements says so wherever the household reads the system's state.
+  The simulation mode runs on the scripted house and solar unless the installation configuration explicitly asks for the site's live measurements. Without the request it needs no message broker, so a first run, a demonstration and the release checks work anywhere. A run states in the home-automation view that its devices are simulated and whether its measurements are real or scripted.
 rationale: |
   ## Context
   Live measurements need a broker link and a real meter, but the grid topic is always configured, so the mode cannot be inferred from the configuration. Owner choice, 2026-12-15: an explicit switch, with the scripted site as the default, and a visible statement of which one is running.
