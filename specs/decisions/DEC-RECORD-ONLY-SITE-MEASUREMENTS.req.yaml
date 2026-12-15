@@ -1,0 +1,36 @@
+id: DEC-RECORD-ONLY-SITE-MEASUREMENTS
+type: decision
+category: tactical
+title: A run records only measurements taken from the site, kept per day for the configured retention
+status: active
+version: 1
+decided_by: david
+text: |
+  A run records only measurements it takes from the site. A simulation on the scripted site records nothing, even when the installation configuration sets a recording location, and states once at start that recording is off because its measurements are scripted. Recordings are kept as one file set per local day; a day is compressed once it has ended, and days older than the configured retention are removed. When no retention is configured, every day is kept.
+rationale: |
+  ## Context
+  An installer copies the site's real installation configuration, recording location included, onto a bench machine and runs the simulation on the scripted site to try a change or show the system. Scripted simulation is meant to work anywhere (first run, demonstration, release checks). A scripted day written to the recording location would enter the real-days store as if it were measured and skew every benchmark that reads it. Owner choice, 2026-12-15: the run goes ahead and records nothing; recordings are compressed per day and kept for a configured number of days, unbounded when unset.
+
+  ## Trade-offs
+  Refusing to start keeps the recording line meaningful but makes a bench copy of the site's configuration fail until it is edited, against the scripted mode's work-anywhere intent. Recording the scripted day as simulated would need a format change for site lines, and generated days already exist as synthetic scenarios. Plain uncompressed files are simpler to read but cost several gigabytes a year; a fixed deletion window loses older days to tuning, so retention is configurable and unbounded by default.
+
+  ## Reversibility
+  Cheap: refusing instead, or a default retention, changes no recorded day and no other configuration.
+
+  ## Consequences
+  The start-up statement and the recording location's other checks (outside any repository, strict configuration) are tested through the run. Disk use is bounded only when the owner sets a retention.
+options_considered:
+  - option: Scripted run records nothing and says so; compress each day; configurable retention, unbounded when unset
+    reason_rejected: ""
+  - option: Refuse to start a scripted run with a recording location
+    reason_rejected: a bench copy of the site configuration fails until edited, against the scripted mode's work-anywhere intent
+  - option: Record the scripted run with site lines marked simulated
+    reason_rejected: needs a format change for site lines, and generated days already exist as synthetic scenarios
+  - option: Plain files, never deleted
+    reason_rejected: several gigabytes a year with no bound the owner can set
+chosen: Scripted run records nothing and says so; compress each day; configurable retention, unbounded when unset
+links:
+  - target: REQ-LIVE-SIMULATION-001.C6
+    type: addresses
+  - target: REQ-SITE-RECORDER-001.C1
+    type: addresses

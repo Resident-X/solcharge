@@ -1,0 +1,12 @@
+id: SOL-TRIAL-SITE-RECORDING.C2
+type: criterion
+title: Recordings are compressed per day and kept for the configured retention
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Recordings are kept per local day: a day is compressed once it has ended and still reads back through the existing reader, and days older than the configured retention are removed while every day is kept when no retention is set. Proven by tests on synthetic days in a temporary location with an injected clock: a day just past the retention removed, a day at the retention kept, nothing removed with retention unset, and the current day never compressed or removed. Excluded: pruning or compressing anything outside the recording location.
+links:
+  - target: SOL-TRIAL-SITE-RECORDING
+    type: criterion-of
