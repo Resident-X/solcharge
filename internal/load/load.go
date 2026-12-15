@@ -60,23 +60,23 @@ func (c Command) at(w float64) Command { return Command{Kind: c.Kind, W: w} }
 // FromCore is the decision core's command as a command of the interface.
 func FromCore(c core.Command) Command {
 	switch {
-	case c.None:
+	case c.None():
 		return Command{Kind: None}
-	case c.Keep:
-		return Command{Kind: Keep, W: c.W}
+	case c.Keep():
+		return Command{Kind: Keep, W: c.W()}
 	}
-	return Command{Kind: Level, W: c.W}
+	return Command{Kind: Level, W: c.W()}
 }
 
 // Core is the command as the decision core holds it.
 func (c Command) Core() core.Command {
 	switch c.Kind {
 	case None:
-		return core.Command{None: true}
+		return core.NoCommand()
 	case Keep:
-		return core.Command{W: c.W, Keep: true}
+		return core.Hold(c.W)
 	}
-	return core.Command{W: c.W}
+	return core.Level(c.W)
 }
 
 // Report is what a load reports of itself.

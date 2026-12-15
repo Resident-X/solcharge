@@ -25,11 +25,11 @@ func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 			c := safetycheck.New(t)
 			var prev core.State
 			if prevW > 0 {
-				c.StartFrom(core.Command{W: prevW}, coretest.T0)
-				prev.Command = core.Command{W: prevW}
+				c.StartFrom(core.Level(prevW), coretest.T0)
+				prev.Command = core.Level(prevW)
 			}
 			d, next := c.Decide(coretest.Cfg, in, prev, coretest.At(time.Minute))
-			if d.Binding != core.BindingStale || d.Command.W != want || next.Command != d.Command {
+			if d.Binding != core.BindingStale || d.Command.W() != want || next.Command != d.Command {
 				t.Errorf("previous %v W, %s: decision %+v next %+v, want %v W naming %s", prevW, name, d, next.Command, want, core.BindingStale)
 			}
 		}
@@ -42,11 +42,11 @@ func TestStaleHoldsOrLowersToFloor(t *testing.T) {
 func TestFirstTickPreviousCommandIsOff(t *testing.T) {
 	d, _ := safetycheck.New(t).Decide(coretest.Cfg, core.Inputs{Available: true, LastReport: coretest.T0, FailSafeConfirmed: true},
 		core.State{}, coretest.T0)
-	if d.Command.W != 0 || d.Binding != core.BindingStale {
+	if d.Command.W() != 0 || d.Binding != core.BindingStale {
 		t.Errorf("first tick with nothing received: %+v", d)
 	}
 	d, _ = safetycheck.New(t).Decide(coretest.Cfg, coretest.Fresh(coretest.T0), core.State{}, coretest.T0)
-	if d.Command.W != 0 || d.Binding != core.BindingNoSustainedSurplus {
+	if d.Command.W() != 0 || d.Binding != core.BindingNoSustainedSurplus {
 		t.Errorf("first tick with fresh measurements: %+v", d)
 	}
 }
@@ -61,7 +61,7 @@ func TestFirstTickPreviousCommandIsOff(t *testing.T) {
 func TestFreshHoldsNamingNoSustainedSurplus(t *testing.T) {
 	for _, prevW := range []float64{0, 1400, 4600} {
 		c := safetycheck.New(t)
-		prev := core.State{Command: core.Command{W: prevW}}
+		prev := core.State{Command: core.Level(prevW)}
 		if prevW > 0 {
 			c.StartFrom(prev.Command, coretest.T0)
 		}
@@ -76,7 +76,7 @@ func TestFreshHoldsNamingNoSustainedSurplus(t *testing.T) {
 				in.Site.PV.Received = coretest.T0.Add(-time.Hour) // and stale the rest
 			}
 			d, next := c.Decide(coretest.Cfg, in, prev, now)
-			if d.Command.W != prevW || d.Binding != core.BindingNoSustainedSurplus {
+			if d.Command.W() != prevW || d.Binding != core.BindingNoSustainedSurplus {
 				t.Fatalf("previous %v W, tick %d: %+v", prevW, k, d)
 			}
 			prev = next
@@ -122,7 +122,7 @@ func TestEveryDecisionNamesOneDocumentedBinding(t *testing.T) {
 // does not change what it is given.
 func TestDecideIsDeterministic(t *testing.T) {
 	in := coretest.Fresh(coretest.At(time.Minute))
-	prev := core.State{Command: core.Command{W: 2000}, Run: site.Run{Start: coretest.T0, Last: coretest.At(55 * time.Second)}}
+	prev := core.State{Command: core.Level(2000), Run: site.Run{Start: coretest.T0, Last: coretest.At(55 * time.Second)}}
 	inCopy, prevCopy, cfgCopy := in, prev, coretest.Cfg
 	prev.Window = site.Window{Samples: []site.Sample{{At: coretest.At(50 * time.Second), W: 3000, Mean: 3000}}}
 	prevCopy.Window = site.Window{Samples: append([]site.Sample(nil), prev.Window.Samples...)}

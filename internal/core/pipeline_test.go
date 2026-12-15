@@ -21,7 +21,7 @@ func TestFirstDecisionReportedStoppedButDrawingIsRunning(t *testing.T) {
 	in.RunState, in.LoadDraw.Value = protect.Stopped, 2500
 	in.Request = core.Request{Kind: core.RequestStop}
 	d, st := safetycheck.New(t).Decide(protected(protect.Declared{MinOn: 5 * time.Minute}), in, core.State{}, coretest.T0)
-	if d.Command != (core.Command{W: coretest.Cfg.Load.FloorW}) || d.Binding != core.BindingProtection || st.Protect.StartedAt != coretest.T0 {
+	if d.Command != (core.Level(coretest.Cfg.Load.FloorW)) || d.Binding != core.BindingProtection || st.Protect.StartedAt != coretest.T0 {
 		t.Fatalf("%+v, started at %s; want the floor naming %s, started at the first decision", d,
 			st.Protect.StartedAt.Format(time.RFC3339), core.BindingProtection)
 	}
@@ -39,7 +39,7 @@ func TestReportedStopWhileDrawingIsNoStopOfItsOwn(t *testing.T) {
 	}
 	l.In.RunState = protect.Stopped
 	l.In.Request = core.Request{Kind: core.RequestStop}
-	if d := l.Tick(); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != core.BindingProtection || l.In.LoadDraw.Value != 2000 {
+	if d := l.Tick(); d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding != core.BindingProtection || l.In.LoadDraw.Value != 2000 {
 		t.Fatalf("a stop request with the load reporting stopped at %v W: %+v, want the floor naming %s",
 			l.In.LoadDraw.Value, d, core.BindingProtection)
 	}
@@ -66,7 +66,7 @@ func unavailableDrawing(t *testing.T, gridW float64) core.Decision {
 // at once, naming the import cap, not held at its floor.
 // REQ-CAP-REDUCTION-001.C4
 func TestUnavailableStillDrawingIsReducedForTheImportLimit(t *testing.T) {
-	if d := unavailableDrawing(t, 6000); d.Command != (core.Command{}) || d.Binding != core.BindingImportCap {
+	if d := unavailableDrawing(t, 6000); d.Command != core.Level(0) || d.Binding != core.BindingImportCap {
 		t.Fatalf("%+v, want off naming %s", d, core.BindingImportCap)
 	}
 }
@@ -79,10 +79,10 @@ func TestUnavailableStillDrawingIsReducedForTheImportLimit(t *testing.T) {
 func TestStopSeenAfterAnUnobservedFirstDecisionCounts(t *testing.T) {
 	c := protected(protect.Declared{MaxStops: 3, StopPeriod: time.Minute})
 	chk := safetycheck.New(t)
-	chk.StartFrom(core.Command{W: 2000}, coretest.T0.Add(-time.Minute))
+	chk.StartFrom(core.Level(2000), coretest.T0.Add(-time.Minute))
 	in := coretest.Fresh(coretest.T0)
 	in.LoadDraw = coretest.R(0, time.Time{}) // never measured
-	_, st := chk.Decide(c, in, core.State{Command: core.Command{W: 2000}}, coretest.T0)
+	_, st := chk.Decide(c, in, core.State{Command: core.Level(2000)}, coretest.T0)
 	now := coretest.T0.Add(5 * time.Second)
 	in = coretest.Fresh(now)
 	in.RunState = protect.Stopped
@@ -152,10 +152,10 @@ func TestEveryPathIsGatedAndReducedForTheImportLimit(t *testing.T) {
 		}, core.BindingAlternative, core.BindingAlternative},
 	} {
 		t.Run(x.name, func(t *testing.T) {
-			if d := x.decide(t, 2500); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != x.held {
+			if d := x.decide(t, 2500); d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding != x.held {
 				t.Errorf("under the import limit: %+v, want held at the floor naming %s", d, x.held)
 			}
-			if d := x.decide(t, 6000); d.Command != (core.Command{}) || d.Binding != x.overBind {
+			if d := x.decide(t, 6000); d.Command != core.Level(0) || d.Binding != x.overBind {
 				t.Errorf("6000 W imported: %+v, want off naming %s", d, x.overBind)
 			}
 		})
@@ -170,11 +170,11 @@ func TestEveryPathIsGatedAndReducedForTheImportLimit(t *testing.T) {
 // DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, DEC-LAYERED-PURE-DECISION-CORE
 func TestUnavailableLoadCommandedBeforeTheCoreBeganIsNotHeld(t *testing.T) {
 	chk := safetycheck.New(t)
-	chk.StartFrom(core.Command{W: 2000}, coretest.T0.Add(-time.Minute))
+	chk.StartFrom(core.Level(2000), coretest.T0.Add(-time.Minute))
 	in := coretest.Fresh(coretest.T0)
 	in.Available = false
-	d, st := chk.Decide(protected(protect.Declared{MinOn: 30 * time.Minute}), in, core.State{Command: core.Command{W: 2000}}, coretest.T0)
-	if d.Command != (core.Command{}) || d.Binding != core.BindingUnavailable || !reflect.DeepEqual(st.Protect.Stops, []time.Time{coretest.T0}) {
+	d, st := chk.Decide(protected(protect.Declared{MinOn: 30 * time.Minute}), in, core.State{Command: core.Level(2000)}, coretest.T0)
+	if d.Command != core.Level(0) || d.Binding != core.BindingUnavailable || !reflect.DeepEqual(st.Protect.Stops, []time.Time{coretest.T0}) {
 		t.Fatalf("%+v, stops %v; want off naming %s, the stop counted once", d, st.Protect.Stops, core.BindingUnavailable)
 	}
 }

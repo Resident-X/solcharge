@@ -103,7 +103,7 @@ func (s step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.
 		in.AllowanceW = cfg.Load.FloorW // DEC-DEMAND-ALLOWANCE-MINIMUM-POWER: the floor
 	}
 	d, next := s.Core.Decide(cfg, in, prev, now)
-	s.cmd.Store(math.Float64bits(d.Command.W))
+	s.cmd.Store(math.Float64bits(d.Command.W()))
 	return d, next
 }
 

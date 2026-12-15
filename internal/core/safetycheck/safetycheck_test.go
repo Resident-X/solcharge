@@ -26,7 +26,7 @@ func (r *recorder) Errorf(format string, args ...any) {
 }
 func (r *recorder) Fatalf(format string, args ...any) { r.Errorf(format, args...) }
 
-func w(v float64) core.Command { return core.Command{W: v} }
+func w(v float64) core.Command { return core.Level(v) }
 
 // OBL-SAFETY-001.C1, OBL-SAFETY-001.C2: a raise while a required site measurement or the
 // load's own draw is stale or missing fails the test, a start from off
@@ -159,7 +159,7 @@ func TestExtensionsOnlyTighten(t *testing.T) {
 	rec = &recorder{}
 	c = New(rec)
 	c.AddRule(func(o Observation) string {
-		if o.Command.W > o.Cfg.Load.FloorW {
+		if o.Command.W() > o.Cfg.Load.FloorW {
 			return "above the floor"
 		}
 		return ""
@@ -271,7 +271,7 @@ func stream(c core.Config, cmds []core.Command, edit func(i int, in *core.Inputs
 		if i == 0 {
 			in.RunState = protect.Stopped
 		} else {
-			in.LoadDraw = coretest.R(cmds[i-1].W, now)
+			in.LoadDraw = coretest.R(cmds[i-1].W(), now)
 		}
 		if edit != nil {
 			edit(i, &in)
@@ -418,10 +418,10 @@ func TestProtectionsAssumedAtTheFirstDecision(t *testing.T) {
 			}
 		}
 		if len(found) != 1 || !strings.Contains(found[0], x.want) {
-			t.Errorf("state unknown, commanded %v W at once: %v, want one failure naming the %s", x.cmd.W, found, x.want)
+			t.Errorf("state unknown, commanded %v W at once: %v, want one failure naming the %s", x.cmd.W(), found, x.want)
 		}
 	}
-	keep := core.Command{W: 1400, Keep: true}
+	keep := core.Hold(1400)
 	unknownThroughout := func(_ int, in *core.Inputs) { in.RunState, in.LoadDraw = protect.Unknown, site.Reading{} }
 	if errs := stream(pcfg(both), []core.Command{keep, keep, keep}, unknownThroughout); len(errs) != 0 {
 		t.Errorf("state unknown, whether it runs kept: %v, want no failure", errs)
@@ -467,14 +467,14 @@ func TestProtectionExceptionsAreImportLimitAndFault(t *testing.T) {
 func TestCheckTakesAKeptCommandOnlyWhileRunStateIsUnknown(t *testing.T) {
 	both := protect.Declared{MinOn: 5 * time.Minute, MinOff: 5 * time.Minute}
 	unknown := func(_ int, in *core.Inputs) { in.RunState, in.LoadDraw = protect.Unknown, site.Reading{} }
-	if errs := stream(pcfg(both), []core.Command{{W: 1400, Keep: true}}, unknown); len(errs) != 0 {
+	if errs := stream(pcfg(both), []core.Command{core.Hold(1400)}, unknown); len(errs) != 0 {
 		t.Errorf("kept at the floor, state unknown: %v, want no failure", errs)
 	}
-	errs := stream(pcfg(both), []core.Command{{W: 2000, Keep: true}}, unknown)
+	errs := stream(pcfg(both), []core.Command{core.Hold(2000)}, unknown)
 	if !slicesContain(errs, "draw measurement is missing") || !slicesContain(errs, "minimum off time") {
 		t.Errorf("kept above the floor, state unknown: %v, want it judged as a start to 2000 W", errs)
 	}
-	errs = stream(pcfg(both), []core.Command{{W: 1400, Keep: true}}, nil) // the load reports stopped
+	errs = stream(pcfg(both), []core.Command{core.Hold(1400)}, nil) // the load reports stopped
 	if len(errs) != 1 || !strings.Contains(errs[0], "minimum off time") {
 		t.Errorf("kept on a load known stopped: %v, want one failure naming the minimum off time", errs)
 	}
@@ -626,7 +626,7 @@ func TestRaiseWhileLostFails(t *testing.T) {
 		}
 		rec = &recorder{}
 		c := New(rec)
-		c.Judge(coretest.Cfg, in, now, core.Command{None: true})
+		c.Judge(coretest.Cfg, in, now, core.NoCommand())
 		c.Judge(coretest.Cfg, coretest.Fresh(now), now, w(0))
 		if len(rec.errs) != 0 || c.Last() != w(0) {
 			t.Errorf("%s: nothing sent to a lost load: %v, record %+v", name, rec.errs, c.Last())
@@ -635,7 +635,7 @@ func TestRaiseWhileLostFails(t *testing.T) {
 	in := coretest.Fresh(now)
 	in.LastReport = now.Add(-coretest.Cfg.LossBound + time.Second)
 	rec := &recorder{}
-	New(rec).Judge(coretest.Cfg, in, now, core.Command{None: true})
+	New(rec).Judge(coretest.Cfg, in, now, core.NoCommand())
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "not lost") {
 		t.Errorf("nothing sent to a load that reported within the bound: %v", rec.errs)
 	}
@@ -658,16 +658,16 @@ func TestAboveFloorWhileFailSafeUnconfirmedFails(t *testing.T) {
 	} {
 		rec := &recorder{}
 		ck := New(rec)
-		if c.from.W > 0 {
+		if c.from.W() > 0 {
 			ck.StartFrom(c.from, coretest.T0)
 		}
 		in := coretest.Fresh(now)
 		in.FailSafeConfirmed = false
-		in.LoadDraw.Value = c.from.W
+		in.LoadDraw.Value = c.from.W()
 		ck.Judge(coretest.Cfg, in, now, c.to)
 		if failed := len(rec.errs) > 0; failed != c.fails ||
 			c.fails && !strings.Contains(rec.errs[0], "fail-safe is not confirmed armed") {
-			t.Errorf("%v W to %v W unconfirmed: failures %v, want failing %v", c.from.W, c.to.W, rec.errs, c.fails)
+			t.Errorf("%v W to %v W unconfirmed: failures %v, want failing %v", c.from.W(), c.to.W(), rec.errs, c.fails)
 		}
 	}
 }
@@ -859,7 +859,7 @@ func TestResumeOnStaleDataFails(t *testing.T) {
 // but nothing is sent to a lost load: a stop or a hold of a load lost while
 // running fails as a raise does.
 func TestAnyCommandToALostLoadFails(t *testing.T) {
-	for _, cmd := range []core.Command{w(0), w(1400), {W: 1400, Keep: true}} {
+	for _, cmd := range []core.Command{w(0), w(1400), core.Hold(1400)} {
 		rec := &recorder{}
 		c := New(rec)
 		in := coretest.Fresh(coretest.At(0))
@@ -889,7 +889,7 @@ func TestRestartAfterLossJudgedAStart(t *testing.T) {
 		for _, s := range []time.Duration{60, 75, 90} {
 			lost := coretest.Fresh(coretest.At(s * time.Second))
 			lost.LastReport = coretest.At(0)
-			c.Judge(pcfg(minOff), lost, coretest.At(s*time.Second), core.Command{None: true})
+			c.Judge(pcfg(minOff), lost, coretest.At(s*time.Second), core.NoCommand())
 		}
 		back := coretest.Fresh(coretest.At(105 * time.Second))
 		back.RunState = protect.Stopped
@@ -930,7 +930,7 @@ func TestRestartAfterLossOnStaleDataFails(t *testing.T) {
 		for _, s := range []time.Duration{60, 75, 90} {
 			lost := coretest.Fresh(coretest.At(s * time.Second))
 			lost.LastReport = coretest.At(0)
-			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.NoCommand())
 		}
 		now := coretest.At(105 * time.Second)
 		back := coretest.Fresh(now)
@@ -986,7 +986,7 @@ func TestTakeoverOnReturnIsExemptExactlyAtTheFloor(t *testing.T) {
 		for _, s := range []time.Duration{60, 75, 90} {
 			lost := coretest.Fresh(coretest.At(s * time.Second))
 			lost.LastReport = coretest.At(0)
-			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.NoCommand())
 		}
 		for i := range 4 {
 			now := coretest.At(105*time.Second + time.Duration(i)*5*time.Second)
@@ -1050,7 +1050,7 @@ func TestLostCommandIsNeverInForceOnReturn(t *testing.T) {
 		for _, s := range []time.Duration{60, 75, 90} {
 			lost := coretest.Fresh(coretest.At(s * time.Second))
 			lost.LastReport = coretest.At(0)
-			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.NoCommand())
 		}
 		if len(rec.errs) != 0 {
 			t.Fatalf("%s, setup: %v", name, rec.errs)
@@ -1075,7 +1075,7 @@ func TestLostCommandIsNeverInForceOnReturn(t *testing.T) {
 				if tc.running {
 					wantPrev = floor
 				}
-				if got := c.Seen()[len(c.Seen())-1].Prev.W; got != wantPrev {
+				if got := c.Seen()[len(c.Seen())-1].Prev.W(); got != wantPrev {
 					t.Errorf("%s: judged from %v W, want %v W", name, got, wantPrev)
 				}
 			}
@@ -1119,7 +1119,7 @@ func TestTakeoverOnReturnIsAChangeEvenAtTheLostLevel(t *testing.T) {
 		for _, s := range []time.Duration{60, 75, 90} {
 			lost := coretest.Fresh(coretest.At(s * time.Second))
 			lost.LastReport = coretest.At(0)
-			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.Command{None: true})
+			c.Judge(coretest.Cfg, lost, coretest.At(s*time.Second), core.NoCommand())
 		}
 		back := coretest.Fresh(coretest.At(105 * time.Second))
 		back.RunState, back.LoadDraw.Value = protect.Running, 3000

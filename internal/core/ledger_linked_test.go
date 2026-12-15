@@ -85,7 +85,7 @@ func TestStaleGridAtTheFreshnessBoundNeverStartsALoad(t *testing.T) {
 			in.LoadDraw = R(0, now)
 			var d core.Decision
 			d, st = chk.Decide(Cfg, in, st, now)
-			if d.Command.W > 0 {
+			if d.Command.W() > 0 {
 				return true
 			}
 		}
@@ -123,7 +123,7 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 			ll := core.LedgerLoad{Name: "car", Cfg: Cfg, In: in, Next: st, Decision: d}
 			led = core.Account(led, Cfg.Site, in.Site, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
 			cmds = append(cmds, d.Command)
-			draw = d.Command.W
+			draw = d.Command.W()
 		}
 		return cmds, led
 	}
@@ -139,7 +139,7 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 		if with[i] != without[i] {
 			t.Errorf("decision %d differs without the optional measurements: %+v and %+v", i, with[i], without[i])
 		}
-		ran = ran || with[i].W > 0
+		ran = ran || with[i].W() > 0
 	}
 	if !ran {
 		t.Fatal("the load never ran: the case proves nothing")
@@ -159,8 +159,8 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 		in.LoadDraw = site.Reading{}
 		var d core.Decision
 		d, st = chk.Decide(Cfg, in, st, now)
-		if d.Command.W > 0 {
-			t.Fatalf("with no measurement of its own draw the load was commanded %v W at %s", d.Command.W, now.Sub(T0))
+		if d.Command.W() > 0 {
+			t.Fatalf("with no measurement of its own draw the load was commanded %v W at %s", d.Command.W(), now.Sub(T0))
 		}
 	}
 
@@ -177,12 +177,12 @@ func TestMinimumMeasurementSetGivesTheSameDecisionsAndLedger(t *testing.T) {
 		in.Site.Grid = R(-5000, now)
 		in.Site.Battery = R(0, now)
 		in.Site.SoC = site.Reading{}
-		in.LoadDraw = R(cmd.W, now)
+		in.LoadDraw = R(cmd.W(), now)
 		var d core.Decision
 		d, st = chk.Decide(cfg, in, st, now)
 		cmd = d.Command
 	}
-	if cmd.W == 0 {
+	if cmd.W() == 0 {
 		t.Error("a site with a battery's power and no state of charge never started the load")
 	}
 }
@@ -457,7 +457,7 @@ func TestStaleGridOnTheMinimumSetNeverStartsALoad(t *testing.T) {
 			now := At(time.Duration(i) * 5 * time.Second)
 			var d core.Decision
 			d, st = chk.Decide(Cfg, minimumSet(now, -5000, age, 0, 0), st, now)
-			if d.Command.W > 0 {
+			if d.Command.W() > 0 {
 				return true
 			}
 		}
@@ -490,7 +490,7 @@ func TestOwnDrawAsOldAsItsMaxAgeNeverRaisesTheLoad(t *testing.T) {
 			now := At(time.Duration(i) * 5 * time.Second)
 			var d core.Decision
 			d, st = chk.Decide(Cfg, minimumSet(now, -5000-cmd, 0, cmd, age), st, now)
-			cmd = d.Command.W
+			cmd = d.Command.W()
 			peak = math.Max(peak, cmd)
 		}
 		return peak
@@ -526,8 +526,8 @@ func TestBatteryDischargeWithNoGenerationIsImportAndStartsNothing(t *testing.T) 
 		in.Site.Battery = R(batteryW, now)
 		var d core.Decision
 		d, st = chk.Decide(cfg, in, st, now)
-		if d.Command.W > 0 {
-			t.Fatalf("the load was commanded %v W at %s from a battery's discharge", d.Command.W, now.Sub(T0))
+		if d.Command.W() > 0 {
+			t.Fatalf("the load was commanded %v W at %s from a battery's discharge", d.Command.W(), now.Sub(T0))
 		}
 	}
 

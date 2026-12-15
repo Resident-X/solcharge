@@ -1,4 +1,4 @@
-// Package core is the decision step for one continuous controlled load. It is
+// Package core is the decision step for a controlled load. It is
 // pure: configuration, the inputs injected for one tick, the previous state
 // and the current time go in; the command, its binding constraint and the
 // next state come out. It performs no input or output and reads no clock, and
@@ -7,6 +7,20 @@
 //
 // It decides one tick at a time: a reading that arrives between ticks is used
 // at the next tick, and no two acts interleave within one decision.
+//
+// # Phases and precedence
+//
+// For every load kind the decision step runs in named phases, in this fixed
+// order: observe the inputs, propose a command, apply the protection gate,
+// apply the hard limits, then record state and accounting
+// (DEC-CORE-PER-KIND-CONTROLLER). Each load kind supplies a controller that
+// proposes a command and the binding that set it; the rules that do not depend
+// on the kind (the protection gate, lost and fault handling, retries, the
+// import limit and accounting) run once, in shared code. Every rule that can
+// set or override a command has exactly one entry in one ordered precedence
+// table, in the order OBL-SAFETY-001.C15 requires, and the binding a decision
+// names comes from that entry. A command states which kind of instruction it
+// is and its level ([Level], [Hold], [NoCommand]).
 //
 // # Binding constraints
 //
@@ -277,30 +291,53 @@ func Bindings() []Binding {
 		BindingFault, BindingFailSafe}
 }
 
-// bindingOf names each limit of the controller as a binding constraint.
-var bindingOf = map[continuous.Limit]Binding{
-	continuous.NotSustained: BindingNoSustainedSurplus,
-	continuous.Latest:       BindingLatest,
-	continuous.Hysteresis:   BindingHysteresis,
-	continuous.Maximum:      BindingMaximum,
-	continuous.Unconfirmed:  BindingUnconfirmed,
-	continuous.Headroom:     BindingHeadroom,
-	continuous.Awaiting:     BindingAwaitingLoadReading,
-	continuous.Cycling:      BindingCycling,
-	continuous.ImportCap:    BindingImportCap,
+// instruction is which kind of instruction a [Command] is.
+type instruction uint8
+
+const (
+	// instructLevel runs the load at a level; zero is off. It is the zero
+	// value, so the zero Command is off.
+	instructLevel instruction = iota
+	// instructHold is given while the load's run state is unknown: whether it
+	// runs is left unchanged, so a stopped load is not started and a running
+	// one not stopped, and a running one draws no more than its level.
+	instructHold
+	// instructNone is given while the load is lost: no command is sent, and
+	// its own device fail-safe governs it, as the predecessor sent no action.
+	instructNone
+)
+
+// Command is the instruction to a load: which kind of instruction it is and,
+// where it has one, at what level. Its fields are not exported, so a
+// combination that cannot be meant (a hold that is also no command, a level
+// beside no command) cannot be built: make one with [Level], [Hold] or
+// [NoCommand] (DEC-CORE-PER-KIND-CONTROLLER). The zero value is off.
+type Command struct {
+	instr instruction
+	w     float64
 }
 
-// Command is the power the load is told to draw. Zero is off.
-type Command struct {
-	W float64
-	// Keep is set while the load's run state is unknown: whether it runs is
-	// left unchanged, so a stopped load is not started and a running one not
-	// stopped, and a running one draws no more than W.
-	Keep bool
-	// None is set while the load is lost: no command is sent, and its own
-	// device fail-safe governs it, as the predecessor sent no action.
-	None bool
-}
+// Level is the instruction to run at w watts; zero is off.
+func Level(w float64) Command { return Command{instr: instructLevel, w: w} }
+
+// Hold is the instruction to leave whether the load runs unchanged, a running
+// one drawing no more than w.
+func Hold(w float64) Command { return Command{instr: instructHold, w: w} }
+
+// NoCommand is no instruction at all: nothing is sent to the load.
+func NoCommand() Command { return Command{instr: instructNone} }
+
+// W is the command's level in watts: zero for off, and for no command.
+func (c Command) W() float64 { return c.w }
+
+// Keep reports whether the command is a hold of the run state.
+func (c Command) Keep() bool { return c.instr == instructHold }
+
+// None reports whether it is no command.
+func (c Command) None() bool { return c.instr == instructNone }
+
+// withW is the same kind of instruction at another level.
+func (c Command) withW(w float64) Command { return Command{instr: c.instr, w: w} }
 
 // Load is one continuous controlled load's part of the installation
 // configuration.
@@ -586,6 +623,16 @@ func Decide(cfg Config, in Inputs, prev State, now time.Time) (Decision, State) 
 	return cfg.decide(in, prev, now, nil)
 }
 
+// passedWithin is the decided command lowered to the level the load gate
+// passed, in the gate's kind of instruction (hold or level).
+func passedWithin(decided, passed Command) Command {
+	w := math.Min(decided.W(), passed.W())
+	if passed.Keep() {
+		return Hold(w)
+	}
+	return Level(w)
+}
+
 // Received writes the command the load gate passed for a decision back into
 // the core's state as the command in force
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). It is the state the decision
@@ -709,7 +756,7 @@ func (cfg Config) observe(in Inputs, prev State, now time.Time) *tick {
 	// at no more than its floor ([State.Restart]). A load seen running on its
 	// return is taken over at no more than its floor.
 	t.lapsed = !prev.LostSince.IsZero()
-	t.cmdW = prev.Command.W
+	t.cmdW = prev.Command.W()
 	if t.lapsed && t.seen != protect.Running {
 		t.cmdW = 0
 		// The declared alternative reduction was engaged on a command that
@@ -724,7 +771,7 @@ func (cfg Config) observe(in Inputs, prev State, now time.Time) *tick {
 	// tolerance does, judged by [continuous.State.Observe] from the
 	// measurement alone, never from a run state or a floor
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-	holds := t.cmdW > 0 && !t.lapsed && !prev.Command.Keep
+	holds := t.cmdW > 0 && !t.lapsed && !prev.Command.Keep()
 	next.Control = prev.Control.Observe(ctl, t.cmdW, in.LoadDraw, t.drawFresh, holds, now)
 	// DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED: the window counts a declared
 	// battery's charging as the standing policy offers it, beside the
@@ -758,7 +805,7 @@ func (t *tick) protection() {
 	// commanded it: it has started, and a command to off is a stop the
 	// protections hold (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	found := t.seen
-	if prev.Protect.Begun.IsZero() && t.cmdW > 0 && !prev.Command.Keep {
+	if prev.Protect.Begun.IsZero() && t.cmdW > 0 && !prev.Command.Keep() {
 		found = protect.Running
 	}
 	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, t.drawFresh, now)
@@ -768,7 +815,7 @@ func (t *tick) protection() {
 			t.cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
 		}
 	}
-	if prev.Command.Keep && !next.Protect.Running {
+	if prev.Command.Keep() && !next.Protect.Running {
 		t.cmdW = 0 // left off: a load that runs is at no more than the kept level
 	}
 }
@@ -799,8 +846,8 @@ func (t *tick) propose(passed *Command) Decision {
 	var stretch continuous.CapStretch
 	if t.left && !in.Satisfied && next.Retries < cfg.RetryCount && cfg.spaced(next.RetriedAt, now) {
 		r, c, rs := cfg.propose(ctl, in, 0, false, *next, t.siteFresh, t.drawFresh, now)
-		t.resumed = !r.Command.Keep && r.Command.W >= cfg.Load.FloorW &&
-			(passed == nil || !passed.Keep && passed.W >= r.Command.W)
+		t.resumed = !r.Command.Keep() && r.Command.W() >= cfg.Load.FloorW &&
+			(passed == nil || !passed.Keep() && passed.W() >= r.Command.W())
 		if t.resumed {
 			d, next.Control, stretch, t.cmdW = r, c, rs, 0
 		}
@@ -809,7 +856,7 @@ func (t *tick) propose(passed *Command) Decision {
 		d, next.Control, stretch = cfg.propose(ctl, in, t.standW, t.foundRunning, *next, t.siteFresh, t.drawFresh, now)
 	}
 	if passed != nil {
-		d.Command = Command{W: math.Min(d.Command.W, passed.W), Keep: passed.Keep}
+		d.Command = passedWithin(d.Command, *passed)
 	}
 	next.LimitCap = stretch
 	if in.Fault {
@@ -817,7 +864,7 @@ func (t *tick) propose(passed *Command) Decision {
 	}
 	t.on = t.foundRunning || t.cmdW > 0
 	if in.Available {
-		cfg.pursue(ctl, in, t.cmdW, d.Command.W, t.drawFresh, next, now)
+		cfg.pursue(ctl, in, t.cmdW, d.Command.W(), t.drawFresh, next, now)
 		if next.Alternative && !in.Fault && d.Binding != BindingLost {
 			d.Binding = BindingAlternative
 		}
@@ -835,11 +882,11 @@ func (t *tick) propose(passed *Command) Decision {
 	// BindingStale), the stale path's hold or lowering stands, to at most the
 	// lower of the previous command and the floor (OBL-SAFETY-001), and its
 	// stale grace stops the load as before.
-	if t.on && t.siteFresh && t.drawFresh && d.Command.W > 0 && d.Command.W < cfg.Load.FloorW {
-		d.Command.W = cfg.Load.FloorW
+	if t.on && t.siteFresh && t.drawFresh && d.Command.W() > 0 && d.Command.W() < cfg.Load.FloorW {
+		d.Command = d.Command.withW(cfg.Load.FloorW)
 	}
 	if t.left && !t.resumed {
-		d.Command.W = math.Min(d.Command.W, t.standW) // a standing command is kept, never raised
+		d.Command = d.Command.withW(math.Min(d.Command.W(), t.standW)) // a standing command is kept, never raised
 	}
 	if passed != nil {
 		d.Command = *passed // what the load received
@@ -857,15 +904,15 @@ func (t *tick) record(d Decision) (Decision, State) {
 	// A stop the core commands to a load that has stopped by itself is no
 	// further stop.
 	switch {
-	case d.Command.Keep:
-	case (t.on || !next.Protect.Known) && !(d.Command.W > 0):
+	case d.Command.Keep():
+	case (t.on || !next.Protect.Known) && !(d.Command.W() > 0):
 		if stops(next.Protect, t.on) {
 			next.Protect = next.Protect.Stopped(now)
 		}
 		if in.Request.Kind != RequestStop && in.Available && !in.Fault {
 			next.AutoStoppedAt = now
 		}
-	case !t.on && d.Command.W > 0 && !next.Protect.Running:
+	case !t.on && d.Command.W() > 0 && !next.Protect.Running:
 		// A start is a command to run a load the record does not hold
 		// running; a resume of one it holds running (it reports running at
 		// no draw) is none (DEC-LAYERED-PURE-DECISION-CORE).
@@ -882,7 +929,7 @@ func (t *tick) record(d Decision) (Decision, State) {
 	if next.Alternative {
 		next.Protect = next.Protect.Enforced(cfg.Load.Protections, now)
 	}
-	if !(d.Command.W > 0) {
+	if !(d.Command.W() > 0) {
 		next.Control = next.Control.Stopped()
 	}
 	// A change, the first command after a lost stretch, or a resume (a start
@@ -894,13 +941,13 @@ func (t *tick) record(d Decision) (Decision, State) {
 	// already, so fromW changes only the forgetting.
 	if d.Command != prev.Command || t.lapsed || t.resumed {
 		fromW := t.cmdW
-		if t.lapsed || prev.Command.Keep {
+		if t.lapsed || prev.Command.Keep() {
 			fromW = 0
 		}
-		next.Control = next.Control.Changed(ctl, now, fromW, d.Command.W)
+		next.Control = next.Control.Changed(ctl, now, fromW, d.Command.W())
 		next.SentAt = now
 	}
-	if d.Command.W > 0 && !d.Command.Keep {
+	if d.Command.W() > 0 && !d.Command.Keep() {
 		next.Restart = "" // the restart or resume at no more than the floor is made
 	}
 	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, now)
@@ -914,11 +961,11 @@ func (t *tick) record(d Decision) (Decision, State) {
 	// previous bound after a lost stretch: it is an upper bound on what the
 	// load may draw, never a command to it, and a load whose run state is
 	// unknown on its return may still draw what it was counted at while lost.
-	bound := prev.Command.W
+	bound := prev.Command.W()
 	if t.lapsed {
 		bound = prev.LostCountedW
 	}
-	d.CountedW = math.Max(bound, d.Command.W)
+	d.CountedW = math.Max(bound, d.Command.W())
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
@@ -954,56 +1001,81 @@ func (cfg Config) decideLost(prev State, now time.Time) (Decision, State) {
 	// REQ-IMPORT-CUT-001.C3: its usual excess over its command
 	// is not known again until it is measured outside any change.
 	next.Control = next.Control.LinkLost()
-	counted := prev.Command.W
+	counted := prev.Command.W()
 	if !(now.Sub(prev.CommandedAt) < cfg.Load.FailSafeTime) {
 		counted = cfg.Load.FailSafeW
 	}
 	next.LostCountedW = counted
-	return Decision{Command: Command{None: true}, Binding: BindingLost, CountedW: counted,
+	return Decision{Command: NoCommand(), Binding: BindingLost, CountedW: counted,
 		Conditions: Conditions{Lost: true, NotResponding: prev.NotResponding}}, next
 }
 
 // propose is the one path every command of a connected load is proposed on, from
-// the command in force cmdW (DEC-LAYERED-PURE-DECISION-CORE): a faulted or
-// unavailable load off, an available one by [decideAvailable]; then the one
-// protection gate (OBL-SAFETY-001.C6, REQ-PROTECTION-STATE-UNKNOWN-001)
-// judges any start or stop it makes, from a load that runs by a command of the
-// core's that still holds at it (cmdW above zero) or as found at the first
-// decision; and the reduction for import above the site's import limit applies
-// last, over the gate, to off where needed (REQ-CAP-REDUCTION-001.C4). It
-// returns the proposal, the controller's state and the limit's stretch, and
-// changes nothing else.
+// the command in force cmdW (DEC-LAYERED-PURE-DECISION-CORE), in the decision
+// step's phases (DEC-CORE-PER-KIND-CONTROLLER): [Config.proposeCommand], then the
+// one protection gate ([Config.gatePhase], OBL-SAFETY-001.C6,
+// REQ-PROTECTION-STATE-UNKNOWN-001) judging any start or stop it makes, from a
+// load that runs by a command of the core's that still holds at it (cmdW
+// above zero) or as found at the first decision, then the hard limits
+// ([Config.limitsPhase]), the reduction for import above the site's import
+// limit, applied last, over the gate, to off where needed
+// (REQ-CAP-REDUCTION-001.C4). It returns the proposal, the controller's state
+// and the limit's stretch, and changes nothing else.
 func (cfg Config) propose(ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next State,
 	siteFresh, drawFresh bool, now time.Time) (Decision, continuous.State, continuous.CapStretch) {
 	on := foundRunning || cmdW > 0
-	var d Decision
-	c := next.Control
+	d, c := cfg.proposeCommand(ctl, in, cmdW, foundRunning, &next, siteFresh, drawFresh, now)
+	d = cfg.gatePhase(d, next, on, cmdW, siteFresh, drawFresh, now)
+	d, stretch := cfg.limitsPhase(d, ctl, in, cmdW, foundRunning, next, siteFresh, drawFresh, now)
+	return d, c, stretch
+}
+
+// proposeCommand is the propose phase: a faulted or unavailable load off, an
+// available one by its kind's controller ([decideAvailable]).
+func (cfg Config) proposeCommand(ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next *State,
+	siteFresh, drawFresh bool, now time.Time) (Decision, continuous.State) {
 	switch {
 	case in.Fault: // OBL-SAFETY-001.C13: stopped
-		d = Decision{Command: Command{}, Binding: BindingFault}
+		return Decision{Command: Level(0), Binding: bindingOfRule(ruleFault)}, next.Control
 	case !in.Available:
-		d = Decision{Command: Command{}, Binding: BindingUnavailable}
-	default:
-		d, c = decideAvailable(cfg, ctl, in, cmdW, foundRunning, &next, siteFresh, drawFresh, now)
+		return Decision{Command: Level(0), Binding: bindingOfRule(ruleUnavailable)}, next.Control
 	}
-	if w, keep, held := cfg.gate(next.Protect, on, cmdW, d.Command.W, now); held {
-		d.Command, d.Binding = Command{W: w, Keep: keep}, BindingProtection
+	return decideAvailable(cfg, cfg.controllerFor(ctl), in, cmdW, foundRunning, next, siteFresh, drawFresh, now)
+}
+
+// gatePhase is the protection-gate phase: a stop or start the proposal makes
+// is held where the declared protections forbid it
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+func (cfg Config) gatePhase(d Decision, next State, on bool, cmdW float64, siteFresh, drawFresh bool,
+	now time.Time) Decision {
+	if w, keep, held := cfg.gate(next.Protect, on, cmdW, d.Command.W(), now); held {
+		d.Command, d.Binding = Level(w), bindingOfRule(ruleProtection)
+		if keep {
+			d.Command = Hold(w)
+		}
 		if !(siteFresh && drawFresh) {
-			d.Binding = BindingStale
+			d.Binding = bindingOfRule(ruleStale)
 		}
 	}
+	return d
+}
+
+// limitsPhase is the hard-limits phase: the reduction for import above the
+// site's import limit, which passes the gate. On a tie the table names it
+// over the rules it lists (a request, a device protection); the command is
+// unchanged.
+func (cfg Config) limitsPhase(d Decision, ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool,
+	next State, siteFresh, drawFresh bool, now time.Time) (Decision, continuous.CapStretch) {
 	limitW, limited, stretch := cfg.limitReduction(ctl, in, cmdW, foundRunning, next, siteFresh, drawFresh, now)
-	// On a tie the import limit is named over any binding that ranks below a
-	// hard limit (a request, device protection); the command is unchanged.
 	if limited {
 		switch {
-		case limitW < d.Command.W:
-			d.Command, d.Binding = Command{W: limitW}, BindingImportCap
-		case limitW == d.Command.W && (d.Binding == BindingRequest || d.Binding == BindingProtection):
-			d.Binding = BindingImportCap
+		case limitW < d.Command.W():
+			d.Command, d.Binding = Level(limitW), bindingOfRule(ruleLimitReduction)
+		case limitW == d.Command.W() && namedOverTie(ruleLimitReduction, d.Binding):
+			d.Binding = bindingOfRule(ruleLimitReduction)
 		}
 	}
-	return d, c, stretch
+	return d, stretch
 }
 
 // left reports whether the load has left its commanded state
@@ -1022,7 +1094,7 @@ func (cfg Config) left(ctl continuous.Config, in Inputs, prev State, drawFresh b
 // still holding at the load: the one measured-draw rule both the decision
 // step and [Config.Track] read.
 func (cfg Config) leftCommand(ctl continuous.Config, in Inputs, cmd Command, sentAt time.Time, drawFresh bool) bool {
-	return in.Available && !in.Fault && !cmd.Keep && cmd.W >= cfg.Load.FloorW && drawFresh &&
+	return in.Available && !in.Fault && !cmd.Keep() && cmd.W() >= cfg.Load.FloorW && drawFresh &&
 		!ctl.Drawing(in.LoadDraw.Value) && ctl.Responded(sentAt, in.LoadDraw.Received)
 }
 
@@ -1043,7 +1115,7 @@ func (cfg Config) spaced(retriedAt, now time.Time) bool {
 func (cfg Config) retry(ctl continuous.Config, in Inputs, d *Decision, next *State, left, resumed, drawFresh bool,
 	now time.Time) {
 	following := drawFresh && ctl.Drawing(in.LoadDraw.Value)
-	entitled := !d.Command.Keep && d.Command.W >= cfg.Load.FloorW
+	entitled := !d.Command.Keep() && d.Command.W() >= cfg.Load.FloorW
 	switch {
 	case !in.Available, in.Satisfied:
 		next.NotResponding = false
@@ -1144,59 +1216,49 @@ type rule struct {
 }
 
 // decideAvailable proposes the command for an available load whose command
-// in force is cmdW. The base command is the controller's start or rise on
-// fresh data, or the stale-data hold; each rule in force may only lower it,
-// and a request sets it. The configured minimum off hold then holds an
-// automatic start from surplus alone. It names the binding constraint in the
-// documented order. It applies neither the protection gate nor the reduction
-// for the site's import limit: [Decide] applies both to every proposal. The import cut's record, which
-// recognises a cycling house load, is kept only where the cut gives the
-// command.
+// in force is cmdW. The load kind's controller gives the base command (the
+// start or rise on fresh data, or the stale-data hold) and its own
+// reductions; each rule of the precedence table that lowers it may only lower
+// it, and a request sets it. The configured minimum off hold then holds an
+// automatic start from surplus alone. It names the binding constraint of the
+// first entry of the table that gives the command. It applies neither the
+// protection gate nor the reduction for the site's import limit: [Decide]
+// applies both to every proposal. The import cut's record, which recognises a
+// cycling house load, is kept only where the cut gives the command.
 //
 // A load found running at the core's first decision, which the core has not
 // commanded, runs (foundRunning), whether found by its report, then taken
 // over at its floor, cmdW, or by drawing above the tolerance on its own: on
 // that decision it is commanded at no more than its floor, by the one rule,
 // named as an unconfirmed change, and stopping it is a stop like any other.
-func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next *State,
+func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRunning bool, next *State,
 	siteFresh, drawFresh bool, now time.Time) (Decision, continuous.State) {
-	c := next.Control
 	req := in.Request
 	allowanceW := cfg.guaranteedDraw(in)
-	// DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT: the caps judge the grid's
-	// own measurement, fresh or not whatever a declared battery's is.
-	gridFresh := cfg.Site.Grid.Fresh(in.Site.Grid, now)
-	cin := continuous.Inputs{AllowanceW: allowanceW, Draw: in.LoadDraw,
-		DrawFresh: drawFresh, Grid: in.Site.Grid, GridFresh: gridFresh, SurplusStale: !siteFresh,
-		CapW: lowestCap(cfg.ImportLimitW, in.PeakCapW), Window: next.Window}
 	fresh := siteFresh && drawFresh
-	var base rule
-	if fresh {
-		w, limit, cs := continuous.Command(ctl, cin, cmdW, c)
-		c, base = cs, rule{on: true, w: w, binding: bindingOf[limit]}
-	} else {
-		base = rule{on: true, w: staleHold(cfg, ctl, cin, cmdW, drawFresh, next.StaleSince, now), binding: BindingStale}
+	kp := k.propose(in, cmdW, next, siteFresh, drawFresh, now)
+	c := kp.state
+	base := kp.base
+	staleRule := rule{on: !fresh, w: base.w}
+	// OBL-SAFETY-001.C7: a load found running at the first decision, by its
+	// report or by its draw alike, is commanded at no more than its floor on it:
+	// one rule, one name. OBL-SAFETY-001.C7, OBL-SAFETY-001.C13: after a lost
+	// stretch or a fault, the load next runs at no more than its floor;
+	// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR: a load whose fail-safe is not
+	// confirmed armed runs at no more than its floor.
+	lowering := map[ruleID]rule{
+		ruleRestartLost:  {on: next.Restart == BindingLost, w: cfg.Load.FloorW},
+		ruleRestartFault: {on: next.Restart == BindingFault, w: cfg.Load.FloorW},
+		ruleCapReduction: kp.capReduction,
+		ruleImportCut:    kp.importCut,
+		ruleStale:        staleRule,
+		ruleFailSafe:     {on: !in.FailSafeConfirmed, w: cfg.Load.FloorW},
+		ruleFound:        {on: foundRunning, w: cfg.Load.FloorW},
+		ruleFloorHold:    kp.floorHold,
 	}
-	var capRule, cutRule, holdRule rule
-	var cut continuous.State
-	capRule.w, capRule.on, c = ctl.CapReduce(cin, cmdW, c, now)
-	holdRule.w, holdRule.on, c = ctl.FloorHold(cin, cmdW, c, now)
-	cutRule.w, cutRule.on, cut = ctl.Cut(cin, cmdW, c, now)
-	capRule.binding, cutRule.binding, holdRule.binding = BindingImportCap, BindingImportCut, BindingNoSustainedSurplus
-	staleRule := rule{on: !fresh, w: base.w, binding: BindingStale}
-	// OBL-SAFETY-001.C7: a load found
-	// running at the first decision, by its report or by its draw alike, is
-	// commanded at no more than its floor on it: one rule, one name.
-	foundRule := rule{on: foundRunning, w: cfg.Load.FloorW, binding: BindingUnconfirmed}
-	// OBL-SAFETY-001.C7, OBL-SAFETY-001.C13: after a lost stretch or a
-	// fault, the load next runs at no more than its floor; DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR: a load whose
-	// fail-safe is not confirmed armed runs at no more than its floor.
-	restartRule := rule{on: next.Restart != "", w: cfg.Load.FloorW, binding: next.Restart}
-	failRule := rule{on: !in.FailSafeConfirmed, w: cfg.Load.FloorW, binding: BindingFailSafe}
-	ordered := []rule{restartRule, capRule, cutRule, staleRule, failRule, foundRule, holdRule}
 	w := base.w
-	for _, r := range ordered {
-		if r.on {
+	for _, e := range precedence {
+		if r := lowering[e.rule]; e.lowers && r.on {
 			w = math.Min(w, r.w)
 		}
 	}
@@ -1204,9 +1266,9 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	// stop at once, a forced run held at its level rather than risen above it:
 	// its set power rounded up at the configured step, then down to a coarser
 	// resolution observed (continuous.Config.GuaranteedLevel).
-	reqRule := rule{on: req.Kind != RequestNone, binding: BindingRequest}
+	reqRule := rule{on: req.Kind != RequestNone, binding: bindingOfRule(ruleRequest)}
 	if req.Kind == RequestForced {
-		reqRule.w = ctl.GuaranteedLevel(allowanceW)
+		reqRule.w = k.requestLevel(allowanceW)
 	}
 	if reqRule.on {
 		w = math.Min(w, reqRule.w)
@@ -1217,33 +1279,38 @@ func decideAvailable(cfg Config, ctl continuous.Config, in Inputs, cmdW float64,
 	// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: at a resolution coarser than
 	// configured, only whole steps of it, rounded down, and never below the
 	// floor of a load that runs.
-	w = ctl.Applied(w)
-	d := Decision{Command: Command{W: w}, Binding: base.binding}
-	for _, r := range ordered {
-		if r.on && r.w == w {
-			d.Binding = r.binding
-			break
+	w = k.quantize(w)
+	d := Decision{Command: Level(w), Binding: base.binding}
+	// The first entry of the table that gives the command names it. Stale
+	// data, a hard limit, and the safety holds at the floor are named over a
+	// request: a forced run is held there too.
+	named, safety := false, false
+	for _, e := range precedence {
+		r := lowering[e.rule]
+		if !e.lowers || !r.on || r.w != w {
+			continue
 		}
+		if !named {
+			d.Binding, named = e.binding, true
+		}
+		safety = safety || e.safety
 	}
 	// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: a cut is recorded, and counted towards
 	// recognising a cycling house load, only where it set the command; a cap
 	// reduction, the stale-data hold or the floor hold that sets a lower one
 	// leaves no cut behind.
-	if cutRule.on && cutRule.w == w {
-		c = cut
+	if kp.importCut.on && kp.importCut.w == w {
+		c = kp.cutState
 	}
-	// Stale data, a hard limit, and the safety holds at the floor are named
-	// over a request: a forced run is held there too.
-	safety := restartRule.on && restartRule.w == w || failRule.on && failRule.w == w
 	if reqRule.on && reqRule.w == w && fresh && !safety {
-		d.Binding = BindingRequest
+		d.Binding = reqRule.binding
 	}
 
 	// The system's own minimum off hold holds only an automatic start from
 	// surplus alone.
 	if !(cmdW > 0) && w > 0 && req.Kind == RequestNone && !(allowanceW >= cfg.Load.FloorW) &&
 		!next.AutoStoppedAt.IsZero() && now.Sub(next.AutoStoppedAt) < cfg.MinOffHold {
-		d.Command.W, d.Binding = 0, BindingNoSustainedSurplus
+		d.Command, d.Binding = Level(0), bindingOfRule(ruleMinOffHold)
 	}
 	return d, c
 }

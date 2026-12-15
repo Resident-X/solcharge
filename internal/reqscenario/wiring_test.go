@@ -33,7 +33,7 @@ func TestTheSafetyCheckFailsABadCommand(t *testing.T) {
 	}
 	cfg := r.inst.CoreConfig(0, site.Reading{}, start)
 	now := r.clk.Now()
-	r.st.Passed(cfg, core.Inputs{}, now, core.Command{W: 1e6}, false) // no decision awaits it
+	r.st.Passed(cfg, core.Inputs{}, now, core.Level(1e6), false) // no decision awaits it
 	if len(rec.errs) == 0 {
 		t.Errorf("a command passed with no decision awaiting it was not failed")
 	}

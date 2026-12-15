@@ -66,14 +66,14 @@ func TestEveryRuleReadsTheResponseTimeBoundaryAlike(t *testing.T) {
 		retry := coretest.Cfg
 		retry.RetryInterval, retry.RetryCount = time.Minute, 2
 		floor := retry.Load.FloorW
-		resumed, _ := decideAt(t, retry, core.State{Command: core.Command{W: floor}, SentAt: change}, change, at, 0,
+		resumed, _ := decideAt(t, retry, core.State{Command: core.Level(floor), SentAt: change}, change, at, 0,
 			func(in *core.Inputs) { in.AllowanceW, in.Site.Grid = floor, coretest.R(0, at) })
 
 		// A load that has not followed a reduction, drawing above the band
 		// around its command, is reduced by the declared alternative.
 		alt := coretest.Cfg
 		alt.Load.Alternative = true
-		_, pursued := decideAt(t, alt, core.State{Command: core.Command{W: 2000}, ReducedAt: change, SentAt: change,
+		_, pursued := decideAt(t, alt, core.State{Command: core.Level(2000), ReducedAt: change, SentAt: change,
 			Control: continuous.State{Commands: record}}, change, at, 3000, nil)
 
 		for rule, got := range map[string]bool{
@@ -117,9 +117,9 @@ func TestEveryRuleReadsTheToleranceBoundaryAlike(t *testing.T) {
 		retry.RetryInterval, retry.RetryCount = time.Minute, 2
 		floor := retry.Load.FloorW
 		entitled := func(in *core.Inputs) { in.AllowanceW, in.Site.Grid = floor, coretest.R(0, at) }
-		resumed, _ := decideAt(t, retry, core.State{Command: core.Command{W: floor}, SentAt: change}, change, at, w,
+		resumed, _ := decideAt(t, retry, core.State{Command: core.Level(floor), SentAt: change}, change, at, w,
 			entitled)
-		spent, _ := decideAt(t, retry, core.State{Command: core.Command{W: floor}, SentAt: change, Retries: 2,
+		spent, _ := decideAt(t, retry, core.State{Command: core.Level(floor), SentAt: change, Retries: 2,
 			RetriedAt: change.Add(-time.Hour), NotResponding: true}, change, at, w, entitled)
 		for rule, got := range map[string]bool{
 			"its run state is running":                      first.Protect.Seen == protect.Running,
@@ -151,7 +151,7 @@ func TestEveryRuleReadsTheToleranceBoundaryAlike(t *testing.T) {
 		seen := continuous.State{Commands: record}.Observe(ctl, cmdW, coretest.R(w, at), true, true, at)
 		alt := coretest.Cfg
 		alt.Load.Alternative = true
-		_, pursued := decideAt(t, alt, core.State{Command: core.Command{W: cmdW}, ReducedAt: change, SentAt: change,
+		_, pursued := decideAt(t, alt, core.State{Command: core.Level(cmdW), ReducedAt: change, SentAt: change,
 			Control: continuous.State{Commands: record}}, change, at, w, nil)
 		later := site.Commands{HighW: cmdW + 500, Later: []site.Command{{At: change, W: cmdW}}, ToleranceW: tol}
 		for rule, c := range map[string]struct{ got, want bool }{

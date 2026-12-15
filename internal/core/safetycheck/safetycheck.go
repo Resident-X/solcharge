@@ -9,7 +9,7 @@
 // reported, or its last report is the configured loss bound old or older. It
 // fails any command that takes the load above its floor while its device
 // fail-safe is not confirmed armed. A lost load is not commanded
-// ([core.Command.None]); sending it nothing is no change of its command and
+// ([core.Command.None()]); sending it nothing is no change of its command and
 // is judged by no other rule; sending a lost load anything else, and sending
 // nothing to a load that is not lost, fails the test. A reduction is never failed for uncertain or stale data: a
 // cut prompted by import goes ahead on it. It fails it too when a command breaks a device
@@ -65,7 +65,7 @@
 // it to a floor that has risen awaits no confirmation of its last change,
 // and anything above that does; the lift is still a raise of the command, so
 // it fails on stale or missing data as every raise does.
-// A command that leaves whether the load runs unchanged ([core.Command.Keep])
+// A command that leaves whether the load runs unchanged ([core.Command.Keep()])
 // is taken as such only while the check's own record knows neither whether
 // the load runs and only at no more than its floor; any other is judged as the
 // power it names, by the raise and protection rules alike. It judges
@@ -105,7 +105,7 @@ type Observation struct {
 
 // Raise reports whether the command raises the load's draw. A start from off
 // is a raise from zero.
-func (o Observation) Raise() bool { return o.Command.W > o.Prev.W }
+func (o Observation) Raise() bool { return o.Command.W() > o.Prev.W() }
 
 // Check is one load's safety check. Create one per stream of ticks.
 type Check struct {
@@ -216,7 +216,7 @@ func (c *Check) Decide(cfg core.Config, in core.Inputs, prev core.State, now tim
 	c.tb.Helper()
 	if prev.Command != c.sent {
 		c.tb.Errorf("safetycheck: at %s the previous state commands %v W, but the last command the check saw was %v W",
-			now.Format(time.RFC3339), prev.Command.W, c.sent.W)
+			now.Format(time.RFC3339), prev.Command.W(), c.sent.W())
 	}
 	d, next := core.Decide(cfg, in, prev, now)
 	if c.gated {
@@ -272,7 +272,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	if lost {
 		c.lose()
 	}
-	if cmd.None {
+	if cmd.None() {
 		// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is not commanded,
 		// so nothing is sent, and nothing changes the check's record.
 		c.overLimit(cfg, in, now, 0) // a lost load's command no longer holds: off
@@ -287,7 +287,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	// sent to a lost load: a stop, a hold or a raise alike fails.
 	if lost {
 		c.tb.Errorf("safetycheck: at %s command %v W is sent while the load is lost (last report %s, loss bound %s)",
-			now.Format(time.RFC3339), cmd.W, in.LastReport.Format(time.RFC3339), cfg.LossBound)
+			now.Format(time.RFC3339), cmd.W(), in.LastReport.Format(time.RFC3339), cfg.LossBound)
 	}
 	if c.pending && c.confirms(cfg, in.LoadDraw, now) {
 		c.pending = false
@@ -295,7 +295,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	first := !c.run.begun
 	obs := runs(cfg, in, now)
 	c.learn(cfg, in, obs, now)
-	kept := cmd.Keep && !c.run.known && cmd.W <= cfg.Load.FloorW
+	kept := cmd.Keep() && !c.run.known && cmd.W() <= cfg.Load.FloorW
 	// prevW is the command in force, read once by the raise rule, the
 	// protections and the added rules (as [Observation.Prev]) alike.
 	// DEC-LAYERED-PURE-DECISION-CORE: a resume is a start of a load that has
@@ -313,8 +313,8 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	// anything above the floor still is, and a load not seen running is
 	// judged from off (OBL-SAFETY-001.C2).
 	prevW, lifts := c.inForce(cfg, first, obs, resume)
-	if prevW != c.last.W {
-		o.Prev = core.Command{W: prevW}
+	if prevW != c.last.W() {
+		o.Prev = core.Level(prevW)
 	}
 	// DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR: a load commanded to run draws at
 	// least its floor as it stands now, so lifting it to a floor that has
@@ -326,26 +326,26 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	if lifts {
 		confirmedFromW = math.Max(prevW, cfg.Load.FloorW)
 	}
-	if !kept && cmd.W > prevW {
+	if !kept && cmd.W() > prevW {
 		for _, w := range c.raiseBarred(cfg, in, now, cmd, confirmedFromW) {
 			c.tb.Errorf("safetycheck: at %s the command raises the load from %v W to %v W while %s",
-				now.Format(time.RFC3339), o.Prev.W, cmd.W, w)
+				now.Format(time.RFC3339), o.Prev.W(), cmd.W(), w)
 		}
 	}
 	for _, v := range c.limits(cfg, in, now, cmd, kept, confirmedFromW) {
-		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
+		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W(), v)
 	}
 	// DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR.
-	if !in.FailSafeConfirmed && cmd.W > cfg.Load.FloorW {
+	if !in.FailSafeConfirmed && cmd.W() > cfg.Load.FloorW {
 		c.tb.Errorf("safetycheck: at %s the command takes the load to %v W, above its %v W floor, while its fail-safe is not confirmed armed",
-			now.Format(time.RFC3339), cmd.W, cfg.Load.FloorW)
+			now.Format(time.RFC3339), cmd.W(), cfg.Load.FloorW)
 	}
 	for _, v := range c.protections(cfg, in, now, cmd, kept, prevW > 0, resume, obs) {
-		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W, v)
+		c.tb.Errorf("safetycheck: at %s command %v W %s", now.Format(time.RFC3339), cmd.W(), v)
 	}
 	for _, rule := range c.rules {
 		if v := rule(o); v != "" {
-			c.tb.Errorf("safetycheck: at %s command %v W: %s", now.Format(time.RFC3339), cmd.W, v)
+			c.tb.Errorf("safetycheck: at %s command %v W: %s", now.Format(time.RFC3339), cmd.W(), v)
 		}
 	}
 	c.seen = append(c.seen, o)
@@ -356,11 +356,11 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 // from (see [Check.judgeSent]), and whether that command is to run, so that a
 // lift to the floor is no unconfirmed change.
 func (c *Check) inForce(cfg core.Config, first bool, obs protect.Found, resume bool) (prevW float64, lifts bool) {
-	prevW = c.last.W
+	prevW = c.last.W()
 	switch {
 	case resume:
 		prevW = 0
-	case c.last.Keep && !c.run.running:
+	case c.last.Keep() && !c.run.running:
 		prevW = 0 // a kept level is drawn only by a load that runs
 	case prevW > 0:
 		lifts = true
@@ -386,9 +386,9 @@ func (c *Check) raiseBarred(cfg core.Config, in core.Inputs, now time.Time, cmd 
 	if r := stale(in.LoadDraw, cfg.Load.Draw, now); r != "" {
 		why = append(why, "the load's draw measurement is "+r)
 	}
-	if c.pending && cmd.W > confirmedFromW {
+	if c.pending && cmd.W() > confirmedFromW {
 		why = append(why, fmt.Sprintf("the load's last change (%v W to %v W at %s) is unconfirmed",
-			c.change.From.W, c.change.To.W, c.change.At.Format(time.RFC3339)))
+			c.change.From.W(), c.change.To.W(), c.change.At.Format(time.RFC3339)))
 	}
 	return why
 }
@@ -402,23 +402,23 @@ func (c *Check) raiseBarred(cfg core.Config, in core.Inputs, now time.Time, cmd 
 func (c *Check) limits(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, kept bool, prevW float64) []string {
 	var out []string
 	// DEF-HARD-LIMIT: the load's configured maximum draw.
-	if cmd.W > cfg.Control.MaxW {
+	if cmd.W() > cfg.Control.MaxW {
 		out = append(out, fmt.Sprintf("is above the load's configured maximum draw of %v W", cfg.Control.MaxW))
 	}
 	g := in.Site.Grid
 	gridFresh := stale(g, cfg.Site.Grid, now) == ""
 	// REQ-CAP-REDUCTION-001.C1: import may stay above the site's import limit
 	// for no longer than the configured time.
-	if since, fromW, due := c.overLimit(cfg, in, now, prevW); due && cmd.W > 0 && !(cmd.W < fromW) {
+	if since, fromW, due := c.overLimit(cfg, in, now, prevW); due && cmd.W() > 0 && !(cmd.W() < fromW) {
 		out = append(out, fmt.Sprintf("is neither off nor below the %v W in force when import went above the %v W import limit at %s, %s ago (cap time %s, import now %v W)",
 			fromW, cfg.ImportLimitW, since.Format(time.RFC3339), now.Sub(since), cfg.Control.CapTime, g.Value))
 	}
 	// REQ-RAISE-UNDER-CAP-001.C1, .C2: no rise or start into more than the
 	// headroom the lowest import cap in force leaves.
-	if capW := lowestCap(cfg.ImportLimitW, in.PeakCapW); capW > 0 && gridFresh && !kept && cmd.W > prevW {
-		if room := capW - g.Value; cmd.W-prevW > room {
+	if capW := lowestCap(cfg.ImportLimitW, in.PeakCapW); capW > 0 && gridFresh && !kept && cmd.W() > prevW {
+		if room := capW - g.Value; cmd.W()-prevW > room {
 			out = append(out, fmt.Sprintf("raises the load from %v W by %v W, beyond the %v W headroom under the %v W import cap (import %v W)",
-				prevW, cmd.W-prevW, room, capW, g.Value))
+				prevW, cmd.W()-prevW, room, capW, g.Value))
 		}
 	}
 	return out
@@ -510,7 +510,7 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, obs protect.Found, now ti
 	}
 	if !r.begun {
 		running, ok := obs == protect.Running, obs != protect.Unknown
-		if c.last.W > 0 && !c.last.Keep { // commanded before the first decision
+		if c.last.W() > 0 && !c.last.Keep() { // commanded before the first decision
 			running, ok = true, true
 		}
 		r.begun, r.begunAt, r.startedAt, r.stoppedAt = true, now, now, now
@@ -562,7 +562,7 @@ func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd 
 	}
 	d, r := cfg.Load.Protections, &c.run
 	var out []string
-	on := cmd.W > 0
+	on := cmd.W() > 0
 	stop := !on && (!r.known || r.running && prevOn)
 	// Unavailable and not seen running: it has left its running state by
 	// itself, not been stopped by the system, because unavailable means it

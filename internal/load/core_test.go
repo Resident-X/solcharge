@@ -52,8 +52,8 @@ func TestGateAgreesWithCore(t *testing.T) {
 			check := safetycheck.New(t)
 			check.Gated()
 			d, _ := check.Decide(cfg, cin, core.State{}, t0)
-			if d.Command.W != c.coreW || d.Binding != c.binding {
-				t.Fatalf("the core decides %v W (%s), want %v W (%s)", d.Command.W, d.Binding, c.coreW, c.binding)
+			if d.Command.W() != c.coreW || d.Binding != c.binding {
+				t.Fatalf("the core decides %v W (%s), want %v W (%s)", d.Command.W(), d.Binding, c.coreW, c.binding)
 			}
 			s := measured{Grid: cin.Site.Grid}
 			m := loadtest.New(r)
@@ -85,8 +85,8 @@ func TestRefusedStartNotReadAsUnresponsive(t *testing.T) {
 		check := safetycheck.New(t)
 		check.Gated()
 		d, next := check.Decide(cfg, cin, core.State{}, t0)
-		if !(d.Command.W >= floorW) {
-			t.Fatalf("the core decides %v W, want a start", d.Command.W)
+		if !(d.Command.W() >= floorW) {
+			t.Fatalf("the core decides %v W, want a start", d.Command.W())
 		}
 		m := loadtest.New(r)
 		f := gate(t, in, m)
@@ -95,7 +95,7 @@ func TestRefusedStartNotReadAsUnresponsive(t *testing.T) {
 		if !writeBack {
 			// The core's own next state, as if the load had received the start.
 			if next.Command != d.Command {
-				t.Fatalf("the core's own next state commands %v W", next.Command.W)
+				t.Fatalf("the core's own next state commands %v W", next.Command.W())
 			}
 			// The control: on the next decision the core reads the load as
 			// stopped by itself and resumes it.

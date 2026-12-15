@@ -235,7 +235,7 @@ func (l LedgerLoad) eligible() bool {
 	in := l.In
 	return in.Available && !in.Fault && !in.Satisfied && !l.NoSurplusDemand &&
 		in.Request.Kind != RequestStop && in.Request.Kind != RequestForced &&
-		!l.Next.Control.Capped && !l.Decision.Command.None
+		!l.Next.Control.Capped && !l.Decision.Command.None()
 }
 
 // meterWh is the energy of w watts held for d.
@@ -321,7 +321,7 @@ func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		}
 		next.start[l.Name] = entitlement{
 			guaranteedW: l.Cfg.guaranteedDraw(l.In), rank: l.Rank, group: l.Group,
-			binding: ledgerBinding(l.Decision.Binding), roomW: math.Max(0, l.Cfg.MaxW()-l.Decision.Command.W), eligible: l.eligible(),
+			binding: ledgerBinding(l.Decision.Binding), roomW: math.Max(0, l.Cfg.MaxW()-l.Decision.Command.W()), eligible: l.eligible(),
 		}
 		if !known || dt == 0 || l.Cfg.lost(l.In, now) {
 			continue

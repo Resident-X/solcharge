@@ -178,6 +178,12 @@ const (
 	ImportCap
 )
 
+// Limits are every limit the controller can report, so a caller can check
+// each has its binding (DEC-CORE-PER-KIND-CONTROLLER).
+func Limits() []Limit {
+	return []Limit{NotSustained, Latest, Hysteresis, Maximum, Unconfirmed, Headroom, Awaiting, Cycling, ImportCap}
+}
+
 // Inputs are what the controller decides on for one tick, for a load that is
 // available.
 type Inputs struct {
