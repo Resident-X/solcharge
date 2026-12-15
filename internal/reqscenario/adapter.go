@@ -3,7 +3,9 @@ package reqscenario
 import (
 	"io"
 	"math"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,7 +74,6 @@ type Rig struct {
 	sim       *simsite.Site
 	car       *loadtest.Simulated
 	lp        *loop.Loop
-	dir       string
 	every     time.Duration
 	solar     atomic.Uint64
 	silent    atomic.Bool
@@ -130,17 +131,14 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 			text += "  " + k + ": " + s.Tuning[k] + "\n"
 		}
 	}
-	text += "state_dir: STATEDIR\n"
+	// The installation always declares a state directory (the configuration
+	// requires one); the loop is given what the installation says. Whether a
+	// restart keeps what is in it is the setup's: see Restart.
+	text += "state_dir: " + strconv.Quote(t.TempDir()) + "\n"
 	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery, savedCh: make(chan struct{})}
 	if r.every == 0 {
 		r.every = 10 * time.Second
 	}
-	declared := "/var/lib/solcharge" // declared but unused unless the setup persists
-	if s.Persist {
-		r.dir = t.TempDir()
-		declared = r.dir
-	}
-	text = strings.Replace(text, "STATEDIR", declared, 1)
 	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
 		t.Fatalf("the synthetic installation: %s", rep.Error())
@@ -167,7 +165,7 @@ func (r *Rig) build() {
 	st := &step{r: r, check: check}
 	r.st = st
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: load.Passes{"car": true},
-		Steps: func(string) loop.Step { return st }, StateDir: r.dir, WriteInterval: time.Minute,
+		Steps: func(string) loop.Step { return st }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute,
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
@@ -203,6 +201,8 @@ func (r *Rig) schedule() {
 // Params are the thresholds read from the rig's configuration.
 func (r *Rig) Params() Params {
 	c := r.inst.CoreConfig(0, site.Reading{}, start)
+	// The longest gap a run of surplus survives is the core's own rule,
+	// gap > MaxGap || gap >= Grid.MaxAge (internal/core/site Config.gapBreaks).
 	gap := c.Site.MaxGap
 	if c.Site.Grid.MaxAge < gap {
 		gap = c.Site.Grid.MaxAge
@@ -250,23 +250,30 @@ func (r *Rig) SilenceLoadMeter() { r.car.Silence() }
 // Restart restarts the system: the loop and the load interface are built
 // again over the same site and load, the first command after it passing
 // through the same gate and safety check. Its state is lost or persisted as
-// the installation declares: with Setup.Persist a state directory is
-// declared and the record written before the restart is read back by it;
-// without, nothing survives.
+// the setup declares: with Setup.Persist the record written before the
+// restart is read back from the installation's declared state directory;
+// without, that directory is lost with the restart and nothing survives.
 func (r *Rig) Restart() {
 	r.lp.Stop()
 	r.tick()
+	if !r.setup.Persist {
+		// The declared directory does not survive this restart.
+		dir := r.inst.StateDir()
+		if err := os.RemoveAll(dir); err != nil {
+			r.t.Fatal(err)
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			r.t.Fatal(err)
+		}
+	}
 	r.car = r.car.Restarted()
 	r.build()
 }
 
-// StateSaved reports whether a state record has been written to the declared
-// state directory; it is always false without Setup.Persist. It waits for the
+// StateSaved reports whether a state record has been written to the
+// installation's declared state directory. It waits for the
 // writer's own report of a completed write, not for the clock.
 func (r *Rig) StateSaved() bool {
-	if r.dir == "" {
-		return false
-	}
 	select {
 	case <-r.savedCh:
 		return true

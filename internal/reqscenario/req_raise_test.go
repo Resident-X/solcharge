@@ -331,3 +331,60 @@ func TestMeasurementTimingNeverStallsAStartOrRaise(t *testing.T) {
 		})
 	}
 }
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C5 binds only while the load's own draw keeps
+// being freshly measured. Where it is not, the clause says nothing: a
+// stale reading is one older than its freshness bound or missing
+// (DEF-STALE-MEASUREMENT) and a load without a fresh measurement of its own
+// draw is never started or raised (DEC-PREDECESSOR-DIVERGENCES,
+// unmeasured-load-floor-or-off). The definition says "older than"; the site
+// reading's freshness boundary (TestSilentSourceIsStaleOnceTheFreshnessBoundHasPassed)
+// pins a reading stale once it is as old as the bound, and the load's reading
+// is held to the same boundary.
+func TestAStaleLoadReadingNeverStartsOrRaises(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	t.Run("positive", func(t *testing.T) {
+		// A load meter that never speaks: the load is never started.
+		r := rs.New(t, rs.Setup{})
+		r.SilenceLoadMeter()
+		r.SetSurplus(3000)
+		r.Run(10 * time.Minute)
+		if at, ok := startedAt(r); ok {
+			t.Errorf("started at %v with no reading of its own draw", at)
+		}
+	})
+	afterSilence := func(t *testing.T) (*rs.Rig, time.Time) {
+		r := rs.New(t, rs.Setup{})
+		r.SetSurplus(3000)
+		r.Run(5 * time.Minute)
+		if r.LevelW() == 0 {
+			t.Fatalf("never started before its meter fell silent")
+		}
+		r.SilenceLoadMeter()
+		silent := r.Epoch().Add(r.Elapsed())
+		r.SetSurplus(5000)
+		r.Run(10 * time.Minute)
+		return r, silent
+	}
+	t.Run("near-miss", func(t *testing.T) {
+		// One tick past the bound with the meter silent: no raise at or after
+		// the first decision that reading is stale at.
+		r, silent := afterSilence(t)
+		for _, x := range raises(r) {
+			if !x.At.Before(silent.Add(p.LoadFreshness + every)) {
+				t.Errorf("raised to %v W at %v after the load's meter fell silent, its last reading %v older than its freshness bound", x.W, x.At.Sub(silent), x.At.Sub(silent)-p.LoadFreshness)
+			}
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// A reading as old as the bound is stale: no raise at that instant or
+		// after. (Before it the reading is fresh, so a raise there is allowed
+		// and is not asserted either way.)
+		r, silent := afterSilence(t)
+		for _, x := range raises(r) {
+			if !x.At.Before(silent.Add(p.LoadFreshness)) {
+				t.Errorf("raised to %v W at %v, when the reading was %s old, the freshness bound", x.W, x.At.Sub(silent), p.LoadFreshness)
+			}
+		}
+	})
+}

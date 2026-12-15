@@ -1,7 +1,7 @@
 package reqscenario_test
 
 import (
-	"reflect"
+	"fmt"
 	"testing"
 	"time"
 
@@ -82,8 +82,9 @@ func TestClosedLoopLoadBehaviours(t *testing.T) {
 
 // DEC-REQUIREMENT-SCENARIO-HARNESS: a restart passes through the same gate and
 // safety check, its state lost or persisted as the installation declares:
-// the record written before it exists only where a state directory is
-// declared, and the system comes back on no new evidence either way.
+// the record written before it is read back only where the setup persists
+// the declared state directory, and the system comes back on no new evidence
+// either way.
 func TestRestartPassesThroughTheSameGate(t *testing.T) {
 	saved := map[bool]bool{}
 	for _, persist := range []bool{false, true} {
@@ -108,16 +109,16 @@ func TestRestartPassesThroughTheSameGate(t *testing.T) {
 		if r.LevelW() > level {
 			t.Errorf("persist=%v: restarted to %v W, above the %v W it was at, on no new evidence", persist, r.LevelW(), level)
 		}
-		// What survives is what the installation declares: the totals carry on
-		// where a state directory is declared and count again from zero where
-		// it is not.
+		// What survives is what the setup persists in the installation's
+		// declared directory: the totals carry on where it is kept and count
+		// again from zero where it is lost with the restart.
 		kept := r.EnergyWh()
 		if persist && kept < energy || !persist && kept >= energy {
 			t.Errorf("persist=%v: %v Wh accounted after the restart, %v Wh before: a persisted state must differ from a lost one", persist, kept, energy)
 		}
 	}
-	if saved[false] || !saved[true] {
-		t.Errorf("a state record written: %v without a state directory, %v with one; want none and one", saved[false], saved[true])
+	if !saved[false] || !saved[true] {
+		t.Errorf("a state record written to the declared directory: %v without persistence, %v with it; want both", saved[false], saved[true])
 	}
 }
 
@@ -126,7 +127,8 @@ func TestRestartPassesThroughTheSameGate(t *testing.T) {
 // independent safety check, which fails the test on a command it refuses.
 func TestSeededSequencesPassTheSafetyCheck(t *testing.T) {
 	p := rs.New(t, rs.Setup{}).Params()
-	if !reflect.DeepEqual(rs.Sequence(7, 10, p.MaxW), rs.Sequence(7, 10, p.MaxW)) || reflect.DeepEqual(rs.Sequence(7, 10, p.MaxW), rs.Sequence(8, 10, p.MaxW)) {
+	seq := func(seed int64) string { return fmt.Sprint(rs.Sequence(seed, 10, p.MaxW)) }
+	if seq(7) != seq(7) || seq(7) == seq(8) {
 		t.Errorf("the generator is not a function of its seed")
 	}
 	for seed := int64(1); seed <= 6; seed++ {

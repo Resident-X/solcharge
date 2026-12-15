@@ -25,11 +25,17 @@ const (
 )
 
 // exempt is the explicit list of test files that are not scenarios: the
-// harness's own internal tests. A listed file is exempt only if its package
+// harness's own internal tests (only wiring_test.go is in the internal package;
+// the other test files are in reqscenario_test and are scenarios). A listed file is exempt only if its package
 // clause is the internal package reqscenario; one in reqscenario_test (the
 // scenarios' namespace) is judged as a scenario. Every other test file, whatever it is named or marks
 // itself as, is judged as a scenario.
-var exempt = []string{"harness_test.go", "import_guard_test.go", "wiring_test.go", "helpers_test.go"}
+var exempt = []string{"wiring_test.go"}
+
+// reachAround are the standard-library packages that could reach a harness
+// type's unexported fields (and so the core types in them) around the typed
+// vocabulary; a scenario file may not import them.
+var reachAround = []string{"unsafe", "reflect", "runtime"}
 
 // internalPath reports whether an import is one of the project's internal
 // packages other than the harness itself.
@@ -57,6 +63,9 @@ func scenarioViolations(name, text string) []string {
 	}
 	for _, im := range f.Imports {
 		path, _ := strconv.Unquote(im.Path.Value)
+		if slices.Contains(reachAround, path) {
+			out = append(out, fmt.Sprintf("%s imports %s: a scenario file may not reach around the harness's vocabulary", name, path))
+		}
 		if path != harnessPath && strings.Contains(strings.SplitN(path, "/", 2)[0], ".") {
 			out = append(out, fmt.Sprintf("%s imports %s: a scenario file may import only the harness and the standard library", name, path))
 		}
@@ -270,7 +279,7 @@ func readDir(t *testing.T, pattern string, keep func(string) bool) []source {
 }
 
 // DEC-REQUIREMENT-SCENARIO-HARNESS: every scenario file imports only the
-// harness and the standard library, in the harness's external test package,
+// harness and the standard library (but not unsafe, reflect or runtime), in the harness's external test package,
 // so it can name nothing of the decision core. A test file is a scenario
 // unless it is on the guard's explicit exempt list.
 func TestScenarioFilesImportOnlyTheHarnessAndTheStandardLibrary(t *testing.T) {
@@ -372,6 +381,9 @@ func TestTheGuardRejectsWhatItMustAndAcceptsWhatItShould(t *testing.T) {
 		"a scenario file named req_ importing the core": {"req_y_test.go", "package reqscenario_test\nimport \"github.com/Resident-X/solcharge/internal/core\"\nvar _ core.State\n"},
 		"a scenario in the harness's own package":       {"req_w_test.go", "package reqscenario\n"},
 		"a listed name in the scenarios' package":       {"helpers_test.go", "package reqscenario_test\nimport \"github.com/Resident-X/solcharge/internal/core\"\nfunc Raw() core.State { return core.State{} }\n"},
+		"a scenario importing unsafe":                   {"req_u_test.go", "package reqscenario_test\nimport \"unsafe\"\nvar _ unsafe.Pointer\n"},
+		"a scenario importing reflect":                  {"req_v_test.go", "package reqscenario_test\nimport \"reflect\"\nvar _ = reflect.DeepEqual\n"},
+		"a scenario importing runtime":                  {"req_t_test.go", "package reqscenario_test\nimport \"runtime\"\nvar _ = runtime.GOOS\n"},
 		"an unlisted file named like a harness test":    {"harness_extra_test.go", "package reqscenario_test\nimport \"github.com/Resident-X/solcharge/internal/load\"\nvar _ load.Command\n"},
 	} {
 		if len(scenarioViolations(c.file, c.text)) == 0 {

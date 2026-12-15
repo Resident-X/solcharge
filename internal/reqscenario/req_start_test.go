@@ -48,6 +48,17 @@ func TestLoadIsNotStartedOnADipProneSurplus(t *testing.T) {
 			t.Errorf("started at %v (%v), want about %v", got, ok, want)
 		}
 	})
+	t.Run("floor", func(t *testing.T) {
+		// A dip to the load's floor itself, with the export margin unused
+		// above it, is below what sustains it: the floor is judged with the
+		// margin left unused (DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE),
+		// so a surplus at the floor alone ends the run.
+		r := dipped(t, at, p.FloorW)
+		returned := at + 2*every
+		if got, ok := startedAt(r); !ok || got < returned+p.StartTime {
+			t.Errorf("started at %v (%v), want not before %v: a surplus at the floor alone, without the export margin, is a dip", got, ok, returned+p.StartTime)
+		}
+	})
 	t.Run("boundary", func(t *testing.T) {
 		// One watt under what sustains the floor ends the run.
 		r := dipped(t, at, supports-1)

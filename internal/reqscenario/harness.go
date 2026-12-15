@@ -20,7 +20,7 @@
 // Vocabulary:
 //
 //	New(t, Setup)            a rig: one load on the one simulated site, virtual time
-//	Setup                    tuning values, the load's behaviour, the site meter cadence, restart persistence
+//	Setup                    tuning values, the load's behaviour, the site meter cadence, whether a restart keeps its state
 //	Rig.Epoch()              the virtual time the rig began at
 //	Rig.Params()             the thresholds read from the configuration
 //	Rig.SetSurplus(w)        the surplus the site would have with the load off
@@ -30,7 +30,7 @@
 //	Rig.SourceClockOffset(d) the site meter's own clock is wrong by d
 //	Rig.Cap/Refuse/StopByItself/Ignore/SilenceLoadMeter  how the closed-loop load misbehaves
 //	Rig.Restart()            the system restarts; its state is lost or persisted as Setup declares
-//	Rig.StateSaved()         a state record has been written to the declared state directory
+//	Rig.StateSaved()         a state record has been written to the installation's declared state directory
 //	Rig.EnergyWh()           the energy accounted to the loads in total, kept only where state persists
 //	Rig.Delivered()          every command the load received after the gate
 //	Rig.LevelW()             the level the load is commanded at now, zero for off
@@ -59,8 +59,9 @@ type Setup struct {
 	Load LoadModel
 	// MeterEvery is how often the site meter delivers; zero is ten seconds.
 	MeterEvery time.Duration
-	// Persist declares a state directory, so a restart keeps what the
-	// installation persists; without it a restart loses it.
+	// Persist makes a restart keep what the installation persists in its
+	// declared state directory; without it the directory is lost with the
+	// restart.
 	Persist bool
 	// Unplugged starts the load unavailable.
 	Unplugged bool
