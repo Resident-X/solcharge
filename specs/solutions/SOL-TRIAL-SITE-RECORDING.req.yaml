@@ -33,3 +33,7 @@ links:
     type: justified-by
   - target: DEF-INSTALLATION-CONFIGURATION
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 8746d42ad24eb70f6adbdcd5a9033d81949b2d0a2b815648140d6106d3e4aae1
+  gating_profile: ""
