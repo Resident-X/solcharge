@@ -36,8 +36,8 @@ links:
   - target: DEF-STALE-MEASUREMENT
     type: uses-term
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 (independent brief reviewer)
-  fingerprint: 8267c39694daa702ac85a90efd43db05f9d3dfc51cff98931a9c27b5158a9bbe
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 6b45ef01d9a4dbdab60ac224a33da8022a993953c1f4357a579aeb8817b8411c
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1
