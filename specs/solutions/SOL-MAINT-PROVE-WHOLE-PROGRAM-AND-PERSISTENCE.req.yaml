@@ -69,3 +69,7 @@ links:
     type: justified-by
   - target: DEF-GUARANTEED-DRAW
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: ed7618d5c85532520401cdf92aeeb72608f9a9b42351dde8b8f6a3b75534571c
+  gating_profile: ""
