@@ -85,8 +85,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/task-bin" task
           echo "$RUNNER_TEMP/task-bin" >> "$GITHUB_PATH"
       - name: Run task ${{ inputs.task }}
-        env:
-          GOFLAGS: -count=1 # TEMPORARY cold measurement (SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM), reverted before merge
         run: task ${{ inputs.task }}
       # The second supported platform (DEC-SUPPORTED-PLATFORMS): every package and its tests must
       # type-check and every package build for darwin/arm64; its tests run in the daily full run.
