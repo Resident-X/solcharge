@@ -1,0 +1,32 @@
+id: EVD-JRN-TUNE-CONTROL-001.C4-ATTEST-2
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T12:16:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C4","synthesised_at":"2026-12-15T12:16:00.501789Z","entries":[{"input_id":"SOL-BENCH-RECORDED-DAY-COMPARISON","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad13f68c9a155f053cb22a836fb976e9d7fd17b0"},{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-MAINT-BENCH-VERDICT-SAME-FOOTING","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7e526b735eff964f9adda05afacd4ed893019aa"},{"input_id":"SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE","kind":"solution","state":"satisfied","status":"active","artifact_version":"a40ee43e347b35d67a48e63743e0bb06c64c3da5"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"SOL-TRIAL-SITE-RECORDING","kind":"solution","state":"satisfied","status":"active","artifact_version":"941643b9a2a55ea278d0bef5ebc3c99e0367aa02"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 re-attestation of JRN-TUNE-CONTROL-001.C4, after the earlier attestation was withdrawn for lack of proof from outside the behaviour.
+
+  Final-state intent: when private recorded days are available, the benchmark checks that the generated scenario set ranks a candidate change the same way as the recorded days.
+
+  Proof, through the outside of the behaviour (the bench tool's entry point, its arguments and environment, and what it prints):
+  - Walk on real days: EVD-SOL-MAINT-BENCH-VERDICT-SAME-FOOTING-C2-ANALYSIS runs the tool over generated scenarios and the recorded days for six candidates; each agrees, three read worse on both sets and three read tie on both.
+  - Synthetic recorded fixture, driving the tool: TestAgreementLine* in internal/tools/bench/main_test.go assert the whole `real and generated days` line. Positive: both worse, both better and both tie read agree. Near-miss: generated worse with recorded tie, generated tie with recorded worse, and generated better with recorded worse each read ranking differs, naming both outcomes. Boundary: a recorded move of exactly the allowance reads tie and one unit over reads worse, and the same on the better side.
+  - The "when available" condition: TestWithoutALocationRecordedRunsAreSkippedAndReported shows the tool reports the skip and prints no recorded total or agreement comparison without a recorded-days location.
+  - A cold refute pass found the better direction unproven; the better-direction tests were added and pass.
+
+  Acknowledged limit: only two recorded days exist, so a real-day verdict near the threshold is fragile; the synthetic boundary runs prove the line's reading exactly, and the walk is to be repeated when more days are recorded (stated in the walk's evidence).
+
+  Decision: attest.
+links:
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
