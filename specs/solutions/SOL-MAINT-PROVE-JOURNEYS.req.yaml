@@ -11,7 +11,7 @@ text: |
   - The installer and owner walks run the released program's entry point on the release rig in the program's own tests: a real configuration file, a commissioning run against the simulated charger over its device protocol, then a played control day in virtual time on the one simulated site. A new end-to-end harness is rejected: it would duplicate the release rig and the first release's own journey walk, which should reuse these walks. The requirement-scenario harness is rejected: it proves control at the decision boundary, not a journey. Package-level ledger or benchmark tests are rejected: they are the proof that was withdrawn.
   - The maintainer walks run the benchmark tool's entry point in its own tests, and for real-day agreement a one-off run of the tool on the owner's machine.
 
-  What each walk shows is in the criteria. Energy is shown through the energy record the running program reports and persists; how home automation presents that record is the owner's journey criterion for viewing energy, delivered by the home-automation task, not here. Recorded real days are read only from the configured private location; evidence quotes the tool's verdict and ranking lines, never day data. A walk that fits the configured fast-suite budget runs in the fast suite; one that does not is marked slow.
+  What each walk shows is in the criteria. Energy is shown through the energy record the running program persists; how home automation presents that record belongs to the home-automation task's owner journey, not here. Recorded real days are read only from the configured private location; evidence quotes the tool's verdict and ranking lines, never day data. A walk that fits the configured fast-suite budget runs in the fast suite; one that does not is marked slow.
 
   Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task. The unattended-day attribution journey is split into its own maintenance solution, because the program cannot yet be given a guaranteed draw through its configuration or requests.
 rationale: |
@@ -46,3 +46,5 @@ links:
     type: justified-by
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
