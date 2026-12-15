@@ -2,11 +2,11 @@ id: SOL-MULTI-LOAD-PER-KIND-CORE.C1
 type: criterion
 title: The requirement scenarios and parity tests pass unchanged across the restructure
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Every requirement scenario, which names nothing of the core beyond its decision boundary, and every existing decision-boundary test of the core passes across the restructure with no scenario, input or expected outcome edited; on the scenario side only the harness's single point of adaptation changes. The predecessor parity run over the oracle's command tests gives the same commands as before the restructure, so the core's decisions are unchanged for one continuous load. Out of scope: any new load kind or new decision; this criterion does not cover on/off loads, demands or allocation across loads.
+text: |
+  Every requirement scenario, which names nothing of the core beyond its decision boundary, passes across the restructure with no scenario, input or expected outcome edited; on the scenario side only the harness's single point of adaptation changes. Every existing decision-boundary test of the core and every parity test passes with the same inputs and the same expected outcomes: they may change only how a command is spelled, one for one (a level, a hold of the run state, no command), never what it means or its value. The predecessor parity run over the oracle's command tests gives the same commands as before the restructure, so the core's decisions are unchanged for one continuous load. Out of scope: any new load kind or new decision; this criterion does not cover on/off loads, demands, allocation across loads or surplus across several loads.
 links:
   - target: SOL-MULTI-LOAD-PER-KIND-CORE
     type: criterion-of

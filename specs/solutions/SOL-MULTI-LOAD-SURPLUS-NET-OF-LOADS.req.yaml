@@ -1,0 +1,52 @@
+id: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS
+type: deliverable
+category: solution
+title: Surplus is net of every controlled load's measured draw, paired conservatively with the site reading
+status: active
+version: 1
+text: |
+  Make the decision step take surplus net of every controlled load's own measured draw, pairing each load's measurement with the site measurement by the conservative rule, so a load's raise or start never rests on draw another load started by itself, an unmeasured load, or a reading taken mid-change.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL.C1
+    type: derives-from
+  - target: SOL-MULTI-LOAD-PER-KIND-CORE
+    type: depends-on
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: DEC-SITE-SIGNAL-NET-OF-CONTROLLED-LOADS
+    type: justified-by
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+design_question_answers:
+  - answered_by: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1
+    class: whole-set
+  - answered_by: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS.C1
+    class: existing-capability
+interfaces:
+  - core.Decide decision boundary
+  - requirement-scenario harness adapter
+locus:
+  - marking: existing
+    ref: 'internal/core (inputs and decision step: the draw, bounds and commands in force of each other load)'
+  - marking: existing
+    ref: 'internal/core/site (paired window: extend the battery pairing precedent to every load; reuse the multi-load surplus netting)'
+  - marking: existing
+    ref: internal/reqscenario/adapter.go (the harness's single point of adaptation)

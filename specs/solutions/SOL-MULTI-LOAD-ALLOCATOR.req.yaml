@@ -77,6 +77,8 @@ links:
     type: depends-on
   - target: SOL-MULTI-LOAD-DEMAND-MODEL
     type: depends-on
+  - target: SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS
+    type: depends-on
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C3
     class: new-condition
