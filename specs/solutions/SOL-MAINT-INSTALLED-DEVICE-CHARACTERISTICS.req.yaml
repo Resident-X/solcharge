@@ -32,3 +32,7 @@ links:
     type: justified-by
   - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 4328d66134ea7a42b2182641f6197cd3bbf2720831a9d57fdfa47a2c965db7f0
+  gating_profile: ""
