@@ -55,6 +55,9 @@ type Options struct {
 	// panicOn, when set, is called with each line the writer takes, so a test
 	// can force a panic inside the writer.
 	panicOn func(entry)
+	// afterCreate, when set, is called between creating a feed file and
+	// locking it, so a test can remove the file there.
+	afterCreate func(path string)
 	// writeFn, when set, replaces the file write, so a test can force a short or
 	// failed write.
 	writeFn func(f *os.File, b []byte) (int, error)
@@ -178,8 +181,9 @@ type writer struct {
 	day    string   // the day f, or the held lines, belong to
 	failed string   // a day whose file failed; its lines are dropped
 	held   []entry
-	maint  string // the local date maintenance last ran for
-	dead   bool   // a panic stopped recording for the rest of the run
+	batch  []entry // the batch in flight, counted whole if the writer panics
+	maint  string  // the local date maintenance last ran for
+	dead   bool    // a panic stopped recording for the rest of the run
 }
 
 func (r *Recorder) write() {
@@ -192,9 +196,6 @@ func (r *Recorder) write() {
 			continue
 		}
 		w.guard(func() {
-			if r.o.panicOn != nil {
-				r.o.panicOn(e)
-			}
 			w.put(e)
 		})
 	}
@@ -211,7 +212,14 @@ func (w *writer) guard(f func()) {
 	defer func() {
 		if p := recover(); p != nil {
 			w.dead = true
-			w.r.drop(fmt.Sprintf("the recorder failed: %v; recording has stopped", p))
+			n := len(w.batch) // the line in hand is in the batch once it is formed
+			if n == 0 {
+				n = 1
+			}
+			for i := 0; i < n; i++ {
+				w.r.drop(fmt.Sprintf("the recorder failed: %v; recording has stopped", p))
+			}
+			w.batch = nil
 			for range w.held {
 				w.r.drop("recording has stopped")
 			}
@@ -245,6 +253,7 @@ func (w *writer) closeFile() {
 }
 
 func (w *writer) put(e entry) {
+	w.batch = nil
 	day := e.m.Received.In(w.r.o.Zone).Format(DayLayout)
 	if day != w.day {
 		w.closeFile()
@@ -273,6 +282,10 @@ func (w *writer) put(e entry) {
 		// released only by it.
 		batch = append(w.held, e)
 		w.held = nil
+		w.batch = batch
+		if w.r.o.panicOn != nil {
+			w.r.o.panicOn(e)
+		}
 		f, err := w.open(day)
 		if err != nil {
 			w.fail(day, err, len(batch))
@@ -280,7 +293,14 @@ func (w *writer) put(e entry) {
 		}
 		w.f = f
 	}
+	if w.batch == nil {
+		w.batch = batch
+		if w.r.o.panicOn != nil {
+			w.r.o.panicOn(e)
+		}
+	}
 	w.out(batch)
+	w.batch = nil
 }
 
 // fail gives up the day's file and drops n lines.
@@ -328,13 +348,25 @@ func (w *writer) open(day string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "feed-"+w.r.o.RunID+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	if !tryLock(f) {
-		_ = f.Close()
-		return nil, errors.New("the feed file is held by another run")
+	p := filepath.Join(dir, "feed-"+w.r.o.RunID+".jsonl")
+	var f *os.File
+	for try := 0; f == nil; try++ {
+		c, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			return nil, err
+		}
+		if w.r.o.afterCreate != nil {
+			w.r.o.afterCreate(p)
+		}
+		held, same := lockVerified(c, p)
+		if !held {
+			return nil, errors.New("the feed file is held by another run")
+		}
+		if same {
+			f = c
+		} else if try > 0 {
+			return nil, errors.New("the feed file was replaced while it was being locked")
+		}
 	}
 	w.off = 0
 	if fi, err := f.Stat(); err == nil {
@@ -350,17 +382,28 @@ func lockPlain(p string) *os.File {
 	if err != nil {
 		return nil
 	}
+	if _, same := lockVerified(f, p); !same {
+		return nil
+	}
+	return f
+}
+
+// lockVerified is the one way a feed file is locked: it takes the lock without
+// waiting and checks the handle is still the file at the path, so a lock is
+// never held on a file another run removed or replaced. When it reports not
+// held, or not the same file, the handle is closed (DEC-RECORD-ONLY-SITE-MEASUREMENTS).
+func lockVerified(f *os.File, p string) (held, same bool) {
 	if !tryLock(f) {
 		_ = f.Close()
-		return nil
+		return false, false
 	}
 	if a, err := f.Stat(); err == nil {
 		if b, err := os.Stat(p); err == nil && os.SameFile(a, b) {
-			return f
+			return true, true
 		}
 	}
-	_ = f.Close() // replaced or removed since it was listed
-	return nil
+	_ = f.Close() // replaced or removed since it was opened
+	return true, false
 }
 
 // repair keeps the longest prefix of whole lines the reader parses of a locked

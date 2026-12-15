@@ -460,10 +460,9 @@ func TestRecorderCompressesItsOwnClosedDayImmediately(t *testing.T) {
 	waitFor(t, func() bool { return exists(own) })
 	clk.set(local(6, 0, 0, 5))
 	r.Observe(obs(rd(2, local(6, 0, 0, 1))))
-	waitFor(t, func() bool { return exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl.gz")) })
-	if exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl")) {
-		t.Error("plain file of the ended day remains")
-	}
+	waitFor(t, func() bool {
+		return exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl.gz")) && !exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl"))
+	})
 	r.Close()
 }
 
@@ -660,5 +659,48 @@ func TestRecorderRemovesAFileWithNoGridReading(t *testing.T) {
 	r.Close()
 	if exists(p) {
 		t.Error("a file with no grid reading was kept")
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2, DEC-RECORD-ONLY-SITE-MEASUREMENTS: a feed file
+// removed between its creation and its lock is created again, so the day is
+// written to the file at the path, never into an unlinked one.
+func TestRecorderWriterReplacesAFileRemovedBeforeItsLock(t *testing.T) {
+	dir := t.TempDir()
+	t0 := local(5, 12, 0, 0)
+	removed := 0
+	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
+		afterCreate: func(p string) {
+			if removed == 0 {
+				removed++
+				_ = os.Remove(p)
+			}
+		}})
+	r.Observe(obs(rd(-100, t0.Add(time.Second))))
+	r.Observe(obs(rd(-200, t0.Add(2*time.Second))))
+	r.Close()
+	if removed != 1 {
+		t.Fatalf("hook removed %d files, want 1", removed)
+	}
+	if got := measurements(t, dir); len(got) != 2 {
+		t.Errorf("read back %d lines, want 2", len(got))
+	}
+	if r.Dropped() != 0 {
+		t.Errorf("dropped %d, want 0", r.Dropped())
+	}
+}
+
+// OBL-SAFETY-001.C11: a panic after the held lines joined the batch counts the
+// whole batch as dropped.
+func TestRecorderWriterPanicCountsTheWholeBatch(t *testing.T) {
+	dir := t.TempDir()
+	t0 := local(5, 12, 0, 0)
+	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
+		panicOn: func(entry) { panic("boom") }})
+	r.Observe(loop.Observation{Real: site.Inputs{PV: rd(4000, t0.Add(time.Second))}, Loads: []loop.LoadView{draw("ev", rd(1000, t0.Add(time.Second)))}})
+	r.Observe(obs(rd(-100, t0.Add(2*time.Second))))
+	r.Close()
+	if r.Dropped() != 3 {
+		t.Errorf("dropped %d, want 3 (two held and the grid line)", r.Dropped())
 	}
 }
