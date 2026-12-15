@@ -532,7 +532,10 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 		after time.Duration // how long after the stop the check begins
 	}{
 		{"well inside the minimum off time", 30 * time.Second},
-		{"one second short of the minimum off time", minOff - time.Second},
+		// The baseline is taken before the first command and can take up to
+		// two report intervals, so a check begun closer than that to the end of
+		// the minimum off time may find it passed by the first command.
+		{"two report intervals short of the minimum off time", minOff - 20*time.Second},
 		{"just past the minimum off time", minOff + time.Second},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -81,6 +81,7 @@ type check struct {
 	rep        load.Report
 	grid       site.Reading
 	samples    []sample
+	grids      []site.Reading // the distinct grid measurements seen, in order
 	started    bool
 	reached    float64 // the highest level the check has commanded, for the record of the range not reached
 	energy0    site.Reading
@@ -190,6 +191,9 @@ func (c *check) observe(snap load.Snapshot) error {
 	if d := rep.Draw; !d.Received.IsZero() && (len(c.samples) == 0 || d.Received.After(c.samples[len(c.samples)-1].at)) {
 		c.samples = append(c.samples, sample{at: d.Received, drawW: d.Value, energyWh: rep.Energy.Value,
 			energyAt: rep.Energy.Received, energyFresh: !rep.Energy.Received.IsZero()})
+	}
+	if g := in.Site.Grid; !g.Received.IsZero() && (len(c.grids) == 0 || g.Received.After(c.grids[len(c.grids)-1].Received)) {
+		c.grids = append(c.grids, g)
 	}
 	if !c.link.IsZero() {
 		switch {
@@ -359,23 +363,30 @@ func (c *check) step(w float64) (held bool, err error) {
 	var waitFrom time.Time
 	var snap load.Snapshot
 	var before, gridBefore site.Reading
-	var t0 time.Time
+	var t0, since time.Time
 	var p load.Passed
 	for {
 		snap = c.Path.Snapshot()
 		if err := c.observe(snap); err != nil {
 			return false, err
 		}
-		// The baseline the change is judged from: the load's draw and a grid
-		// measurement taken since it, so neither carries an earlier change.
-		if _, err := c.awaitGrid(c.rep.Draw.Received, snap.Time().Add(c.cfg.Site.Grid.MaxAge)); err != nil {
+		// The baseline the change is judged from: a grid measurement taken
+		// since the load's last report, and the load's reports either side of
+		// it, which must agree, so neither carries an earlier change nor a
+		// draw that began after the earlier report
+		// (REQ-COMMISSIONING-CHECK-001.C7).
+		if since.IsZero() {
+			since = c.rep.Draw.Received
+		}
+		var err error
+		if before, gridBefore, err = c.awaitBaseline(since); err != nil {
 			return false, err
 		}
 		snap = c.Path.Snapshot()
 		if err := c.observe(snap); err != nil {
 			return false, err
 		}
-		before, gridBefore, t0 = c.rep.Draw, c.grid, snap.Time()
+		t0 = snap.Time()
 		p = c.send(snap, w)
 		if p.Reason() != load.ReasonProtection {
 			break
@@ -457,6 +468,55 @@ func (c *check) step(w float64) (held bool, err error) {
 		c.unreached(st.HeldBackBy)
 	}
 	return held, nil
+}
+
+// baselinePair is the pair of the load's reports that bracket a site
+// measurement received at g: the latest received before it and the first
+// received at or after it. It gives the later one, and whether the two agree
+// within step (REQ-COMMISSIONING-CHECK-001.C7).
+func baselinePair(samples []sample, g time.Time, step float64) (sample, bool) {
+	var prev, next sample
+	var havePrev, haveNext bool
+	for _, s := range samples {
+		if s.at.Before(g) {
+			prev, havePrev = s, true
+		} else {
+			next, haveNext = s, true
+			break
+		}
+	}
+	if !havePrev || !haveNext || math.Abs(next.drawW-prev.drawW) > step+eps {
+		return sample{}, false
+	}
+	return next, true
+}
+
+// awaitBaseline polls until a grid measurement received at or after since is
+// bracketed by two reports of the load that agree within the configured step,
+// the newest such measurement, and gives the later report and it. It gives no command of its
+// own; the held level is repeated by each tick. It ends the check as not ready
+// when no such pair arrives within the site measurement's maximum age and two
+// report intervals of its start (REQ-COMMISSIONING-CHECK-001.C7).
+func (c *check) awaitBaseline(since time.Time) (site.Reading, site.Reading, error) {
+	bound := c.cfg.Site.Grid.MaxAge + 2*c.report
+	limit := c.clk.Now().Add(bound)
+	for {
+		for i := len(c.grids) - 1; i >= 0 && !c.grids[i].Received.Before(since); i-- {
+			if s, ok := baselinePair(c.samples, c.grids[i].Received, c.cfg.Control.StepW); ok {
+				return site.Reading{Value: s.drawW, Received: s.at}, c.grids[i], nil
+			}
+		}
+		if c.clk.Now().After(limit) {
+			if c.grid.Received.IsZero() || c.grid.Received.Before(since) {
+				return site.Reading{}, site.Reading{}, c.end(KindNotReady, "no site measurement arrived within %s to take the baseline of the step from; check the site's measurement", bound.Round(time.Second))
+			}
+			return site.Reading{}, site.Reading{}, c.end(KindNotReady, "the load's reported draw did not settle across a site measurement within %s: its reports either side of one differed by more than the resolution of %.0f W; check that the load is drawing steadily and reporting its draw",
+				bound.Round(time.Second), c.cfg.Control.StepW)
+		}
+		if err := c.tick(); err != nil {
+			return site.Reading{}, site.Reading{}, err
+		}
+	}
 }
 
 // key is the key of the load's entry that states name in the unit the load is
