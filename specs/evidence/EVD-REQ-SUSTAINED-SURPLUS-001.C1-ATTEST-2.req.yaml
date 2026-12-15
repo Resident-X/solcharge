@@ -1,0 +1,20 @@
+id: EVD-REQ-SUSTAINED-SURPLUS-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-SUSTAINED-SURPLUS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T23:56:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SUSTAINED-SURPLUS-001.C1","synthesised_at":"2026-12-15T23:56:43.436151Z","entries":[{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SUSTAINED-SURPLUS-001.C1 on scenario proof through the decision boundary, with positive, near-miss and boundary cases. TestStalenessRestartsTheRun and TestStalenessRestartsTheRunBeforeARaise (req_sustained_test.go): a gap one short bridges, exactly the bound and past it restart, for a start and a raise. Judged by a fresh refute pass; no clause left unproven.
+links:
+  - target: REQ-SUSTAINED-SURPLUS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

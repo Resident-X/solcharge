@@ -1,0 +1,20 @@
+id: EVD-REQ-CHANGE-CONFIRMATION-001.C1-ATTEST-3
+type: evidence
+title: Attestation of REQ-CHANGE-CONFIRMATION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T23:56:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CHANGE-CONFIRMATION-001.C1","synthesised_at":"2026-12-15T23:56:43.843933Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-CORE-STATE-AND-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"4c653a8d8501f53a26e7f9810f6a9feba0824a2c"},{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CHANGE-CONFIRMATION-001.C1 on scenario proof through the decision boundary, with positive, near-miss and boundary cases. TestMeasurementInsideTheResponseTimeDoesNotConfirm (req_raise_test.go): follow lags before, at and after the response time, judged through the raise timing. Judged by a fresh refute pass; no clause left unproven.
+links:
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

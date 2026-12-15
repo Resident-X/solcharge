@@ -1,0 +1,20 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T23:56:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C1","synthesised_at":"2026-12-15T23:56:44.687943Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1 on scenario proof through the decision boundary, with positive, near-miss and boundary cases. TestARunningLoadFoundAtStartIsTakenAsJustStarted (req_protections_test.go): stop lands exactly a minimum on-time after the restart; one decision earlier held. Judged by a fresh refute pass; no clause left unproven.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
