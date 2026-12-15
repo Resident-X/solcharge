@@ -124,6 +124,9 @@ func TestFirstReductionFromTheReadingOnEveryPath(t *testing.T) {
 			if d := ds[back-5*time.Second]; c.away == "lost" && (d.Command.W != coretest.Cfg.Load.FloorW || d.Binding == core.BindingImportCap) {
 				t.Errorf("back one decision before the cap time: %+v, want the restart at its floor, not cut", d)
 			}
+			if d := ds[back-5*time.Second]; c.away != "lost" && d.Binding == core.BindingImportCap {
+				t.Errorf("back one decision before the cap time: binding %v, want no cut by the stretch yet", d.Binding)
+			}
 			if d := ds[back]; d.Command.W != 0 {
 				t.Errorf("the decision after: %+v, want it cut", d)
 			}
