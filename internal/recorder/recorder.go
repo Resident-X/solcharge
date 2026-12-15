@@ -55,6 +55,10 @@ type Options struct {
 	Simulated bool
 	// Log is where the one notice of dropped lines is written.
 	Log io.Writer
+
+	// panicOn, when set, is called with each line the writer takes, so a test
+	// can force a panic inside the writer.
+	panicOn func(entry)
 }
 
 type entry struct {
@@ -174,18 +178,52 @@ type writer struct {
 	day    string // the day f, or the held lines, belong to
 	failed string // a day whose file failed; its lines are dropped
 	held   []entry
-	maint  string // the local date maintenance last ran for
+	maint  string          // the local date maintenance last ran for
+	dead   bool            // a panic stopped recording for the rest of the run
+	own    map[string]bool // plain feed files this run wrote and closed
 }
 
 func (r *Recorder) write() {
 	defer close(r.done)
-	w := &writer{r: r}
-	w.maintain()
+	w := &writer{r: r, own: map[string]bool{}}
+	w.guard(w.maintain)
 	for e := range r.ch {
-		w.put(e)
+		if w.dead {
+			r.drop("recording has stopped")
+			continue
+		}
+		w.guard(func() {
+			if r.o.panicOn != nil {
+				r.o.panicOn(e)
+			}
+			w.put(e)
+		})
 	}
-	w.closeFile()
-	w.discardHeld()
+	w.guard(func() {
+		w.closeFile()
+		w.discardHeld()
+	})
+}
+
+// guard runs file work so that no defect in it can stop the run
+// (OBL-SAFETY-001.C11): a panic stops recording for the rest of the run, the
+// line in hand and the held lines are dropped, and the run says so once.
+func (w *writer) guard(f func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			w.dead = true
+			w.r.drop(fmt.Sprintf("the recorder failed: %v; recording has stopped", p))
+			for range w.held {
+				w.r.drop("recording has stopped")
+			}
+			w.held = nil
+			if w.f != nil {
+				_ = w.f.Close()
+				w.f = nil
+			}
+		}
+	}()
+	f()
 }
 
 // discardHeld drops each line held for a day that saw no grid line.
@@ -209,6 +247,7 @@ func (w *writer) openPath() string {
 func (w *writer) closeFile() {
 	if w.f != nil {
 		_ = w.f.Close() // every line was written whole; a close error loses nothing more
+		w.own[w.f.Name()] = true
 		w.f = nil
 	}
 }
@@ -303,14 +342,14 @@ func (w *writer) maintain() {
 			_ = os.RemoveAll(dir) // a failed removal is tried again at the next start or day
 			continue
 		}
-		compressDay(dir, w.openPath(), w.r.o.Clock.Now())
+		compressDay(dir, w.openPath(), w.r.o.Clock.Now(), w.own)
 	}
 }
 
 // compressDay compresses each plain feed file of a finished day: to a name the
 // reader ignores, renamed into place, then the plain file removed. A plain file
 // that already has its compressed copy is removed, so no day is read twice.
-func compressDay(dir, skip string, now time.Time) {
+func compressDay(dir, skip string, now time.Time, own map[string]bool) {
 	stale, _ := filepath.Glob(filepath.Join(dir, ".tmp-feed*.gz"))
 	for _, t := range stale {
 		if recent(t, now) {
@@ -320,7 +359,7 @@ func compressDay(dir, skip string, now time.Time) {
 	}
 	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
 	for _, p := range plain {
-		if p == skip || recent(p, now) {
+		if p == skip || (!own[p] && recent(p, now)) {
 			continue
 		}
 		gz := p + ".gz"
@@ -344,8 +383,11 @@ func compressDay(dir, skip string, now time.Time) {
 // recent says the file was modified within the active window of now.
 func recent(p string, now time.Time) bool {
 	fi, err := os.Stat(p)
+	if err != nil {
+		return false // gone: nothing to take as another run's open file
+	}
 	d := now.Sub(fi.ModTime())
-	return err == nil && d < activeWindow && d > -activeWindow
+	return d < activeWindow && d > -activeWindow
 }
 
 func gzipFile(src, dst string) (err error) {

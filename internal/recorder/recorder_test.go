@@ -390,3 +390,61 @@ func TestRecorderRemovesStaleTemporaryCompressionFiles(t *testing.T) {
 		t.Error("a recent temporary file was removed")
 	}
 }
+
+// OBL-SAFETY-001.C11: a file that vanishes between listing and stat is not
+// recent and does not panic.
+func TestRecentOnAVanishedFileIsFalseWithoutPanic(t *testing.T) {
+	if recent(filepath.Join(t.TempDir(), "gone.jsonl"), local(5, 12, 0, 0)) {
+		t.Error("a missing file was taken as recent")
+	}
+}
+
+// OBL-SAFETY-001.C11: a panic inside the writer never stops control: Observe
+// keeps returning at once, recording stops, and the notice is given once.
+func TestRecorderWriterPanicNeverStopsObserve(t *testing.T) {
+	dir := t.TempDir()
+	clk := &fakeClock{now: local(5, 12, 0, 0)}
+	log := &safeBuf{}
+	r := New(Options{Dir: dir, Zone: zone, Clock: clk, RunID: "r1", Log: log, panicOn: func(entry) { panic("boom") }})
+	t0 := local(5, 12, 0, 0)
+	done := make(chan struct{})
+	go func() {
+		for i := 1; i <= 50; i++ {
+			r.Observe(obs(rd(float64(i), t0.Add(time.Duration(i)*time.Second))))
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Observe did not return")
+	}
+	r.Close()
+	if got := r.Dropped(); got != 50 {
+		t.Errorf("dropped %d, want all 50", got)
+	}
+	if n := strings.Count(log.String(), "recording:"); n != 1 {
+		t.Errorf("notice given %d times, want once: %q", n, log.String())
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1: the day a run itself ended is compressed at once,
+// though its file was written moments ago.
+func TestRecorderCompressesItsOwnClosedDayImmediately(t *testing.T) {
+	dir := t.TempDir()
+	r, clk, _ := newRec(t, dir, 0, local(5, 23, 59, 0), false)
+	r.Observe(obs(rd(1, local(5, 23, 59, 59))))
+	own := filepath.Join(dir, "2026-03-05", "feed-r1.jsonl")
+	waitFor(t, func() bool { return exists(own) })
+	mt := local(5, 23, 59, 59) // a recent mtime in the injected clock's time
+	if err := os.Chtimes(own, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+	clk.set(local(6, 0, 0, 5))
+	r.Observe(obs(rd(2, local(6, 0, 0, 1))))
+	waitFor(t, func() bool { return exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl.gz")) })
+	if exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl")) {
+		t.Error("plain file of the ended day remains")
+	}
+	r.Close()
+}
