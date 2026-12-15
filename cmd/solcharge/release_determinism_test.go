@@ -97,7 +97,9 @@ func TestReleasePlaysOfTheShortDayRecordIdenticalDays(t *testing.T) {
 		plays = 3
 	}
 	if n, ok := os.LookupEnv("SOLCHARGE_REL_PLAYS"); ok {
-		fmt.Sscan(n, &plays)
+		if _, err := fmt.Sscan(n, &plays); err != nil {
+			t.Fatalf("SOLCHARGE_REL_PLAYS %q is not a number: %v", n, err)
+		}
 	}
 	d := relPlayDigests(t, plays)
 	if len(d[0]) < 1000 {

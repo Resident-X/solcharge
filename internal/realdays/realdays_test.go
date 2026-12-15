@@ -117,7 +117,7 @@ func TestDaysRefusesWhatItCannotRead(t *testing.T) {
 	}{
 		{"predecessor recorder lines, not the recording format", map[string]string{
 			"2026-01-02/feed.csv":   exportHead + "2026-01-02T06:00:00+11:00,1767294000,191,0,191,189,235\n",
-			"2026-01-02/feed.jsonl": `{"t":"2026-01-02T06:00:00+11:00","topic":"energy/growatt","payload":"{}"}` + "\n",
+			"2026-01-02/feed.jsonl": `{"t":"2026-01-02T06:00:00+11:00","topic":"energy/total","payload":"{}"}` + "\n",
 		}, "recorded day 2026-01-02/feed.jsonl: line 1: json: unknown field"},
 		{"missing column", map[string]string{
 			"2026-01-02/feed.csv": "time,epoch_s,grid_w\n2026-01-02T06:00:00+11:00,1767294000,191\n",
