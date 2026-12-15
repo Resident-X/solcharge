@@ -1,0 +1,20 @@
+id: EVD-REQ-DEVICE-DECLARATION-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-DEVICE-DECLARATION-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:13:20Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-DECLARATION-001.C3","synthesised_at":"2026-12-15T07:13:20.056884Z","entries":[{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"}]}'
+attested_by: david
+text: |-
+  Tier 2, configuration given. 80 A accepted and commanded at the standard ceiling, 80.5 A refused naming it, 63 A and 81 A existing cases, 6 A floor accepted and 5.5 A refused (TestStandardsRangeEdgesThroughTheConfiguration, TestLargeSinglePhaseLoadAccepted). Recorded ground: a mechanical gate fails when a compiled declaration bound carries no stated ground, with a mutation case (TestCompiledDeclarationBoundsCarryTheirGround). Fresh refute pass: attest; presence of the ground, not its truth, is what the gate checks.
+links:
+  - target: REQ-DEVICE-DECLARATION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

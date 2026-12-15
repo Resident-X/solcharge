@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C10-ATTEST-2
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C10
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:13:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C10","synthesised_at":"2026-12-15T07:13:19.860699Z","entries":[{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2, commissioning run. A pinning run measures the reported and integrated energy; the configured share is then set to twice, exactly, and 0.999 of the measured share: positive, boundary passes, near-miss fails (TestEnergyAgreementEdges); the share is of the larger of the two values, stated where the tolerance is described. Fresh refute pass: attest.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C10
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
