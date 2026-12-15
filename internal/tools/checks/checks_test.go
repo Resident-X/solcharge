@@ -14,19 +14,15 @@ const mod = "example.com/m"
 
 func jsonl(lines ...string) *strings.Reader { return strings.NewReader(strings.Join(lines, "\n")) }
 
-// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast test over the per-test budget fails the
-// checks, naming its package, its name and its time; subtests and tests
-// within budget do not, and failing tests are named by package and test.
-// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the suite's time is the sum of its
-// top-level tests' reported times, failing and skipped ones included,
-// subtests and package times not.
-// PER-MAINTAINER-001.C5
-func TestResultsEnforceTheTestBudget(t *testing.T) {
+// PER-MAINTAINER-001.C5: failing tests are named by package and test, a
+// package that failed outside any test is named as such, and the suite's time
+// is the sum of its top-level tests' reported times, failing and skipped ones
+// included, subtests and package times not.
+func TestResultsNameFailuresAndSumTimes(t *testing.T) {
 	res, err := ParseResults(jsonl(
 		`{"Action":"pass","Package":"example.com/m/internal/a","Test":"TestQuick","Elapsed":0.2}`,
 		`{"Action":"pass","Package":"example.com/m/internal/a","Test":"TestSlowish","Elapsed":1.25}`,
 		`{"Action":"pass","Package":"example.com/m/internal/a","Test":"TestParent/sub","Elapsed":3}`,
-		`{"Action":"pass","Package":"example.com/m/internal/a","Test":"TestBudgetExactly","Elapsed":1}`,
 		`{"Action":"skip","Package":"example.com/m/internal/a","Test":"TestMarkedSlow","Elapsed":0}`,
 		`{"Action":"pass","Package":"example.com/m/internal/a","Elapsed":4.5}`,
 		`not json: go: downloading`,
@@ -36,12 +32,9 @@ func TestResultsEnforceTheTestBudget(t *testing.T) {
 		`{"Action":"output","Package":"example.com/m/internal/c","Output":"c.go:3: undefined: x\n"}`,
 		`{"Action":"fail","Package":"example.com/m/internal/c","Elapsed":0}`,
 		`{"Action":"skip","Package":"example.com/m/internal/d","Elapsed":0}`,
-	), mod, time.Second)
+	), mod)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(res.OverBudget) != 1 || !strings.Contains(res.OverBudget[0], "internal/a TestSlowish took 1.25s, over the per-test budget of 1s") {
-		t.Errorf("over budget: %v", res.OverBudget)
 	}
 	want := []string{"internal/b.TestBroken", "internal/c (package failed)"}
 	if !slices.Equal(res.Failed, want) {
@@ -53,17 +46,50 @@ func TestResultsEnforceTheTestBudget(t *testing.T) {
 	if res.Packages != 4 {
 		t.Errorf("packages %d, want 4", res.Packages)
 	}
-	// The suite is the sum of the top-level tests' times, failing and skipped
-	// ones included, subtests and package times not.
-	if want := 2460 * time.Millisecond; res.Suite != want {
+	if want := 1460 * time.Millisecond; res.Suite != want {
 		t.Errorf("suite %s, want %s", res.Suite, want)
 	}
-	if _, err := ParseResults(jsonl(`{"Action":`), mod, 0); err == nil {
+	if _, err := ParseResults(jsonl(`{"Action":`), mod); err == nil {
 		t.Error("a broken event was accepted")
 	}
-	noBudget, _ := ParseResults(jsonl(`{"Action":"pass","Package":"example.com/m/a","Test":"TestLong","Elapsed":90}`), mod, 0)
-	if len(noBudget.OverBudget) != 0 {
-		t.Error("a full run without a budget flagged a slow test")
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: go
+// reports a test stopped at the hard time limit only as its package failing,
+// the test having a run event and no result; it is named as a failing test,
+// with its own output, never as a package failure and never as a time.
+func TestAHungTestIsNamedAsAFailure(t *testing.T) {
+	res, err := ParseResults(jsonl(
+		`{"Action":"run","Package":"example.com/m/internal/a","Test":"TestFine"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/a","Test":"TestFine","Elapsed":0.1}`,
+		`{"Action":"run","Package":"example.com/m/internal/a","Test":"TestHang"}`,
+		`{"Action":"run","Package":"example.com/m/internal/a","Test":"TestHang/sub"}`,
+		`{"Action":"output","Package":"example.com/m/internal/a","Test":"TestHang","Output":"panic: test timed out after 2s\n"}`,
+		`{"Action":"fail","Package":"example.com/m/internal/a","Elapsed":2.01}`,
+		`{"Action":"run","Package":"example.com/m/internal/b","Test":"TestOk"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/b","Test":"TestOk","Elapsed":0.1}`,
+		`{"Action":"pass","Package":"example.com/m/internal/b","Elapsed":0.1}`,
+	), mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"internal/a.TestHang"}; !slices.Equal(res.Failed, want) {
+		t.Errorf("failed %v, want %v", res.Failed, want)
+	}
+	if !strings.Contains(res.Output["internal/a.TestHang"], "test timed out after 2s") {
+		t.Errorf("output %v", res.Output)
+	}
+	if res.Suite != 200*time.Millisecond || len(res.Times) != 2 {
+		t.Errorf("a hung test counted a time: suite %s, times %v", res.Suite, res.Times)
+	}
+	// A package that fails with every test finished (it did not build) keeps
+	// the package failure.
+	res, _ = ParseResults(jsonl(
+		`{"Action":"run","Package":"example.com/m/internal/c","Test":"TestX"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/c","Test":"TestX","Elapsed":0.1}`,
+		`{"Action":"fail","Package":"example.com/m/internal/c","Elapsed":0.2}`), mod)
+	if want := []string{"internal/c (package failed)"}; !slices.Equal(res.Failed, want) {
+		t.Errorf("failed %v, want %v", res.Failed, want)
 	}
 }
 
@@ -81,85 +107,131 @@ func tests(seconds ...float64) *strings.Reader {
 	return jsonl(ev...)
 }
 
-// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a check round fails when the fast suite's
-// top-level tests together take longer than the suite budget, naming the total
-// and the slowest tests, still fails on one test over the per-test budget and
-// on checks over the build budget, and passes within all three, at each
-// budget exactly included.
-// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: every budget failure is reported through
-// the round's marker lines and its final failing line, in their current form.
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: the round's result never
+// depends on measured time. Every time over its target with all tests passing
+// passes, with a warning naming the time and the target; a failing test with
+// every time under its target fails; a time exactly at its target passes with
+// no warning. Every round reports the checks' time, the suite's time and its
+// slowest tests, and a warning never carries the failure marker.
 // PER-MAINTAINER-001.C5
-func TestRoundFailsOverItsBudgets(t *testing.T) {
+func TestRoundResultNeverDependsOnTime(t *testing.T) {
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
-	b := Budgets{Build: time.Minute, Suite: 3 * time.Second, Test: time.Second}
+	tg := Targets{Build: time.Minute, Suite: 3 * time.Second, Test: time.Second, Timeout: time.Minute}
 	p := platform()
 	cases := []struct {
 		name    string
 		seconds []float64
 		took    time.Duration
-		fail    []string // the failure each marker line names, in order
-		detail  []string // explanatory text the output also holds
+		failing bool
+		warn    []string // the warnings, in order
 	}{
-		{"within every budget", []float64{1, 1, 0.5, 0.5}, time.Minute, nil, []string{"the fast suite took 3s (budget 3s)"}},
-		{"suite over its budget", []float64{0.9, 0.7, 0.8, 0.4, 0.3, 0.2, 0.1}, 10 * time.Second,
-			[]string{"(the fast suite took 3.4s, over the suite budget of 3s; slowest: internal/p.TestA 900ms, internal/p.TestC 800ms, internal/p.TestB 700ms, internal/p.TestD 400ms, internal/p.TestE 300ms)"}, nil},
-		{"one test over the per-test budget", []float64{1.25, 0.2}, 10 * time.Second,
-			[]string{"(internal/p TestA took 1.25s alone (1.25s in the suite), over the per-test budget of 1s (mark it slow if it cannot fit))"}, []string{"the fast suite took 1.45s (budget 3s)"}},
-		{"checks over the build budget", []float64{0.2}, time.Minute + time.Millisecond,
-			[]string{"(the build checks took 1m0.001s, over the build budget of 1m0s)"}, nil},
+		{"every time over its target, all passing", []float64{0.9, 0.7, 1.8, 0.4}, tg.Build + time.Second, false, []string{
+			"warning: the build checks took 1m1s, over the build target of 1m0s",
+			"warning: the fast suite took 3.8s, over the suite target of 3s",
+			"warning: internal/p.TestC took 1.8s, over the per-test target of 1s: a candidate to mark slow"}},
+		{"a failing test, every time under its target", []float64{0.5, 0.5}, time.Second, true, nil},
+		{"every time exactly at its target", []float64{1, 1, 1}, tg.Build, false, nil},
+		{"just over each target by a millisecond", []float64{1.001, 1, 1}, tg.Build + time.Millisecond, false, []string{
+			"warning: the build checks took 1m0.001s, over the build target of 1m0s",
+			"warning: the fast suite took 3.001s, over the suite target of 3s",
+			"warning: internal/p.TestA took 1.001s, over the per-test target of 1s: a candidate to mark slow"}},
 	}
 	for _, c := range cases {
-		res, err := ParseResults(tests(c.seconds...), mod, b.Test)
+		res, err := ParseResults(tests(c.seconds...), mod)
 		if err != nil {
 			t.Fatal(err)
 		}
+		failed := res.Failed
+		if c.failing {
+			failed = append(slices.Clone(failed), "internal/p.TestFails")
+		}
 		var w bytes.Buffer
-		same := func(c Candidate) (time.Duration, error) { return c.Took, nil }
-		code := finish(&w, "Build checks", budgetFailures(&w, res, same, func() time.Duration { return c.took }, b))
+		timeReport(&w, res, c.took, tg)
+		code := finish(&w, "Build checks", failed)
 		out := lines(w.String())
-		var markers []string
+		var warnings, markers []string
 		for _, l := range out {
+			if strings.HasPrefix(l, "warning: ") {
+				warnings = append(warnings, l)
+			}
 			if f, ok := strings.CutPrefix(l, marker+p+" "); ok {
 				markers = append(markers, f)
 			}
 		}
-		if !slices.Equal(markers, c.fail) {
-			t.Errorf("%s: marker lines %q, want %q\n%s", c.name, markers, c.fail, w.String())
+		if !slices.Equal(warnings, c.warn) {
+			t.Errorf("%s: warnings %q, want %q", c.name, warnings, c.warn)
 		}
-		last := out[len(out)-1]
-		if c.fail == nil && (code != 0 || last != "Build checks: all passed on "+p) {
-			t.Errorf("%s: exit %d, last line %q", c.name, code, last)
+		if c.failing && (code != 1 || !slices.Equal(markers, []string{"internal/p.TestFails"})) {
+			t.Errorf("%s: exit %d, markers %q", c.name, code, markers)
 		}
-		if c.fail != nil && (code != 1 || last != "Build checks: "+strconv.Itoa(len(c.fail))+" failing on "+p) {
-			t.Errorf("%s: exit %d, last line %q", c.name, code, last)
+		if !c.failing && (code != 0 || len(markers) != 0 || out[len(out)-1] != "Build checks: all passed on "+p) {
+			t.Errorf("%s: exit %d, markers %q\n%s", c.name, code, markers, w.String())
 		}
-		for _, d := range c.detail {
-			if !strings.Contains(w.String(), d) {
-				t.Errorf("%s: output lacks %q\n%s", c.name, d, w.String())
+		// Every round reports the three times, against their targets.
+		for _, want := range []string{"time: build checks took ", " (target 1m0s)", "time: the fast suite took ", " (target 3s)", "time: slowest: internal/p.Test"} {
+			if !strings.Contains(w.String(), want) {
+				t.Errorf("%s: report lacks %q\n%s", c.name, want, w.String())
 			}
 		}
 	}
 }
 
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: a time
+// served from the test cache is marked cached, in the suite line, among the
+// slowest tests and in a test's candidate warning, and a test over the
+// per-test target is named a candidate to mark slow whether cached or not.
+func TestTimeReportMarksCachedTimes(t *testing.T) {
+	tg := Targets{Build: time.Minute, Suite: time.Minute, Test: 100 * time.Millisecond, Timeout: time.Minute}
+	cached, err := ParseResults(slowPkg(true, 1.35), mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w bytes.Buffer
+	timeReport(&w, cached, 0, tg)
+	for _, want := range []string{
+		"time: the fast suite took 1.35s (target 1m0s), 1.35s of it from the test cache",
+		"time: slowest: p.TestSlow 1.35s (cached)",
+		"warning: p.TestSlow took 1.35s (cached), over the per-test target of 100ms: a candidate to mark slow",
+	} {
+		if !strings.Contains(w.String(), want) {
+			t.Errorf("cached: report lacks %q\n%s", want, w.String())
+		}
+	}
+	fresh, _ := ParseResults(slowPkg(false, 1.35), mod)
+	w.Reset()
+	timeReport(&w, fresh, 0, tg)
+	for _, want := range []string{"1.35s (target 1m0s), 0s of it from the test cache", "warning: p.TestSlow took 1.35s, over the per-test target of 100ms: a candidate to mark slow"} {
+		if !strings.Contains(w.String(), want) {
+			t.Errorf("fresh: report lacks %q\n%s", want, w.String())
+		}
+	}
+	if strings.Contains(w.String(), "(cached)") {
+		t.Errorf("fresh: a fresh time was marked cached\n%s", w.String())
+	}
+}
+
 // DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the checks tool has no tuning values of
-// its own: it refuses to run, before any check starts, when a budget or the
-// full run's workflow file is not given, or a budget is not above zero.
+// its own: it refuses to run, before any check starts, when a target, the hard
+// limit or the
+// full run's workflow file is not given, or a value is not above zero.
 // DEC-STATIC-ANALYSIS-GATE: the gate's inputs are not flags, so neither round
 // nor full takes one that names a linter, a configuration, an exceptions list
 // or a main ref, and full takes no flag or argument at all.
 // PER-MAINTAINER-001.C5, PER-MAINTAINER-001.C6
 func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
-	budgets := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}
-	with := func(args ...string) []string { return append(slices.Clone(budgets), args...) }
+	targets := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"}
+	with := func(args ...string) []string { return append(slices.Clone(targets), args...) }
 	cases := []struct {
 		args []string
 		want string
 	}{
-		{[]string{"round", "-suite-budget", "30s", "-test-budget", "1s"}, "missing required flag -build-budget"},
-		{[]string{"round", "-build-budget", "60s", "-test-budget", "1s"}, "missing required flag -suite-budget"},
-		{[]string{"round", "-build-budget", "60s", "-suite-budget", "30s"}, "missing required flag -test-budget"},
-		{[]string{"round"}, "missing required flag -build-budget, -suite-budget, -test-budget"},
-		{[]string{"round", "-build-budget", "60s", "-suite-budget", "0s", "-test-budget", "1s"}, "-suite-budget must be above zero"},
+		{[]string{"round", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"}, "missing required flag -build-target"},
+		{[]string{"round", "-build-target", "60s", "-test-target", "1s", "-test-timeout", "3m"}, "missing required flag -suite-target"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-timeout", "3m"}, "missing required flag -test-target"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s"}, "missing required flag -test-timeout"},
+		{[]string{"round"}, "missing required flag -build-target, -suite-target, -test-target, -test-timeout"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "0s", "-test-target", "1s", "-test-timeout", "3m"}, "-suite-target must be above zero"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "0s"}, "-test-timeout must be above zero"},
 		{with("-base", "main"), "flag provided but not defined: -base"},
 		{with("-lint-config", "lax.json"), "flag provided but not defined: -lint-config"},
 		{with("-lint-exceptions", "other/lint-exceptions.json"), "flag provided but not defined: -lint-exceptions"},
@@ -178,8 +250,8 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit 2 and %q", c.args, code, stdout.String(), stderr.String(), c.want)
 		}
 	}
-	if b, err := roundFlags(budgets[1:], &bytes.Buffer{}); err != nil || b != (Budgets{time.Minute, 30 * time.Second, time.Second}) {
-		t.Errorf("%q: %+v, %v", budgets, b, err)
+	if b, err := roundFlags(targets[1:], &bytes.Buffer{}); err != nil || b != (Targets{time.Minute, 30 * time.Second, time.Second, 3 * time.Minute}) {
+		t.Errorf("%q: %+v, %v", targets, b, err)
 	}
 	if err := fullFlags(nil, &bytes.Buffer{}); err != nil {
 		t.Errorf("full: %v", err)
@@ -201,13 +273,23 @@ func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
 	if !slices.Contains(fullTestArgs, "-count=1") || slices.Contains(fullTestArgs, "-short") || fullTestArgs[len(fullTestArgs)-1] != "./..." {
 		t.Errorf("full run: go %v, want every test with -count=1", fullTestArgs)
 	}
-	for _, a := range roundTestArgs {
+	round := roundTestArgs(3 * time.Minute)
+	for _, a := range round {
 		if strings.HasPrefix(a, "-count") {
-			t.Errorf("check round: go %v forces re-runs with %s", roundTestArgs, a)
+			t.Errorf("check round: go %v forces re-runs with %s", round, a)
 		}
 	}
-	if !slices.Contains(roundTestArgs, "-short") || roundTestArgs[len(roundTestArgs)-1] != "./..." || roundTestArgs[0] != "test" {
-		t.Errorf("check round: go %v, want the whole fast suite", roundTestArgs)
+	if !slices.Contains(round, "-short") || round[len(round)-1] != "./..." || round[0] != "test" {
+		t.Errorf("check round: go %v, want the whole fast suite", round)
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: the round runs the tests under
+// the configured hard time limit.
+// PER-MAINTAINER-001.C5
+func TestRoundRunsTestsUnderTheHardLimit(t *testing.T) {
+	if got := roundTestArgs(3 * time.Minute); !slices.Contains(got, "-timeout") || got[slices.Index(got, "-timeout")+1] != "3m0s" {
+		t.Errorf("check round: go %v, want -timeout 3m0s", got)
 	}
 }
 
@@ -359,7 +441,7 @@ func TestResultsCountCachedPackages(t *testing.T) {
 		`{"Action":"skip","Package":"example.com/m/internal/f","Elapsed":0}`,
 		`{"Action":"output","Package":"example.com/m/internal/g","Output":"ok  \texample.com/m/internal/g\t(cached) [no tests to run]\n"}`,
 		`{"Action":"pass","Package":"example.com/m/internal/g","Elapsed":0}`,
-	), mod, 0)
+	), mod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +451,7 @@ func TestResultsCountCachedPackages(t *testing.T) {
 	cold, err := ParseResults(jsonl(
 		`{"Action":"output","Package":"example.com/m/internal/b","Output":"ok  \texample.com/m/internal/b\t0.012s\n"}`,
 		`{"Action":"pass","Package":"example.com/m/internal/b","Elapsed":0.012}`,
-	), mod, 0)
+	), mod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,68 +490,4 @@ func slowPkg(cached bool, secs float64) *strings.Reader {
 		ev = append(ev, `{"Action":"output","Package":"example.com/m/p","Output":"ok  \texample.com/m/p\t(cached)\n"}`)
 	}
 	return jsonl(append(ev, `{"Action":"pass","Package":"example.com/m/p","Elapsed":0.1}`)...)
-}
-
-// PER-MAINTAINER-001.C5: a test over the per-test budget whose package took
-// its results from the test cache is reported, not judged, whatever time it
-// recorded; the same time from a run the round made is a candidate.
-func TestCachedOverBudgetIsNotJudged(t *testing.T) {
-	cached, err := ParseResults(slowPkg(true, 1.35), mod, 100*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cached.Candidates) != 0 || len(cached.OverBudget) != 0 || len(cached.CachedOver) != 1 || !strings.Contains(cached.CachedOver[0], "reported, not judged") {
-		t.Errorf("cached: %+v", cached)
-	}
-	var w bytes.Buffer
-	solo := func(Candidate) (time.Duration, error) { t.Error("a cached result was re-run"); return 0, nil }
-	if f := budgetFailures(&w, cached, solo, func() time.Duration { return 0 }, Budgets{Build: time.Minute, Suite: time.Minute, Test: 100 * time.Millisecond}); len(f) != 0 {
-		t.Errorf("failures %v", f)
-	}
-	if !strings.Contains(w.String(), "not judged: p TestSlow took 1.35s") {
-		t.Errorf("output:\n%s", w.String())
-	}
-	fresh, _ := ParseResults(slowPkg(false, 1.35), mod, 100*time.Millisecond)
-	if len(fresh.Candidates) != 1 || len(fresh.CachedOver) != 0 {
-		t.Errorf("fresh: %+v", fresh)
-	}
-}
-
-// PER-MAINTAINER-001.C5: a fresh test over the per-test budget is run again
-// alone; it fails only when over the budget again (at the budget exactly it
-// passes), or when that run fails or cannot be built or started; one under
-// the budget alone counts at its solo time in the suite total.
-func TestFreshOverBudgetIsJudgedAlone(t *testing.T) {
-	b := Budgets{Build: time.Minute, Suite: time.Minute, Test: 100 * time.Millisecond}
-	cases := []struct {
-		name  string
-		solo  func(Candidate) (time.Duration, error)
-		fail  string
-		suite time.Duration
-	}{
-		{"under alone", func(Candidate) (time.Duration, error) { return 20 * time.Millisecond, nil }, "", 20 * time.Millisecond},
-		{"exactly at the budget alone", func(Candidate) (time.Duration, error) { return b.Test, nil }, "", b.Test},
-		{"over alone", func(Candidate) (time.Duration, error) { return 300 * time.Millisecond, nil },
-			"(p TestSlow took 300ms alone (1.35s in the suite), over the per-test budget of 100ms (mark it slow if it cannot fit))", 300 * time.Millisecond},
-		{"the solo run fails", func(Candidate) (time.Duration, error) { return 0, errors.New("the run failed") },
-			"(p TestSlow failed alone (the run failed), so it cannot be shown under the per-test budget of 100ms)", 1350 * time.Millisecond},
-	}
-	for _, c := range cases {
-		res, _ := ParseResults(slowPkg(false, 1.35), mod, b.Test)
-		var w bytes.Buffer
-		f := budgetFailures(&w, res, c.solo, func() time.Duration { return 0 }, b)
-		var over []string
-		for _, x := range f {
-			if strings.HasPrefix(x, "(p TestSlow") {
-				over = append(over, x)
-			}
-		}
-		if c.fail == "" && len(over) != 0 || c.fail != "" && !slices.Equal(over, []string{c.fail}) {
-			t.Errorf("%s: failures %q\n%s", c.name, f, w.String())
-		}
-		if want := "the fast suite took " + c.suite.String(); c.fail != "" && c.name == "the solo run fails" || strings.Contains(w.String(), want) {
-			continue
-		}
-		t.Errorf("%s: suite line missing %q\n%s", c.name, c.suite, w.String())
-	}
 }

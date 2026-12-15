@@ -12,14 +12,17 @@ vars:
   # Upstream skills not installed here: start-work targets the staircase repo's own epics; this repo tracks its own copy.
   SKIP_SKILLS: start-work stage0-build
   SPECS_DIR: specs
-  # Build-check tuning values (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY, DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY), defined
-  # only here: the checks tool takes them as required flags with no defaults. BUILD_BUDGET is the round's
-  # wall-clock time, SUITE_BUDGET the fast suite's top-level tests' reported times added up, TEST_BUDGET
-  # one fast test's. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
+  # Build-check tuning values (DEC-BUILD-TIME-REPORTED-NOT-JUDGED, DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY), defined
+  # only here: the checks tool takes them as required flags with no defaults. The targets are times the round
+  # reports against and never fails on: BUILD_TARGET the round's wall-clock time, SUITE_TARGET the fast suite's
+  # top-level tests' reported times added up, TEST_TARGET one fast test's. TEST_TIMEOUT is the hard limit: a test
+  # binary still running at it is stopped and the round fails; it sits below ci.yml's 10-minute job limit so a
+  # hang is reported, not cut off. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
   # workflow schedule cannot read these.
-  BUILD_BUDGET: 60s
-  SUITE_BUDGET: 30s
-  TEST_BUDGET: 1s
+  BUILD_TARGET: 60s
+  SUITE_TARGET: 30s
+  TEST_TARGET: 1s
+  TEST_TIMEOUT: 3m
   DAILY_WORKFLOW: daily.yml
   # The static-analysis gate (DEC-STATIC-ANALYSIS-GATE): the pinned golangci-lint release and the SHA-256 of
   # its prebuilt archive for each supported platform (DEC-SUPPORTED-PLATFORMS), copied from the release's
@@ -148,10 +151,10 @@ tasks:
         {{.LINT_BIN}} version
 
   check:round:
-    desc: A build's checks (CI runs this on every pull request and every push to main) — vet and compile every test, lint the whole module, build linux/amd64 statically, and run the whole fast suite through the test cache, within the build, suite and per-test budgets
+    desc: A build's checks (CI runs this on every pull request and every push to main) — vet and compile every test, lint the whole module, build linux/amd64 statically, and run the whole fast suite through the test cache, reporting its times against the build, suite and per-test targets, failing on a result or a hang
     deps: [lint:install]
     cmds:
-      - go run ./internal/tools/checks round -build-budget {{.BUILD_BUDGET}} -suite-budget {{.SUITE_BUDGET}} -test-budget {{.TEST_BUDGET}}
+      - go run ./internal/tools/checks round -build-target {{.BUILD_TARGET}} -suite-target {{.SUITE_TARGET}} -test-target {{.TEST_TARGET}} -test-timeout {{.TEST_TIMEOUT}}
 
   check:full:
     desc: Every test, slow ones included, with no cached result reused, and the whole module linted (the daily run on main runs this)
