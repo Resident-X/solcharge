@@ -45,12 +45,6 @@ type Site struct {
 	// (REQ-LIVE-SIMULATION-001.C1).
 	live       Real
 	gridBounds site.Bounds
-	// seen is the real grid reading the simulated draw was last taken at, and
-	// seenDrawW that draw: the combined figure counts the draw as it was when
-	// the real reading arrived, as a meter sample would.
-	seen      site.Reading
-	seenDrawW float64
-	haveSeen  bool
 }
 
 // Real is the real site's measurements as the site link delivers them: the
@@ -96,28 +90,19 @@ func (s *Site) RealGrid() site.Reading {
 	return live.Grid()
 }
 
-// combined is the real reading with the devices' draw added, counted once, as
-// it was when the real reading was first seen; stale when the real one is.
+// combined is the real reading with the devices' draw added, the draw as it is
+// at the moment of the read, on every call, so the grid and a load's draw are
+// paired at the same instant; stale when the real reading is
+// (DEC-ONE-SIMULATED-SITE, REQ-LIVE-SIMULATION-001.C1, .C5).
 func (s *Site) combined(real Real, bounds site.Bounds, devices []Device, now time.Time) site.Reading {
 	r := real.Grid()
 	if !bounds.Fresh(r, now) {
 		r.Value, r.SourceAvailable = math.NaN(), false
 		return r
 	}
-	s.mu.Lock()
-	known := s.haveSeen && s.seen == r
-	w := s.seenDrawW
-	s.mu.Unlock()
-	if !known {
-		w = 0
-		for _, d := range devices {
-			w += d.DrawW(now)
-		}
-		s.mu.Lock()
-		s.seen, s.seenDrawW, s.haveSeen = r, w, true
-		s.mu.Unlock()
+	for _, d := range devices {
+		r.Value += d.DrawW(now)
 	}
-	r.Value += w
 	return r
 }
 

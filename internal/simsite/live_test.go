@@ -43,17 +43,13 @@ func TestLiveGridIsRealPlusSimulatedDraw(t *testing.T) {
 	if !liveBounds.Fresh(got, clk.Now()) {
 		t.Error("a combined reading of a fresh real one is stale")
 	}
-	// the draw is counted as it was when the real reading arrived, as a meter
-	// sample would, and the next real reading counts it as it is then
+	// the draw is counted as it is at the read, with no cache between reads
 	car.w = 0
-	if got := s.Grid().Value; got != 2500 {
-		t.Errorf("between real readings the figure is %v W, want the 2500 W it was counted at", got)
+	if got := s.Grid().Value; got != -500 {
+		t.Errorf("after the car stops the figure is %v W, want -500", got)
 	}
 	clk.Advance(time.Second)
 	rl.grid.Received = clk.Now()
-	if got := s.Grid().Value; got != -500 {
-		t.Errorf("after the car stops and a real reading arrives the figure is %v W, want -500", got)
-	}
 	if r := s.RealGrid(); r != rl.grid {
 		t.Errorf("the real reading %+v changed from %+v", r, rl.grid)
 	}
@@ -85,7 +81,7 @@ func TestLiveGridIsStaleWheneverTheRealOneIs(t *testing.T) {
 		{"old", func() site.Reading { r := fresh(); r.Received = clk.Now().Add(-liveBounds.MaxAge); return r }},
 		{"non-numeric", func() site.Reading { r := fresh(); r.Value = math.NaN(); return r }},
 		{"replayed", func() site.Reading { r := fresh(); r.Replayed = true; return r }},
-		// just below the minimum, and in range once the car's draw is added
+		// just below the minimum: the draw would bring it back into range
 		{"out of range", func() site.Reading { r := fresh(); r.Value = liveBounds.Min - 100; return r }},
 		{"out of range above", func() site.Reading { r := fresh(); r.Value = liveBounds.Max + 1; return r }},
 	} {
@@ -109,5 +105,39 @@ func TestLiveGridIsStaleWheneverTheRealOneIs(t *testing.T) {
 	clk.Advance(liveBounds.MaxAge)
 	if liveBounds.Fresh(s.Grid(), clk.Now()) {
 		t.Error("the combined figure is fresh after the real reading aged out")
+	}
+}
+
+// REQ-LIVE-SIMULATION-001.C1: the draw is counted as it is at the read, so a draw
+// that moves after the real reading arrives and before the first read is followed.
+func TestLiveGridFollowsDrawMovedAfterArrival(t *testing.T) {
+	clk := simsite.NewVirtual(t0)
+	s := simsite.New(clk)
+	rl := &real{}
+	s.SetLive(rl, liveBounds)
+	car := &device{w: 0}
+	s.Register(car)
+	rl.grid = site.Reading{Value: 200, Received: clk.Now(), SourceTime: clk.Now(), SourceAvailable: true}
+	car.w = 1380 // the charger ramps after the reading arrived
+	if got := s.Grid().Value; got != 1580 {
+		t.Errorf("combined %v W, want 1580 following the draw", got)
+	}
+	car.w = 0
+	if got := s.Grid().Value; got != 200 {
+		t.Errorf("combined %v W, want 200 after the draw stops", got)
+	}
+}
+
+// REQ-LIVE-SIMULATION-001.C5: a combined figure above the grid's range is stale
+// and falls safe, even though the real reading alone is in range.
+func TestLiveCombinedAboveGridRangeIsStale(t *testing.T) {
+	clk := simsite.NewVirtual(t0)
+	s := simsite.New(clk)
+	rl := &real{}
+	s.SetLive(rl, liveBounds)
+	s.Register(&device{w: 7360})
+	rl.grid = site.Reading{Value: liveBounds.Max - 1000, Received: clk.Now(), SourceTime: clk.Now(), SourceAvailable: true}
+	if got := s.Grid(); liveBounds.Fresh(got, clk.Now()) {
+		t.Errorf("combined %+v above the grid range is fresh", got)
 	}
 }

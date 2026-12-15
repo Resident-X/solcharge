@@ -146,7 +146,11 @@ func TestLiveSimulationLoopback(t *testing.T) {
 	// export of 3 kW, over the broker, and the run has received it before time
 	// moves on. The reading is taken once the charge point has settled, so it follows
 	// the load's change as a real meter's sample would.
+	var feedStopped atomic.Bool
 	reading := func() {
+		if feedStopped.Load() {
+			return
+		}
 		before := gridSeen.Load()
 		for end := time.Now().Add(5 * time.Second); gridSeen.Load() == before && time.Now().Before(end); time.Sleep(time.Millisecond) {
 			b.Publish(t, "site/grid", []byte(`{"power": -3000}`), false)
@@ -184,6 +188,13 @@ func TestLiveSimulationLoopback(t *testing.T) {
 		}
 		if cp.LimitA() <= 6 {
 			t.Errorf("the charger was left at %v A on 3 kW of real export, want it raised", cp.LimitA())
+		}
+		// REQ-LIVE-SIMULATION-001.C5: the real feed stops; once its last reading
+		// is old the charger is not raised, and falls to its floor.
+		feedStopped.Store(true)
+		advance(10 * time.Minute)
+		if cp.LimitA() > 6 {
+			t.Errorf("the charger sits at %v A with no real reading for 10 minutes, want its floor", cp.LimitA())
 		}
 		// C3: set the vehicle over the broker.
 		v.publish(t, "solcharge/load/charger/state_of_charge/set", "63")
