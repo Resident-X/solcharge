@@ -58,6 +58,33 @@ func TestNoRaiseExceedsTheLatestMeasurement(t *testing.T) {
 			t.Errorf("raised from %v W to %v W on a surplus one watt short of supporting it", base, r.LevelW())
 		}
 	})
+	// The bound is the surplus less the configured export margin: with the
+	// margin set well above the default, a surplus that would support the
+	// next level on the default margin does not raise, and the surplus that
+	// supports it on the configured one does, whatever the hysteresis.
+	t.Run("margin", func(t *testing.T) {
+		wide := rs.Setup{Tuning: map[string]string{"export_margin_w": "400"}}
+		p := rs.New(t, wide).Params()
+		if p.ExportMarginW != 400 {
+			t.Fatalf("margin %v W, want the 400 W placed in the tuning", p.ExportMarginW)
+		}
+		r := settled(t, wide, 4000)
+		base := r.LevelW()
+		short := raiseSurplus(base, p) - 1
+		r.SetSurplus(short)
+		r.Run(300 * time.Second)
+		if r.LevelW() != base {
+			t.Errorf("raised from %v W to %v W on %v W, one watt short of supporting a step with the %v W margin", base, r.LevelW(), short, p.ExportMarginW)
+		}
+		r.SetSurplus(raiseSurplus(base, p))
+		r.Run(300 * time.Second)
+		if r.LevelW() != base+p.StepW {
+			t.Errorf("level %v W, want one step above %v W on a surplus that supports it with the margin", r.LevelW(), base)
+		}
+		if bound := raiseSurplus(base, p) - p.ExportMarginW; r.LevelW() > bound {
+			t.Errorf("level %v W above the %v W the surplus supports", r.LevelW(), bound)
+		}
+	})
 	t.Run("boundary", func(t *testing.T) {
 		p := rs.New(t, rs.Setup{}).Params()
 		r := settled(t, rs.Setup{}, 4000)
@@ -91,8 +118,12 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 		r.Run(300 * time.Second)
 		return r
 	}
-	// onlyAfterResponse asserts each raise came after the response time and
-	// after the load, at its lag, had followed the change before it.
+	// onlyAfterResponse asserts each raise came after the load, at its lag,
+	// had followed the change before it. The clause ends the window at the
+	// first measurement showing the response, or the declared response time
+	// if that is first, so a load that follows within it may be raised
+	// before it, and one that has not followed by then is not raised until
+	// it has: the lag bounds both.
 	onlyAfterResponse := func(t *testing.T, r *rs.Rig, lag time.Duration) {
 		t.Helper()
 		rs := raises(r)
@@ -100,8 +131,8 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 			t.Fatalf("%d raises, want the surplus to raise the load twice", len(rs))
 		}
 		for _, x := range rs {
-			if d := x.At.Sub(x.Prev); d <= p.ResponseTime || d <= lag {
-				t.Errorf("raised to %v W %v after the change before it, inside the response time (%v) or the load's lag (%v)", x.W, d, p.ResponseTime, lag)
+			if d := x.At.Sub(x.Prev); d <= lag {
+				t.Errorf("raised to %v W %v after the change before it, inside the load's lag (%v) with the response time %v", x.W, d, lag, p.ResponseTime)
 			}
 		}
 	}
@@ -110,6 +141,16 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 		// has followed.
 		lag := p.ResponseTime + 5*time.Second
 		onlyAfterResponse(t, ladder(t, lag), lag)
+		// A measurement mid-change still justifies reducing: a surplus that
+		// vanishes while the change is yet to be followed takes the load down.
+		d := ladder(t, lag)
+		held := d.LevelW()
+		d.SetSurplus(0)
+		d.Run(p.ResponseTime / 2)
+		d.Run(300 * time.Second)
+		if d.LevelW() >= held {
+			t.Errorf("the load stayed at %v W (was %v W) through a loss of all surplus", d.LevelW(), held)
+		}
 		// One that never follows is treated as not following: never raised.
 		r := rs.New(t, rs.Setup{})
 		r.SetSurplus(3000)
@@ -140,21 +181,23 @@ func TestMidChangeMeasurementJustifiesNoRaise(t *testing.T) {
 func TestNoRaiseRestsOnAFigureTheLoadsOwnChangeOverstated(t *testing.T) {
 	p := rs.New(t, rs.Setup{}).Params()
 	const w = 3000
-	// A load measured every 2 x the site's cadence, 5 s out of step, that
-	// stops by itself at the given time after one of its readings: the
+	// A load measured every 2 x the site's cadence, 5 s out of step.
+	slow := rs.LoadModel{MeterEvery: 2 * every, MeterOffset: every / 2}
+	afterReading := func(r *rs.Rig, after time.Duration) {
+		for r.Elapsed()%slow.MeterEvery != slow.MeterOffset {
+			r.Run(time.Second)
+		}
+		r.Run(after)
+	}
+	// The load stops by itself the given time after one of its readings: the
 	// site measurements that follow are paired with a reading still showing
 	// its draw, which would count that draw as surplus.
 	stopsAfterReading := func(t *testing.T, after time.Duration) {
 		t.Helper()
-		lm := rs.LoadModel{MeterEvery: 2 * every, MeterOffset: every / 2}
-		r := settled(t, rs.Setup{Load: lm}, w)
-		// move to just after a reading of the load
-		for r.Elapsed()%lm.MeterEvery != lm.MeterOffset {
-			r.Run(time.Second)
-		}
-		r.Run(after)
-		before := len(r.Changes())
+		r := settled(t, rs.Setup{Load: slow}, w)
+		afterReading(r, after)
 		level := r.LevelW()
+		stopped := len(raises(r))
 		r.StopByItself()
 		r.Refuse(true) // and stays stopped, so no later command masks the change
 		for i := 0; i < 30; i++ {
@@ -163,17 +206,59 @@ func TestNoRaiseRestsOnAFigureTheLoadsOwnChangeOverstated(t *testing.T) {
 				t.Fatalf("at %v the load is commanded %v W on a surplus of %v W: its own stop was counted as surplus", r.Elapsed(), r.LevelW(), w)
 			}
 		}
-		for _, x := range raises(r)[min(len(raises(r)), before):] {
+		for _, x := range raises(r)[stopped:] {
 			if x.W > level {
 				t.Errorf("raised to %v W above the %v W it was at, after the load stopped by itself", x.W, level)
 			}
 		}
 	}
-	t.Run("positive", func(t *testing.T) { stopsAfterReading(t, time.Second) })
-	t.Run("near-miss", func(t *testing.T) { stopsAfterReading(t, every) })
+	// A start on a surplus its own stop overstated: the system takes the load
+	// off on a lost surplus, its last reading still showing the draw; no start
+	// is then justified while the surplus stays lost.
+	startsAfterOwnStop := func(t *testing.T, after time.Duration) {
+		t.Helper()
+		r := settled(t, rs.Setup{Load: slow}, w)
+		afterReading(r, after)
+		r.SetSurplus(0)
+		changes := len(r.Changes())
+		r.Run(10 * time.Minute)
+		off := -1
+		for i, c := range r.Changes() {
+			if i >= changes && c.W == 0 {
+				off = i
+				break
+			}
+		}
+		if off < 0 {
+			t.Fatalf("the load was never taken off on a lost surplus")
+		}
+		for _, c := range r.Changes()[off+1:] {
+			t.Errorf("started at %v W at %v on a lost surplus: the draw it just stopped was counted as surplus", c.W, c.At.Sub(r.Epoch()))
+		}
+	}
+	t.Run("positive", func(t *testing.T) {
+		stopsAfterReading(t, time.Second)
+		startsAfterOwnStop(t, time.Second)
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// A reading taken after the change shows it: the surplus is the true
+		// one, and the raise it supports is allowed.
+		r := settled(t, rs.Setup{Load: slow}, w)
+		level := r.LevelW()
+		r.StopByItself()
+		r.Run(slow.MeterEvery + every) // a reading and a site measurement follow
+		r.SetSurplus(w + 2000)
+		r.Run(10 * time.Minute)
+		if r.LevelW() <= level {
+			t.Errorf("level %v W, want the load taken above its %v W once its own reading showed the stop and the surplus rose", r.LevelW(), level)
+		}
+		stopsAfterReading(t, every)
+		startsAfterOwnStop(t, every)
+	})
 	t.Run("boundary", func(t *testing.T) {
 		// Stopping at the instant of the reading: the reading shows it.
 		stopsAfterReading(t, 0)
+		startsAfterOwnStop(t, 0)
 	})
 }
 

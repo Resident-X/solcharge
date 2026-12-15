@@ -3,6 +3,7 @@ package reqscenario
 import (
 	"io"
 	"math"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -62,6 +63,8 @@ var start = time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 // the loop, the command gate and the independent safety check.
 type Rig struct {
 	t      *testing.T
+	tb     testing.TB // what the safety check reports to: the test, but for the harness's own wiring test
+	st     *step
 	setup  Setup
 	inst   *config.Installation
 	clk    *simsite.Virtual
@@ -106,7 +109,10 @@ func (s *step) Dropped() { s.check.Dropped() }
 // New is a rig built from the setup, started: the load is plugged in unless
 // the setup says not, the surplus is none, and the site meter delivers on its
 // cadence from the first interval on.
-func New(t *testing.T, s Setup) *Rig {
+func New(t *testing.T, s Setup) *Rig { t.Helper(); return newRig(t, t, s) }
+
+// newRig is New with the safety check reporting to tb.
+func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	t.Helper()
 	text := installation
 	if len(s.Tuning) > 0 {
@@ -124,7 +130,7 @@ func New(t *testing.T, s Setup) *Rig {
 		}
 	}
 	text += "state_dir: STATEDIR\n"
-	r := &Rig{t: t, setup: s, every: s.MeterEvery}
+	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery}
 	if r.every == 0 {
 		r.every = 10 * time.Second
 	}
@@ -155,9 +161,10 @@ func (r *Rig) build() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	check := safetycheck.New(r.t)
+	check := safetycheck.New(r.tb)
 	check.Gated()
 	st := &step{r: r, check: check}
+	r.st = st
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: load.Passes{"car": true},
 		Steps: func(string) loop.Step { return st }, StateDir: r.dir, WriteInterval: time.Minute})
 	r.t.Cleanup(r.lp.Stop)
@@ -235,13 +242,31 @@ func (r *Rig) StopByItself() { r.car.StopByItself() }
 func (r *Rig) SilenceLoadMeter() { r.car.Silence() }
 
 // Restart restarts the system: the loop and the load interface are built
-// again over the same site and load. The decision state is lost, as the
-// installation declares; the energy totals persist where Setup.Persist says.
+// again over the same site and load, the first command after it passing
+// through the same gate and safety check. Its state is lost or persisted as
+// the installation declares: with Setup.Persist a state directory is
+// declared and the record written before the restart is read back by it;
+// without, nothing survives.
 func (r *Rig) Restart() {
 	r.lp.Stop()
 	r.tick()
 	r.car = r.car.Restarted()
 	r.build()
+}
+
+// StateSaved reports whether a state record has been written to the declared
+// state directory; it is always false without Setup.Persist.
+func (r *Rig) StateSaved() bool {
+	if r.dir == "" {
+		return false
+	}
+	for i := 0; i < 200; i++ { // the write runs off the decision path
+		if es, _ := os.ReadDir(r.dir); len(es) > 0 {
+			return true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return false
 }
 
 // Delivered is every command the load received after the command gate.

@@ -1,3 +1,4 @@
+// harness-internal test
 package reqscenario_test
 
 import (
@@ -80,10 +81,12 @@ func TestClosedLoopLoadBehaviours(t *testing.T) {
 	}
 }
 
-// DEC-REQUIREMENT-SCENARIO-HARNESS: a restart loses the decision state, as the installation declares, and the
-// first command after it passes through the same gate and safety check; with a
-// state directory declared the rig restarts the same way.
+// DEC-REQUIREMENT-SCENARIO-HARNESS: a restart passes through the same gate and
+// safety check, its state lost or persisted as the installation declares:
+// the record written before it exists only where a state directory is
+// declared, and the system comes back on no new evidence either way.
 func TestRestartPassesThroughTheSameGate(t *testing.T) {
+	saved := map[bool]bool{}
 	for _, persist := range []bool{false, true} {
 		r := rs.New(t, rs.Setup{Persist: persist})
 		r.SetSurplus(3000)
@@ -92,6 +95,7 @@ func TestRestartPassesThroughTheSameGate(t *testing.T) {
 		if level == 0 {
 			t.Fatalf("persist=%v: the load never started", persist)
 		}
+		saved[persist] = r.StateSaved()
 		before := len(r.Delivered())
 		r.Restart()
 		r.Run(60 * time.Second)
@@ -101,6 +105,9 @@ func TestRestartPassesThroughTheSameGate(t *testing.T) {
 		if r.LevelW() > level {
 			t.Errorf("persist=%v: restarted to %v W, above the %v W it was at, on no new evidence", persist, r.LevelW(), level)
 		}
+	}
+	if saved[false] || !saved[true] {
+		t.Errorf("a state record written: %v without a state directory, %v with one; want none and one", saved[false], saved[true])
 	}
 }
 
