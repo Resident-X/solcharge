@@ -1029,6 +1029,9 @@ func (r *Rig) RecordedLines() int {
 		if err != nil || d.IsDir() {
 			return nil
 		}
+		if name := d.Name(); !strings.HasPrefix(name, "feed") || !strings.HasSuffix(name, ".jsonl") {
+			return nil
+		}
 		if b, err := os.ReadFile(p); err == nil {
 			n += bytes.Count(b, []byte("\n"))
 		}
