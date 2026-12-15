@@ -28,12 +28,6 @@ and change it through the engine (`/staircase-author`), never by hand-editing `.
   delete, reset git state); deprecation and supersession are only for nodes `main` already holds.
 - A decision node exists where a future session would otherwise reopen the question.
 - A finding that matters later becomes a node. PR text and chat are not read again.
-- Questions and issues start in the graph. When a question or problem comes up, do the homework in the graph first
-  (`query`, `show`, `trace`, the governing decisions, definitions, journeys and sibling nodes) before asking the user
-  or guessing from the code, so settled questions are not relitigated or rediscovered and no decision is deviated
-  from by accident. The graph is not always right: a finding may contradict a decision and invalidate it. Then say
-  so, with the node, and amend or supersede it deliberately. If the graph does not hold the answer, that gap is a
-  finding: settle it and record it as a node, so the next session finds it there.
 - GitHub issues are triaged into graph nodes (`/usage-issue-triage`), then closed with a pointer to the node.
 
 ## Delivery chain
