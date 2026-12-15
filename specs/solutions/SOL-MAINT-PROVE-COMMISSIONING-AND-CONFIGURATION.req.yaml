@@ -48,3 +48,7 @@ links:
     type: justified-by
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 6d823377494aa1d96f8e21101222e1987ed8cd4170639178ee51c7148e4455f2
+  gating_profile: ""
