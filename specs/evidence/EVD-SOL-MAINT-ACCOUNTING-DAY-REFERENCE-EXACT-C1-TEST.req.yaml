@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T01:22:03.202002Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/accounting_day_test.go::TestMeterAtInterpolatesBetweenTheSamplesEitherSide,TestMidnightSplitJudgedByTheStatedTolerance,TestCreditLimitFollowsTheDrawRises,TestCreditLimitAddsTheCarriedCredit,TestCreditJudgedAgainstItsLimit,TestReferenceTolWidensWhereTheDrawChanged,TestAccountedDayMidnightSplitToleranceBoundary,TestReferenceTolIncludesTheBaselinesSpan,TestPeakDrawAndReferenceStartAreFixedByTheScript,TestAccountedDayMidnightLowerBoundHoldsTheStaleEstimate
+  artifact_version: 5a4b9d7893f21868d974e562189b1b4ce6d22781
+attested_by: crun-c53a7ece474cafcc
+links:
+  - target: SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT.C1
+    type: satisfies
