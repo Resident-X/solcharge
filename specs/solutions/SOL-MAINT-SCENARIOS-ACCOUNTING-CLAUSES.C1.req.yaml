@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C1
+type: criterion
+title: Import conservation across loads is proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-IMPORT-CONSERVATION-001.C1 and .C2, including several loads, import equal to draw, and the bound at every interval rather than only over the day. Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
+    type: criterion-of

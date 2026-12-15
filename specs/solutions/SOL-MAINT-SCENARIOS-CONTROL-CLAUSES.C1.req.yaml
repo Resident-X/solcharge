@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES.C1
+type: criterion
+title: Freshness, sustained-surplus, raise-bound, underdraw-headroom and change-confirmation clauses are proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-FRESHNESS-001.C2, REQ-SUSTAINED-SURPLUS-001.C1, REQ-RAISE-BOUND-001.C2, REQ-UNDERDRAW-HEADROOM-001.C1 and REQ-CHANGE-CONFIRMATION-001.C1, including a buffered, retained or replayed reading, and a raise after a stale gap. Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES
+    type: criterion-of

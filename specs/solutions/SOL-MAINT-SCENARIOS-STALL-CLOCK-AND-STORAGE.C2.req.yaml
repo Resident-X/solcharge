@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE.C2
+type: criterion
+title: A demand window across a clock change is proven by a run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A run in virtual time across a local clock change gives each demand window its local-time meaning, with a positive, a near-miss and a boundary case (REQ-LOCAL-TIME-001.C1). Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
+    type: criterion-of

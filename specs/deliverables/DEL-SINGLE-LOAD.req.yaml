@@ -4,9 +4,9 @@ category: epic
 title: The rebuilt system runs one continuous load at a real site as the predecessor did
 status: active
 level: epic
-version: 1
+version: 2
 text: |
-  Replace the predecessor without losing what it proved on site. Its control was tuned on real days, so the rebuild keeps that behaviour for one continuous load and differs only where a difference is listed as intended; every later change then starts from known-good control. It ends with the new system running at the site in the predecessor's place, with the charger simulated until one is installed.
+  Replace the predecessor without losing what it proved on site. Its control was tuned on real days, so the rebuild keeps that behaviour for one continuous load and differs only where a difference is listed as intended; every later change then starts from known-good control. It ends with the new system shown running at the site on the site's measurements, beside the predecessor, with the charger simulated until one is installed.
 links:
   - target: RM-FIRST-RELEASE.C1
     type: derives-from

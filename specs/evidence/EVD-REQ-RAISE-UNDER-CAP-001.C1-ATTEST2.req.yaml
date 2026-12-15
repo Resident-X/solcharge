@@ -1,0 +1,20 @@
+id: EVD-REQ-RAISE-UNDER-CAP-001.C1-ATTEST2
+type: evidence
+title: Attestation of REQ-RAISE-UNDER-CAP-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:26:41Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RAISE-UNDER-CAP-001.C1","synthesised_at":"2026-12-15T16:26:41.877438Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RAISE-UNDER-CAP-001.C1. Final-state intent: raises of surplus-drawn power, guaranteed draw and forced runs are each limited to the remaining headroom under the cap. Verified on disk: internal/reqscenario passes (go test), driven only through the decision boundary in virtual time on the minimum measurement set. Composition: SOL-REQSCEN-REDUCTIONS, SOL-CORE-CUTS-CAPS-HOLDS, SOL-CORE-REQUESTS-AND-DEVICE-LIMITS. Proof: TestRaiseOfGuaranteedDrawIsLimitedToTheHeadroom (forced-run set power, guaranteed draw; import limit and peak cap; positive, near-miss, boundary at exact whole-step headroom and one watt less) and TestRaiseOfSurplusDrawnPowerIsLimitedToTheHeadroom (surplus is not import; floor-only near-miss; max boundary). Acknowledged scope boundary: guaranteed draw reaches the decision boundary only through a forced run today. Decision: attest.
+links:
+  - target: REQ-RAISE-UNDER-CAP-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

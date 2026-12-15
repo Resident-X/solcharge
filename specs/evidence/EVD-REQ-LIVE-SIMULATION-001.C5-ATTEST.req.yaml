@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C5-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:29Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C5","synthesised_at":"2026-12-15T16:25:29.061875Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C5. Final-state intent: the combined measurement is stale whenever the real one is. Proof: internal/simsite TestLiveGridIsStaleWheneverTheRealOneIs covers each way of going stale (missing, old, non-numeric, replayed, out of range below where the draw would bring it back in range, above range), the exact-age boundary (real reading aged to MaxAge), and recovery to fresh 7460 W with a fresh real reading; TestLiveCombinedAboveGridRangeIsStale; TestLiveSimulationLoopback asserts the charger sits at its floor with no real reading for 10 minutes; Demonstration EVD-TSK-SITE-TRIAL-C1-DEMONSTRATION (exact real-time replay of the site's recorded feed, counted as live per DEC-RECORDED-FEED-REPLAY-COUNTS-AS-LIVE) showed the charger held off once the replay ended and measurements went stale. Acknowledged scope boundary: none. Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

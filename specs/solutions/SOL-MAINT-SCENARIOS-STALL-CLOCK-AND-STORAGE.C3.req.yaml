@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE.C3
+type: criterion
+title: Slow persistent storage never delays a decision, shown at the decision boundary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A loop-level test with a blocked or slow state writer asserts decisions are identical and at identical times to a run with an instant writer (OBL-SAFETY-001.C11). Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
+    type: criterion-of

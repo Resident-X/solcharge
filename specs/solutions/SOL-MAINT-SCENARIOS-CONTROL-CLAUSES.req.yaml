@@ -1,0 +1,44 @@
+id: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES
+type: deliverable
+category: solution
+title: Control clauses the core's own tests left unproven are proven by scenarios
+status: active
+version: 1
+text: |-
+  Restores eleven requirement criteria whose attestation found only the core's unit tests behind them, with the code already behaving correctly. The work is black-box scenarios in the requirement-scenario harness.
+
+  Scope boundary: no new behaviour; scenario tests only. Accounting clauses and the stall, clock-change and storage clauses are separate solutions.
+rationale: |-
+  ## Why
+  The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The work shipped short against TSK-REQUIREMENT-SCENARIOS and is restored here.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: REQ-FRESHNESS-001.C2
+    type: targets
+  - target: REQ-SUSTAINED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C2
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C1
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C2
+    type: targets
+  - target: REQ-REFUSED-REDUCTION-001.C2
+    type: targets
+  - target: REQ-LOST-LOAD-001.C1
+    type: targets
+  - target: REQ-LOST-LOAD-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: targets
