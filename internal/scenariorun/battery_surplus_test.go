@@ -18,6 +18,7 @@ type tick struct {
 	batteryAge       time.Duration // how old the battery's reading is at this delivery
 	cmdW             float64
 	floorW, marginW  float64
+	tolW             float64 // the configured tolerance around a command: within it a load is at its floor
 	freshness, grace time.Duration
 	bound            time.Duration // the settle bound: decision, response time, one meter interval
 	response         time.Duration // the load's configured response time
@@ -36,7 +37,7 @@ func playTicks(t *testing.T, id string, allowance scenario.Allowance, from, to t
 	var out []tick
 	_, err = scenariorun.RunWindowCommanded(sc, from, to, nil, func(o scenariorun.Observation) {
 		out = append(out, tick{at: o.Grid.Received, gridW: o.Grid.Value, batteryW: o.Battery.Value,
-			batteryAge: o.Grid.Received.Sub(o.Battery.Received), cmdW: o.CommandW, floorW: o.Config.Load.FloorW, marginW: o.Config.Control.ExportMarginW,
+			batteryAge: o.Grid.Received.Sub(o.Battery.Received), cmdW: o.CommandW, floorW: o.Config.Load.FloorW, marginW: o.Config.Control.ExportMarginW, tolW: o.Config.Control.ToleranceW,
 			freshness: o.Config.Site.Battery.MaxAge, grace: o.Config.StaleGrace,
 			bound: o.DecisionBound + o.Config.Control.ResponseTime + scenariorun.MeterEvery, response: o.Config.Control.ResponseTime, smooth: o.Config.Site.Smooth})
 	})
@@ -310,6 +311,13 @@ func loadShows(cmdW, floorW float64) (held, above bool) {
 	return cmdW > 0 && cmdW >= floorW, cmdW > floorW
 }
 
+// heldAtFloor is the floor-hold test: the load is on and its command is within
+// the configured tolerance of the floor, either side. A load above that is on
+// its way down and is judged by the reduction rule (aboveFloorSettle).
+func heldAtFloor(k tick) bool {
+	return k.cmdW > 0 && math.Abs(k.cmdW-k.floorW) <= k.tolW
+}
+
 // settledFlags marks each delivery settled when it is at least the load's
 // configured response time since the command last changed; the first
 // delivery of a run counts as settled.
@@ -328,42 +336,76 @@ func settledFlags(ticks []tick) []bool {
 // spellOutlast judges a floor-held load from its own observed deliveries
 // alone (REQ-FLOOR-HOLD-BOUND-001, DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME,
 // REQ-BATTERY-SURPLUS-001.C4). Every delivery flows through one rule table.
-// A delivery is "held" when the command is at or above the floor (loadShows)
+// A delivery is "held" when the load is held at its floor (heldAtFloor: on, and
+// within the configured tolerance of the floor, either side)
 // with the grid importing beyond entitlement, and the entitlement is below
 // the floor (an entitlement of the floor is no floor hold).
 //
 //	stretch  delivery                         settled?   effect
 //	closed   held                             any        OPEN: start at this delivery, accrued 0
 //	open     held                             any        stay open
-//	open     held                             settled    accrue the previous delivery's import beyond entitlement
-//	open     held                             unsettled  no accrual
+//	open     held, previous delivery settled  settled    accrue the previous delivery's import beyond entitlement
+//	open     held, either end unsettled       -          no accrual for that interval
 //	open     below floor / zero               settled    CLOSE
 //	open     grid not beyond entitlement      settled    CLOSE
 //	open     not held                         unsettled  nothing: neither accrues nor closes
 //	closed   not held                         any        nothing
 //
-// A command change of any size or frequency opens, closes and resets nothing.
+// An interval accrues import only when both the delivery that closes it and
+// the previous delivery are settled and held at the floor: the core accrues
+// unintended import only between fresh settled measurements, and an unsettled
+// delivery still shows the previous draw settling (REQ-FLOOR-HOLD-BOUND-001,
+// DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME). A command change of any size or frequency opens, closes and resets nothing.
 // The time bound runs from the opening delivery whether or not any delivery
 // is settled. Outlast: the stretch reached its accrued-import bound
 // (importBoundWh, zero: no bound) or its time bound at time t and is still
-// held at a delivery later than t plus slack (the stop allowance and the
-// configured smoothing span). It returns the outlasting delivery's index (-1
-// if none), the stretch's accrued Wh, and how many stretches opened.
+// held at a delivery later than t plus slack (floorHoldSlack: the stop
+// allowance and the detection latency). It returns the outlasting delivery's
+// index (-1 if none), the stretch's accrued Wh, and how many stretches opened.
 func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack time.Duration) (int, float64, int) {
+	i, acc, n, _ := spellJudge(ticks, entW, importBoundWh, timeBound, slack)
+	return i, acc, n
+}
+
+// floorHoldSlack is the time a floor-held load is allowed past the moment its
+// floor-hold bound is reached (REQ-FLOOR-HOLD-BOUND-001,
+// DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME), every term read from the run's
+// configuration:
+//   - the stop allowance: the decision bound (the core decides on a period),
+//     the load's declared response time (the stop takes that long to show in
+//     the load's draw) and one meter interval (the delivery that shows it);
+//   - the detection latency: the core judges a spell to have begun only once
+//     a full smoothing span of settled readings shows the shortfall (the
+//     smoothing span), those readings being settled only a response time
+//     after the load's last change, then pairs the site and load readings
+//     over one more meter interval.
+//
+// t.bound already holds the stop allowance.
+func floorHoldSlack(t tick) time.Duration {
+	stop := t.bound
+	detect := t.smooth + t.response + scenariorun.MeterEvery
+	return stop + detect
+}
+
+// spellJudge is spellOutlast that also returns the smallest margin of any
+// stretch: its deadline minus the time the load was seen stopped (the settled
+// delivery that closed it) or minus the last delivery for a stretch still
+// open at the end. A margin below zero is an outlast.
+func spellJudge(ticks []tick, entW, importBoundWh float64, timeBound, slack time.Duration) (int, float64, int, time.Duration) {
 	var start, deadline time.Time
 	var acc float64
 	open := false
 	stretches := 0
+	margin := time.Duration(math.MaxInt64)
 	settled := settledFlags(ticks)
 	for i, k := range ticks {
-		atFloor, _ := loadShows(k.cmdW, k.floorW)
-		held := atFloor && k.gridW > entW && entW < k.floorW
+		held := heldAtFloor(k) && k.gridW > entW && entW < k.floorW
 		switch {
 		case held && !open:
 			open, start, acc = true, k.at, 0
 			deadline = start.Add(timeBound + slack)
 			stretches++
-		case held && settled[i]:
+		case held && settled[i] && settled[i-1]:
 			p := ticks[i-1]
 			acc += math.Max(0, math.Min(p.gridW, p.cmdW)-entW) * k.at.Sub(p.at).Hours()
 			if importBoundWh > 0 && acc >= importBoundWh {
@@ -372,14 +414,20 @@ func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack ti
 				}
 			}
 		case !held && settled[i]:
+			if open {
+				margin = min(margin, deadline.Sub(k.at))
+			}
 			open = false
 			continue
 		}
 		if held && open && k.at.After(deadline) {
-			return i, acc, stretches
+			return i, acc, stretches, deadline.Sub(k.at)
 		}
 	}
-	return -1, acc, stretches
+	if open {
+		margin = min(margin, deadline.Sub(ticks[len(ticks)-1].at))
+	}
+	return -1, acc, stretches, margin
 }
 
 // aboveFloorSettle judges the other half of REQ-BATTERY-SURPLUS-001.C4: a
@@ -420,12 +468,12 @@ func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
 	spell := func(n int, importW float64) []tick {
 		var out []tick
 		for i := range n {
-			out = append(out, tick{at: t0.Add(time.Duration(i) * every), gridW: importW, cmdW: 1000, floorW: 1000, smooth: 30 * time.Second})
+			out = append(out, tick{at: t0.Add(time.Duration(i) * every), gridW: importW, cmdW: 1000, floorW: 1000, tolW: 500, smooth: 30 * time.Second})
 		}
 		return out
 	}
-	// the slack is a stop allowance plus the smoothing span
-	slack := 30*time.Second + 30*time.Second
+	// the slack is the stop allowance plus the detection latency (floorHoldSlack)
+	slack := floorHoldSlack(tick{bound: 30 * time.Second, smooth: 30 * time.Second, response: 10 * time.Second})
 	cases := []struct {
 		name   string
 		ticks  []tick
@@ -482,11 +530,11 @@ func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
 		stopped[i].at = t0.Add(time.Duration(i) * every)
 		stopped[i].response = every
 	}
-	if i, acc, n := spellOutlast(stopped, 0, 10, time.Hour, 0); i >= 0 || n != 2 || math.Abs(acc-10) > 1e-9 {
-		t.Errorf("stopped load: outlasted at %d, %d opened, %.2f Wh, want none, 2 and 10 Wh", i, n, acc)
+	if i, acc, n := spellOutlast(stopped, 0, 10, time.Hour, 0); i >= 0 || n != 2 || math.Abs(acc-9) > 1e-9 {
+		t.Errorf("stopped load: outlasted at %d, %d opened, %.2f Wh, want none, 2 and 9 Wh", i, n, acc)
 	}
 	// an unsettled delivery neither accrues import nor ends the stretch: the
-	// one delivery after a command change costs its interval, nothing more
+	// delivery of a command change costs the interval before it and the one after it, nothing more
 	changing := spell(11, 720)
 	for i := range changing {
 		changing[i].response = every
@@ -494,8 +542,8 @@ func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
 	for i := 5; i < len(changing); i++ {
 		changing[i].cmdW++ // the command changes once, at delivery 5
 	}
-	if i, acc, n := spellOutlast(changing, 0, 100, time.Hour, 0); i >= 0 || n != 1 || math.Abs(acc-9) > 1e-9 {
-		t.Errorf("unsettled delivery: outlasted at %d, %d opened, %.2f Wh, want none, 1 and 9 Wh", i, n, acc)
+	if i, acc, n := spellOutlast(changing, 0, 100, time.Hour, 0); i >= 0 || n != 1 || math.Abs(acc-8) > 1e-9 {
+		t.Errorf("unsettled delivery: outlasted at %d, %d opened, %.2f Wh, want none, 1 and 8 Wh", i, n, acc)
 	}
 	// a stretch that ends and begins again is judged from its second start
 	two := append(spell(10, 100), spell(10, 0)...)
@@ -516,7 +564,7 @@ func TestSpellOutlastRuleTable(t *testing.T) {
 	mk := func(cmds, grids []float64) []tick {
 		var out []tick
 		for i := range cmds {
-			out = append(out, tick{at: t0.Add(time.Duration(i) * every), gridW: grids[i], cmdW: cmds[i], floorW: 1000, response: every, smooth: 0})
+			out = append(out, tick{at: t0.Add(time.Duration(i) * every), gridW: grids[i], cmdW: cmds[i], floorW: 1000, tolW: 5, response: every, smooth: 0})
 		}
 		return out
 	}
@@ -550,6 +598,37 @@ func TestSpellOutlastRuleTable(t *testing.T) {
 	// row: the above-floor settle path too: floor / floor+1 W alternation is never a reduction
 	if i, seen := aboveFloorSettle(idle, 0); i < 0 || seen == 0 {
 		t.Errorf("alternating floor/floor+1 W: settle bound caught at %d after %d above-floor deliveries, want caught", i, seen)
+	}
+	// row: above the floor plus tolerance is on its way down, not a floor hold:
+	// import there opens no stretch (the reduction rule judges it)
+	above := mk(rep(1100, 40), rep(720, 40))
+	if i, acc, n := spellOutlast(above, 0, 1, time.Minute, 0); i >= 0 || n != 0 || acc != 0 {
+		t.Errorf("above floor plus tolerance: outlasted at %d, %d opened, %.2f Wh, want none, 0 and 0", i, n, acc)
+	}
+	if i, seen := aboveFloorSettle(above, 0); i < 0 || seen == 0 {
+		t.Errorf("above floor with import: settle bound caught at %d after %d deliveries, want caught", i, seen)
+	}
+	// and the load then reaching its floor opens the stretch at that delivery
+	down := mk(cat(rep(1100, 10), rep(1000, 5)), rep(720, 15))
+	if _, _, n := spellOutlast(down, 0, 0, time.Hour, 0); n != 1 {
+		t.Errorf("reaching the floor from above: %d stretches, want 1", n)
+	}
+	// row: an unsettled opening delivery accrues nothing for the interval that
+	// follows it; the interval accrues once both ends are settled
+	// idle, then the load starts at delivery 1 (a change: unsettled until delivery 3);
+	// the stretch opens at 1; intervals 1-2, 2-3 have an unsettled end and accrue
+	// nothing; 3-4 and 4-5 accrue.
+	op := mk(cat([]float64{0}, rep(1000, 5)), cat([]float64{0}, rep(720, 5)))
+	for i := range op {
+		op[i].response = 2 * every
+	}
+	want := 720 * 2 * every.Hours()
+	if _, acc, n := spellOutlast(op, 0, 0, time.Hour, 0); n != 1 || math.Abs(acc-want) > 1e-9 {
+		t.Errorf("accrual needs both ends settled: %d opened, %.4f Wh, want 1 and %.4f", n, acc, want)
+	}
+	// the unsettled opening delivery's interval does not push the stretch to its import bound
+	if i, _, _ := spellOutlast(op, 0, want+0.001, time.Hour, 0); i >= 0 {
+		t.Errorf("import bound not reached: outlasted at %d", i)
 	}
 	// row: held at exactly the floor is held (no exact-equality shortcut) and accrues once settled
 	atFloor := mk(rep(1000, 20), rep(720, 20))
@@ -643,10 +722,11 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
 				t.Fatalf("%s: no meter delivery", id)
 			}
 			ent := entitlementW(a, ticks[0].floorW)
-			// the stop allowance plus the smoothing span, both from configuration
-			slack := ticks[0].bound + ticks[0].smooth
-			i, acc, n := spellOutlast(ticks, ent, impWh, holdTime, slack)
+			// the stop allowance plus the detection latency, from configuration
+			slack := floorHoldSlack(ticks[0])
+			i, acc, n, margin := spellJudge(ticks, ent, impWh, holdTime, slack)
 			stretches += n
+			t.Logf("margin %s %s: %s (slack %s, %d stretches)", id, a, margin, slack, n)
 			if i >= 0 {
 				t.Fatalf("%s %s at %s (delivery %d): load held at %.0f W with the grid importing %.0f W beyond entitlement %.0f W past the floor-hold bounds (%.1f Wh, %s) plus %s; the spell has accrued %.1f Wh",
 					id, a, ticks[i].at.Format(time.TimeOnly), i, ticks[i].cmdW, ticks[i].gridW, ent, impWh, holdTime, slack, acc)
