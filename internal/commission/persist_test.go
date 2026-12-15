@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/commission"
+	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/state"
 )
@@ -84,5 +85,80 @@ func TestUnreadableCommissioningSectionKeepsTheOtherSections(t *testing.T) {
 	}
 	if sec, _, err := commission.Read(dir); err != nil || !sec.Loads["charger"].Passed {
 		t.Errorf("the rewritten commissioning section reads as %+v, %v", sec, err)
+	}
+}
+
+// keep writes a check's record to a state directory and reads it back, as a
+// restart does, and gives the coverage it makes for the installation.
+func keep(t *testing.T, rec commission.Record, inst *config.Installation) *commission.Coverage {
+	t.Helper()
+	dir := t.TempDir()
+	f, err := state.Empty().With(commission.SectionName, commission.Section{Loads: map[string]commission.Record{"charger": rec}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := state.NewWriter(dir)
+	w.Put(f)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sec, _, err := commission.Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return commission.NewCoverage(inst, sec)
+}
+
+// REQ-COMMISSIONING-VALIDITY-001.C2: a change to the load's configuration other
+// than tightening withdraws the pass until the check is run again. Shown
+// through the commissioning run and the state kept: a pass earned at a hard
+// limit of 32 A covers the load at 32 A (the boundary: no change), at a lower
+// limit (tightening), and not at the smallest raise, 32.5 A (the near-miss); a
+// check run again at the raised limit and passing restores the cover, and one
+// that fails leaves the load uncovered.
+func TestAChangeWithdrawsThePassUntilTheCheckIsRunAgain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger for each run; runs in the daily full run and on demand")
+	}
+	const limit, raised, lowered = "    hard_limit_a: 32\n", "    hard_limit_a: 32.5\n", "    hard_limit_a: 30\n"
+	first := newRig(t)
+	rec := first.check(t.Context(), nil)
+	if !rec.Passed {
+		t.Fatalf("the check did not pass: %+v", rec.Findings)
+	}
+	id := load.Report{Identity: rec.Identity}
+	for _, c := range []struct {
+		name    string
+		edits   []string
+		covered bool
+	}{
+		{"the limit it was checked at", nil, true},
+		{"a tightened limit", []string{limit, lowered}, true},
+		{"the smallest raise of the limit", []string{limit, raised}, false},
+	} {
+		got, why := keep(t, rec, parseEdited(t, c.edits...)).Covers("charger", id)
+		if got != c.covered || (!got && !strings.Contains(why, "hard limit")) {
+			t.Errorf("%s: covered %v (%q), want %v", c.name, got, why, c.covered)
+		}
+	}
+	now := parseEdited(t, limit, raised)
+	// Run again at the raised limit and failing: the load is still uncovered.
+	bad := newRig(t, limit, raised)
+	bad.cp.SetSlowResponse(25 * time.Second)
+	failed := bad.check(t.Context(), nil)
+	if failed.Passed {
+		t.Fatal("a charger following more slowly than declared passed")
+	}
+	if got, _ := keep(t, failed, now).Covers("charger", id); got {
+		t.Error("a failed check run again covers the load")
+	}
+	// Run again at the raised limit and passing: the load is covered again.
+	again := newRig(t, limit, raised)
+	rec2 := again.check(t.Context(), nil)
+	if !rec2.Passed {
+		t.Fatalf("the check run again did not pass: %+v", rec2.Findings)
+	}
+	if got, why := keep(t, rec2, now).Covers("charger", id); !got {
+		t.Errorf("a check run again and passed does not cover the load: %s", why)
 	}
 }

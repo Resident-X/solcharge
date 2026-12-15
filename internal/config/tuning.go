@@ -56,9 +56,10 @@ type Tuning struct {
 	// CommissionSiteToleranceW is how far, in watts, the change in a load's
 	// reported draw may differ from the change at the site's grid measurement
 	// when the commissioning check commands a change, and
-	// CommissionEnergyTolerance how far, as a share, the increase in its
-	// reported cumulative energy may differ from its measured draw integrated
-	// over the check (REQ-COMMISSIONING-CHECK-001.C7, .C10).
+	// CommissionEnergyTolerance how far, as a share of the larger of the two,
+	// the increase in its reported cumulative energy may differ from its
+	// measured draw integrated over the check, a difference of exactly that
+	// share agreeing (REQ-COMMISSIONING-CHECK-001.C7, .C10).
 	CommissionSiteToleranceW, CommissionEnergyTolerance float64
 
 	// StateWriteInterval is how often the energy totals are written to the

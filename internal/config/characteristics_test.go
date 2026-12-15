@@ -194,6 +194,27 @@ func TestLargeSinglePhaseLoadAccepted(t *testing.T) {
 		[2]string{"loads[0].hard_limit_a", "can draw at most 80 A"})
 }
 
+// REQ-DEVICE-DECLARATION-001.C3: a load whose hard limit is exactly the
+// standard's own ceiling of 80 A is accepted and commanded up to it, the one
+// amp above is refused naming the ceiling, and a floor exactly at the
+// standard's lowest current of 6 A is accepted where one under it is refused
+// naming the lowest: no installation's device is refused a range the standard
+// allows.
+func TestStandardsRangeEdgesThroughTheConfiguration(t *testing.T) {
+	const site = "  hard_limit_a: 40\n"
+	const load = "    hard_limit_a: 20\n"
+	at := accepted(t, edit(t, load, "    hard_limit_a: 80\n", site, "  hard_limit_a: 90\n"))
+	if got := at.CoreConfig(0, nominal, t0).Control.MaxW; got != 80*230 {
+		t.Errorf("most %g W, want 80 A at 230 V", got)
+	}
+	refused(t, edit(t, load, "    hard_limit_a: 80.5\n", site, "  hard_limit_a: 90\n"),
+		[2]string{"loads[0].hard_limit_a", "can draw at most 80 A"})
+	if l := accepted(t, loadKeysFile(t, "    floor_a: 6\n")).Load(0); l.Floor != 6 {
+		t.Errorf("a floor stated at the standard's 6 A is read as %g A", l.Floor)
+	}
+	refused(t, loadKeysFile(t, "    floor_a: 5.5\n"), [2]string{"loads[0].floor_a", "below the lowest"})
+}
+
 // JRN-CONFIGURE-SITE-001.C8: a stated response time, resolution or floor is
 // read once into the load; the installation's copies carry the effective values.
 func TestEffectiveCharacteristicsOnLoad(t *testing.T) {
