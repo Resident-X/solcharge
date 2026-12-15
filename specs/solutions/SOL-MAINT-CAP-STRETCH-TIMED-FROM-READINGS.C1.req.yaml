@@ -2,11 +2,11 @@ id: SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS.C1
 type: criterion
 title: The first reduction under an import cap comes within the cap time of the first reading above it on every path
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The first reduction under an import cap is commanded no later than the configured cap time after the first fresh grid reading above the cap, whether the load was lost, relinking, found running or unavailable when the stretch began. A load that returns after that time has passed is cut on its first commanded decision, and a stale reading neither starts nor ends the stretch. Scope: the core's timing of the import limit's and the peak cap's over-cap stretch, on every decision path, judged by the independent safety check. Out of scope: the slow full-day test, the rig's timing and how a lost load is counted in the size of a cut.
+  The first reduction under an import cap is commanded no later than the configured cap time after the first fresh grid reading above the cap, whether the load was lost, relinking, found running or unavailable when the stretch began. A load that returns after that time has passed is cut on its first commanded decision, and a stale reading neither starts nor ends the stretch. Scope: the core's timing of the import limit's and the peak cap's over-cap stretch, on every decision path, the import limit's judged through the independent safety check and the peak cap's directly in core tests. Out of scope: the slow full-day test, the rig's timing and how a lost load is counted in the size of a cut.
 links:
   - target: SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS
     type: criterion-of
