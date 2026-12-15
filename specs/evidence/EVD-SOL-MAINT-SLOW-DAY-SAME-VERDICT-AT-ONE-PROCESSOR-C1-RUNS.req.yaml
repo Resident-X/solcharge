@@ -1,0 +1,15 @@
+id: EVD-SOL-MAINT-SLOW-DAY-SAME-VERDICT-AT-ONE-PROCESSOR-C1-RUNS
+type: evidence
+title: slow full-day runs at one processor and the default for SOL-MAINT-SLOW-DAY-SAME-VERDICT-AT-ONE-PROCESSOR.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T04:42:01Z"
+artifact:
+  kind: external
+  reference: GOMAXPROCS=1 go test -count=1 -timeout 20m -run 'TestAccountedFullLocalDay$' ./cmd/solcharge (3 runs, ok 63.7s, 55.1s, 62.9s); go test -count=1 -timeout 20m -run 'TestAccountedFullLocalDay$' ./cmd/solcharge (ok 21.9s); go test -short -count=1 ./cmd/solcharge (ok); fast near-miss cmd/solcharge/replay_near_miss_test.go::TestReplayRefusesLoadKeptPastTheCapTime
+  artifact_version: b6a4a96e0a856578cb90b3691df83be51784f6f9
+links:
+  - target: SOL-MAINT-SLOW-DAY-SAME-VERDICT-AT-ONE-PROCESSOR.C1
+    type: satisfies
