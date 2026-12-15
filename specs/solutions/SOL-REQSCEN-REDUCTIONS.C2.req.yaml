@@ -1,0 +1,12 @@
+id: SOL-REQSCEN-REDUCTIONS.C2
+type: criterion
+title: Import-cut clauses have positive, near-miss and boundary scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each clause of REQ-IMPORT-CUT-001.C1 (export smaller than the configured margin, and import within the loads' entitlement, cause no reduction), REQ-IMPORT-CUT-001.C3 (a reduction brings the balance that measurement shows to the configured export margin and no further, and a load still within its declared response time after an earlier reduction is not reduced again for the same import) and REQ-NO-OVERSTATED-SURPLUS-001.C3 (a reduction prompted by import goes ahead while the load's draw is uncertain or its measurement is stale) is asserted by a passing positive case, a passing near-miss case in which the condition falls just short and the behaviour does not follow, and a passing boundary case at the configured threshold read from the harness's configuration, which pins whether the threshold itself counts; a criterion with several clauses is split by clause, each driven only through the decision boundary (readings and requests in, the command the load actually receives after the gate, binding, conditions and reports out), for one load, in virtual time, on synthetic data. Out of scope: cuts for a cycling house load hold, which no targeted criterion here states.
+links:
+  - target: SOL-REQSCEN-REDUCTIONS
+    type: criterion-of

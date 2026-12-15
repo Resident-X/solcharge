@@ -1,0 +1,78 @@
+id: SOL-REQSCEN-HARNESS-SURPLUS-START
+type: deliverable
+category: solution
+title: The requirement-scenario harness, and black-box scenarios for freshness, sustained surplus, starts and raises
+status: active
+version: 1
+text: |-
+  Builds the one requirement-scenario harness (own vocabulary, received-command boundary, safety check on every step, configuration through the real path, closed-loop simulated load, import guard) and proves the freshness, sustained-surplus, start and raise clauses with positive, near-miss and boundary scenarios.
+links:
+  - target: TSK-REQUIREMENT-SCENARIOS.C1
+    type: derives-from
+  - target: TSK-REQUIREMENT-SCENARIOS.C2
+    type: derives-from
+  - target: TSK-REQUIREMENT-SCENARIOS.C3
+    type: derives-from
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: REQ-FRESHNESS-001.C1
+    type: targets
+  - target: REQ-FRESHNESS-001.C3
+    type: targets
+  - target: REQ-SUSTAINED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-SUSTAINED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C5
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C1
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C2
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C7
+    type: targets
+design_question_answers:
+  - answered_by: SOL-REQSCEN-HARNESS-SURPLUS-START.C3
+    class: whole-set
+  - answered_by: DEC-REQUIREMENT-SCENARIO-HARNESS
+    class: existing-capability
+interfaces:
+  - internal/core core.Decide and Received (decision boundary)
+  - internal/core/safetycheck independent safety check
+  - internal/load/gate.go command gate
+  - internal/simsite/clock.go virtual clock
+  - internal/config/watts.go CoreConfig and the configuration read path
+locus:
+  - marking: created
+    ref: 'internal/reqscenario (new requirement-scenario package: harness, adapter, closed-loop load, import guard, one file per requirement)'
+  - marking: existing
+    ref: internal/core/coretest closed-loop test load, generalised by the harness's simulated load
+plan_provenance:
+  approved_plan_id: PLAN-TSK-REQUIREMENT-SCENARIOS-3LEAF-001
+  target: TSK-REQUIREMENT-SCENARIOS

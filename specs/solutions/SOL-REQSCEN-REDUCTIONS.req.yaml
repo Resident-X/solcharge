@@ -1,0 +1,76 @@
+id: SOL-REQSCEN-REDUCTIONS
+type: deliverable
+category: solution
+title: Black-box scenarios for import caps, import cuts and bounded floor holds
+status: active
+version: 1
+text: |-
+  Proves the cap-reduction, raise-under-cap, import-cut, uncertain-draw reduction and floor-hold clauses with positive, near-miss and boundary scenarios on the shared requirement-scenario harness, judged by what the simulated load's measured draw does.
+links:
+  - target: TSK-REQUIREMENT-SCENARIOS.C1
+    type: derives-from
+  - target: TSK-REQUIREMENT-SCENARIOS.C2
+    type: derives-from
+  - target: TSK-REQUIREMENT-SCENARIOS.C3
+    type: derives-from
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: targets
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME
+    type: justified-by
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: REQ-CAP-REDUCTION-001.C1
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C2
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C4
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C1
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C2
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C3
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C3
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C2
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C3
+    type: targets
+design_question_answers:
+  - answered_by: SOL-REQSCEN-REDUCTIONS.C1
+    class: whole-set
+  - answered_by: DEC-REQUIREMENT-SCENARIO-HARNESS
+    class: existing-capability
+interfaces:
+  - internal/core/continuous cap, cut and floor-hold rules
+  - internal/core core.go limit reduction and stale hold
+  - internal/core/safetycheck independent safety check
+locus:
+  - marking: created
+    ref: internal/reqscenario cap, cut and floor-hold scenario files (one per requirement)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-REQUIREMENT-SCENARIOS-3LEAF-001
+  target: TSK-REQUIREMENT-SCENARIOS

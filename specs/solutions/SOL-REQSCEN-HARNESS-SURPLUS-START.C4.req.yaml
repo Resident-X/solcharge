@@ -1,0 +1,12 @@
+id: SOL-REQSCEN-HARNESS-SURPLUS-START.C4
+type: criterion
+title: These scenarios name nothing of the core, share the one harness, and fit the suite budget
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every scenario file of this leaf imports only the shared requirement-scenario harness and the standard library, enforced by the import-guard test, and asserts only what its criterion states, so it names no type, function or state of the decision core beyond its decision boundary and a restructure of the core edits only the harness's adapter (DEC-REQUIREMENT-SCENARIO-HARNESS). With this leaf's scenarios included, the fast suite finishes within the configured suite budget and no scenario exceeds the configured per-test budget; a scenario that cannot fit is marked slow under DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY. Out of scope: showing that the scenarios pass unchanged across the restructure of DEC-CORE-PER-KIND-CONTROLLER, which can only be shown once that restructure lands.
+links:
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: criterion-of

@@ -1,0 +1,34 @@
+id: DEC-REQUIREMENT-SCENARIO-HARNESS
+type: decision
+category: tactical
+title: Requirement scenarios drive the received command through a harness with its own vocabulary, in one dedicated package
+status: active
+version: 1
+text: |
+  Requirement scenarios live in one dedicated test package and drive the system only through a small harness that owns its own vocabulary.
+
+  - **Boundary.** A scenario's "commands out" is what the load actually receives after the safety gate, not the core's raw decision, so protections that live at the gate and across restarts are provable. Every decision step goes through the independent safety check, which also judges an invariant on each step.
+  - **Vocabulary.** The harness exposes its own small types: readings, availability, requests, peak cap, run state and observed reports in; delivered power or off, the binding that decided, conditions and reports out. One adapter file maps them to the decision core. The core's own state and command types are never visible to a scenario, so a restructure of the core edits the adapter only.
+  - **Home.** One new package holds the scenarios, one file per requirement. The existing seeded day generator is a different thing and keeps the word "scenario"; the new package is named for requirements.
+  - **Guard.** An import-guard test restricts scenario files to the harness and the standard library, so "names nothing of the core beyond its decision boundary" is enforced, not asked for.
+  - **Configured values.** The harness builds its configuration from a synthetic installation through the real configuration path, and scenarios read every threshold from it. A boundary case is therefore at the configured threshold whatever the installation says, and the scenarios survive a change in where a device characteristic is declared.
+  - **Load response.** The harness carries a closed-loop simulated load that follows, lags, refuses or stops by itself on request, generalising the existing core test loop, so reductions, refusals and self-stops are proven by what the measured draw does.
+  - **Case tables.** Each clause has the positive, near-miss and boundary case, with a multi-clause criterion split by clause.
+rationale: |
+  ## Context
+  TSK-REQUIREMENT-SCENARIOS proves 34 requirement, obligation and journey criteria by black-box scenarios (DEC-VERIFICATION-LEVELS). The core is to be restructured (DEC-CORE-PER-KIND-CONTROLLER), and the scenarios must pass unchanged across it, so they cannot touch the core's types.
+  ## Trade-offs
+  A harness with its own vocabulary and one adapter costs one mapping file and a closed-loop load model. In return the restructure edits one file, not every scenario, and the proofs hold for any implementation. Judging at the load's received command instead of the core's output costs a little more wiring and is the only way to prove gate-held protections and restarts.
+  ## Open edge
+  Whether "passes unchanged across a restructure" holds is only shown once that restructure lands; until then the import guard and boundary-only assertions are the proof.
+options_considered:
+  - option: Harness with its own vocabulary, boundary at the load's received command
+    reason_rejected: ""
+  - option: Scenarios call the core directly
+    reason_rejected: break at every restructure and cannot see gate-held protections
+  - option: Extend the seeded day generator package
+    reason_rejected: conflates two meanings of scenario and tests days, not clauses
+chosen: Harness with its own vocabulary, boundary at the load's received command
+links:
+  - target: DEC-VERIFICATION-LEVELS
+    type: addresses

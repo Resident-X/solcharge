@@ -1,0 +1,12 @@
+id: SOL-REQSCEN-HARNESS-SURPLUS-START.C3
+type: criterion
+title: Start, raise and underdraw clauses have positive, near-miss and boundary scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each clause of REQ-START-SUSTAINED-001.C1 (not started when the surplus left after loads serving higher-ranked demands fell below its floor at any time within the configured time), REQ-START-SUSTAINED-001.C2 (surplus that sustained the floor before the load became available counts, so it starts at once), REQ-NO-OVERSTATED-SURPLUS-001.C2 (a site measurement taken between a commanded change and the first measurement showing the response, or the end of the declared response time if first, justifies holding or reducing and never raising, and a load that has not responded by then is treated as not following), REQ-NO-OVERSTATED-SURPLUS-001.C4 (no raise or start rests on a surplus figure that a change in the load's own draw between its measurement and the paired site measurement could have overstated), REQ-NO-OVERSTATED-SURPLUS-001.C5 (while site and load keep being freshly measured, measurement timing never stops surplus persisted for the configured time from starting or raising the load), REQ-RAISE-BOUND-001.C1 (no raise above the level the newest site measurement supports with the configured export margin), REQ-UNDERDRAW-HEADROOM-001.C2 (when the load again draws within the configured tolerance of its command, raises resume under the normal rules) and JRN-SESSION-TARGET-001.C7 (a load drawing less than offered while it can still take energy is kept at no less than its minimum draw and not switched off or restarted for drawing less) is asserted by a passing positive case, a passing near-miss case in which the condition falls just short and the behaviour does not follow, and a passing boundary case at the configured threshold read from the harness's configuration, which pins whether the threshold itself counts; a criterion with several clauses is split by clause, each driven only through the decision boundary (readings and requests in, the command the load actually receives after the gate, binding, conditions and reports out), for one load, in virtual time, on synthetic data. Out of scope: the higher-ranked-demand clause of REQ-START-SUSTAINED-001.C1 with more than one load, which is held by multi-load control; it is covered here for one load only.
+links:
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: criterion-of

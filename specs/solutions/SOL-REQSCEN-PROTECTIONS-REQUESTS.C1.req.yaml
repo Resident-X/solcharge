@@ -1,0 +1,12 @@
+id: SOL-REQSCEN-PROTECTIONS-REQUESTS.C1
+type: criterion
+title: Safety obligation clauses have positive, near-miss and boundary scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each clause of OBL-SAFETY-001.C15 (when constraints conflict they are obeyed in the order hard limits, device protections, standing policy, one-off requests, the objective), OBL-SAFETY-001.C3 (every safety-bounding value comes only from the installation configuration and device protections only from the declaration as tightened by it, and no request at the decision boundary causes a command beyond one) and OBL-SAFETY-001.C6 (commands respect each load's device protections under every input sequence, including repeated restarts, judged at the received command by seeded random input sequences, restarts included, each step checked by the independent safety check) is asserted by a passing positive case, a passing near-miss case in which the condition falls just short and the behaviour does not follow, and a passing boundary case at the configured threshold read from the harness's configuration, which pins whether the threshold itself counts; a criterion with several clauses is split by clause, each driven only through the decision boundary (readings and requests in, the command the load actually receives after the gate, binding, conditions and reports out), for one load, in virtual time, on synthetic data. Out of scope: the run-time-control half of OBL-SAFETY-001.C3 over the home-automation surface, which lies outside the decision boundary, and the multi-load half of OBL-SAFETY-001.C6.
+links:
+  - target: SOL-REQSCEN-PROTECTIONS-REQUESTS
+    type: criterion-of
