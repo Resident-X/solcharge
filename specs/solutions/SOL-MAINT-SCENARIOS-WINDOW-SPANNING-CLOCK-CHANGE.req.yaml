@@ -3,11 +3,17 @@ type: deliverable
 category: solution
 title: A window that spans a clock change is proven at the outside of the behaviour
 status: active
-version: 1
+version: 2
 text: |
   Restores the clause of the window-across-a-clock-change criterion that its scenario leaves unproven at the outside of the behaviour: a window that spans the change instant, including one that runs past midnight, in both directions and for both a scheduled forced run and a standing demand, with a positive, a near-miss and a boundary case at each edge.
 
-  Scope boundary: no new behaviour; scenario tests only, extending the existing clock-change scenario.
+  Scope boundary: no new behaviour; scenario tests only, extending the existing clock-change scenario in the scenario harness, with no change to the harness.
+
+  Settled for the build:
+  - Two windows, run for each direction of change (the spring and the autumn change in the zone the existing scenario uses) and for each of a scheduled forced run and a standing demand: a same-day window on the change day that starts before the change instant and ends after it (00:30 to 03:00 local), and a past-midnight window that starts the evening before the change day and ends after the change instant (23:00 to 02:30 local, belonging to the day it starts).
+  - Each window is probed at its start (the instant before it is off, the start is on), at its end (the last second before it is on, the end is off), and at the instant each edge would fall if the pre-change offset were kept; at least one such probe must tell the stated local meaning from the pre-change offset, or the case fails as non-discriminating.
+  - A window edge that falls inside the skipped or repeated local hour is out of scope: which of two repeated instants an edge means is not settled by the graph and is recorded separately.
+  - Placement: reuse the existing harness inputs (zone, start, scheduled runs, standing demands); share the probe-and-assert loop of the existing clock-change test between the old and new cases rather than copying it.
 rationale: |
   ## Why
   The attestation of REQ-LOCAL-TIME-001.C1 after the stall, clock-change and storage scenarios found the window proven only when it lies wholly after the change; past-midnight and change-spanning windows are proven only by unit tests inside the calendar and demand packages.
