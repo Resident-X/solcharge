@@ -3,11 +3,14 @@ type: deliverable
 category: solution
 title: The benchmark reports unintended import and missed surplus by binding constraint, per scenario and in total
 status: active
-version: 1
-text: |
+version: 2
+text: |+
   Restores the benchmark's answer to a maintainer judging a control change (JRN-TUNE-CONTROL-001.C3). The ledger already totals each load's unintended import and missed surplus by binding constraint, and the totals close (REQ-LOSS-BY-CONSTRAINT-001.C2), but the benchmark row takes only the class totals, so a comparison shows that missed energy moved and not which constraint moved it.
 
   Placement: the benchmark package. A day's row carries one further score per binding constraint and loss class, taken from the ledger's per-binding totals, named from the binding's own name under the class's score name, so a new binding needs no change here, and every binding in the documented set always has a score, zero when it holds nothing, so the report and the comparison treat them as they treat every score. The per-binding scores of a class sum to that class's score, per scenario and in total. A per-binding score's tolerance is its parent score's tolerance, so no new site configuration is added. A comparison reports each binding's change beside the class it belongs to, so a maintainer reads which binding gained or lost. A stored row that lacks the per-binding scores is stale: it is regenerated, never compared against a row that has them. Tests: per-binding scores of a generated day sum to the class totals (positive); a candidate that moves energy between two bindings without changing the class total is reported against those bindings and not as a class change (near-miss); a difference exactly at the tolerance is no change and one beyond it is a change (boundary). The existing class scores, including net cost, are unchanged, so a baseline of class scores stays comparable. Out of scope: scoring deadlines met, changing the binding set, and any change to the ledger.
+
+  Settled for the build. A per-binding score is named by the class's score name, a slash, then the binding's own name. The binding set is the documented set, never a local list. A class's total across scenarios sums its per-binding scores as it sums the class. A stored row reads as stale, with one reason naming the missing per-binding scores, when either side of a comparison lacks the current set of bindings, including a row from before a binding was added or removed, and such a row is never refused as malformed. A per-binding tolerance is looked up from its parent class, scaled by the scenario count for a total as its parent is, and a tolerance for a per-binding name in the site configuration is still refused as unknown. Each class row in the report is followed by its binding rows, which carry the verdict words of every score and never the ranking verdict reserved for net cost. The closure check of a class against its bindings allows a small absolute-plus-relative floating-point error.
+
 rationale: |
   ## Why
   A benchmark that says missed energy rose, but not under which constraint, leaves the maintainer to guess where a control change went wrong; the breakdown is already kept and only needs to reach the report. Delivered benchmark work stopped at the class totals, so this restores the journey's intent (DEC-MAINTENANCE-CONTINUOUS-LANE).
