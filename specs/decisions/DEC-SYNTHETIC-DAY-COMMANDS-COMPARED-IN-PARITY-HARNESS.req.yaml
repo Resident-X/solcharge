@@ -1,0 +1,33 @@
+id: DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS
+type: decision
+category: tactical
+title: The synthetic day's commands are compared with the predecessor's by replaying its recorded readings through the parity harness, leaving the oracle guard unchanged
+status: active
+version: 1
+text: |
+  The synthetic-day check of the released artefact compares its commands with the predecessor's without widening the oracle-import guard. The released artefact's simulated day is recorded as its readings in, commands out and energy totals. The command comparison then replays those readings, on the same virtual clock, through the oracle inside the existing parity harness, so every reach of the predecessor's decision step stays observed, and compares the commands tick by tick, apart from the listed intentional divergences. Energy totals are compared exactly as the whole-day accounting check compares them, against the same named tolerance constant beside the replay, so the two checks cannot disagree about what agreement means.
+rationale: |
+  ## Context
+  The check needs the predecessor's commands for a day run through the released artefact. DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD admits one accounting-only replay file that never uses the predecessor's commands and refuses every other reach of the predecessor's decision step, so the commands cannot come through that admission.
+
+  ## Trade-offs
+  The parity harness already matches the predecessor tick by tick on recorded days through the guard's observed hook, so replaying the released artefact's recorded readings through it adds a day without adding a way round the guard. Widening the admitted file would let a second file reach the decision step. Running the predecessor on its own simulated day would compare moments that differ by construction and so could not prove the same day. The energy tolerance stays the named constant the whole-day accounting check already uses, which that check settled against a tuning key, so there is one definition of agreement.
+
+  ## Reversibility
+  Cheap. The recording and the comparison are test code, removed together with the oracle.
+
+  ## Consequences
+  The guard and its pinning test stay as they are. The recorded day is synthetic, so it stays public-clean.
+options_considered:
+  - option: Record the released artefact's simulated day and replay its readings through the oracle inside the parity harness, comparing commands tick by tick
+    reason_rejected: ""
+  - option: Widen the guard so the admitted replay file can also give commands
+    reason_rejected: lets a second file reach the predecessor's decision step, which the guard exists to prevent
+  - option: Run the predecessor on its own simulated day and compare commands at the same moments
+    reason_rejected: the two runs differ by construction, so matching commands would not prove the same day
+chosen: Record the released artefact's simulated day and replay its readings through the oracle inside the parity harness, comparing commands tick by tick
+links:
+  - target: DEL-SINGLE-LOAD.C3
+    type: addresses
+  - target: DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD
+    type: addresses
