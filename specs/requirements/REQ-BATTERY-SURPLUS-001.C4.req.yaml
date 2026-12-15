@@ -1,12 +1,12 @@
 id: REQ-BATTERY-SURPLUS-001.C4
 type: criterion
-title: A battery that does not yield causes no sustained import
+title: A battery that does not yield causes no import beyond the floor-hold bounds
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  With a battery that keeps charging at the same rate when loads draw more, no load is held at a level that keeps the grid connection importing beyond entitlement.
+text: |-
+  With a battery that keeps charging at the same rate when loads draw more, no load is held, beyond the configured floor-hold import and time bounds, at a level that keeps the grid connection importing beyond entitlement.
 links:
   - target: REQ-BATTERY-SURPLUS-001
     type: criterion-of

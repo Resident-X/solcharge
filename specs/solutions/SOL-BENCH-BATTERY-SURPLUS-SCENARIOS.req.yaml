@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Battery scenarios prove charging counts as surplus and discharge as import
 status: active
-version: 2
+version: 3
 text: |
   Generated battery scenarios, including a battery that follows the meter and one that does not yield, prove the core's battery surplus rules over whole days.
 
@@ -13,7 +13,7 @@ text: |
   - C1: "once priority allows" means at once, because a site with no configured threshold constrains nothing; threshold gating belongs to the battery priority work, not here.
   - C2: whole-day scenarios show no command rising while the battery reading shows discharge, and a reduction whenever grid plus battery import exceeds entitlement; that the reduction equals the same grid import is proven at tick level by the core's unit test.
   - C3: the battery-only stale fault is applied while the grid reading stays fresh, and the safety check names the battery as the stale source.
-  - C4: "sustained" is the configured import-cut reaction plus the load's declared response time plus one meter interval, read from configuration, never a literal; "beyond entitlement" is zero for surplus-only demands and the floor for minimum-power demands. A defect found is filed under the maintenance lane against C4 and not tuned here.
+  - C4: a spell is judged against the configured floor-hold import and time bounds (the governing rule for a surplus-only load held at its floor while a non-yielding battery's charging was its surplus): each spell ends once its accrued unintended import reaches the configured import bound or its length reaches the configured time bound, plus the decision bound, the load's declared response time and one meter interval, all read from configuration, never a literal. Above the floor, a load over entitlement must reduce within the decision bound plus response time plus one meter interval. "Beyond entitlement" is zero for surplus-only demands and the floor for minimum-power demands. A defect found (a spell outlasting those bounds) is filed under the maintenance lane against the battery requirement's C4 and not tuned here.
 links:
   - target: DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES
     type: justified-by
