@@ -1,0 +1,30 @@
+id: EVD-REQ-RECORDED-DATA-PRIVATE-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-RECORDED-DATA-PRIVATE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDED-DATA-PRIVATE-001.C2","synthesised_at":"2026-12-15T02:50:26.983281Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RECORDED-DATA-PRIVATE-001.C2.
+
+  Final-state intent: The repository contains no recorded site data.
+
+  Composition: SOL-BENCH-SITE-RECORDING-AND-REPLAY with active evidence EVD-SOL-BENCH-SITE-RECORDING-AND-REPLAY-C4-TEST (pass, 2026-12-14).
+
+  Intent fit: Enforcement: gate. internal/tools/checks TestRepositoryHoldsNoRecordedSiteData scans the whole repository on every fast-suite run and fails on addresses, hardware addresses, hosts or recorded data outside synthetic fixtures (TestScanFileFlagsRecordedDataOutsideSyntheticFixtures); git pre-commit and commit-msg hooks run the same scan on staged changes and messages. Tests exist (rg-confirmed). Owner private-name list check is separately skipped-and-reported when the list is unset, which is a different clause (names), not recorded data.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

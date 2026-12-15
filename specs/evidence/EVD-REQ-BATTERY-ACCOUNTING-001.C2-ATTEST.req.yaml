@@ -1,0 +1,30 @@
+id: EVD-REQ-BATTERY-ACCOUNTING-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-ACCOUNTING-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-ACCOUNTING-001.C2","synthesised_at":"2026-12-15T02:50:26.625011Z","entries":[{"input_id":"SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"87eb3efc7f76789286f44c0d151b7f7eeb15da40"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-BATTERY-ACCOUNTING-001.C2.
+
+  Final-state intent: For each load the energy covered by battery discharge is reported alongside its energy classes, for today and in total.
+
+  Composition: SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS with active passing evidence EVD-SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS-C2-TEST (observed 2026-12-14); TSK-BENCHMARK satisfied.
+
+  Intent fit: TestLedgerReportsBatteryCoverPerLoad, TestLedgerBatteryCoverRollsOverAtMidnight and TestLedgerBatteryCoverSurvivesPersistence assert per-load today and total figures; batteryReportedPerLoad (used by TestBatteryCoverIsNeverSolarAndReportedPerLoad) asserts today <= total, cover <= load import, and loads sum to the site figure; TestNoBatteryNoCover and the stale-draw and gap-settlement tests assert no cover where none applies. All tests exist.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-BATTERY-ACCOUNTING-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

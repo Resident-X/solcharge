@@ -1,0 +1,30 @@
+id: EVD-REQ-SCENARIO-GENERATOR-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-SCENARIO-GENERATOR-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SCENARIO-GENERATOR-001.C3","synthesised_at":"2026-12-15T02:50:27.167362Z","entries":[{"input_id":"SOL-BENCH-SCENARIO-GENERATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"60e620aa583932c8df8f88cb204cbc8e8513cf31"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SCENARIO-GENERATOR-001.C3.
+
+  Final-state intent: Within a scenario successive cloud and house-load events differ in size, duration and spacing, except for loads that cycle by nature.
+
+  Composition: SOL-BENCH-SCENARIO-GENERATOR with active evidence EVD-SOL-BENCH-SCENARIO-GENERATOR-C3-TEST (pass, 2026-12-14).
+
+  Intent fit: TestEventsAreNotArtificiallyRegular uses a regularity check that flags repeated size, duration or gap (and is itself proven to flag fixed patterns), applied over 60 seeds in every class to cloud events and to house-load events, exempting only the Cycling house load; asserts at least 1000 events sampled. TestClassesHaveEventsToJudge ensures there are events to judge. Tests exist.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-SCENARIO-GENERATOR-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
