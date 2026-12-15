@@ -306,16 +306,23 @@ func TestBatteryOnlyFaultStalesNothingElse(t *testing.T) {
 //
 // spellOutlast judges a floor-held load from its own observed deliveries
 // alone (REQ-FLOOR-HOLD-BOUND-001, DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME): a
-// stretch opens at the first delivery with the load at or above its floor and
-// the grid importing beyond entitlement, and ends when either stops holding.
-// It outlasts its bounds at the first delivery past the stretch's accrued
-// import reaching importBoundWh (zero: no bound on import) or its length
-// reaching timeBound, whichever comes first, plus slack (the stop allowance
-// and the configured smoothing span, the core's latency before it judges a
-// spell to have begun). Each interval's import is that of the delivery that
-// opened it, attributed to the load up to its own command, less what the
-// demand entitles it to. It returns the delivery's index (-1 if every stretch
-// ended in time), the stretch's accrued Wh, and how many stretches opened.
+// stretch opens at the first settled delivery with the load at or above its
+// floor and the grid importing beyond entitlement. It closes only when a
+// settled delivery shows the load below its floor (stopped or reduced) or the
+// grid no longer importing beyond entitlement. A command change of any size,
+// however small or frequent, never restarts or discards a stretch. A delivery
+// within the load's declared response time of a command change is unsettled:
+// it neither accrues import nor closes the stretch, though the stretch's time
+// bound still runs through it. The stretch outlasts its bounds at the first
+// delivery past its accrued import reaching importBoundWh (zero: no bound on
+// import) or its length reaching timeBound, whichever comes first, plus slack
+// (the stop allowance and the configured smoothing span, the core's latency
+// before it judges a spell to have begun). Each settled delivery accrues the
+// import of the delivery before it, attributed to the load up to its own
+// command, less what the demand entitles it to. It returns the delivery's
+// index (-1 if every stretch ended in time), the stretch's accrued Wh (at the
+// outlasting delivery, or at the end of the last stretch), and how many
+// stretches opened (REQ-BATTERY-SURPLUS-001.C4).
 func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack time.Duration) (int, float64, int) {
 	var start time.Time
 	var acc float64
@@ -326,36 +333,32 @@ func spellOutlast(ticks []tick, entW, importBoundWh float64, timeBound, slack ti
 		if i > 0 && ticks[i-1].cmdW != k.cmdW {
 			changed = k.at
 		}
-		// The observation carries the command, not the load's delivered draw, so
-		// a delivery within the load's declared response time of a command change
-		// does not count: the previous draw has not yet settled to the command,
-		// and its import is the change taking effect, not a load held at its
-		// floor (REQ-FLOOR-HOLD-BOUND-001).
 		settled := changed.IsZero() || !k.at.Before(changed.Add(k.response))
-		in := settled && k.cmdW > 0 && k.cmdW >= k.floorW && k.gridW > entW && entW < k.floorW // an entitlement of the floor is no floor hold
-		if !in {
-			start = time.Time{}
-			continue
-		}
-		if start.IsZero() {
-			start, acc = k.at, 0
-			deadline = start.Add(timeBound + slack)
-			stretches++
-		} else {
-			p := ticks[i-1]
-			over := math.Max(0, math.Min(p.gridW, p.cmdW)-entW)
-			acc += over * k.at.Sub(p.at).Hours()
-		}
-		if importBoundWh > 0 && acc >= importBoundWh {
-			if d := k.at.Add(slack); d.Before(deadline) {
-				deadline = d
+		if settled {
+			if k.cmdW <= 0 || k.cmdW < k.floorW || k.gridW <= entW || entW >= k.floorW { // an entitlement of the floor is no floor hold
+				start = time.Time{}
+				continue
+			}
+			if start.IsZero() {
+				start, acc = k.at, 0
+				deadline = start.Add(timeBound + slack)
+				stretches++
+			} else {
+				p := ticks[i-1]
+				over := math.Max(0, math.Min(p.gridW, p.cmdW)-entW)
+				acc += over * k.at.Sub(p.at).Hours()
+			}
+			if importBoundWh > 0 && acc >= importBoundWh {
+				if d := k.at.Add(slack); d.Before(deadline) {
+					deadline = d
+				}
 			}
 		}
-		if k.at.After(deadline) {
+		if !start.IsZero() && k.at.After(deadline) {
 			return i, acc, stretches
 		}
 	}
-	return -1, 0, stretches
+	return -1, acc, stretches
 }
 
 // TestSpellOutlastCatchesASpellPastItsBounds guards the judgement above with
@@ -396,6 +399,54 @@ func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
 			t.Errorf("%s: %d stretches opened, want %d", c.name, n, want)
 		}
 	}
+	// REQ-FLOOR-HOLD-BOUND-001: a command that moves by a watt every few
+	// deliveries, the import staying beyond entitlement, never resets the stretch
+	jitter := func(n int, every2 int) []tick {
+		out := spell(n, 720)
+		for i := range out {
+			out[i].response = every
+			out[i].cmdW += float64(i/every2 + 1) // a watt more each time it changes
+		}
+		return out
+	}
+	for _, every2 := range []int{1, 2, 3} {
+		long := jitter(4*(11+int(slack/every))*every2, every2)
+		if i, _, n := spellOutlast(long, 0, 10, time.Minute, slack); i < 0 || n != 1 {
+			t.Errorf("jitter every %d deliveries: outlasted at %d, %d opened, want caught and 1", every2, i, n)
+		}
+		short := jitter(5, every2)
+		if i, _, n := spellOutlast(short, 0, 10, time.Hour, slack); i >= 0 || n > 1 {
+			t.Errorf("jitter every %d deliveries inside the bound: outlasted at %d, %d opened", every2, i, n)
+		}
+	}
+	// a load genuinely stopped (below its floor once settled) closes the
+	// stretch, and the next one accrues from zero: two stretches each inside
+	// the import bound are never judged as one
+	stopped := spell(10, 720) // nine intervals: 9 Wh against a 10 Wh bound
+	stopped = append(stopped, spell(4, 720)...)
+	for i := 10; i < 14; i++ {
+		stopped[i].cmdW = 0 // below its floor
+	}
+	stopped = append(stopped, spell(11, 720)...)
+	for i := range stopped {
+		stopped[i].at = t0.Add(time.Duration(i) * every)
+		stopped[i].response = every
+	}
+	if i, acc, n := spellOutlast(stopped, 0, 10, time.Hour, 0); i >= 0 || n != 2 || math.Abs(acc-9) > 1e-9 {
+		t.Errorf("stopped load: outlasted at %d, %d opened, %.2f Wh, want none, 2 and 9 Wh", i, n, acc)
+	}
+	// an unsettled delivery neither accrues import nor ends the stretch: the
+	// one delivery after a command change costs its interval, nothing more
+	changing := spell(11, 720)
+	for i := range changing {
+		changing[i].response = every
+	}
+	for i := 5; i < len(changing); i++ {
+		changing[i].cmdW++ // the command changes once, at delivery 5
+	}
+	if i, acc, n := spellOutlast(changing, 0, 100, time.Hour, 0); i >= 0 || n != 1 || math.Abs(acc-9) > 1e-9 {
+		t.Errorf("unsettled delivery: outlasted at %d, %d opened, %.2f Wh, want none, 1 and 9 Wh", i, n, acc)
+	}
 	// a stretch that ends and begins again is judged from its second start
 	two := append(spell(10, 100), spell(10, 0)...)
 	two = append(two, spell(10, 100)...)
@@ -417,9 +468,9 @@ func noYieldIDs(seeds ...int) []string {
 	return out
 }
 
-func noYieldBounded(t *testing.T, ids []string, from, to time.Duration, needStretch bool) {
+func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
 	t.Helper()
-	spells, stretches := 0, 0
+	stretches := 0
 	for _, id := range ids {
 		for _, a := range allowances {
 			sc, err := scenario.Generate(id)
@@ -458,7 +509,6 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration, needStre
 				if k.cmdW > math.Max(ent, k.floorW) && k.gridW > ent {
 					if first.IsZero() {
 						first = k.at
-						spells++
 					}
 					if held := k.at.Sub(first); held > k.bound {
 						t.Errorf("%s %s at %s: load held at %.0f W above its floor %.0f W for %s with the grid importing %.0f W beyond entitlement %.0f W, past the %s settle bound",
@@ -469,26 +519,18 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration, needStre
 					first = time.Time{}
 				}
 			}
-			for _, k := range ticks {
-				if k.cmdW >= k.floorW && k.cmdW > 0 && k.gridW > ent && ent < k.floorW {
-					spells++ // a delivery in a spell: the test is not idle
-				}
-			}
 		}
 	}
-	if spells == 0 {
-		t.Error("not exercised: no load ran with the grid importing beyond entitlement in any scenario played")
-	}
-	if needStretch && stretches == 0 {
-		t.Error("not exercised: no floor-hold stretch opened in any scenario played")
+	if stretches == 0 {
+		t.Error("not exercised: no floor-hold stretch was judged in any scenario played")
 	}
 }
 
 func TestNonYieldingBatteryBoundedImportWindow(t *testing.T) {
-	noYieldBounded(t, noYieldIDs(1, 2), surplusFrom, surplusTo, false)
+	noYieldBounded(t, noYieldIDs(1, 2), surplusFrom, surplusTo)
 }
 
 func TestNonYieldingBatteryBoundedImportWholeDay(t *testing.T) {
 	slow(t)
-	noYieldBounded(t, noYieldIDs(1, 2, 3, 4), 0, scenariorun.Day, true)
+	noYieldBounded(t, noYieldIDs(1, 2, 3, 4), 0, scenariorun.Day)
 }
