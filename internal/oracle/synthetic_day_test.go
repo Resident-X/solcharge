@@ -154,7 +154,7 @@ func replaySyntheticDay(t testing.TB, h *parity.Harness, d realdays.SyntheticDay
 	var followedW float64
 	var changedAt, lastLink time.Time
 	connection := 0
-	for _, k := range d.Ticks {
+	for i, k := range d.Ticks {
 		if k.Restart {
 			st = State{} // the daemon begins again; the load keeps what it was last sent
 		}
@@ -202,6 +202,13 @@ func replaySyntheticDay(t testing.TB, h *parity.Harness, d realdays.SyntheticDay
 			cmd = core.Hold(k.CommandW)
 		}
 		stream.rec = &parity.Recorded{Command: cmd, Binding: core.Binding(k.Binding)}
+		// A regained load is commanded to its floor and no higher: the floor the
+		// listed divergence excuses is checked here, since a difference key does
+		// not carry the command's level (REQ-LINK-ESTABLISHMENT-001.C3).
+		if k.Binding == string(core.BindingLost) && !k.None && k.CommandW > d.Tuning.FloorW {
+			t.Errorf("tick %d, at %s: a load bound by %s was commanded %g W, above its floor of %g W",
+				i+1, k.At.UTC().Format("2006-01-02 15:04:05 MST"), k.Binding, k.CommandW, d.Tuning.FloorW)
+		}
 		parityStep(t, stream, p, s, in, st, k.At)
 		switch {
 		case k.None: // nothing is sent to a lost load: it falls to its device fail-safe, the floor
@@ -318,6 +325,34 @@ func TestSyntheticDayOneStepOffFailsNamingTheTick(t *testing.T) {
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the failure for a command one step off does not hold %q:\n%s", want, got)
+		}
+	}
+}
+
+// REQ-LINK-ESTABLISHMENT-001.C3, DEC-PREDECESSOR-DIVERGENCES: the floor a
+// regained load is commanded is the floor the listed divergence excuses; a
+// recording in which that tick commands one step above the floor fails, naming
+// the tick and the command (near-miss), though the difference key alone would
+// still match the divergence.
+func TestSyntheticDayRegainAboveTheFloorFails(t *testing.T) {
+	d := readSyntheticDay(t, syntheticDayFile)
+	n := -1
+	for i, k := range d.Ticks {
+		if k.Binding == string(core.BindingLost) && !k.None && k.CommandW == d.Tuning.FloorW {
+			n = i
+			break
+		}
+	}
+	if n < 0 {
+		t.Fatal("the recorded day holds no regained load commanded to its floor")
+	}
+	moved := d
+	moved.Ticks = append([]realdays.DayTick(nil), d.Ticks...)
+	moved.Ticks[n].CommandW += 0.5 * d.Tuning.VoltageV // one step of the load's resolution
+	got := replayed(t, syntheticHarness(syntheticAttribution), moved)
+	for _, want := range []string{fmt.Sprintf("tick %d, at ", n+1), fmt.Sprintf("commanded %g W, above its floor", moved.Ticks[n].CommandW)} {
+		if !strings.Contains(got, want) {
+			t.Errorf("a regained load one step above its floor is not refused with %q:\n%s", want, got)
 		}
 	}
 }
