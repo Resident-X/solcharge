@@ -315,7 +315,8 @@ const (
 // where it has one, at what level. Its fields are not exported, so a
 // combination that cannot be meant (a hold that is also no command, a level
 // beside no command, an on/off command at a level between off and the on draw)
-// cannot be built: make one with [Level], [Hold], [OnOff] or [NoCommand]
+// cannot be built: make one with [Level], [Hold], [Levels.OnOff] or
+// [NoCommand], and every one passes [Levels.Settle] on its way out
 // (DEC-CORE-PER-KIND-CONTROLLER). The zero value is off. A level is never
 // negative or non-numeric: it is zero then.
 type Command struct {
@@ -338,15 +339,6 @@ func Level(w float64) Command { return Command{instr: instructLevel, w: level(w)
 // one drawing no more than w.
 func Hold(w float64) Command { return Command{instr: instructHold, w: level(w)} }
 
-// OnOff is the instruction to run the load at its on draw, onW, or, where on
-// is false, to turn it off: its level is onW or zero and nothing between.
-func OnOff(on bool, onW float64) Command {
-	if !on {
-		return Command{instr: instructOnOff}
-	}
-	return Command{instr: instructOnOff, w: level(onW)}
-}
-
 // NoCommand is no instruction at all: nothing is sent to the load.
 func NoCommand() Command { return Command{instr: instructNone} }
 
@@ -362,24 +354,15 @@ func (c Command) None() bool { return c.instr == instructNone }
 // IsOnOff reports whether it is an on/off instruction.
 func (c Command) IsOnOff() bool { return c.instr == instructOnOff }
 
-// fits reports whether the command is one the controller of kind k gives: a
-// level to a continuous load, an on/off instruction to an on/off one; a hold
-// and no command are the kind's own to give.
-func (c Command) fits(k Kind) bool {
-	switch c.instr {
-	case instructLevel:
-		return k == KindContinuous
-	case instructOnOff:
-		return k == KindOnOff
-	}
-	return true
-}
-
 // Load is one continuous controlled load's part of the installation
 // configuration.
 type Load struct {
 	// FloorW is the load's floor: the lowest non-zero power it may run at.
 	FloorW float64
+	// OnW is an on/off load's on draw, part of its kind's configuration and
+	// never carried by a command; its floor is its on draw
+	// ([Config.CheckKind]). Zero for a continuous load.
+	OnW float64
 	// Draw bounds the load's own draw measurement.
 	Draw site.Bounds
 	// Protections are the device protections its device type declares, with
@@ -794,13 +777,28 @@ func (t *tick) pass(p phase) {
 }
 
 // retarget is the command c's kind of instruction (hold or level) at the
-// level w.
-func (t *tick) retarget(c Command, w float64) Command {
+// level w, under the limit ceilW.
+func (t *tick) retarget(c Command, w, ceilW float64) Command {
 	if c.Keep() {
-		return t.k.hold(w)
+		return holdAt(t.k, w, ceilW)
 	}
-	return t.k.command(w)
+	return commandAt(t.k, w, ceilW)
 }
+
+// noCeiling is the ceiling of a command no limit or protection applies to.
+var noCeiling = math.Inf(1)
+
+// issue is the one command check, applied once in shared code to every command
+// a controller's command or hold gives, under the limit or protection ceilW
+// that applied to it ([Levels.Settle], DEC-CORE-PER-KIND-CONTROLLER). The
+// controller's command and hold are called only here.
+func issue(k controller, c Command, ceilW float64) Command { return k.levels().Settle(c, ceilW) }
+
+// commandAt is the kind's command to run at w, checked under ceilW.
+func commandAt(k controller, w, ceilW float64) Command { return issue(k, k.command(w), ceilW) }
+
+// holdAt is the kind's hold at w, checked under ceilW.
+func holdAt(k controller, w, ceilW float64) Command { return issue(k, k.hold(w), ceilW) }
 
 // changed reports whether the decision d changes what was sent: a change, the
 // first command after a lost stretch, or a resume.
@@ -884,7 +882,8 @@ func (t *tick) observe() {
 		// no longer holds, so it does not hold either.
 		next.ReducedAt, next.Alternative = time.Time{}, false
 	}
-	t.k.observe(t)
+	t.k.observe(observeCtx{in: t.in, prev: t.prev, cmdW: t.cmdW, lapsed: t.lapsed, drawFresh: t.drawFresh, now: t.now,
+		control: &t.next.Control, advance: t.advanceWindow})
 	switch {
 	case t.siteFresh && t.drawFresh:
 		next.StaleSince = time.Time{}
@@ -899,11 +898,12 @@ func (t *tick) observe() {
 // draw that entitles import (DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED); the
 // kind's controller says what it commanded and how far back the window must
 // reach.
-func (t *tick) advanceWindow(commanded func(time.Time) site.Commands, keep time.Duration) {
+func (t *tick) advanceWindow(commanded func(time.Time) site.Commands, keep time.Duration) site.Window {
 	cfg, in, now := t.cfg, t.in, t.now
 	sin := in.Site
 	sin.Offer = site.Offer{Charging: cfg.Site.Offered(in.BatteryThreshold, in.Site.SoC, now), GuaranteedW: cfg.guaranteedDraw(in)}
 	t.next.Window = site.NextWindow(cfg.Site, t.prev.Window, t.next.Run, sin, in.LoadDraw, cfg.Load.Draw, commanded, keep, now)
+	return t.next.Window
 }
 
 // protection brings the protection state up to the tick's observation, and
@@ -984,9 +984,9 @@ func (t *tick) propose() {
 	p.on = p.found || p.cmdW > 0
 	switch {
 	case t.in.Fault: // OBL-SAFETY-001.C13: stopped
-		p.d = Decision{Command: t.k.command(0), Binding: bindingOfRule(ruleFault)}
+		p.d = Decision{Command: commandAt(t.k, 0, noCeiling), Binding: bindingOfRule(ruleFault)}
 	case !t.in.Available:
-		p.d = Decision{Command: t.k.command(0), Binding: bindingOfRule(ruleUnavailable)}
+		p.d = Decision{Command: commandAt(t.k, 0, noCeiling), Binding: bindingOfRule(ruleUnavailable)}
 	default:
 		p.d = decideAvailable(t.cfg, t.k, t.in, p.cmdW, p.found, &p.next, t.siteFresh, t.drawFresh, t.now)
 	}
@@ -1001,9 +1001,9 @@ func (t *tick) propose() {
 func (t *tick) gate() {
 	p := &t.p
 	if w, keep, held := t.cfg.gate(p.next.Protect, p.on, p.cmdW, p.d.Command.W(), t.now); held {
-		p.d.Command, p.d.Binding = t.k.command(w), bindingOfRule(ruleProtection)
+		p.d.Command, p.d.Binding = commandAt(t.k, w, w), bindingOfRule(ruleProtection)
 		if keep {
-			p.d.Command = t.k.hold(w)
+			p.d.Command = holdAt(t.k, w, w)
 		}
 		if !(t.siteFresh && t.drawFresh) {
 			p.d.Binding = bindingOfRule(ruleStale)
@@ -1041,7 +1041,7 @@ func (t *tick) reduceForLimit() {
 	if p.limited {
 		switch {
 		case p.limitW < p.d.Command.W():
-			p.d.Command, p.d.Binding = t.k.command(p.limitW), bindingOfRule(ruleLimitReduction)
+			p.d.Command, p.d.Binding = commandAt(t.k, p.limitW, p.limitW), bindingOfRule(ruleLimitReduction)
 		case p.limitW == p.d.Command.W() && namedOverTie(ruleLimitReduction, p.d.Binding):
 			p.d.Binding = bindingOfRule(ruleLimitReduction)
 		}
@@ -1072,7 +1072,11 @@ func (t *tick) liftToFloor() {
 		lifted = math.Min(lifted, p.limitW)
 	}
 	if lifted > p.d.Command.W() {
-		p.d.Command = t.retarget(p.d.Command, lifted)
+		ceilW := noCeiling
+		if p.limited {
+			ceilW = p.limitW
+		}
+		p.d.Command = t.retarget(p.d.Command, lifted, ceilW)
 	}
 }
 
@@ -1082,7 +1086,7 @@ func (t *tick) liftToFloor() {
 func (t *tick) clampToStanding() {
 	p := &t.p
 	if t.left && !t.resumed {
-		p.d.Command = t.retarget(p.d.Command, math.Min(p.d.Command.W(), t.standW))
+		p.d.Command = t.retarget(p.d.Command, math.Min(p.d.Command.W(), t.standW), noCeiling)
 	}
 }
 
@@ -1112,11 +1116,9 @@ func (t *tick) record() {
 	if t.passed != nil {
 		d.Command = *t.passed // what the load received
 	}
-	if !d.Command.fits(t.k.kind()) {
-		// A command the load's kind does not give is a defect caught by test;
-		// in the field the load is off.
-		d.Command = t.k.command(0)
-	}
+	// What the load received is checked as every command is: one its kind
+	// cannot give is lowered or off, never taken as in force.
+	d.Command = t.k.levels().Settle(d.Command, noCeiling)
 	d.Reports = t.reports
 	// A load whose run state is unknown may run: a command to off stops it.
 	// A stop the core commands to a load that has stopped by itself is no
@@ -1147,7 +1149,8 @@ func (t *tick) record() {
 	if next.Alternative {
 		next.Protect = next.Protect.Enforced(cfg.Load.Protections, now)
 	}
-	t.k.record(t, d)
+	t.k.record(recordCtx{d: d, cmdW: t.cmdW, lapsed: t.lapsed, changed: t.changed(d), prevKeep: t.prev.Command.Keep(),
+		now: now, control: &next.Control})
 	if t.changed(d) {
 		next.SentAt = now
 	}
@@ -1419,7 +1422,7 @@ func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRun
 	// configured, only whole steps of it, rounded down, and never below the
 	// floor of a load that runs.
 	w = k.quantize(w)
-	d := Decision{Command: k.command(w), Binding: base.binding}
+	d := Decision{Command: commandAt(k, w, noCeiling), Binding: base.binding}
 	// The first entry of the table that gives the command names it. Stale
 	// data, a hard limit, and the safety holds at the floor are named over a
 	// request: a forced run is held there too.
@@ -1448,7 +1451,7 @@ func decideAvailable(cfg Config, k controller, in Inputs, cmdW float64, foundRun
 	// surplus alone.
 	if !(cmdW > 0) && w > 0 && req.Kind == RequestNone && !(allowanceW >= cfg.Load.FloorW) &&
 		!next.AutoStoppedAt.IsZero() && now.Sub(next.AutoStoppedAt) < cfg.MinOffHold {
-		d.Command, d.Binding = k.command(0), bindingOfRule(ruleMinOffHold)
+		d.Command, d.Binding = commandAt(k, 0, noCeiling), bindingOfRule(ruleMinOffHold)
 	}
 	return d
 }

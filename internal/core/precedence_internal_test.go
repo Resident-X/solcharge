@@ -13,15 +13,11 @@ import (
 
 var t0 = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 
-// kindLimits are every kind's limit numbers, the registry the table is checked
-// against; a kind adds its own here.
-var kindLimits = map[Kind][]limitKey{
-	KindContinuous: func() (keys []limitKey) {
-		for _, l := range continuous.Limits() {
-			keys = append(keys, continuousLimit(l))
-		}
-		return keys
-	}(),
+// kindLimits are every kind's limit numbers, taken from each kind's own
+// controller, the registry the table is checked against.
+func kindLimits() map[Kind][]limitKey {
+	cfg := testCfg()
+	return map[Kind][]limitKey{KindContinuous: cfg.controllerFor(cfg.Control).limits()}
 }
 
 // testCfg is a continuous-shaped configuration with a 1400 W floor and a
@@ -84,6 +80,7 @@ func TestEveryRuleHasAnEntryAndUnnamedOverridesAreLimitsPhase(t *testing.T) {
 // entry, every controller entry belongs to a limit of a kind, and one with no
 // entry is refused loudly.
 func TestEveryControllerLimitHasABinding(t *testing.T) {
+	kindLimits := kindLimits()
 	for kind, keys := range kindLimits {
 		for _, key := range keys {
 			if b := limitBinding(key); b == "" || !slices.Contains(Bindings(), b) {
@@ -212,24 +209,37 @@ type stubController struct {
 	// wrong makes it give a level whatever its kind, to show a command its
 	// kind does not give is refused.
 	wrong bool
+	// onW is the on draw of the stub as an on/off kind; 2000 W where zero.
+	onW float64
 	// liftW is the level it lifts a command to run to, as the floor does.
 	liftW float64
 }
 
-func (s stubController) kind() Kind { return s.asKind }
-func (stubController) observe(t *tick) {
-	t.advanceWindow(func(time.Time) site.Commands { return site.Commands{} }, 0)
+func (s stubController) kind() Kind     { return s.asKind }
+func (s stubController) levels() Levels { return Levels{Kind: s.asKind, OnW: s.onDraw()} }
+
+// onDraw is the stub's on draw, 2000 W unless set.
+func (s stubController) onDraw() float64 {
+	if s.onW > 0 {
+		return s.onW
+	}
+	return 2000
+}
+
+func (s stubController) limits() []limitKey { return nil }
+func (stubController) observe(c observeCtx) {
+	c.advance(func(time.Time) site.Commands { return site.Commands{} }, 0)
 }
 func (s stubController) propose(proposeCtx) kindProposal { return s.p }
 func (s stubController) command(w float64) Command {
 	if s.asKind == KindOnOff && !s.wrong {
-		return OnOff(w > 0, 2000)
+		return s.levels().OnOff(w > 0)
 	}
 	return Level(w)
 }
 func (stubController) hold(w float64) Command         { return Hold(w) }
 func (s stubController) settle(w float64) float64     { return max(w, s.liftW) }
-func (stubController) record(*tick, Decision)         {}
+func (stubController) record(recordCtx)               {}
 func (stubController) lost(*State)                    {}
 func (stubController) requestLevel(g float64) float64 { return g }
 func (stubController) quantize(w float64) float64     { return w }
@@ -336,7 +346,7 @@ func TestACommandOfTheWrongKindIsRefusedToOff(t *testing.T) {
 	cfg.ImportLimitW = 0
 	good := stubController{asKind: KindOnOff, p: kindProposal{base: rule{on: true, w: 2000, binding: BindingLatest}}}
 	d, _ := cfg.decideWith(good, freshAt(t0, -3000, 0), State{}, t0, nil)
-	if d.Command != OnOff(true, 2000) {
+	if d.Command != good.levels().OnOff(true) {
 		t.Fatalf("the on/off controller's command decided %v, want on at its draw", d.Command)
 	}
 	bad := good

@@ -48,6 +48,31 @@ type proposeCtx struct {
 	now                  time.Time
 }
 
+// observeCtx is the part of the tick a controller observes on: what it reads,
+// the kind's own state it writes, and the one shared step it may ask for.
+type observeCtx struct {
+	in        Inputs
+	prev      State
+	cmdW      float64
+	lapsed    bool
+	drawFresh bool
+	now       time.Time
+	control   *continuous.State
+	advance   func(commanded func(time.Time) site.Commands, keep time.Duration) site.Window
+}
+
+// recordCtx is the part of the tick a controller records on: the decision, the
+// command in force before it, and the kind's own state it writes.
+type recordCtx struct {
+	d        Decision
+	cmdW     float64
+	lapsed   bool
+	changed  bool
+	prevKeep bool
+	now      time.Time
+	control  *continuous.State
+}
+
 // controller is what a load kind supplies (DEC-CORE-PER-KIND-CONTROLLER): it
 // proposes a command and the binding that set it, builds its kind's
 // instructions, and keeps its own state in step with the tick. It is the only
@@ -56,9 +81,17 @@ type proposeCtx struct {
 // the import limit and accounting) run once in shared code and are not here.
 type controller interface {
 	kind() Kind
+	// levels is what the kind can be commanded at. Every command the
+	// controller's command or hold gives is checked against it, once, in
+	// shared code ([issue]); a result that fails the check is lowered, or off,
+	// and is a defect caught by test.
+	levels() Levels
+	// limits are the limits the kind's controller reports, each of which has a
+	// binding in the precedence table.
+	limits() []limitKey
 	// observe brings the kind's own state up to the tick, and has the shared
-	// code advance the site window ([tick.advanceWindow]).
-	observe(t *tick)
+	// code advance the site window (observeCtx.advance).
+	observe(c observeCtx)
 	// propose is the kind's proposal for an available load.
 	propose(c proposeCtx) kindProposal
 	// command is the kind's instruction to run at the level w, off at zero;
@@ -69,7 +102,7 @@ type controller interface {
 	// runs (DEC-RUNNING-LOAD-NEVER-BELOW-FLOOR); w itself where it is not.
 	settle(w float64) float64
 	// record keeps the kind's state for the command decided.
-	record(t *tick, d Decision)
+	record(c recordCtx)
 	// lost keeps it for a lost link.
 	lost(next *State)
 	// requestLevel is the level a forced run at guaranteed draw g is held at,
@@ -81,6 +114,9 @@ type controller interface {
 // controllerFor is the controller of the load's kind. A kind with no
 // controller is a defect caught by test, never a silently continuous load.
 func (cfg Config) controllerFor(ctl continuous.Config) controller {
+	if err := cfg.CheckKind(); err != nil {
+		panic("core: " + err.Error())
+	}
 	switch cfg.Kind {
 	case KindContinuous:
 		return continuousController{cfg: cfg, ctl: ctl}
@@ -106,8 +142,16 @@ type continuousController struct {
 
 func (continuousController) kind() Kind { return KindContinuous }
 
-func (k continuousController) observe(t *tick) {
-	next := &t.next
+func (k continuousController) levels() Levels { return k.cfg.Levels() }
+
+func (continuousController) limits() (keys []limitKey) {
+	for _, l := range continuous.Limits() {
+		keys = append(keys, continuousLimit(l))
+	}
+	return keys
+}
+
+func (k continuousController) observe(c observeCtx) {
 	// REQ-IMPORT-CUT-001.C3: a command to run of the core's
 	// holds at the load: not on the tick its link returns (the device's
 	// fail-safe commanded it while lost) and not under a kept command. Only
@@ -116,10 +160,10 @@ func (k continuousController) observe(t *tick) {
 	// tolerance does, judged by [continuous.State.Observe] from the
 	// measurement alone, never from a run state or a floor
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-	holds := t.cmdW > 0 && !t.lapsed && !t.prev.Command.Keep()
-	next.Control = t.prev.Control.Observe(k.ctl, t.cmdW, t.in.LoadDraw, t.drawFresh, holds, t.now)
-	t.advanceWindow(func(at time.Time) site.Commands { return next.Control.Commanded(k.ctl, at) }, k.ctl.Keep())
-	next.Control = next.Control.Settle(k.ctl, next.Window, t.now)
+	holds := c.cmdW > 0 && !c.lapsed && !c.prev.Command.Keep()
+	*c.control = c.prev.Control.Observe(k.ctl, c.cmdW, c.in.LoadDraw, c.drawFresh, holds, c.now)
+	w := c.advance(func(at time.Time) site.Commands { return c.control.Commanded(k.ctl, at) }, k.ctl.Keep())
+	*c.control = c.control.Settle(k.ctl, w, c.now)
 }
 
 func (k continuousController) propose(c proposeCtx) kindProposal {
@@ -164,21 +208,20 @@ func (k continuousController) settle(w float64) float64 {
 	return w
 }
 
-func (k continuousController) record(t *tick, d Decision) {
-	next := &t.next
-	if !(d.Command.W() > 0) {
-		next.Control = next.Control.Stopped()
+func (k continuousController) record(c recordCtx) {
+	if !(c.d.Command.W() > 0) {
+		*c.control = c.control.Stopped()
 	}
-	if t.changed(d) {
+	if c.changed {
 		// A return after a lost link and a change from a kept command are each
 		// from no command to run of the core's, so [continuous.State.Changed]
 		// forgets the load's usual excess on them as on every other start
 		// (REQ-IMPORT-CUT-001.C3).
-		fromW := t.cmdW
-		if t.lapsed || t.prev.Command.Keep() {
+		fromW := c.cmdW
+		if c.lapsed || c.prevKeep {
 			fromW = 0
 		}
-		next.Control = next.Control.Changed(k.ctl, t.now, fromW, d.Command.W())
+		*c.control = c.control.Changed(k.ctl, c.now, fromW, c.d.Command.W())
 	}
 }
 

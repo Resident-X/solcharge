@@ -8,6 +8,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -184,18 +185,22 @@ func TestCommandKinds(t *testing.T) {
 		want float64
 	}{
 		{load.Command{Kind: load.Level, W: 2300}, 2300},
-		{load.Command{Kind: load.OnOff, W: 2300}, 2300},
+		{load.Command{Kind: load.OnOff, W: onW}, onW},
 		{load.Command{Kind: load.OnOff}, 0},
 		{load.Command{Kind: load.Keep, W: floorW}, floorW},
 		{load.Command{Kind: load.None}, 0},
 	} {
 		m := loadtest.New(report(0, t0))
-		p := passOne(t, gate(t, in, m), m, control, c.cmd, grid(-4000, t0), covered, t0)
+		f := gate(t, in, m)
+		if c.cmd.Kind == load.OnOff {
+			load.ShapeAs(f, onOffShape(floorW))
+		}
+		p := passOne(t, f, m, control, c.cmd, grid(-4000, t0), covered, t0)
 		if p.Command().Kind != c.cmd.Kind || p.Command().W != c.want {
 			t.Errorf("issued %+v: passed %+v", c.cmd, p.Command())
 		}
 		if c.cmd.Kind != load.OnOff {
-			if back := load.FromCore(c.cmd.Core()); back != c.cmd {
+			if back := load.FromCore(c.cmd.Core(core.Levels{})); back != c.cmd {
 				t.Errorf("%+v does not map onto the core's command and back: %+v", c.cmd, back)
 			}
 		}

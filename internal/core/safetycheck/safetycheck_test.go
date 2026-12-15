@@ -1481,3 +1481,40 @@ func TestRaiseOnStaleBatteryFails(t *testing.T) {
 		})
 	}
 }
+
+// DEC-CORE-PER-KIND-CONTROLLER: the check learns the kind's level set from the
+// configuration alone: an on/off load is judged against its on draw, not
+// through the core's own check.
+func TestOnOffCommandsAreJudgedAgainstTheConfiguredOnDraw(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.Kind, cfg.Load.OnW, cfg.Load.FloorW = core.KindOnOff, 2000, 2000
+	cfg.Control.FloorW = 2000
+	on := core.Levels{Kind: core.KindOnOff, OnW: 2000}
+	for _, c := range []struct {
+		name string
+		cmd  core.Command
+		bad  bool
+	}{
+		{"on at its draw", on.OnOff(true), false},
+		{"off", on.OnOff(false), false},
+		{"a hold at its draw", core.Hold(2000), false},
+		{"a level", core.Level(2000), true},
+		{"on at another draw", core.Levels{Kind: core.KindOnOff, OnW: 1500}.OnOff(true), true},
+		{"a hold between off and on", core.Hold(1400), true},
+	} {
+		rec := &recorder{}
+		New(rec).Judge(cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), c.cmd)
+		got := false
+		for _, e := range rec.errs {
+			got = got || strings.Contains(e, "on/off")
+		}
+		if got != c.bad {
+			t.Errorf("%s: judged bad %v (%v), want %v", c.name, got, rec.errs, c.bad)
+		}
+	}
+	rec := &recorder{}
+	New(rec).Judge(coretest.Cfg, coretest.Fresh(coretest.At(0)), coretest.At(0), on.OnOff(true))
+	if len(rec.errs) == 0 || !strings.Contains(strings.Join(rec.errs, ""), "on/off") {
+		t.Errorf("an on/off instruction to a continuous load was not flagged: %v", rec.errs)
+	}
+}

@@ -405,6 +405,25 @@ func (c *Check) limits(cfg core.Config, in core.Inputs, now time.Time, cmd core.
 	if cmd.W() > cfg.Control.MaxW {
 		out = append(out, fmt.Sprintf("is above the load's configured maximum draw of %v W", cfg.Control.MaxW))
 	}
+	// DEC-CORE-PER-KIND-CONTROLLER: a command is one its load's kind can give,
+	// judged from the configuration alone, not through the core's own check:
+	// an on/off load is given an on/off instruction or a hold at off or its on
+	// draw, nothing between, and a continuous load no on/off instruction.
+	if !cmd.None() {
+		switch cfg.Kind {
+		case core.KindOnOff:
+			if !(cfg.Load.OnW > 0) || cfg.Load.FloorW != cfg.Load.OnW {
+				out = append(out, "is for an on/off load whose floor is not its on draw")
+			}
+			if (cmd.W() != 0 && cmd.W() != cfg.Load.OnW) || !(cmd.IsOnOff() || cmd.Keep()) {
+				out = append(out, fmt.Sprintf("is not off or the on/off load's on draw of %v W as an on/off instruction or a hold", cfg.Load.OnW))
+			}
+		default:
+			if cmd.IsOnOff() {
+				out = append(out, "is an on/off instruction to a continuous load")
+			}
+		}
+	}
 	g := in.Site.Grid
 	gridFresh := stale(g, cfg.Site.Grid, now) == ""
 	// REQ-CAP-REDUCTION-001.C1: import may stay above the site's import limit
