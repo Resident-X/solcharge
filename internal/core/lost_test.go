@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -85,7 +86,9 @@ func TestLostLoadDetectedWithinBoundAndCounted(t *testing.T) {
 			continue
 		}
 		// The core last commanded the load 25 s after the last report.
-		wantW := lastW
+		// Inside the window it is counted at the higher of its last command and
+		// the draw it measures (3000 W here), never below what it draws.
+		wantW := math.Max(lastW, 3000)
 		if now.Sub(last.Add(25*time.Second)) >= cfg.Load.FailSafeTime {
 			wantW = cfg.Load.FailSafeW
 		}

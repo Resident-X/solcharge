@@ -398,7 +398,9 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 			ld.DrawW = max(r.Draw.Value, 0)
 		}
 		in := p.in
-		ld.TakesSpare = in.Available && !in.Fault && !in.Satisfied && !p.cfg.Lost(in, now) &&
+		reducible := p.cfg.Reducible(in, now)
+		ld.CannotReduce = !reducible
+		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
 		if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
 			ld.HeldBy = core.HoldWords(*h, now)

@@ -47,6 +47,9 @@ type Load struct {
 	// holds the load as it is and until when: a load that is off cannot be
 	// started, one that runs cannot be stopped.
 	HeldBy string
+	// CannotReduce is set for a load that cannot be lowered now (lost,
+	// unavailable or faulted): a reduction never waits for it.
+	CannotReduce bool
 }
 
 // running is whether the load runs or is commanded to.
@@ -434,17 +437,21 @@ func raiseOrder(loads []Load, byRank []int) []int {
 // reduceOrder marks which loads an import cut or peak-cap reduction may lower
 // now: surplus-drawn power before guaranteed draw, and within each the
 // lowest-ranked demand's load first; a load that cannot be reduced now (a
-// protection holds it, or it draws nothing) is not the one waited for.
+// protection holds it, it draws nothing, or it is lost, unavailable or faulted)
+// is not the one waited for.
 func reduceOrder(loads []Load, byRank []int, gs []Grant) {
 	tiers := []func(Load) bool{
 		func(l Load) bool { return l.CmdW > math.Max(l.FloorW, l.GuaranteedW) }, // surplus-drawn power above its floor
 		func(l Load) bool { return l.CmdW > l.GuaranteedW },                     // surplus-drawn power at its floor
 		func(l Load) bool { return l.CmdW > 0 },                                 // guaranteed draw
 	}
+	// reducible is whether the tier's load can be lowered now: the core acts
+	// on a reduction of it, and no protection holds it where it is.
+	reducible := func(l Load) bool { return !l.CannotReduce && (l.HeldBy == "" || l.CmdW > l.FloorW) }
 	for _, in := range tiers {
 		low := 0
 		for _, i := range byRank {
-			if l := loads[i]; in(l) && (l.HeldBy == "" || l.CmdW > l.FloorW) && l.Rank > low {
+			if l := loads[i]; in(l) && reducible(l) && l.Rank > low {
 				low = l.Rank
 			}
 		}
@@ -452,7 +459,7 @@ func reduceOrder(loads []Load, byRank []int, gs []Grant) {
 			continue
 		}
 		for _, i := range byRank {
-			if l := loads[i]; in(l) && (l.HeldBy == "" || l.CmdW > l.FloorW) && l.Rank == low {
+			if l := loads[i]; in(l) && reducible(l) && l.Rank == low {
 				gs[i].Reduce = true
 			}
 		}

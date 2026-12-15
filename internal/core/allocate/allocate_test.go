@@ -314,3 +314,70 @@ func TestAllowanceIsNotBorrowedBySurplusOnlyLoad(t *testing.T) {
 	ceil(t, r, 0, 0)
 	ceil(t, r, 1, 1500)
 }
+
+// REQ-CAP-REDUCTION-001.C2, REQ-CAP-REDUCTION-001.C3,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a reduction waits only for a
+// load that can be lowered now. Whichever tier the lowest-ranked load's draw
+// falls in (surplus-drawn above its floor, surplus-drawn at its floor,
+// guaranteed draw), a load that cannot be reduced is not the one waited for, and
+// the next reducible rank above reduces; the decision is the same on every
+// repeat of the same loads.
+func TestReductionNeverWaitsForALoadThatCannotBeReduced(t *testing.T) {
+	reduce := func(loads ...allocate.Load) []bool {
+		r1 := alloc(0, loads...)
+		r2 := alloc(0, loads...)
+		var out []bool
+		for i, g := range r1.Grants {
+			if g.Reduce != r2.Grants[i].Reduce {
+				t.Errorf("a repeat on the same loads changes load %d's reduction", i)
+			}
+			out = append(out, g.Reduce)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		tier func(*allocate.Load)
+	}{
+		{"surplus-drawn above its floor", func(l *allocate.Load) { l.CmdW = 3000 }},
+		{"surplus-drawn at its floor", func(l *allocate.Load) { l.CmdW = 1400 }},
+		{"guaranteed draw", func(l *allocate.Load) { l.CmdW, l.GuaranteedW = 1400, 1400 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			high, low := ev("high", 1), ev("low", 2)
+			c.tier(&high)
+			c.tier(&low)
+			if got := reduce(high, low); got[0] || !got[1] {
+				t.Errorf("both reducible: %v, want only the lowest-ranked load", got)
+			}
+			low.CannotReduce = true // lost, unavailable or faulted, at its last command
+			if got := reduce(high, low); !got[0] {
+				t.Errorf("the lowest-ranked load cannot be reduced: %v, want the higher rank to reduce", got)
+			}
+		})
+	}
+	// Nothing that draws can be reduced: nobody waits.
+	high, low := ev("high", 1), ev("low", 2)
+	high.CmdW, low.CmdW = 3000, 3000
+	high.CannotReduce, low.CannotReduce = true, true
+	if got := reduce(high, low); !got[0] || !got[1] {
+		t.Errorf("no load can be reduced: %v, want none waited for", got)
+	}
+}
+
+// REQ-CAP-REDUCTION-001.C3: near-miss and boundary of a protection hold. The
+// lowest-ranked load held at its floor cannot be lowered, so the rank above
+// reduces; one watt above its floor it can be, and it is the one waited for.
+func TestReductionWaitsForAHeldLoadOnlyAboveItsFloor(t *testing.T) {
+	high, low := ev("high", 1), ev("low", 2)
+	high.CmdW = 3000
+	low.HeldBy = "is held by a protection"
+	low.CmdW = low.FloorW
+	if r := alloc(0, high, low); !r.Grants[0].Reduce || r.Grants[1].Reduce {
+		t.Errorf("held at its floor: reduce %v %v, want the higher rank", r.Grants[0].Reduce, r.Grants[1].Reduce)
+	}
+	low.CmdW = low.FloorW + 1
+	if r := alloc(0, high, low); r.Grants[0].Reduce || !r.Grants[1].Reduce {
+		t.Errorf("held one watt above its floor: reduce %v %v, want the lowest rank", r.Grants[0].Reduce, r.Grants[1].Reduce)
+	}
+}

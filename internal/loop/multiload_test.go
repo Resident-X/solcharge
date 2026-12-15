@@ -53,7 +53,13 @@ type pair struct {
 // standing policy (demands, forced runs, then the priority list) and builds the loop over it.
 func newPair(t *testing.T, demands, forced, priority string) *pair {
 	t.Helper()
-	text := fixture + van + "standing_policy:\n  demands:\n" + demands + forced + "  priority:\n" + priority
+	return newPairOn(t, fixture+van, demands, forced, priority)
+}
+
+// newPairOn is newPair on the installation text given for the site and both loads.
+func newPairOn(t *testing.T, base, demands, forced, priority string) *pair {
+	t.Helper()
+	text := base + "standing_policy:\n  demands:\n" + demands + forced + "  priority:\n" + priority
 	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())

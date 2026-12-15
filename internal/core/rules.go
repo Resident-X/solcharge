@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/protect"
@@ -155,6 +156,46 @@ type Record struct {
 	Lost    bool
 	// Link is the latest link establishment the record has seen the load on.
 	Link time.Time
+}
+
+// LostCount is the draw a lost load is counted at against the site's hard limit,
+// the one rule the decision step and the gate both count it by
+// (REQ-LOST-LOAD-001, REQ-LOST-LOAD-001.C2). Its fail-safe time runs from
+// anchor: when the load was last commanded, or, where no command is known (it
+// was found lost before any, or the daemon restarted with it lost), from when it
+// was first seen lost. Until that time has passed it is counted at the higher
+// of its last command and its latest plausible measured draw, and at the
+// highest it may draw (its ceiling) where it has neither; from then at its
+// declared fail-safe draw.
+func (cfg Config) LostCount(lastCmdW float64, commandKnown bool, anchor time.Time, measuredW float64, measured bool, now time.Time) float64 {
+	if !(now.Sub(anchor) < cfg.Load.FailSafeTime) {
+		return cfg.Load.FailSafeW
+	}
+	if !commandKnown && !measured {
+		return cfg.CeilingW()
+	}
+	w := lastCmdW
+	if measured {
+		w = math.Max(w, measuredW)
+	}
+	return w
+}
+
+// PlausibleDraw is the load's latest plausible measured draw, fresh or not:
+// received by now and within the load's declared draw bounds.
+func (cfg Config) PlausibleDraw(r site.Reading, now time.Time) (float64, bool) {
+	if r.Received.IsZero() || r.Received.After(now) || r.Value < cfg.Load.Draw.Min || r.Value > cfg.Load.Draw.Max {
+		return 0, false
+	}
+	return r.Value, true
+}
+
+// Reducible reports whether the load can be lowered now: it is available,
+// not faulted and not lost, the terms on which the decision step acts on a
+// reduction of it. The allocator never waits on a load that is not
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME, REQ-CAP-REDUCTION-001.C2).
+func (cfg Config) Reducible(in Inputs, now time.Time) bool {
+	return in.Available && !in.Fault && !cfg.lost(in, now)
 }
 
 // Relinked reports whether a load seen last on the link established at seen

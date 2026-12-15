@@ -943,13 +943,13 @@ func (t *tick) observe() {
 		t.k = cfg.controllerFor(ctl)
 	}
 	if Relinked(prev.Link, in.Link) {
-		t.d, t.next = cfg.decideLost(t.k, prev, now)
+		t.d, t.next = cfg.decideLost(t.k, in, prev, now)
 		t.next.Link, t.next.Run, t.next.Window = in.Link, site.Run{}, site.Window{}
 		t.done = true
 		return
 	}
 	if cfg.lost(in, now) {
-		t.d, t.next = cfg.decideLost(t.k, prev, now)
+		t.d, t.next = cfg.decideLost(t.k, in, prev, now)
 		t.done = true
 		return
 	}
@@ -1325,11 +1325,9 @@ func (cfg Config) lost(in Inputs, now time.Time) bool {
 
 // decideLost is the decision for a lost load: it is not commanded, and its
 // other inputs are ignored, so it keeps its last known availability and its
-// session. It is counted at its last command until its declared fail-safe
-// time has passed since the core last commanded it, and at its declared
-// fail-safe draw after that. Once it reports again it resumes at no more than
+// session. It is counted by [Config.LostCount]. Once it reports again it resumes at no more than
 // its floor ([State.Restart]).
-func (cfg Config) decideLost(k controller, prev State, now time.Time) (Decision, State) {
+func (cfg Config) decideLost(k controller, in Inputs, prev State, now time.Time) (Decision, State) {
 	next := prev
 	if next.LostSince.IsZero() {
 		next.LostSince = now
@@ -1339,10 +1337,14 @@ func (cfg Config) decideLost(k controller, prev State, now time.Time) (Decision,
 	}
 	next.Restart = BindingLost
 	k.lost(&next)
-	counted := prev.Command.W()
-	if !(now.Sub(prev.CommandedAt) < cfg.Load.FailSafeTime) {
-		counted = cfg.Load.FailSafeW
+	// REQ-LOST-LOAD-001.C2: the shared lost-load count ([Config.LostCount]); a
+	// load never commanded is timed from when it was first seen lost.
+	anchor, known := prev.CommandedAt, !prev.CommandedAt.IsZero()
+	if !known {
+		anchor = next.LostSince
 	}
+	measuredW, measured := cfg.PlausibleDraw(in.LoadDraw, now)
+	counted := cfg.LostCount(prev.Command.W(), known, anchor, measuredW, measured, now)
 	next.LostCountedW = counted
 	return Decision{Command: NoCommand(), Binding: BindingLost, CountedW: counted,
 		Conditions: Conditions{Lost: true, NotResponding: prev.NotResponding}}, next
