@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Black-box scenarios for device protections, requests, self-stopped and observed device behaviour, and safety precedence
 status: active
-version: 1
+version: 2
 text: |-
-  Proves the safety precedence, configuration-only safety bounds, device protections across input sequences and restarts, stop counting, refused reductions, request promptness, self-stopped loads and observed-only-tightens clauses with positive, near-miss and boundary scenarios at the load's received command.
+  Proves the safety precedence, configuration-only safety bounds, device protections across input sequences and restarts, stop counting, refused reductions, request promptness, self-stopped loads and observed-only-tightens clauses with positive, near-miss and boundary scenarios at the load's received command. Placement: extends the existing harness adapter and generator, adding scenario files and no new seam; requests, observed reports, protections, restarts and the decision's conditions and reports are added in the adapter step, never by asserting on the core's decision; a synthetic device type supplies the alternative reduction and the sessionless load. Whichever of this leaf and its sibling for reductions builds first adds the shared peak-cap input.
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
