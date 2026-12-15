@@ -43,7 +43,11 @@ func (p *plan) next() time.Time { return p.l.Now.Add(5 * time.Second) }
 
 // set makes a request arriving in the next step.
 func (p *plan) set(r request.Request) {
-	p.book = p.book.Set(r, p.next(), p.sess)
+	b, err := p.book.Set(r, p.next(), p.sess, p.cfg.Load.Conversion())
+	if err != nil {
+		p.t.Fatalf("request refused: %v", err)
+	}
+	p.book = b
 }
 
 func (p *plan) tick() core.Decision {

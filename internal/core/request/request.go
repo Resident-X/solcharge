@@ -152,8 +152,17 @@ type Book struct {
 
 // Set adds a request made at now in the load's session, ending each earlier
 // one it conflicts with. A request made at the same instant as an earlier
-// conflicting one is the later, so it governs.
-func (b Book) Set(r Request, now time.Time, s Session) Book {
+// conflicting one is the later, so it governs. A target that cannot be
+// converted with the conversion (the one every request passes through, so a
+// capacity configured later cannot revive it) is refused with the reason, and
+// the book is unchanged, so the earlier request stays in force
+// (REQ-CHARGE-LEVEL-TARGET-001.C1).
+func (b Book) Set(r Request, now time.Time, s Session, c Conversion) (Book, error) {
+	if r.Kind == Goal {
+		if _, _, err := targetOf(r, c); err != nil {
+			return b, err
+		}
+	}
 	r.SetAt, r.Session = now, s.Start
 	var out []Request
 	for _, e := range b.reqs {
@@ -161,7 +170,7 @@ func (b Book) Set(r Request, now time.Time, s Session) Book {
 			out = append(out, e)
 		}
 	}
-	return Book{reqs: append(out, r)}
+	return Book{reqs: append(out, r)}, nil
 }
 
 // Withdraw ends the request of the kind, if any.
@@ -206,7 +215,8 @@ func (k Kind) Words() string { return kindWords[k] }
 // in the step a session ends lapses with it (REQ-ONE-OFF-LIFETIME-001.C1).
 // ended is whether the session ended at this step, and s the session after it.
 // The conversion turns a level target into energy; a level that cannot be
-// converted is no target, which the caller refused at intake.
+// converted is no target; Set refuses one, so none is held unless the
+// conversion changed after intake.
 func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View) {
 	var v View
 	var keep []Request
