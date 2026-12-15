@@ -18,6 +18,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -146,14 +147,18 @@ type Loop struct {
 	// age check, stall and timers use one value (REQ-DECISION-TIMING-001).
 	bound time.Duration
 
-	mu      sync.Mutex // one decision at a time
-	states  map[string]core.State
-	ledger  core.Ledger                              // the energy ledger, held in memory between decisions
-	conds   map[string]map[load.ConditionKind]string // each load's conditions as last reported
-	uncomm  map[string]bool                          // the loads last reported uncommissioned
-	steps   map[string]Step
-	tick    clock.Timer
-	stopped bool
+	mu     sync.Mutex // one decision at a time
+	states map[string]core.State
+	ledger core.Ledger                              // the energy ledger, held in memory between decisions
+	conds  map[string]map[load.ConditionKind]string // each load's conditions as last reported
+	uncomm map[string]bool                          // the loads last reported uncommissioned
+	steps  map[string]Step
+	alloc  allocate.State           // the allocator's memory between decisions
+	lastD  map[string]core.Decision // each load's latest decision, for what holds it
+	// requests is each load's accepted one-off request, in force until cleared.
+	requests map[string]core.Request
+	tick     clock.Timer
+	stopped  bool
 
 	// standing is each load's standing demands, and windows the record of each
 	// one's occurrences, kept in the state file across a restart
@@ -184,6 +189,8 @@ type Loop struct {
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log),
+		lastD:      map[string]core.Decision{},
+		requests:   map[string]core.Request{},
 		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
@@ -247,6 +254,23 @@ func (l *Loop) Stop() {
 // source into the decision's snapshot, never handed over here.
 func (l *Loop) Measured() { l.decide() }
 
+// request sets the accepted one-off request of the named load, in force until
+// a request of kind none clears it, and decides on it at once
+// (REQ-REQUEST-PROMPTNESS-001.C2). It is unexported on purpose: the entry that
+// accepts a request from outside, with the bounds the installation
+// configuration and the standing policy set (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION),
+// is not built yet, so only the loop's own tests reach it.
+func (l *Loop) request(name string, q core.Request) {
+	l.mu.Lock()
+	if q.Kind == core.RequestNone {
+		delete(l.requests, name)
+	} else {
+		l.requests[name] = q
+	}
+	l.mu.Unlock()
+	l.decide()
+}
+
 // Stall is the loop's latest stall, for later readers.
 func (l *Loop) Stall() Stall {
 	l.smu.Lock()
@@ -293,17 +317,30 @@ func (l *Loop) decide() {
 		l.smu.Unlock()
 	}()
 	var ps []pending
-	var issued []load.Issued
 	for _, n := range l.o.Loads.Names() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.stateOf(n, snap.Config(n))}
-		// The inputs carry the load's standing demands, and no request.
+		// The inputs carry the load's standing demands and its accepted one-off
+		// request, if any.
 		p.in = l.withStanding(n, snap, p.in, now)
-		p.d, p.next = l.steps[n].Decide(p.cfg, p.in, p.prev, now)
+		p.in.Request = l.requests[n]
 		ps = append(ps, p)
-		issued = append(issued, load.Issued{Load: n, Command: load.FromCore(p.d.Command), Binding: p.d.Binding})
-		if r, ok := snap.Report(n); ok {
-			l.conditions(n, r.Conditions)
-			l.commissioned(n, r)
+	}
+	// The cross-load allocator hands each load what it may draw before the
+	// per-load decisions, and the ledger its rank and group
+	// (DEC-LAYERED-PURE-DECISION-CORE).
+	order := l.allocate(snap, ps, now)
+	var issued []load.Issued
+	for i := range ps {
+		p := &ps[i]
+		p.d, p.next = l.steps[p.name].Decide(p.cfg, p.in, p.prev, now)
+		l.lastD[p.name] = p.d
+	}
+	l.oneChange(ps, order, now)
+	for _, p := range ps {
+		issued = append(issued, load.Issued{Load: p.name, Command: load.FromCore(p.d.Command), Binding: p.d.Binding})
+		if r, ok := snap.Report(p.name); ok {
+			l.conditions(p.name, r.Conditions)
+			l.commissioned(p.name, r)
 		}
 	}
 	l.account(snap, ps, now)
@@ -340,6 +377,100 @@ func (l *Loop) decide() {
 		return
 	}
 	l.current(now)
+}
+
+// unlisted is the rank of a load that serves no listed demand: below every
+// listed demand, in the installation's order.
+func (l *Loop) unlisted(idx int) int {
+	top := 0
+	for _, es := range l.standing {
+		for _, e := range es {
+			top = max(top, e.Rank)
+		}
+	}
+	return top + 1 + idx
+}
+
+// allocate runs the cross-load allocator over the loads and writes each load's
+// grant into its inputs, returning the order in which a start or raise may go
+// ahead. A site with one load has nothing to share, and its load is decided on
+// its own limits as it always was. The caller holds mu.
+func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
+	if len(ps) < 2 {
+		return nil
+	}
+	var draws []site.LoadDraw
+	paired := true
+	var giveWay time.Duration
+	loads := make([]allocate.Load, len(ps))
+	for i, p := range ps {
+		r, _ := snap.Report(p.name)
+		draws = append(draws, site.LoadDraw{Reading: r.Draw, Bounds: p.cfg.Load.Draw})
+		fresh := p.cfg.DrawFresh(r.Draw, now)
+		// A site measurement is used only once every load has been measured at
+		// or after it (REQ-NO-OVERSTATED-SURPLUS-001.C4).
+		if fresh && r.Draw.Received.Before(p.in.Site.Grid.Received) {
+			paired = false
+		}
+		giveWay = max(giveWay, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
+		o := p.in.Standing
+		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, FloorW: p.cfg.Load.FloorW,
+			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
+			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev)}
+		if o.Entry == "" {
+			ld.Rank, ld.Group, ld.Weight = l.unlisted(i), "", 0
+		}
+		if fresh {
+			ld.DrawW = max(r.Draw.Value, 0)
+		}
+		in := p.in
+		reducible := p.cfg.Reducible(in, now)
+		ld.CannotReduce = !reducible
+		ld.TakesSpare = reducible && !in.Satisfied &&
+			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
+		if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
+			ld.HeldBy = core.HoldWords(*h, now)
+		}
+		loads[i] = ld
+	}
+	surplus, ok := ps[0].cfg.Site.Surplus(ps[0].in.Site, draws, now)
+	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired}, loads)
+	l.alloc = st
+	for i := range ps {
+		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
+	}
+	return res.RaiseOrder
+}
+
+// oneChange lets at most one load be started or raised in a step, the first in
+// the allocator's order, so the next measurement attributes the effect to that
+// load; every other raise is held back and reported as such. Reductions are
+// never deferred (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME). The caller
+// holds mu.
+//
+// A raise or start that an accepted one-off request causes is never held, and
+// does not use the step's one change: a forced run starts without waiting for
+// any hold the system applies to its automatic behaviour
+// (REQ-REQUEST-PROMPTNESS-001.C2). It still goes through the gate, which
+// enforces every hard limit and device protection.
+func (l *Loop) oneChange(ps []pending, order []int, now time.Time) {
+	by := ""
+	for _, i := range order {
+		p := &ps[i]
+		if !(p.d.Command.W() > p.prev.Command.W()) {
+			continue
+		}
+		if p.in.Request.Kind != core.RequestNone {
+			continue
+		}
+		if by == "" {
+			by = p.name
+			continue
+		}
+		p.d = core.HeldForOneChange(p.cfg, p.d, p.prev, by)
+		p.next = core.Received(p.cfg, p.in, p.prev, now, p.d.Command)
+		l.lastD[p.name] = p.d
+	}
 }
 
 // WindowsSection is the section of the state file the energy and running time
@@ -539,8 +670,8 @@ func (l *Loop) written(err error) {
 }
 
 // account runs the core's accounting phase once over all loads, after their
-// decisions. Ranks follow the configuration's order, with no share groups,
-// until an allocator supplies them. Every load counts as one that could take
+// decisions. Ranks and share groups are the allocator's; a site with one
+// load ranks it by the configuration's order. Every load counts as one that could take
 // surplus unless its demand (or its own state) says otherwise (REQ-MISSED-SURPLUS-001.C2).
 // The caller holds mu.
 func (l *Loop) account(snap load.Snapshot, ps []pending, now time.Time) {
@@ -551,6 +682,9 @@ func (l *Loop) account(snap load.Snapshot, ps []pending, now time.Time) {
 	for i, p := range ps {
 		r, _ := snap.Report(p.name)
 		loads[i] = core.LedgerLoad{Name: p.name, Cfg: p.cfg, In: p.in, Next: p.next, Rank: i, Decision: p.d, Energy: r.Energy}
+		if p.in.Alloc.Set {
+			loads[i].Rank, loads[i].Group = p.in.Alloc.Rank, p.in.Alloc.Group
+		}
 	}
 	l.ledger = core.Account(l.ledger, ps[0].cfg.Site, ps[0].in.Site, loads, l.bound, l.o.Loads.Zone(), now)
 	l.persist(now)

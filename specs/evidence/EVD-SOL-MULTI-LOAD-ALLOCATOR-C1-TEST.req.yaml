@@ -1,0 +1,21 @@
+id: EVD-SOL-MULTI-LOAD-ALLOCATOR-C1-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-ALLOCATOR.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T18:47:05.286414Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/allocate/allocate_test.go::TestForcedRunTakesSurplusBeforeAHigherRankedSurplusOnlyDemand,TestSmallerLoadFillsInBelowTheHigherFloor,TestSurplusAHigherDemandCannotTakePassesOn,TestLoadDrawingOnItsOwnShrinksThePoolByItsMeasuredDraw,TestUnpairedPoolHoldsEveryLoadAtItsCommand,TestRaiseOrderIsGuaranteedDrawThenRank
+    - internal/core/allocation_test.go::TestAllocatorCeilingHoldsARaiseAndNamesWhatHoldsTheSurplus,TestRaiseHeldForTheOneChangeAStepKeepsTheCommandInForce
+    - internal/loop/multiload_test.go::TestSeveralLoadsAreRaisedOneAtATimeInRankOrder,TestForcedRunTakesSurplusBeforeAHigherRankedSurplusOnlyDemand
+    - internal/loop/quiet_test.go::TestFreshnessBoundOfADrawReadingDecidesThePairingAtItsBoundary
+    - internal/loop/request_test.go::TestAcceptedForcedRunIsNotHeldByAnotherLoadsRaiseThatStep,TestSurplusRaisesWithoutARequestAreHeldToOneChangeAStep,TestAcceptedForcedRunStillMeetsTheSiteHardLimit
+  artifact_version: 7b18759c09f9242f2bdf2f5093f82108c215e491
+attested_by: crun-48f9bf71ce8664e3
+links:
+  - target: SOL-MULTI-LOAD-ALLOCATOR.C1
+    type: satisfies

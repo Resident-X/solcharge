@@ -4,8 +4,8 @@ import "testing"
 
 // WithLoadAs is a copy of the installation with load i described once more
 // under name, accepted as the installation is. It is for tests of how the load
-// interface shares the site between loads, which a configuration this version
-// accepts, describing one load, cannot give. It changes no value a guard
+// interface shares the site between loads without writing a second load into a
+// file for each. It changes no value a guard
 // judges, only repeats a load the validate command accepted, and outside a
 // test binary it panics, so no running system can build one
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).

@@ -35,3 +35,12 @@ func BindAnother(p Paths, name string, d Driver) bool {
 // shape gives, for tests of a kind the installation configuration cannot yet
 // describe.
 func ShapeAs(p Paths, shape func(core.Config) core.Config) { p.Control.Interface.shaped = shape }
+
+// CountedWOf is the draw the gate last counted the named load at against the
+// site's hard limit, for tests that compare it with the decision core's count.
+func CountedWOf(p Paths, name string) float64 {
+	f := p.Control.Interface
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gate[f.byKey[name]].countedW
+}

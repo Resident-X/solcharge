@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -43,6 +44,7 @@ func (f *file) readStanding(top *section, in *Installation) {
 			}
 		}
 	}
+	f.readPriority(s, byLoad)
 	for name, entries := range byLoad {
 		i := f.loadIndex(name)
 		if err := demand.CheckSet(entries, f.limits(i)); err != nil {
@@ -52,6 +54,97 @@ func (f *file) readStanding(top *section, in *Installation) {
 	}
 	if len(byLoad) > 0 && len(s.r.problems) == 0 {
 		in.policy.Demands = byLoad
+	}
+}
+
+// readPriority reads the standing policy's one ordered priority list and gives
+// each demand and scheduled forced run its place in it: position is the
+// priority, 1 the highest, so a tie cannot arise by accident, and equal ranks
+// exist only among the members of a share group, which hold one place together
+// and may each carry a weight that shares only spare surplus
+// (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). Every entry of every
+// load is listed exactly once; one that is not, is named
+// (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) {
+	type at struct {
+		load string
+		i    int
+	}
+	where := map[string]at{}
+	for l, es := range byLoad {
+		for i, e := range es {
+			where[l+"/"+e.Name] = at{l, i}
+		}
+	}
+	listed := map[string]bool{}
+	n := s.vals["priority"]
+	if n != nil && n.Kind != yaml.SequenceNode {
+		s.r.add(n, join(s.path, "priority"), "must be a list (each entry starting with \"- \"), not %s", describe(n))
+		return
+	}
+	place := func(sec *section, group string, rank int) {
+		load, _ := sec.text("load")
+		name, _ := sec.text("demand")
+		for _, k := range []string{"load", "demand"} {
+			if !sec.has(k) {
+				sec.missing(k, "the "+k+" this place in the list is for")
+			}
+		}
+		if load == "" || name == "" {
+			return
+		}
+		w, has := where[load+"/"+name]
+		switch {
+		case !has:
+			sec.r.add(sec.at, sec.path, "%q has no demand or forced run called %q; list a name from standing_policy.demands or forced_runs", load, name)
+			return
+		case listed[load+"/"+name]:
+			sec.r.add(sec.at, sec.path, "%q of %q is listed twice; each is listed once", name, load)
+			return
+		}
+		listed[load+"/"+name] = true
+		e := &byLoad[w.load][w.i]
+		e.Rank, e.Group = rank, group
+		if sec.has("weight") {
+			if x, ok := sec.atLeast("weight", 0, true); ok {
+				e.Weight = x
+			}
+			if group == "" {
+				sec.r.add(sec.vals["weight"], join(sec.path, "weight"), "a weight is for a member of a share group: put the entry in a group, or remove the weight")
+			}
+		}
+	}
+	if n != nil {
+		for i, item := range n.Content {
+			path := fmt.Sprintf("%s[%d]", join(s.path, "priority"), i)
+			if item.Kind == yaml.MappingNode && len(item.Content) >= 2 && item.Content[0].Value == "group" {
+				g := s.r.section(item, item, path, []string{"group"})
+				gn := g.vals["group"]
+				if gn == nil || gn.Kind != yaml.SequenceNode || len(gn.Content) < 2 {
+					s.r.add(item, join(path, "group"), "a share group is a list of at least two members, each naming a load and a demand")
+					continue
+				}
+				for j, m := range gn.Content {
+					place(s.r.section(m, m, fmt.Sprintf("%s.group[%d]", path, j), priorityKeys), fmt.Sprintf("group-%d", i+1), i+1)
+				}
+				continue
+			}
+			place(s.r.section(item, item, path, priorityKeys), "", i+1)
+		}
+	}
+	if len(s.r.problems) > 0 {
+		return
+	}
+	keys := make([]string, 0, len(where))
+	for key := range where {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		if w := where[key]; !listed[key] {
+			e := byLoad[w.load][w.i]
+			s.r.add(s.at, join(s.path, "priority"), "%q of %q is not listed: every demand and forced run is listed once, in priority order, highest first", e.Name, w.load)
+		}
 	}
 }
 
@@ -91,9 +184,9 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 		s.r.add(s.vals["load"], join(s.path, "load"), "%q is not a load in this file; the loads are %s", load, f.loadNames())
 	}
 	e.Schedule = f.readSchedule(s)
-	if e.Rank, ok = s.count("rank", false); !ok && !s.has("rank") {
-		s.missing("rank", "the entry's priority against the load's others, a whole number from 1 up, 1 the highest; equal ranks are allowed")
-	}
+	// The entry's rank is its place in the standing policy's priority list,
+	// set once the list is read; the placeholder stands only for the check.
+	e.Rank = 1
 	if kind == demand.KindDemand {
 		if w, ok := s.atLeast("minimum_power_w", 0, true); ok {
 			e.MinW = w

@@ -456,3 +456,42 @@ func TestUnknownAtFreshStartHoldsFloor(t *testing.T) {
 		}
 	}
 }
+
+// REQ-LOST-LOAD-001.C2, OBL-SAFETY-001.C8: with one load lost at a high last
+// command, the gate counts it at that command until its device fail-safe time
+// has passed since it was last commanded, and at its fail-safe draw after: the
+// other load's raise to just inside the site limit passes only from the
+// fail-safe time on. Positive after the time, near-miss a second before it,
+// boundary exactly at it, and the sum exactly at the limit (30 A) passes while
+// one over (3000 W is 13 A, 33 A together) does not.
+func TestLostLoadCountsAtLastCommandUntilItsFailSafeTime(t *testing.T) {
+	const failSafe = 5 * time.Minute // the charger's declared fail-safe time
+	// A 30 A site; the car last commanded 20 A (4600 W), then lost. The charger's
+	// fail-safe draw is its floor, 6 A (1380 W).
+	for _, c := range []struct {
+		name    string
+		after   time.Duration // since the car's last command
+		vanW    float64
+		passed  float64
+		reasonW load.Reason
+	}{
+		{"before the fail-safe time, over the limit", failSafe - time.Second, 3000, 0, load.ReasonSiteHardLimit},
+		{"before the fail-safe time, exactly at the limit", failSafe - time.Second, 2300, 2300, ""},
+		{"at the fail-safe time, counted at its fail-safe draw", failSafe, 3000, 3000, ""},
+		{"after the fail-safe time, at the limit", failSafe + time.Minute, maxW, maxW, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inst := installation(t, "ocpp-charger", "30", "0").WithLoadAs(0, "van")
+			car, van := loadtest.New(report(0, t0)), loadtest.New(report(0, t0))
+			f := gate(t, inst, car, van)
+			ps := passAt(t, f, f.Control, []load.Issued{{Load: "car", Command: level(maxW)}, {Load: "van", Command: level(0)}},
+				grid(-10000, t0), covered, t0)
+			want(t, ps[0], maxW, "")
+			// The car falls silent: its report stays at t0. The van reports on.
+			now := t0.Add(c.after)
+			van.Set(func(x *load.Report) { *x = report(0, now) })
+			ps = passAt(t, f, f.Control, []load.Issued{{Load: "van", Command: level(c.vanW)}}, grid(-10000, now), covered, now)
+			want(t, ps[0], c.passed, c.reasonW)
+		})
+	}
+}

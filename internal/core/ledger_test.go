@@ -359,3 +359,55 @@ func TestLedgerTodayFollowsTheLocalDay(t *testing.T) {
 	near(t, "after midnight, today", l.Loads["car"].Today.Sum(), 20)
 	near(t, "after midnight, total", l.Loads["car"].Total.Sum(), 40)
 }
+
+// REQ-INTENDED-IMPORT-001.C2: surplus-drawn power taken while another load's
+// guaranteed draw imports is unintended import, attributed to the load drawing
+// on surplus: positive an uncovered guaranteed draw beside a surplus-drawing
+// load, near-miss the same with surplus covering both, boundary surplus exactly
+// the guaranteed draw.
+func TestLedgerSurplusDrawnPowerBesideImportingGuaranteedDrawIsUnintended(t *testing.T) {
+	g := leg{name: "g", drawW: 2000, allowanceW: 2000, rank: 0}
+	s := leg{name: "s", drawW: 1000, rank: 1}
+	// Surplus 1.5 kW covers 1.5 of g's 2 kW; 1 kW of the 1.5 kW import is
+	// beyond g's uncovered 0.5 kW and is blamed to s.
+	l := run(core.Ledger{}, t1, 10*time.Second, 1500, 0, false, g, s)
+	classesIs(t, "g", l.Loads["g"].Total, 1500, 500, 0)
+	classesIs(t, "s", l.Loads["s"].Total, 0, 0, 1000)
+	// Near-miss: surplus 3 kW covers g and s; neither imports.
+	l = run(core.Ledger{}, t1, 10*time.Second, 0, 0, false, g, s)
+	classesIs(t, "g", l.Loads["g"].Total, 2000, 0, 0)
+	classesIs(t, "s", l.Loads["s"].Total, 1000, 0, 0)
+	// Boundary: surplus exactly g's 2 kW; g is wholly covered and the 1 kW
+	// import is s's, unintended, with none of g's intended.
+	l = run(core.Ledger{}, t1, 10*time.Second, 1000, 0, false, g, s)
+	classesIs(t, "g", l.Loads["g"].Total, 2000, 0, 0)
+	classesIs(t, "s", l.Loads["s"].Total, 0, 0, 1000)
+	// The same with s the higher rank: it is still the one blamed.
+	g.rank, s.rank = 1, 0
+	l = run(core.Ledger{}, t1, 10*time.Second, 1500, 0, false, g, s)
+	classesIs(t, "s", l.Loads["s"].Total, 0, 0, 1000)
+}
+
+// REQ-INTENDED-IMPORT-001.C3: energy drawn while an entitlement was in force is
+// classed under it although the import is measured at the decision after the
+// entitlement ended: positive the forced run ends between decisions, near-miss
+// the same load never entitled, boundary the entitlement ending at the very
+// decision that measures the interval.
+func TestLedgerClassesEnergyByTheEntitlementItWasDrawnUnder(t *testing.T) {
+	at := func(now time.Time, forcedW float64) (site.Config, site.Inputs, []core.LedgerLoad) {
+		return tickOf(now, 2000, 0, false, leg{name: "car", drawW: 2000, forcedW: forcedW, rank: 0})
+	}
+	account := func(forcedBefore, forcedAfter float64) core.Ledger {
+		sc, si, ls := at(t1.Add(-10*time.Second), forcedBefore)
+		l := core.Account(core.Ledger{}, sc, si, ls, time.Minute, time.UTC, t1.Add(-10*time.Second))
+		sc, si, ls = at(t1, forcedAfter)
+		return core.Account(l, sc, si, ls, time.Minute, time.UTC, t1)
+	}
+	// The run ended at this decision (no forced power now); the interval it
+	// measures was drawn under the run, all 2 kW of it imported on no surplus.
+	classesIs(t, "entitled then", account(2000, 0).Loads["car"].Total, 0, 2000, 0)
+	// Near-miss: never entitled, the same import is unintended.
+	classesIs(t, "never entitled", account(0, 0).Loads["car"].Total, 0, 0, 2000)
+	// Boundary: the entitlement starting at this decision does not reach back.
+	classesIs(t, "entitled only now", account(0, 2000).Loads["car"].Total, 0, 0, 2000)
+}
