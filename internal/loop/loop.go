@@ -143,16 +143,18 @@ type Loop struct {
 	// age check, stall and timers use one value (REQ-DECISION-TIMING-001).
 	bound time.Duration
 
-	mu      sync.Mutex // one decision at a time
-	states  map[string]core.State
-	ledger  core.Ledger                              // the energy ledger, held in memory between decisions
-	conds   map[string]map[load.ConditionKind]string // each load's conditions as last reported
-	uncomm  map[string]bool                          // the loads last reported uncommissioned
-	steps   map[string]Step
-	alloc   allocate.State           // the allocator's memory between decisions
-	lastD   map[string]core.Decision // each load's latest decision, for what holds it
-	tick    clock.Timer
-	stopped bool
+	mu     sync.Mutex // one decision at a time
+	states map[string]core.State
+	ledger core.Ledger                              // the energy ledger, held in memory between decisions
+	conds  map[string]map[load.ConditionKind]string // each load's conditions as last reported
+	uncomm map[string]bool                          // the loads last reported uncommissioned
+	steps  map[string]Step
+	alloc  allocate.State           // the allocator's memory between decisions
+	lastD  map[string]core.Decision // each load's latest decision, for what holds it
+	// requests is each load's accepted one-off request, in force until cleared.
+	requests map[string]core.Request
+	tick     clock.Timer
+	stopped  bool
 
 	// standing is each load's standing demands, and windows the record of each
 	// one's occurrences, kept in the state file across a restart
@@ -184,6 +186,7 @@ func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log),
 		lastD:      map[string]core.Decision{},
+		requests:   map[string]core.Request{},
 		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
@@ -247,6 +250,20 @@ func (l *Loop) Stop() {
 // source into the decision's snapshot, never handed over here.
 func (l *Loop) Measured() { l.decide() }
 
+// Request sets the accepted one-off request of the named load, in force until
+// a request of kind none clears it, and decides on it at once
+// (REQ-REQUEST-PROMPTNESS-001.C2).
+func (l *Loop) Request(name string, q core.Request) {
+	l.mu.Lock()
+	if q.Kind == core.RequestNone {
+		delete(l.requests, name)
+	} else {
+		l.requests[name] = q
+	}
+	l.mu.Unlock()
+	l.decide()
+}
+
 // Stall is the loop's latest stall, for later readers.
 func (l *Loop) Stall() Stall {
 	l.smu.Lock()
@@ -295,8 +312,10 @@ func (l *Loop) decide() {
 	var ps []pending
 	for _, n := range l.o.Loads.Names() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.stateOf(n, snap.Config(n))}
-		// The inputs carry the load's standing demands, and no request.
+		// The inputs carry the load's standing demands and its accepted one-off
+		// request, if any.
 		p.in = l.withStanding(n, snap, p.in, now)
+		p.in.Request = l.requests[n]
 		ps = append(ps, p)
 	}
 	// The cross-load allocator hands each load what it may draw before the
@@ -421,11 +440,20 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 // load; every other raise is held back and reported as such. Reductions are
 // never deferred (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME). The caller
 // holds mu.
+//
+// A raise or start that an accepted one-off request causes is never held, and
+// does not use the step's one change: a forced run starts without waiting for
+// any hold the system applies to its automatic behaviour
+// (REQ-REQUEST-PROMPTNESS-001.C2). It still goes through the gate, which
+// enforces every hard limit and device protection.
 func (l *Loop) oneChange(ps []pending, order []int, now time.Time) {
 	by := ""
 	for _, i := range order {
 		p := &ps[i]
 		if !(p.d.Command.W() > p.prev.Command.W()) {
+			continue
+		}
+		if p.in.Request.Kind != core.RequestNone {
 			continue
 		}
 		if by == "" {
