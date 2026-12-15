@@ -25,7 +25,9 @@ const (
 )
 
 // exempt is the explicit list of test files that are not scenarios: the
-// harness's own tests. Every other test file, whatever it is named or marks
+// harness's own internal tests. A listed file is exempt only if its package
+// clause is the internal package reqscenario; one in reqscenario_test (the
+// scenarios' namespace) is judged as a scenario. Every other test file, whatever it is named or marks
 // itself as, is judged as a scenario.
 var exempt = []string{"harness_test.go", "import_guard_test.go", "wiring_test.go", "helpers_test.go"}
 
@@ -36,15 +38,18 @@ func internalPath(path string) bool {
 }
 
 // scenarioViolations judges one test file of the harness's directory: unless
-// it is on the exempt list it is a scenario, in the external test package,
+// it is an exempt file in package reqscenario it is a scenario, in the external test package,
 // importing only the harness and the standard library.
 func scenarioViolations(name, text string) []string {
-	if slices.Contains(exempt, filepath.Base(name)) {
-		return nil
-	}
 	f, err := parser.ParseFile(token.NewFileSet(), name, text, parser.ImportsOnly)
 	if err != nil {
 		return []string{fmt.Sprintf("%s: %v", name, err)}
+	}
+	// Only a listed file in the harness's own internal package, which a
+	// scenario cannot reference, is exempt; the package clause decides, not
+	// the name alone.
+	if f.Name.Name == "reqscenario" && slices.Contains(exempt, filepath.Base(name)) {
+		return nil
 	}
 	var out []string
 	if f.Name.Name != "reqscenario_test" {
@@ -134,6 +139,8 @@ func harnessViolations(t testing.TB, srcs []source) []string {
 	}
 	w := &typeWalk{pkg: pkg, seen: map[types.Type]bool{}, report: func(what string, named *types.Named) {
 		out = append(out, fmt.Sprintf("exported %s reaches %s.%s: the harness API carries no core, load or configuration type", what, named.Obj().Pkg().Path(), named.Obj().Name()))
+	}, reportAny: func(what string) {
+		out = append(out, fmt.Sprintf("exported %s carries an empty interface (any): it could smuggle a core value past the type guard", what))
 	}}
 	for _, name := range pkg.Scope().Names() {
 		if obj := pkg.Scope().Lookup(name); obj.Exported() {
@@ -151,6 +158,8 @@ type typeWalk struct {
 	seen   map[types.Type]bool
 	what   string
 	report func(what string, named *types.Named)
+	// reportAny is called for an exported empty-interface value.
+	reportAny func(what string)
 }
 
 func (w *typeWalk) walkMethods(t types.Type) {
@@ -208,6 +217,10 @@ func (w *typeWalk) walk(t types.Type) {
 			w.walk(t.At(i).Type())
 		}
 	case *types.Interface:
+		if t.Empty() {
+			w.reportAny(w.what)
+			return
+		}
 		for i := 0; i < t.NumMethods(); i++ {
 			if m := t.Method(i); m.Exported() {
 				w.walk(m.Type())
@@ -221,7 +234,10 @@ func (w *typeWalk) walk(t types.Type) {
 			w.walk(t.Term(i).Type())
 		}
 	case *types.TypeParam:
-		w.walk(t.Constraint())
+		// A bare any constraint carries no value; only a real one is walked.
+		if c, ok := types.Unalias(t.Constraint()).(*types.Interface); !ok || !c.Empty() {
+			w.walk(t.Constraint())
+		}
 	}
 }
 
@@ -255,7 +271,7 @@ func TestScenarioFilesImportOnlyTheHarnessAndTheStandardLibrary(t *testing.T) {
 		for _, v := range scenarioViolations(s.name, s.text) {
 			t.Error(v)
 		}
-		if !slices.Contains(exempt, filepath.Base(s.name)) {
+		if f, err := parser.ParseFile(token.NewFileSet(), s.name, s.text, parser.PackageClauseOnly); err != nil || f.Name.Name != "reqscenario" || !slices.Contains(exempt, filepath.Base(s.name)) {
 			scenarios++
 		}
 	}
@@ -301,6 +317,11 @@ func TestTheGuardRejectsWhatItMustAndAcceptsWhatItShould(t *testing.T) {
 		"a generic instance with a core argument":      adapter("type box[T any] struct{ V T }\nvar B box[core.State]"),
 		"a core type inside standard-library generics": adapter("var P = new(map[string][]core.State)"),
 		"a field reached through an unexported struct": adapter("type inner struct{ S core.State }\ntype Outer struct{ inner }"),
+		"an exported any result":                       adapter("func Raw() any { return core.State{} }"),
+		"an exported interface{} parameter":            adapter("func Put(v interface{}) {}"),
+		"an exported any field":                        adapter("type Box struct{ V any }"),
+		"an exported any var":                          adapter("var Anything any"),
+		"an any behind a standard-library generic":     adapter("var Bag = new([]any)"),
 		"an aliased import selector":                   {{adapterFile, "package reqscenario\nimport corepkg \"github.com/Resident-X/solcharge/internal/core\"\nfunc Next() corepkg.State { return corepkg.State{} }"}},
 		"a dot import in the adapter":                  {{adapterFile, "package reqscenario\nimport . \"github.com/Resident-X/solcharge/internal/core\"\nfunc Next() State { return State{} }"}},
 		"an alias declared in another file":            {{adapterFile, "package reqscenario\n" + coreImport + "\ntype Cmd = core.Command"}, {"harness.go", "package reqscenario\nfunc F() Cmd { return Cmd{} }"}},
@@ -336,11 +357,15 @@ func TestTheGuardRejectsWhatItMustAndAcceptsWhatItShould(t *testing.T) {
 		"a marked file that is not on the exempt list":  {"zz_test.go", "// harness-internal test\npackage reqscenario_test\nimport \"github.com/Resident-X/solcharge/internal/core\"\nvar _ core.State\n"},
 		"a scenario file named req_ importing the core": {"req_y_test.go", "package reqscenario_test\nimport \"github.com/Resident-X/solcharge/internal/core\"\nvar _ core.State\n"},
 		"a scenario in the harness's own package":       {"req_w_test.go", "package reqscenario\n"},
+		"a listed name in the scenarios' package":       {"helpers_test.go", "package reqscenario_test\nimport \"github.com/Resident-X/solcharge/internal/core\"\nfunc Raw() core.State { return core.State{} }\n"},
 		"an unlisted file named like a harness test":    {"harness_extra_test.go", "package reqscenario_test\nimport \"github.com/Resident-X/solcharge/internal/load\"\nvar _ load.Command\n"},
 	} {
 		if len(scenarioViolations(c.file, c.text)) == 0 {
 			t.Errorf("the guard accepted %s", name)
 		}
+	}
+	if v := scenarioViolations("wiring_test.go", "package reqscenario\nimport \"github.com/Resident-X/solcharge/internal/core\"\nvar _ core.State\n"); len(v) != 0 {
+		t.Errorf("the guard rejected a listed file in the internal package: %v", v)
 	}
 	if v := scenarioViolations("req_z_test.go", "package reqscenario_test\nimport (\n\t\"testing\"\n\trs \""+harnessPath+"\"\n)\nfunc TestZ(t *testing.T) {}\n"); len(v) != 0 {
 		t.Errorf("the guard rejected a clean scenario: %v", v)
