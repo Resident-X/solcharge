@@ -1,0 +1,23 @@
+id: SOL-MAINT-BATTERY-WINDOW-TESTS-FIT-BUDGET
+type: deliverable
+category: solution
+title: The fast battery scenario tests fit the per-test budget on the hosted runner
+status: active
+version: 1
+text: |
+  Restores the build-check budget (PER-MAINTAINER-001.C5) that two fast battery scenario tests in internal/scenariorun break. On the hosted runner, one alone-run of the charging-starts window test took 1.04s and 1.21s, and of the discharge-reduces window test 1.14s and 1.44s, against the 1s per-test budget, on a branch that touched only the graph and on the main branch, which has been red on this since the tests landed. The earlier trim of the discharge window to two hours was not enough on the hosted runner.
+
+  Work: bring both window tests under the per-test budget with headroom for a slower runner, by playing less in the fast test (fewer scenarios or a shorter window, or one played day shared across the cases of a test) while the whole-day variants stay slow tests that prove the full day. The fast test must still exercise what its clause names (a start on charging power, a reduction under discharge with an import stretch), so its own not-exercised check stays meaningful; the near-miss and boundary cases the leaf that delivered them proves are unchanged.
+
+  Out of scope: raising the per-test budget, marking the window tests slow without shortening them, and any other test over budget; a second test found over budget on the hosted runner is its own item.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
