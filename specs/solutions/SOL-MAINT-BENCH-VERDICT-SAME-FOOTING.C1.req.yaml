@@ -1,13 +1,13 @@
 id: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING.C1
 type: criterion
-title: A set's verdict does not depend on how many days it holds
+title: A set's verdict follows the share of solar it loses, not how many days it holds
 status: active
 version: 1
 measurement_type: binary
 verification: test
 scope: benchmark total judgement
-text: |-
-  A run of the benchmark tool gives a candidate the same verdict on two sets of days that show the same per-day difference from the baseline, whatever the number of days in each set and however many of them the candidate cannot change. Near-miss: a per-day difference just within the configured tolerance reads no change on both sets. Boundary: a per-day difference exactly at the configured tolerance reads no change on both sets, and one just over it reads a change on both.
+text: |
+  A run of the benchmark tool gives a candidate the same total verdict on two sets of days whose difference from the baseline is the same share of the baseline's solar used on the days the candidate changes, whatever the number of days in each set, however much solar each day holds, and however many days the candidate cannot change. The share is judged against the configured tolerance for a day that shares the configured reference solar. Near-miss: a difference just within the allowance reads no change on both sets. Boundary: a difference exactly at the allowance reads no change on both sets, and one just over it reads a change on both. A set whose changed days used less solar than the reference, or none, is held to one day's tolerance, and a candidate that changes no day reads no change. Changing the configured reference turns the same difference from no change to a change.
 links:
   - target: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING
     type: criterion-of
