@@ -7,7 +7,7 @@ measurement_type: binary
 verification: demonstration
 scope: proof only; no behaviour change
 text: |
-  A played day on the released program includes a stretch where the site measurements go stale while a load draws. The energy the program reports and persists counts that stretch's load energy as grid import and none of it as solar. Near-miss: the same draw on a reading just inside the configured freshness bound is counted from the measurements as usual. Boundary: a reading exactly at the bound, with the classification the freshness rule gives.
+  A played day on the released program includes a stretch where the site measurements go stale while a load draws. The energy the program persists counts that stretch's load energy as grid import and none of it as solar. Near-miss: the same draw on a reading just inside the configured freshness bound is counted from the measurements as usual. Boundary: a reading exactly at the bound is fresh and is counted from the measurements.
 links:
   - target: SOL-MAINT-PROVE-JOURNEYS
     type: criterion-of

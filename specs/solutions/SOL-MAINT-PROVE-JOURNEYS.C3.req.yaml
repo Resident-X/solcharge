@@ -7,7 +7,7 @@ measurement_type: binary
 verification: demonstration
 scope: proof only; no behaviour change
 text: |
-  A run of the benchmark tool compares a candidate change with the baseline and reports lost energy per binding constraint, naming the constraint under which the candidate gains or loses. Near-miss: a candidate that moves energy between two constraints with the class total unchanged shows the per-constraint change while the class total reads unchanged. Boundary: a per-constraint difference exactly at the configured tolerance, reported as the tolerance rule gives.
+  A run of the benchmark tool compares a candidate change with the baseline and reports lost energy per binding constraint, naming the constraint under which the candidate gains or loses; the positive case plays tuning sets. Near-miss: a candidate that moves energy between two constraints with the class total unchanged shows the per-constraint change while the class total reads no change. Boundary: a per-constraint difference exactly at the class's configured tolerance reads no change. The near-miss and boundary cases may give the tool stored score files through its baseline and candidate file inputs; that is still a run of the tool.
 links:
   - target: SOL-MAINT-PROVE-JOURNEYS
     type: criterion-of

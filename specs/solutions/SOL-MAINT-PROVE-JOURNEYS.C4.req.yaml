@@ -7,7 +7,7 @@ measurement_type: binary
 verification: analysis
 scope: proof only; no behaviour change
 text: |
-  A one-off run of the benchmark tool over the generated scenarios and the recorded real days, for the baseline and several candidates drawn from the tool's existing tuning settings (at least one of which changes the order), shows the two sets rank the candidates in the same order. The evidence quotes only the tool's verdict and ranking lines. The "when available" condition is shown by tool runs: recorded days present are judged; none configured is skipped; a configured location that is empty fails. If the run shows the sets disagree, that is recorded as a new maintenance item about the scenario set, not fixed here.
+  A one-off run of the benchmark tool over the generated scenarios and the recorded real days, for the baseline and several candidates drawn from the tool's existing tuning settings, shows that each candidate's outcome against the baseline (better, worse or no change in net cost) is the same over both sets, with at least one candidate not a tie. The evidence quotes only the tool's agreement lines, never lines naming a recorded day. The "when available" condition is already shown by runs of the tool (recorded days present are judged; none configured is skipped; a configured location that is empty fails); the walk cites those runs rather than rebuilding them. If the run shows the sets disagree, that is recorded as a new maintenance item about the scenario set, not fixed here.
 links:
   - target: SOL-MAINT-PROVE-JOURNEYS
     type: criterion-of
