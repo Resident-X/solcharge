@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C3
+type: criterion
+title: Each simulated device's household-driven state is set from home automation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every simulated device's state that a household would change in use (for a charger, a vehicle connected and its state of charge) is offered as a control in the home-automation system and setting it changes the simulated device. Demonstrated over the test broker in the loopback run. Not applicable to real devices, whose state is never set by the system.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of

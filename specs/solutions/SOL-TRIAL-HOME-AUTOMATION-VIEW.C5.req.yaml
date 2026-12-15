@@ -1,0 +1,12 @@
+id: SOL-TRIAL-HOME-AUTOMATION-VIEW.C5
+type: criterion
+title: Publishing never holds up a decision
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The system's decisions continue on time when the home-automation link is slow, blocked or failing: publishing to home automation never waits inside a decision, and a backlog is dropped or replaced by the newest state rather than delaying control. The publisher reuses the existing broker link and site link rather than opening a parallel connection. Proven by a test with a blocked broker that shows decisions keep their schedule. Out of scope: persistent storage being slow, which is not this leaf's surface.
+links:
+  - target: SOL-TRIAL-HOME-AUTOMATION-VIEW
+    type: criterion-of

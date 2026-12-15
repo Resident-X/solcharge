@@ -1,0 +1,30 @@
+id: EVD-REQ-RECORDED-DATA-PRIVATE-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-RECORDED-DATA-PRIVATE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDED-DATA-PRIVATE-001.C1","synthesised_at":"2026-12-15T02:50:26.89882Z","entries":[{"input_id":"SOL-BENCH-RECORDED-DAY-COMPARISON","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad13f68c9a155f053cb22a836fb976e9d7fd17b0"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RECORDED-DATA-PRIVATE-001.C1.
+
+  Final-state intent: With no run-time location supplied, every test and benchmark run needing recorded data is skipped and reported as skipped while the rest run.
+
+  Composition: SOL-BENCH-RECORDED-DAY-COMPARISON with active evidence EVD-SOL-BENCH-RECORDED-DAY-COMPARISON-C2-TEST (pass, 2026-12-14) and -C1-TEST.
+
+  Intent fit: internal/tools/bench TestWithoutALocationRecordedRunsAreSkippedAndReported asserts the 'recorded days skipped, SOLCHARGE_REAL_DAYS is unset' line, exit 0, and the generated comparison running in full; TestLocationWithNoRecordedDayFails shows a set-but-empty location is not silently passed; the oracle recorded-day test and realdays tests t.Skip when the location is unset. All cited tests exist (rg-confirmed).
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

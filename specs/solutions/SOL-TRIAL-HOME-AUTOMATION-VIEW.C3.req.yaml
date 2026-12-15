@@ -1,0 +1,12 @@
+id: SOL-TRIAL-HOME-AUTOMATION-VIEW.C3
+type: criterion
+title: One unreachable load is shown unavailable alone
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load the system cannot reach is shown unavailable while the site and every other load stay current; this holds for every configured load, each with its own availability. Proven by a virtual-time test with at least two loads. Out of scope: the reason the load is unreachable and any alert about it.
+links:
+  - target: SOL-TRIAL-HOME-AUTOMATION-VIEW
+    type: criterion-of

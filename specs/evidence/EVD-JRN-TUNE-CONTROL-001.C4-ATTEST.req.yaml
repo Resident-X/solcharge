@@ -1,0 +1,30 @@
+id: EVD-JRN-TUNE-CONTROL-001.C4-ATTEST
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T02:50:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C4","synthesised_at":"2026-12-15T02:50:26.264535Z","entries":[{"input_id":"SOL-BENCH-RECORDED-DAY-COMPARISON","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad13f68c9a155f053cb22a836fb976e9d7fd17b0"},{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-TUNE-CONTROL-001.C4.
+
+  Final-state intent: When private recorded days are available, the benchmark checks that the generated scenario set ranks a candidate change the same way as the recorded days.
+
+  Composition: SOL-BENCH-RECORDED-DAY-COMPARISON (EVD-...-C1-TEST, -C2-TEST, pass, 2026-12-14) and SOL-BENCH-SITE-RECORDING-AND-REPLAY (EVD-...-C1..C4-TEST, pass); TSK-BENCHMARK satisfied.
+
+  Intent fit: bench.Judge compares the generated total's net-cost ranking (better/worse/tie within tolerance) with the recorded total's, prints agree or 'ranking differs' naming both outcomes and lists each differing recorded day (TestJudgeAgreesOnTheSameRankingAndNamesADifference; tests exist in internal/bench/bench_test.go). TestRecordedDaysAreComparedApartWithAnAgreementLine and TestRunRecordedPlaysTheDayAndHonoursTuning cover the tool and the recorded-day run; TestWithoutALocationRecordedRunsAreSkippedAndReported covers the 'when available' condition. Recording/replay evidence covers how recorded days get in without simulated draw posing as site data.
+
+  Acknowledged scope boundary: none. Ranking is judged on net cost; the criterion does not require more.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

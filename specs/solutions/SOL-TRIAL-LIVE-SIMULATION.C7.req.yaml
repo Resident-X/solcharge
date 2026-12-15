@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C7
+type: criterion
+title: A loopback run controls a simulated charger on fed-in live measurements end to end
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A loopback run in virtual time feeds real-style site readings over the test broker, commissions each simulated device with the real check, controls the simulated charger on the combined measurement, sets its vehicle state over the broker, and shows both the real and the combined grid in the home-automation view. Out of scope: the run at a real site, which needs the owner's confirmation and is held.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of
