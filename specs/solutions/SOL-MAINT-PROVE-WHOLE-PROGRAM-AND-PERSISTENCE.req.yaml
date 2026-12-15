@@ -5,12 +5,11 @@ title: Persistence, gap-energy, benchmark-noise and replay clauses proven only i
 status: active
 version: 2
 text: |
-  Restores 6 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour it states. Each is proven by records that survive a restart, by the running control loop, or by running the benchmark tool, with positive, near-miss and boundary cases. No new behaviour: a test that exposes a defect in delivered behaviour is fixed in the same change.
+  Restores 5 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour it states. Each is proven by records that survive a restart, by the running control loop, or by running the benchmark tool, with positive, near-miss and boundary cases. No new behaviour: a test that exposes a defect in delivered behaviour is fixed in the same change.
 
-  Persistence and gap energy, proven on the control loop's restart rig (reuse its rig and metered load; a new test file beside it). A one-off request reaches the loop through the same core-wrapping seam the requirement-scenario harness uses, because the daemon has no request entry until the home-automation task builds one; the played accounting day keeps its existing lost-link check as the whole-program positive.
+  Persistence and gap energy, proven on the control loop's restart rig (reuse its rig and metered load; a new test file beside it); the played accounting day keeps its existing lost-link check as the whole-program positive.
   - Totals never go backwards: across repeated restarts every total resumes at exactly its stored record, never lower, and the totals read between decisions never decrease within a run; a missing or unreadable record restarts that total from zero, reports when counting restarted, and control proceeds. A restart may resume below the last value shown, within the energy a restart may lose (owner ruling 2026-12-15).
   - Energy across a lost-link gap: the load's reports stop. Positive: reports stop well past the configured loss bound, the load is lost, and when reports return the total rises by the device meter's increase over the gap. Near-miss: reports resume one step short of the loss bound, so the load is never lost, no gap opens and no interval is listed as unmetered (the stale draw is booked as import, as the staleness definition sets). Boundary: no report for exactly the loss bound counts as lost and opens the gap.
-  - Unobserved energy is never solar: the gap's energy is import. Positive: with a guaranteed draw in force through every decision of the gap, import up to that draw is intended and the rest attributed. Near-miss: the guarantee lapses at a decision inside the gap, so none of the gap's import is intended. Boundary: the guarantee lapses at the first decision after the reports return, so the gap counts as covered throughout.
 
   Benchmark noise and replay, proven by running the benchmark tool (reuse the tool tests, their edited stored-score seam and their recorded-days seam).
   - Noise is no change: the tool run on edited stored scores already shows a scenario row at, under and over the tolerance reading no change, no change and a change; that test gains this requirement's citation, and one more case on a score-class row (such as net cost) shows the same at its own tolerance. The set-total row is the benchmark-footing work's, not this.
@@ -19,8 +18,8 @@ text: |
 
   Every new run fits the fast target or is marked slow, per the build-checks decision. Fixtures are synthetic.
 
-  Scope boundary: the proof only. Control-behaviour criteria are covered by the requirement-scenarios task, the off-site gate by its own maintenance item, the benchmark total row by the benchmark-footing item, the recording half by the site-recording solution, and a guarantee on the played day by the home-automation task.
-rationale: |
+  Scope boundary: the proof only. Control-behaviour criteria are covered by the requirement-scenarios task, the off-site gate by its own maintenance item, the benchmark total row by the benchmark-footing item, the recording half by the site-recording solution, and the never-solar guarantee cases by the unattended-day walk, because no guarantee can reach the program's accounting until the home-automation task builds the request entry.
+rationale: |-
   ## Why
   The 2026-12-15 re-judge withdrew these attestations against the verification rule for requirements, and no open work covered them, so without this they would be a gap count and not work. Remediation of work that shipped short belongs in the maintenance lane.
 
@@ -30,13 +29,13 @@ rationale: |
   - REQ-SITE-RECORDER-001.C1: Proof is unit tests on realdays.UncontrolledPower on hand-written lines; the recorder and replay tool are never run, which is the outside for this kind of behaviour.
   - REQ-SITE-RECORDER-001.C2: The proof is an in-package unit test of the replay scheduler, not a run of the replay tool or benchmark.
   - REQ-UNOBSERVED-ENERGY-001.C1: Restart gap is proven at the loop (internal/loop/persist_test.go::TestRestartWithMeteredDeviceTakesGapEnergyFromTheMeter), but the lost-link gap rests only on core unit tests (ledger_gaps_test.go), and there are no near-miss or boundary gap cases at the outside.
-  - REQ-UNOBSERVED-ENERGY-001.C2: The in-force-throughout clause rests on core package unit tests; the daemon-played day never exercises a guarantee that lapses inside the gap.
 
   ## Split (2026-12-15)
-  The readiness pass found three independently provable parts. The off-site gate (an off-site feature never blocks or overrides the core) moved to its own maintenance item, because its override and failure clauses need the policy and request entry the home-automation task builds. The recording half of REQ-SITE-RECORDER-001.C1 moved to the site-recording solution, which builds the recorder. The set-total row of REQ-BENCH-COMPARE-001.C2 stays with the benchmark-footing item, which changes how a total is judged against noise.
+  The readiness pass found three independently provable parts. The off-site gate (an off-site feature never blocks or overrides the core) moved to its own maintenance item, because its override and failure clauses need the policy and request entry the home-automation task builds. The recording half of REQ-SITE-RECORDER-001.C1 moved to the site-recording solution, which builds the recorder. The set-total row of REQ-BENCH-COMPARE-001.C2 stays with the benchmark-footing item, which changes how a total is judged against noise. The build then found that no guarantee can reach the program's accounting (the program has no request entry, and a test wrapper that sets a request changes only the command, never the ledger), so the never-solar guarantee cases moved to the unattended-day walk, which already waits on the home-automation task for a guaranteed draw.
 
   ## Rejected
   - New core unit tests: inside the behaviour, the proof that was withdrawn.
+  - Injecting a request into the loop's ledger inputs from a test: it proves accounting of a request the program can never receive, which is inside the behaviour, not outside it.
   - A new end-to-end harness: the restart rig, the played accounting day and the benchmark tool tests already reach the outside of each behaviour.
 links:
   - target: DEL-MAINTENANCE.C1
@@ -55,8 +54,6 @@ links:
     type: targets
   - target: REQ-UNOBSERVED-ENERGY-001.C1
     type: targets
-  - target: REQ-UNOBSERVED-ENERGY-001.C2
-    type: targets
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
   - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
@@ -64,10 +61,6 @@ links:
   - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
     type: justified-by
   - target: DEF-STALE-MEASUREMENT
-    type: uses-term
-  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
-    type: justified-by
-  - target: DEF-GUARANTEED-DRAW
     type: uses-term
 brief_confirmation:
   confirmer: claude-sonnet-5-5 independent brief reviewer
