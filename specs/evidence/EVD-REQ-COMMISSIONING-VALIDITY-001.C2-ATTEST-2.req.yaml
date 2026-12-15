@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-VALIDITY-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-COMMISSIONING-VALIDITY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:13:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-VALIDITY-001.C2","synthesised_at":"2026-12-15T07:13:19.957391Z","entries":[{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2, commissioning through a run and restart. Hard-limit change: pass kept, state read back, unchanged covers, tightening keeps, smallest raise withdraws with reason, failed re-run stays uncovered, passing re-run restores (TestAChangeWithdrawsThePassUntilTheCheckIsRunAgain). Device identity: a run records the reported serial, same device keeps cover after restart, a different serial withdraws it with reason, re-run restores (TestAChangedDeviceIdentityWithdrawsThePassUntilTheCheckIsRunAgain). Device type is not reachable through a run (taken from the configured declaration; one compiled type), so it rests on the record-and-coverage test with positive, near-miss and empty cases (TestPassOfAnotherDeviceTypeDoesNotCover). Fresh refute pass first judged identity/type partial; identity was then proven through a run, type judged unreachable.
+links:
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

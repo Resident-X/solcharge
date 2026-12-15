@@ -54,6 +54,13 @@ type rig struct {
 // the new one that follows it, and its charge point connected.
 func newRig(t *testing.T, edits ...string) *rig {
 	t.Helper()
+	return newRigWithSerial(t, "S-1", edits...)
+}
+
+// newRigWithSerial is newRig with the simulated charge point reporting the
+// given serial number, so a different physical device can answer the check.
+func newRigWithSerial(t *testing.T, serial string, edits ...string) *rig {
+	t.Helper()
 	b, err := os.ReadFile(example)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +92,7 @@ func newRig(t *testing.T, edits ...string) *rig {
 	}
 	l := inst.Loads()[0]
 	r.cp = simcp.New(simcp.Options{URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ocpp", ID: l.ChargePointID, Clock: r.clk,
-		Vendor: "Acme", Model: "Wallbox 7", Serial: "S-1", MaxA: l.Declaration.Max, MinA: l.Declaration.Min})
+		Vendor: "Acme", Model: "Wallbox 7", Serial: serial, MaxA: l.Declaration.Max, MinA: l.Declaration.Min})
 	r.cp.Plug(true)
 	r.site.Register(r.cp)
 	t.Cleanup(r.cp.Close)
