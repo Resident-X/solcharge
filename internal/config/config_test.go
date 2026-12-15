@@ -327,7 +327,7 @@ func wattHeater() device.Declaration {
 	return d
 }
 
-// DEC-DEVICE-FACTS-FROM-DECLARATION, OBL-SAFETY-001.C3: a value that tightens
+// DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES, OBL-SAFETY-001.C3: a value that tightens
 // a declared protection is accepted and used; one that would loosen it is
 // refused and named. The declared fail-safe may be shortened, never lengthened.
 func TestProtectionsTightenNeverLoosen(t *testing.T) {

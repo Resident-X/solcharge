@@ -1,0 +1,22 @@
+id: SOL-MAINT-COMMENTS-CITE-DEVICE-TYPE-DECISION
+type: deliverable
+category: solution
+title: Comments cite the decision in force for device characteristics
+status: active
+version: 1
+text: |
+  Restores the build's citation check (PER-MAINTAINER-001.C7): three comments in the device and configuration packages still cite the decision that device characteristics reach control only through the declaration and a tightening installation, which the decision that a device type fixes only what every device shares replaced, and the check fails every build and the main branch until they cite what is in force. Placement: the readProtections comment and the protections test comment in the configuration package, which describe limits and protections that only tighten the declaration, now cite the replacement decision unchanged in meaning; the device package's overview comment is reworded to the replacement's two kinds (limits and protections that only tighten, and characteristics the installation may state in either direction) and cites the replacement. No behaviour changes. Tests: the citation check passes (positive); a comment that cites a deprecated decision still fails it (near-miss, covered by the check's own tests). Out of scope: the device-type and installation work the replacement decision describes.
+rationale: |
+  ## Why
+  A build must not fail on a comment that cites a decision the graph has retired; the citation names what the code obeys, so it follows the decision that replaced it.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
