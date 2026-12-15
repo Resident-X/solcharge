@@ -2,11 +2,11 @@ id: EVD-REQ-BENCH-COMPARE-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-BENCH-COMPARE-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-15T02:50:26Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-BENCH-COMPARE-001.C2","synthesised_at":"2026-12-15T02:50:26.809282Z","entries":[{"input_id":"SOL-BENCH-COMPARE-AND-RATIO-SWEEP","kind":"solution","state":"satisfied","status":"active","artifact_version":"63dd0ebccad36bc10a594931828d9c82c8236926"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none.
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program). Tolerance edge cases are proven only on bench.Compare inside the implementing package; the tool run shows only the zero-difference case, so the near-miss and boundary are not proven through running the tool. Missing: difference within configured tolerance reported as no change (positive, near-miss, boundary): missing No run of the benchmark tool with a difference just inside, just beyond and exactly at the configured tolerance; the tool test covers only identical tuning.
 links:
   - target: REQ-BENCH-COMPARE-001.C2
     type: satisfies

@@ -1,0 +1,20 @@
+id: EVD-REQ-RECORDS-PERSIST-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-RECORDS-PERSIST-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDS-PERSIST-001.C1","synthesised_at":"2026-12-15T05:46:44.949126Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: persistence), blind refute pass upheld. Proof per clause: totals/records survive restart within the write interval -> internal/loop/persist_test.go::TestRestartLosesAtMostTheWriteInterval; session in progress continues with its energy -> internal/loop/persist_test.go::TestSessionInProgressSurvivesARestart. Loop-level tests restart the running program with its state file and check lost energy within the interval and the session carrying on; this is the persistence outside.
+links:
+  - target: REQ-RECORDS-PERSIST-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

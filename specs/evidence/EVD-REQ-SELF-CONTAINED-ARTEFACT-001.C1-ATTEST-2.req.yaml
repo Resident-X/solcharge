@@ -1,0 +1,20 @@
+id: EVD-REQ-SELF-CONTAINED-ARTEFACT-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-CONTAINED-ARTEFACT-001.C1","synthesised_at":"2026-12-15T05:46:43.839738Z","entries":[{"input_id":"SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2dc1e5666462c1e59f1b96b1452c25490bd92880"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program), blind refute pass upheld. Proof per clause: artefact starts, validates config and controls simulated loads on a clean host with nothing else installed -> release/clean-host.sh (debian:12-slim container run, CI run 49204829363 green). The released binary is run on a clean container and must start, validate the example configuration, pass commissioning and run the control loop with nothing stalled; linux/amd64 is the only deployment platform.
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,20 @@
+id: EVD-REQ-RECORDED-DATA-PRIVATE-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-RECORDED-DATA-PRIVATE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDED-DATA-PRIVATE-001.C1","synthesised_at":"2026-12-15T05:46:43.732608Z","entries":[{"input_id":"SOL-BENCH-RECORDED-DAY-COMPARISON","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad13f68c9a155f053cb22a836fb976e9d7fd17b0"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program), blind refute pass upheld. Proof per clause: no location: recorded-data runs skipped and reported, the rest run -> internal/tools/bench/main_test.go::TestWithoutALocationRecordedRunsAreSkippedAndReported; with a location they run (near-miss) and set-but-empty is not silently passed -> internal/tools/bench/main_test.go::TestRecordedDaysAreComparedApartWithAnAgreementLine, ::TestLocationWithNoRecordedDayFails. The benchmark tool is run without and with the location and its output and exit code asserted; recorded-day tests skip when the location is unset.
+links:
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

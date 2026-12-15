@@ -2,17 +2,19 @@ id: EVD-REQ-SESSION-RECORD-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-SESSION-RECORD-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:32:22Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-SESSION-RECORD-001.C1","synthesised_at":"2026-12-14T11:32:22.628177Z","entries":[{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-SESSION-RECORD-001.C1. Intent: session solar, intended and unintended sum to session energy. Composition: SOL-ACCT-SESSIONS-COST-AND-PARITY, TSK-ENERGY-ACCOUNTING. Intent fit: TestSessionClassesAddUpAndTransactionsDoNotSplit asserts each class equals the load's and that the sum equals the load's total energy, with restarting transactions not splitting; restart survival tests. Scope boundary: none. Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Only a core unit test (ledger_sessions_test.go::TestSessionClassesAddUpAndTransactionsDoNotSplit) asserts the session class sum; no black-box scenario or persisted session record shows solar plus intended plus unintended equals session energy. Missing: session classes sum to session energy: missing scenario or record-level proof
 links:
   - target: REQ-SESSION-RECORD-001.C1
     type: satisfies

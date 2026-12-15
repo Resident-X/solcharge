@@ -2,11 +2,11 @@ id: EVD-REQ-UNDERDRAW-HEADROOM-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-UNDERDRAW-HEADROOM-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T00:08:44Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNDERDRAW-HEADROOM-001.C1","synthesised_at":"2026-12-13T00:08:44.785338Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: loads that stop by themselves (REQ-SELF-STOPPED-LOAD-001). Weak spots noted, not gaps in the clause: no case just beyond the tolerance, none at the draw-plus-headroom/floor crossover, and the draw is constant in every case.
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). The only proof is core package unit tests; no scenario at the decision boundary pins the cap, its tolerance near-miss or the floor crossover. Missing: command capped at max(floor, draw+headroom) after under-draw beyond tolerance for configured time: missing no black-box scenario asserts the cap: reqscenario has no test of REQ-UNDERDRAW-HEADROOM-001.C1; no case just beyond tolerance, none at the draw+headroom/floor crossover, none at exactly the configured time
 links:
   - target: REQ-UNDERDRAW-HEADROOM-001.C1
     type: satisfies

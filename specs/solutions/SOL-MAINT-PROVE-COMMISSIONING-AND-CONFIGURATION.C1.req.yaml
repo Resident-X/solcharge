@@ -1,0 +1,13 @@
+id: SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION.C1
+type: criterion
+title: The commissioning and configuration clauses proven only at their edges' inside are proven through a commissioning run and the configuration given
+status: active
+version: 1
+measurement_type: binary
+verification: test
+scope: proof only; no behaviour change
+text: |-
+  A commissioning run against a simulated device and the configuration given to the program show each withdrawn clause with its positive, near-miss and boundary cases (REQ-COMMISSIONING-CHECK-001.C1, REQ-COMMISSIONING-CHECK-001.C10, REQ-COMMISSIONING-CHECK-001.C7, REQ-COMMISSIONING-VALIDITY-001.C2, REQ-DEVICE-DECLARATION-001.C3).
+links:
+  - target: SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION
+    type: criterion-of

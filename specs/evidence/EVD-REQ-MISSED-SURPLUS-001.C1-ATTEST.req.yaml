@@ -2,11 +2,11 @@ id: EVD-REQ-MISSED-SURPLUS-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-MISSED-SURPLUS-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:31:02Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-MISSED-SURPLUS-001.C1","synthesised_at":"2026-12-14T11:31:02.11127Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Proof drives the implementing package's ledger directly and lacks the boundary case where export equals summed room. Missing: bounded by export and by summed room; priority order up to each room: missing no black-box scenario via the decision/reporting boundary; no case with export exactly equal to summed room
 links:
   - target: REQ-MISSED-SURPLUS-001.C1
     type: satisfies

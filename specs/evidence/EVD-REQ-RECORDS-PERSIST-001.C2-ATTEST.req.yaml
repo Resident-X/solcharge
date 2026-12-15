@@ -2,11 +2,11 @@ id: EVD-REQ-RECORDS-PERSIST-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-RECORDS-PERSIST-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:31:02Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDS-PERSIST-001.C2","synthesised_at":"2026-12-14T11:31:02.30875Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: persistence). The restart-from-zero clause is proven through a restart in internal/loop/persist_test.go::TestLostRecordRestartsCountingVisibly, but the 'only increases' clause rests on core unit tests (ledger_gaps_test.go neverBack) and TestRestartLosesAtMostTheWriteInterval shows totals can fall back across a restart; no persistence test shows totals never decrease across restarts. Missing: cumulative total only increases: missing records surviving a restart with totals monotonic across it
 links:
   - target: REQ-RECORDS-PERSIST-001.C2
     type: satisfies

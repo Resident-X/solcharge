@@ -2,11 +2,11 @@ id: EVD-REQ-CHANGE-CONFIRMATION-001.C1-ATTEST-2
 type: evidence
 title: Attestation of REQ-CHANGE-CONFIRMATION-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T05:58:35Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-CHANGE-CONFIRMATION-001.C1","synthesised_at":"2026-12-13T05:58:35.778353Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-CORE-STATE-AND-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"4c653a8d8501f53a26e7f9810f6a9feba0824a2c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Independent refute pass: upheld. A reading exactly at the response time does not confirm, which is stricter than the criterion and its parent's "at least" require.
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). The proof is solution-level unit tests inside the core package; no scenario at the decision boundary pins that a reading inside or exactly at the response time does not confirm. Missing: measurement less than response time after a change never confirms (positive, near-miss, boundary): missing no black-box scenario in internal/reqscenario drives a reading at -1ns, at and +1ns of the response time and asserts the change is not confirmed; TestMidChangeMeasurementJustifiesNoRaise targets REQ-NO-OVERSTATED-SURPLUS-001.C2 and does not pin the confirmation boundary
 links:
   - target: REQ-CHANGE-CONFIRMATION-001.C1
     type: satisfies

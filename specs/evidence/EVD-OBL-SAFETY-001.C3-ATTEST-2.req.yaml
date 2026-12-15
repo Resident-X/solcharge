@@ -1,0 +1,20 @@
+id: EVD-OBL-SAFETY-001.C3-ATTEST-2
+type: evidence
+title: Attestation of OBL-SAFETY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C3","synthesised_at":"2026-12-15T05:46:43.382839Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY","kind":"solution","state":"satisfied","status":"active","artifact_version":"8f5cc118ac163a609b7ded281d475cabd4d49318"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: gate), blind refute pass upheld. Proof per clause: safety-bounding values come only from installation config, none defaulted -> internal/config/config_test.go::TestSafetyValuesHaveNoDefault; protections only tightened -> internal/config/config_test.go::TestProtectionsTightenNeverLoosen; no run-time control changes them or causes a command beyond one -> internal/reqscenario/req_safety_bounds_test.go::TestProtectionsComeFromTheConfigurationAndNoRequestPassesThem; internal/core/safetycheck/safetycheck_test.go::TestRequestFollowedBeyondAHigherConstraintFails. Standing obligation enforced by failing gates: config no-default and tighten-only tests, the independent safety check, and black-box safety-bound scenarios. A future MQTT control surface must add its own gate, as the attestation notes.
+links:
+  - target: OBL-SAFETY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

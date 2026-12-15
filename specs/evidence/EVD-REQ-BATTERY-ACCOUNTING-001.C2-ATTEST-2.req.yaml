@@ -1,0 +1,20 @@
+id: EVD-REQ-BATTERY-ACCOUNTING-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-BATTERY-ACCOUNTING-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-ACCOUNTING-001.C2","synthesised_at":"2026-12-15T05:46:45.655596Z","entries":[{"input_id":"SOL-BENCH-BATTERY-ACCOUNTING-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"87eb3efc7f76789286f44c0d151b7f7eeb15da40"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: battery-covered energy reported per load, today and total -> internal/scenariorun/battery_test.go::TestBatteryCoverIsNeverSolarAndReportedPerLoad; no battery means no cover -> internal/scenariorun/battery_test.go::TestNoBatteryNoCover. Synthetic battery scenarios are played through the daily run and the per-load, today<=total and loads-sum-to-site figures are asserted; no-battery near-miss exists.
+links:
+  - target: REQ-BATTERY-ACCOUNTING-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

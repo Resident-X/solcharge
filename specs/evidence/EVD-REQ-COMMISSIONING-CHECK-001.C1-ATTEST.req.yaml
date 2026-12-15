@@ -2,11 +2,11 @@ id: EVD-REQ-COMMISSIONING-CHECK-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-COMMISSIONING-CHECK-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:30:47Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C1","synthesised_at":"2026-12-14T11:30:47.970053Z","entries":[{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none (both tests are marked slow, run in the daily full run and on demand)
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: commissioning). The commissioning run against the simulated charger covers pass and fail, but no case sits just inside or exactly at the declared response time or resolution, so whether the threshold itself counts is unproven. Missing: deviation beyond threshold reported naming mismatch and measured value: missing near-miss just inside the declared response time/resolution and boundary exactly at the declared value are not pinned; cases are far on either side (25 s vs 40 s; 2 A vs 1 A)
 links:
   - target: REQ-COMMISSIONING-CHECK-001.C1
     type: satisfies

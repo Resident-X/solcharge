@@ -1,0 +1,20 @@
+id: EVD-REQ-REFUSED-REDUCTION-001.C1-ATTEST-3
+type: evidence
+title: Attestation of REQ-REFUSED-REDUCTION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-REFUSED-REDUCTION-001.C1","synthesised_at":"2026-12-15T05:46:46.173559Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: alternative follows refused stop within configured time, draw falls -> internal/reqscenario/req_refused_test.go::TestARefusedStopIsFollowedByTheDeclaredAlternative, ::TestAStopNotFollowedIsPursuedOnlyAfterTheResponseTime. Scenario tests cover positive, two near-misses (none declared, followed in time) and boundary at the response time; ATTEST-2 rests on them.
+links:
+  - target: REQ-REFUSED-REDUCTION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

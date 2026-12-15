@@ -2,11 +2,11 @@ id: EVD-REQ-LOST-LOAD-001.C3-ATTEST
 type: evidence
 title: Attestation of REQ-LOST-LOAD-001.C3
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T00:10:04Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-LOST-LOAD-001.C3","synthesised_at":"2026-12-13T00:10:04.140046Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none.
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Only a core unit test; no scenario in internal/reqscenario covers lost loads. Missing: session continues while load is lost; loss alone does not make load unavailable: missing black-box scenario through the decision boundary: lost load keeps availability and session, then returns to the same session; near-miss of a reported-unavailable load
 links:
   - target: REQ-LOST-LOAD-001.C3
     type: satisfies

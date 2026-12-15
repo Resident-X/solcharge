@@ -2,17 +2,19 @@ id: EVD-REQ-COMMISSIONING-CHECK-001.C10-ATTEST
 type: evidence
 title: Attestation of REQ-COMMISSIONING-CHECK-001.C10
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:30:29Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C10","synthesised_at":"2026-12-14T11:30:29.894605Z","entries":[{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C10. checkEnergy integrates the measured draw over the check and compares with the reported energy increase within the configured tolerance; TestWellBehavedSimulatedChargerPasses asserts agreement and TestEachDeviationFailsNamingIt asserts a mis-counting charger fails naming KindEnergyDisagrees; an unmeasured gap is reported rather than passed. Tests are slow-marked and run in the daily full run. Scope boundary: none.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: commissioning). Commissioning run against a simulated charger is the right outside, but the tolerance clause has only a clear pass and a gross-fail case, no near-miss or boundary at the configured tolerance. Missing: reported energy agrees with integrated draw within configured tolerance, else reported: missing tolerance near-miss (just inside agrees) and boundary at the tolerance edge; only a clearly agreeing and a 0.5x miscount case exist
 links:
   - target: REQ-COMMISSIONING-CHECK-001.C10
     type: satisfies

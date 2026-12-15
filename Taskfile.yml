@@ -12,7 +12,7 @@ vars:
   # Upstream skills not installed here: start-work targets the staircase repo's own epics; this repo tracks its own copy.
   SKIP_SKILLS: start-work stage0-build
   SPECS_DIR: specs
-  # Build-check tuning values (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY, DEC-VERIFICATION-LEVELS), defined
+  # Build-check tuning values (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY, DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY), defined
   # only here: the checks tool takes them as required flags with no defaults. BUILD_BUDGET is the round's
   # wall-clock time, SUITE_BUDGET the fast suite's top-level tests' reported times added up, TEST_BUDGET
   # one fast test's. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
