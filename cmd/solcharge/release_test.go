@@ -271,6 +271,37 @@ func (r *relRig) driverIdle() bool {
 	return busy == 0 && !queued
 }
 
+// framesLanded reports whether every frame the artefact's driver has written on
+// its current link has been received and handled by the charge point on the
+// same link, and no command is still with the driver's worker. Counts are
+// compared only while both ends of one link are up, each end counting from the
+// link's making, so a frame lost with a dropped link never leaves them apart
+// (PER-MAINTAINER-001.C2).
+func (r *relRig) framesLanded() bool {
+	if r.drv == nil {
+		return true
+	}
+	t, ok := r.drv.in.(interface {
+		LinkSent() (sent int, pending, up bool)
+	})
+	if !ok {
+		return true
+	}
+	sent, pending, up := t.LinkSent()
+	got, cpUp := r.cp.LinkReceived()
+	if !up || !cpUp {
+		return true
+	}
+	return !pending && sent == got
+}
+
+// quiet is one look at whether nothing the artefact sent is still on its way
+// or being handled: the charge point has answered every call it sent, the
+// driver holds no command, and every frame the driver wrote has landed.
+func (r *relRig) quiet() bool {
+	return r.cp.Awaiting() == 0 && r.driverIdle() && r.framesLanded()
+}
+
 // settle waits, in real time, until the charge point has answered every call
 // the artefact sent it, on three polls running.
 func (r *relRig) settle() {
@@ -289,7 +320,7 @@ func (r *relRig) settle() {
 			time.Sleep(50 * time.Microsecond)
 		}
 		sent, recv = r.cp.Frames()
-		if r.cp.Awaiting() == 0 && r.driverIdle() && [2]int{sent, recv} == last {
+		if r.quiet() && [2]int{sent, recv} == last {
 			if stable++; stable >= 3 {
 				return
 			}
@@ -325,6 +356,23 @@ func (r *relRig) publish() {
 	}
 }
 
+// moveClock moves the virtual clock on by step one due timer at a time, the
+// system quiet before each next one runs, so a frame a timer sends has reached
+// its far end before a later timer in the same step decides on what it should
+// have carried (PER-MAINTAINER-001.C2). The clock's own order is unchanged.
+func (r *relRig) moveClock(step time.Duration) {
+	until := r.vclk.Now().Add(step)
+	for {
+		at, ok := r.vclk.Next()
+		if !ok || at.After(until) {
+			r.vclk.Advance(until.Sub(r.vclk.Now()))
+			return
+		}
+		r.vclk.Advance(max(at.Sub(r.vclk.Now()), 0))
+		r.settle()
+	}
+}
+
 // advance moves virtual time on by d, in steps; at each the simulated site
 // publishes its measurement when it is due, the charge point settles and the
 // site's own record is sampled. It first lets the frames the artefact has in
@@ -347,7 +395,7 @@ func (r *relRig) advance(d time.Duration) {
 				r.last = time.Time{}
 			}
 		}
-		r.vclk.Advance(step)
+		r.moveClock(step)
 		if r.pubOn && !r.vclk.Now().Before(r.last.Add(r.every)) {
 			r.last = r.vclk.Now()
 			r.publish()

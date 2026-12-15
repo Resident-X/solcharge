@@ -161,8 +161,13 @@ type ChargePoint struct {
 	// sentN and recvN count frames, for tests that wait for the link to
 	// settle; calls records each call the central system made, by action.
 	sentN, recvN int
-	calls        []Call
-	metered      []Metering
+	// linkRecvN counts the frames received and handled since the link was
+	// last made.
+	linkRecvN int
+	// hold, while set, keeps a frame read off the link unhandled.
+	hold    chan struct{}
+	calls   []Call
+	metered []Metering
 	// react decides how each call is treated, nil to answer every one.
 	react func(Call) Reaction
 	// seen is the limit in force after each frame it received and each call
@@ -243,6 +248,7 @@ func (cp *ChargePoint) Connect(ctx context.Context) error {
 	lctx, end := context.WithCancel(context.Background())
 	cp.mu.Lock()
 	cp.ws, cp.ctx, cp.end = ws, lctx, end
+	cp.linkRecvN = 0
 	cp.mu.Unlock()
 	go cp.read(ws, lctx)
 	if cp.o.Unbooted {
@@ -270,6 +276,19 @@ func (cp *ChargePoint) Connect(ctx context.Context) error {
 	cp.mu.Unlock()
 	cp.meterTick()
 	return nil
+}
+
+// HoldFrames keeps each frame it reads from the link unhandled while on is
+// true, as a frame still in transit, and lets them through once it is false.
+func (cp *ChargePoint) HoldFrames(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	if on && cp.hold == nil {
+		cp.hold = make(chan struct{})
+	} else if !on && cp.hold != nil {
+		close(cp.hold)
+		cp.hold = nil
+	}
 }
 
 // SetSlowResponse makes each charging profile it is sent take effect only
@@ -568,6 +587,14 @@ func (cp *ChargePoint) Frames() (sent, received int) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	return cp.sentN, cp.recvN
+}
+
+// LinkReceived is the frames it has received and handled on its current link
+// since it connected; up is false while there is no link.
+func (cp *ChargePoint) LinkReceived() (n int, up bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.linkRecvN, cp.ws != nil
 }
 
 // Awaiting is the calls it has sent, whatever their reply handler, that the
@@ -954,11 +981,22 @@ func (cp *ChargePoint) read(ws *websocket.Conn, ctx context.Context) {
 		if err != nil {
 			return
 		}
+		cp.mu.Lock()
+		hold := cp.hold
+		cp.mu.Unlock()
+		if hold != nil { // a frame in transit: read, not yet received
+			select {
+			case <-hold:
+			case <-ctx.Done():
+				return
+			}
+		}
 		m, err := ocppj.Parse(data)
 		cp.mu.Lock()
 		cp.recvN++
 		cp.seen = append(cp.seen, cp.limitLocked(cp.now()))
 		if err != nil {
+			cp.linkRecvN++
 			cp.mu.Unlock()
 			continue
 		}
@@ -969,6 +1007,9 @@ func (cp *ChargePoint) read(ws *websocket.Conn, ctx context.Context) {
 			if reply != nil {
 				reply(m)
 			}
+			cp.mu.Lock()
+			cp.linkRecvN++ // handled once its reply handler has run
+			cp.mu.Unlock()
 			continue
 		}
 		call := Call{Action: m.Action, Payload: m.Payload, At: cp.o.Clock.Now()}
@@ -989,6 +1030,7 @@ func (cp *ChargePoint) read(ws *websocket.Conn, ctx context.Context) {
 			}
 		}
 		cp.seen = append(cp.seen, cp.limitLocked(cp.now()))
+		cp.linkRecvN++
 		if react == AnswerThenDrop && cp.ws == ws {
 			end := cp.end
 			cp.ws = nil

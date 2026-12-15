@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -47,6 +48,10 @@ type link struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	kicks  chan struct{}
+	// frames counts the frames written on this link, under the driver's mutex;
+	// kicked counts the commands handed to its worker and not yet applied.
+	frames int
+	kicked atomic.Int32
 
 	// at is when it was established, by the system's clock, renewed when
 	// the charger boots again on it.
@@ -154,9 +159,13 @@ func (l *link) unconfirmedWhy() string {
 func (l *link) current() bool { return l.d.cur == l && !l.replaced }
 
 func (l *link) kick() {
+	// Counted before it is handed over, so no moment between the hand-over
+	// and the worker's apply reads as nothing pending (PER-MAINTAINER-001.C2).
+	l.kicked.Add(1)
 	select {
 	case l.kicks <- struct{}{}:
 	default:
+		l.kicked.Add(-1) // one is already waiting and covers this one
 	}
 }
 
@@ -278,6 +287,7 @@ func (l *link) write(b []byte, ok func() bool) bool {
 	send := l.current() && l.ctx.Err() == nil && (ok == nil || ok())
 	if send {
 		d.out++
+		l.frames++
 	}
 	d.mu.Unlock()
 	if !send {
@@ -567,6 +577,7 @@ func (l *link) work() {
 			return
 		case <-l.kicks:
 			l.apply()
+			l.kicked.Add(-1)
 		}
 	}
 }
