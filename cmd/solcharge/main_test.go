@@ -416,21 +416,21 @@ func TestSimulateRunsASimulatedChargerAgainstTheSystem(t *testing.T) {
 	checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }
 	var s *simsite.Site
 	var addr string
-	startSimulators = func(inst *config.Installation, clk clock.Clock, site *simsite.Site, at string) (func(), error) {
+	startSimulators = func(inst *config.Installation, clk clock.Clock, site *simsite.Site, at string, f *fleet) (func(), error) {
 		s, addr = site, at
-		return was(inst, clk, site, at)
+		return was(inst, clk, site, at, f)
 	}
 	wait := stopped
 	defer func() { stopped = wait }()
 	want := float64(simHouseW-simSolarW) + 32*230
+	errOut := &safeBuf{}
 	stopped = func() {
 		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) && s.Grid().Value != want {
+		for time.Now().Before(deadline) && (s.Grid().Value != want || !strings.Contains(errOut.String(), "lacks a capability")) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
 	var out bytes.Buffer
-	errOut := &safeBuf{}
 	if code := run([]string{"simulate", path}, &out, errOut); code != exitOK {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
@@ -456,7 +456,9 @@ func TestSimulateReadsTheMeterAtTheConfiguredInterval(t *testing.T) {
 	defer func() { checkLoad, stopped, startSimulators = wasCheck, wasStop, wasSim }()
 	checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }
 	stopped = func() {}
-	startSimulators = func(*config.Installation, clock.Clock, *simsite.Site, string) (func(), error) { return func() {}, nil }
+	startSimulators = func(*config.Installation, clock.Clock, *simsite.Site, string, *fleet) (func(), error) {
+		return func() {}, nil
+	}
 	for _, c := range []struct{ section, every string }{
 		{"", "5s"},
 		{"\n\nsimulation:\n  meter_interval: 750ms", "750ms"},
@@ -489,7 +491,7 @@ func TestControlModeNeverStartsASimulator(t *testing.T) {
 	path := writeEdited(t, `  listen: ":8887"`, `  listen: "127.0.0.1:`+freePort(t)+`"`)
 	was := startSimulators
 	defer func() { startSimulators = was }()
-	startSimulators = func(*config.Installation, clock.Clock, *simsite.Site, string) (func(), error) {
+	startSimulators = func(*config.Installation, clock.Clock, *simsite.Site, string, *fleet) (func(), error) {
 		t.Error("the control mode started a simulator")
 		return func() {}, nil
 	}

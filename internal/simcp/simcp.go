@@ -61,7 +61,33 @@ type Options struct {
 	// with no unphased total unless PhaseTotals is set too.
 	PhaseSamples int
 	PhaseTotals  bool
+	// Vehicle, where its BatteryWh is above zero, is the charge model of the
+	// vehicle plugged in (REQ-LIVE-SIMULATION-001.C8): its state of charge
+	// rises with the energy it takes, the current it accepts falls from
+	// TaperFrom of full to a trickle at full, and it draws nothing when full.
+	// With none the vehicle takes whatever the limit allows, whatever it has
+	// taken.
+	Vehicle Vehicle
 }
+
+// Vehicle is a simulated vehicle's charge model.
+type Vehicle struct {
+	// BatteryWh is the battery's usable size in watt-hours.
+	BatteryWh float64
+	// TaperFrom is the fraction of full (above 0, below 1) from which the
+	// current it accepts falls.
+	TaperFrom float64
+	// StartSoC is the fraction of full it is first plugged in at.
+	StartSoC float64
+}
+
+// trickle is the share of the most current the vehicle still accepts just short
+// of full: the taper ends near zero, not at it, so it fills in finite time.
+const trickle = 0.05
+
+// accrueStep bounds how long a stretch of charging is taken as one, so the taper
+// is followed through a long gap.
+const accrueStep = 10 * time.Second
 
 // Reaction is how it treats one call from the central system, for the
 // deviations a test sets ([ChargePoint.React]).
@@ -142,6 +168,9 @@ type ChargePoint struct {
 	// seen is the limit in force after each frame it received and each call
 	// it answered or ignored, for tests that check its limit between frames.
 	seen []float64
+	// soc is the vehicle's state of charge as a fraction of full, where the
+	// charge model is on.
+	soc float64
 	// bootTrigger, where set, is its answer to a request for a boot
 	// notification, which it then never sends ([ChargePoint.AnswerBootTrigger]).
 	bootTrigger string
@@ -189,8 +218,10 @@ func New(o Options) *ChargePoint {
 	if o.Vendor == "" {
 		o.Vendor, o.Model = "solcharge", "simulated charge point"
 	}
-	return &ChargePoint{o: o, profiles: map[int]profile{}, status: "Available", meterEvery: 10 * time.Second,
+	cp := &ChargePoint{o: o, profiles: map[int]profile{}, status: "Available", meterEvery: 10 * time.Second,
 		replies: map[string]func(ocppj.Message){}}
+	cp.soc = math.Max(0, math.Min(1, o.Vehicle.StartSoC))
+	return cp
 }
 
 // now is the charge point's own clock: the injected one, offset as the
@@ -379,6 +410,52 @@ func (cp *ChargePoint) Plug(on bool) {
 		cp.stopped = false
 	}
 	cp.reconcileLocked(false)
+}
+
+// Plugged reports whether the vehicle is connected.
+func (cp *ChargePoint) Plugged() bool {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.plugged
+}
+
+// SetSoC sets the vehicle's state of charge, as a percentage of full, kept to
+// 0 to 100. It does nothing where the charge model is off.
+func (cp *ChargePoint) SetSoC(pct float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	if math.IsNaN(pct) {
+		return
+	}
+	cp.accrueLocked(cp.now())
+	cp.soc = math.Max(0, math.Min(100, pct)) / 100
+	cp.reconcileLocked(false)
+}
+
+// SoC is the vehicle's state of charge as a percentage of full, as of now, and
+// whether the charge model is on.
+func (cp *ChargePoint) SoC() (pct float64, ok bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.accrueLocked(cp.now())
+	return cp.soc * 100, cp.o.Vehicle.BatteryWh > 0
+}
+
+// acceptA is the most current the vehicle accepts at its state of charge: all
+// the charger can give up to TaperFrom, then falling in a line to a trickle at
+// full, and nothing once full.
+func (cp *ChargePoint) acceptA() float64 {
+	v := cp.o.Vehicle
+	if v.BatteryWh <= 0 {
+		return cp.o.MaxA
+	}
+	if cp.soc >= 1 {
+		return 0
+	}
+	if cp.soc <= v.TaperFrom {
+		return cp.o.MaxA
+	}
+	return cp.o.MaxA * (trickle + (1-trickle)*(1-cp.soc)/(1-v.TaperFrom))
 }
 
 // Suspend makes the vehicle stop, or start again, taking power by itself.
@@ -611,7 +688,7 @@ func (cp *ChargePoint) drawingA(at time.Time) float64 {
 	if a < cp.o.MinA {
 		return 0
 	}
-	return a
+	return math.Min(a, cp.acceptA())
 }
 
 // DrawW is its draw now, in watts, as the simulated site's meter counts it: a
@@ -670,7 +747,7 @@ func (cp *ChargePoint) reconcileLocked(force bool) {
 	case !cp.plugged:
 	case cp.tx == 0:
 		status = "Preparing"
-	case cp.suspended:
+	case cp.suspended, cp.o.Vehicle.BatteryWh > 0 && cp.soc >= 1:
 		status = "SuspendedEV"
 	case cp.drawingA(at) == 0:
 		status = "SuspendedEVSE"
@@ -691,12 +768,21 @@ func (cp *ChargePoint) reconcileLocked(force bool) {
 
 // accrueLocked adds the energy drawn since it was last counted.
 func (cp *ChargePoint) accrueLocked(at time.Time) {
-	if !cp.energyAt.IsZero() && at.After(cp.energyAt) {
-		share := 1.0
-		if cp.energyShare > 0 {
-			share = cp.energyShare
+	share := 1.0
+	if cp.energyShare > 0 {
+		share = cp.energyShare
+	}
+	for !cp.energyAt.IsZero() && at.After(cp.energyAt) {
+		step := at.Sub(cp.energyAt)
+		if cp.o.Vehicle.BatteryWh > 0 && step > accrueStep {
+			step = accrueStep // the taper is followed through a long gap
 		}
-		cp.energyWh += share * cp.drawingA(cp.energyAt) * cp.o.VoltageV * at.Sub(cp.energyAt).Hours()
+		wh := cp.drawingA(cp.energyAt) * cp.o.VoltageV * step.Hours()
+		cp.energyWh += share * wh
+		if cp.o.Vehicle.BatteryWh > 0 {
+			cp.soc = math.Min(1, cp.soc+wh/cp.o.Vehicle.BatteryWh)
+		}
+		cp.energyAt = cp.energyAt.Add(step)
 	}
 	cp.energyAt = at
 }

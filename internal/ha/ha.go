@@ -23,6 +23,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,11 +65,60 @@ type Options struct {
 	HasSolar bool
 	// Log is where the first failure to publish, and its end, are reported.
 	Log io.Writer
+	// Simulation, where set, says the run has simulated devices: the view
+	// states it wherever the household reads it (REQ-LIVE-SIMULATION-001.C7).
+	Simulation *Simulation
+	// Controls are the household-set states of simulated devices offered as
+	// controls, each with its own command topic
+	// (REQ-LIVE-SIMULATION-001.C3).
+	Controls []Control
+}
+
+// Simulation says a run has simulated devices, and whether its site
+// measurements are the real site's (Live) or scripted.
+type Simulation struct{ Live bool }
+
+// Mode is the words the view states the run's simulation in.
+func (s Simulation) Mode() string {
+	if s.Live {
+		return "simulated devices on real site measurements"
+	}
+	return "simulated devices on scripted site measurements"
+}
+
+// ControlKind is the kind of control a household sees.
+type ControlKind int
+
+const (
+	// Switch is an on/off control; its payloads are ON and OFF.
+	Switch ControlKind = iota
+	// Number is a bounded number.
+	Number
+)
+
+// Control is one household-set state of a simulated load, offered to the
+// home-automation system as a control on the load's device. A command is
+// acted on only if it was published while the system runs (a retained or
+// replayed one never is) and only within bounds; Set and Get only hand off and
+// return (OBL-SAFETY-001.C11).
+type Control struct {
+	Load, Key, Name string
+	Kind            ControlKind
+	// Min and Max bound a Number; a command outside them is ignored.
+	Min, Max float64
+	// Unit is a Number's unit.
+	Unit string
+	// SetOn takes a Switch's command, SetNumber a Number's.
+	SetOn     func(on bool)
+	SetNumber func(v float64)
+	// Get is the control's state now, as published, and whether it is known.
+	Get func() (string, bool)
 }
 
 // Publisher is the home-automation view.
 type Publisher struct {
-	o Options
+	o        Options
+	commands map[string]Control // by command topic
 
 	mu     sync.Mutex
 	obs    loop.Observation
@@ -93,7 +144,11 @@ func New(o Options) *Publisher {
 	if o.Wait <= 0 {
 		o.Wait = 5 * time.Second
 	}
-	p := &Publisher{o: o, full: true, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), sent: map[string]string{}}
+	cmds := map[string]Control{}
+	for _, c := range o.Controls {
+		cmds[commandTopic(o.Names.BaseTopic, c)] = c
+	}
+	p := &Publisher{o: o, commands: cmds, full: true, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), sent: map[string]string{}}
 	go p.run()
 	p.mu.Lock()
 	p.arm()
@@ -114,8 +169,27 @@ func (p *Publisher) Will() *broker.Will {
 // BirthTopic is the topic the home-automation system announces itself on.
 func (p *Publisher) BirthTopic() string { return p.o.Names.DiscoveryPrefix + "/status" }
 
-// Topics are the broker topics the publisher listens on.
-func (p *Publisher) Topics() []string { return []string{p.BirthTopic()} }
+// commandTopic is the topic a control takes its commands on.
+func commandTopic(base string, c Control) string {
+	return base + "/load/" + Slug(c.Load) + "/" + c.Key + "/set"
+}
+
+// Topics are the broker topics the publisher listens on: the home-automation
+// system's birth message and each control's command topic.
+func (p *Publisher) Topics() []string {
+	ts := []string{p.BirthTopic()}
+	for t := range p.commands {
+		ts = append(ts, t)
+	}
+	sort.Strings(ts[1:])
+	return ts
+}
+
+// Handles reports whether the publisher takes messages on the topic.
+func (p *Publisher) Handles(topic string) bool {
+	_, ok := p.commands[topic]
+	return ok || topic == p.BirthTopic()
+}
 
 // Attach gives the publisher its connection.
 func (p *Publisher) Attach(c Conn) {
@@ -140,10 +214,38 @@ func (p *Publisher) Connected() {
 // every time, needs nothing, as the connection's own announcement covers it.
 // It only hands off and returns.
 func (p *Publisher) Receive(m broker.Message) {
-	if m.Topic != p.BirthTopic() || m.Replayed || strings.TrimSpace(string(m.Payload)) != Online {
+	// A retained or redelivered message was published before this run, so it is
+	// never acted on (OBL-SAFETY-001.C14, SOL-RUN-SITE-MEASUREMENT-LINK.C4).
+	if m.Replayed {
+		return
+	}
+	if c, ok := p.commands[m.Topic]; ok {
+		p.command(c, strings.TrimSpace(string(m.Payload)))
+		return
+	}
+	if m.Topic != p.BirthTopic() || strings.TrimSpace(string(m.Payload)) != Online {
 		return
 	}
 	p.Connected()
+}
+
+// command acts on one control's command when its payload is a value within
+// the control's bounds, and has the view published again.
+func (p *Publisher) command(c Control, payload string) {
+	switch c.Kind {
+	case Switch:
+		if c.SetOn == nil || payload != "ON" && payload != "OFF" {
+			return
+		}
+		c.SetOn(payload == "ON")
+	case Number:
+		v, err := strconv.ParseFloat(payload, 64)
+		if c.SetNumber == nil || err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < c.Min || v > c.Max {
+			return
+		}
+		c.SetNumber(v)
+	}
+	p.signal()
 }
 
 // Observe is handed each decision. It stores the newest and returns at once.
@@ -374,10 +476,30 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 			vals = append(vals, msg{p.siteTopic(m.key), watts(value[m.key])})
 		}
 	}
+	if sim := p.o.Simulation; sim != nil {
+		announce = append(announce, p.config("sensor", site1, "run_mode", map[string]any{
+			"name": "Run mode", "unique_id": site1 + "_run_mode", "state_topic": p.siteTopic("run_mode"),
+			"availability": []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline,
+			"entity_category": "diagnostic", "device": device,
+		}))
+		state = append(state, msg{p.siteTopic("run_mode"), sim.Mode()})
+	}
 	for i, s := range slugs(o.Loads) {
 		l := o.Loads[i]
 		node := site1 + "_" + s
-		dev := map[string]any{"identifiers": []string{node}, "name": l.Name, "via_device": site1, "manufacturer": "solcharge"}
+		name := l.Name
+		if p.o.Simulation != nil {
+			name += " (simulated)"
+		}
+		dev := map[string]any{"identifiers": []string{node}, "name": name, "via_device": site1, "manufacturer": "solcharge"}
+		for _, c := range p.o.Controls {
+			if c.Load != l.Name {
+				continue
+			}
+			ann, st := p.control(c, s, node, dev, status)
+			announce = append(announce, ann)
+			state = append(state, st...)
+		}
 		avail := p.loadTopic(s, "availability")
 		drawFresh := l.Bounds.Fresh(l.Draw, now)
 		announce = append(announce, p.config("sensor", node, "draw_w", map[string]any{
@@ -392,6 +514,31 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		}
 	}
 	return announce, append(state, vals...)
+}
+
+// control is one control's discovery announcement and, once its state is known,
+// that state.
+func (p *Publisher) control(c Control, slug, node string, dev map[string]any, status map[string]string) (msg, []msg) {
+	body := map[string]any{"name": c.Name, "unique_id": node + "_" + c.Key, "command_topic": p.loadTopic(slug, c.Key+"/set"),
+		"state_topic": p.loadTopic(slug, c.Key), "availability": []map[string]string{status},
+		"payload_available": Online, "payload_not_available": Offline, "device": dev}
+	component := "switch"
+	if c.Kind == Number {
+		component = "number"
+		body["min"], body["max"], body["step"], body["mode"] = c.Min, c.Max, 1, "box"
+		if c.Unit != "" {
+			body["unit_of_measurement"] = c.Unit
+		}
+	} else {
+		body["payload_on"], body["payload_off"] = "ON", "OFF"
+	}
+	var st []msg
+	if c.Get != nil {
+		if v, ok := c.Get(); ok {
+			st = append(st, msg{p.loadTopic(slug, c.Key), v})
+		}
+	}
+	return p.config(component, node, c.Key, body), st
 }
 
 func drawsOf(o loop.Observation) []site.LoadDraw {

@@ -184,6 +184,7 @@ func TestSimulationOpensOnlyLoopbackSockets(t *testing.T) {
 	if _, err := os.Stat("/proc/self/net/tcp"); err != nil {
 		t.Skip("reads the process's sockets from /proc: Linux only")
 	}
+	fakeBroker(t, nil) // the view's own link to the broker is not what this test judges
 	passwordSet(t)
 	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+freePort(t)+`"`+fastMeter)
 	wasCheck := checkLoad
