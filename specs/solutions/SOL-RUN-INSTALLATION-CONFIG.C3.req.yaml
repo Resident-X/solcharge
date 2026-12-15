@@ -2,11 +2,11 @@ id: SOL-RUN-INSTALLATION-CONFIG.C3
 type: criterion
 title: Every load names a supported device type, its own draw measurement and values it can run with
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A load that names a device type absent from the declaration registry, or that has no source for its own measured draw, is refused and named. A load setting with which the load could never be started or never confirmed (for example a zero bound on how long its loss is tolerated, a zero allowed measurement age, a zero power step, or a fail-safe the load can never be seen to leave) is refused and named, and a file in which every such value is usable is not refused on that account. A configuration with more than one controlled load is refused and named, because this build does not yet share surplus between loads; the reader and the declaration registry stay general over loads. A measurement binding that lacks its plausible range or its freshness bound is refused and named. Out of scope: device types served through a device profile, which this slice does not support.
+  A load that names a device type absent from the declaration registry, or that has no source for its own measured draw, is refused and named. A load setting with which the load could never be started or never confirmed (for example a zero bound on how long its loss is tolerated, a zero allowed measurement age, a zero power step, or a fail-safe the load can never be seen to leave) is refused and named, and a file in which every such value is usable is not refused on that account. A measurement binding that lacks its plausible range or its freshness bound is refused and named. Out of scope: device types served through a device profile, which this slice does not support.
 links:
   - target: SOL-RUN-INSTALLATION-CONFIG
     type: criterion-of
