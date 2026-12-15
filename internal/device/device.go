@@ -5,7 +5,7 @@
 // (DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND, REQ-DEVICE-DECLARATION-001.C1).
 // Device characteristics reach control only through the declaration and the
 // installation configuration that may tighten it
-// (DEC-DEVICE-FACTS-FROM-DECLARATION).
+// (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES).
 package device
 
 import (

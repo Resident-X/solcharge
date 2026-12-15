@@ -910,7 +910,7 @@ func readStep(s *section, l Load) float64 {
 
 // readProtections reads the file's tightening of the declared device
 // protections. A value that would loosen one is refused
-// (DEC-DEVICE-FACTS-FROM-DECLARATION, OBL-SAFETY-001.C3).
+// (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES, OBL-SAFETY-001.C3).
 func readProtections(s *section, decl *protect.Declared) protect.Declared {
 	p := *decl
 	loosen := func(key string, declared any) {
