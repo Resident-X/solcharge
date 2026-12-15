@@ -14,11 +14,12 @@ import (
 
 const batteryTol = 1e-6 // watt-hours
 
-// batteryClasses are the generated classes whose site has a battery.
+// batteryClasses are the generated classes whose site has a battery of any
+// kind.
 func batteryClasses() []scenario.Class {
 	var out []scenario.Class
 	for _, c := range scenario.Classes() {
-		if c.Battery {
+		if c.Battery != scenario.NoBattery {
 			out = append(out, c)
 		}
 	}
@@ -41,7 +42,7 @@ func playBattery(t *testing.T, id string, from, to time.Duration) (scenariorun.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.BatteryDischargeW == 0 {
+	if sc.BatteryKind == scenario.NoBattery {
 		t.Fatalf("%s: not a battery scenario", id)
 	}
 	var covered float64

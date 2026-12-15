@@ -93,6 +93,8 @@ type step struct {
 	loop.Core
 	minimumPower bool
 	n            *atomic.Int64
+	// cmd is the load's commanded watts at the latest decision, as float bits.
+	cmd *atomic.Uint64
 }
 
 func (s step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
@@ -100,7 +102,9 @@ func (s step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.
 	if s.minimumPower {
 		in.AllowanceW = cfg.Load.FloorW // DEC-DEMAND-ALLOWANCE-MINIMUM-POWER: the floor
 	}
-	return s.Core.Decide(cfg, in, prev, now)
+	d, next := s.Core.Decide(cfg, in, prev, now)
+	s.cmd.Store(math.Float64bits(d.Command.W))
+	return d, next
 }
 
 // Start is the virtual time a scenario's day begins.
@@ -135,19 +139,60 @@ func RunWindowTuned(sc scenario.Scenario, from, to time.Duration, tuning map[str
 // last call, so a test can judge the ledger's accounting interval by interval,
 // against the raw readings, rather than only at the end of the day.
 func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(before, after core.Ledger, grid, battery site.Reading)) (Result, error) {
+	if observe == nil {
+		return runObserved(sc, from, to, tuning, nil)
+	}
+	return runObserved(sc, from, to, tuning, func(o Observation) { observe(o.Before, o.After, o.Grid, o.Battery) })
+}
+
+// Observation is what a meter delivery left, as [RunWindowCommanded] hands it
+// to the observer.
+type Observation struct {
+	// Before and After are the energy ledger before and after the delivery
+	// was decided on.
+	Before, After core.Ledger
+	// Grid and Battery are the latest grid and battery readings: this
+	// delivery's, unless a fault held the battery's back.
+	Grid, Battery site.Reading
+	// CommandW is the power the load was last commanded, at the decision
+	// boundary: the command the delivery's decision left in force.
+	CommandW float64
+	// Config is what the run's installation gives the load's decision: its
+	// floor, response time and freshness bounds, so a judgement is read from
+	// configuration and never a literal.
+	Config core.Config
+	// DecisionBound is the installation's tuned bound on how soon a decision
+	// follows a measurement.
+	DecisionBound time.Duration
+}
+
+// RunWindowCommanded is [RunWindowObserved] whose observer is given the
+// [Observation] of each meter delivery, which also carries the load's
+// commanded power.
+func RunWindowCommanded(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(Observation)) (Result, error) {
+	return runObserved(sc, from, to, tuning, observe)
+}
+
+func runObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(Observation)) (Result, error) {
 	day := Start(sc)
 	start := day.Add(from)
 	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
-	r, err := newRig(start, tuning, sc.Allowance == scenario.MinimumPower, sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0)
+	rg, err := newRig(start, tuning, sc.Allowance == scenario.MinimumPower, sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0)
 	if err != nil {
 		return Result{}, err
 	}
-	c, s, car, lp, n := r.c, r.s, r.car, r.lp, r.n
+	c, s, car, lp, n := rg.c, rg.s, rg.car, rg.lp, rg.n
+	batteryDeclared := sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0
 
 	s.SetHouse(house(sc, day))
 	s.SetSolar(solar(sc, day))
-	if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
-		s.SetBatteryFollowing(float64(sc.BatteryChargeW), float64(sc.BatteryDischargeW))
+	switch sc.BatteryKind {
+	case scenario.BatteryFixed:
+		s.SetBattery(fixedCharging(sc, day))
+	default:
+		if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
+			s.SetBatteryFollowing(float64(sc.BatteryChargeW), float64(sc.BatteryDischargeW))
+		}
 	}
 	kinds := map[scenario.FaultKind]simsite.FaultKind{scenario.Stale: simsite.FaultSilent, scenario.Missing: simsite.FaultMissing,
 		scenario.Repeated: simsite.FaultRepeated, scenario.Implausible: simsite.FaultImplausible, scenario.Late: simsite.FaultLate}
@@ -157,8 +202,12 @@ func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[
 		if !ok {
 			return Result{}, fmt.Errorf("scenario %s: no site fault for kind %q", sc.ID(), f.Kind)
 		}
+		target := simsite.TargetAll
+		if f.Target == scenario.BatteryReading {
+			target = simsite.TargetBattery
+		}
 		faults = append(faults, simsite.MeterFault{Kind: k, From: at(f.StartS), To: at(f.StartS + f.DurS),
-			Lag: time.Duration(f.LagS) * time.Second})
+			Lag: time.Duration(f.LagS) * time.Second, Target: target})
 	}
 	s.SetMeterFaults(faults)
 
@@ -180,6 +229,9 @@ func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[
 	var prev site.Reading
 	var seen core.Ledger
 	delivered := 0
+	cfg := rg.inst.CoreConfig(0, site.Reading{}, start) // no reported voltage: the variant's nominal applies
+	decisionBound := rg.inst.Tuning().DecisionBound
+	cmd := rg.cmd
 	stop := s.Meter(MeterEvery, func(r site.Reading) {
 		delivered++
 		switch {
@@ -193,12 +245,17 @@ func RunWindowObserved(sc scenario.Scenario, from, to time.Duration, tuning map[
 			} else {
 				res.Delivered[scenario.Late]++
 			}
+		case batteryDeclared && !s.Battery().Received.Equal(r.Received):
+			// the grid's reading came clean and the battery's did not: its
+			// meter went silent, so its last reading ages
+			res.Delivered[scenario.Stale]++
 		}
 		prev = r
 		lp.Measured()
 		if observe != nil {
 			now := lp.Ledger()
-			observe(seen, now, s.Grid(), s.Battery())
+			observe(Observation{Before: seen, After: now, Grid: s.Grid(), Battery: s.Battery(),
+				CommandW: math.Float64frombits(cmd.Load()), Config: cfg, DecisionBound: decisionBound})
 			seen = now
 		}
 	})
@@ -233,6 +290,19 @@ func house(sc scenario.Scenario, start time.Time) simsite.Profile {
 	}
 }
 
+// fixedCharging is a battery that charges at its rate through the daylight
+// whatever the site draws, so it never yields to a load: negative, as a
+// charging battery's power is.
+func fixedCharging(sc scenario.Scenario, start time.Time) simsite.Profile {
+	return func(t time.Time) float64 {
+		s := int(t.Sub(start) / time.Second)
+		if s <= sc.SunriseS || s >= sc.SunsetS {
+			return 0
+		}
+		return -float64(sc.BatteryChargeW)
+	}
+}
+
 // solar is the generation: a half sine between sunrise and sunset at the
 // day's peak, scaled by the sky and by each cloud's loss while it lasts.
 func solar(sc scenario.Scenario, start time.Time) simsite.Profile {
@@ -260,6 +330,10 @@ type rig struct {
 	car *loadtest.Memory
 	lp  *loop.Loop
 	n   *atomic.Int64
+	// cmd is the load's latest commanded watts, as float bits; inst the
+	// installation the run reads its configuration from.
+	cmd  *atomic.Uint64
+	inst *config.Installation
 }
 
 // newRig builds the installation with the tuning values placed in its tuning
@@ -301,10 +375,10 @@ func newRig(start time.Time, tuning map[string]string, minimumPower, battery boo
 	if err != nil {
 		return nil, err
 	}
-	n := &atomic.Int64{}
+	n, cmd := &atomic.Int64{}, &atomic.Uint64{}
 	lp := loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: io.Discard, Passes: load.Passes{"car": true},
-		Steps: func(string) loop.Step { return step{minimumPower: minimumPower, n: n} }})
-	return &rig{c: c, s: s, car: car, lp: lp, n: n}, nil
+		Steps: func(string) loop.Step { return step{minimumPower: minimumPower, n: n, cmd: cmd} }})
+	return &rig{c: c, s: s, car: car, lp: lp, n: n, cmd: cmd, inst: inst}, nil
 }
 
 // RunRecordedTuned plays a site recording on the simulated site from its first
