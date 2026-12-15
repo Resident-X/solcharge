@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-LEVELS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 6fbb0bba70aac278ca9cb38b0366c1abae710d28b249b7913d62723279fc1b43
+  gating_profile: ""
