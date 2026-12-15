@@ -1,15 +1,15 @@
 id: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD
 type: deliverable
 category: solution
-title: A cut goes ahead while any load's draw is uncertain, stale or mid-change, proven by scenarios
+title: A cut goes ahead while a load's draw is uncertain because it is mid-change, proven by scenarios
 status: active
-version: 2
+version: 4
 text: |
-  Proves the part of REQ-NO-OVERSTATED-SURPLUS-001.C3 that the single-load scenarios of the reductions work leave unproven: a cut goes ahead while another load's draw is uncertain or stale (the clause says "any load"), and while a load's draw is uncertain because it is mid-change rather than because its meter is silent. The work is black-box scenarios on the shared requirement-scenario harness, extended with a second simulated load, each with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
+  Proves the part of REQ-NO-OVERSTATED-SURPLUS-001.C3 that the single-load scenarios of the reductions work leave unproven: a cut goes ahead while a load's draw is uncertain because it is mid-change rather than because its meter is silent. (The clause's "any load" across several loads needs a second controlled load, which this build's configuration refuses; that part is held by the second-load solution.) The work is black-box scenarios on the shared requirement-scenario harness, with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
 
-  Placement: the harness's synthetic installation and rig gain an opt-in second continuous load on the same simulated site, with a harness-owned per-load handle for the per-load verbs (silence the meter, level received, changes, delivered); the existing verbs keep meaning the first load, and the package vocabulary is updated. Scenarios go in the requirement's own scenario file. No production code changes unless a scenario exposes a defect. A separate multi-load rig and name-suffixed copies of every verb are rejected, and an on/off second load is out of scope (that kind is unbuilt).
+  Placement: scenarios go in the requirement's own scenario file, on the existing single-load rig and its verbs; the harness needs no second load. No production code changes unless a scenario exposes a defect.
 
-  Judging: the check is made at the site level, never on which load is cut, so it holds when the allocation of cuts across loads changes. Against a twin site where every load is measured and settled under the same import, the first reduction of any load comes no later and the summed level the loads receive ends no higher. A stale load is allowed to fall to its own floor. Near-miss: no import means no cut. Boundary: the smallest import, and the freshness bound and the declared response time each from both sides.
+  Judging: the cut for a load part-way through a raise or a start is compared with the cut for a settled load at the commanded level under the same import: it comes no later and no less deep. A load part-way through a reduction is not cut again for the same import. Near-miss: no import means no cut. Boundary: the declared response time from both sides.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -19,10 +19,10 @@ links:
     type: justified-by
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
     type: targets
-  - target: SOL-REQSCEN-REDUCTIONS
-    type: depends-on
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
+  - target: SOL-REQSCEN-REDUCTIONS
+    type: depends-on
 brief_confirmation:
   confirmer: claude-sonnet-5-5 independent brief reviewer
   fingerprint: 9af0b79d21fa1e1a9a2b5e2f3d59a2c202884023462d2795dd6241e5c3d8751e
