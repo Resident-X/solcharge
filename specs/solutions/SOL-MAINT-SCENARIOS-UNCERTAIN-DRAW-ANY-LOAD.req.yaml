@@ -24,6 +24,6 @@ links:
   - target: SOL-REQSCEN-REDUCTIONS
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 9af0b79d21fa1e1a9a2b5e2f3d59a2c202884023462d2795dd6241e5c3d8751e
+  confirmer: claude-sonnet-5-5
+  fingerprint: 6f529e1625d3fe7727d0b2e5a86523472fccf2d27a4ab0f44e0611e576c16966
   gating_profile: ""
