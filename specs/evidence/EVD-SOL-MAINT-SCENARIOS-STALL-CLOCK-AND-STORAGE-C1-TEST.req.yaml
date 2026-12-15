@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T17:03:53.848007Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/stall_run_test.go::TestARunOfTheProgramReportsAStallOfMoreThanTheConfiguredBound
+  artifact_version: 8b5fd4dc6ecfa3f92d431501775e0b872a124c6f
+attested_by: crun-4792cac686ae2d1b
+links:
+  - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE.C1
+    type: satisfies

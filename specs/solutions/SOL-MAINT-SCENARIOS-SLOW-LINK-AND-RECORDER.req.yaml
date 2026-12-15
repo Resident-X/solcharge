@@ -1,0 +1,24 @@
+id: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER
+type: deliverable
+category: solution
+title: A slow or failing home-automation link never delays a decision, proven at the outside of the behaviour
+status: active
+version: 1
+text: |
+  Restores the home-automation-link half of the criterion that decisions continue on time when the link or persistent storage is slow or failing: a blocked, a slow and a failing link are proven at the decision boundary to leave decision times, bindings and commands identical to a run with a healthy link, and the site recorder's storage is either proven the same way or stated as outside persistent storage for this criterion.
+
+  Scope boundary: no new behaviour beyond a test seam if one is needed; scenario tests only.
+rationale: |
+  ## Why
+  The attestation of OBL-SAFETY-001.C11 after the storage scenario found the storage half proven at the decision boundary but the link half proven only by a loop-package test with a hand-built publisher, and only for a blocked link; the recorder's storage is proven only inside its package.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: OBL-SAFETY-001.C11
+    type: targets
+  - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
+    type: depends-on

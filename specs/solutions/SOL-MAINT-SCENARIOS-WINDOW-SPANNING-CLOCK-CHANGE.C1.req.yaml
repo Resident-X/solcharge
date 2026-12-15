@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE.C1
+type: criterion
+title: A window spanning the clock change keeps its local start and end, with a positive, a near-miss and a boundary case at each edge
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Across a clock change in both directions, a window that spans the change instant, including one past midnight, for a scheduled forced run and a standing demand, starts and ends at its stated local times, with a positive, a near-miss and a boundary case at each edge (REQ-LOCAL-TIME-001.C1). Scope boundary: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE
+    type: criterion-of
