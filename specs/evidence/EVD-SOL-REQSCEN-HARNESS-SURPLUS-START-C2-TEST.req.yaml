@@ -1,0 +1,18 @@
+id: EVD-SOL-REQSCEN-HARNESS-SURPLUS-START-C2-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-HARNESS-SURPLUS-START.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T03:42:22.462277Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_freshness_test.go::TestSourceClockOffsetNeverChangesTheFreshnessVerdict,TestSilentSourceIsStaleOnceTheFreshnessBoundHasPassed
+    - internal/reqscenario/req_sustained_test.go::TestStalenessRestartsTheRun,TestGapEndsTheRun
+  artifact_version: f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c
+attested_by: crun-d53e7398b0e63a94
+links:
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START.C2
+    type: satisfies
