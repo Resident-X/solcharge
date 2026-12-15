@@ -462,7 +462,8 @@ const (
 // far), CommandedAt (now), Available (as reported now), LostSince and
 // LostCountedW (cleared: the load has reported) and SentAt (now, whenever a
 // command is sent as a change, a resume or the first after a lost stretch).
-// A lost tick sets afresh only LostSince and Protect (where the stretch
+// A lost tick sets afresh only LostSince, LimitCap and Control's Cap (the over-cap
+// stretches, timed from the grid readings on every tick), Protect (where the stretch
 // begins, with a stop of a running load pending), Restart (the resume at no
 // more than the floor), Control (its usual excess forgotten) and
 // LostCountedW (the draw it is counted at). A connected tick on which the
@@ -603,6 +604,7 @@ func Received(cfg Config, in Inputs, prev State, now time.Time, passed Command) 
 // decide is the decision step, with passed, where it is set, the command the
 // load gate passed for it in place of the decided one ([Received]).
 func (cfg Config) decide(in Inputs, prev State, now time.Time, passed *Command) (Decision, State) {
+	prev = cfg.advanceStretches(in, prev, now)
 	if Relinked(prev.Link, in.Link) {
 		// REQ-LINK-ESTABLISHMENT-001.C3: a link established anew, however
 		// brief the break and whether or not it was seen as lost, is fed to
@@ -620,6 +622,23 @@ func (cfg Config) decide(in Inputs, prev State, now time.Time, passed *Command) 
 	t := cfg.observe(in, prev, now)
 	d := t.propose(passed)
 	return t.record(d)
+}
+
+// advanceStretches runs the start and end of the over-cap stretches once at
+// the top of every decision, for the import limit and for the lowest cap in
+// force, from the grid's own readings and freshness
+// (DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT), whatever state the load is in:
+// a load that is lost, relinking, unavailable or faulted does not pause the
+// timing, so the first reduction comes within the cap time of the first
+// fresh reading above it (REQ-CAP-REDUCTION-001.C1). The reductions
+// themselves are timed from the stretch where a command can be sent.
+func (cfg Config) advanceStretches(in Inputs, prev State, now time.Time) State {
+	gridFresh := cfg.Site.Grid.Fresh(in.Site.Grid, now)
+	cin := continuous.Inputs{Grid: in.Site.Grid, GridFresh: gridFresh, CapW: cfg.ImportLimitW}
+	prev.LimitCap = continuous.CapStretchStep(cin, prev.LimitCap)
+	cin.CapW = lowestCap(cfg.ImportLimitW, in.PeakCapW)
+	prev.Control.Cap = continuous.CapStretchStep(cin, prev.Control.Cap)
+	return prev
 }
 
 // tick is one connected decision in progress: what [Config.observe] brought
@@ -1255,6 +1274,14 @@ func (cfg Config) limitReduction(ctl continuous.Config, in Inputs, cmdW float64,
 		GridFresh: cfg.Site.Grid.Fresh(in.Site.Grid, now), SurplusStale: !siteFresh, CapW: cfg.ImportLimitW, Window: next.Window}
 	mayDrawW := cmdW
 	if !(cmdW > 0) && (foundRunning || !next.Protect.Known) {
+		mayDrawW = cfg.Load.FloorW
+	}
+	// REQ-CAP-REDUCTION-001.C1: a load returning from a lost stretch, or from
+	// a fault, runs at no more than its floor ([State.Restart]), so the
+	// command that held before it does not hold, and the reduction for a
+	// stretch that has already lasted the cap time cuts from the floor, at
+	// once, rather than from that command.
+	if next.Restart != "" && mayDrawW > cfg.Load.FloorW {
 		mayDrawW = cfg.Load.FloorW
 	}
 	return ctl.ReduceFor(limitIn, mayDrawW, next.LimitCap, now)

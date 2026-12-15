@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T03:48:38.625973Z"
+artifact:
+  kind: external
+  reference: internal/core/cap_stretch_test.go::TestFirstReductionFromTheReadingOnEveryPath,TestStaleReadingNeitherStartsNorEndsTheStretch,TestAwayTicksCarryTheStretch,TestRelinkRunningIsCutOnceTheStretchLastedTheCapTime,TestFoundRunningFirstDecisionIsCutOnceTheStretchLastedTheCapTime
+  artifact_version: d178b9eedf9f3f835dce23036051eb05c5678858
+attested_by: crun-225983a98d33eefc
+links:
+  - target: SOL-MAINT-CAP-STRETCH-TIMED-FROM-READINGS.C1
+    type: satisfies
