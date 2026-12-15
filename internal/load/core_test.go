@@ -52,14 +52,14 @@ func TestGateAgreesWithCore(t *testing.T) {
 			check := safetycheck.New(t)
 			check.Gated()
 			d, _ := check.Decide(cfg, cin, core.State{}, t0)
-			if d.Command.W != c.coreW || d.Binding != c.binding {
-				t.Fatalf("the core decides %v W (%s), want %v W (%s)", d.Command.W, d.Binding, c.coreW, c.binding)
+			if d.Command.W() != c.coreW || d.Binding != c.binding {
+				t.Fatalf("the core decides %v W (%s), want %v W (%s)", d.Command.W(), d.Binding, c.coreW, c.binding)
 			}
 			s := measured{Grid: cin.Site.Grid}
 			m := loadtest.New(r)
 			p := passOne(t, gate(t, in, m), m, control, load.FromCore(d.Command), s, covered, t0)
 			want(t, p, c.coreW, "")
-			check.Passed(cfg, cin, t0, p.Command().Core(), false)
+			check.Passed(cfg, cin, t0, p.Command().Core(cfg.Levels()), false)
 
 			more := c.coreW + stepW
 			if c.coreW == 0 {
@@ -85,8 +85,8 @@ func TestRefusedStartNotReadAsUnresponsive(t *testing.T) {
 		check := safetycheck.New(t)
 		check.Gated()
 		d, next := check.Decide(cfg, cin, core.State{}, t0)
-		if !(d.Command.W >= floorW) {
-			t.Fatalf("the core decides %v W, want a start", d.Command.W)
+		if !(d.Command.W() >= floorW) {
+			t.Fatalf("the core decides %v W, want a start", d.Command.W())
 		}
 		m := loadtest.New(r)
 		f := gate(t, in, m)
@@ -95,7 +95,7 @@ func TestRefusedStartNotReadAsUnresponsive(t *testing.T) {
 		if !writeBack {
 			// The core's own next state, as if the load had received the start.
 			if next.Command != d.Command {
-				t.Fatalf("the core's own next state commands %v W", next.Command.W)
+				t.Fatalf("the core's own next state commands %v W", next.Command.W())
 			}
 			// The control: on the next decision the core reads the load as
 			// stopped by itself and resumes it.
@@ -109,10 +109,10 @@ func TestRefusedStartNotReadAsUnresponsive(t *testing.T) {
 			}
 			continue
 		}
-		check.Passed(cfg, cin, t0, p.Command().Core(), false)
-		state := core.Received(cfg, cin, core.State{}, t0, p.Command().Core())
-		if state.Command != p.Command().Core() {
-			t.Fatalf("the core's command in force is %+v, not the %+v the load received", state.Command, p.Command().Core())
+		check.Passed(cfg, cin, t0, p.Command().Core(cfg.Levels()), false)
+		state := core.Received(cfg, cin, core.State{}, t0, p.Command().Core(cfg.Levels()))
+		if state.Command != p.Command().Core(cfg.Levels()) {
+			t.Fatalf("the core's command in force is %+v, not the %+v the load received", state.Command, p.Command().Core(cfg.Levels()))
 		}
 		later := t0.Add(15 * time.Second)
 		cin2 := coreInputs(report(0, later), -4000, 3000)
@@ -185,5 +185,36 @@ func TestRestartedGateAssumesUnknownState(t *testing.T) {
 	if p.Command().Kind != load.Keep || p.Command().W > floorW || p.Reason() == "" {
 		t.Errorf("a start of a load of unknown state passed as %+v (%q), want it left as it is at no more than its floor",
 			p.Command(), p.Reason())
+	}
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE, DEC-CORE-PER-KIND-CONTROLLER: a
+// command crosses between the core and the load interface with its kind of
+// instruction kept, so an on/off command is never read as a level on the way
+// to the gate and back.
+func TestCoreCommandKeepsItsInstructionAcrossTheInterface(t *testing.T) {
+	onOff := core.Levels{Kind: core.KindOnOff, OnW: 2300}
+	for _, c := range []struct {
+		name string
+		core core.Command
+		kind load.Kind
+		w    float64
+	}{
+		{"a level", core.Level(1800), load.Level, 1800},
+		{"off as a level", core.Level(0), load.Level, 0},
+		{"a hold", core.Hold(1400), load.Keep, 1400},
+		{"no command", core.NoCommand(), load.None, 0},
+		{"on at its draw", onOff.OnOff(true), load.OnOff, 2300},
+		{"off as on/off", onOff.OnOff(false), load.OnOff, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := load.FromCore(c.core)
+			if got.Kind != c.kind || got.W != c.w {
+				t.Errorf("the load interface reads %v at %v W, want kind %v at %v W", got.Kind, got.W, c.kind, c.w)
+			}
+			if back := got.Core(onOff); back != c.core {
+				t.Errorf("the command comes back as %+v, want %+v", back, c.core)
+			}
+		})
 	}
 }

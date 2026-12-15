@@ -51,7 +51,7 @@ func TestDeviationLinkLoss(t *testing.T) {
 		t.Errorf("with its link lost: %+v, want it reported unreadable", rep.Conditions)
 	}
 	r.clk.Advance(r.inst.Tuning().LossBound + 5*time.Second)
-	if d := ds.last(); !d.Command.None || d.Binding != core.BindingLost || !d.Conditions.Lost {
+	if d := ds.last(); !d.Command.None() || d.Binding != core.BindingLost || !d.Conditions.Lost {
 		t.Errorf("after the loss bound: %+v, want it lost and not commanded", d)
 	}
 }
@@ -68,7 +68,7 @@ func TestDeviationImplausibleReports(t *testing.T) {
 			r.cp.SetImplausible(c.how)
 			k := len(r.cp.Calls())
 			r.advance(time.Minute, 2500*time.Millisecond)
-			if d := ds.last(); d.Command.W > floorA*volts || d.Binding != core.BindingStale {
+			if d := ds.last(); d.Command.W() > floorA*volts || d.Binding != core.BindingStale {
 				t.Errorf("on implausible reports: %+v, want the stale hold at no more than the floor", d)
 			}
 			for _, a := range limits(t, r.cp, k) {
@@ -115,7 +115,7 @@ func TestDeviationSelfMadeStateChanges(t *testing.T) {
 	if rep := r.d.Report(); rep.Available {
 		t.Errorf("after the vehicle was unplugged: %+v, want it unavailable", rep)
 	}
-	if d := ds.last(); d.Command.W != 0 || d.Binding != core.BindingUnavailable {
+	if d := ds.last(); d.Command.W() != 0 || d.Binding != core.BindingUnavailable {
 		t.Errorf("unplugged: %+v, want it off as unavailable", d)
 	}
 }
@@ -129,7 +129,7 @@ func TestDeviationFault(t *testing.T) {
 	if rep := r.d.Report(); !rep.Fault {
 		t.Errorf("with a fault: %+v, want it reported", rep)
 	}
-	if d := ds.last(); d.Command.W != 0 || d.Binding != core.BindingFault {
+	if d := ds.last(); d.Command.W() != 0 || d.Binding != core.BindingFault {
 		t.Errorf("with a fault: %+v, want it stopped for the fault", d)
 	}
 	if got := limits(t, r.cp, k); len(got) == 0 || got[len(got)-1] != 0 {

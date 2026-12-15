@@ -155,7 +155,7 @@ func (cfg Config) Track(prev Record, in Inputs, cmd Command, now time.Time) Reco
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
 	seen := cfg.observed(in, drawFresh)
 	found := seen
-	if prev.Protect.Begun.IsZero() && cmd.W > 0 && !cmd.Keep && !cmd.None {
+	if prev.Protect.Begun.IsZero() && cmd.W() > 0 && !cmd.Keep() && !cmd.None() {
 		found = protect.Running
 	}
 	return Record{Protect: cfg.advance(prev.Protect, found, seen, prev.Lost, in, drawFresh, now), Link: link}

@@ -32,15 +32,15 @@ func TestImportCutOnTheFirstMeasurementShowingIt(t *testing.T) {
 			l := coretest.Steady(t, coretest.Cfg)
 			l.SurplusW = c.surplusW
 			d := l.Tick()
-			if d.Command.W != c.wantW || d.Binding != core.BindingImportCut {
+			if d.Command.W() != c.wantW || d.Binding != core.BindingImportCut {
 				t.Fatalf("at the first measurement showing import: %+v, want %v W naming %s", d, c.wantW, core.BindingImportCut)
 			}
-			if left := c.surplusW - d.Command.W; d.Command.W > coretest.Cfg.Load.FloorW && (left < margin || left >= margin+step) {
+			if left := c.surplusW - d.Command.W(); d.Command.W() > coretest.Cfg.Load.FloorW && (left < margin || left >= margin+step) {
 				t.Errorf("the cut leaves %v W exported, want the %v W margin to within one %v W step", left, margin, step)
 			}
 			cut := l.Now
 			for l.Now.Sub(cut) < 2*time.Minute {
-				if d := l.Tick(); d.Command.W != c.wantW || d.Binding == core.BindingImportCut {
+				if d := l.Tick(); d.Command.W() != c.wantW || d.Binding == core.BindingImportCut {
 					t.Fatalf("at +%s after the cut: %+v, want %v W held, not cut again", l.Now.Sub(cut), d, c.wantW)
 				}
 			}
@@ -60,7 +60,7 @@ func TestNoCutOnExportInsideTheMarginOrEntitledImport(t *testing.T) {
 		l := coretest.Steady(t, coretest.Cfg)
 		l.SurplusW = surplusW
 		for range 24 {
-			if d := l.Tick(); d.Command.W != 2000 || d.Binding == core.BindingImportCut {
+			if d := l.Tick(); d.Command.W() != 2000 || d.Binding == core.BindingImportCut {
 				t.Fatalf("surplus %v W at 2000 W: %+v, want no cut", surplusW, d)
 			}
 		}
@@ -69,7 +69,7 @@ func TestNoCutOnExportInsideTheMarginOrEntitledImport(t *testing.T) {
 		l := coretest.NewLoop(t, coretest.Cfg)
 		l.AllowanceW, l.SurplusW = 3000, 1000 // 2000 W of import, all entitled
 		l.Run(2 * time.Minute)
-		if l.D.Command.W != 3000 || l.SawBindings[core.BindingImportCut] {
+		if l.D.Command.W() != 3000 || l.SawBindings[core.BindingImportCut] {
 			t.Fatalf("%+v after 2 min; cut: %v", l.D, l.SawBindings[core.BindingImportCut])
 		}
 	})
@@ -77,20 +77,20 @@ func TestNoCutOnExportInsideTheMarginOrEntitledImport(t *testing.T) {
 		l := coretest.NewLoop(t, coretest.Cfg)
 		l.AllowanceW, l.SurplusW = 2000, 3200
 		l.Run(3 * time.Minute)
-		if l.D.Command.W != 3000 {
+		if l.D.Command.W() != 3000 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		l.SurplusW = 2500 // 500 W of import beyond the entitlement at 3000 W
-		if d := l.Tick(); d.Command.W != 2400 || d.Binding != core.BindingImportCut {
+		if d := l.Tick(); d.Command.W() != 2400 || d.Binding != core.BindingImportCut {
 			t.Fatalf("500 W of import above the guaranteed draw: %+v, want 2400 W naming %s", d, core.BindingImportCut)
 		}
 		l.Run(time.Minute)
 		l.SurplusW = 1000 // the guaranteed draw entitles 1000 W of import
-		if d := l.Tick(); d.Command.W != 2000 || d.Binding != core.BindingImportCut {
+		if d := l.Tick(); d.Command.W() != 2000 || d.Binding != core.BindingImportCut {
 			t.Fatalf("surplus 1000 W: %+v, want the 2000 W guaranteed draw naming %s", d, core.BindingImportCut)
 		}
 		for range 24 {
-			if d := l.Tick(); d.Command.W != 2000 {
+			if d := l.Tick(); d.Command.W() != 2000 {
 				t.Fatalf("at the guaranteed draw, importing 1000 W: %+v", d)
 			}
 		}
@@ -117,13 +117,13 @@ func TestCutGoesAheadOnAStaleLoadMeasurement(t *testing.T) {
 			l := coretest.NewLoop(t, coretest.Cfg)
 			l.SurplusW = 4500
 			l.Run(4 * time.Minute)
-			if l.D.Command.W != 4300 {
+			if l.D.Command.W() != 4300 {
 				t.Fatalf("setup: %+v", l.D)
 			}
 			l.MeterOff = true // its last reading goes stale 30 s on
 			l.Run(25 * time.Second)
 			l.SurplusW = c.surplusW
-			if d := l.Tick(); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != c.want {
+			if d := l.Tick(); d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding != c.want {
 				t.Fatalf("the draw stale: %+v, want the floor naming %s", d, c.want)
 			}
 		})
@@ -154,7 +154,7 @@ func TestCyclingHouseLoadHeldThroughItsOffPhases(t *testing.T) {
 			l := coretest.NewLoop(t, c)
 			l.SurplusW = 4200
 			l.Run(4 * time.Minute)
-			if l.D.Command.W != 4000 {
+			if l.D.Command.W() != 4000 {
 				t.Fatalf("setup: %+v", l.D)
 			}
 			start := l.Now
@@ -176,7 +176,7 @@ func TestCyclingHouseLoadHeldThroughItsOffPhases(t *testing.T) {
 				}
 				if !on {
 					n := int(l.Now.Sub(start) / (100 * time.Second))
-					highOff[n] = math.Max(highOff[n], d.Command.W)
+					highOff[n] = math.Max(highOff[n], d.Command.W())
 				}
 			}
 			if len(cuts) != 3 {
@@ -197,13 +197,13 @@ func TestCyclingHouseLoadHeldThroughItsOffPhases(t *testing.T) {
 			}
 			l.SurplusW, l.In.Site.PV = 4200, coretest.R(6000, l.Now) // the cycle stops
 			stopped := l.Now
-			for l.D.Command.W <= 2100 && l.Now.Sub(stopped) < 10*time.Minute {
+			for l.D.Command.W() <= 2100 && l.Now.Sub(stopped) < 10*time.Minute {
 				l.Tick()
-				if l.D.Command.W > 2100 && l.Now.Sub(cuts[2]) < c.Control.CycleWindow {
+				if l.D.Command.W() > 2100 && l.Now.Sub(cuts[2]) < c.Control.CycleWindow {
 					t.Fatalf("rose %s after the last cut, before the cycle window", l.Now.Sub(cuts[2]))
 				}
 			}
-			if l.D.Command.W <= 2100 {
+			if l.D.Command.W() <= 2100 {
 				t.Fatalf("still held 10 min after the cycle stopped: %+v", l.D)
 			}
 			if since := l.Now.Sub(stopped); since < c.Control.CycleWindow-time.Minute {
@@ -233,7 +233,7 @@ func TestDissimilarOrDistantCutsHoldNoHeadroom(t *testing.T) {
 				l.Run(40 * time.Second)
 				l.SurplusW = 4200
 				l.Run(c.period - 40*time.Second)
-				if l.D.Command.W != 4000 || l.SawBindings[core.BindingCycling] {
+				if l.D.Command.W() != 4000 || l.SawBindings[core.BindingCycling] {
 					t.Fatalf("after a dip to %v W: %+v, want back at 4000 W with no cycling hold", dip, l.D)
 				}
 			}
@@ -248,7 +248,7 @@ func TestFloorHoldNamedAheadOfTheCyclingHold(t *testing.T) {
 	l := coretest.NewLoop(t, c)
 	l.SurplusW = 3600
 	l.Run(4 * time.Minute)
-	if l.D.Command.W != 3400 {
+	if l.D.Command.W() != 3400 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	start := l.Now
@@ -264,7 +264,7 @@ func TestFloorHoldNamedAheadOfTheCyclingHold(t *testing.T) {
 	}
 	l.SurplusW = 600 // the floor is no longer sustained, and the cycle still holds
 	l.Run(time.Minute)
-	if l.D.Command.W != c.Load.FloorW || l.D.Binding != core.BindingNoSustainedSurplus {
+	if l.D.Command.W() != c.Load.FloorW || l.D.Binding != core.BindingNoSustainedSurplus {
 		t.Fatalf("%+v, want the floor naming %s", l.D, core.BindingNoSustainedSurplus)
 	}
 }
@@ -300,8 +300,8 @@ func TestGuaranteedDrawStartedWithinTheCapHeadroom(t *testing.T) {
 				lowest = c.capW
 			}
 			l.C.AddRule(func(o safetycheck.Observation) string {
-				if o.Raise() && lowest > 0 && o.Command.W-o.Prev.W > lowest-o.In.Site.Grid.Value {
-					return fmt.Sprintf("raised by %v W with %v W of import under a %v W cap", o.Command.W-o.Prev.W,
+				if o.Raise() && lowest > 0 && o.Command.W()-o.Prev.W() > lowest-o.In.Site.Grid.Value {
+					return fmt.Sprintf("raised by %v W with %v W of import under a %v W cap", o.Command.W()-o.Prev.W(),
 						o.In.Site.Grid.Value, lowest)
 				}
 				return ""
@@ -309,7 +309,7 @@ func TestGuaranteedDrawStartedWithinTheCapHeadroom(t *testing.T) {
 			l.AllowanceW, l.SurplusW = 5000, c.surplusW
 			for range 36 {
 				d := l.Tick()
-				if d.Command.W != c.wantW {
+				if d.Command.W() != c.wantW {
 					t.Fatalf("at +%s: %+v, want %v W", l.Now.Sub(coretest.T0), d, c.wantW)
 				}
 				if lowest > 0 && d.Binding != core.BindingImportCap && (c.wantW == 0 || d.Binding != core.BindingUnconfirmed) {
@@ -333,27 +333,27 @@ func TestGuaranteedDrawOnStaleSiteData(t *testing.T) {
 	never := coretest.NewLoop(t, coretest.Cfg)
 	never.AllowanceW, never.GridOff = 5000, true
 	for range 60 {
-		if d := never.Tick(); d.Command.W != 0 || d.Binding != core.BindingStale {
+		if d := never.Tick(); d.Command.W() != 0 || d.Binding != core.BindingStale {
 			t.Fatalf("at +%s with no site measurement: %+v, want off naming %s", never.Now.Sub(coretest.T0), d, core.BindingStale)
 		}
 	}
 	l := coretest.NewLoop(t, coretest.Cfg)
 	l.AllowanceW, l.SurplusW = 3000, 500
 	l.Run(time.Minute)
-	if l.D.Command.W != 3000 {
+	if l.D.Command.W() != 3000 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.GridOff = true // stale 60 s on
 	l.Run(time.Minute)
 	for range 120 { // 10 min, well past the grace
-		if d := l.Tick(); d.Command.W != 3000 || d.Binding != core.BindingStale {
+		if d := l.Tick(); d.Command.W() != 3000 || d.Binding != core.BindingStale {
 			t.Fatalf("at +%s, the site stale: %+v, want 3000 W continuing, naming %s", l.Now.Sub(coretest.T0), d, core.BindingStale)
 		}
 	}
 	l.MeterOff = true
 	l.Run(30 * time.Second)
 	for range 120 {
-		if d := l.Tick(); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != core.BindingStale {
+		if d := l.Tick(); d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding != core.BindingStale {
 			t.Fatalf("at +%s, both stale: %+v, want the floor naming %s", l.Now.Sub(coretest.T0), d, core.BindingStale)
 		}
 	}
@@ -370,12 +370,12 @@ func overCap(t *testing.T, c core.Config, excessW float64) (*coretest.Loop, time
 	l := coretest.NewLoop(t, c)
 	l.AllowanceW, l.SurplusW = 2000, 3200
 	l.Run(3 * time.Minute)
-	if l.D.Command.W != 3000 {
+	if l.D.Command.W() != 3000 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.SurplusW = 2000 - (4000 + excessW) // at 2000 W the import is 4000 W plus the excess
 	l.Tick()                             // cut to the guaranteed draw: 2000 W
-	if l.D.Command.W != 2000 || l.In.Site.Grid.Value <= c.ImportLimitW {
+	if l.D.Command.W() != 2000 || l.In.Site.Grid.Value <= c.ImportLimitW {
 		t.Fatalf("setup: %+v importing %v W", l.D, l.In.Site.Grid.Value)
 	}
 	return l, l.Now
@@ -398,11 +398,11 @@ func TestImportAboveACapReducedWithinTheTime(t *testing.T) {
 		t.Run(fmt.Sprintf("%v W over", x.excessW), func(t *testing.T) {
 			l, over := overCap(t, c, x.excessW)
 			for l.Now.Add(5*time.Second).Sub(over) < c.Control.CapTime {
-				if d := l.Tick(); d.Command.W != 2000 {
+				if d := l.Tick(); d.Command.W() != 2000 {
 					t.Fatalf("at +%s over the cap: %+v, want no reduction before the configured time", l.Now.Sub(over), d)
 				}
 			}
-			if d := l.Tick(); d.Command.W != x.wantW || d.Binding != core.BindingImportCap {
+			if d := l.Tick(); d.Command.W() != x.wantW || d.Binding != core.BindingImportCap {
 				t.Fatalf("at the configured time: %+v, want %v W naming %s", d, x.wantW, core.BindingImportCap)
 			}
 		})
@@ -425,16 +425,16 @@ func TestCapReductionsRepeatUntilUnderTheCap(t *testing.T) {
 	if l.Changes == 0 {
 		t.Fatal("setup: no change")
 	}
-	if l.D.Command.W != 1700 || first.Sub(over) != c.Control.CapTime {
+	if l.D.Command.W() != 1700 || first.Sub(over) != c.Control.CapTime {
 		t.Fatalf("setup: %+v at +%s", l.D, first.Sub(over))
 	}
 	l.SurplusW -= 300 // at 1700 W, 300 W over again
 	took := l.Until(5*time.Minute, "")
-	if took != c.Control.CapInterval || l.D.Command.W != 1400 || l.D.Binding != core.BindingImportCap {
+	if took != c.Control.CapInterval || l.D.Command.W() != 1400 || l.D.Binding != core.BindingImportCap {
 		t.Fatalf("second reduction %s after the first: %+v, want 1400 W at the %s interval", took, l.D, c.Control.CapInterval)
 	}
 	l.Run(5 * time.Minute)
-	if l.D.Command.W != 1400 || l.In.Site.Grid.Value > 4000 {
+	if l.D.Command.W() != 1400 || l.In.Site.Grid.Value > 4000 {
 		t.Fatalf("after the reductions: %+v importing %v W", l.D, l.In.Site.Grid.Value)
 	}
 }
@@ -454,11 +454,11 @@ func TestCapReductionNamedAheadOfTheCut(t *testing.T) {
 		l := coretest.NewLoop(t, c)
 		l.AllowanceW, l.SurplusW = 2000, 4200
 		l.Run(4 * time.Minute)
-		if l.D.Command.W != 4000 {
+		if l.D.Command.W() != 4000 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		l.SurplusW = x.surplusW
-		if d := l.Tick(); d.Command.W != x.wantW || d.Binding != core.BindingImportCap {
+		if d := l.Tick(); d.Command.W() != x.wantW || d.Binding != core.BindingImportCap {
 			t.Errorf("surplus %v W: %+v, want %v W naming %s", x.surplusW, d, x.wantW, core.BindingImportCap)
 		}
 	}
@@ -480,13 +480,13 @@ func spell(t *testing.T, c core.Config, allowanceW, surplusW float64) (*coretest
 	l := coretest.NewLoop(t, c)
 	l.AllowanceW, l.SurplusW = allowanceW, 2200
 	l.Run(3 * time.Minute)
-	if l.D.Command.W != 2000 {
+	if l.D.Command.W() != 2000 {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	l.SurplusW = surplusW
 	for range 24 {
 		if d := l.Tick(); d.Binding == core.BindingNoSustainedSurplus {
-			if d.Command.W != c.Load.FloorW {
+			if d.Command.W() != c.Load.FloorW {
 				t.Fatalf("the floor hold began at %+v", d)
 			}
 			return l, l.Now
@@ -537,11 +537,11 @@ func TestShortDipLeavesTheLoadRunning(t *testing.T) {
 	}
 	l.SurplusW = 2200
 	for range 120 {
-		if d := l.Tick(); d.Command.W == 0 {
+		if d := l.Tick(); d.Command.W() == 0 {
 			t.Fatalf("stopped at +%s after the dip ended: %+v", l.Now.Sub(began), d)
 		}
 	}
-	if l.D.Command.W != 2000 {
+	if l.D.Command.W() != 2000 {
 		t.Fatalf("10 min after the dip: %+v, want the load back at 2000 W", l.D)
 	}
 }
@@ -621,10 +621,10 @@ func TestStaleDataStopsALoadWithoutEntitlementAfterTheGrace(t *testing.T) {
 				if d.Binding != core.BindingStale {
 					t.Fatalf("at +%s stale: %+v, want %s named", l.Now.Sub(from), d, core.BindingStale)
 				}
-				if d.Command.W == 0 {
+				if d.Command.W() == 0 {
 					break
 				}
-				if d.Command.W != coretest.Cfg.Load.FloorW {
+				if d.Command.W() != coretest.Cfg.Load.FloorW {
 					t.Fatalf("at +%s stale: %+v, want the floor", l.Now.Sub(from), d)
 				}
 			}
@@ -640,7 +640,7 @@ func TestStaleDataStopsALoadWithoutEntitlementAfterTheGrace(t *testing.T) {
 			stop(l, false)
 			l.In.Site.Grid.Replayed, l.In.LoadDraw.Replayed = false, false
 			l.Run(10 * time.Minute)
-			if l.D.Command.W < coretest.Cfg.Load.FloorW {
+			if l.D.Command.W() < coretest.Cfg.Load.FloorW {
 				t.Fatalf("fresh again before the grace, then 10 min: %+v", l.D)
 			}
 		})
@@ -667,7 +667,7 @@ func TestHouseStepDuringARiseIsCutWithoutOvershoot(t *testing.T) {
 			l.FollowLag = lag
 			l.SurplusW = 3700
 			l.Until(2*time.Minute, "")
-			oldW, newW, raised := l.OldW, l.D.Command.W, l.Now
+			oldW, newW, raised := l.OldW, l.D.Command.W(), l.Now
 			if newW <= oldW {
 				t.Fatalf("setup: %+v, want a rise from %v W", l.D, oldW)
 			}
@@ -678,17 +678,17 @@ func TestHouseStepDuringARiseIsCutWithoutOvershoot(t *testing.T) {
 			}
 			gridW := l.In.Site.Grid.Value
 			floorW := math.Max(level(oldW-gridW-margin), level(newW-gridW-margin))
-			if d.Binding != core.BindingImportCut || d.Command.W < floorW {
+			if d.Binding != core.BindingImportCut || d.Command.W() < floorW {
 				t.Fatalf("mid-change: %+v, want an import cut to no lower than %v W, the higher margin level", d, floorW)
 			}
 			reached := false
 			for l.Now.Sub(raised) < 2*time.Minute {
 				afterResp := l.Now.Add(5 * time.Second).After(l.LastChange.Add(resp))
 				d := l.Tick()
-				if d.Command.W < trueLevel {
+				if d.Command.W() < trueLevel {
 					t.Fatalf("at +%s: %+v, below the %v W margin level", l.Now.Sub(raised), d, trueLevel)
 				}
-				if afterResp && d.Command.W != trueLevel {
+				if afterResp && d.Command.W() != trueLevel {
 					t.Fatalf("at +%s, the first site measurement after the response time: %+v, want %v W", l.Now.Sub(raised), d, trueLevel)
 				}
 				reached = reached || afterResp
@@ -713,7 +713,7 @@ func TestSteadyUnderdrawIsCutOnceToTheMarginLevel(t *testing.T) {
 	l := coretest.NewLoop(t, c)
 	l.SurplusW, l.CapW = 4500, 3000 // the load never draws more than 3000 W
 	l.Run(5 * time.Minute)
-	cmdW, drawW := l.D.Command.W, l.Drawing()
+	cmdW, drawW := l.D.Command.W(), l.Drawing()
 	if !(cmdW-drawW > c.Control.ToleranceW) || l.Now.Sub(l.LastChange) <= c.Control.ResponseTime {
 		t.Fatalf("setup: %+v drawing %v W, want a steady draw below the command beyond the %v W tolerance",
 			l.D, drawW, c.Control.ToleranceW)
@@ -721,7 +721,7 @@ func TestSteadyUnderdrawIsCutOnceToTheMarginLevel(t *testing.T) {
 	const houseSurplusW = 2500 // a house load brings 500 W of import at 3000 W
 	l.SurplusW = houseSurplusW
 	wantW := math.Floor((houseSurplusW-margin)/step) * step
-	if d := l.Tick(); d.Command.W != wantW || d.Binding != core.BindingImportCut {
+	if d := l.Tick(); d.Command.W() != wantW || d.Binding != core.BindingImportCut {
 		t.Fatalf("at the first measurement showing import: %+v, want a cut to the %v W margin level naming %s",
 			d, wantW, core.BindingImportCut)
 	}
@@ -757,7 +757,7 @@ func TestSteadyUnderdrawReadBeforeTheGridIsCutWithoutOvershoot(t *testing.T) {
 	l.MeterLag = 2 * time.Second
 	l.SurplusW, l.CapW = 4500, 3000 // the load never draws more than 3000 W
 	l.Run(5 * time.Minute)
-	cmdW, drawW := l.D.Command.W, l.Drawing()
+	cmdW, drawW := l.D.Command.W(), l.Drawing()
 	if !(cmdW-drawW > c.Control.ToleranceW) || l.Now.Sub(l.LastChange) <= c.Control.ResponseTime {
 		t.Fatalf("setup: %+v drawing %v W, want a steady draw below the command beyond the %v W tolerance",
 			l.D, drawW, c.Control.ToleranceW)
@@ -766,14 +766,14 @@ func TestSteadyUnderdrawReadBeforeTheGridIsCutWithoutOvershoot(t *testing.T) {
 	l.SurplusW = houseSurplusW
 	wantW := math.Floor((houseSurplusW-margin)/step) * step
 	d := l.Tick()
-	if d.Binding != core.BindingImportCut || d.Command.W >= cmdW || d.Command.W < wantW {
+	if d.Binding != core.BindingImportCut || d.Command.W() >= cmdW || d.Command.W() < wantW {
 		t.Fatalf("at the first measurement showing import: %+v, want a cut from %v W to no lower than the %v W margin level naming %s",
 			d, cmdW, wantW, core.BindingImportCut)
 	}
 	first := l.Now
-	for d.Command.W != wantW {
+	for d.Command.W() != wantW {
 		if !l.Now.After(first.Add(resp)) {
-			if d = l.Tick(); d.Command.W < wantW || d.Binding == core.BindingCycling {
+			if d = l.Tick(); d.Command.W() < wantW || d.Binding == core.BindingCycling {
 				t.Fatalf("at +%s after the first cut: %+v, want no lower than the %v W margin level and no cycling",
 					l.Now.Sub(first), d, wantW)
 			}
@@ -828,12 +828,12 @@ func TestCapTimeStartsAgainForANewStretch(t *testing.T) {
 	l, over := overCap(t, c, 250)
 	l.Run(c.Control.CapTime)
 	l.Run(20 * time.Second) // under the cap
-	if l.D.Command.W != 1700 || l.In.Site.Grid.Value >= 4000 {
+	if l.D.Command.W() != 1700 || l.In.Site.Grid.Value >= 4000 {
 		t.Fatalf("setup: %+v importing %v W at +%s", l.D, l.In.Site.Grid.Value, l.Now.Sub(over))
 	}
 	l.SurplusW -= 300                                  // at 1700 W, 250 W over again
 	took := l.Until(5*time.Minute, "") - 5*time.Second // from the next tick's measurement, the first over the cap
-	if took > c.Control.CapTime || l.D.Command.W != 1400 || l.D.Binding != core.BindingImportCap {
+	if took > c.Control.CapTime || l.D.Command.W() != 1400 || l.D.Binding != core.BindingImportCap {
 		t.Fatalf("the new stretch's first reduction %s after it began: %+v, want 1400 W within %s naming %s",
 			took, l.D, c.Control.CapTime, core.BindingImportCap)
 	}
@@ -850,11 +850,11 @@ func TestCutThatDidNotSetTheCommandIsNotCounted(t *testing.T) {
 		l := coretest.NewLoop(t, c)
 		l.AllowanceW, l.SurplusW = 2000, 4200
 		l.Run(4 * time.Minute)
-		if l.D.Command.W != 4000 {
+		if l.D.Command.W() != 4000 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		l.SurplusW = -2500 // the cut gives 2000 W, the cap reduction off
-		if d := l.Tick(); d.Command.W != 0 || d.Binding != core.BindingImportCap {
+		if d := l.Tick(); d.Command.W() != 0 || d.Binding != core.BindingImportCap {
 			t.Fatalf("setup: %+v", d)
 		}
 		if s := l.St.Control; s.Similar != 0 || !s.CutAt.IsZero() || !s.CutFor.IsZero() {
@@ -866,13 +866,13 @@ func TestCutThatDidNotSetTheCommandIsNotCounted(t *testing.T) {
 		l := coretest.NewLoop(t, cycleCfg())
 		l.SurplusW = 4200
 		l.Run(4 * time.Minute)
-		if l.D.Command.W != 4000 {
+		if l.D.Command.W() != 4000 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		l.MeterOff = true // its last reading goes stale 30 s on
 		l.Run(25 * time.Second)
 		l.SurplusW = 3000 // 1000 W of import at 4000 W: the cut gives 2900 W, the stale hold the floor
-		if d := l.Tick(); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != core.BindingStale {
+		if d := l.Tick(); d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding != core.BindingStale {
 			t.Fatalf("setup: %+v", d)
 		}
 		if s := l.St.Control; s.Similar != 0 || !s.CutAt.IsZero() || !s.CutFor.IsZero() {
@@ -935,28 +935,28 @@ func TestCutOnTheFirstSiteMeasurementAfterTheResponseTime(t *testing.T) {
 			for range 12 { // steady at 4485 W, 4700 W of surplus: no rise, no cut
 				now = now.Add(5 * time.Second)
 				in.Site.Grid, in.LoadDraw = coretest.R(4485+x.excessW-4700, now), coretest.R(4485+x.excessW, now)
-				if d := tick(now); d.Command.W != 4485 {
+				if d := tick(now); d.Command.W() != 4485 {
 					t.Fatalf("setup at %s: %+v, want 4485 W held", now.Sub(coretest.T0), d)
 				}
 			}
 			cutAt := now.Add(5 * time.Second)
 			in.Site.Grid, in.LoadDraw = coretest.R(4485+x.excessW-3500, cutAt), coretest.R(4485+x.excessW, cutAt)
-			if d := tick(cutAt); d.Command.W != 3335 || d.Binding != core.BindingImportCut {
+			if d := tick(cutAt); d.Command.W() != 3335 || d.Binding != core.BindingImportCut {
 				t.Fatalf("setup, the first cut: %+v, want 3335 W naming %s", d, core.BindingImportCut)
 			}
 			in.LoadDraw = coretest.R(4485+x.excessW, sec(cutAt, 5)) // still its old draw
-			if d := tick(sec(cutAt, 5)); d.Command.W != 3335 {
+			if d := tick(sec(cutAt, 5)); d.Command.W() != 3335 {
 				t.Fatalf("setup, 5 s after the cut: %+v, want 3335 W held", d)
 			}
 			siteAt := sec(cutAt, 10.8)
 			in.Site.Grid, in.AllowanceW = coretest.R(3335+x.excessW-x.surplusW, siteAt), x.allowW
 			d := tick(siteAt)
-			if d.Command.W != x.wantW || d.Binding != core.BindingImportCut {
+			if d.Command.W() != x.wantW || d.Binding != core.BindingImportCut {
 				t.Fatalf("at the site measurement 10.8 s after the cut showing %v W of import: %+v, want %v W naming %s",
 					in.Site.Grid.Value, d, x.wantW, core.BindingImportCut)
 			}
 			in.LoadDraw = coretest.R(3335+x.excessW, sec(cutAt, 15))
-			if d := tick(sec(cutAt, 15)); d.Command.W != x.wantW {
+			if d := tick(sec(cutAt, 15)); d.Command.W() != x.wantW {
 				t.Fatalf("on the next tick, the same site measurement read again: %+v, want %v W held", d, x.wantW)
 			}
 			if s, ok := st.Window.At(siteAt); !ok || s.Draw.HighW != 3335+x.excessW {
@@ -994,18 +994,18 @@ func TestCutCapsAReadingFromAnEarlierCutWhoseResponseTimeHasPassed(t *testing.T)
 	for range 12 { // steady at 4140 W, 4355 W of surplus: no rise, no cut
 		now = now.Add(5 * time.Second)
 		in.Site.Grid, in.LoadDraw = coretest.R(4140-4355, now), coretest.R(4140, now)
-		if d := tick(now); d.Command.W != 4140 {
+		if d := tick(now); d.Command.W() != 4140 {
 			t.Fatalf("setup at %s: %+v, want 4140 W held", now.Sub(coretest.T0), d)
 		}
 	}
 	cutAt := now.Add(5 * time.Second)
 	in.Site.Grid, in.LoadDraw = coretest.R(4140-3850, cutAt), coretest.R(4140, cutAt)
-	if d := tick(cutAt); d.Command.W != 3680 || d.Binding != core.BindingImportCut {
+	if d := tick(cutAt); d.Command.W() != 3680 || d.Binding != core.BindingImportCut {
 		t.Fatalf("setup, the first cut: %+v, want 3680 W naming %s", d, core.BindingImportCut)
 	}
 	second := sec(cutAt, 5)
 	in.Site.Grid, in.LoadDraw = coretest.R(4140-3600, second), coretest.R(4140, second) // still its old draw
-	if d := tick(second); d.Command.W != 3450 || d.Binding != core.BindingImportCut {
+	if d := tick(second); d.Command.W() != 3450 || d.Binding != core.BindingImportCut {
 		t.Fatalf("setup, the second cut 5 s after the first: %+v, want 3450 W naming %s", d, core.BindingImportCut)
 	}
 	siteAt := sec(cutAt, 10.8)
@@ -1014,7 +1014,7 @@ func TestCutCapsAReadingFromAnEarlierCutWhoseResponseTimeHasPassed(t *testing.T)
 	if s, ok := st.Window.At(siteAt); !ok || s.Draw.HighW != 3680 {
 		t.Fatalf("the site measurement 10.8 s after the first cut: %+v, ok %v; want the load counted at 3680 W", s, ok)
 	}
-	if d.Command.W != 2990 || d.Binding != core.BindingImportCut {
+	if d.Command.W() != 2990 || d.Binding != core.BindingImportCut {
 		t.Fatalf("at the site measurement 10.8 s after the first cut showing 500 W of import: %+v, want 2990 W naming %s",
 			d, core.BindingImportCut)
 	}
@@ -1056,7 +1056,7 @@ func TestImportCutGoesAheadOnAnUncertainOrStaleLoadDraw(t *testing.T) {
 				l := coretest.NewLoop(t, coretest.Cfg)
 				l.SurplusW = 4500
 				l.Run(4 * time.Minute)
-				if l.D.Command.W != 4300 {
+				if l.D.Command.W() != 4300 {
 					t.Fatalf("setup: %+v", l.D)
 				}
 				// The load's meter is silent from here; the grid meter shows
@@ -1071,22 +1071,22 @@ func TestImportCutGoesAheadOnAnUncertainOrStaleLoadDraw(t *testing.T) {
 			}
 			// 900 W of import at 4300 W: the cut to the margin is below the
 			// floor, so every state of the draw gives the floor, named the cut.
-			if d := decide(500); d.Binding != core.BindingImportCut || d.Command.W != floor {
+			if d := decide(500); d.Binding != core.BindingImportCut || d.Command.W() != floor {
 				t.Errorf("with import: %+v, want the floor named %s", d, core.BindingImportCut)
 			}
 			// 1300 W of import: a fresh draw cuts to 2900 W, leaving the
 			// margin; a draw that is not fresh never holds it higher than that.
 			d := decide(3000)
-			if c.fresh && (d.Binding != core.BindingImportCut || d.Command.W != 2900) {
+			if c.fresh && (d.Binding != core.BindingImportCut || d.Command.W() != 2900) {
 				t.Errorf("with 1300 W of import and a fresh draw: %+v, want 2900 W named %s", d, core.BindingImportCut)
 			}
-			if !c.fresh && d.Command.W > 2900 {
+			if !c.fresh && d.Command.W() > 2900 {
 				t.Errorf("with 1300 W of import and a draw not fresh: %+v, want the cut to go ahead, at most 2900 W", d)
 			}
 			// No import (200 W exported): no cut.
 			// A fresh draw leaves the command held at 4300 W; a draw that is
 			// not fresh may be met by other safety rules, never by this cut.
-			if d := decide(4500); d.Binding == core.BindingImportCut || c.fresh && d.Command.W != 4300 {
+			if d := decide(4500); d.Binding == core.BindingImportCut || c.fresh && d.Command.W() != 4300 {
 				t.Errorf("with no import: %+v, want no cut, and a fresh draw's command held at 4300 W", d)
 			}
 		})

@@ -254,7 +254,7 @@ func TestControlNeverCommandsBelowRaisedFloor(t *testing.T) {
 		for _, w := range surplus {
 			l.SurplusW = w
 			for range int(8 * time.Minute / (5 * time.Second)) {
-				commands = append(commands, l.Tick().Command.W)
+				commands = append(commands, l.Tick().Command.W())
 			}
 		}
 		return commands

@@ -31,7 +31,7 @@ func charged(t *testing.T) *coretest.Loop {
 	t.Helper()
 	l := charging(t, site.Threshold{}, -1)
 	l.Run(4 * time.Minute)
-	if l.D.Command.W != 2300 || l.D.Binding != core.BindingHysteresis {
+	if l.D.Command.W() != 2300 || l.D.Binding != core.BindingHysteresis {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	return l
@@ -74,7 +74,7 @@ func TestBatteryChargingOfferedAsThePolicyAllows(t *testing.T) {
 					t.Fatalf("the grid is not balanced: %v W", l.In.Site.Grid.Value)
 				}
 			}
-			if l.D.Command.W != c.wantW {
+			if l.D.Command.W() != c.wantW {
 				t.Errorf("%+v, want %v W", l.D, c.wantW)
 			}
 			if l.SawBindings[core.BindingStale] {
@@ -105,11 +105,11 @@ func TestGuaranteedDrawTakesBatteryChargingWhateverItsCharge(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			l := charging(t, below, 20)
 			l.AllowanceW, l.SurplusW = c.allowanceW, c.surplusW
-			if d := l.Tick(); d.Command.W != c.wantW {
+			if d := l.Tick(); d.Command.W() != c.wantW {
 				t.Fatalf("first decision %+v, want %v W at once", d, c.wantW)
 			}
 			for range 36 {
-				if d := l.Tick(); d.Command.W != c.wantW || l.In.Site.Grid.Value > 0 {
+				if d := l.Tick(); d.Command.W() != c.wantW || l.In.Site.Grid.Value > 0 {
 					t.Fatalf("%+v with the grid at %v W, want %v W fed from the battery's charging", d, l.In.Site.Grid.Value, c.wantW)
 				}
 			}
@@ -127,7 +127,7 @@ func TestBatteryChargingCountsOnlyWithoutImportBeyondEntitlement(t *testing.T) {
 	t.Run("import beyond entitlement", func(t *testing.T) {
 		l := charged(t)
 		l.Battery, l.SurplusW = coretest.Fixed(-1500), 3500 // the grid imports 300 W
-		if d := l.Tick(); d.Command.W != 1900 || d.Binding != core.BindingImportCut || l.In.Site.Grid.Value != 300 {
+		if d := l.Tick(); d.Command.W() != 1900 || d.Binding != core.BindingImportCut || l.In.Site.Grid.Value != 300 {
 			t.Fatalf("%+v on %v W of grid import, want the cut to 1900 W as for the grid import alone", d, l.In.Site.Grid.Value)
 		}
 	})
@@ -135,7 +135,7 @@ func TestBatteryChargingCountsOnlyWithoutImportBeyondEntitlement(t *testing.T) {
 		l := charged(t)
 		l.Battery, l.SurplusW = coretest.Fixed(-1500), 3800
 		for range 4 {
-			if d := l.Tick(); d.Command.W < 2300 || d.Binding == core.BindingImportCut {
+			if d := l.Tick(); d.Command.W() < 2300 || d.Binding == core.BindingImportCut {
 				t.Fatalf("%+v with the grid at %v W", d, l.In.Site.Grid.Value)
 			}
 		}
@@ -144,11 +144,11 @@ func TestBatteryChargingCountsOnlyWithoutImportBeyondEntitlement(t *testing.T) {
 		l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
 		l.AllowanceW, l.Battery, l.SurplusW = 2300, coretest.Fixed(-1500), 3500
 		l.Run(30 * time.Second)
-		if l.D.Command.W != 2300 || l.In.Site.Grid.Value != 300 {
+		if l.D.Command.W() != 2300 || l.In.Site.Grid.Value != 300 {
 			t.Fatalf("setup: %+v with the grid at %v W", l.D, l.In.Site.Grid.Value)
 		}
 		l.Until(2*time.Minute, "")
-		if l.D.Command.W <= 2300 {
+		if l.D.Command.W() <= 2300 {
 			t.Fatalf("%+v: want a rise on the battery's charging", l.D)
 		}
 	})
@@ -171,7 +171,7 @@ func TestBatteryDischargeReducesAndNeverRaises(t *testing.T) {
 		g.Run(4 * time.Minute)
 		g.SurplusW = 1800 // 500 W of grid import
 		want := g.Tick()
-		if want.Command.W != 1700 || d.Command != want.Command || d.Binding != want.Binding {
+		if want.Command.W() != 1700 || d.Command != want.Command || d.Binding != want.Binding {
 			t.Fatalf("on 500 W of discharge %+v, on 500 W of grid import %+v; want both cut to 1700 W", d, want)
 		}
 	})
@@ -190,10 +190,10 @@ func TestBatteryDischargeReducesAndNeverRaises(t *testing.T) {
 			rose := false
 			for range 24 {
 				d := l.Tick()
-				if d.Command.W < 2300 {
+				if d.Command.W() < 2300 {
 					t.Fatalf("%+v with the grid exporting %v W", d, -l.In.Site.Grid.Value)
 				}
-				rose = rose || d.Command.W > 2300
+				rose = rose || d.Command.W() > 2300
 			}
 			if rose != c.rises {
 				t.Errorf("rose: %v with the battery at %v W and the grid exporting, want %v", rose, c.batteryW, c.rises)
@@ -214,27 +214,27 @@ func TestStaleBatteryMeansNoSurplus(t *testing.T) {
 		l.BatteryOff = true
 		last := l.In.Site.Battery.Received
 		for l.Now.Add(5*time.Second).Sub(last) < 60*time.Second {
-			if d := l.Tick(); d.Command.W != 2300 || d.Binding == core.BindingStale {
+			if d := l.Tick(); d.Command.W() != 2300 || d.Binding == core.BindingStale {
 				t.Fatalf("%+v with the battery's reading %s old", d, l.Now.Sub(last))
 			}
 		}
-		if d := l.Tick(); d.Command.W != coretest.Cfg.Load.FloorW || d.Binding != core.BindingStale {
+		if d := l.Tick(); d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding != core.BindingStale {
 			t.Fatalf("%+v with the battery's reading at its 60 s bound, want the floor naming %s", d, core.BindingStale)
 		}
 		l.Run(coretest.Cfg.StaleGrace)
-		if l.D.Command.W != 0 {
+		if l.D.Command.W() != 0 {
 			t.Fatalf("%+v after the stale grace, want the load stopped", l.D)
 		}
 	})
 	t.Run("state of charge", func(t *testing.T) {
 		l := charging(t, site.Threshold{Set: true, Percent: 50}, 90)
 		l.Run(4 * time.Minute)
-		if l.D.Command.W != 2300 {
+		if l.D.Command.W() != 2300 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		l.SoCOn = false
 		l.Run(5 * time.Minute)
-		if l.D.Command.W != 2300 || l.SawBindings[core.BindingStale] {
+		if l.D.Command.W() != 2300 || l.SawBindings[core.BindingStale] {
 			t.Fatalf("%+v once the state of charge went stale; stale named: %v", l.D, l.SawBindings[core.BindingStale])
 		}
 	})
@@ -283,11 +283,11 @@ func TestImportCapsJudgeTheGridAlone(t *testing.T) {
 				}
 			}
 			l.SurplusW -= c.gridW
-			if l.Tick(); l.D.Command.W != 2300 || l.In.Site.Grid.Value != c.gridW {
+			if l.Tick(); l.D.Command.W() != 2300 || l.In.Site.Grid.Value != c.gridW {
 				t.Fatalf("setup: %+v with the grid at %v W", l.D, l.In.Site.Grid.Value)
 			}
 			l.Run(2 * time.Minute)
-			if reduced := l.SawBindings[core.BindingImportCap]; reduced != c.reduced || !reduced && l.D.Command.W != 2300 {
+			if reduced := l.SawBindings[core.BindingImportCap]; reduced != c.reduced || !reduced && l.D.Command.W() != 2300 {
 				t.Errorf("%+v, reduced for the import cap: %v, want %v", l.D, reduced, c.reduced)
 			}
 		})
@@ -346,7 +346,7 @@ func TestCapHeadroomJudgesTheGridAlone(t *testing.T) {
 			if c.awaited {
 				l.BatteryOff, l.In.Site.Battery = true, coretest.R(1000, l.Now)
 			}
-			if d := l.Tick(); d.Command.W != 1500 || d.Binding != core.BindingImportCap {
+			if d := l.Tick(); d.Command.W() != 1500 || d.Binding != core.BindingImportCap {
 				t.Fatalf("%+v with the grid at %v W, want the 1500 W headroom the grid leaves", d, l.In.Site.Grid.Value)
 			}
 		})
@@ -366,11 +366,11 @@ func TestFloorHoldCountsBatteryDischargeAsImport(t *testing.T) {
 		l := coretest.NewLoop(t, cfg)
 		l.Battery, l.SurplusW = coretest.Following(3000, 3000), 2500
 		l.Run(4 * time.Minute)
-		if l.D.Command.W != 2300 {
+		if l.D.Command.W() != 2300 {
 			t.Fatalf("setup: %+v", l.D)
 		}
 		l.Battery, l.SurplusW = battery, 400 // 1000 W short of the floor
-		if d := l.Tick(); d.Command.W != cfg.Load.FloorW {
+		if d := l.Tick(); d.Command.W() != cfg.Load.FloorW {
 			t.Fatalf("%+v, want the cut to the floor", d)
 		}
 		return l.StopsAt(l.Now, cfg.Control.FloorHoldTime, "")
@@ -398,7 +398,7 @@ func TestBatteryDischargeBelowTheExportKeepsTheFloor(t *testing.T) {
 		}
 		l.SurplusW = 1600
 		l.Run(4 * time.Minute)
-		if l.D.Command.W != floor {
+		if l.D.Command.W() != floor {
 			t.Fatalf("setup: %+v, want the load at its floor", l.D)
 		}
 		return l
@@ -407,7 +407,7 @@ func TestBatteryDischargeBelowTheExportKeepsTheFloor(t *testing.T) {
 		l := atFloor(coretest.BatteryCfg(coretest.Cfg))
 		l.Battery, l.SurplusW = coretest.Fixed(300), 2500 // the grid exports 1400 W
 		for l.Now.Sub(coretest.T0) < 4*time.Minute+2*coretest.Cfg.Control.FloorHoldTime {
-			if d := l.Tick(); d.Command.W != floor || l.In.Site.Grid.Value != -1400 {
+			if d := l.Tick(); d.Command.W() != floor || l.In.Site.Grid.Value != -1400 {
 				t.Fatalf("%+v with the grid at %v W and the battery discharging 300 W, want the floor kept and not raised",
 					d, l.In.Site.Grid.Value)
 			}
@@ -427,7 +427,7 @@ func TestBatteryDischargeBelowTheExportKeepsTheFloor(t *testing.T) {
 			if got.Command != want.Command || got.Binding != want.Binding {
 				t.Fatalf("at %s: %+v beside the battery, %+v on the same grid import", b.Now.Sub(coretest.T0), got, want)
 			}
-			stopped = stopped || got.Command.W == 0
+			stopped = stopped || got.Command.W() == 0
 		}
 		if !stopped {
 			t.Fatalf("%+v: want the load stopped as on the same grid import", b.D)
@@ -453,19 +453,19 @@ func TestOfferChangeRestartsTheEvidence(t *testing.T) {
 	l.In.BatteryThreshold = site.Threshold{Set: true, Percent: 80}
 	l.SoC, l.SoCOn = 79, true
 	l.Run(4 * time.Minute)
-	if l.D.Command.W != 2300 || l.In.Site.Battery.Value != -1000 {
+	if l.D.Command.W() != 2300 || l.In.Site.Battery.Value != -1000 {
 		t.Fatalf("setup: %+v with the battery at %v W, want 2300 W on the grid's export alone", l.D, l.In.Site.Battery.Value)
 	}
 	l.SoC = 80
 	crossed := l.Now.Add(5 * time.Second)
-	if d := l.Tick(); d.Command.W != 2300 {
+	if d := l.Tick(); d.Command.W() != 2300 {
 		t.Fatalf("%+v on the tick the threshold was crossed, want no rise on evidence from before it", d)
 	}
 	for l.Now.Sub(crossed) < 3*time.Minute {
 		d := l.Tick()
-		if d.Command.W > 2300 {
-			if since := l.Now.Sub(crossed); since < need(d.Command.W-2300) {
-				t.Fatalf("rose to %v W %s after the crossing, want at least %s of evidence since it", d.Command.W, since, need(d.Command.W-2300))
+		if d.Command.W() > 2300 {
+			if since := l.Now.Sub(crossed); since < need(d.Command.W()-2300) {
+				t.Fatalf("rose to %v W %s after the crossing, want at least %s of evidence since it", d.Command.W(), since, need(d.Command.W()-2300))
 			}
 			return
 		}
@@ -483,7 +483,7 @@ func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing
 		l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
 		l.Battery, l.SurplusW = coretest.Fixed(-6000), 3500 // the grid imports 2500 W
 		for range 720 {                                     // 60 minutes
-			if d := l.Tick(); d.Command.W != 0 || l.In.Site.Grid.Value != 2500 {
+			if d := l.Tick(); d.Command.W() != 0 || l.In.Site.Grid.Value != 2500 {
 				t.Fatalf("at %s: %+v with the grid importing %v W, want no start",
 					l.Now.Sub(coretest.T0), d, l.In.Site.Grid.Value)
 			}
@@ -508,11 +508,11 @@ func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing
 				t.Fatalf("setup: the grid at %v W, want %v W", l.In.Site.Grid.Value, c.wantGridW)
 			}
 			l.Until(4*time.Minute, "")
-			if l.D.Command.W <= 0 {
+			if l.D.Command.W() <= 0 {
 				t.Fatalf("%+v: want a start on the battery's charging", l.D)
 			}
 			for range 24 {
-				if d := l.Tick(); d.Command.W <= 0 {
+				if d := l.Tick(); d.Command.W() <= 0 {
 					t.Fatalf("%+v: the start flipped on the same readings", d)
 				}
 			}
@@ -525,7 +525,7 @@ func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing
 		l := coretest.NewLoop(t, coretest.BatteryCfg(coretest.Cfg))
 		l.AllowanceW, l.Battery, l.SurplusW = 2300, coretest.Fixed(-6000), 2300+6000-gridW
 		l.Run(30 * time.Second)
-		if l.D.Command.W != 2300 || l.In.Site.Grid.Value != gridW {
+		if l.D.Command.W() != 2300 || l.In.Site.Grid.Value != gridW {
 			t.Fatalf("setup: %+v with the grid at %v W, want 2300 W with %v W", l.D, l.In.Site.Grid.Value, gridW)
 		}
 		return l
@@ -533,14 +533,14 @@ func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing
 	t.Run("at the guaranteed draw, grid import at the entitlement", func(t *testing.T) {
 		l := atGuarantee(t, 2300)
 		l.Until(2*time.Minute, "")
-		if l.D.Command.W <= 2300 {
+		if l.D.Command.W() <= 2300 {
 			t.Fatalf("%+v: want a rise on the battery's charging", l.D)
 		}
 	})
 	t.Run("at the guaranteed draw, grid import one watt beyond the entitlement", func(t *testing.T) {
 		l := atGuarantee(t, 2301)
 		for range 60 { // 5 minutes
-			if d := l.Tick(); d.Command.W != 2300 {
+			if d := l.Tick(); d.Command.W() != 2300 {
 				t.Fatalf("%+v with the grid importing %v W, want the guaranteed draw held, not raised", d, l.In.Site.Grid.Value)
 			}
 		}
@@ -550,7 +550,7 @@ func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing
 		l.CapW = 1600 // the load draws 1600 W of its 2300 W command
 		l.AllowanceW, l.Battery, l.SurplusW = 2300, coretest.Fixed(-6000), 1600+6000-2000
 		l.Run(30 * time.Second)
-		if l.D.Command.W != 2300 {
+		if l.D.Command.W() != 2300 {
 			t.Fatalf("setup: %+v, want the guaranteed draw", l.D)
 		}
 		for range 60 { // 5 minutes
@@ -558,7 +558,7 @@ func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing
 			if l.In.Site.Grid.Value != 2000 {
 				t.Fatalf("setup: the grid at %v W, want 2000 W", l.In.Site.Grid.Value)
 			}
-			if d.Command.W > 2300 {
+			if d.Command.W() > 2300 {
 				t.Fatalf("%+v: raised on charging beside 2000 W of import while the load draws 1600 W", d)
 			}
 		}
@@ -577,7 +577,7 @@ func TestBatteryChargingNeverCountsAgainstGridImportBeyondEntitlement(t *testing
 		g.Run(4 * time.Minute)
 		g.AllowanceW, g.SurplusW = 2000, 2300-gridW
 		want := g.Tick()
-		if d.Command.W >= 2300 || d.Command != want.Command || d.Binding != want.Binding {
+		if d.Command.W() >= 2300 || d.Command != want.Command || d.Binding != want.Binding {
 			t.Fatalf("beside the battery %+v, on the same %v W of grid import alone %+v; want both cut alike", d, gridW, want)
 		}
 	})

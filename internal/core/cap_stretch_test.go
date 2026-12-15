@@ -113,7 +113,7 @@ func TestFirstReductionFromTheReadingOnEveryPath(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			// At the cap time: cut on the load's first commanded decision.
 			ds, _ := pathWith(stretchCfg(c.limit), c.peak, c.away, back, overFrom).run(t)
-			if d := ds[back]; d.Command.W != 0 || d.Command.None {
+			if d := ds[back]; d.Command.W() != 0 || d.Command.None() {
 				t.Errorf("back at the cap time: %+v, want it cut to off", d)
 			}
 			if c.away == "lost" && ds[back].Binding != core.BindingImportCap {
@@ -121,13 +121,13 @@ func TestFirstReductionFromTheReadingOnEveryPath(t *testing.T) {
 			}
 			// One decision before: no cut by the stretch yet.
 			ds, _ = pathWith(stretchCfg(c.limit), c.peak, c.away, back-5*time.Second, overFrom).run(t)
-			if d := ds[back-5*time.Second]; c.away == "lost" && (d.Command.W != coretest.Cfg.Load.FloorW || d.Binding == core.BindingImportCap) {
+			if d := ds[back-5*time.Second]; c.away == "lost" && (d.Command.W() != coretest.Cfg.Load.FloorW || d.Binding == core.BindingImportCap) {
 				t.Errorf("back one decision before the cap time: %+v, want the restart at its floor, not cut", d)
 			}
 			if d := ds[back-5*time.Second]; c.away != "lost" && d.Binding == core.BindingImportCap {
 				t.Errorf("back one decision before the cap time: binding %v, want no cut by the stretch yet", d.Binding)
 			}
-			if d := ds[back]; d.Command.W != 0 {
+			if d := ds[back]; d.Command.W() != 0 {
 				t.Errorf("the decision after: %+v, want it cut", d)
 			}
 		})
@@ -176,7 +176,7 @@ func TestStaleReadingNeitherStartsNorEndsTheStretch(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ds, _ := pathWith(stretchCfg(4000), 0, "lost", 75*time.Second, c.grid).run(t)
 			for at := 75 * time.Second; at <= 100*time.Second; at += 5 * time.Second {
-				cut := ds[at].Command.W == 0 && !ds[at].Command.None
+				cut := ds[at].Command.W() == 0 && !ds[at].Command.None()
 				if cut != (at >= c.cutAt) {
 					t.Errorf("at +%s: %+v, want the first cut at +%s", at, ds[at], c.cutAt)
 				}
@@ -232,14 +232,14 @@ func TestRelinkRunningIsCutOnceTheStretchLastedTheCapTime(t *testing.T) {
 				return ds
 			}
 			ds := at(70 * time.Second)
-			if !ds[70*time.Second].Command.None {
+			if !ds[70*time.Second].Command.None() {
 				t.Errorf("on the new link: %+v, want a lost decision", ds[70*time.Second])
 			}
-			if d := ds[75*time.Second]; d.Command.W != 0 || d.Command.None || d.Binding != core.BindingImportCap {
+			if d := ds[75*time.Second]; d.Command.W() != 0 || d.Command.None() || d.Binding != core.BindingImportCap {
 				t.Errorf("first decision on the link at the cap time: %+v, want it cut to off", d)
 			}
 			ds = at(65 * time.Second)
-			if d := ds[70*time.Second]; d.Command.None || d.Binding == core.BindingImportCap {
+			if d := ds[70*time.Second]; d.Command.None() || d.Binding == core.BindingImportCap {
 				t.Errorf("first decision on the link one before the cap time: %+v, want it not cut", d)
 			}
 		})
@@ -272,7 +272,7 @@ func TestFoundRunningFirstDecisionIsCutOnceTheStretchLastedTheCapTime(t *testing
 		}
 		return d
 	}
-	if d := first(75 * time.Second); d.Command.W != 0 || d.Command.None || d.Binding != core.BindingImportCap {
+	if d := first(75 * time.Second); d.Command.W() != 0 || d.Command.None() || d.Binding != core.BindingImportCap {
 		t.Errorf("found running at the cap time: %+v, want it cut to off", d)
 	}
 	if d := first(70 * time.Second); d.Binding == core.BindingImportCap {

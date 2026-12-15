@@ -57,8 +57,8 @@ func (g *restartRig) tick(d time.Duration, r load.Report, by caller, w float64, 
 	cin := r.Inputs(gr, 0)
 	cin.Request = core.Request{Kind: core.RequestForced, W: max(w, 0)}
 	cd, next := g.check.Decide(cfg, cin, g.state, now)
-	g.check.Passed(cfg, cin, now, p.Command().Core(), false)
-	g.state = core.Received(cfg, cin, g.state, now, p.Command().Core())
+	g.check.Passed(cfg, cin, now, p.Command().Core(cfg.Levels()), false)
+	g.state = core.Received(cfg, cin, g.state, now, p.Command().Core(cfg.Levels()))
 	return p, cd, next
 }
 

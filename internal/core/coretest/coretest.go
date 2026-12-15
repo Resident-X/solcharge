@@ -168,10 +168,10 @@ func (l *Loop) Drawing() float64 {
 	if l.FollowLag > 0 && !l.LastChange.IsZero() && l.Now.Sub(l.LastChange) <= l.FollowLag {
 		return math.Min(l.OldW, l.CapW)
 	}
-	if !(l.St.Command.W > 0) {
+	if !(l.St.Command.W() > 0) {
 		return l.SelfW
 	}
-	return math.Min(l.St.Command.W, l.CapW)
+	return math.Min(l.St.Command.W(), l.CapW)
 }
 
 // Tick advances the loop 5 s and decides on what its meters then show.
@@ -205,7 +205,7 @@ func (l *Loop) Tick() core.Decision {
 	l.D, l.St = l.C.Decide(l.Cfg, l.In, l.St, l.Now)
 	if l.D.Command != prev {
 		l.Changes++
-		l.LastChange, l.OldW = l.Now, prev.W
+		l.LastChange, l.OldW = l.Now, prev.W()
 	}
 	l.SawBindings[l.D.Binding] = true
 	return l.D
@@ -246,7 +246,7 @@ func Steady(t *testing.T, cfg core.Config) *Loop {
 	l := NewLoop(t, cfg)
 	l.SurplusW = 2200
 	l.Run(3 * time.Minute)
-	if l.D.Command.W != 2000 || l.D.Binding != core.BindingHysteresis || l.Changes != 1 {
+	if l.D.Command.W() != 2000 || l.D.Binding != core.BindingHysteresis || l.Changes != 1 {
 		t.Fatalf("setup: %+v after %d changes", l.D, l.Changes)
 	}
 	return l
@@ -287,13 +287,13 @@ func (l *Loop) StopsAt(from time.Time, limit time.Duration, want core.Binding) t
 	l.T.Helper()
 	for l.Now.Sub(from) < limit {
 		d := l.Tick()
-		if d.Command.W == 0 {
+		if d.Command.W() == 0 {
 			if d.Binding != core.BindingNoSustainedSurplus {
 				l.T.Fatalf("stopped naming %s, want %s", d.Binding, core.BindingNoSustainedSurplus)
 			}
 			return l.Now.Sub(from)
 		}
-		if d.Command.W != l.Cfg.Load.FloorW || want != "" && d.Binding != want {
+		if d.Command.W() != l.Cfg.Load.FloorW || want != "" && d.Binding != want {
 			l.T.Fatalf("at +%s: %+v, want the floor held naming %s", l.Now.Sub(from), d, want)
 		}
 	}

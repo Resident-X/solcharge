@@ -1,0 +1,251 @@
+package core
+
+import (
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/continuous"
+)
+
+// The decision step runs in named phases, in this fixed order, for every load
+// kind (DEC-CORE-PER-KIND-CONTROLLER, DEC-LAYERED-PURE-DECISION-CORE).
+type phase int
+
+const (
+	// phaseObserve brings the step's memory up to date with the tick's inputs.
+	phaseObserve phase = iota
+	// phasePropose is the load kind's controller proposing a command, with
+	// the kind-independent rules that lower or set it.
+	phasePropose
+	// phaseGate is the one protection gate over any stop or start proposed.
+	phaseGate
+	// phaseLimits is the hard limits, applied last, over the gate.
+	phaseLimits
+	// phaseRecord is the state and accounting the decision leaves behind.
+	phaseRecord
+)
+
+var phaseNames = [...]string{"observe", "propose", "protection-gate", "hard-limits", "record"}
+
+// String names the phase.
+func (p phase) String() string { return phaseNames[p] }
+
+// phases are the phases in the order the decision step runs them
+// ([tick.step] runs each).
+var phases = []phase{phaseObserve, phasePropose, phaseGate, phaseLimits, phaseRecord}
+
+// pipeline is the phases that make a proposal: the part of the step that may
+// be run on a trial command, and not kept, to judge a resume.
+var pipeline = phases[phasePropose : phaseLimits+1]
+
+// ruleID names one rule that can set or override a command.
+type ruleID int
+
+// The rules, each with one entry in [precedence].
+const (
+	ruleLost ruleID = iota + 1
+	ruleFault
+	ruleAlternative
+	ruleLimitReduction
+	ruleUnavailable
+	ruleRestartLost
+	ruleRestartFault
+	ruleCapReduction
+	ruleImportCut
+	ruleStale
+	ruleFailSafe
+	ruleFound
+	ruleFloorHold
+	ruleProtection
+	ruleRequest
+	ruleMinOffHold
+	ruleController
+	ruleFloorLift
+	ruleStandClamp
+	// ruleEnd is one past the last rule: each rule before it has an entry.
+	ruleEnd
+)
+
+// limitKey names one limit of one kind's controller, by the kind's own number.
+type limitKey struct {
+	kind Kind
+	n    int
+}
+
+// continuousLimit is the key of a limit of the continuous controller.
+func continuousLimit(l continuous.Limit) limitKey { return limitKey{KindContinuous, int(l)} }
+
+// lowerCtx is what a rule that lowers a proposal reads to say whether it
+// applies and to what.
+type lowerCtx struct {
+	cfg  Config
+	next *State
+	// failSafeConfirmed is whether the load's device fail-safe is confirmed
+	// armed; found whether it was found running at the first decision; fresh
+	// whether the measurements the command relies on are.
+	failSafeConfirmed, found, fresh bool
+	// capRule is the peak-import reduction, computed in shared code from the
+	// data for every kind (DEC-CORE-PER-KIND-CONTROLLER).
+	capRule    rule
+	reductions []reduction
+	// What the stale-data hold reads: the command in force, whether the
+	// load's own draw is fresh, the guaranteed draw, the level a forced run of
+	// it is held at, and when the data went stale.
+	cmdW         float64
+	drawFresh    bool
+	allowanceW   float64
+	guaranteedFn func(float64) float64
+	now          time.Time
+}
+
+// reduction is the controller's reduction for rule id: none that applies when
+// it gave none.
+func (c lowerCtx) reduction(id ruleID) rule {
+	for _, r := range c.reductions {
+		if r.id == id {
+			return r.rule
+		}
+	}
+	return rule{}
+}
+
+// fromController is a rule the kind's controller gives.
+func fromController(id ruleID) func(lowerCtx) rule {
+	return func(c lowerCtx) rule { return c.reduction(id) }
+}
+
+// staleRule is the command while a measurement the command relies on is stale,
+// for every kind (OBL-SAFETY-001.C1, OBL-SAFETY-001.C12): nothing is started or
+// raised; with the load's own draw stale it is at most the floor, and with
+// only the site's measurement stale at most the larger of the floor and the
+// guaranteed draw's level (the kind's own, from its controller), so guaranteed
+// draw already running continues. A load whose guaranteed draw is below its
+// floor is stopped once the data has been stale for the configured grace.
+func staleRule(c lowerCtx) rule {
+	if c.fresh {
+		return rule{}
+	}
+	if !(c.cmdW > 0) {
+		return rule{on: true, w: 0}
+	}
+	most := c.cfg.Load.FloorW
+	if c.drawFresh {
+		most = c.guaranteedFn(c.allowanceW)
+	}
+	if !(c.allowanceW >= c.cfg.Load.FloorW) && c.now.Sub(c.next.StaleSince) >= c.cfg.StaleGrace {
+		return rule{on: true, w: 0}
+	}
+	return rule{on: true, w: math.Min(c.cmdW, most)}
+}
+
+// restartHold holds the load at its floor on the restart whose reason is b.
+func restartHold(b Binding) func(lowerCtx) rule {
+	return func(c lowerCtx) rule {
+		return rule{on: c.next.restartPending() && c.next.Restart == b, w: c.cfg.Load.FloorW}
+	}
+}
+
+// entry is one rule's place in the precedence table. An entry with no
+// binding overrides a command without naming a constraint.
+type entry struct {
+	rule    ruleID
+	binding Binding
+	phase   phase
+	// lower, where set, marks a rule of the propose phase that can only lower
+	// the proposal and says what it lets the load draw and whether it applies:
+	// the command is the lowest of the proposal and every such rule in force,
+	// and the binding is the first of them, in table order, that gives it.
+	// safety marks those that are safety holds, which a request is named under.
+	lower  func(lowerCtx) rule
+	safety bool
+	// limit, for a controller entry, is the limit of the kind's controller
+	// whose binding this entry names.
+	limit limitKey
+	// overTie lists the rules this one is named over on an equal command,
+	// where it would otherwise be named under them.
+	overTie []ruleID
+}
+
+// precedence is the one ordered table of every rule that can set or override
+// a command, highest precedence first, in the order OBL-SAFETY-001.C15
+// requires: hard limits, device protections, standing policy, one-off
+// requests, the objective. Every binding a decision names comes from an entry
+// here, and no rule overrides a command outside it. Entries of the same
+// phase apply in table order.
+var precedence = []entry{
+	// Loss and fault handling, shared by every kind.
+	{rule: ruleLost, binding: BindingLost, phase: phaseObserve},
+	{rule: ruleFault, binding: BindingFault, phase: phasePropose},
+	{rule: ruleAlternative, binding: BindingAlternative, phase: phaseRecord},
+	// Hard limits, then the overrides that settle the command under them: a
+	// running load lifted to its floor, a standing command kept, neither ever
+	// over the limit.
+	{rule: ruleLimitReduction, binding: BindingImportCap, phase: phaseLimits, overTie: []ruleID{ruleRequest, ruleProtection}},
+	{rule: ruleFloorLift, phase: phaseLimits},
+	{rule: ruleStandClamp, phase: phaseLimits},
+	{rule: ruleUnavailable, binding: BindingUnavailable, phase: phasePropose},
+	// Safety holds and reductions that only lower the proposal.
+	{rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lower: restartHold(BindingLost), safety: true},
+	{rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lower: restartHold(BindingFault), safety: true},
+	{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: func(c lowerCtx) rule { return c.capRule }},
+	{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
+	{rule: ruleStale, binding: BindingStale, phase: phasePropose,
+		lower: staleRule},
+	{rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, safety: true,
+		lower: func(c lowerCtx) rule { return rule{on: !c.failSafeConfirmed, w: c.cfg.Load.FloorW} }},
+	{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
+		lower: func(c lowerCtx) rule { return rule{on: c.found, w: c.cfg.Load.FloorW} }},
+	{rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lower: fromController(ruleFloorHold)},
+	// Device protections, then one-off requests.
+	{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},
+	{rule: ruleRequest, binding: BindingRequest, phase: phasePropose},
+	// Control tuning of the system's own, then the objective: the continuous
+	// controller's limits.
+	{rule: ruleMinOffHold, binding: BindingNoSustainedSurplus, phase: phasePropose},
+	{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuousLimit(continuous.NotSustained)},
+	{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuousLimit(continuous.Latest)},
+	{rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuousLimit(continuous.Hysteresis)},
+	{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum)},
+	{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuousLimit(continuous.Unconfirmed)},
+	{rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuousLimit(continuous.Headroom)},
+	{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuousLimit(continuous.Awaiting)},
+	{rule: ruleController, binding: BindingCycling, phase: phasePropose, limit: continuousLimit(continuous.Cycling)},
+	{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: continuousLimit(continuous.ImportCap)},
+}
+
+// entryOf is the table's entry for a rule that has exactly one.
+func entryOf(id ruleID) entry {
+	for _, e := range precedence {
+		if e.rule == id {
+			return e
+		}
+	}
+	panic(fmt.Sprintf("core: rule %d has no precedence entry", id))
+}
+
+// bindingOfRule is the binding the table gives a rule.
+func bindingOfRule(id ruleID) Binding { return entryOf(id).binding }
+
+// limitBinding is the binding the table gives a limit the kind's controller
+// reports. A limit with no entry is a defect caught by test
+// (TestEveryControllerLimitHasABinding), never a silently unnamed binding.
+func limitBinding(l limitKey) Binding {
+	for _, e := range precedence {
+		if e.rule == ruleController && e.limit == l {
+			return e.binding
+		}
+	}
+	panic(fmt.Sprintf("core: controller limit %d of kind %d has no binding", l.n, l.kind))
+}
+
+// namedOverTie reports whether rule id is named over the binding b on an equal
+// command, by its entry in the table.
+func namedOverTie(id ruleID, b Binding) bool {
+	for _, over := range entryOf(id).overTie {
+		if bindingOfRule(over) == b {
+			return true
+		}
+	}
+	return false
+}

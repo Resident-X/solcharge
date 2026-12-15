@@ -38,7 +38,7 @@ func lossLoads(now time.Time, gridW float64, staleSite bool, legs ...lossLeg) (s
 		ll := core.LedgerLoad{
 			Name: l.name, Cfg: Cfg, In: in, Next: core.State{DrawW: l.drawW, DrawSeen: true},
 			Rank: l.rank, Group: l.group,
-			Decision: core.Decision{Command: core.Command{W: l.cmdW}, Binding: l.binding},
+			Decision: core.Decision{Command: core.Level(l.cmdW), Binding: l.binding},
 		}
 		if l.mutate != nil {
 			l.mutate(&ll)
@@ -334,7 +334,7 @@ func TestLostAtIntervalStartCountsNoMissedSurplus(t *testing.T) {
 	leg := lossLeg{name: "x", cmdW: 0, binding: core.BindingLost}
 	sc, si, ls := lossLoads(start, 0, false, leg)
 	ls[0].In.LastReport = time.Time{}
-	ls[0].Decision.Command.None = true
+	ls[0].Decision.Command = core.NoCommand()
 	l := core.Account(core.Ledger{}, sc, si, ls, time.Minute, time.UTC, start)
 	sc, si, ls = lossLoads(end, -3000, false, leg)
 	l = core.Account(l, sc, si, ls, time.Minute, time.UTC, end)

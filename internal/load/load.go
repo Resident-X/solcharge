@@ -54,29 +54,43 @@ func (c Command) draw() float64 {
 // runs reports whether the command is one to run.
 func (c Command) runs() bool { return (c.Kind == Level || c.Kind == OnOff) && c.W > 0 }
 
-// at is the command of the same kind at a lower level w.
-func (c Command) at(w float64) Command { return Command{Kind: c.Kind, W: w} }
+// at is the command of the same kind of instruction at the level w, lowered
+// by the decision core's one command check ([core.Levels.At]), so the result
+// is one the load's kind can give: for an on/off load its command at its on
+// draw or off, never a level between, and a hold stays a hold
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+func (c Command) at(l core.Levels, w float64) Command { return FromCore(l.At(c.Core(l), w)) }
+
+// offOf is the command to off of a load whose level set is l: a level of zero
+// for a continuous load, off as an on/off instruction for an on/off one.
+func offOf(l core.Levels) Command { return FromCore(l.OnOff(false)) }
 
 // FromCore is the decision core's command as a command of the interface.
 func FromCore(c core.Command) Command {
 	switch {
-	case c.None:
+	case c.None():
 		return Command{Kind: None}
-	case c.Keep:
-		return Command{Kind: Keep, W: c.W}
+	case c.Keep():
+		return Command{Kind: Keep, W: c.W()}
+	case c.IsOnOff():
+		return Command{Kind: OnOff, W: c.W()}
 	}
-	return Command{Kind: Level, W: c.W}
+	return Command{Kind: Level, W: c.W()}
 }
 
-// Core is the command as the decision core holds it.
-func (c Command) Core() core.Command {
+// Core is the command as the decision core holds it, for a load of the kind
+// whose level set is l: an on/off command's level is the kind's on draw, never
+// the command's own.
+func (c Command) Core(l core.Levels) core.Command {
 	switch c.Kind {
 	case None:
-		return core.Command{None: true}
+		return core.NoCommand()
 	case Keep:
-		return core.Command{W: c.W, Keep: true}
+		return core.Hold(c.W)
+	case OnOff:
+		return l.OnOff(c.W > 0)
 	}
-	return core.Command{W: c.W}
+	return core.Level(c.W)
 }
 
 // Report is what a load reports of itself.
@@ -333,12 +347,15 @@ func (b *Binding) unbind() {
 // driver, and the gate every command to them passes. It reads the loads; it
 // passes commands only through a path's handle ([Path]).
 type Interface struct {
-	inst  *config.Installation
-	clock clock.Clock
-	site  SiteSource
-	names []string
-	byKey map[string]int
-	drv   []Driver
+	inst *config.Installation
+	// shaped, set only by tests, turns each load's configuration into one of
+	// another kind, until the configuration can describe one.
+	shaped func(core.Config) core.Config
+	clock  clock.Clock
+	site   SiteSource
+	names  []string
+	byKey  map[string]int
+	drv    []Driver
 
 	// unreported are, by load, the states its declaration says it cannot
 	// report (REQ-DEVICE-DECLARATION-001.C2).

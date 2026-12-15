@@ -36,7 +36,7 @@ func TestStaleBatteryNeverRaisesOnRestartOrResume(t *testing.T) {
 				in.Site.Battery = coretest.R(0, now.Add(-age))
 				return in
 			})
-			if d.Command.W < floor {
+			if d.Command.W() < floor {
 				t.Fatalf("setup: on its return %+v, want at least the %v W floor", d, floor)
 			}
 			st.Command = d.Command
@@ -45,7 +45,7 @@ func TestStaleBatteryNeverRaisesOnRestartOrResume(t *testing.T) {
 				in.RunState = protect.Running
 				return in
 			}, func(in *core.Inputs, now time.Time) { in.Site.Battery = coretest.R(0, now.Add(-age)) })
-			return math.Max(peak, d.Command.W), stale
+			return math.Max(peak, d.Command.W()), stale
 		}
 		if got, stale := run(bMax - time.Nanosecond); got <= floor || stale != 0 {
 			t.Fatalf("a battery reading a nanosecond inside its bound left the restarted load at %v W, %d stale decisions: the case proves nothing", got, stale)
@@ -84,7 +84,7 @@ func TestStaleBatteryNeverRaisesOnRestartOrResume(t *testing.T) {
 				if d.Binding == core.BindingStale {
 					stale++
 				}
-				peak = math.Max(peak, d.Command.W)
+				peak = math.Max(peak, d.Command.W())
 			}
 			return resumes, peak, stale
 		}
@@ -209,7 +209,7 @@ func TestStaleGridNamesTheStaleMeasurementsOnEveryPath(t *testing.T) {
 				in.Site.Grid = coretest.R(-surplusW, now.Add(-age))
 				var d core.Decision
 				d, st = c.Decide(cfg, in, st, now)
-				peak = math.Max(peak, d.Command.W)
+				peak = math.Max(peak, d.Command.W())
 				if d.Binding == core.BindingStale {
 					stale++
 				}

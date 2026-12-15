@@ -302,7 +302,7 @@ func (l *Loop) decide() {
 			l.steps[p.name].Dropped()
 			continue
 		}
-		cmd := passed[i].Command().Core()
+		cmd := passed[i].Command().Core(p.cfg.Levels())
 		l.states[p.name] = core.Received(p.cfg, p.in, p.prev, now, cmd)
 		l.steps[p.name].Passed(p.cfg, p.in, now, cmd, p.d.Resume && cmd == p.d.Command)
 	}
