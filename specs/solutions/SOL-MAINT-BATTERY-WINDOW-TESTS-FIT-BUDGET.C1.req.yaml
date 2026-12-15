@@ -2,11 +2,11 @@ id: SOL-MAINT-BATTERY-WINDOW-TESTS-FIT-BUDGET.C1
 type: criterion
 title: The fast battery window tests fit the per-test budget on the hosted runner
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The two fast battery window tests, the charging-starts window and the discharge-reduces window, each finish within the configured per-test budget on the hosted runner, with headroom for a slower run, while their whole-day variants stay slow tests that prove the full day, and the build check passes on the main branch. Out of scope: raising the per-test budget, and any other test over budget.
+  The fast battery scenario window tests in internal/scenariorun (the charging-starts, discharge-reduces and stale-battery windows, and any other fast test in the package over half the budget on the hosted runner) each finish within half the configured per-test budget when run alone on the hosted runner, while their whole-day variants stay slow tests that prove the full day, and the build check passes on the main branch. Out of scope: raising the per-test budget, and tests outside that package that are over budget.
 links:
   - target: SOL-MAINT-BATTERY-WINDOW-TESTS-FIT-BUDGET
     type: criterion-of
