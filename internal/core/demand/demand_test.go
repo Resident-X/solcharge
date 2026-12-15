@@ -41,7 +41,7 @@ func governing(entries []demand.Entry, t time.Time) string {
 	return demand.Resolve(sydney, entries, nil, t).Entry
 }
 
-// REQ-DEMAND-WINDOWS-001.C1, SOL-MULTI-LOAD-DEMAND-MODEL.C1: a demand is
+// REQ-DEMAND-WINDOWS-001.C1: a demand is
 // active exactly within each window its schedule states, with the start
 // included and the end not, a window past midnight belonging to the day it
 // starts on, one spanning a whole day, one limited to listed days; the
@@ -94,7 +94,7 @@ func TestWindowsMatchThePredecessorsSchedules(t *testing.T) {
 	}
 }
 
-// REQ-LOCAL-TIME-001.C1, SOL-MULTI-LOAD-DEMAND-MODEL.C1: windows keep their
+// REQ-LOCAL-TIME-001.C1: windows keep their
 // wall-clock times across a daylight-saving change in each direction.
 func TestWindowsAcrossDaylightSavingChange(t *testing.T) {
 	early := []demand.Entry{solar("early", 1, sched("01:00", "04:00", time.Sunday))}
@@ -125,7 +125,7 @@ func TestWindowsAcrossDaylightSavingChange(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C1: a load with standing demands is off
+// REQ-DEMAND-WINDOWS-001.C1: a load with standing demands is off
 // whenever none covers the time; one with none is not governed at all.
 func TestLoadIsOffWhenNoDemandCoversTheTime(t *testing.T) {
 	if o := demand.Resolve(sydney, nil, nil, at(2026, 12, 7, 10, 0, 0)); o.Governed || o.None() {
@@ -183,7 +183,7 @@ func TestEnergyAddsAcrossSessionsAndEachOccurrenceStartsAfresh(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C1: the energy counted so far survives a
+// REQ-WINDOW-ENERGY-001.C1: the energy counted so far survives a
 // restart: a restart inside the window continues toward the same target, one
 // after the window ended starts the next occurrence from zero, and one at the
 // window's end instant leaves nothing of the ended occurrence.
@@ -233,7 +233,7 @@ func TestOccurrenceEnergySurvivesARestart(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C2: a forced run bounded by a duration counts
+// REQ-DEMAND-WINDOWS-001.C2: a forced run bounded by a duration counts
 // the time the load actually ran in the occurrence, never past the window's
 // end: a late start does not shorten it, one second short of the duration
 // still runs, the duration ends it, and the window's end ends it first.
@@ -289,7 +289,7 @@ func TestDurationBoundCountsRunningTime(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C2, .C3: a forced run bounded by energy ends
+// REQ-DEMAND-WINDOWS-001.C2, DEC-DEMAND-ALLOWANCE-MINIMUM-POWER: a forced run bounded by energy ends
 // when its energy is reached; the window's end and the bound reached in the
 // same step leave the load at what its remaining entitlement allows, never
 // above either.
@@ -320,7 +320,7 @@ func TestWindowEndAndBoundInTheSameStep(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C3: each state a standing demand introduces
+// REQ-DEMAND-WINDOWS-001.C2: each state a standing demand introduces
 // says what ends it in plain words, with no identifier of the code or graph.
 func TestEveryStateSaysWhatEndsItInPlainWords(t *testing.T) {
 	win := sched("11:00", "14:00", time.Monday)

@@ -1479,13 +1479,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// stop at once, a forced run held at its level rather than risen above it:
 	// its set power rounded up at the configured step, then down to a coarser
 	// resolution observed (continuous.Config.GuaranteedLevel).
-	reqRule := rule{on: req.Kind != RequestNone, binding: bindingOfRule(ruleRequest)}
-	if scheduled {
-		reqRule.binding = bindingOfRule(ruleScheduledRun)
-	}
-	if req.Kind == RequestForced {
-		reqRule.w = k.requestLevel(allowanceW)
-	}
+	reqRule := requestRule(k, req, scheduled, allowanceW)
 	if reqRule.on {
 		w = math.Min(w, reqRule.w)
 	}
@@ -1531,11 +1525,33 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 
 	// The system's own minimum off hold holds only an automatic start from
 	// surplus alone.
-	if !(cmdW > 0) && w > 0 && req.Kind == RequestNone && !(allowanceW >= cfg.Load.FloorW) &&
-		!next.AutoStoppedAt.IsZero() && now.Sub(next.AutoStoppedAt) < cfg.MinOffHold {
+	if cfg.holdsMinOff(req, cmdW, w, allowanceW, next, now) {
 		d.Command, d.Binding = commandAt(k, 0, noCeiling), bindingOfRule(ruleMinOffHold)
 	}
 	return d
+}
+
+// requestRule is the rule an effective request sets: on for any request,
+// bound as a request or as the standing policy's scheduled run, and for a
+// forced run at the level the kind guarantees it.
+func requestRule(k controller, req Request, scheduled bool, allowanceW float64) rule {
+	r := rule{on: req.Kind != RequestNone, binding: bindingOfRule(ruleRequest)}
+	if scheduled {
+		r.binding = bindingOfRule(ruleScheduledRun)
+	}
+	if req.Kind == RequestForced {
+		r.w = k.requestLevel(allowanceW)
+	}
+	return r
+}
+
+// holdsMinOff reports whether the system's own minimum off hold holds an
+// automatic start from surplus alone: a start to w from off, with no request
+// and no allowance reaching the floor, within the hold of the last automatic
+// stop.
+func (cfg Config) holdsMinOff(req Request, cmdW, w, allowanceW float64, next *State, now time.Time) bool {
+	return !(cmdW > 0) && w > 0 && req.Kind == RequestNone && !(allowanceW >= cfg.Load.FloorW) &&
+		!next.AutoStoppedAt.IsZero() && now.Sub(next.AutoStoppedAt) < cfg.MinOffHold
 }
 
 // guaranteedDraw is the load's guaranteed draw on the tick's inputs

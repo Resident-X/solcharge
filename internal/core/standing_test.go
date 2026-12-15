@@ -16,7 +16,7 @@ func scheduledRun(w float64) demand.Outcome {
 		Reason: "free power: scheduled forced run at 3000 W until the window ends at 14:00"}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C2, DEF-FORCED-RUN: a scheduled forced run
+// REQ-DEMAND-WINDOWS-001.C2, DEF-FORCED-RUN: a scheduled forced run
 // starts at once at its set power on no surplus at all, holds it on ample
 // surplus, and names its own binding, not the request's.
 func TestScheduledRunStartsAtOnceHoldsItsPowerAndNamesItself(t *testing.T) {
@@ -54,7 +54,7 @@ func TestOneOffRequestOutranksAScheduledRun(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C3: when the run's justification is withdrawn
+// REQ-DEMAND-WINDOWS-001.C2, DEC-DEMAND-ALLOWANCE-MINIMUM-POWER: when the run's justification is withdrawn
 // (its window or bound ended) the load takes what its remaining entitlement
 // allows, here the minimum power, and then, with nothing left, is off.
 func TestWithdrawnRunFallsToTheRemainingEntitlementThenOff(t *testing.T) {
@@ -78,7 +78,7 @@ func TestWithdrawnRunFallsToTheRemainingEntitlementThenOff(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C1, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+// REQ-DEMAND-WINDOWS-001.C1, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
 // a load with no standing demands runs on surplus as before, and one with
 // demands none of which covers the time is off on the same surplus; a window
 // that ends does not stop a load inside its device protection's minimum on

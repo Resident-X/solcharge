@@ -48,7 +48,7 @@ func (u runner) to(d time.Duration) float64 {
 	return u.r.car.Report().Draw.Value
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C2: the running program, on a simulated load and
+// REQ-DEMAND-WINDOWS-001.C2: the running program, on a simulated load and
 // the standing policy in the configuration, holds the load at a scheduled
 // forced run's set power inside its window and not outside it, on no surplus at
 // all, where the same configuration with no policy leaves it off.
@@ -115,7 +115,7 @@ func registerAt(r *rig, wh float64) {
 	r.car.Set(func(rep *load.Report) { rep.Energy = site.Reading{Value: wh, Received: now} })
 }
 
-// REQ-WINDOW-ENERGY-001.C1, SOL-MULTI-LOAD-DEMAND-MODEL.C1: the energy counted
+// REQ-WINDOW-ENERGY-001.C1: the energy counted
 // toward a window's target is kept in the state file, so a restart inside the
 // window goes on toward the same target and does not draw it again; the first
 // run draws at the minimum power until the target is reached.
@@ -232,7 +232,7 @@ func ranOf(t *testing.T, r *rig, dir string) time.Duration {
 	return saved["car"].Occ["free power"].Ran
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C2: a duration-bound run counts the time the load
+// REQ-WINDOW-ENERGY-001.C2: a duration-bound run counts the time the load
 // ran only while its draw reading is fresh. Positive: a reporting load's
 // running time counts. Near miss: the load goes silent after five minutes with
 // its last draw above zero, so the minutes after the reading goes stale count

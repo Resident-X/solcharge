@@ -26,6 +26,7 @@ on:
       - internal/core/*
       - internal/core/calendar/*
       - internal/core/continuous/*
+      - internal/core/demand/*
       - internal/core/protect/*
       - internal/core/site/*
       - internal/device/*

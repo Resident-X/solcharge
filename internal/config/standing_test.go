@@ -35,7 +35,7 @@ const standingFile = `standing_policy:
       duration: 1h
 `
 
-// REQ-DEMAND-WINDOWS-001.C1, SOL-MULTI-LOAD-DEMAND-MODEL.C2: the standing
+// REQ-DEMAND-WINDOWS-001.C1: the standing
 // policy carries each demand's windows, rank and allowance and each scheduled
 // forced run with its power and bound, read in the order the file lists them.
 func TestStandingPolicyReadsDemandsAndForcedRuns(t *testing.T) {
@@ -61,7 +61,7 @@ func TestStandingPolicyReadsDemandsAndForcedRuns(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-DEMAND-MODEL.C2: a configuration with an unknown or
+// REQ-DEMAND-WINDOWS-001.C1: a configuration with an unknown or
 // out-of-range entry is refused with the entry named; the power limits are the
 // load's (a 20 A load at 230 V runs from 1380 W to 4600 W), the target is above
 // zero and within the bound, and names are unique.
