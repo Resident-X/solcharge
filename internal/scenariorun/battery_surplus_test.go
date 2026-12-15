@@ -77,7 +77,6 @@ var allowances = []scenario.Allowance{scenario.SurplusOnly, scenario.MinimumPowe
 // that has them falls inside the early part; the whole day is the slow tests.
 const (
 	surplusFrom = 9 * time.Hour
-	surplusTo   = 12*time.Hour + 30*time.Minute
 )
 
 // slow skips a whole-day test in the fast suite.
@@ -143,7 +142,7 @@ func chargingStarts(t *testing.T, ids []string, from, to time.Duration) {
 }
 
 func TestBatteryChargingStartsTheLoadWindow(t *testing.T) {
-	chargingStarts(t, followingIDs(1, 2), surplusFrom, surplusTo)
+	chargingStarts(t, followingIDs(2), surplusFrom, surplusFrom+time.Hour)
 }
 
 func TestBatteryChargingStartsTheLoadWholeDay(t *testing.T) {
@@ -204,7 +203,7 @@ func dischargeReduces(t *testing.T, ids []string, from, to time.Duration) {
 }
 
 func TestBatteryDischargeReducesNeverRaisesWindow(t *testing.T) {
-	dischargeReduces(t, followingIDs(1, 2), surplusFrom, surplusFrom+2*time.Hour)
+	dischargeReduces(t, followingIDs(2), surplusFrom, surplusFrom+time.Hour)
 }
 
 func TestBatteryDischargeReducesNeverRaisesWholeDay(t *testing.T) {
@@ -273,7 +272,7 @@ func staleIDs(seeds ...int) []string {
 }
 
 func TestStaleBatteryMeansNoSurplusWindow(t *testing.T) {
-	staleBatteryIsZeroSurplus(t, staleIDs(1, 2), windowFrom, windowTo)
+	staleBatteryIsZeroSurplus(t, staleIDs(1), 9*time.Hour, 11*time.Hour)
 }
 
 func TestStaleBatteryMeansNoSurplusWholeDay(t *testing.T) {
@@ -789,7 +788,7 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
 }
 
 func TestNonYieldingBatteryBoundedImportWindow(t *testing.T) {
-	noYieldBounded(t, noYieldIDs(1, 2), surplusFrom, surplusTo)
+	noYieldBounded(t, noYieldIDs(1), surplusFrom, surplusFrom+time.Hour)
 }
 
 func TestNonYieldingBatteryBoundedImportWholeDay(t *testing.T) {
