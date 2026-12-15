@@ -1,0 +1,35 @@
+id: DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR
+type: decision
+category: tactical
+title: A benchmark total's allowance follows the solar the baseline used on the changed days, so equal shares of solar lost get equal verdicts
+status: active
+version: 1
+decided_by: david
+text: |
+  A set's total in the benchmark is judged against an allowance that follows how much solar the baseline used on the days the candidate changes that score, not how many days the set holds. The allowance for a scored row is the configured per-day tolerance for that score, scaled by the baseline's solar used on those changed days relative to the configured reference solar for one day (never below one day's tolerance; none when no day changed, so a candidate that changes nothing reads no change). The verdict is therefore the loss as a share of the solar available, compared with the configured tolerance per reference day, so a generated set and a recorded set that lose the same share get the same verdict. The per-scenario rule is unchanged: one day keeps its flat configured tolerance. The reference solar per day is configured, with its default and the reason for it recorded beside the benchmark's default configuration.
+rationale: |
+  ## Context
+  The benchmark exists so generated days can stand in for real days when tuning (JRN-TUNE-CONTROL-001.C4). The first rule scaled a total's allowance by the number of days in the set (SOL-BENCH-COMPARE-AND-RATIO-SWEEP), so a larger set absorbed a loss a smaller one reported. Counting only the days the candidate changes removed that dilution, but the first end-to-end walk of the journey still showed generated and recorded days disagreeing for a wider export margin or rise hysteresis: money lost scales with how much solar a day has to share, and the recorded days carry about four times the solar per day of the generated changed days, while the share of solar lost is alike on both (about 8% on each).
+
+  ## Options
+  Allowance proportional to the baseline's solar used on the changed days over a configured reference day, with a one-day floor (chosen). Rejected: counting days or changed days (the day count still drives the allowance and the sets still disagree); a share-of-solar tolerance for a single day as well (a day with no solar would get zero tolerance and the per-scenario rule would change); solar used plus missed surplus (missed surplus depends on which loads were eligible and pushes a recorded verdict back to a tie); the set's own mean solar per day as the reference (the two sets would not be judged on one footing); a different rule per kind of score (net cost mixes import and solar).
+
+  ## Consequences
+  The verdict is a share of solar judged against a configured tolerance per reference day, so the tolerances read as "allowed difference for a day that shares the reference". A one-day set with more solar than the reference gets a total looser than its own day row. The default reference is recorded with its reason beside the benchmark's default configuration. Two ties that point in opposite directions still count as agreeing; that and the thin recorded set (two days) are separate findings. It supersedes the total rule of SOL-BENCH-COMPARE-AND-RATIO-SWEEP.
+options_considered:
+  - option: Allowance follows baseline solar used on the changed days over a configured reference day, with a one-day floor
+    reason_rejected: ""
+  - option: Allowance by days or changed days
+    reason_rejected: the day count still drives it and generated and recorded sets still disagree
+  - option: Share-of-solar tolerance for a single day too
+    reason_rejected: a day with no solar would get zero tolerance and the per-scenario rule would change
+  - option: Solar used plus missed surplus
+    reason_rejected: missed surplus depends on which loads were eligible and flips a recorded verdict back to a tie
+  - option: The set's own mean solar per day as the reference
+    reason_rejected: the two sets would not be judged on one footing
+chosen: Allowance follows baseline solar used on the changed days over a configured reference day, with a one-day floor
+links:
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: addresses
+  - target: REQ-BENCH-COMPARE-001.C2
+    type: addresses

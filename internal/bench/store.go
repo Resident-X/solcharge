@@ -94,19 +94,20 @@ func ReadConfig(path string) (Config, error) {
 		return c, err
 	}
 	var in struct {
-		ImportValue *float64           `json:"import_value"`
-		ExportValue *float64           `json:"export_value"`
-		Tolerance   map[string]float64 `json:"tolerance"`
-		RatioMin    *float64           `json:"ratio_min"`
-		RatioMax    *float64           `json:"ratio_max"`
-		RatioStep   *float64           `json:"ratio_step"`
+		ImportValue      *float64           `json:"import_value"`
+		ExportValue      *float64           `json:"export_value"`
+		Tolerance        map[string]float64 `json:"tolerance"`
+		ReferenceSolarWh *float64           `json:"reference_solar_wh"`
+		RatioMin         *float64           `json:"ratio_min"`
+		RatioMax         *float64           `json:"ratio_max"`
+		RatioStep        *float64           `json:"ratio_step"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
 		return c, fmt.Errorf("benchmark configuration %s: %w", path, err)
 	}
-	for p, v := range map[*float64]*float64{&c.ImportValue: in.ImportValue, &c.ExportValue: in.ExportValue,
+	for p, v := range map[*float64]*float64{&c.ImportValue: in.ImportValue, &c.ExportValue: in.ExportValue, &c.ReferenceSolarWh: in.ReferenceSolarWh,
 		&c.RatioMin: in.RatioMin, &c.RatioMax: in.RatioMax, &c.RatioStep: in.RatioStep} {
 		if v != nil {
 			*p = *v

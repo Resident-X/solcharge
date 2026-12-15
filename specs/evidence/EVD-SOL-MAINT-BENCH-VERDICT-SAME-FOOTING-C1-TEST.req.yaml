@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-BENCH-VERDICT-SAME-FOOTING-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-BENCH-VERDICT-SAME-FOOTING.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T11:40:01.865492Z"
+artifact:
+  kind: external
+  references:
+    - internal/tools/bench/main_test.go::TestTotalVerdictFollowsTheShareOfSolarLost
+    - internal/bench/bench_test.go::TestTotalAllowanceFollowsSolarOfChangedDays
+  artifact_version: d7e526b735eff964f9adda05afacd4ed893019aa
+attested_by: crun-108d5a81c0f1c0b8
+links:
+  - target: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING.C1
+    type: satisfies

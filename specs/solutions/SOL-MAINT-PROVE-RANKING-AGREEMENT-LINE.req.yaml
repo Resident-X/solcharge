@@ -1,0 +1,26 @@
+id: SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE
+type: deliverable
+category: solution
+title: The ranking-agreement line is proven through the tool on a synthetic recorded fixture
+status: active
+version: 1
+text: |
+  Restores JRN-TUNE-CONTROL-001.C4 for attestation. The benchmark tool's agreement line (whether generated and recorded days rank a candidate alike) is judged today only by calling the judging function directly, apart from one private walk on two recorded days that cannot be repeated. A journey criterion attests only on proof through the outside of the behaviour, with a positive, a near-miss and a boundary case.
+
+  Needed: runs of the tool over a synthetic recorded fixture (no recorded site data) where the line reads that the two sets agree for a candidate both sets judge worse, reads that the ranking differs for a candidate one set judges worse and the other a tie, and treats a candidate both judge a tie as agreeing. The same runs show a candidate that moves one set only reads as differing. Once they pass, the criterion is judged again from the ranking-agreement walk and these runs.
+
+  Scope boundary: proof of the agreement line through the tool. The rule that judges a total (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR), the scenario set and the recorded-day format are unchanged.
+rationale: |
+  ## Why
+  The independent judgement of JRN-TUNE-CONTROL-001.C4 after SOL-MAINT-BENCH-VERDICT-SAME-FOOTING found the criterion not yet attestable: the walk shows six candidates agree, but the tool-level tests only check that an agreement line exists, or call the judging function directly, which DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY does not accept as outside proof. This is the remediation of work that shipped short, so it belongs in the maintenance lane tracing to the criterion it restores.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: targets
