@@ -237,7 +237,7 @@ func TestSyntheticFullDayIsRecordedReproducibly(t *testing.T) {
 	checkAgreesWithPredecessor(t, p, accountedDay(t, p))
 }
 
-// SOL-SYNTHETIC-DAY-PARITY.C4, DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD: the
+// DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS, DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD: the
 // short day's energy totals, the day the recording is made from, agree with the
 // predecessor's accounting of the same readings within the one tolerance.
 func TestSyntheticDayTotalsAgreeWithThePredecessor(t *testing.T) {
@@ -358,11 +358,11 @@ func TestSyntheticDayViewAgreesWithTheRecordedReadings(t *testing.T) {
 		if want := map[bool]string{true: ha.Online, false: ha.Offline}[up]; avail.payload != want {
 			t.Errorf("at %s the load's link is up %v and the view shows it %q", when, up, avail.payload)
 		}
-		switch age := time.Duration(-1); {
+		switch {
 		case k.DrawReceived == nil:
 			kinds["no draw yet"]++
 		default:
-			age = k.At.Sub(*k.DrawReceived)
+			age := k.At.Sub(*k.DrawReceived)
 			switch {
 			case age == limit:
 				kinds["exactly at the limit"]++

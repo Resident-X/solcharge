@@ -111,7 +111,7 @@ func TestReleasePlaysOfTheShortDayRecordIdenticalDays(t *testing.T) {
 	comparePlays(t, "TestReleasePlayChild")
 }
 
-// PER-MAINTAINER-001.C2, SOL-SYNTHETIC-DAY-PARITY.C1: plays of the synthetic short day, each
+// PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS: plays of the synthetic short day, each
 // in its own process, record identical days and identical recordings.
 func TestReleasePlaysOfTheSyntheticDayRecordIdenticalDays(t *testing.T) {
 	comparePlays(t, "TestReleasePlayChildSynthetic")
