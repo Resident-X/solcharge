@@ -1,0 +1,12 @@
+id: REQ-MULTI-PHASE-LOAD-001.C2
+type: criterion
+title: A hard limit holds on each phase a load uses
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that uses several phases is never commanded above its hard limit on any one of them.
+links:
+  - target: REQ-MULTI-PHASE-LOAD-001
+    type: criterion-of

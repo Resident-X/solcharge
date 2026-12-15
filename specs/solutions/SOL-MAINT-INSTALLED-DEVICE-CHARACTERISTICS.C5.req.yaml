@@ -1,0 +1,12 @@
+id: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C5
+type: criterion
+title: The simulated site's meter read interval is a setting of the simulated site
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The simulation mode reads its simulated site meter at the interval the configuration sets for the simulated site, defaulting to today's interval, and refuses a value that is not positive. Scope: the simulation mode. Out of scope: how often a real site's measurements arrive.
+links:
+  - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS
+    type: criterion-of

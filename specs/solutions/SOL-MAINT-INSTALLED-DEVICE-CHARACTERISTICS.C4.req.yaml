@@ -1,0 +1,12 @@
+id: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C4
+type: criterion
+title: The charger declaration holds only what every charger shares, each value's ground recorded
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The compiled charger declaration's ceiling is the most its control signalling standard can express, its floor stays that standard's lowest current, and every declared value carries a comment naming its ground in the standard, the protocol or the driver; a hard limit up to that ceiling is accepted, and the example configuration's hard limit is set from a charger's rating. A test configures a single-phase load with a hard limit above the old ceiling and sees it validated and commanded within that limit. Scope: the charger declaration, its validation and the example configuration. Out of scope: a multi-phase variant.
+links:
+  - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS
+    type: criterion-of

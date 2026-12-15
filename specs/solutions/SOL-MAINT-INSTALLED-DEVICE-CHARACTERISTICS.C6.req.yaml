@@ -1,0 +1,12 @@
+id: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C6
+type: criterion
+title: The clean-host demonstration states a short response time and finishes within its lowered budget
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The clean-host demonstration sets the charger's response time and the simulated meter interval through the configuration, as an installer would, to the shortest values a measured run on the hosted runner passes with repeatedly, the measurement and margin recorded beside them. It still validates, passes commissioning and controls the simulated charger on the real clock and connections, and its workflow budget is lowered to the measured run plus a margin. Scope: the demonstration script, its workflow and the example configuration. Out of scope: runner setup, the release build and container start.
+links:
+  - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS
+    type: criterion-of

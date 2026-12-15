@@ -1,12 +1,12 @@
 id: JRN-CONFIGURE-SITE-001.C4
 type: criterion
-title: Configuration may tighten a device type's declared limits, never loosen them
+title: Configuration may tighten a device type's declared limits and protections, never loosen them
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  An installation configuration that sets a load's limits or device protections looser than its device type declares is invalid.
+  An installation configuration that sets a load's commandable range, how soon its device fail-safe engages, or its device protections looser than its device type declares is invalid.
 links:
   - target: JRN-CONFIGURE-SITE-001
     type: criterion-of
