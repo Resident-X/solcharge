@@ -33,6 +33,8 @@ links:
     type: depends-on
   - target: SOL-MAINT-SIM-CHARGER-DRAW-FOLLOWS-VIRTUAL-TIME
     type: depends-on
+  - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
+    type: depends-on
 brief_confirmation:
   confirmer: claude-sonnet-5-5
   fingerprint: 4d63f91fee16e15dba16c31bcc50b0eecd2d6bd0b1154f6ac74ed26b88cbf826
