@@ -131,9 +131,9 @@ func TestBatteryCoverIsNeverSolarAndReportedPerLoad(t *testing.T) {
 	var covered float64
 	var bounded int
 	for _, c := range batteryClasses()[:2] {
-		for seed := 1; seed <= 2; seed++ {
+		for seed := 1; seed <= 1; seed++ {
 			id := c.Name + "/" + strconv.Itoa(seed)
-			r, cov, n := playBattery(t, id, windowFrom, windowTo)
+			r, cov, n := playBattery(t, id, 9*time.Hour, 11*time.Hour)
 			batteryReportedPerLoad(t, id, r.Ledger)
 			covered += cov
 			bounded += n

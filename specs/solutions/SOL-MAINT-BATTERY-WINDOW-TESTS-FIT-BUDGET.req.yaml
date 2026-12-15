@@ -3,13 +3,13 @@ type: deliverable
 category: solution
 title: The fast battery scenario tests fit the per-test budget on the hosted runner
 status: active
-version: 1
+version: 2
 text: |
-  Restores the build-check budget (PER-MAINTAINER-001.C5) that two fast battery scenario tests in internal/scenariorun break. On the hosted runner, one alone-run of the charging-starts window test took 1.04s and 1.21s, and of the discharge-reduces window test 1.14s and 1.44s, against the 1s per-test budget, on a branch that touched only the graph and on the main branch, which has been red on this since the tests landed. The earlier trim of the discharge window to two hours was not enough on the hosted runner.
+  Restores the build-check budget (PER-MAINTAINER-001.C5) that fast battery scenario tests in internal/scenariorun break. On the hosted runner, one alone-run of the charging-starts window test took 1.04s and 1.21s, and of the discharge-reduces window test 1.14s and 1.44s, against the 1s per-test budget, on a branch that touched only the graph and on the main branch, which has been red on this since the tests landed. The earlier trim of the discharge window to two hours was not enough on the hosted runner. The stale-battery window test, which plays the same way, took 1.00s alone on the hosted runner, so it passes only by landing exactly on the budget and would turn the main branch red again on a slower run.
 
-  Work: bring both window tests under the per-test budget with headroom for a slower runner, by playing less in the fast test (fewer scenarios or a shorter window, or one played day shared across the cases of a test) while the whole-day variants stay slow tests that prove the full day. The fast test must still exercise what its clause names (a start on charging power, a reduction under discharge with an import stretch), so its own not-exercised check stays meaningful; the near-miss and boundary cases the leaf that delivered them proves are unchanged.
+  Work: bring every fast battery scenario window test in internal/scenariorun that plays a window (the charging-starts, discharge-reduces and stale-battery window tests, and any other fast test in that package found over half the budget on the hosted runner by the same measurement) to at most half the per-test budget when run alone on the hosted runner, which is the headroom for a slower runner. Play less in the fast test: fewer scenarios (one seed, or only the classes that exercise the clause) or a shorter window, keeping the late-morning start so the clause still happens. The whole-day variants stay slow tests that prove the full day. Each fast test must still exercise what its clause names (a start on charging power, a reduction under discharge with an import stretch), so its own not-exercised check stays meaningful; the near-miss and boundary cases the leaf that delivered them proves are unchanged. The rig that plays the ticks is shared with other tests and is not changed.
 
-  Out of scope: raising the per-test budget, marking the window tests slow without shortening them, and any other test over budget; a second test found over budget on the hosted runner is its own item.
+  Out of scope: raising the per-test budget, marking a window test slow without shortening it, and tests outside internal/scenariorun that are over budget (each is its own item).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-LEVELS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 6fbb0bba70aac278ca9cb38b0366c1abae710d28b249b7913d62723279fc1b43
+  gating_profile: ""

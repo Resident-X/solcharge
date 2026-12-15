@@ -1,0 +1,17 @@
+id: EVD-SOL-MAINT-BATTERY-WINDOW-TESTS-FIT-BUDGET-C1-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-BATTERY-WINDOW-TESTS-FIT-BUDGET.C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-15T03:52:04.9067Z"
+artifact:
+  kind: inline
+  artifact_version: 3d36e5502ff32a80560012832531a37dd6b858b8
+attested_by: crun-c311f83076c34a72
+text: |-
+  Local alone-run of each fast battery window test in internal/scenariorun (go test -count=1 -short -run '^<Name>$' -v), observed at commit 3d36e55: TestBatteryChargingStartsTheLoadWindow 0.09s; TestBatteryDischargeReducesNeverRaisesWindow 0.16s; TestStaleBatteryMeansNoSurplusWindow 0.10s; TestNonYieldingBatteryBoundedImportWindow 0.06s; TestBatteryCoverIsNeverSolarAndReportedPerLoad 0.10s. Each is under the local equivalent (about 0.2s) of half the 1s per-test budget; before the change they were 0.34s to 0.56s locally and over the budget on the hosted runner. The whole package under -short ran in 1.8s, with no other fast test at 0.4s or more. The whole-day variants are unchanged and still call slow(t); they passed in a full run (63s). The hosted-runner alone times and the main branch's build check going green are not shown by this record: they come from the pull request's own CI log and the daily run on main, and C1 stays open until those are attached.
+links:
+  - target: SOL-MAINT-BATTERY-WINDOW-TESTS-FIT-BUDGET.C1
+    type: satisfies
