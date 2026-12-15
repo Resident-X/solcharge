@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER.C1
+type: criterion
+title: A blocked, slow or failing link leaves decisions identical, shown at the decision boundary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a blocked, a slow and a failing home-automation link, decision times, bindings and commands equal those of a run with a healthy link, and the link is shown to have been used (OBL-SAFETY-001.C11). Scope boundary: scenario tests only; no new behaviour beyond a test seam if needed.
+links:
+  - target: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER
+    type: criterion-of

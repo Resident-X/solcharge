@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:28Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C2","synthesised_at":"2026-12-15T16:25:28.702579Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C2. Final-state intent: simulation never alters real measurements others receive, never commands a real device, and refuses to start on a shared source or destination. Proof: cmd/solcharge TestSimulationRefusesAClash runs the program (simulate, and validate) with a clashing grid topic, asserts refusal naming the clash, exit refused and nothing started, and that a non-clashing scripted file is accepted; internal/config TestSimulationClashes covers each clash kind (grid, solar, battery power and charge, command topic, discovery prefix, draw binding, state directory) plus near-miss (sibling topic solchargeish, clean file not refused); Demonstration EVD-TSK-SITE-TRIAL-C1-DEMONSTRATION (exact real-time replay of the site's recorded feed, counted as live per DEC-RECORDED-FEED-REPLAY-COUNTS-AS-LIVE) ran beside the untouched predecessor with measurements published where the predecessor and recorder never read them; TestLiveSimulationLoopback asserts the simulation did not write the site's state file. Acknowledged scope boundary: none. Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:28Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C3","synthesised_at":"2026-12-15T16:25:28.826043Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C3. Final-state intent: a household-changeable simulated device state can be set from home automation. Proof: Demonstration EVD-TSK-SITE-TRIAL-C1-DEMONSTRATION (exact real-time replay of the site's recorded feed, counted as live per DEC-RECORDED-FEED-REPLAY-COUNTS-AS-LIVE) set the simulated vehicle connected from the home-automation system and showed its state of charge rising there; internal/ha TestControlsSetTheSimulatedDevice asserts the announced switch and number controls, that valid commands reach the device, that out-of-range, unparsable and unknown-load commands (near-miss and bounds 0-100) and retained/replayed commands are ignored; TestLiveSimulationLoopback sets the vehicle over the broker end to end. Acknowledged scope boundary: only the vehicle's connected/state-of-charge states exist today; hot water draw is an example in the clause (such as) and no such simulated device is in the program yet. Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

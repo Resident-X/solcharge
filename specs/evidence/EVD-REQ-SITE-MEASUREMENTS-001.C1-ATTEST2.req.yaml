@@ -1,0 +1,20 @@
+id: EVD-REQ-SITE-MEASUREMENTS-001.C1-ATTEST2
+type: evidence
+title: Attestation of REQ-SITE-MEASUREMENTS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:26:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SITE-MEASUREMENTS-001.C1","synthesised_at":"2026-12-15T16:26:42.514455Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SITE-MEASUREMENTS-001.C1. Intent: a site with only the grid and each load's own draw runs every control, safety and accounting behaviour. Proof: the internal/reqscenario rig's installation declares only the grid and the load's draw (no generation, battery or state of charge), so every scenario of stops, protections, caps, import cuts, stale data and precedence runs on the minimum set with positive, near-miss and boundary cases; cmd/solcharge TestAccountedDayAddsUpClosesAndSurvivesARestart runs the real daemon on a simulated day configured with only the minimum set (asserts no solar, battery or SoC topic) and checks classes add up and close. Acknowledged scope boundary: optional-measurement behaviours (battery) are other requirements. Decision: attest.
+links:
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

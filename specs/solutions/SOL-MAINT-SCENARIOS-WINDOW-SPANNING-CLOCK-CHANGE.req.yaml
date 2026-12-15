@@ -1,0 +1,24 @@
+id: SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE
+type: deliverable
+category: solution
+title: A window that spans a clock change is proven at the outside of the behaviour
+status: active
+version: 1
+text: |
+  Restores the clause of the window-across-a-clock-change criterion that its scenario leaves unproven at the outside of the behaviour: a window that spans the change instant, including one that runs past midnight, in both directions and for both a scheduled forced run and a standing demand, with a positive, a near-miss and a boundary case at each edge.
+
+  Scope boundary: no new behaviour; scenario tests only, extending the existing clock-change scenario.
+rationale: |
+  ## Why
+  The attestation of REQ-LOCAL-TIME-001.C1 after the stall, clock-change and storage scenarios found the window proven only when it lies wholly after the change; past-midnight and change-spanning windows are proven only by unit tests inside the calendar and demand packages.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-LOCAL-TIME-001.C1
+    type: targets
+  - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
+    type: depends-on

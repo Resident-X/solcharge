@@ -1,0 +1,20 @@
+id: EVD-REQ-CAP-REDUCTION-001.C4-ATTEST2
+type: evidence
+title: Attestation of REQ-CAP-REDUCTION-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CAP-REDUCTION-001.C4","synthesised_at":"2026-12-15T16:25:27.221086Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-CAP-REDUCTION-001.C4. Final-state intent: import above the site's import limit reduces a load even against device protections; import above the peak-import cap reduces a load only as protections allow. Composition: SOL-REQSCEN-REDUCTIONS, SOL-CORE-REQUESTS-AND-DEVICE-LIMITS, TSK-CORE-PARITY, TSK-REQUIREMENT-SCENARIOS, all satisfied. Intent fit: TestImportLimitOutranksProtectionsAndPeakCapDoesNot (internal/reqscenario/req_cap_reduction_test.go, green on this branch) with a 20 minute minimum on time: import limit stops the load inside the minimum on time (positive); the peak cap holds it at its floor inside the minimum on time and stops it as soon as the time has passed (positive, boundary); an excess leaving the floor, and one watt short of needing a stop, stops it under neither cap (near-miss and boundary). Proof is through the decision boundary in virtual time. Acknowledged scope boundary: none. Decision: attest.
+links:
+  - target: REQ-CAP-REDUCTION-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

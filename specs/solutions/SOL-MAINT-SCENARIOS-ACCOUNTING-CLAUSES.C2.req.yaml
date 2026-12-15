@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES.C2
+type: criterion
+title: Loss by constraint and missed surplus are proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Black-box scenarios driven only through the decision boundary, in virtual time on synthetic data, give a positive, a near-miss and a boundary case for each clause of REQ-LOSS-BY-CONSTRAINT-001.C1 and .C2 and REQ-MISSED-SURPLUS-001.C1 and .C2, including every documented binding, closure across varied bindings, export equal to the summed room, and the stale-reading bound. Scope: scenario tests only; no new behaviour.
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
+    type: criterion-of

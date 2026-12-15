@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:25:28Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C1","synthesised_at":"2026-12-15T16:25:28.565374Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C1. Final-state intent: the grid reading control decides on is the real grid power plus each simulated load's draw. Proof from outside: Demonstration EVD-TSK-SITE-TRIAL-C1-DEMONSTRATION (exact real-time replay of the site's recorded feed, counted as live per DEC-RECORDED-FEED-REPLAY-COUNTS-AS-LIVE) showed the simulated charger controlled in real time on the combined measurement, holding the grid just short of export with no import and cutting back on cloud-collapsed export; cmd/solcharge TestLiveSimulationLoopback runs the program in virtual time over a real broker with real-style readings and asserts the charger is raised on 3 kW real export; internal/simsite TestLiveGridIsRealPlusSimulatedDraw (real plus draw, real reading kept apart) and TestLiveGridFollowsDrawMovedAfterArrival (draw counted at the read). Acknowledged scope boundary: none. Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

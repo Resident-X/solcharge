@@ -1,0 +1,20 @@
+id: EVD-REQ-REQUEST-PROMPTNESS-001.C1-ATTEST2
+type: evidence
+title: Attestation of REQ-REQUEST-PROMPTNESS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T16:26:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-REQUEST-PROMPTNESS-001.C1","synthesised_at":"2026-12-15T16:26:42.276988Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-REQUEST-PROMPTNESS-001.C1. Intent: a stop request takes effect in the next decision unless a declared protection forbids stopping yet, then as soon as it allows. Verified on disk: internal/reqscenario passes (go test), driven only through the decision boundary in virtual time on the minimum measurement set. Proof: TestRequestOutranksTheObjective positive (stop acts within one decision, binding request); TestDeviceProtectionOutranksARequest: stop held at floor until exactly the minimum on time (boundary, floor one decision before), near-miss stop after minimum on time acts within one decision; TestRestartInsideTheMinimumOnTimeDoesNotShortenIt. Acknowledged scope boundary: none. Decision: attest.
+links:
+  - target: REQ-REQUEST-PROMPTNESS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

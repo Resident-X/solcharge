@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE.C2
+type: criterion
+title: A demand window across a clock change is proven by a run
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |
+  A run in virtual time in the zone Europe/London, started before the change and spanning it, in both directions (forward and back), gives a window of 06:00 to 09:30 local on the change day its local-time meaning, for both a scheduled forced run and a standing demand. Positive: on at 06:00 local at the demanded power. Near-miss: off at 05:59:59 local and off at the pre-change UTC equivalent of 06:00. Boundary: on at 09:29:59 and off at 09:30 local (REQ-LOCAL-TIME-001.C1). Scope boundary: scenario tests only; no new behaviour; the zone, start, forced run and standing demand are additive scenario inputs rendered through the real configuration parse.
+links:
+  - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
+    type: criterion-of
