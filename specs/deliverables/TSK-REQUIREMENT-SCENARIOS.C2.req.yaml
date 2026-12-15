@@ -1,7 +1,7 @@
 id: TSK-REQUIREMENT-SCENARIOS.C2
 type: criterion
 title: The scenarios survive a change to the core's internals
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
