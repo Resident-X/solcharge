@@ -87,7 +87,8 @@ Part of the point of this repo is to show that staircase fits a small project. G
   time), configuration through the configuration given and what is reported or refused, commissioning through a run
   against a simulated device, persistence through records that survive a restart, a whole program by running it,
   a journey by walking it. Every clause with a condition or threshold has a positive, a near-miss and a boundary
-  case. A clause resting only on solution tests is left unattested and named
+  case. A standing obligation that constrains every future change attests on the mechanical gate that enforces it.
+  A clause resting only on solution tests is left unattested and named
   (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
 - **Public-clean.** No secrets, no site addresses, hostnames or device identifiers, and no recorded site data
   in this repo. Recorded days are read from `$SOLCHARGE_REAL_DAYS` when set; tests that need them skip
