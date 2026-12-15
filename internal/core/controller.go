@@ -57,7 +57,7 @@ type observeCtx struct {
 	lapsed    bool
 	drawFresh bool
 	now       time.Time
-	control   *continuous.State
+	next      *State
 	advance   func(commanded func(time.Time) site.Commands, keep time.Duration) site.Window
 }
 
@@ -70,7 +70,7 @@ type recordCtx struct {
 	changed  bool
 	prevKeep bool
 	now      time.Time
-	control  *continuous.State
+	next     *State
 }
 
 // controller is what a load kind supplies (DEC-CORE-PER-KIND-CONTROLLER): it
@@ -161,9 +161,9 @@ func (k continuousController) observe(c observeCtx) {
 	// measurement alone, never from a run state or a floor
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	holds := c.cmdW > 0 && !c.lapsed && !c.prev.Command.Keep()
-	*c.control = c.prev.Control.Observe(k.ctl, c.cmdW, c.in.LoadDraw, c.drawFresh, holds, c.now)
-	w := c.advance(func(at time.Time) site.Commands { return c.control.Commanded(k.ctl, at) }, k.ctl.Keep())
-	*c.control = c.control.Settle(k.ctl, w, c.now)
+	c.next.Control = c.prev.Control.Observe(k.ctl, c.cmdW, c.in.LoadDraw, c.drawFresh, holds, c.now)
+	w := c.advance(func(at time.Time) site.Commands { return c.next.Control.Commanded(k.ctl, at) }, k.ctl.Keep())
+	c.next.Control = c.next.Control.Settle(k.ctl, w, c.now)
 }
 
 func (k continuousController) propose(c proposeCtx) kindProposal {
@@ -210,7 +210,7 @@ func (k continuousController) settle(w float64) float64 {
 
 func (k continuousController) record(c recordCtx) {
 	if !(c.d.Command.W() > 0) {
-		*c.control = c.control.Stopped()
+		c.next.Control = c.next.Control.Stopped()
 	}
 	if c.changed {
 		// A return after a lost link and a change from a kept command are each
@@ -221,7 +221,7 @@ func (k continuousController) record(c recordCtx) {
 		if c.lapsed || c.prevKeep {
 			fromW = 0
 		}
-		*c.control = c.control.Changed(k.ctl, c.now, fromW, c.d.Command.W())
+		c.next.Control = c.next.Control.Changed(k.ctl, c.now, fromW, c.d.Command.W())
 	}
 }
 

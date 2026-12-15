@@ -256,6 +256,12 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		if f.shaped != nil {
 			v.cfg = f.shaped(v.cfg)
 		}
+		// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a configuration the
+		// kind cannot be commanded under is refused here, as the core's
+		// controller refuses it, so the gate emits only what its kind can give.
+		if err := v.cfg.CheckKind(); err != nil {
+			panic("load: " + err.Error())
+		}
 		if i == 0 {
 			p.siteFresh = v.cfg.SiteFresh(snap.inputs(v.rep).Site, now)
 		}
@@ -358,7 +364,7 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 			// The command in force was no level to hold at: an on/off load
 			// that runs is held as it runs, never given a level of the
 			// continuous kind, and never stopped by the refusal.
-			back = Command{Kind: Keep, W: base}
+			back = FromCore(lv.Settle(core.Hold(base), w))
 		case running:
 			back = Command{Kind: Level}.at(lv, base)
 		case !st.rec.HeldStopped():
@@ -370,7 +376,7 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 			// even one still reporting running while it answers the stop the
 			// gate commanded, is passed off, never a level that would resume
 			// it (OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
-			back = Command{Kind: Keep, W: floor}
+			back = FromCore(lv.Settle(core.Hold(floor), w))
 		}
 		if back.draw() > w {
 			back = back.at(lv, w)

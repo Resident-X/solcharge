@@ -193,7 +193,7 @@ func TestCommandKinds(t *testing.T) {
 		m := loadtest.New(report(0, t0))
 		f := gate(t, in, m)
 		if c.cmd.Kind == load.OnOff {
-			load.ShapeAs(f, onOffShape(floorW))
+			load.ShapeAs(f, onOffShape(onW))
 		}
 		p := passOne(t, f, m, control, c.cmd, grid(-4000, t0), covered, t0)
 		if p.Command().Kind != c.cmd.Kind || p.Command().W != c.want {

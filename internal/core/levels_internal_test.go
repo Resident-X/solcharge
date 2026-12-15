@@ -168,3 +168,19 @@ func TestAtLowersByTheKindsLevels(t *testing.T) {
 		}
 	}
 }
+
+// DEC-CORE-PER-KIND-CONTROLLER: the one command check is a fixed point:
+// settling a settled command changes nothing, for every instruction and kind.
+func TestSettleTwiceChangesNothing(t *testing.T) {
+	for _, l := range []Levels{{Kind: KindContinuous, MaxW: 7400}, {Kind: KindOnOff, OnW: 2300}} {
+		for _, c := range []Command{Level(0), Level(1850), Level(9000), Hold(1400), Hold(9000), NoCommand(), l.OnOff(true),
+			l.OnOff(false), {instr: instructOnOff, w: 1400}} {
+			for _, ceil := range []float64{0, 1000, 2300, 7400, 1e9} {
+				once := l.Settle(c, ceil)
+				if twice := l.Settle(once, ceil); twice != once {
+					t.Errorf("%v: settling %+v under %v gave %+v, then %+v", l.Kind, c, ceil, once, twice)
+				}
+			}
+		}
+	}
+}

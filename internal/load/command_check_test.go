@@ -38,7 +38,7 @@ func inSet(c load.Command) bool {
 
 // DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a lowering of an on/off command
 // gives off or its draw, never a level between, whatever lowered it, here an
-// unconfirmed fail-safe lowering to a floor below the on draw.
+// unconfirmed fail-safe lowering to the floor, which is the on draw.
 func TestGateLoweringAnOnOffCommandNeverGivesALevelBetween(t *testing.T) {
 	in := installation(t, "ocpp-charger", "40", "5000")
 	for _, c := range []struct {
@@ -46,7 +46,6 @@ func TestGateLoweringAnOnOffCommandNeverGivesALevelBetween(t *testing.T) {
 		floor float64
 		arm   bool
 	}{
-		{"fail-safe unconfirmed, floor under the on draw", 1380, false},
 		{"fail-safe unconfirmed, floor at the on draw", onW, false},
 		{"fail-safe confirmed", onW, true},
 	} {
@@ -62,28 +61,47 @@ func TestGateLoweringAnOnOffCommandNeverGivesALevelBetween(t *testing.T) {
 			if !inSet(p.Command()) {
 				t.Errorf("the gate passed %+v to an on/off load of draw %v W, which is no command it can be given", p.Command(), onW)
 			}
-			if !c.arm && c.floor < onW && p.Command().W != 0 {
-				t.Errorf("an unconfirmed fail-safe lowered the on/off command to %+v, want it off", p.Command())
-			}
 		})
 	}
 }
 
-// OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a refused
-// raise on a load that runs, whose command in force was a hold, passes a hold
-// for an on/off load, never a level and never a stop no protection judged.
+// OBL-SAFETY-001.C6, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a pass to an
+// on/off load that runs, with the grid reading stale, gives a command the kind
+// can give, never a level and never a stop no protection judged.
 func TestGateRefusedRaiseOnARunningOnOffLoadPassesAHoldNotALevel(t *testing.T) {
 	in := installation(t, "ocpp-charger", "40", "5000")
 	m := loadtest.New(report(onW, t0))
 	f := gate(t, in, m)
-	load.ShapeAs(f, onOffShape(1380))
-	passOne(t, f, m, control, load.Command{Kind: load.Keep, W: 1380}, grid(-6000, t0), covered, t0)
+	load.ShapeAs(f, onOffShape(onW))
+	passOne(t, f, m, control, load.Command{Kind: load.Keep, W: onW}, grid(-6000, t0), covered, t0)
 	later := t0.Add(2 * time.Second)
 	m.Set(func(r *load.Report) { *r = report(onW, later) })
 	p := passOne(t, f, m, control, load.Command{Kind: load.OnOff, W: onW}, grid(-6000, t0.Add(-time.Hour)), covered, later)
-	if p.Reason() == "" || p.Command().Kind != load.Keep {
-		t.Errorf("a refused raise on a running on/off load passed %+v, want a hold with a reason", p.Command())
+	if !inSet(p.Command()) || p.Command().W != onW {
+		t.Errorf("a stale-grid pass to a running on/off load gave %+v, want a command the kind can give, still running", p.Command())
 	}
+	// The gate's output is a fixed point of the one check the core applies to
+	// the command it takes as in force.
+	lv := onOffShape(onW)(in.CoreConfig(0, report(onW, later).Voltage, later)).Levels()
+	if got := p.Command().Core(lv); lv.Settle(got, 1e9) != got {
+		t.Errorf("the check changes the command %+v the gate passed", got)
+	}
+}
+
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: a configuration the kind cannot
+// be commanded under, an on/off load whose floor is not its on draw, is
+// refused where the gate builds its view.
+func TestGateRefusesAnOnOffConfigurationWhoseFloorIsNotTheOnDraw(t *testing.T) {
+	in := installation(t, "ocpp-charger", "40", "5000")
+	m := loadtest.New(report(0, t0))
+	f := gate(t, in, m)
+	load.ShapeAs(f, onOffShape(1380))
+	defer func() {
+		if recover() == nil {
+			t.Errorf("the gate passed a command for an on/off load whose floor is under its on draw")
+		}
+	}()
+	passOne(t, f, m, control, load.Command{Kind: load.OnOff, W: onW}, grid(-6000, t0), covered, t0)
 }
 
 // DEC-CORE-PER-KIND-CONTROLLER: a command round trips through the interface

@@ -413,3 +413,22 @@ func TestHardLimitComesAfterTheFloorLift(t *testing.T) {
 		t.Errorf("lifted %v, limited %v: want the floor lift on fresh data and the limit over it", lifted, limited)
 	}
 }
+
+// DEC-CORE-PER-KIND-CONTROLLER, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: the
+// command the core holds in force for a command the load received is the
+// command the one check gives, the same the load gate passes: an on/off kind's
+// command in force is never a level between off and its on draw.
+func TestOnOffCommandInForceIsTheCheckedReceivedCommand(t *testing.T) {
+	cfg := testCfg()
+	cfg.ImportLimitW = 0
+	s := stubController{asKind: KindOnOff, p: kindProposal{base: rule{on: true, w: 2000, binding: BindingLatest}}}
+	lv := s.levels()
+	for _, got := range []Command{lv.OnOff(true), lv.OnOff(false), Hold(2300), Hold(0), Hold(1380), {instr: instructOnOff, w: 1380}} {
+		passed := got
+		_, st := cfg.decideWith(s, freshAt(t0, -3000, 0), State{}, t0, &passed)
+		want := lv.Settle(got, noCeiling)
+		if st.Command != want || lv.Settle(st.Command, noCeiling) != st.Command {
+			t.Errorf("received %+v: in force %+v, the check gives %+v", got, st.Command, want)
+		}
+	}
+}

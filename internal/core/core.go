@@ -883,7 +883,7 @@ func (t *tick) observe() {
 		next.ReducedAt, next.Alternative = time.Time{}, false
 	}
 	t.k.observe(observeCtx{in: t.in, prev: t.prev, cmdW: t.cmdW, lapsed: t.lapsed, drawFresh: t.drawFresh, now: t.now,
-		control: &t.next.Control, advance: t.advanceWindow})
+		next: &t.next, advance: t.advanceWindow})
 	switch {
 	case t.siteFresh && t.drawFresh:
 		next.StaleSince = time.Time{}
@@ -1150,7 +1150,7 @@ func (t *tick) record() {
 		next.Protect = next.Protect.Enforced(cfg.Load.Protections, now)
 	}
 	t.k.record(recordCtx{d: d, cmdW: t.cmdW, lapsed: t.lapsed, changed: t.changed(d), prevKeep: t.prev.Command.Keep(),
-		now: now, control: &next.Control})
+		now: now, next: next})
 	if t.changed(d) {
 		next.SentAt = now
 	}
