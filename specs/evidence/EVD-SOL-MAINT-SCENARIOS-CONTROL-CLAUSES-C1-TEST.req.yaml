@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-SCENARIOS-CONTROL-CLAUSES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-CONTROL-CLAUSES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T23:54:03.907541Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_freshness_test.go::TestReplayedReadingIsNeverFresh
+    - internal/reqscenario/req_sustained_test.go::TestStalenessRestartsTheRunBeforeARaise,TestStalenessRestartsTheRun
+    - internal/reqscenario/req_raise_test.go::TestNoRaiseOnBriefSurplus,TestMeasurementInsideTheResponseTimeDoesNotConfirm
+    - internal/reqscenario/req_underdraw_test.go::TestTheOfferIsBoundedAboveTheDraw
+  artifact_version: 1949dc2a5b63712975b9546d7e913f010866a50b
+attested_by: crun-81a93e9d537c80c6
+links:
+  - target: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES.C1
+    type: satisfies
