@@ -97,6 +97,36 @@ func ReadRecording(r io.Reader) ([]Measurement, error) {
 	return out, nil
 }
 
+// ValidPrefix is the length of the longest prefix of data made only of whole
+// newline-terminated lines that [ReadRecording] accepts (each line parses and
+// none is received before the one above it), and whether the prefix holds a
+// real grid measurement. A last line with no newline is not whole, however
+// well it parses, so a later append can never fuse two lines
+// (REQ-SITE-RECORDER-001.C1).
+func ValidPrefix(data []byte) (keep int, hasGrid bool) {
+	var prev time.Time
+	n := 0
+	for {
+		i := bytes.IndexByte(data[n:], '\n')
+		if i < 0 {
+			return keep, hasGrid
+		}
+		raw := data[n : n+i+1]
+		n += i + 1
+		if len(bytes.TrimSpace(raw)) > 0 {
+			m, err := parseLine(raw)
+			if err != nil || m.Received.Before(prev) {
+				return keep, hasGrid
+			}
+			prev = m.Received
+			if m.Role == RoleSite && m.Name == NameGrid {
+				hasGrid = true
+			}
+		}
+		keep = n
+	}
+}
+
 func parseLine(raw []byte) (Measurement, error) {
 	var l recordingLine
 	dec := json.NewDecoder(bytes.NewReader(raw))

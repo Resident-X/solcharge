@@ -223,8 +223,6 @@ func writeDay(t *testing.T, dir, day, name string) string {
 	return p
 }
 
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }
-
 // REQ-SITE-RECORDER-001.C1: with the injected clock at local noon on 5 March
 // and a retention of 30 days, the day 31 days old is removed, the day exactly
 // 30 days old is kept, finished days are compressed and still read back, the
@@ -341,62 +339,85 @@ func TestRecorderCountsHeldLinesDiscardedAtADayChange(t *testing.T) {
 	}
 }
 
-// REQ-SITE-RECORDER-001.C2: a plain feed file modified recently is another
-// run's open file and is not compressed; an old one is.
-func TestRecorderLeavesARecentlyModifiedPlainFeedFileUncompressed(t *testing.T) {
+// holdLock takes the lock a live run would hold on a feed file.
+func holdLock(t *testing.T, p string) {
+	t.Helper()
+	f, err := os.OpenFile(p, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tryLock(f) {
+		t.Fatal("lock refused")
+	}
+	t.Cleanup(func() { _ = f.Close() })
+}
+
+// REQ-SITE-RECORDER-001.C2, DEC-RECORD-ONLY-SITE-MEASUREMENTS: a plain feed
+// file another run holds locked is neither repaired nor compressed, however
+// old; an unlocked one is repaired and compressed at once, however recently
+// written.
+func TestRecorderLeavesALockedPlainFeedFileAlone(t *testing.T) {
 	dir := t.TempDir()
-	fresh := writeDay(t, dir, "2026-03-03", "feed-live.jsonl")
-	aged := writeDay(t, dir, "2026-03-03", "feed-done.jsonl")
 	now := local(5, 12, 0, 0)
-	if err := os.Chtimes(fresh, now.Add(-10*time.Minute), now.Add(-10*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(aged, now.Add(-2*time.Hour), now.Add(-2*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	content := gridLine(t, local(3, 11, 59, 59), 1) + "{\"recei"
+	live := craft(t, dir, "2026-03-03", "feed-live.jsonl", content, now.Add(-5*time.Hour))
+	done := craft(t, dir, "2026-03-03", "feed-done.jsonl", gridLine(t, local(3, 11, 59, 59), 1), now)
+	holdLock(t, live)
 	r, _, _ := newRec(t, dir, 0, now, false)
 	r.Close()
-	if !exists(fresh) || exists(fresh+".gz") {
-		t.Error("a recently modified plain file was compressed")
+	if b, err := os.ReadFile(live); err != nil || string(b) != content || exists(live+".gz") {
+		t.Errorf("a locked file was touched: %q, %v, gz=%v", b, err, exists(live+".gz"))
 	}
-	if exists(aged) || !exists(aged+".gz") {
-		t.Error("an old plain file was not compressed")
+	if exists(done) || !exists(done+".gz") {
+		t.Error("an unlocked, recently written file was not compressed at once")
 	}
 }
 
-// REQ-SITE-RECORDER-001.C2: a temporary compression file left by a crash is
-// removed; one written recently is left.
-func TestRecorderRemovesStaleTemporaryCompressionFiles(t *testing.T) {
+// REQ-SITE-RECORDER-001.C2, DEC-RECORD-ONLY-SITE-MEASUREMENTS: a day with a
+// locked feed file is not pruned past the retention; once unlocked it is.
+func TestRecorderDoesNotPruneADayWithALockedFeedFile(t *testing.T) {
+	dir := t.TempDir()
+	live := writeDay(t, dir, "2026-02-02", "feed-live.jsonl")
+	f, err := os.OpenFile(live, os.O_RDWR, 0)
+	if err != nil || !tryLock(f) {
+		t.Fatal("lock", err)
+	}
+	r, _, _ := newRec(t, dir, 30, local(5, 12, 0, 0), false)
+	r.Close()
+	if !exists(live) {
+		t.Error("a day with a locked feed file was pruned")
+	}
+	_ = f.Close()
+	r, _, _ = newRec(t, dir, 30, local(5, 12, 0, 0), false)
+	r.Close()
+	if exists(filepath.Dir(live)) {
+		t.Error("an unlocked day past the retention was kept")
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: a temporary compression file is left while the
+// plain file it is made from is held by a run, and removed when that file is
+// free or gone.
+func TestRecorderRemovesOnlyAbandonedTemporaryCompressionFiles(t *testing.T) {
 	dir := t.TempDir()
 	day := filepath.Join(dir, "2026-03-03")
-	if err := os.MkdirAll(day, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	now := local(5, 12, 0, 0)
-	stale, live := filepath.Join(day, ".tmp-feed-old.gz"), filepath.Join(day, ".tmp-feed-new.gz")
-	for p, age := range map[string]time.Duration{stale: 3 * time.Hour, live: time.Minute} {
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(p, now.Add(-age), now.Add(-age)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	busy := craft(t, dir, "2026-03-03", "feed-busy.jsonl", gridLine(t, local(3, 8, 0, 1), 1), now)
+	craft(t, dir, "2026-03-03", ".tmp-feed-busy.gz", "x", now)
+	craft(t, dir, "2026-03-03", ".tmp-feed-gone.gz", "x", now)
+	craft(t, dir, "2026-03-03", ".tmp-feed-free.gz", "x", now)
+	craft(t, dir, "2026-03-03", "feed-free.jsonl", gridLine(t, local(3, 8, 0, 1), 1), now)
+	holdLock(t, busy)
 	r, _, _ := newRec(t, dir, 0, now, false)
 	r.Close()
-	if exists(stale) {
-		t.Error("a stale temporary file was kept")
+	if !exists(filepath.Join(day, ".tmp-feed-busy.gz")) {
+		t.Error("the temporary file of a held plain file was removed")
 	}
-	if !exists(live) {
-		t.Error("a recent temporary file was removed")
+	if exists(filepath.Join(day, ".tmp-feed-gone.gz")) {
+		t.Error("an abandoned temporary file was kept")
 	}
-}
-
-// OBL-SAFETY-001.C11: a file that vanishes between listing and stat is not
-// recent and does not panic.
-func TestRecentOnAVanishedFileIsFalseWithoutPanic(t *testing.T) {
-	if recent(filepath.Join(t.TempDir(), "gone.jsonl"), local(5, 12, 0, 0)) {
-		t.Error("a missing file was taken as recent")
+	if got := measurements(t, dir); len(got) != 2 {
+		t.Errorf("read back %d lines, want 2 (the busy file and the compressed free one)", len(got))
 	}
 }
 
@@ -437,10 +458,6 @@ func TestRecorderCompressesItsOwnClosedDayImmediately(t *testing.T) {
 	r.Observe(obs(rd(1, local(5, 23, 59, 59))))
 	own := filepath.Join(dir, "2026-03-05", "feed-r1.jsonl")
 	waitFor(t, func() bool { return exists(own) })
-	mt := local(5, 23, 59, 59) // a recent mtime in the injected clock's time
-	if err := os.Chtimes(own, mt, mt); err != nil {
-		t.Fatal(err)
-	}
 	clk.set(local(6, 0, 0, 5))
 	r.Observe(obs(rd(2, local(6, 0, 0, 1))))
 	waitFor(t, func() bool { return exists(filepath.Join(dir, "2026-03-05", "feed-r1.jsonl.gz")) })
@@ -472,7 +489,7 @@ func gridLine(t *testing.T, at time.Time, v float64) string {
 	return string(b)
 }
 
-func craft(t *testing.T, dir, day, name, content string, mtime time.Time) string {
+func craft(t *testing.T, dir, day, name, content string, _ time.Time) string {
 	t.Helper()
 	d := filepath.Join(dir, day)
 	if err := os.MkdirAll(d, 0o755); err != nil {
@@ -480,9 +497,6 @@ func craft(t *testing.T, dir, day, name, content string, mtime time.Time) string
 	}
 	p := filepath.Join(d, name)
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(p, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -570,17 +584,81 @@ func TestRecorderRepairsAPartialFileBeforeCompressing(t *testing.T) {
 	}
 }
 
-// REQ-SITE-RECORDER-001.C2: a recent partial file may be another run's open
-// file and is left alone.
-func TestRecorderLeavesARecentPartialFileFromAnotherRunAlone(t *testing.T) {
+// REQ-SITE-RECORDER-001.C1, DEC-RECORD-ONLY-SITE-MEASUREMENTS: held lines
+// released by a grid line whose single write fails leave no file, and every
+// line of the batch is counted dropped, exactly.
+func TestRecorderFailedBatchLeavesNoFileAndCountsEveryLine(t *testing.T) {
+	dir := t.TempDir()
+	t0 := local(5, 12, 0, 0)
+	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
+		writeFn: func(*os.File, []byte) (int, error) { return 0, io.ErrClosedPipe }})
+	r.Observe(loop.Observation{Real: site.Inputs{PV: rd(4000, t0.Add(time.Second))}, Loads: []loop.LoadView{draw("ev", rd(1000, t0.Add(time.Second)))}})
+	r.Observe(obs(rd(-100, t0.Add(2*time.Second))))
+	r.Close()
+	if got := feeds(t, dir); len(got) != 0 {
+		t.Errorf("files left after a failed first batch: %v", got)
+	}
+	if r.Dropped() != 3 {
+		t.Errorf("dropped %d, want 3 (two held and the grid line)", r.Dropped())
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1, DEC-RECORD-ONLY-SITE-MEASUREMENTS: a short write of
+// a later batch is cut back to the last whole batch and the whole batch is
+// counted, exactly; the file keeps its grid line.
+func TestRecorderShortBatchWriteKeepsEarlierBatchesAndCountsTheBatch(t *testing.T) {
+	dir := t.TempDir()
+	t0 := local(5, 12, 0, 0)
+	var calls int
+	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
+		writeFn: func(f *os.File, b []byte) (int, error) {
+			calls++
+			if calls == 2 {
+				n, _ := f.Write(b[:len(b)-3])
+				return n, io.ErrShortWrite
+			}
+			return f.Write(b)
+		}})
+	r.Observe(obs(rd(1, t0.Add(time.Second))))
+	r.Observe(obs(rd(2, t0.Add(2*time.Second)), draw("ev", rd(3, t0.Add(2*time.Second)))))
+	r.Observe(obs(rd(4, t0.Add(3*time.Second))))
+	r.Close()
+	if got := measurements(t, dir); len(got) != 1 {
+		t.Errorf("read back %d lines, want the 1 of the first batch", len(got))
+	}
+	if r.Dropped() != 2+1 {
+		t.Errorf("dropped %d, want 3 (the failed observation's line and the next one fall with the day)", r.Dropped())
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1, DEC-RECORD-ONLY-SITE-MEASUREMENTS: a crashed run's
+// file with a recent modification time is repaired at start at once, and a
+// final line that parses but lacks its newline is cut, so a later append
+// cannot fuse two lines.
+func TestRecorderRepairsAtOnceAndCutsAFinalLineWithoutNewline(t *testing.T) {
 	dir := t.TempDir()
 	now := local(5, 12, 0, 0)
-	content := gridLine(t, local(5, 11, 59, 59), 1) + "{\"recei"
-	p := craft(t, dir, "2026-03-05", "feed-other.jsonl", content, now.Add(-time.Minute))
+	l1, l2 := gridLine(t, local(5, 11, 59, 58), 1), gridLine(t, local(5, 11, 59, 59), 2)
+	p := craft(t, dir, "2026-03-05", "feed-crash.jsonl", l1+strings.TrimSuffix(l2, "\n"), now)
 	r, _, _ := newRec(t, dir, 0, now, false)
 	r.Close()
-	b, err := os.ReadFile(p)
-	if err != nil || string(b) != content {
-		t.Errorf("another run's recent file changed: %q, %v", b, err)
+	if b, _ := os.ReadFile(p); string(b) != l1 {
+		t.Errorf("file holds %q, want only the whole first line", b)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1, DEC-RECORD-ONLY-SITE-MEASUREMENTS: a file of whole
+// lines with no grid reading is removed by the repair, as the reader refuses it.
+func TestRecorderRemovesAFileWithNoGridReading(t *testing.T) {
+	dir := t.TempDir()
+	pv, err := realdays.EncodeLine(realdays.Measurement{Received: local(5, 8, 0, 1), Role: realdays.RoleSite, Name: realdays.NamePV, Origin: realdays.OriginReal, Value: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := craft(t, dir, "2026-03-05", "feed-nogrid.jsonl", string(pv), time.Time{})
+	r, _, _ := newRec(t, dir, 0, local(5, 12, 0, 0), false)
+	r.Close()
+	if exists(p) {
+		t.Error("a file with no grid reading was kept")
 	}
 }

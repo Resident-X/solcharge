@@ -8,8 +8,8 @@
 package recorder
 
 import (
-	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -35,11 +35,6 @@ const QueueLen = 4096
 
 // maxHeld is how many lines are held for a day until its first grid line.
 const maxHeld = 64
-
-// activeWindow is how recently a plain feed file must have been written for it
-// to be taken as another run's open file: compression leaves it for a later
-// pass, and a temporary compression file that new is left too.
-const activeWindow = time.Hour
 
 // Options configures a Recorder.
 type Options struct {
@@ -178,19 +173,18 @@ func (r *Recorder) drop(why string) {
 // writer is the file work, on its own goroutine.
 type writer struct {
 	r      *Recorder
-	f      *os.File
-	off    int64  // bytes of whole lines in f, the point a failed write is cut back to
-	day    string // the day f, or the held lines, belong to
-	failed string // a day whose file failed; its lines are dropped
+	f      *os.File // locked for as long as it is open
+	off    int64    // end of the last whole batch in f, the point a failed write is cut back to
+	day    string   // the day f, or the held lines, belong to
+	failed string   // a day whose file failed; its lines are dropped
 	held   []entry
-	maint  string          // the local date maintenance last ran for
-	dead   bool            // a panic stopped recording for the rest of the run
-	own    map[string]bool // plain feed files this run wrote and closed
+	maint  string // the local date maintenance last ran for
+	dead   bool   // a panic stopped recording for the rest of the run
 }
 
 func (r *Recorder) write() {
 	defer close(r.done)
-	w := &writer{r: r, own: map[string]bool{}}
+	w := &writer{r: r}
 	w.guard(w.maintain)
 	for e := range r.ch {
 		if w.dead {
@@ -241,18 +235,11 @@ func (w *writer) discardHeld() {
 
 func (w *writer) today() string { return w.r.o.Clock.Now().In(w.r.o.Zone).Format(DayLayout) }
 
-// openPath is the file being written, empty when none is.
-func (w *writer) openPath() string {
-	if w.f == nil {
-		return ""
-	}
-	return w.f.Name()
-}
-
+// closeFile closes the open file, which releases its lock; every batch in it
+// was written whole, so a close error loses nothing more.
 func (w *writer) closeFile() {
 	if w.f != nil {
-		_ = w.f.Close() // every line was written whole; a close error loses nothing more
-		w.own[w.f.Name()] = true
+		_ = w.f.Close()
 		w.f = nil
 	}
 }
@@ -271,6 +258,7 @@ func (w *writer) put(e entry) {
 		w.r.drop("the recording location cannot be written")
 		return
 	}
+	batch := []entry{e}
 	if w.f == nil {
 		isGrid := e.m.Role == realdays.RoleSite && e.m.Name == realdays.NameGrid
 		if !isGrid {
@@ -281,21 +269,18 @@ func (w *writer) put(e entry) {
 			w.held = append(w.held, e)
 			return
 		}
+		// The first batch of a file holds its first grid line: held lines are
+		// released only by it.
+		batch = append(w.held, e)
+		w.held = nil
 		f, err := w.open(day)
 		if err != nil {
-			w.fail(day, err, 1+len(w.held))
+			w.fail(day, err, len(batch))
 			return
 		}
 		w.f = f
-		held := w.held
-		w.held = nil
-		for _, h := range held {
-			if !w.out(h) {
-				return
-			}
-		}
 	}
-	w.out(e)
+	w.out(batch)
 }
 
 // fail gives up the day's file and drops n lines.
@@ -307,80 +292,37 @@ func (w *writer) fail(day string, err error, n int) {
 	}
 }
 
-func (w *writer) out(e entry) bool {
+// out writes a batch, the lines of one observation with any lines held for it,
+// in a single write. A failed or short write cuts the file back to the end of
+// the last whole batch, counts the whole batch as dropped, and removes a file
+// left empty, so a feed file is always whole lines holding a grid line
+// (REQ-SITE-RECORDER-001.C1, DEC-RECORD-ONLY-SITE-MEASUREMENTS).
+func (w *writer) out(batch []entry) {
+	var buf []byte
+	for _, e := range batch {
+		buf = append(buf, e.line...)
+	}
 	write := func(f *os.File, b []byte) (int, error) { return f.Write(b) }
 	if w.r.o.writeFn != nil {
 		write = w.r.o.writeFn
 	}
-	n, err := write(w.f, e.line)
-	if err != nil || n != len(e.line) {
-		if err == nil {
-			err = io.ErrShortWrite
-		}
-		w.rollback()
-		w.fail(w.day, err, 1)
-		return false
+	n, err := write(w.f, buf)
+	if err == nil && n != len(buf) {
+		err = io.ErrShortWrite
 	}
-	w.off += int64(len(e.line))
-	return true
-}
-
-// rollback cuts the open file back to its last whole line after a failed or
-// short write, and removes it when no whole line was ever written to it, so
-// the file never holds a partial line (REQ-SITE-RECORDER-001.C1).
-func (w *writer) rollback() {
-	if w.f == nil {
-		return
-	}
-	_ = w.f.Truncate(w.off) // a failure here is left to the repair at the next start
-	if w.off == 0 {
-		_ = os.Remove(w.f.Name())
-		_ = w.f.Close()
-		w.f = nil
-	}
-}
-
-// repairFile cuts a trailing partial line, or a final line the reader cannot
-// parse, off a plain feed file, and removes the file when no whole line
-// remains, so a crash or a full disk never leaves a file the reader refuses
-// (REQ-SITE-RECORDER-001.C1).
-func repairFile(p string) {
-	data, err := os.ReadFile(p)
 	if err != nil {
+		_ = w.f.Truncate(w.off) // a failure here is left to the repair at the next start
+		if w.off == 0 {
+			_ = os.Remove(w.f.Name())
+		}
+		w.fail(w.day, err, len(batch))
 		return
 	}
-	keep := bytes.LastIndexByte(data, '\n') + 1
-	if keep > 0 {
-		start := bytes.LastIndexByte(data[:keep-1], '\n') + 1
-		last := data[start:keep]
-		if len(bytes.TrimSpace(last)) > 0 {
-			if _, perr := realdays.ReadRecording(bytes.NewReader(last)); perr != nil {
-				keep = start
-			}
-		}
-	}
-	if len(bytes.TrimSpace(data[:keep])) == 0 {
-		_ = os.Remove(p)
-		return
-	}
-	if keep != len(data) {
-		_ = os.Truncate(p, int64(keep))
-	}
+	w.off += int64(len(buf))
 }
 
-// repairDay repairs each plain feed file of a day that this run does not have
-// open and that is not another run's recently written file; this run's own
-// closed files are repaired too.
-func repairDay(dir, skip string, now time.Time, own map[string]bool) {
-	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
-	for _, p := range plain {
-		if p == skip || (!own[p] && recent(p, now)) {
-			continue
-		}
-		repairFile(p)
-	}
-}
-
+// open opens the run's feed file for the day and locks it for as long as it
+// stays open.
 func (w *writer) open(day string) (*os.File, error) {
 	dir := filepath.Join(w.r.o.Dir, day)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -390,6 +332,10 @@ func (w *writer) open(day string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !tryLock(f) {
+		_ = f.Close()
+		return nil, errors.New("the feed file is held by another run")
+	}
 	w.off = 0
 	if fi, err := f.Stat(); err == nil {
 		w.off = fi.Size()
@@ -397,9 +343,49 @@ func (w *writer) open(day string) (*os.File, error) {
 	return f, nil
 }
 
-// maintain compresses each finished day and removes the days past the
-// retention, for the local date now. It touches only day folders under the
-// recording location.
+// lockPlain opens a plain feed file and takes its lock without waiting; nil
+// means a live run owns it (or it is gone), and it is left alone.
+func lockPlain(p string) *os.File {
+	f, err := os.OpenFile(p, os.O_RDWR, 0)
+	if err != nil {
+		return nil
+	}
+	if !tryLock(f) {
+		_ = f.Close()
+		return nil
+	}
+	if a, err := f.Stat(); err == nil {
+		if b, err := os.Stat(p); err == nil && os.SameFile(a, b) {
+			return f
+		}
+	}
+	_ = f.Close() // replaced or removed since it was listed
+	return nil
+}
+
+// repair keeps the longest prefix of whole lines the reader parses of a locked
+// feed file, and removes the file when that prefix is empty or holds no grid
+// reading, so a crash or a full disk never leaves a file the reader refuses
+// (REQ-SITE-RECORDER-001.C1). It says whether the file remains.
+func repair(f *os.File) bool {
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return false
+	}
+	keep, hasGrid := realdays.ValidPrefix(data)
+	if keep == 0 || !hasGrid {
+		_ = os.Remove(f.Name())
+		return false
+	}
+	if keep != len(data) {
+		_ = f.Truncate(int64(keep))
+	}
+	return true
+}
+
+// maintain repairs every feed file no live run holds, compresses each
+// finished day and removes the days past the retention, for the local date
+// now. It touches only day folders under the recording location.
 func (w *writer) maintain() {
 	today := w.today()
 	w.maint = today
@@ -415,60 +401,96 @@ func (w *writer) maintain() {
 		}
 		dir := filepath.Join(w.r.o.Dir, e.Name())
 		if e.Name() >= today {
-			repairDay(dir, w.openPath(), w.r.o.Clock.Now(), w.own)
+			repairDay(dir)
 			continue
 		}
 		if n := w.r.o.Retention; n > 0 && int(now.Sub(d).Hours()/24) > n {
-			_ = os.RemoveAll(dir) // a failed removal is tried again at the next start or day
+			if !dayLocked(dir) {
+				_ = os.RemoveAll(dir) // a failed removal is tried again at the next start or day
+			}
 			continue
 		}
-		compressDay(dir, w.openPath(), w.r.o.Clock.Now(), w.own)
+		compressDay(dir)
 	}
 }
 
-// compressDay compresses each plain feed file of a finished day: to a name the
-// reader ignores, renamed into place, then the plain file removed. A plain file
-// that already has its compressed copy is removed, so no day is read twice.
-func compressDay(dir, skip string, now time.Time, own map[string]bool) {
-	stale, _ := filepath.Glob(filepath.Join(dir, ".tmp-feed*.gz"))
-	for _, t := range stale {
-		if recent(t, now) {
-			continue // another run may be writing it
-		}
-		_ = os.Remove(t) // left by a crash mid-compression
-	}
-	repairDay(dir, skip, now, own)
+// dayLocked says a live run holds a feed file of the day.
+func dayLocked(dir string) bool {
 	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
 	for _, p := range plain {
-		if p == skip || (!own[p] && recent(p, now)) {
+		f := lockPlain(p)
+		if f == nil {
+			if exists(p) {
+				return true
+			}
 			continue
 		}
-		gz := p + ".gz"
-		if _, err := os.Stat(gz); err == nil {
-			_ = os.Remove(p)
-			continue
+		_ = f.Close()
+	}
+	return false
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// repairDay repairs each plain feed file of a day that no live run holds.
+func repairDay(dir string) {
+	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
+	for _, p := range plain {
+		if f := lockPlain(p); f != nil {
+			repair(f)
+			_ = f.Close()
 		}
-		tmp := filepath.Join(dir, ".tmp-"+strings.TrimSuffix(filepath.Base(p), ".jsonl")+".gz")
-		if err := gzipFile(p, tmp); err != nil {
-			_ = os.Remove(tmp)
-			continue
-		}
-		if err := os.Rename(tmp, gz); err != nil {
-			_ = os.Remove(tmp)
-			continue
-		}
-		_ = os.Remove(p)
 	}
 }
 
-// recent says the file was modified within the active window of now.
-func recent(p string, now time.Time) bool {
-	fi, err := os.Stat(p)
-	if err != nil {
-		return false // gone: nothing to take as another run's open file
+// compressDay compresses each plain feed file of a finished day that no live
+// run holds, once repaired: to a name the reader ignores, renamed into place,
+// then the plain file removed. A plain file that already has its compressed
+// copy is removed, so no day is read twice.
+func compressDay(dir string) {
+	stale, _ := filepath.Glob(filepath.Join(dir, ".tmp-feed*.gz"))
+	for _, t := range stale {
+		// A temporary file belongs to the compression of its plain file, which
+		// the compressing run holds locked; with it free or gone, the temporary
+		// file was left by a crash mid-compression.
+		src := filepath.Join(dir, strings.TrimSuffix(strings.TrimPrefix(filepath.Base(t), ".tmp-"), ".gz")+".jsonl")
+		if f := lockPlain(src); f != nil {
+			_ = os.Remove(t)
+			_ = f.Close()
+		} else if !exists(src) {
+			_ = os.Remove(t)
+		}
 	}
-	d := now.Sub(fi.ModTime())
-	return d < activeWindow && d > -activeWindow
+	plain, _ := filepath.Glob(filepath.Join(dir, "feed*.jsonl"))
+	for _, p := range plain {
+		f := lockPlain(p)
+		if f == nil {
+			continue
+		}
+		compressLocked(dir, p, f)
+		_ = f.Close()
+	}
+}
+
+func compressLocked(dir, p string, f *os.File) {
+	if !repair(f) {
+		return
+	}
+	gz := p + ".gz"
+	if exists(gz) {
+		_ = os.Remove(p)
+		return
+	}
+	tmp := filepath.Join(dir, ".tmp-"+strings.TrimSuffix(filepath.Base(p), ".jsonl")+".gz")
+	if err := gzipFile(p, tmp); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, gz); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	_ = os.Remove(p)
 }
 
 func gzipFile(src, dst string) (err error) {
