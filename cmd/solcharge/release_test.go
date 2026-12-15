@@ -798,7 +798,7 @@ func runReleaseDay(t *testing.T, day relDay) {
 				t.Errorf("at %s the load was sent %v W with its fail-safe unconfirmed", d.at, w)
 			}
 		}
-		if !d.grid.Received.IsZero() && d.at.Sub(d.grid.Received) > fresh {
+		if !d.grid.Received.IsZero() && d.at.Sub(d.grid.Received) >= fresh {
 			stale++
 			if w > relFloorW {
 				t.Errorf("at %s the load was sent %v W on a site reading %s old", d.at, w, d.at.Sub(d.grid.Received))

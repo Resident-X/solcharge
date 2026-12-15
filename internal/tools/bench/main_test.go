@@ -347,3 +347,117 @@ func TestStoredFileWithoutBindingScoresIsStale(t *testing.T) {
 		t.Errorf("binding rows missing: exit %d\n%s", code, out)
 	}
 }
+
+// rowOf is the report's row for one scenario and score, split into its
+// tab-separated fields.
+func rowOf(t *testing.T, out, id, score string) []string {
+	t.Helper()
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Split(l, "\t"); len(f) == 6 && f[0] == id && f[1] == score {
+			return f
+		}
+	}
+	t.Fatalf("no row for %s %s in\n%s", id, score, out)
+	return nil
+}
+
+// edited writes a score file taken from a run of the tool, with the scores of
+// its one scenario set as set gives them.
+func edited(t *testing.T, scores map[string]float64) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "scores.json")
+	if code, _, errs := playShort(t, "-write="+f); code != 0 {
+		t.Fatalf("write: %d %s", code, errs)
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string][]map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range doc["scenarios"] {
+		for k, v := range scores {
+			sc["scores"].(map[string]any)[k] = v
+		}
+	}
+	b, _ = json.Marshal(doc)
+	if err := os.WriteFile(f, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+const (
+	bindA = "missed-surplus-wh/rise-hysteresis"
+	bindB = "missed-surplus-wh/no-sustained-surplus"
+	bindC = "missed-surplus-wh/import-cut"
+	bindD = "missed-surplus-wh/lost-link"
+	class = "missed-surplus-wh"
+)
+
+// JRN-TUNE-CONTROL-001.C3: a run of the tool over tuning sets reports lost
+// energy per binding constraint, and names the constraint under which the
+// candidate loses: a hysteresis that holds a rise back loses surplus under
+// rise-hysteresis, which no other binding of the class does.
+func TestTuningSetsReportWhereTheCandidateLosesByBindingConstraint(t *testing.T) {
+	code, out, errs := play(t, "-candidate-set=export_margin_w=2000,hysteresis_a=3")
+	if code != 0 || errs != "" {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	r := rowOf(t, out, "clear-summer/2", bindA)
+	if r[5] != "change" || !strings.HasPrefix(r[4], "30") || r[2] != "0.000" {
+		t.Errorf("the candidate lost surplus to the hysteresis, but the row reads %q", r)
+	}
+	if c := rowOf(t, out, "clear-summer/2", class); c[5] != "change" {
+		t.Errorf("the class row should change when a binding's does: %q", c)
+	}
+	for _, b := range []string{"unavailable", "lost-link", "fault", "load-maximum"} {
+		if r := rowOf(t, out, "clear-summer/2", class+"/"+b); r[5] != "no change" {
+			t.Errorf("%s did not move but reads %q", b, r)
+		}
+	}
+	if rowOf(t, out, "total", bindA)[5] != "change" {
+		t.Errorf("the total should name the binding too:\n%s", out)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C3 near-miss: a candidate that moves energy between two
+// bindings with the class total unchanged shows the change under each binding
+// while the class reads no change.
+func TestEnergyMovedBetweenBindingsShowsPerBindingAndNotInTheClass(t *testing.T) {
+	base := edited(t, map[string]float64{bindA: 1000, bindB: 0})
+	cand := edited(t, map[string]float64{bindA: 0, bindB: 1000})
+	code, out, errs := playShort(t, "-baseline-file="+base, "-candidate-file="+cand)
+	if code != 0 {
+		t.Fatalf("exit %d: %s\n%s", code, errs, out)
+	}
+	a, b := rowOf(t, out, "clear-summer/2", bindA), rowOf(t, out, "clear-summer/2", bindB)
+	if a[5] != "change" || a[4] != "-1000.000" || b[5] != "change" || b[4] != "1000.000" {
+		t.Errorf("the move should show under both bindings: %q %q", a, b)
+	}
+	if c := rowOf(t, out, "clear-summer/2", class); c[5] != "no change" || c[4] != "0.000" {
+		t.Errorf("the class total did not move but reads %q", c)
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C3 boundary: a per-binding difference exactly at the
+// class's configured tolerance (200 Wh for energy) reads no change; one just
+// above it reads change, one just below no change.
+func TestPerBindingDifferenceAtTheClassToleranceReadsNoChange(t *testing.T) {
+	base := edited(t, map[string]float64{bindA: 100, bindB: 100, bindC: 100, bindD: 300})
+	cand := edited(t, map[string]float64{bindA: 300, bindB: 301, bindC: 299, bindD: 99})
+	code, out, errs := playShort(t, "-baseline-file="+base, "-candidate-file="+cand)
+	if code != 0 {
+		t.Fatalf("exit %d: %s\n%s", code, errs, out)
+	}
+	for b, want := range map[string]string{bindA: "no change", bindB: "change", bindC: "no change", bindD: "change"} {
+		if r := rowOf(t, out, "clear-summer/2", b); r[5] != want {
+			t.Errorf("%s: %q, want %s (the tolerance is 200 Wh)", b, r, want)
+		}
+	}
+	if r := rowOf(t, out, "clear-summer/2", bindA); r[4] != "200.000" {
+		t.Errorf("the boundary row's difference is %q, want exactly 200", r[4])
+	}
+}

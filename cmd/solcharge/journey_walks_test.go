@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"math"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/simcp"
 )
 
@@ -214,4 +216,138 @@ func TestWalkDeviceRespondingExactlyAtStatedTimePassesAndIsControlled(t *testing
 	if n := checkPaced(t, sent, 2, 40*time.Second); n < 2 {
 		t.Errorf("the load was raised %d times above its floor, want at least 2", n)
 	}
+}
+
+// staleWalk is one played stretch where the site's measurements go stale
+// while the load draws, through the released program: the load draws at a
+// high level on a steady surplus, the site's last reading before the stretch
+// is received at last, the next one resumeAfter later, and the energy ledger
+// the program persists is read as the stretch begins and after the run.
+type staleWalk struct {
+	r             *relRig
+	fresh         time.Duration
+	last          time.Time
+	before, after core.Ledger
+	decided       map[time.Time]bool
+}
+
+func walkSiteStale(t *testing.T, resumeAfter time.Duration) *staleWalk {
+	t.Helper()
+	r := newRelRig(t, shortDay().tuning+"\nstate_write_interval: 1s", time.Time{})
+	r.pubOn = true
+	r.solar = func(time.Time) float64 { return 9000 }
+	r.step = time.Second
+	var out, errOut bytes.Buffer
+	if code := run([]string{"commission", r.path}, &out, &errOut); code != exitOK {
+		t.Fatalf("the commissioning check did not pass: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	inst, c := read(r.path, io.Discard, io.Discard)
+	if inst == nil {
+		t.Fatalf("the file is refused: %d", c)
+	}
+	w := &staleWalk{r: r, fresh: inst.Site().Grid.Freshness, decided: map[time.Time]bool{}}
+	code, log, tap := r.control(func() {
+		// the surplus lifts the load well above its floor
+		r.advance(2 * time.Minute)
+		// the last reading before the stretch is received at an instant the
+		// walk names, on half-second steps, so the stretch's own instants are exact
+		r.step = 500 * time.Millisecond
+		r.every = 5 * time.Second
+		r.last = r.vclk.Now()
+		r.advance(5 * time.Second)
+		w.last = r.last
+		r.pubOn = false
+		// the ledger as persisted when the stretch begins
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			if w.before = readLedgerIfAny(r.dir); !w.before.At.Before(w.last.Add(-3 * time.Second)) {
+				break
+			}
+		}
+		r.advance(w.last.Add(resumeAfter).Sub(r.vclk.Now()) - r.step)
+		r.pubOn, r.last = true, time.Time{}
+		r.advance(8 * time.Second)
+	})
+	if code != exitOK {
+		t.Fatalf("the control mode exited %d:\n%s", code, log)
+	}
+	for _, e := range sendsOf(tap.events()) {
+		w.decided[e.at] = true
+	}
+	w.after = readLedgerIfAny(r.dir)
+	if w.before.At.IsZero() || w.before.At.After(w.last.Add(time.Second)) || !w.after.At.After(w.last.Add(resumeAfter)) {
+		t.Fatalf("the ledger was persisted at %s as the stretch began (last reading %s) and %s after it", w.before.At, w.last, w.after.At)
+	}
+	return w
+}
+
+// wh is the energy the simulated charger's meter counted from a to b.
+func (w *staleWalk) wh(a, b time.Time) float64 {
+	return meterAt(w.r.sample, b) - meterAt(w.r.sample, a)
+}
+
+// deltas are the solar and import energy the program persisted for the load
+// between the two ledger reads.
+func (w *staleWalk) deltas() (solar, imp float64) {
+	b, a := w.before.Loads[accountingLoadName].Total, w.after.Loads[accountingLoadName].Total
+	return a.SolarWh - b.SolarWh, a.IntendedWh + a.UnintendedWh - b.IntendedWh - b.UnintendedWh
+}
+
+const staleTolWh = 2.0
+
+// JRN-REVIEW-ENERGY-001.C3: a reading just inside the freshness bound still
+// counts, so the load's energy while the last reading ages is counted from the
+// measurements as usual: solar, and none of it import.
+func TestWalkReadingJustInsideTheBoundIsCountedFromMeasurements(t *testing.T) {
+	w := walkSiteStale(t, 58*time.Second) // the newest reading is 57.5 s old at the last decision before the next
+	solar, imp := w.deltas()
+	span := w.wh(w.before.At, w.after.At)
+	if span < 20 {
+		t.Fatalf("the load drew only %.2f Wh over the stretch; the walk shows nothing", span)
+	}
+	if imp > staleTolWh {
+		t.Errorf("%.2f Wh of the load's energy was counted as import on readings inside the bound", imp)
+	}
+	if solar < span-staleTolWh {
+		t.Errorf("solar is %.2f Wh, the load drew %.2f Wh: energy on a reading inside the bound was not counted from the measurements", solar, span)
+	}
+}
+
+// staleAt asserts what the persisted energy holds when the readings are stale
+// at every decision from the one at first to the one at lastStale (offsets
+// from the last reading): the energy drawn over the intervals those decisions
+// end is import, and none of it solar.
+func (w *staleWalk) staleAt(t *testing.T, first, lastStale time.Duration) {
+	t.Helper()
+	for _, off := range []time.Duration{first, lastStale} {
+		if !w.decided[w.last.Add(off)] {
+			t.Fatalf("no decision was taken %s after the last reading, so the walk does not reach its instant", off)
+		}
+	}
+	from, to := w.last.Add(first-2500*time.Millisecond), w.last.Add(lastStale)
+	stale := w.wh(from, to)
+	if stale < 5 {
+		t.Fatalf("the load drew only %.2f Wh over the stale stretch; the walk shows nothing", stale)
+	}
+	solar, imp := w.deltas()
+	all := w.wh(w.before.At, w.after.At)
+	if imp < stale-staleTolWh {
+		t.Errorf("import is %.2f Wh, the load drew %.2f Wh while readings were stale (from %s to %s)", imp, stale, from, to)
+	}
+	if limit := all - stale + staleTolWh; solar > limit {
+		t.Errorf("solar is %.2f Wh, more than the %.2f Wh the load drew while readings were fresh: stale energy was counted as solar", solar, limit)
+	}
+}
+
+// JRN-REVIEW-ENERGY-001.C3: a reading exactly at the freshness bound is
+// stale, and the interval it covers is import and none of it solar.
+func TestWalkReadingExactlyAtTheBoundIsStaleAndItsIntervalIsImport(t *testing.T) {
+	w := walkSiteStale(t, 63*time.Second) // decisions at 60 s and 62.5 s are stale; the next reading arrives at 63 s
+	w.staleAt(t, w.fresh, w.fresh+2500*time.Millisecond)
+}
+
+// JRN-REVIEW-ENERGY-001.C3: energy drawn while the site's measurements stay
+// stale is counted as import and none of it as solar.
+func TestWalkEnergyDrawnWhileSiteMeasurementsStaleIsImportNotSolar(t *testing.T) {
+	w := walkSiteStale(t, 90*time.Second)
+	w.staleAt(t, w.fresh, 87500*time.Millisecond)
 }
