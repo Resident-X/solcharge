@@ -3,11 +3,20 @@ type: deliverable
 category: solution
 title: Control clauses the core's own tests left unproven are proven by scenarios
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Restores eleven requirement criteria whose attestation found only the core's unit tests behind them, with the code already behaving correctly. The work is black-box scenarios in the requirement-scenario harness.
 
-  Scope boundary: no new behaviour; scenario tests only. Accounting clauses and the stall, clock-change and storage clauses are separate solutions.
+  Scope boundary: no new product behaviour; scenario tests and the harness's own test support only. Accounting clauses and the stall, clock-change and storage clauses are separate solutions.
+
+  Settled before building:
+  - Locus: the scenario files of the requirement-scenario harness (freshness, sustained surplus, raise, underdraw, import cut, refused reduction, protections, and a new lost-load file). The existing harness seam is extended (its adapter, its vocabulary list, the scripted site and simulated load); no new seam.
+  - Test support allowed, named in the PR text: a replayed site-reading fault (the only shipped producer of a replayed mark is a site or battery reading, so a replayed load reading is out of scope); a link-loss hook that freezes a load's last report, with the configured loss bound as a harness parameter; a site hard limit in the harness setup so a load drawing above its command is refused or lowered at the boundary (if configuration refuses a site limit below the load's, prove it through the import limit).
+  - Sustained-surplus staleness: the start half is already proven; add only the raise after a stale gap, reusing the existing gap helpers.
+  - Change confirmation is asserted through what confirmation gates (the next raise held; refused-stop pursuit or not-responding state) just before, exactly at and just after the response time; strictly after confirms.
+  - Refused-reduction release is observed as the binding leaving the alternative reduction and the delivered level returning to the decided level once the refusal ends.
+  - Unknown protection state: a start with a load already running (nonzero self draw at the epoch, or a restart with persistence off while running). Boundary: stop exactly at restart plus the minimum on-time; near-miss one decision earlier. This is stronger than the existing restart test, which only asserts a stop at or after the original start plus the minimum on-time.
+  - Every clause has a positive, a near-miss and a boundary case; the scenarios fit the fast-suite budget; trace comments cite requirement criteria only.
 rationale: |-
   ## Why
   The attestation of the single-load epic's requirement criteria found these clauses proven only by tests inside the core, so they cannot be attested (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The work shipped short against TSK-REQUIREMENT-SCENARIOS and is restored here.
