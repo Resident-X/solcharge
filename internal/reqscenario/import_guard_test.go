@@ -45,9 +45,9 @@ func scenarioViolations(name, text string) []string {
 	if err != nil {
 		return []string{fmt.Sprintf("%s: %v", name, err)}
 	}
-	// Only a listed file in the harness's own internal package, which a
-	// scenario cannot reference, is exempt; the package clause decides, not
-	// the name alone.
+	// Only a listed file in the harness's own internal package is exempt from
+	// the scenario rules (not from the API judgement: harnessViolations type-checks
+	// it with the package); the package clause decides, not the name alone.
 	if f.Name.Name == "reqscenario" && slices.Contains(exempt, filepath.Base(name)) {
 		return nil
 	}
@@ -113,7 +113,11 @@ func stdlib(path string) bool { return !strings.Contains(strings.SplitN(path, "/
 // every type reachable from what the package exports (each exported object,
 // each exported type's method set with promoted methods, and everything their
 // types name, inferred types and type arguments included) belongs to the
-// harness package or the standard library.
+// harness package or the standard library. The package judged is the non-test
+// files plus the _test.go files in package reqscenario: an external test
+// package reaches those through exported identifiers (the export_test.go
+// idiom), so they get no exemption from the type walk; they may import the
+// core and use it unexported.
 func harnessViolations(t testing.TB, srcs []source) []string {
 	t.Helper()
 	var out []string
@@ -125,9 +129,13 @@ func harnessViolations(t testing.TB, srcs []source) []string {
 			out = append(out, fmt.Sprintf("%s: %v", s.name, err))
 			continue
 		}
+		isTest := strings.HasSuffix(s.name, "_test.go")
+		if isTest && f.Name.Name != "reqscenario" {
+			continue // the external test package is judged by the scenario guard
+		}
 		files = append(files, f)
 		for _, im := range f.Imports {
-			if path, _ := strconv.Unquote(im.Path.Value); internalPath(path) && s.name != adapterFile {
+			if path, _ := strconv.Unquote(im.Path.Value); internalPath(path) && s.name != adapterFile && !isTest {
 				out = append(out, fmt.Sprintf("%s imports %s: only %s may import the core and its neighbours", s.name, path, adapterFile))
 			}
 		}
@@ -285,7 +293,7 @@ func TestScenarioFilesImportOnlyTheHarnessAndTheStandardLibrary(t *testing.T) {
 // and the simulated site, and, judged by the type system, nothing the package
 // exports (method sets and inferred types included) carries one of their types.
 func TestOnlyTheAdapterImportsTheCore(t *testing.T) {
-	srcs := readDir(t, "*.go", func(n string) bool { return !strings.HasSuffix(n, "_test.go") })
+	srcs := readDir(t, "*.go", func(string) bool { return true })
 	for _, v := range harnessViolations(t, srcs) {
 		t.Error(v)
 	}
@@ -324,6 +332,7 @@ func TestTheGuardRejectsWhatItMustAndAcceptsWhatItShould(t *testing.T) {
 		"an any behind a standard-library generic":     adapter("var Bag = new([]any)"),
 		"an aliased import selector":                   {{adapterFile, "package reqscenario\nimport corepkg \"github.com/Resident-X/solcharge/internal/core\"\nfunc Next() corepkg.State { return corepkg.State{} }"}},
 		"a dot import in the adapter":                  {{adapterFile, "package reqscenario\nimport . \"github.com/Resident-X/solcharge/internal/core\"\nfunc Next() State { return State{} }"}},
+		"an internal test file exporting a core type":  {{"wiring_test.go", "package reqscenario\n" + coreImport + "\nfunc ExportedLeak() core.State { return core.State{} }"}},
 		"an alias declared in another file":            {{adapterFile, "package reqscenario\n" + coreImport + "\ntype Cmd = core.Command"}, {"harness.go", "package reqscenario\nfunc F() Cmd { return Cmd{} }"}},
 	}
 	for name, srcs := range reject {
@@ -351,6 +360,11 @@ func TestTheGuardRejectsWhatItMustAndAcceptsWhatItShould(t *testing.T) {
 	accept[0].text = strings.Replace(accept[0].text, "package reqscenario\n", "package reqscenario\nimport \"os\"\n", 1)
 	if v := harnessViolations(t, accept); len(v) != 0 {
 		t.Errorf("the guard rejected unexported use inside the adapter: %v", v)
+	}
+
+	internalTest := []source{{adapterFile, "package reqscenario\n"}, {"wiring_test.go", "package reqscenario\n" + coreImport + "\nvar _ core.State\nfunc leak() core.State { return core.State{} }"}, {"req_q_test.go", "package reqscenario_test\nfunc Exported() int { return 0 }"}}
+	if v := harnessViolations(t, internalTest); len(v) != 0 {
+		t.Errorf("the guard rejected an internal test file using the core unexported: %v", v)
 	}
 
 	for name, c := range map[string]struct{ file, text string }{
