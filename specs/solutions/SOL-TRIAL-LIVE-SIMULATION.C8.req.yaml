@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C8
+type: criterion
+title: A run states that it is simulated and whether its site measurements are real or scripted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The home-automation view of a run with simulated devices states that the devices are simulated and whether the site measurements are real or scripted, and a run without the live request says scripted. Proven by tests of a scripted run and a live run over the test broker. Out of scope: runs with no simulated device.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of

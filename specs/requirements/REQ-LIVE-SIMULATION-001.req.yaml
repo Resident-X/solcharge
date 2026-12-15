@@ -4,7 +4,7 @@ category: functional
 title: Simulated devices run live against a site's real measurements
 status: active
 priority: must
-version: 1
+version: 4
 text: |
   The system shall run simulated devices in real time against a site's live measurements, so that the system controls them as if they were installed at that site.
 rationale: |
@@ -15,3 +15,5 @@ links:
     type: justified-by
   - target: PER-OWNER-001.C6
     type: derives-from
+  - target: DEC-SIMULATED-STATE-SURVIVES-RESTART
+    type: justified-by

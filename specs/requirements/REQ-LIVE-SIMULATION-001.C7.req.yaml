@@ -1,0 +1,12 @@
+id: REQ-LIVE-SIMULATION-001.C7
+type: criterion
+title: A simulation run is never mistaken for a live system
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  Wherever the household reads the system's state, a run with simulated devices states that its devices are simulated and whether its site measurements are real or scripted, so neither a trial on real measurements nor a scripted demonstration can be taken for a live system. Checked by a run of each kind. Out of scope: runs with no simulated device.
+links:
+  - target: REQ-LIVE-SIMULATION-001
+    type: criterion-of

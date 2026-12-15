@@ -1,0 +1,12 @@
+id: SOL-TRIAL-LIVE-SIMULATION.C9
+type: criterion
+title: A simulated vehicle fills as it takes energy, tapers near full and stops at full
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A simulated vehicle's state of charge rises with the energy delivered to it, the current it accepts falls on a curve that begins at a configured fraction of full and ends near zero at full, and it draws nothing when full; the battery size and the curve are configured values with realistic defaults. Proven by virtual-time tests of a run from partly charged to full showing the taper and the stop. Does not cover the vehicle waking or sleeping.
+links:
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: criterion-of

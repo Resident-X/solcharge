@@ -1,0 +1,15 @@
+id: SOL-TRIAL-SITE-RECORDING
+type: deliverable
+category: solution
+title: A run can record the site's measurements, keeping real values apart from simulated draw, to a location outside the repository
+status: active
+version: 1
+text: |
+  Write a recording of a run, with or without simulated loads, to an installer-set location outside the repository, in the existing recording format, marking each value as real site measurement or simulated draw. Recording is off unless the installation configuration asks for it. A recording made during live simulation replays without simulated draw being read as measured site data.
+links:
+  - target: TSK-SITE-TRIAL.C1
+    type: derives-from
+  - target: REQ-LIVE-SIMULATION-001.C6
+    type: targets
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: depends-on

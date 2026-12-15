@@ -1,0 +1,12 @@
+id: SOL-TRIAL-SITE-RECORDING.C1
+type: criterion
+title: Recordings keep real measurements apart from simulated draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A recording made while loads are simulated marks which values are real site measurements and which are simulated draw, in the existing recording format, so a replay is never given simulated draw as measured site data. Proven by a test that records a live-simulation run and replays it. Excluded: any recorded site data in the repository; recordings are written only outside it, and only when the installation configuration asks for one.
+links:
+  - target: SOL-TRIAL-SITE-RECORDING
+    type: criterion-of
