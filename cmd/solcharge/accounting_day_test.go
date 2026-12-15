@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"sync"
@@ -18,8 +19,8 @@ const (
 	// accountingRoundingWh is the configured rounding of a day's figures: the
 	// simulated charger's cumulative meter counts whole watt-hours, so a
 	// total and the meter's increase may differ by this much and no more. It
-	// is a tolerance of this test, not a site setting. The rig samples the
-	// meter in steps of two seconds, at most 3.3 Wh of the load's largest draw.
+	// is a tolerance of this test, not a site setting. The midnight and restart
+	// references are held tighter, to referenceTolWh from the samples' spacing.
 	accountingRoundingWh = 5.0
 	// accountingAgreement is how far the daemon's totals and the
 	// predecessor's may differ over a day, as a share of the day's load
@@ -32,13 +33,73 @@ const (
 
 // meterAt is the simulated charger's cumulative energy at t, in watt-hours:
 // the site's own record, the ground truth the daemon's totals are judged
-// against.
+// against. Between two samples it is read in proportion to the time elapsed
+// (REQ-LOCAL-TIME-001.C2): the meter never falls and draws at most the
+// load's peak power, so the reading errs by at most peakW*h/4 over a span h.
 func meterAt(samples []relSample, t time.Time) float64 {
 	i := sort.Search(len(samples), func(i int) bool { return samples[i].at.After(t) })
 	if i == 0 {
 		return samples[0].energyWh
 	}
-	return samples[i-1].energyWh
+	if i == len(samples) {
+		return samples[i-1].energyWh
+	}
+	a, b := samples[i-1], samples[i]
+	frac := float64(t.Sub(a.at)) / float64(b.at.Sub(a.at))
+	return a.energyWh + (b.energyWh-a.energyWh)*frac
+}
+
+// sampleSpan is the spacing of the two samples either side of t, and whether
+// the load drew the same power at both (a steady stretch, where the daemon's
+// own proportional split of an interval is exact). Outside the samples it is
+// zero and steady.
+func sampleSpan(samples []relSample, t time.Time) (h time.Duration, steady bool) {
+	i := sort.Search(len(samples), func(i int) bool { return samples[i].at.After(t) })
+	if i == 0 || i == len(samples) {
+		return 0, true
+	}
+	return samples[i].at.Sub(samples[i-1].at), samples[i].drawW == samples[i-1].drawW
+}
+
+// referenceTolWh is how far the daemon's whole-watt-hour figures may differ
+// from the interpolated reference at t (REQ-UNOBSERVED-ENERGY-001.C2): one
+// watt-hour, for two readings each rounded to the watt-hour, plus the most
+// that interpolating over the samples' spacing can err, a quarter of the
+// peak draw over it. Where the draw changed across the span, the daemon's
+// own split of the interval it falls in is out by the same quarter of the
+// peak draw over a decision interval. The reference is the meter at t less the
+// meter at the baseline, a decision instant that is no sample's, so the
+// baseline's own spans add the same terms; at t equal to the baseline the
+// reference is exactly zero and they are not added twice.
+func (f dayFigures) referenceTolWh(samples []relSample, t, baseline time.Time, decision time.Duration) float64 {
+	tol := 1 + f.interpolationTolWh(samples, t, decision)
+	if !t.Equal(baseline) {
+		tol += f.interpolationTolWh(samples, baseline, decision)
+	}
+	return tol
+}
+
+// interpolationTolWh is the most reading the meter at t between its samples
+// can err by, and the daemon's own split of the interval around it.
+func (f dayFigures) interpolationTolWh(samples []relSample, t time.Time, decision time.Duration) float64 {
+	h, steady := sampleSpan(samples, t)
+	tol := f.peakW * h.Hours() / 4
+	if !steady {
+		tol += f.peakW * decision.Hours() / 4
+	}
+	return tol
+}
+
+// midnightSplitErr judges the total less today's at the restart or the end,
+// got, against the interpolated meter at local midnight, ref: it may not be
+// below ref by more than tol plus lowerExtra (an under-estimate of stale
+// readings, settled by later energy), nor above it by more than tol plus
+// upperExtra (credit, an over-estimate of stale readings).
+func midnightSplitErr(got, ref, tol, lowerExtra, upperExtra float64) error {
+	if got < ref-tol-lowerExtra || got > ref+tol+upperExtra {
+		return fmt.Errorf("%.2f Wh is outside %.2f Wh less %.2f and plus %.2f", got, ref, tol+lowerExtra, tol+upperExtra)
+	}
+	return nil
 }
 
 // staleSpan is one interval taken on a stale reading.
@@ -61,6 +122,24 @@ func (f dayFigures) staleBeforeWh(t time.Time) float64 {
 	return f.peakW * d.Hours()
 }
 
+// peakDrawW is the highest draw among the samples.
+func peakDrawW(samples []relSample) float64 {
+	var peak float64
+	for _, s := range samples {
+		peak = math.Max(peak, s.drawW)
+	}
+	return peak
+}
+
+// referenceFrom is where the day's reference starts: local midnight, or the
+// baseline when that comes later.
+func (f dayFigures) referenceFrom(midnight time.Time) time.Time {
+	if midnight.Before(f.baselineAt) {
+		return f.baselineAt
+	}
+	return midnight
+}
+
 // dayFigures are what an accounted simulated day gives to judge.
 type dayFigures struct {
 	// readings are the daemon's decisions, as far as the state file holds
@@ -77,7 +156,8 @@ type dayFigures struct {
 	// the predecessor integrates; meterWh is the meter's increase from the
 	// first decision to the last the state file holds.
 	integratedWh, meterWh float64
-	// peakW is the highest draw any decision held.
+	// peakW is the highest draw the script gives the load (the samples'), fixed
+	// by the day and not by which decisions the state file held.
 	peakW float64
 	// staleSpans are the intervals the daemon took on a stale reading, whose
 	// energy it estimates until the next fresh meter reading settles it.
@@ -92,6 +172,7 @@ func accountedDay(t *testing.T, p *playedDay) dayFigures {
 	t.Helper()
 	var f dayFigures
 	f.zone = p.inst.Site().Zone
+	f.peakW = peakDrawW(p.r.sample)
 	var lastObserved, prevAt time.Time
 	wasObserved, restarting := false, false
 	if m := p.start.Meters[accountingLoadName]; m.Valid {
@@ -150,6 +231,9 @@ func accountedDay(t *testing.T, p *playedDay) dayFigures {
 			if !rd.restartedBefore && !rd.staleIntake && !prevAt.IsZero() && d.at.Sub(prevAt) <= time.Minute {
 				f.integratedWh += math.Max(0, rd.drawW) * d.at.Sub(prevAt).Hours()
 			}
+			// A draw the samples never caught (held for less than one sample
+			// spacing) can only raise the peak, which only widens the bounds
+			// built on it; it is never a failure of the daemon.
 			f.peakW = math.Max(f.peakW, rd.drawW)
 			if rd.staleIntake && !prevAt.IsZero() {
 				f.staleSpans = append(f.staleSpans, staleSpan{from: prevAt, dt: d.at.Sub(prevAt)})
@@ -372,24 +456,98 @@ func checkGapsAndLocalDay(t *testing.T, p *playedDay, f dayFigures, wantDays [2]
 		if end.Sub(start) != wantDay {
 			t.Errorf("%s the local day %s to %s lasts %s, want %s", c.what, start, end, end.Sub(start), wantDay)
 		}
-		from := start
-		if from.Before(f.baselineAt) {
-			from = f.baselineAt
-		}
+		from := f.referenceFrom(start)
 		// the meter's increase since local midnight, with any credit measured
 		// power over-counted held beside it
-		credit := c.l.Meters[accountingLoadName].CreditWh
+		m := c.l.Meters[accountingLoadName]
+		credit := m.CreditWh
 		want := daemonMeterWh(t, p, f, c.l, c.what) + meterAt(p.r.sample, f.baselineAt) - meterAt(p.r.sample, from)
 		slack := f.staleBeforeWh(start.Add(time.Minute))
 		if got := c.l.Site.Today.Sum(); got < want-accountingRoundingWh-slack || got > want+credit+accountingRoundingWh {
 			t.Errorf("%s today's total is %.2f Wh, the meter's increase since local midnight is %.2f Wh (credit %.2f Wh)", c.what, got, want, credit)
 		}
+		// the credit is judged on its own (PER-MAINTAINER-001.C2): never
+		// negative, and no more than the draw rises since the meter baseline
+		// can have made measured power over-count
+		// (credit the start ledger carried in is held beside the rises)
+		carried := 0.0
+		if sm := p.start.Meters[accountingLoadName]; sm.Valid {
+			carried = sm.CreditWh
+		}
+		limit := creditLimitWh(p.r.sample, f.baselineAt, c.l.At, p.inst.Tuning().DecisionBound, carried)
+		if err := creditErr(credit, limit); err != nil {
+			t.Errorf("%s %v", c.what, err)
+		}
 		// today is the total less the total at midnight
-		atMidnight := meterAt(p.r.sample, from) - meterAt(p.r.sample, f.baselineAt)
-		if got := c.l.Site.Total.Sum() - p.start.Site.Total.Sum() - c.l.Site.Today.Sum(); got < atMidnight-accountingRoundingWh-credit || got > atMidnight+accountingRoundingWh+credit+slack {
-			t.Errorf("%s the total less today's is %.2f Wh, the total at midnight was %.2f Wh (credit %.2f Wh)", c.what, got, atMidnight, credit)
+		if err := f.midnightErr(p, c.l, from); err != nil {
+			t.Errorf("%s the total less today's, the total at midnight: %v", c.what, err)
 		}
 	}
+}
+
+// creditErr judges a credit against its limit: never negative, never above it.
+func creditErr(credit, limit float64) error {
+	if credit < 0 || credit > limit {
+		return fmt.Errorf("the credit is %.2f Wh, outside 0 to the %.2f Wh the draw rises since the meter baseline give", credit, limit)
+	}
+	return nil
+}
+
+// creditLimitWh is the most credit the ledger can hold at to: the shortfall
+// it keeps against later meter increases is the over-count of measured power,
+// and a rise in the draw is over-counted for at most the interval it is
+// applied over (the longer of the decision bound and the samples' spacing),
+// while a fall only reduces the credit. It sums the rises in the samples
+// since from, and adds the meter's rounding and any credit carried in from the
+// start ledger (REQ-UNOBSERVED-ENERGY-001.C2).
+func creditLimitWh(samples []relSample, from, to time.Time, decision time.Duration, carried float64) float64 {
+	limit := accountingRoundingWh + carried
+	for i := 1; i < len(samples); i++ {
+		a, b := samples[i-1], samples[i]
+		if !b.at.After(from) || b.at.After(to) {
+			continue
+		}
+		span := math.Max(decision.Hours(), b.at.Sub(a.at).Hours())
+		limit += math.Max(0, b.drawW-a.drawW) * span
+	}
+	return limit
+}
+
+// midnightSplit is the total less today's in the ledger l: what it holds from
+// the day's start to local midnight.
+func midnightSplit(p *playedDay, l core.Ledger) float64 {
+	return l.Site.Total.Sum() - p.start.Site.Total.Sum() - l.Site.Today.Sum()
+}
+
+// midnightErr judges the ledger l's split at local midnight (from) against
+// the meter there, with the stale estimate admitted on both sides and the
+// credit above.
+func (f dayFigures) midnightErr(p *playedDay, l core.Ledger, from time.Time) error {
+	ref := meterAt(p.r.sample, from) - meterAt(p.r.sample, f.baselineAt)
+	tol := f.referenceTolWh(p.r.sample, from, f.baselineAt, p.inst.Tuning().DecisionBound)
+	return midnightSplitErr(midnightSplit(p, l), ref, tol, f.midnightLowerExtra(from), f.midnightUpperExtra(l, from))
+}
+
+// midnightLowerExtra is how far below the meter at local midnight (from) the
+// ledger may hold the total less today's. An interval taken on a stale reading
+// holds the estimate from measured power, which can fall short of the energy;
+// the shortfall is added only when a later fresh meter reading settles it, as
+// import after midnight (settleResidual, internal/core/ledger_gaps.go:231-258,
+// a positive residual is added when it is found), so a split at midnight is
+// short by up to the peak draw over the stale intervals before it. Which
+// intervals were stale depends on how late the links ran, so nothing derives
+// that the split cannot fall lower, and the slack is the same as above.
+func (f dayFigures) midnightLowerExtra(from time.Time) float64 {
+	return f.staleBeforeWh(from.Add(time.Minute))
+}
+
+// midnightUpperExtra is how far above the meter at local midnight (from) the
+// ledger l may hold it: the credit held at the snapshot (an over-count is kept
+// as credit and never lowers a total, settleResidual, ledger_gaps.go:233-236,
+// and it carries across meter readings, so it may have been counted before
+// midnight) and the over-estimate of the stale intervals before it.
+func (f dayFigures) midnightUpperExtra(l core.Ledger, from time.Time) float64 {
+	return l.Meters[accountingLoadName].CreditWh + f.staleBeforeWh(from.Add(time.Minute))
 }
 
 // checkAgreesWithPredecessor is DEC-ACCOUNTING-REPLAY-ADMITTED-BY-ORACLE-GUARD on a played day.
@@ -521,5 +679,256 @@ func TestAccountedFullLocalDay(t *testing.T) {
 	// the first run ended on the 23-hour day, the second on the day after
 	if !p.mid.Day.Equal(time.Date(2027, 3, 28, 0, 0, 0, 0, time.UTC)) || !p.end.Day.Equal(time.Date(2027, 3, 28, 23, 0, 0, 0, time.UTC)) {
 		t.Errorf("the days counted were %s and %s", p.mid.Day, p.end.Day)
+	}
+}
+
+// REQ-LOCAL-TIME-001.C2, PER-MAINTAINER-001.C2: the reference energy at an
+// instant is read between the samples either side of it, in proportion to the
+// time elapsed (positive), and is a sample's own value at its instant and at
+// either end (boundary).
+func TestMeterAtInterpolatesBetweenTheSamplesEitherSide(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 58, 0, time.UTC)
+	s := []relSample{{at: t0, energyWh: 0, drawW: 7200}, {at: t0.Add(4 * time.Second), energyWh: 8, drawW: 0}, {at: t0.Add(8 * time.Second), energyWh: 8, drawW: 0}}
+	for _, c := range []struct {
+		at   time.Duration
+		want float64
+	}{{-time.Second, 0}, {0, 0}, {time.Second, 2}, {2 * time.Second, 4}, {4 * time.Second, 8}, {6 * time.Second, 8}, {9 * time.Second, 8}} {
+		if got := meterAt(s, t0.Add(c.at)); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("meter at %s is %.4f Wh, want %.4f", c.at, got, c.want)
+		}
+	}
+	if h, steady := sampleSpan(s, t0.Add(time.Second)); h != 4*time.Second || steady {
+		t.Errorf("span at 1s is %s steady %v", h, steady)
+	}
+	if h, steady := sampleSpan(s, t0.Add(6*time.Second)); h != 4*time.Second || !steady {
+		t.Errorf("span at 6s is %s steady %v", h, steady)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, REQ-LOCAL-TIME-001.C2, DEC-VERIFICATION-LEVELS:
+// the split of the total at local midnight is judged by the stated tolerance:
+// a split exactly at it passes (boundary), one beyond it fails (near-miss),
+// and the credit and stale estimate are admitted above only.
+func TestMidnightSplitJudgedByTheStatedTolerance(t *testing.T) {
+	const ref, tol = 100.0, 3.0
+	for _, c := range []struct {
+		name              string
+		got, lower, upper float64
+		wantErr           bool
+	}{
+		{"exact", ref, 0, 0, false},
+		{"at the lower tolerance", ref - tol, 0, 0, false},
+		{"beyond the lower tolerance", ref - tol - 0.01, 0, 0, true},
+		{"credit never excuses a low total", ref - tol - 0.01, 0, 5, true},
+		{"stale estimate admitted below", ref - tol - 1.5, 1.5, 0, false},
+		{"beyond the stale estimate below", ref - tol - 1.51, 1.5, 0, true},
+		{"at the upper tolerance", ref + tol, 0, 0, false},
+		{"beyond the upper tolerance", ref + tol + 0.01, 0, 0, true},
+		{"credit admitted above", ref + tol + 2, 0, 2, false},
+		{"beyond the credit above", ref + tol + 2.01, 0, 2, true},
+	} {
+		if err := midnightSplitErr(c.got, ref, tol, c.lower, c.upper); (err != nil) != c.wantErr {
+			t.Errorf("%s: error %v, want error %v", c.name, err, c.wantErr)
+		}
+	}
+}
+
+// REQ-LOCAL-TIME-001.C2, REQ-UNOBSERVED-ENERGY-001.C2, PER-MAINTAINER-001.C2:
+// on the played short day the daemon's split at midnight is right to within
+// the stated tolerance whatever the scheduling, and a split moved by just more
+// than it fails while one moved to exactly it passes, on the lower side and
+// on the upper side (the tolerance plus the credit and stale estimate the
+// ledger holds); where the draw changed across midnight the tolerance widens
+// by its non-steady term rather than the test failing.
+func TestAccountedDayMidnightSplitToleranceBoundary(t *testing.T) {
+	p := sharedShortDay(t)
+	f := accountedDay(t, p)
+	start, _ := calendar.Day(f.zone, p.mid.At)
+	from := f.referenceFrom(start)
+	if err := f.midnightErr(p, p.mid, from); err != nil {
+		t.Fatalf("the daemon's own split at midnight: %v", err)
+	}
+	tol := f.referenceTolWh(p.r.sample, from, f.baselineAt, p.inst.Tuning().DecisionBound)
+	ref := meterAt(p.r.sample, from) - meterAt(p.r.sample, f.baselineAt)
+	got := midnightSplit(p, p.mid)
+	lower := f.midnightLowerExtra(from)
+	// the upper bound is the tolerance plus what the ledger holds beyond the
+	// meter, computed from the ledger as midnightErr does
+	upper := f.midnightUpperExtra(p.mid, from)
+	for _, c := range []struct {
+		name    string
+		target  float64 // the split the shifted ledger is made to hold
+		wantErr bool
+	}{
+		{"exactly at the tolerance", ref - tol - lower + 1e-6, false},
+		{"just beyond the tolerance", ref - tol - lower - 0.01, true},
+		{"exactly at the upper bound", ref + tol + upper - 1e-6, false},
+		{"just beyond the upper bound", ref + tol + upper + 0.01, true},
+	} {
+		l := p.mid
+		site := l.Site
+		site.Today.SolarWh += got - c.target // moving today's total moves the split by as much
+		l.Site = site
+		if err := f.midnightErr(p, l, from); (err != nil) != c.wantErr {
+			t.Errorf("%s: error %v, want error %v", c.name, err, c.wantErr)
+		}
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-UNOBSERVED-ENERGY-001.C2: the credit the ledger
+// may hold grows with the draw's rises, each over at most the longer of the
+// decision bound and the samples' spacing, and not with its falls or with time.
+func TestCreditLimitFollowsTheDrawRises(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 0, 0, time.UTC)
+	at := func(s int, w float64) relSample {
+		return relSample{at: t0.Add(time.Duration(s) * time.Second), drawW: w}
+	}
+	s := []relSample{at(0, 0), at(4, 3600), at(8, 3600), at(12, 0), at(16, 3600)}
+	dec := 2 * time.Second
+	// two rises of 3600 W over a 4 s spacing: 4 Wh each, plus the rounding
+	if got, want := creditLimitWh(s, t0.Add(-time.Second), t0.Add(time.Minute), dec, 0), accountingRoundingWh+8; math.Abs(got-want) > 1e-9 {
+		t.Errorf("limit is %.3f Wh, want %.3f", got, want)
+	}
+	// only the first rise lies since the baseline and before the snapshot
+	if got, want := creditLimitWh(s, t0, t0.Add(10*time.Second), dec, 0), accountingRoundingWh+4; math.Abs(got-want) > 1e-9 {
+		t.Errorf("limit is %.3f Wh, want %.3f", got, want)
+	}
+	// a decision bound longer than the spacing governs
+	if got, want := creditLimitWh(s, t0.Add(-time.Second), t0.Add(6*time.Second), 10*time.Second, 0), accountingRoundingWh+10; math.Abs(got-want) > 1e-9 {
+		t.Errorf("limit is %.3f Wh, want %.3f", got, want)
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-UNOBSERVED-ENERGY-001.C2: credit carried in from
+// the start ledger is added whole to the limit.
+func TestCreditLimitAddsTheCarriedCredit(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 0, 0, time.UTC)
+	s := []relSample{{at: t0, drawW: 0}, {at: t0.Add(4 * time.Second), drawW: 3600}}
+	if got, want := creditLimitWh(s, t0, t0.Add(10*time.Second), 2*time.Second, 2.5), accountingRoundingWh+4+2.5; math.Abs(got-want) > 1e-9 {
+		t.Errorf("limit with carried credit is %.3f Wh, want %.3f", got, want)
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-UNOBSERVED-ENERGY-001.C2: a credit within its
+// limit passes (positive), exactly at it passes (boundary), one beyond it
+// fails (near-miss) and a negative one fails.
+func TestCreditJudgedAgainstItsLimit(t *testing.T) {
+	const limit = 5.0
+	for _, c := range []struct {
+		name    string
+		credit  float64
+		wantErr bool
+	}{
+		{"within", 2, false},
+		{"none", 0, false},
+		{"exactly at the limit", limit, false},
+		{"just beyond the limit", limit + 0.01, true},
+		{"negative", -0.01, true},
+	} {
+		if err := creditErr(c.credit, limit); (err != nil) != c.wantErr {
+			t.Errorf("%s: error %v, want error %v", c.name, err, c.wantErr)
+		}
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-LOCAL-TIME-001.C2: where the draw changed across
+// the samples either side of an instant the tolerance widens by a quarter of
+// the peak draw over a decision interval, so the verdict does not depend on
+// which side of a change midnight fell.
+func TestReferenceTolWidensWhereTheDrawChanged(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 58, 0, time.UTC)
+	s := []relSample{{at: t0, drawW: 3600}, {at: t0.Add(4 * time.Second), drawW: 0}, {at: t0.Add(8 * time.Second), drawW: 0}}
+	f := dayFigures{peakW: 3600}
+	dec := 2 * time.Second
+	base := 1 + 3600*(4*time.Second).Hours()/4
+	if got, want := f.referenceTolWh(s, t0.Add(time.Second), t0.Add(time.Second), dec), base+3600*dec.Hours()/4; math.Abs(got-want) > 1e-9 {
+		t.Errorf("changed span tolerance %.4f Wh, want %.4f", got, want)
+	}
+	if got := f.referenceTolWh(s, t0.Add(6*time.Second), t0.Add(6*time.Second), dec); math.Abs(got-base) > 1e-9 {
+		t.Errorf("steady span tolerance %.4f Wh, want %.4f", got, base)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, REQ-LOCAL-TIME-001.C2, PER-MAINTAINER-001.C2:
+// the reference is the meter at an instant less the meter at the baseline, so
+// the baseline's own samples' spacing widens the tolerance too: a changed
+// draw across the baseline adds the decision term, and a baseline equal to the
+// instant adds nothing (the reference is zero there).
+func TestReferenceTolIncludesTheBaselinesSpan(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 58, 0, time.UTC)
+	s := []relSample{{at: t0, drawW: 3600}, {at: t0.Add(4 * time.Second), drawW: 0}, {at: t0.Add(8 * time.Second), drawW: 0}, {at: t0.Add(16 * time.Second), drawW: 0}}
+	f := dayFigures{peakW: 3600}
+	dec := 2 * time.Second
+	steadyAt, changedAt := t0.Add(10*time.Second), t0.Add(time.Second)
+	// the instant's span is 8 s and steady; the baseline's is 4 s and changed
+	want := 1 + 3600*(8*time.Second).Hours()/4 + 3600*(4*time.Second).Hours()/4 + 3600*dec.Hours()/4
+	if got := f.referenceTolWh(s, steadyAt, changedAt, dec); math.Abs(got-want) > 1e-9 {
+		t.Errorf("tolerance with a baseline span %.4f Wh, want %.4f", got, want)
+	}
+	want = 1 + 3600*(8*time.Second).Hours()/4
+	if got := f.referenceTolWh(s, steadyAt, steadyAt, dec); math.Abs(got-want) > 1e-9 {
+		t.Errorf("tolerance at the baseline %.4f Wh, want %.4f", got, want)
+	}
+}
+
+// PER-MAINTAINER-001.C2, REQ-UNOBSERVED-ENERGY-001.C2: the peak draw is the
+// samples' own, whatever decisions were held, and a day's reference start is
+// local midnight or the baseline when later.
+func TestPeakDrawAndReferenceStartAreFixedByTheScript(t *testing.T) {
+	t0 := time.Date(2027, 3, 27, 23, 59, 58, 0, time.UTC)
+	if got := peakDrawW([]relSample{{drawW: 0}, {drawW: 7200}, {drawW: 3600}}); got != 7200 {
+		t.Errorf("peak %.1f W, want 7200", got)
+	}
+	if got := peakDrawW(nil); got != 0 {
+		t.Errorf("peak of none %.1f W", got)
+	}
+	f := dayFigures{baselineAt: t0}
+	if got := f.referenceFrom(t0.Add(-time.Minute)); !got.Equal(t0) {
+		t.Errorf("start before the baseline is %s", got)
+	}
+	if got := f.referenceFrom(t0.Add(time.Minute)); !got.Equal(t0.Add(time.Minute)) {
+		t.Errorf("start after the baseline is %s", got)
+	}
+}
+
+// REQ-LOCAL-TIME-001.C2, REQ-UNOBSERVED-ENERGY-001.C2, PER-MAINTAINER-001.C2:
+// on the played day's real ledger, stale intervals before midnight widen the
+// lower bound by the peak draw over their length: a split exactly at the
+// widened bound passes (boundary), one just beyond fails (near-miss), and the
+// same split fails with no stale interval (positive use of the slack).
+func TestAccountedDayMidnightLowerBoundHoldsTheStaleEstimate(t *testing.T) {
+	p := sharedShortDay(t)
+	f := accountedDay(t, p)
+	start, _ := calendar.Day(f.zone, p.mid.At)
+	from := f.referenceFrom(start)
+	f.staleSpans = []staleSpan{{from: from.Add(-30 * time.Second), dt: 6 * time.Second}}
+	lower := f.peakW * (6 * time.Second).Hours()
+	if got := f.midnightLowerExtra(from); math.Abs(got-lower) > 1e-9 || lower <= 0 {
+		t.Fatalf("lower slack %.4f Wh, want %.4f", got, lower)
+	}
+	ref := meterAt(p.r.sample, from) - meterAt(p.r.sample, f.baselineAt)
+	tol := f.referenceTolWh(p.r.sample, from, f.baselineAt, p.inst.Tuning().DecisionBound)
+	got := midnightSplit(p, p.mid)
+	for _, c := range []struct {
+		name    string
+		target  float64
+		stale   bool
+		wantErr bool
+	}{
+		{"exactly at the widened bound", ref - tol - lower + 1e-6, true, false},
+		{"just beyond the widened bound", ref - tol - lower - 0.01, true, true},
+		{"the same split without the stale interval", ref - tol - lower + 1e-6, false, true},
+	} {
+		g := f
+		if !c.stale {
+			g.staleSpans = nil
+		}
+		l := p.mid
+		site := l.Site
+		site.Today.SolarWh += got - c.target
+		l.Site = site
+		if err := g.midnightErr(p, l, from); (err != nil) != c.wantErr {
+			t.Errorf("%s: error %v, want error %v", c.name, err, c.wantErr)
+		}
 	}
 }

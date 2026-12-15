@@ -1,0 +1,12 @@
+id: SOL-REQSCEN-REDUCTIONS.C3
+type: criterion
+title: Floor-hold clauses have positive, near-miss and boundary scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each clause of REQ-FLOOR-HOLD-BOUND-001.C1 (the load is stopped, within its device protections, once the unintended import of the spell reaches the configured amount), REQ-FLOOR-HOLD-BOUND-001.C2 (stopped, within its protections, once the spell reaches the configured time, whatever the import) and REQ-FLOOR-HOLD-BOUND-001.C3 (a spell that ends before reaching either bound leaves the load running) is asserted by a passing positive case, a passing near-miss case in which the condition falls just short and the behaviour does not follow, and a passing boundary case at the configured threshold read from the harness's configuration, which pins whether the threshold itself counts; a criterion with several clauses is split by clause, each driven only through the decision boundary (readings and requests in, the command the load actually receives after the gate, binding, conditions and reports out), for one load, in virtual time, on synthetic data, for a spell in which surplus does not sustain the floor and the demand entitles no grid draw. Out of scope: the stale-data grace of a load without entitlement, which is not a floor-hold clause. A clause with no configured threshold takes as its boundary case the input nearest the one at which its stated condition begins to hold.
+links:
+  - target: SOL-REQSCEN-REDUCTIONS
+    type: criterion-of

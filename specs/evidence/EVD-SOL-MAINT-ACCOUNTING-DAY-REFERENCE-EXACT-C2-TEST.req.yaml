@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T01:22:03.292619Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/accounting_day_test.go::TestAccountedDayGapEnergyIsImportAndTheClockChangeDayIsOneLocalDay
+  artifact_version: 5a4b9d7893f21868d974e562189b1b4ce6d22781
+attested_by: crun-c53a7ece474cafcc
+links:
+  - target: SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT.C2
+    type: satisfies

@@ -1,0 +1,12 @@
+id: SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT.C2
+type: criterion
+title: The fast accounting-day tests give the same verdict at any processor count
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |
+  The fast accounting-day tests give the same verdict on every run at the default processor count and at one processor, and a total moved by more than the stated tolerance fails them. Scope: the fast accounting-day tests in cmd/solcharge, run as twenty separate processes at each setting (a repeat count inside one process reuses the played day). Out of scope: other tests, the simulated clock and the per-test budget.
+links:
+  - target: SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT
+    type: criterion-of
