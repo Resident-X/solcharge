@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Behaviour that intentionally differs from the predecessor is listed here and excluded from parity
 status: active
-version: 16
+version: 17
 decided_by: david
 decided_on: "2026-12-11"
 text: |
@@ -43,6 +43,8 @@ text: |
   - `rule-count-cap-dropped`: the number of standing demands and scheduled forced runs is not capped, where the predecessor allowed at most 50 schedule rules;
   - `cap-stretch-from-readings`: the over-cap stretch is timed from fresh grid readings on every path, lost, relinking, unavailable or faulted, and a stale reading neither starts nor ends it (REQ-CAP-REDUCTION-001.C1), where the predecessor timed it only while charging, kept it through an offline charger and cleared it on stale data, so the first reduction after a restart or an outage comes within the cap time of the first reading above the cap, never later.
   - `link-establishment-commands-floor`: when a load's link is established again after any interruption, however brief, the load is commanded to its floor at once and held there until its draw is confirmed (REQ-LINK-ESTABLISHMENT-001.C3, OBL-SAFETY-001.C7), where the predecessor sent nothing at re-establishment and left the load at the command it held;
+  - `forced-run-ignores-target`: a forced run, a calibration run included, goes on after the session's target is reached (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION), where the predecessor's calibration was ended by a reached target;
+  - `request-without-session-refused`: a request made while the load has no session is refused, where the predecessor kept a kilowatt-hour target as a setting for the next session;
 
   A parity exclusion cites the key of the entry it rests on, and so does each entry of the attribution map that judges recorded days tick by tick. An exclusion covers a whole test, so a regression inside an excluded test is not caught by the parity comparison: the behaviour an exclusion covers is guarded by the core's own tests, and recorded days give the whole-core comparison. A key is never reused for a different divergence; a dropped divergence's entry is removed with its key.
 
