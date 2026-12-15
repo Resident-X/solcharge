@@ -11,6 +11,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 )
 
@@ -70,6 +71,10 @@ type check struct {
 	siteTolW float64
 	energyT  float64
 
+	// unit is the unit the load is commanded in, which names the key of its
+	// entry that states its resolution.
+	unit device.Unit
+
 	link       time.Time
 	cur        float64 // the level the check holds the load at, in watts
 	refreshing bool
@@ -96,7 +101,7 @@ func Run(ctx context.Context, e Env) Record {
 	c.report, c.siteTolW, c.energyT = t.ReportInterval, t.CommissionSiteToleranceW, t.CommissionEnergyTolerance
 	c.rec = Record{Steps: []Step{}, Findings: []Finding{}}
 	if l, ok := e.Path.Entry(e.Load); ok {
-		c.rec.DeviceType, c.rec.Entry = l.Declaration.Type, EntryOf(l)
+		c.rec.DeviceType, c.rec.Entry, c.unit = l.Declaration.Type, EntryOf(l), l.Declaration.Unit
 	}
 	err := c.run()
 	c.finish()
@@ -344,7 +349,8 @@ func (c *check) waitProtection(waitFrom *time.Time, t0 time.Time) error {
 
 // step commands one level and compares the load's response with its
 // declaration: the draw at the first reading taken once the declared response
-// time has passed is within the declared resolution of the commanded level,
+// time has passed (the load's stated one, else its device type's declared one)
+// is within its resolution (stated or declared) of the commanded level,
 // and the change in the load's reported draw agrees with the change at the
 // site's grid measurement. It reports whether a limit held the step below the
 // level asked for, which ends the sweep (REQ-COMMISSIONING-CHECK-001.C1,
@@ -408,7 +414,7 @@ func (c *check) step(w float64) (held bool, err error) {
 	settled := got
 	switch {
 	case got.Received.IsZero():
-		c.find(KindNoReading, n, 0, "step %d: no reading of the load's draw arrived after the declared response time of %s", n, resp)
+		c.find(KindNoReading, n, 0, "step %d: no reading of the load's draw arrived after the response time of %s", n, resp)
 	case math.Abs(got.Value-st.ExpectedW) <= tol+eps:
 		st.Followed, st.MeasuredW = true, got.Value
 	default:
@@ -419,13 +425,14 @@ func (c *check) step(w float64) (held bool, err error) {
 		}
 		if later.Received.IsZero() {
 			last := c.rep.Draw
-			c.find(KindCoarseResolution, n, last.Value, "step %d: the load settled at %.0f W, not the commanded %.0f W within the declared resolution of %.0f W (at the declared response time it drew %.0f W)",
-				n, last.Value, st.ExpectedW, tol, got.Value)
+			c.find(KindCoarseResolution, n, last.Value, "step %d: the load settled at %.0f W, not the commanded %.0f W within the resolution of %.0f W (at the response time it drew %.0f W); if the device cannot be commanded this finely, state its resolution with %s in the load's entry of the installation configuration",
+				n, last.Value, st.ExpectedW, tol, got.Value, c.key("resolution"))
 			settled = last
 		} else {
 			settled = later
-			c.find(KindSlowResponse, n, got.Value, "step %d: the load drew %.0f W when the declared response time of %s had passed, not the commanded %.0f W; it reached it only after %s",
-				n, got.Value, resp, st.ExpectedW, later.Received.Sub(t0).Round(time.Second))
+			took := (later.Received.Sub(t0) + time.Second - 1).Truncate(time.Second)
+			c.find(KindSlowResponse, n, got.Value, "step %d: the load drew %.0f W when the response time of %s had passed, not the commanded %.0f W; it reached it only after %s; if the device responds this slowly, state a response time of at least %s with response_time in the load's entry of the installation configuration",
+				n, got.Value, resp, st.ExpectedW, took, took)
 		}
 	}
 	// The site's grid measurement across the same change.
@@ -450,6 +457,15 @@ func (c *check) step(w float64) (held bool, err error) {
 		c.unreached(st.HeldBackBy)
 	}
 	return held, nil
+}
+
+// key is the key of the load's entry that states name in the unit the load is
+// commanded in.
+func (c *check) key(name string) string {
+	if c.unit == device.Watts {
+		return name + "_w"
+	}
+	return name + "_a"
 }
 
 // unreached records the part of the configured range a limit kept the sweep

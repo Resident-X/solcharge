@@ -124,3 +124,13 @@ func TestRegistryRefusesIncomplete(t *testing.T) {
 		t.Errorf("a complete declaration is refused: %v", err)
 	}
 }
+
+// REQ-DEVICE-DECLARATION-001.C3: the charger declaration holds only what every
+// charger of the type shares: its floor is the signalling standard's lowest
+// current and its ceiling the most that signalling can express, so no charger
+// of the type is refused a range the standard allows.
+func TestChargerDeclarationHoldsTheStandardsRange(t *testing.T) {
+	if Charger.Min != 6 || Charger.Max != 80 {
+		t.Errorf("the charger declares %g to %g A, want the signalling standard's 6 to 80 A", Charger.Min, Charger.Max)
+	}
+}

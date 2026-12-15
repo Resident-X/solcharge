@@ -53,6 +53,10 @@ func TestCleanHostScriptRefusesMalformedTimingOverrides(t *testing.T) {
 		{"fail-safe fraction", "SC_DEMO_FAIL_SAFE_AFTER=2.5s", overrideMsg},
 		{"fail-safe doubled unit", "SC_DEMO_FAIL_SAFE_AFTER=20ss", overrideMsg},
 		{"report interval in milliseconds", "SC_DEMO_REPORT_INTERVAL=500ms", overrideMsg},
+		{"response time in minutes", "SC_DEMO_RESPONSE_TIME=1m", overrideMsg},
+		{"response time zero", "SC_DEMO_RESPONSE_TIME=0s", overrideMsg},
+		{"meter interval fraction", "SC_DEMO_METER_INTERVAL=1.5s", overrideMsg},
+		{"meter interval without a unit", "SC_DEMO_METER_INTERVAL=3", overrideMsg},
 		{"fail-safe with a letter in the number", "SC_DEMO_FAIL_SAFE_AFTER=5xs", overrideMsg},
 		{"fail-safe with a sign", "SC_DEMO_FAIL_SAFE_AFTER=+20s", overrideMsg},
 		{"fail-safe a bare unit", "SC_DEMO_FAIL_SAFE_AFTER=s", overrideMsg},
@@ -85,7 +89,7 @@ func TestCleanHostScriptAcceptsWellFormedTimingOverrides(t *testing.T) {
 	for _, env := range [][]string{
 		nil,
 		{"SC_DEMO_FAIL_SAFE_AFTER=", "SC_DEMO_REPORT_INTERVAL=", "SC_DEMO_COMMISSION_BOUND="},
-		{"SC_DEMO_FAIL_SAFE_AFTER=1s", "SC_DEMO_REPORT_INTERVAL=1s", "SC_DEMO_COMMISSION_BOUND=1"},
+		{"SC_DEMO_FAIL_SAFE_AFTER=1s", "SC_DEMO_REPORT_INTERVAL=1s", "SC_DEMO_COMMISSION_BOUND=1", "SC_DEMO_RESPONSE_TIME=1s", "SC_DEMO_METER_INTERVAL=1s"},
 		{"SC_DEMO_FAIL_SAFE_AFTER=600s", "SC_DEMO_REPORT_INTERVAL=10s", "SC_DEMO_COMMISSION_BOUND=900"},
 	} {
 		out, _ := runCleanHostScript(t, env...)

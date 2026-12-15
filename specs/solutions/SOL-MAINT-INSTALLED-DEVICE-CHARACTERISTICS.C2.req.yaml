@@ -1,12 +1,12 @@
 id: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C2
 type: criterion
-title: Commissioning proposes a response time, resolution and floor from what it measures
+title: Commissioning judges a load against its stated values and its findings name the key to set
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The commissioning check passes a load that follows each step within its stated or declared response time and resolution and fails one that does not. Where the measurement differs, the check proposes the worst measured response plus the configured margin, the resolution the load was seen to honour, and a floor where the load draws only from a higher level than its floor, whether the characteristic is longer or shorter, finer or coarser, each adoptable in one step like any other proposal. Scope: the commissioning check and its proposals. Out of scope: run-time adoption, which still only tightens.
+text: |
+  The commissioning check passes a load that follows each step within its stated or declared response time and resolution and fails one that does not. A finding for a slower response or a coarser resolution names the measured value and the installation key the installer sets to state it. The stated response time, resolution and floor are recorded in the commissioning entry, so a change of response time or resolution, or a lowered floor, withdraws a pass and a raised floor keeps it. Scope: the commissioning check's judgement, findings and record. Out of scope: proposals the installer adopts in one step, and run-time adoption, which still only tightens.
 links:
   - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS
     type: criterion-of

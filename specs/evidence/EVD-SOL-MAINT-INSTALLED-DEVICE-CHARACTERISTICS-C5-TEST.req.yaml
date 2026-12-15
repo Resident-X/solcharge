@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS-C5-TEST
+type: evidence
+title: test evidence for SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T01:54:30.655339Z"
+artifact:
+  kind: external
+  references:
+    - internal/config/characteristics_test.go::TestSimulationMeterInterval
+    - cmd/solcharge/main_test.go::TestSimulateReadsTheMeterAtTheConfiguredInterval
+  artifact_version: ab4e2c19983680e115bf14cd1bde3fbc4baecd9a
+attested_by: crun-1312a40699b67e55
+links:
+  - target: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS.C5
+    type: satisfies
