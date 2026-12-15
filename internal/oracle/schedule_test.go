@@ -40,7 +40,7 @@ func TestActiveRule(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := ActiveRule(rules, c.now, sydney)
+			got := parityActiveRule(t, rules, c.now, sydney)
 			id := ""
 			if got != nil {
 				id = got.ID
@@ -55,10 +55,10 @@ func TestActiveRule(t *testing.T) {
 func TestActiveRuleFirstMatchWins(t *testing.T) {
 	a := Rule{ID: "a", Enabled: true, Days: []string{"mon"}, Start: "00:00", End: "00:00", Mode: ModeOff}
 	b := Rule{ID: "b", Enabled: true, Days: []string{"mon"}, Start: "10:00", End: "11:00", Mode: ModeFast}
-	if r := ActiveRule([]Rule{a, b}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != "a" {
+	if r := parityActiveRule(t, []Rule{a, b}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != "a" {
 		t.Fatalf("want a, got %+v", r)
 	}
-	if r := ActiveRule([]Rule{b, a}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != "b" {
+	if r := parityActiveRule(t, []Rule{b, a}, at(2026, 12, 7, 10, 30), sydney); r == nil || r.ID != "b" {
 		t.Fatalf("want b, got %+v", r)
 	}
 }
@@ -80,23 +80,23 @@ func TestActiveRuleDST(t *testing.T) {
 		{"autumn 04:00 AEST end", time.Date(2026, 4, 4, 18, 0, 0, 0, time.UTC), false},
 	}
 	for _, c := range cases {
-		if got := ActiveRule(r, c.now, sydney) != nil; got != c.want {
+		if got := parityActiveRule(t, r, c.now, sydney) != nil; got != c.want {
 			t.Errorf("%s (%s): got %v want %v", c.name, c.now.In(sydney), got, c.want)
 		}
 	}
 	// A wrapped rule across the spring-forward night: Sat 22:00 → Sun 06:00.
 	w := []Rule{{ID: "w", Enabled: true, Days: []string{"sat"}, Start: "22:00", End: "06:00", Mode: ModeFast}}
-	if ActiveRule(w, springStart.Add(time.Hour), sydney) == nil { // Sun 03:30 AEDT
+	if parityActiveRule(t, w, springStart.Add(time.Hour), sydney) == nil { // Sun 03:30 AEDT
 		t.Error("wrapped rule should cover the skipped hour's neighbour")
 	}
-	if ActiveRule(w, time.Date(2026, 10, 3, 20, 0, 0, 0, time.UTC), sydney) != nil { // Sun 07:00 AEDT
+	if parityActiveRule(t, w, time.Date(2026, 10, 3, 20, 0, 0, 0, time.UTC), sydney) != nil { // Sun 07:00 AEDT
 		t.Error("wrapped rule should end at 06:00 local")
 	}
 }
 
 func TestValidateRules(t *testing.T) {
 	good := Rule{Enabled: true, Days: []string{"mon"}, Start: "09:00", End: "17:00", Mode: ModeSolar}
-	out, err := ValidateRules([]Rule{good, good}, 32)
+	out, err := parityValidateRules(t, []Rule{good, good}, 32)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,20 +120,20 @@ func TestValidateRules(t *testing.T) {
 		"negative budget": {Days: []string{"mon"}, Start: "09:00", End: "10:00", Mode: ModeSolar, GridBudgetW: ptr(-1.0)},
 	}
 	for name, r := range bad {
-		if _, err := ValidateRules([]Rule{r}, 32); err == nil {
+		if _, err := parityValidateRules(t, []Rule{r}, 32); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	// Rule max above a lowered hard max is rejected.
-	if _, err := ValidateRules([]Rule{{Days: []string{"mon"}, Start: "09:00", End: "10:00", Mode: ModeFast, MaxCurrent: ptr(20.0)}}, 16); err == nil {
+	if _, err := parityValidateRules(t, []Rule{{Days: []string{"mon"}, Start: "09:00", End: "10:00", Mode: ModeFast, MaxCurrent: ptr(20.0)}}, 16); err == nil {
 		t.Error("rule max_current above hard max accepted")
 	}
 	dup := []Rule{good, good}
 	dup[0].ID, dup[1].ID = "x", "x"
-	if _, err := ValidateRules(dup, 32); err == nil || !strings.Contains(err.Error(), "duplicate") {
+	if _, err := parityValidateRules(t, dup, 32); err == nil || !strings.Contains(err.Error(), "duplicate") {
 		t.Errorf("duplicate ids: %v", err)
 	}
-	if _, err := ValidateRules(make([]Rule, MaxRules+1), 32); err == nil {
+	if _, err := parityValidateRules(t, make([]Rule, MaxRules+1), 32); err == nil {
 		t.Error("too many rules accepted")
 	}
 }

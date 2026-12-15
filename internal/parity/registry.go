@@ -88,6 +88,8 @@ const (
 	afterStop  = "start-after-stop-waits-for-confirmation"
 	unplugged  = "unavailable-load-off"
 
+	offRule = "schedule-off-rule-dropped"
+
 	deviceMeter = "energy-from-device-meter"
 )
 
@@ -442,13 +444,19 @@ var Registry = map[string]Entry{
 	"TestSessionAccounting":                   compared.accountedExcluding(deviceMeter),
 	"TestSessionSurvivesCentralSystemRestart": compared.accountedExcluding(deviceMeter),
 
-	// Schedules.
-	"TestNightScheduleRuleWithTarget":     pending(OwnerSchedule),
-	"TestDailyRuleTargetResetsEachWindow": pending(OwnerSchedule),
-	"TestActiveRule":                      pending(OwnerSchedule),
-	"TestActiveRuleFirstMatchWins":        pending(OwnerSchedule),
-	"TestActiveRuleDST":                   pending(OwnerSchedule),
-	"TestValidateRules":                   pending(OwnerSchedule),
+	// Schedules. The demand model reads each rule of the predecessor's schedule
+	// as a demand or scheduled forced run, ranked by its place, the first the
+	// highest, and its windows and validation are compared; an off rule has no
+	// counterpart.
+	// The night site gives no grid reading, so the core, which starts a
+	// guaranteed draw only on site data, waits where the predecessor's fast
+	// rule charges at once.
+	"TestNightScheduleRuleWithTarget":     excluded(waitsSite),
+	"TestDailyRuleTargetResetsEachWindow": excluded(waitsSite),
+	"TestActiveRule":                      compared,
+	"TestActiveRuleFirstMatchWins":        excluded(offRule),
+	"TestActiveRuleDST":                   compared,
+	"TestValidateRules":                   excluded(budget),
 
 	// Tests that never call the decision step.
 	"TestExpectedCarPowerAfterChange": notCommand,
