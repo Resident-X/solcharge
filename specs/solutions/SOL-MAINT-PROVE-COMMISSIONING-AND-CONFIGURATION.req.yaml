@@ -3,12 +3,12 @@ type: deliverable
 category: solution
 title: The commissioning and configuration clauses proven only inside their packages are proven through a commissioning run and the configuration given
 status: active
-version: 1
+version: 2
 text: |-
   Restores 5 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (REQ-COMMISSIONING-CHECK-001.C1, REQ-COMMISSIONING-CHECK-001.C10, REQ-COMMISSIONING-CHECK-001.C7, REQ-COMMISSIONING-VALIDITY-001.C2, REQ-DEVICE-DECLARATION-001.C3). Commissioning and configuration criteria withdrawn from attestation get the near-miss and boundary cases through a commissioning run against a simulated device and through the configuration the program is given, so they can be attested again. No new behaviour: a test or demonstration that exposes a defect is fixed in the same change, and a criterion leaves this work once it is attested on that proof.
 
   Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task.
-rationale: |-
+rationale: |
   ## Why
   The 2026-12-15 re-judge withdrew these attestations against the verification rule for requirements, and no open work covered them, so without this they would be a gap count and not work. Remediation of work that shipped short belongs in the maintenance lane.
 
@@ -18,6 +18,13 @@ rationale: |-
   - REQ-COMMISSIONING-CHECK-001.C7: The commissioning run against the simulated charger shows agreement and one gross disagreement only; no near-miss or boundary case at the configured tolerance.
   - REQ-COMMISSIONING-VALIDITY-001.C2: Coverage predicate cases are good, but the clause 'until the check is run again' is never shown through a commissioning run; the restart test runs only an unchanged config.
   - REQ-DEVICE-DECLARATION-001.C3: Positive (63) and near-miss (81) exist through configuration, but the boundary at the standard's own ceiling (80 A accepted) and the recorded-ground clause are not proven.
+
+  ## Settled for the build
+  - Boundary treatment is inclusive where a clause says "within": a response exactly at the stated response time, a step exactly at the stated resolution, a draw disagreement exactly at the configured site tolerance and an energy disagreement exactly at the configured energy tolerance all pass; the first value past each fails and names the measured value. A hard limit equal to the one commissioned counts as no change; only a raise withdraws the pass, and a tightening keeps it.
+  - Placement: the response, resolution, site-agreement and energy cases are one slow table test beside the existing deviation test in the commissioning package, driven through the shared rig that takes configuration edits and the simulated charge point's existing hooks (no new simulator hook unless a boundary cannot be reached without one). The "until the check is run again" clause extends the restart test: run, keep the pass, change the configuration so it is withdrawn, then show a re-run restores it and a failed re-run leaves it withdrawn. The declaration clause extends the configuration tests with 80 A accepted at the standard's ceiling beside the existing 63 A and 81 A, and the lower bound.
+  - Recorded ground: each declared bound of a device type carries its stated ground beside the value; a source-reading test in the device package fails when a compiled declaration's bound has none.
+  - Slow: the full commissioning checks run over the charge-point protocol take over a second, so the new cases are slow tests, as the existing ones are.
+  - Likely defects to check and fix in this change if real: (1) the response check times the first draw reading at or after the stated response time, so a response later than stated but before that reading may pass; (2) the site and energy comparisons have no rounding allowance, so a value exactly at its tolerance may fail by a rounding error. The energy tolerance is a share of the larger of the integrated and reported values; pin that and state it where the tolerance is described.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -35,3 +42,9 @@ links:
     type: targets
   - target: REQ-DEVICE-DECLARATION-001.C3
     type: targets
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
