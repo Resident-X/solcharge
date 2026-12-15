@@ -321,9 +321,10 @@ func (r *relRig) framesLanded() bool {
 	return !pending && sent == got
 }
 
-// quiet is one look at whether nothing the artefact sent is still on its way
-// or being handled: the charge point has answered every call it sent, the
-// driver holds no command, and every frame the driver wrote has landed.
+// quiet is one look at whether nothing is still on its way or being handled:
+// the charge point has answered every call it sent, the driver holds no
+// command, every frame the driver wrote has landed, and the publisher has no
+// round pending (PER-MAINTAINER-001.C2).
 func (r *relRig) quiet() bool {
 	return r.cp.Awaiting() == 0 && r.driverIdle() && r.framesLanded() && r.viewCaughtUp()
 }
@@ -335,40 +336,31 @@ func (r *relRig) viewCaughtUp() bool {
 	return p == nil || !p.RoundPending()
 }
 
-// settle waits until nothing is in transit either way. By construction, a frame
-// the charge point sent is a call the artefact has not yet answered
-// (Awaiting) until the artefact has handled it and written its reply, and a
-// frame the artefact sent is counted on the link against what the charge point
-// has handled (framesLanded) and by the driver's calls under way (driverIdle);
-// the publisher's round is counted too (viewCaughtUp). Each count moves on an
-// event, never on elapsed time; the bounded yield loop only gives the
-// goroutines that must move the counts a turn (PER-MAINTAINER-001.C2).
+// settle waits until nothing is in transit either way, and returns on the first
+// look at which every count is quiet. By construction, a frame the charge point
+// sent is a call the artefact has not yet answered (Awaiting) until the artefact
+// has handled it and written its reply; a frame the artefact sent is counted on
+// the link against what the charge point has handled (framesLanded) and by the
+// driver's calls under way (driverIdle); the publisher's round is counted too
+// (viewCaughtUp). With the charge point not connected the same counts hold for
+// the parties still present. Each count moves on an event, never on elapsed
+// time: success never depends on a time having passed. The yield only gives the
+// goroutines that must move the counts a turn, and the short sleep after many
+// yields only avoids spinning; the deadline is a failure report, never a
+// success (PER-MAINTAINER-001.C2).
 func (r *relRig) settle() {
-	if !r.cp.Connected() {
-		time.Sleep(200 * time.Microsecond)
-		return
-	}
-	sent, recv := r.cp.Frames()
-	last, stable := [2]int{-1, -1}, 0
-	for polls, end := 0, time.Now().Add(5*time.Second); time.Now().Before(end); polls++ {
-		// yield rather than sleep while the exchange is plausibly still in
-		// flight: a timer wake costs a scheduler round trip on a loaded runner
+	for polls, end := 0, time.Now().Add(30*time.Second); time.Now().Before(end); polls++ {
+		if r.quiet() {
+			return
+		}
 		if polls < 200 {
 			runtime.Gosched()
 		} else {
 			time.Sleep(50 * time.Microsecond)
 		}
-		sent, recv = r.cp.Frames()
-		if r.quiet() && [2]int{sent, recv} == last {
-			if stable++; stable >= 3 {
-				return
-			}
-		} else {
-			stable = 0
-		}
-		last = [2]int{sent, recv}
 	}
-	r.t.Errorf("the charge point never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
+	sent, recv := r.cp.Frames()
+	r.t.Errorf("the rig never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
 }
 
 // publish sends the simulated site's grid power to the broker, and waits for
