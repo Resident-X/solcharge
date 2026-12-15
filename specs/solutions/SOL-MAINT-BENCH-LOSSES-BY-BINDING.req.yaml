@@ -18,11 +18,11 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
-  - target: DEC-VERIFICATION-LEVELS
-    type: justified-by
   - target: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS
     type: depends-on
   - target: SOL-BENCH-COMPARE-AND-RATIO-SWEEP
     type: depends-on
   - target: DEC-MISSED-SURPLUS-UPPER-BOUND
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
