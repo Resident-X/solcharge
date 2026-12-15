@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Resident-X/solcharge/internal/bench"
 	"github.com/Resident-X/solcharge/internal/realdays"
 )
 
@@ -442,7 +446,9 @@ func TestEnergyMovedBetweenBindingsShowsPerBindingAndNotInTheClass(t *testing.T)
 	}
 }
 
-// JRN-TUNE-CONTROL-001.C3 boundary: a per-binding difference exactly at the
+// JRN-TUNE-CONTROL-001.C3, REQ-BENCH-COMPARE-001.C2 (a scenario row of an
+// energy class: at, over and under its tolerance) boundary: a per-binding
+// difference exactly at the
 // class's configured tolerance (200 Wh for energy) reads no change; one just
 // above it reads change, one just below no change.
 func TestPerBindingDifferenceAtTheClassToleranceReadsNoChange(t *testing.T) {
@@ -486,5 +492,257 @@ func TestSecondCandidateIsNamedUnderItsOwnBindingConstraint(t *testing.T) {
 	}
 	if rowOf(t, out, "total", bindB)[5] != "change" {
 		t.Errorf("the total should name the binding too:\n%s", out)
+	}
+}
+
+// recLine is one line of a synthetic site recording.
+type recLine struct {
+	at     time.Time
+	role   string // "site" or "load"
+	name   string
+	origin string
+	value  *float64 // nil is a missing value
+}
+
+func w(v float64) *float64 { return &v }
+
+func (l recLine) json() string {
+	v := "null"
+	if l.value != nil {
+		v = fmt.Sprintf("%g", *l.value)
+	}
+	return fmt.Sprintf(`{"received":%q,"source":null,"role":%q,"name":%q,"origin":%q,"value":%s}`,
+		l.at.UTC().Format(time.RFC3339), l.role, l.name, l.origin, v)
+}
+
+var recStart = time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
+
+const recStep = 30 * time.Second
+
+// siteDay is a synthetic recording of one site: at each step the real load
+// "wallbox" reports its draw (draw(i); nil means it reports a missing value),
+// then the grid reading, which is the site's uncontrolled power (uncontrolled(i):
+// export from the roof, then a stretch of house load) plus that draw.
+func siteDay(draw func(i int) *float64) []recLine {
+	var out []recLine
+	for i := 0; i < 80; i++ {
+		at := recStart.Add(time.Duration(i) * recStep)
+		u := -3500.0
+		if i >= 30 && i < 50 {
+			u = 300
+		}
+		d := draw(i)
+		out = append(out, recLine{at, "load", "wallbox", "real", d})
+		g := u
+		if d != nil {
+			g += *d
+		}
+		out = append(out, recLine{at, "site", "grid", "real", w(g)})
+	}
+	return out
+}
+
+// recordedScores writes lines as one recorded day, runs the tool over it and
+// returns the exit code, its error text and the recorded day's scores as the
+// tool stored them.
+func recordedScores(t *testing.T, lines []recLine) (code int, errs string, scores map[string]float64) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "2027-01-01"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, l := range lines {
+		b.WriteString(l.json() + "\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2027-01-01", "feed.jsonl"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(realdays.Env, dir)
+	f := filepath.Join(t.TempDir(), "scores.json")
+	var o, e bytes.Buffer
+	code = run(append(strings.Fields(shortWindow), "-write="+f), &o, &e)
+	if code != 0 {
+		return code, e.String(), nil
+	}
+	raw, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := bench.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if strings.HasPrefix(r.ID, bench.RecordedPrefix) {
+			return code, e.String(), r.Scores
+		}
+	}
+	t.Fatalf("no recorded row in the stored scores of %s", f)
+	return
+}
+
+func mustScores(t *testing.T, lines []recLine) map[string]float64 {
+	t.Helper()
+	code, errs, s := recordedScores(t, lines)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	return s
+}
+
+// REQ-SITE-RECORDER-001.C1 (replay half), positive: two recordings of the same
+// site, whose recorded load draws differ but whose grid readings keep the same
+// uncontrolled power, are scored identically when the tool runs them as
+// recorded days.
+func TestRecordedDaysOfOneSiteScoreAlikeWhateverTheLoadDrew(t *testing.T) {
+	a := mustScores(t, siteDay(func(i int) *float64 { return w(0) }))
+	b := mustScores(t, siteDay(func(i int) *float64 {
+		if i%7 < 3 {
+			return w(3000)
+		}
+		return w(1200)
+	}))
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("same site, different recorded draws, different scores:\n%v\n%v", a, b)
+	}
+	if a["solar-used-wh"] <= 0 && a["intended-import-wh"] <= 0 && a["unintended-import-wh"] <= 0 {
+		t.Errorf("the control did nothing on the day, so the comparison shows nothing: %v", a)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1 (replay half), near-miss: recordings whose
+// uncontrolled power differs by a single reading are scored differently, so
+// the identical scores above are not the tool ignoring the recording.
+func TestRecordedDaysWithADifferentUncontrolledPowerScoreDifferently(t *testing.T) {
+	base := siteDay(func(i int) *float64 { return w(0) })
+	a := mustScores(t, base)
+	moved := append([]recLine(nil), base...)
+	for i := range moved {
+		if moved[i].role == "site" && moved[i].at.Equal(recStart.Add(35*recStep)) {
+			moved[i].value = w(*moved[i].value - 3800) // the house load drops for the rest of the stretch
+		}
+	}
+	if b := mustScores(t, moved); reflect.DeepEqual(a, b) {
+		t.Errorf("a different uncontrolled power scored alike: %v", a)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C1 (replay half), boundary: a load that never reported
+// a draw leaves the site's uncontrolled power missing, which is scored
+// differently from a load that reported zero.
+func TestLoadThatNeverReportedIsMissingNotZero(t *testing.T) {
+	zero := mustScores(t, siteDay(func(i int) *float64 { return w(0) }))
+	never := mustScores(t, siteDay(func(i int) *float64 { return nil }))
+	if reflect.DeepEqual(zero, never) {
+		t.Errorf("a load with no draw scored as one drawing zero: %v", never)
+	}
+	if never["solar-used-wh"] != 0 || never["intended-import-wh"] != 0 || never["unintended-import-wh"] != 0 {
+		t.Errorf("with the uncontrolled power missing throughout nothing could be controlled, yet %v", never)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2, positive: a grid line moved by one recording step
+// changes the score.
+func TestGridLineMovedByOneStepChangesTheScore(t *testing.T) {
+	base := siteDay(func(i int) *float64 { return w(0) })
+	a := mustScores(t, base)
+	moved := append([]recLine(nil), base...)
+	for i := range moved {
+		if moved[i].role == "site" && moved[i].at.Equal(recStart.Add(30*recStep)) {
+			moved[i].at = moved[i].at.Add(recStep) // the first reading of the house-load stretch comes a step late
+		}
+	}
+	moved = inReceiptOrder(moved)
+	if b := mustScores(t, moved); reflect.DeepEqual(a, b) {
+		t.Errorf("a grid line a step later scored alike: %v", a)
+	}
+}
+
+// inReceiptOrder is lines stably sorted by receipt time, so a moved line sits
+// where its new time puts it and lines at one instant stay in their order.
+func inReceiptOrder(lines []recLine) []recLine {
+	out := append([]recLine(nil), lines...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
+	return out
+}
+
+// REQ-SITE-RECORDER-001.C2, near-miss: a load-draw line moved later, but still
+// before the grid line it nets against (and after the grid line before it),
+// leaves the score unchanged.
+func TestLoadLineMovedLaterBeforeTheSameGridLineLeavesTheScore(t *testing.T) {
+	base := siteDay(func(i int) *float64 {
+		if i >= 40 {
+			return w(2500)
+		}
+		return w(0)
+	})
+	at := func(lead time.Duration) []recLine {
+		var out []recLine
+		for _, l := range base {
+			if l.role == "load" && l.at.Equal(recStart.Add(40*recStep)) {
+				l.at = l.at.Add(-lead) // received this long before the grid line it nets against
+			}
+			out = append(out, l)
+		}
+		return inReceiptOrder(out)
+	}
+	early, late := mustScores(t, at(25*time.Second)), mustScores(t, at(1*time.Second))
+	if !reflect.DeepEqual(early, late) {
+		t.Errorf("a load line moved later within its gap changed the score:\n%v\n%v", early, late)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2, boundary: swapping a load line and a grid line
+// received at the same instant changes the score, since lines at one instant
+// count in file order.
+func TestLoadAndGridLinesAtOneInstantCountInFileOrder(t *testing.T) {
+	draw := func(i int) *float64 {
+		if i >= 20 {
+			return w(4000)
+		}
+		return w(0)
+	}
+	base := siteDay(draw)
+	a := mustScores(t, base)
+	var swapped []recLine
+	for i := 0; i < len(base); i++ {
+		if i+1 < len(base) && base[i].role == "load" && base[i].at.Equal(recStart.Add(20*recStep)) {
+			swapped = append(swapped, base[i+1], base[i])
+			i++
+			continue
+		}
+		swapped = append(swapped, base[i])
+	}
+	if b := mustScores(t, swapped); reflect.DeepEqual(a, b) {
+		t.Errorf("swapping a load line and a grid line at one instant left the score alone: %v", a)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: a recording whose lines are out of receipt order
+// makes the tool fail and name the line.
+func TestRecordingOutOfReceiptOrderIsRefusedNamingTheLine(t *testing.T) {
+	lines := siteDay(func(i int) *float64 { return w(0) })
+	lines[20].at = recStart // line 21 is received long before the line above it
+	code, errs, _ := recordedScores(t, lines)
+	if code == 0 || !strings.Contains(errs, "line 21") {
+		t.Errorf("exit %d, %q: want a failure naming line 21", code, errs)
+	}
+}
+
+// REQ-BENCH-COMPARE-001.C2 (a scenario row of the net-cost score class), positive,
+// near-miss and boundary: run on edited stored scores, a net-cost difference
+// exactly at its tolerance (0.05) and one under it read no change, and one
+// just over it reads change.
+func TestNetCostDifferenceAtItsToleranceReadsNoChange(t *testing.T) {
+	base := edited(t, map[string]float64{"net-cost": 0})
+	for cand, want := range map[float64]string{0.05: "no change", 0.04: "no change", 0.0501: "change", -0.05: "no change", -0.0501: "change"} {
+		code, out, errs := playShort(t, "-baseline-file="+base, "-candidate-file="+edited(t, map[string]float64{"net-cost": cand}))
+		if code != 0 {
+			t.Fatalf("exit %d: %s\n%s", code, errs, out)
+		}
+		if r := rowOf(t, out, "clear-summer/2", "net-cost"); r[5] != want {
+			t.Errorf("a net-cost difference of %v reads %q, want %s (the tolerance is 0.05)", cand, r, want)
+		}
 	}
 }
