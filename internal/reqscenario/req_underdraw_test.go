@@ -54,6 +54,27 @@ func TestRaisesResumeWhenTheLoadDrawsWithinTolerance(t *testing.T) {
 			t.Errorf("a load drawing exactly the tolerance below its command was not raised again")
 		}
 	})
+	// The tolerance is two-sided: a load drawing above its command by up to
+	// the tolerance is within it. Ignore makes the load draw w whatever its
+	// command, so the high edge is reachable exactly.
+	over := func(t *testing.T, extra func(p rs.Params) float64) bool {
+		r, _, now := underdrawn(t, capW)
+		r.Cap(0)
+		r.Ignore(now + extra(r.Params()))
+		before := len(raises(r))
+		r.Run(60 * time.Second)
+		return len(raises(r)) > before
+	}
+	t.Run("boundary-high", func(t *testing.T) {
+		if !over(t, func(p rs.Params) float64 { return p.ToleranceW }) {
+			t.Errorf("a load drawing exactly the tolerance above its command was not raised again")
+		}
+	})
+	t.Run("near-miss-high", func(t *testing.T) {
+		if over(t, func(p rs.Params) float64 { return p.ToleranceW + 1 }) {
+			t.Errorf("raised a load drawing one watt beyond the tolerance above its command")
+		}
+	})
 }
 
 // JRN-SESSION-TARGET-001.C7: a load that draws less than it is offered while
