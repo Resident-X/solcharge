@@ -36,8 +36,8 @@ links:
   - target: SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5
-  fingerprint: 4d63f91fee16e15dba16c31bcc50b0eecd2d6bd0b1154f6ac74ed26b88cbf826
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 3697ba756e4384bc219ac58fdf467c9f26bb2e8edf706da80026896854677b00
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-SYNTHETIC-DAY-PARITY.C2
