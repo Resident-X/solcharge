@@ -2,11 +2,11 @@ id: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C5
 type: criterion
 title: An on/off load's decision names its binding in plain words, including what ends a protection hold
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  Each decision for an on/off load names the binding constraint that set it from the precedence table; while a declared protection holds the load, its reason names that protection and when it ends (the minimum time elapsing, or the stop-limit period rolling over), the reported end time being checked just before the hold ends and just after it has ended, in plain words on the load's published state without identifiers internal to the code or the graph, and after a restart the restored hold is reported the same way. Out of scope: Home Assistant card changes.
+  Each decision for an on/off load names the binding constraint that set it from the precedence table; while a declared protection holds the load, its reason names that protection and when it ends (the minimum time elapsing, or the stop-limit period rolling over), the reported end time being checked just before the hold ends and just after it has ended, in plain words on the load's published state without identifiers internal to the code or the graph, and after a restart the restored hold is reported the same way. Where stale data and a declared protection both hold the load, the reason names the protection and when it ends as well as the stale data. Out of scope: Home Assistant card changes.
 links:
   - target: SOL-MULTI-LOAD-ON-OFF-CONTROLLER
     type: criterion-of
