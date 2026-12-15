@@ -35,6 +35,6 @@ links:
   - target: SOL-MAINT-CITES-VERIFICATION-BOUNDARY
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 779c9f0128bd526169b8fc63025d321c952612642a53e8a4b9e3c3f4f9cf8b02
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 5f982d87a345fb2520c1eee2fc30c3a66f865e7b68fb0ba97414b338a77339b6
   gating_profile: ""
