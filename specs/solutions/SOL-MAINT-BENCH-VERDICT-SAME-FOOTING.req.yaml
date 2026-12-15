@@ -3,9 +3,19 @@ type: deliverable
 category: solution
 title: The benchmark judges every set of days on the same footing, and generated and real days rank candidates alike
 status: active
-version: 1
+version: 2
 text: |
-  Restores JRN-TUNE-CONTROL-001.C4 and the noise rule of REQ-BENCH-COMPARE-001.C2 for sets of different sizes. The benchmark judges whether a candidate differs from the baseline on the same footing for any set of days: the noise allowance for a set's total does not grow with how many days the set holds, and is not widened by days on which the candidate cannot change the score. Generated scenarios and recorded days that show the same loss per day then get the same verdict, so the ranking-agreement check compares like with like. Once fixed, the ranking-agreement journey is walked by a one-off run of the tool over the generated scenarios and the recorded days.
+  Restores JRN-TUNE-CONTROL-001.C4 and the noise rule of REQ-BENCH-COMPARE-001.C2 for sets of different sizes. A set's total is judged by its per-day difference: the total's difference divided by the number of days on which the candidate changes that score, compared with the configured tolerance. A day on which the candidate leaves the score exactly unchanged does not count towards the set, so it cannot widen the allowance. Generated scenarios and recorded days that show the same loss per day then get the same verdict, so the ranking-agreement check compares like with like. Once fixed, the ranking-agreement journey is walked by a one-off run of the tool over the generated scenarios and the recorded days.
+
+  Settled before the build:
+  - The fault is dilution, not scaling. The total is already judged as its difference against the tolerance times the number of scenarios, which equals a per-day comparison, so the number of days alone cannot change a verdict. Days with zero difference still add to that number, so a loss confined to the days where a setting binds falls below noise in a larger set. A flat total tolerance is wrong: it would make the verdict depend on set size.
+  - A day the candidate cannot change is one whose difference for that score is exactly zero. The simulation is deterministic, so a setting that does nothing on a day leaves an identical ledger. Rejected: treating days within tolerance as unchanged, which would make the total stricter than any single day.
+  - The count of changed days is taken per scored row (each plain score, each per-binding score, and net cost at each ratio of the sweep), not once per set. A row with no changed day reads no change.
+  - Placement: extend the one comparison both the generated and recorded sets already share (the total comparison in the benchmark package, `internal/bench`), so the two sets cannot drift apart. Rejected: a second comparison path for recorded days, a root-n scaling (the verdict would still depend on the number of days), a new configuration key.
+  - The report's fixed columns and the stored score file format are unchanged; the per-scenario rule is unchanged (one day has a scale of one).
+  - The comments and the tolerance's documentation that describe the old rule are updated with the change.
+  - The test for the first criterion runs the tool over hand-built score files through its baseline and candidate file options, using the tool's existing test helpers, once for an energy score and once for net cost. The recorded set's total goes through the same comparison.
+  - The recorded-day walk is analysis evidence from a private one-off run, using the recorded days named by the environment; the evidence quotes only the agreement line, never a line naming a recorded day. If a candidate still ranks differently after the fix, the build stops and reports a finding; changing the per-scenario tolerances or the scenario set is out of scope.
 
   Scope boundary: how a set's total is judged against noise, and the walk of the ranking-agreement journey. The per-scenario tolerances and the scenario set itself are unchanged.
 rationale: |
