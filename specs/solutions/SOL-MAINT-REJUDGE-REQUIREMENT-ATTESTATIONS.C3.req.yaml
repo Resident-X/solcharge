@@ -1,0 +1,12 @@
+id: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS.C3
+type: criterion
+title: An attestation with boundary-level proof for every clause stands on that proof
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Every attestation judged to have proof at the outside of the behaviour for every clause either already cites that proof or is replaced by one that does. Scope: attestation evidence only.
+links:
+  - target: SOL-MAINT-REJUDGE-REQUIREMENT-ATTESTATIONS
+    type: criterion-of
