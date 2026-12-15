@@ -88,8 +88,16 @@ type Conditions struct {
 type Config struct {
 	ImportValue, ExportValue float64
 	// Tolerance is the most a per-scenario difference may be and still be no
-	// change, per score name; the total's is this times the scenario count.
+	// change, per score name: the allowed difference for a day that shares
+	// ReferenceSolarWh of solar. The total's is this scaled by the solar the
+	// baseline used on the days the candidate changes that score, relative to
+	// ReferenceSolarWh and never below one day's (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR,
+	// REQ-BENCH-COMPARE-001.C2), so a set's verdict is the share of solar it
+	// loses, whatever its size.
 	Tolerance map[string]float64
+	// ReferenceSolarWh is the solar one reference day shares, in watt-hours:
+	// the scale the total's allowance is measured against.
+	ReferenceSolarWh float64
 	// RatioMin, RatioMax and RatioStep give the import-to-export ratios the
 	// ranking is repeated over, both ends included.
 	RatioMin, RatioMax, RatioStep float64
@@ -97,11 +105,17 @@ type Config struct {
 
 // DefaultConfig is the benchmark's built-in configuration: the reference
 // values are the simulated site's, the tolerances the predecessor's noise
-// (about 0.2 kWh of energy).
+// (about 0.2 kWh of energy). The reference solar is 20 kWh a day: the
+// owner's rule is that a loss of about 8% of solar must read as a change, which
+// needs a reference of at least about 18 kWh, and 20 kWh is within a sunny
+// household day's range. With it the tolerances read as 1% of solar for the
+// energy scores and 5% of solar's export value for net cost. A one-day set with
+// more solar than this gets a total looser than its own day's row.
 func DefaultConfig() Config {
 	return Config{ImportValue: 0.30, ExportValue: 0.05,
-		Tolerance: map[string]float64{Unintended: 200, Intended: 200, Solar: 200, Missed: 200, NetCost: 0.05},
-		RatioMin:  2, RatioMax: 12, RatioStep: 2}
+		Tolerance:        map[string]float64{Unintended: 200, Intended: 200, Solar: 200, Missed: 200, NetCost: 0.05},
+		ReferenceSolarWh: 20000,
+		RatioMin:         2, RatioMax: 12, RatioStep: 2}
 }
 
 // Validate names every problem with the configuration.
@@ -119,6 +133,9 @@ func (c Config) Validate() error {
 		if !contains(Names(), n) {
 			p = append(p, fmt.Sprintf("tolerance names no score %q", n))
 		}
+	}
+	if !(c.ReferenceSolarWh > 0) {
+		p = append(p, "the reference solar per day must be above zero")
 	}
 	if !(c.RatioMin > 0) || c.RatioMax < c.RatioMin || !(c.RatioStep > 0) {
 		p = append(p, "the ratio range needs 0 < min <= max and a step above zero")
@@ -271,7 +288,6 @@ func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
 		}
 	}
 	ratios, ref := c.Ratios(), c.ImportValue/c.ExportValue
-	n := float64(len(pairs))
 	var total [2]Row
 	total[0].Scores, total[1].Scores = map[string]float64{}, map[string]float64{}
 	for _, p := range pairs {
@@ -279,10 +295,10 @@ func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
 			total[0].Scores[name] += p[0].Scores[name]
 			total[1].Scores[name] += p[1].Scores[name]
 		}
-		rep.Rows = append(rep.Rows, rows(p[0], p[1], p[0].ID, 1, c, ratios, ref)...)
+		rep.Rows = append(rep.Rows, rows(p[0], p[1], p[0].ID, daySpan, c, ratios, ref)...)
 	}
 	if len(pairs) > 0 {
-		rep.Rows = append(rep.Rows, rows(total[0], total[1], totalID, n, c, ratios, ref)...)
+		rep.Rows = append(rep.Rows, rows(total[0], total[1], totalID, sharedSolar(pairs, c), c, ratios, ref)...)
 	}
 	return rep
 }
@@ -346,15 +362,62 @@ func hasBindingScores(r Row) bool {
 	return have == want
 }
 
-// rows are one day's (or the total's) rows, tolerance scaled by scale.
-func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref float64) []ReportRow {
+// span is what a row's tolerance is scaled by: per score, and per ratio for
+// net cost.
+type span struct {
+	score func(name string) float64
+	ratio func(ratio float64) float64
+}
+
+// daySpan is one day's span: a scale of one for every row.
+var daySpan = span{
+	score: func(string) float64 { return 1 },
+	ratio: func(float64) float64 { return 1 },
+}
+
+// sharedSolar is a set's span for its total: for each row, zero when no day
+// changes that row's score at all (a difference of exactly zero is a day the
+// candidate cannot change), otherwise the baseline's solar used summed over the
+// days it changes, relative to the configured reference solar, and never less
+// than one day, so the total is judged by the share of solar it loses, whatever
+// the set's size (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR,
+// REQ-BENCH-COMPARE-001.C2, JRN-TUNE-CONTROL-001.C4).
+func sharedSolar(pairs [][2]Row, c Config) span {
+	over := func(changed func(p [2]Row) bool) float64 {
+		wh, any := 0.0, false
+		for _, p := range pairs {
+			if changed(p) {
+				any = true
+				wh += p[0].Scores[Solar]
+			}
+		}
+		if !any {
+			return 0
+		}
+		return math.Max(1, wh/c.ReferenceSolarWh)
+	}
+	return span{
+		score: func(name string) float64 {
+			return over(func(p [2]Row) bool { return p[1].Scores[name]-p[0].Scores[name] != 0 })
+		},
+		ratio: func(ratio float64) float64 {
+			ev := func(x Row) float64 {
+				return netCost(x.Scores[Unintended], x.Scores[Solar], ratio*c.ExportValue, c.ExportValue)
+			}
+			return over(func(p [2]Row) bool { return ev(p[1])-ev(p[0]) != 0 })
+		},
+	}
+}
+
+// rows are one day's (or the total's) rows, tolerance scaled by sp.
+func rows(b, k Row, id string, sp span, c Config, ratios []float64, ref float64) []ReportRow {
 	var out []ReportRow
 	// plain is a score's row: its verdict is change or no change, judged at
 	// the tolerance of the class the score belongs to.
 	plain := func(name, class string) ReportRow {
 		d := k.Scores[name] - b.Scores[name]
 		r := ReportRow{ID: id, Score: name, Baseline: b.Scores[name], Candidate: k.Scores[name], Diff: d, Verdict: Change}
-		if math.Abs(d) <= c.Tolerance[class]*scale {
+		if math.Abs(d) <= c.Tolerance[class]*sp.score(name) {
 			r.Verdict = NoChange
 		}
 		return r
@@ -362,8 +425,8 @@ func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref fl
 	for _, name := range Names() {
 		r := plain(name, name)
 		if name == NetCost {
-			tol := c.Tolerance[name] * scale
 			at := func(ratio float64) string {
+				tol := c.Tolerance[name] * sp.ratio(ratio)
 				ev := func(x Row) float64 {
 					return netCost(x.Scores[Unintended], x.Scores[Solar], ratio*c.ExportValue, c.ExportValue)
 				}

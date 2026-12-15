@@ -1,0 +1,20 @@
+id: EVD-REQ-BENCH-COMPARE-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-BENCH-COMPARE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T11:48:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BENCH-COMPARE-001.C2","synthesised_at":"2026-12-15T11:48:44.438862Z","entries":[{"input_id":"SOL-BENCH-COMPARE-AND-RATIO-SWEEP","kind":"solution","state":"satisfied","status":"active","artifact_version":"63dd0ebccad36bc10a594931828d9c82c8236926"},{"input_id":"SOL-MAINT-BENCH-VERDICT-SAME-FOOTING","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7e526b735eff964f9adda05afacd4ed893019aa"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven by running the benchmark tool on stored score files, not by calling internal functions, and judged by a fresh agent against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY with a refute pass. TestNetCostDifferenceAtItsToleranceReadsNoChange and TestPerBindingDifferenceAtTheClassToleranceReadsNoChange show a per-scenario difference inside or exactly at the configured tolerance reads no change and one just over it reads a change. TestTotalVerdictFollowsTheShareOfSolarLost shows the same for a set's total, whose allowance follows the solar the baseline used on the changed days (DEC-BENCH-TOTAL-NOISE-FOLLOWS-SHARED-SOLAR): within, exactly at and just over the allowance in both signs, across sets of different sizes, with the one-day floor, a candidate that changes nothing, a configured tolerance and reference, and a zero reference refused. TestUnchangedTuningIsNoChangeEverywhere shows a candidate equal to the baseline reads no change on every row. Replaces the attestation written against the rule that scaled a total by the number of scenarios.
+links:
+  - target: REQ-BENCH-COMPARE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
