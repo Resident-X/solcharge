@@ -3,17 +3,19 @@ type: decision
 category: tactical
 title: Build checks run on a GitHub-hosted Linux runner with a darwin/arm64 vet and build; the scheduled full run adds a hosted macOS runner
 status: active
-version: 2
+version: 3
 decided_by: david
 decided_on: "2026-12-13"
 text: |
-  The pull-request checks execute on a GitHub-hosted Linux amd64 runner, the release target, and also vet every package with its tests and build every package for darwin/arm64, the second supported platform (DEC-SUPPORTED-PLATFORMS). The darwin/arm64 tests run in the scheduled full run, on a GitHub-hosted macOS arm64 runner beside the Linux one. No self-hosted runner is used, so no repository code runs on the owner's machines and a maintainer with a fresh clone needs no runner registered. CI runs the same task-file tasks a maintainer runs locally, so any CI result can be reproduced with one command; everything a check needs is installed by the workflow from public sources, and no site data or secret is available to it.
+  The pull-request checks execute on a GitHub-hosted Linux amd64 runner, the release target, and also vet every package with its tests and build every package for darwin/arm64, the second supported platform (DEC-SUPPORTED-PLATFORMS). The darwin/arm64 tests run in the scheduled full run, on a GitHub-hosted macOS arm64 runner beside the Linux one. The clean-host demonstration runs by hand, and on a pull request only when the pull request changes something the release is built from or the demonstration runs: a Go package the binary is built from (not its tests or test data), the module's dependencies, a file the release task copies in or the demonstration mounts, the task file, or the workflows that run it. A pull request that changes only the graph, tests, other documentation or repository tooling cannot change the demonstration's outcome and does not run it; a fast test keeps the path filter equal to what the binary and the release are built from. No self-hosted runner is used, so no repository code runs on the owner's machines and a maintainer with a fresh clone needs no runner registered. CI runs the same task-file tasks a maintainer runs locally, so any CI result can be reproduced with one command; everything a check needs is installed by the workflow from public sources, and no site data or secret is available to it.
 rationale: |
   ## Context
   The repository had no CI and no runner. The staircase repository's self-hosted runner is scoped to that repository and cannot serve this one. The owner chose hosted runners on 2026-12-11, at first running the macOS arm64 job on every pull request. On 2026-12-13 the owner moved the macOS job to the scheduled run only.
 
   ## Trade-offs
   On a private repository macOS minutes cost about ten times Linux minutes, so a macOS job on every pull request roughly doubled to tripled each build's cost for a platform whose failures are rare: the code is pure Go with no C, so a darwin/arm64-only failure needs platform-specific behaviour. Compile errors and vet findings for darwin/arm64 are still caught on every pull request, by a cross-platform vet and build on the Linux runner. A darwin/arm64-only test failure is reported by the next scheduled run instead of on the pull request, which PER-MAINTAINER-001.C5 accepts: a regression in a test no build ran is reported within the configured interval. Hosted runners are slower to start than a warm local runner.
+
+  The clean-host demonstration takes about three and a half hosted-runner minutes, and graph-only pull requests (evidence, attestations, seals) are frequent, so running it on every pull request spent minutes on runs that could not fail differently. A positive path filter can drift from what the release is built from; the guard test turns that drift into a failing build instead of a silently skipped demonstration. Branch protection is not available on the repository's plan, so no check is required; if a required check is ever added, a required check a path filter skips stays pending, so the demonstration would then need a gate job in place of the filter.
 
   ## Reversibility
   Restoring the macOS job on pull requests is one matrix entry. Moving a job to a self-hosted runner changes its runs-on line and needs a guard that keeps fork pull-request code off the host.
