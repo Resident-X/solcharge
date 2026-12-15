@@ -49,6 +49,9 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.entry.fail_safe_after` | How soon its device fail-safe engages. |
 | `sections.commissioning.loads.<load>.entry.fail_safe_confirm_time` | The time allowed to confirm its fail-safe. |
 | `sections.commissioning.loads.<load>.entry.step_a` | The step it is commanded in, in amps. |
+| `sections.commissioning.loads.<load>.entry.response_time` | The response time the load is judged by: the one its entry states, else its device type's. |
+| `sections.commissioning.loads.<load>.entry.resolution` | The resolution the load is judged by, in the unit it is commanded in: the one its entry states, else its device type's. |
+| `sections.commissioning.loads.<load>.entry.floor` | The lowest level it is commanded to run at, in the unit it is commanded in: the one its entry states, else its device type's lowest. |
 | `sections.commissioning.loads.<load>.entry.draw_freshness` | How old a reading of its draw may be. |
 | `sections.commissioning.loads.<load>.entry.draw_min_w` | The lowest plausible draw reading. |
 | `sections.commissioning.loads.<load>.entry.draw_max_w` | The highest plausible draw reading. |
@@ -105,8 +108,10 @@ stands for a load's name.
 
 A pass covers a load while its device type and its reported identity are those
 it had, and every field of `entry` is equal or changed only in the tightening
-direction: a lower `hard_limit_a`, a shorter `fail_safe_after`, tighter
-protections. Any other change withdraws the pass until the check is run again.
+direction: a lower `hard_limit_a`, a shorter `fail_safe_after`, a raised
+`floor`, tighter protections. Any other change withdraws the pass until the
+check is run again, a `response_time` or `resolution` changed in either
+direction and a lowered `floor` included.
 A sweep a limit stopped short of the top of the range still passes; `unreached`
 and each step's `held_back_by` say what was not checked.
 

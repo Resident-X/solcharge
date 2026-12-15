@@ -69,7 +69,11 @@ type Driver struct {
 }
 
 func newDriver(c *Central, l config.Load) *Driver {
-	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password, floorA: l.Declaration.Min,
+	// The charger's own fail-safe level stays the declared lowest level even
+	// when the load states a raised floor: a charger whose floor is higher
+	// draws nothing at that level, so it falls to off, never to more
+	// (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
+	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password, floorA: l.Floor,
 		failSafeA: math.Min(l.Declaration.FailSafe.MaxLevel, l.Declaration.Min), failSafeAfter: l.FailSafeAfter,
 		confirmTime: l.FailSafeConfirmTime}
 	// The tolerated skew is the configured share of the fail-safe time, so a

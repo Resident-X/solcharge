@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOW-DAY-SAME-VERDICT-AT-ONE-PROCESSOR.C1
+type: criterion
+title: The slow full-day test gives the same verdict at any processor count
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The slow full-local-day accounting test gives the same verdict at one processor and at the default processor count, and a daemon that cuts later than the safety check's cap still fails it. Scope: the slow full-local-day test and the simulated site's clock and rigs it runs on, run as separate processes at each setting. Out of scope: the fast accounting-day tests, the per-test budget and the clean-host demonstration.
+links:
+  - target: SOL-MAINT-SLOW-DAY-SAME-VERDICT-AT-ONE-PROCESSOR
+    type: criterion-of

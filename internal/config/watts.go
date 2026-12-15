@@ -49,13 +49,13 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 	var floorW, maxW, stepW, failSafeW float64
 	switch d.Unit {
 	case device.Watts:
-		stepW = d.Resolution
-		floorW = d.Min
+		stepW = l.Resolution
+		floorW = l.Floor
 		maxW = stepDown(math.Min(d.Max, limitA*l.Variant.MinV), stepW)
 		failSafeW = d.FailSafe.MaxLevel
 	default:
 		maxA := stepDown(math.Min(d.Max, limitA), l.StepA)
-		floorW, maxW, stepW = d.Min*v, maxA*v, l.StepA*v
+		floorW, maxW, stepW = l.Floor*v, maxA*v, l.StepA*v
 		failSafeW = d.FailSafe.MaxLevel * v
 	}
 
@@ -87,7 +87,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		Control: continuous.Config{
 			MaxW:          maxW,
 			StepW:         stepW,
-			ResponseTime:  d.ResponseTime,
+			ResponseTime:  l.ResponseTime,
 			ExportMarginW: t.ExportMarginW,
 			HysteresisW:   t.HysteresisA * v,
 			StartTime:     t.StartTime,
@@ -156,7 +156,7 @@ func (in *Installation) DeviceLevel(i int, w float64, reported site.Reading, now
 	l := in.loads[i]
 	const ulp = 1e-9
 	if l.Declaration.Unit == device.Watts {
-		return stepDown(w*(1+ulp), l.Declaration.Resolution)
+		return stepDown(w*(1+ulp), l.Resolution)
 	}
 	return stepDown(w/in.Voltage(i, reported, now)*(1+ulp), l.StepA)
 }

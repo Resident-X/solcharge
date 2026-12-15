@@ -163,9 +163,16 @@ type Entry struct {
 	FailSafeAfter       Duration `json:"fail_safe_after"`
 	FailSafeConfirmTime Duration `json:"fail_safe_confirm_time"`
 	StepA               float64  `json:"step_a"`
-	DrawFreshness       Duration `json:"draw_freshness"`
-	DrawMinW            float64  `json:"draw_min_w"`
-	DrawMaxW            float64  `json:"draw_max_w"`
+	// ResponseTime, Resolution and Floor are the characteristics the load is
+	// judged and commanded by: the ones its entry states, else its device
+	// type's declared ones. Resolution and Floor are in the unit the load is
+	// commanded in.
+	ResponseTime  Duration `json:"response_time"`
+	Resolution    float64  `json:"resolution"`
+	Floor         float64  `json:"floor"`
+	DrawFreshness Duration `json:"draw_freshness"`
+	DrawMinW      float64  `json:"draw_min_w"`
+	DrawMaxW      float64  `json:"draw_max_w"`
 	// Protections are the device protections in force: a minimum on time and
 	// off time, and at most MaxStops stops within StopPeriod (zero for no
 	// limit).
@@ -200,6 +207,7 @@ func EntryOf(l config.Load) Entry {
 	e := Entry{
 		Variant: l.Variant.Name, HardLimitA: l.HardLimitA, FailSafeAfter: Duration(l.FailSafeAfter),
 		FailSafeConfirmTime: Duration(l.FailSafeConfirmTime), StepA: l.StepA,
+		ResponseTime: Duration(l.ResponseTime), Resolution: l.Resolution, Floor: l.Floor,
 		DrawFreshness: Duration(l.Draw.Freshness), DrawMinW: l.Draw.MinW, DrawMaxW: l.Draw.MaxW,
 		MinOn: Duration(l.Protections.MinOn), MinOff: Duration(l.Protections.MinOff),
 		MaxStops: l.Protections.MaxStops, StopPeriod: Duration(l.Protections.StopPeriod),
@@ -215,8 +223,9 @@ func EntryOf(l config.Load) Entry {
 
 // ChangedFrom says, in plain words, what in now is a change from e other than
 // tightening, or "" where every field of e is equal in now or changed only in
-// the tightening direction: a lower hard limit, a shorter fail-safe time, and
-// tighter protections. The comparison is always against e, the values at pass
+// the tightening direction: a lower hard limit, a shorter fail-safe time, a
+// raised floor, and tighter protections. A response time or resolution changed
+// in either direction is a change: it is what the pass saw the device follow. The comparison is always against e, the values at pass
 // time (REQ-COMMISSIONING-VALIDITY-001.C2).
 func (e Entry) ChangedFrom(now Entry) string {
 	switch {
@@ -230,6 +239,12 @@ func (e Entry) ChangedFrom(now Entry) string {
 		return "its time to confirm the fail-safe"
 	case now.StepA != e.StepA:
 		return "its step"
+	case now.ResponseTime != e.ResponseTime:
+		return fmt.Sprintf("its response time, changed from %s to %s", time.Duration(e.ResponseTime), time.Duration(now.ResponseTime))
+	case now.Resolution != e.Resolution:
+		return fmt.Sprintf("its resolution, changed from %g to %g", e.Resolution, now.Resolution)
+	case now.Floor < e.Floor:
+		return fmt.Sprintf("its floor, lowered from %g to %g", e.Floor, now.Floor)
 	case now.DrawFreshness != e.DrawFreshness || now.DrawMinW != e.DrawMinW || now.DrawMaxW != e.DrawMaxW:
 		return "how its draw reading is judged"
 	case now.MinOn < e.MinOn:

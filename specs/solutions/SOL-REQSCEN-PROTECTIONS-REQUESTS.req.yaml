@@ -1,0 +1,78 @@
+id: SOL-REQSCEN-PROTECTIONS-REQUESTS
+type: deliverable
+category: solution
+title: Black-box scenarios for device protections, requests, self-stopped and observed device behaviour, and safety precedence
+status: active
+version: 1
+text: |-
+  Proves the safety precedence, configuration-only safety bounds, device protections across input sequences and restarts, stop counting, refused reductions, request promptness, self-stopped loads and observed-only-tightens clauses with positive, near-miss and boundary scenarios at the load's received command.
+links:
+  - target: TSK-REQUIREMENT-SCENARIOS.C1
+    type: derives-from
+  - target: TSK-REQUIREMENT-SCENARIOS.C3
+    type: derives-from
+  - target: OBL-SAFETY-001.C6
+    type: targets
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-LEVELS
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-INSTALLATION-CONFIG-STRICT-YAML
+    type: justified-by
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+  - target: DEF-HARD-LIMIT
+    type: uses-term
+  - target: DEF-INSTALLATION-CONFIGURATION
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-SESSION
+    type: uses-term
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: OBL-SAFETY-001.C3
+    type: targets
+  - target: OBL-SAFETY-001.C15
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
+    type: targets
+  - target: REQ-REFUSED-REDUCTION-001.C1
+    type: targets
+  - target: REQ-REQUEST-PROMPTNESS-001.C2
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C1
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: targets
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+    type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-REQSCEN-PROTECTIONS-REQUESTS.C1
+    class: whole-set
+  - answered_by: DEC-REQUIREMENT-SCENARIO-HARNESS
+    class: existing-capability
+interfaces:
+  - internal/core core.go retry, gate and reports
+  - internal/core/protect protection record
+  - internal/load/gate.go command gate
+  - internal/load/restart_test.go restart behaviour
+  - internal/core/safetycheck independent safety check
+locus:
+  - marking: created
+    ref: internal/reqscenario protection, request, self-stop, observed-behaviour and precedence scenario files (one per requirement), with seeded random input sequences across restarts
+plan_provenance:
+  approved_plan_id: PLAN-TSK-REQUIREMENT-SCENARIOS-3LEAF-001
+  target: TSK-REQUIREMENT-SCENARIOS

@@ -134,8 +134,17 @@ type Load struct {
 	// FailSafeConfirmTime is how long the system allows to confirm the
 	// load's device fail-safe is armed.
 	FailSafeConfirmTime time.Duration
+	// ResponseTime, Resolution and Floor are the characteristics of the
+	// installed device as the load is judged and commanded by: the ones the
+	// load's entry states, else its device type's declared ones
+	// (JRN-CONFIGURE-SITE-001.C8). Resolution and Floor are in the unit the
+	// load is commanded in, amps or watts. They are resolved once, where the
+	// file is read.
+	ResponseTime time.Duration
+	Resolution   float64
+	Floor        float64
 	// StepA is the step the load is commanded in, a whole multiple of its
-	// declared resolution (amp-commanded loads only).
+	// resolution (amp-commanded loads only).
 	StepA float64
 	// FailSafeAfter is how soon the device fail-safe engages: the declared
 	// time, or a shorter one the file sets.
@@ -165,6 +174,17 @@ const (
 	PauseHoldFloor PauseMethod = "hold-floor"
 )
 
+// Simulation is the simulated site the simulation mode runs
+// (DEC-ONE-SIMULATED-SITE).
+type Simulation struct {
+	// MeterInterval is how often the simulated site's meter reads.
+	MeterInterval time.Duration
+}
+
+// DefaultMeterInterval is how often the simulated site's meter reads where the
+// file does not say.
+const DefaultMeterInterval = 5 * time.Second
+
 // OCPP is where the system's OCPP central system listens for chargers.
 type OCPP struct {
 	// Listen is the address and port it listens on, as host:port; an empty
@@ -185,6 +205,7 @@ type Installation struct {
 	loads  []Load
 	tuning Tuning
 	policy Policy
+	sim    Simulation
 	// stateDir is the directory the one state file is kept in.
 	stateDir string
 	// accepted is set only by [Parse] on a configuration with no problem, so
@@ -205,6 +226,9 @@ func (in *Installation) Site() Site { return in.site }
 
 // OCPP is where the OCPP central system listens for the chargers.
 func (in *Installation) OCPP() OCPP { return in.ocpp }
+
+// Simulation is the simulated site's setting, for the simulation mode.
+func (in *Installation) Simulation() Simulation { return in.sim }
 
 // Policy is the standing policy the installation starts from.
 func (in *Installation) Policy() Policy { return in.policy }
@@ -273,7 +297,8 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy"}
+	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation"}
+	simKeys     = []string{"meter_interval"}
 	ocppKeys    = []string{"listen"}
 	policyKeys  = []string{"battery_threshold_pct"}
 	batteryKeys = []string{"power", "state_of_charge"}
@@ -283,7 +308,8 @@ var (
 	sourceKeys  = []string{"topic", "field", "unit", "scale", "sign"}
 	bindingKeys = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	loadKeys    = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
-		"charge_point_id", "password", "pause_method"}
+		"charge_point_id", "password", "pause_method",
+		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
 
@@ -356,6 +382,7 @@ func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)
 	}
 	in.policy = readPolicy(top, in.site)
 	in.stateDir = readStateDir(top)
+	in.sim = readSimulation(top)
 	in.loads = f.readLoads(top, reg)
 	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)
 	if rep := r.sorted(); len(rep) > 0 {
@@ -701,7 +728,9 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 	} else if !s.has("variant") {
 		s.missing("variant", fmt.Sprintf("choose the variant of device type %s that is installed (%s)", decl.Type, variantNames(decl)))
 	}
-	l.StepA = readStep(s, decl)
+	readCharacteristics(s, decl, &l)
+	l.StepA = readStep(s, l)
+	readFloor(s, decl, &l)
 	l.FailSafeAfter = decl.FailSafe.After
 	if d, ok := s.duration("fail_safe_after", false); ok {
 		if d > decl.FailSafe.After {
@@ -769,27 +798,110 @@ func variantNames(d device.Declaration) string {
 	return strings.Join(ns, ", ")
 }
 
+// unitKeys are the keys in which a load states a value in the unit it is
+// commanded in, and the keys of the other unit, which it may not use.
+func unitKeys(d device.Declaration, name string) (key, other string) {
+	if d.Unit == device.Watts {
+		return name + "_w", name + "_a"
+	}
+	return name + "_a", name + "_w"
+}
+
+// readCharacteristics reads what the load's entry states of its installed
+// device: how quickly it responds and how finely it is commanded. Each may be
+// slower or faster, coarser or finer than the device type declares, so the
+// declaration holds only what every device of the type shares
+// (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES); one the entry leaves
+// out is the declared one. A resolution is written in the load's command unit;
+// the key of the other unit is refused, naming the key.
+func readCharacteristics(s *section, d device.Declaration, l *Load) {
+	l.ResponseTime = d.ResponseTime
+	if t, ok := s.duration("response_time", false); ok {
+		l.ResponseTime = t
+	}
+	l.Resolution = d.Resolution
+	key, other := unitKeys(d, "resolution")
+	if s.has(other) {
+		s.r.add(s.vals[other], join(s.path, other), "device type %s is commanded in %s; state the resolution as %s", d.Type, d.Unit, key)
+	}
+	if x, ok := s.atLeast(key, 0, true); ok {
+		l.Resolution = x
+	}
+}
+
+// readFloor reads the floor the load's entry raises above its device type's
+// declared minimum, in the load's command unit, and gives the load its floor:
+// the stated one, else the declared minimum. A floor only tightens, so one
+// below the declared minimum is refused, as is one above the load's hard limit
+// or off the load's step (JRN-CONFIGURE-SITE-001.C8,
+// DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES).
+func readFloor(s *section, d device.Declaration, l *Load) {
+	l.Floor = d.Min
+	key, other := unitKeys(d, "floor")
+	if s.has(other) {
+		s.r.add(s.vals[other], join(s.path, other), "device type %s is commanded in %s; state the floor as %s", d.Type, d.Unit, key)
+	}
+	x, ok := s.atLeast(key, 0, true)
+	if !ok {
+		return
+	}
+	where := join(s.path, key)
+	step := l.StepA
+	if d.Unit == device.Watts {
+		step = l.Resolution
+	}
+	switch k := x / step; {
+	case x < d.Min:
+		s.r.add(s.vals[key], where, "%v %s is below the lowest the device type %s declares, %v %s; a floor may only be raised", x, d.Unit, d.Type, d.Min, d.Unit)
+	case l.floorAboveHardLimit(x):
+		s.r.add(s.vals[key], where, "%v %s is above the load's hard limit, %v A; the load could never run", x, d.Unit, l.HardLimitA)
+	case step > 0 && math.Abs(k-math.Round(k)) > 1e-9:
+		s.r.add(s.vals[key], where, "%v %s is off the load's step: it must be a whole multiple of %v %s", x, d.Unit, step, d.Unit)
+	default:
+		l.Floor = x
+	}
+}
+
+// floorAboveHardLimit reports whether a floor of x, in the load's command unit,
+// is more current than the load's hard limit allows; a load known only in
+// watts is counted at the lowest plausible voltage of its variant, so its
+// current is never undercounted.
+func (l Load) floorAboveHardLimit(x float64) bool {
+	if l.HardLimitA <= 0 {
+		return false // a limit left out: named where it is read
+	}
+	a := x
+	if l.Declaration.Unit == device.Watts {
+		if l.Variant.MinV <= 0 {
+			return false
+		}
+		a = x / l.Variant.MinV
+	}
+	return a > l.HardLimitA
+}
+
 // readStep reads the step an amp-commanded load is commanded in. A zero step
 // could never command the load (REQ-CONFIG-REFUSED-001.C4); a step that is
-// not a whole multiple of the declared resolution cannot be commanded.
-func readStep(s *section, d device.Declaration) float64 {
+// not a whole multiple of the load's resolution cannot be commanded.
+func readStep(s *section, l Load) float64 {
+	d := l.Declaration
 	if d.Unit != device.Amps {
 		if s.has("step_a") {
 			s.r.add(s.vals["step_a"], join(s.path, "step_a"), "device type %s is commanded in watts, so it has no step in amps", d.Type)
 		}
 		return 0
 	}
-	step := d.Resolution
+	step := l.Resolution
 	x, ok := s.atLeast("step_a", 0, false)
 	if !ok {
 		return step
 	}
 	where := join(s.path, "step_a")
-	switch k := x / d.Resolution; {
+	switch k := x / l.Resolution; {
 	case x == 0:
 		s.r.add(s.vals["step_a"], where, "can never run the load: a step of 0 A could never command it to any level")
 	case math.Abs(k-math.Round(k)) > 1e-9:
-		s.r.add(s.vals["step_a"], where, "%v is out of range: it must be a whole multiple of the device type's resolution, %v A", x, d.Resolution)
+		s.r.add(s.vals["step_a"], where, "%v is out of range: it must be a whole multiple of the load's resolution, %v A", x, l.Resolution)
 	default:
 		step = x
 	}
@@ -798,7 +910,7 @@ func readStep(s *section, d device.Declaration) float64 {
 
 // readProtections reads the file's tightening of the declared device
 // protections. A value that would loosen one is refused
-// (DEC-DEVICE-FACTS-FROM-DECLARATION, OBL-SAFETY-001.C3).
+// (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES, OBL-SAFETY-001.C3).
 func readProtections(s *section, decl *protect.Declared) protect.Declared {
 	p := *decl
 	loosen := func(key string, declared any) {
@@ -856,11 +968,11 @@ func (f *file) checkRunnable(s *section, l Load) {
 	}
 	// The floor in amps; for a load known only in watts, at the lowest
 	// plausible voltage, the most current it can draw at its floor.
-	floorA := d.Min
+	floorA := l.Floor
 	if d.Unit == device.Watts {
 		floorA = math.NaN()
 		if v.MinV > 0 {
-			floorA = d.Min / v.MinV
+			floorA = l.Floor / v.MinV
 		}
 	}
 	if l.HardLimitA > 0 && l.HardLimitA < floorA {
@@ -877,9 +989,9 @@ func (f *file) checkRunnable(s *section, l Load) {
 		// allows, so it is judged where it is greatest: the highest voltage
 		// for a load commanded in amps; a load commanded in watts draws its
 		// floor in watts at any voltage.
-		floorW := d.Min
+		floorW := l.Floor
 		if d.Unit != device.Watts {
-			floorW = d.Min * v.MaxV
+			floorW = l.Floor * v.MaxV
 		}
 		if v.MaxV > 0 && b.MaxW < floorW {
 			neverAt(s, "draw.plausible.max_w", s.vals["draw"], "%v W is below the load's draw at its floor at the variant's highest voltage (%.4g W), so a reading of it running is not plausible at every voltage", b.MaxW, floorW)
@@ -889,8 +1001,8 @@ func (f *file) checkRunnable(s *section, l Load) {
 	if t.LossBound <= t.ReportInterval {
 		neverAt(f.tuning, "loss_bound", f.tuning.vals["loss_bound"], "%s is not longer than the load's reporting interval (tuning.report_interval, %s), so the load would count as lost between its reports", t.LossBound, t.ReportInterval)
 	}
-	if see := d.ResponseTime + t.ReportInterval; l.FailSafeAfter > 0 && l.FailSafeAfter <= see {
-		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "the device fail-safe would engage after %s, before the load can be seen to follow a command (its response time %s plus its reporting interval, tuning.report_interval, %s), so it could never be seen to leave its fail-safe", l.FailSafeAfter, d.ResponseTime, t.ReportInterval)
+	if see := l.ResponseTime + t.ReportInterval; l.FailSafeAfter > 0 && l.FailSafeAfter <= see {
+		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "the device fail-safe would engage after %s, before the load can be seen to follow a command (its response time %s plus its reporting interval, tuning.report_interval, %s), so it could never be seen to leave its fail-safe", l.FailSafeAfter, l.ResponseTime, t.ReportInterval)
 	}
 	// A charger's command lapses to its fail-safe the fail-safe time less the
 	// tolerated clock skew after it is sent, given to the charger in whole
@@ -964,10 +1076,10 @@ func place(sec *section, key, what string, a float64) string {
 func (f *file) stepPlace(s *section, l Load) string {
 	d := l.Declaration
 	if d.Unit == device.Watts {
-		return fmt.Sprintf("its step of %v W (device type %s's resolution)", d.Resolution, d.Type)
+		return fmt.Sprintf("its step of %v W (its resolution)", l.Resolution)
 	}
 	if s.vals["step_a"] == nil {
-		return fmt.Sprintf("its step of %v A (device type %s's resolution; %s not set)", l.StepA, d.Type, join(s.path, "step_a"))
+		return fmt.Sprintf("its step of %v A (its resolution; %s not set)", l.StepA, join(s.path, "step_a"))
 	}
 	return place(s, "step_a", "its step", l.StepA)
 }
@@ -1004,6 +1116,18 @@ func readCharger(s *section, l *Load) {
 	if m, ok := s.oneOf("pause_method", string(PauseZeroLimit), string(PauseHoldFloor)); ok {
 		l.PauseMethod = PauseMethod(m)
 	}
+}
+
+// readSimulation reads the optional simulated-site section: how often its meter
+// reads, [DefaultMeterInterval] where not set. A value that is not positive is
+// refused.
+func readSimulation(top *section) Simulation {
+	sim := Simulation{MeterInterval: DefaultMeterInterval}
+	s := top.sub("simulation", simKeys)
+	if d, ok := s.duration("meter_interval", false); ok {
+		sim.MeterInterval = d
+	}
+	return sim
 }
 
 // readStateDir reads the directory the one state file is kept in. It has no

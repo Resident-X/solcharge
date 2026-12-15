@@ -1,0 +1,12 @@
+id: SOL-REQSCEN-HARNESS-SURPLUS-START.C2
+type: criterion
+title: Freshness and sustained-surplus clauses have positive, near-miss and boundary scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each clause of REQ-FRESHNESS-001.C1 (a source whose clock is wrong by any amount yields the same fresh or stale verdict at the same moments as one whose clock is correct), REQ-FRESHNESS-001.C3 (a source that reports itself available but sends no readings is stale once the configured freshness bound has passed since its last reading), REQ-SUSTAINED-SURPLUS-001.C1 (surplus seen before site measurements went stale counts toward no raise or start after fresh measurements return) and REQ-SUSTAINED-SURPLUS-001.C2 (a gap between consecutive fresh site measurements longer than the configured bound ends the run) is asserted by a passing positive case, a passing near-miss case in which the condition falls just short and the behaviour does not follow, and a passing boundary case at the configured threshold read from the harness's configuration, which pins whether the threshold itself counts; a criterion with several clauses is split by clause, each driven only through the decision boundary (readings and requests in, the command the load actually receives after the gate, binding, conditions and reports out), for one load, in virtual time, on synthetic data. Out of scope: freshness of a load's own report as a lost-link judgement, which belongs to the protections and requests scenarios. A clause with no configured threshold takes as its boundary case the input nearest the one at which its stated condition begins to hold.
+links:
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: criterion-of

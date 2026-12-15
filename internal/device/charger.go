@@ -7,13 +7,28 @@ import (
 )
 
 // Charger is the declaration of an electric-vehicle charger driven over OCPP
-// by the compiled charger driver. It is commanded in current, between the
-// lowest current a vehicle accepts and the most a charger of its class
-// delivers, in steps of half an amp. It declares no device protections. Its
-// fail-safe, which its driver installs, falls back to the floor once the
-// system has not refreshed its control for five minutes. It runs single phase
-// (a three-phase variant is later work), at a nominal 230 V, and a reported
-// voltage outside 180–270 V is not believed.
+// by the compiled charger driver. It holds only what every charger of the type
+// shares (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES,
+// REQ-DEVICE-DECLARATION-001.C3); a site states the characteristics of the
+// charger it has (its response time, resolution and floor) in its
+// installation configuration, and its hard limit bounds what its circuit
+// allows. The ground of each value:
+//   - Min, the floor: 6 A, the lowest current the signalling standard
+//     (IEC 61851-1 pilot signalling) defines a vehicle may be offered.
+//   - Max: 80 A, the highest current that signalling can express, so no charger
+//     of the type is refused for its size; the load's required hard limit bounds
+//     it to its circuit.
+//   - Resolution, ResponseTime: defaults, not properties every charger shares
+//     (half an amp and ten seconds, the values the system was first built
+//     against); the installation restates them for the charger it has, and
+//     commissioning confirms them.
+//   - FailSafe: the driver installs a default charging limit at the floor on
+//     every connection (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM), which lapses
+//     in five minutes.
+//   - Variants: a single phase at 230 V nominal, plausible 180-270 V, by the
+//     driver, which has no multi-phase variant yet.
+//
+// It declares no device protections. Its commands are in current.
 var Charger = Declaration{
 	Type:         "ocpp-charger",
 	Source:       CompiledDriver,
@@ -21,7 +36,7 @@ var Charger = Declaration{
 	Shape:        Continuous,
 	Unit:         Amps,
 	Min:          6,
-	Max:          32,
+	Max:          80,
 	Resolution:   0.5,
 	ResponseTime: 10 * time.Second,
 	Protections:  &protect.Declared{},

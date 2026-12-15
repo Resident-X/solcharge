@@ -327,7 +327,7 @@ func wattHeater() device.Declaration {
 	return d
 }
 
-// DEC-DEVICE-FACTS-FROM-DECLARATION, OBL-SAFETY-001.C3: a value that tightens
+// DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES, OBL-SAFETY-001.C3: a value that tightens
 // a declared protection is accepted and used; one that would loosen it is
 // refused and named. The declared fail-safe may be shortened, never lengthened.
 func TestProtectionsTightenNeverLoosen(t *testing.T) {
@@ -496,8 +496,8 @@ func TestTuningZeroRefusedWhereItNeverRuns(t *testing.T) {
 // device type declares, and is refused, saying the most the device can draw.
 // The site's hard limit is not a device's and may exceed it.
 func TestLoadLimitNoLooserThanDevice(t *testing.T) {
-	refused(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 40\n"),
-		[2]string{"loads[0].hard_limit_a", "can draw at most 32 A; set the limit to 32 A or less"})
+	refused(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 90\n", "  hard_limit_a: 40\n", "  hard_limit_a: 100\n"),
+		[2]string{"loads[0].hard_limit_a", "can draw at most 80 A; set the limit to 80 A or less"})
 	in := accepted(t, edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 32\n", "  hard_limit_a: 40\n", "  hard_limit_a: 63\n"))
 	if got := in.CoreConfig(0, nominal, t0).Control.MaxW; got != 32*230 {
 		t.Errorf("maximum %g W, want 32 A at 230 V", got)

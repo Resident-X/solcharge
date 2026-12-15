@@ -221,11 +221,10 @@ func TestSimulateCommissionsEachSimulatedCharger(t *testing.T) {
 			settle()
 		}
 	}
-	was, wasSim, wasClock, wasEvery, wasStop := startSimulators, simulated, runClock, meterEvery, stopped
+	was, wasSim, wasClock, wasStop := startSimulators, simulated, runClock, stopped
 	defer func() {
-		startSimulators, simulated, runClock, meterEvery, stopped = was, wasSim, wasClock, wasEvery, wasStop
+		startSimulators, simulated, runClock, stopped = was, wasSim, wasClock, wasStop
 	}()
-	meterEvery = 5 * time.Second
 	runClock = func() (clock.Clock, func(time.Duration)) { return vclk, advance }
 	simulated = func(c *simcp.ChargePoint) { cp = c }
 	stopped = func() { advance(10 * time.Minute) }
