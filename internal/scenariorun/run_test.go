@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/realdays"
 	"github.com/Resident-X/solcharge/internal/scenario"
 	"github.com/Resident-X/solcharge/internal/scenariorun"
 )
@@ -184,5 +185,55 @@ func TestRunUnderTuningValues(t *testing.T) {
 	}
 	if tuned.Ledger.Site.Total == base.Ledger.Site.Total {
 		t.Error("tuning the control left the ledger unchanged")
+	}
+}
+
+func recordedGrid(from time.Time, n int, w func(i int) float64) []realdays.Measurement {
+	var ms []realdays.Measurement
+	for i := 0; i <= n; i++ {
+		at := from.Add(time.Duration(i) * scenariorun.MeterEvery)
+		ms = append(ms, realdays.Measurement{Received: at, Source: at, Role: realdays.RoleSite, Name: realdays.NameGrid,
+			Origin: realdays.OriginReal, Value: w(i)})
+	}
+	return ms
+}
+
+// JRN-TUNE-CONTROL-001.C4: a recorded day plays from its first measurement to
+// its last on the one simulated site with the real core: it decides, the car
+// uses the exported solar, and the tuning changes the ledger.
+func TestRunRecordedPlaysTheDayAndHonoursTuning(t *testing.T) {
+	ms := recordedGrid(time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC), 2*360, func(int) float64 { return -5000 })
+	r, err := scenariorun.RunRecordedTuned(ms, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.End.Sub(r.Start); got != 2*time.Hour {
+		t.Errorf("the run lasted %s, want the recording's two hours", got)
+	}
+	if r.Decisions < 360 {
+		t.Errorf("only %d decisions for %d measurements", r.Decisions, len(ms))
+	}
+	if r.Ledger.Site.Total.SolarWh <= 0 {
+		t.Errorf("the car used no solar from five kilowatts of export: %+v", r.Ledger.Site.Total)
+	}
+	tuned, err := scenariorun.RunRecordedTuned(ms, map[string]string{"export_margin_w": "4000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tuned.Ledger.Site.Total == r.Ledger.Site.Total {
+		t.Error("tuning the control left the recorded day's ledger unchanged")
+	}
+	if _, err := scenariorun.RunRecordedTuned(ms, map[string]string{"no_such_key": "1"}); err == nil {
+		t.Error("an unknown tuning key was accepted")
+	}
+}
+
+// A recording with no measurement, or none spanning time, cannot be played.
+func TestRunRecordedRefusesAnEmptyDay(t *testing.T) {
+	if _, err := scenariorun.RunRecordedTuned(nil, nil); err == nil {
+		t.Error("an empty day was played")
+	}
+	if _, err := scenariorun.RunRecordedTuned(recordedGrid(time.Unix(1798761600, 0), 0, func(int) float64 { return 0 }), nil); err == nil {
+		t.Error("a day spanning no time was played")
 	}
 }

@@ -152,6 +152,9 @@ type ReportRow struct {
 	ID, Score                 string
 	Baseline, Candidate, Diff float64
 	Verdict                   string
+	// Outcome is a net-cost row's ranking at the reference values: better,
+	// worse or tie within tolerance; empty on any other score.
+	Outcome string
 	// Flipped are the ratios at which the net-cost ranking differs from the
 	// reference's; only a net-cost row has any.
 	Flipped []Flip
@@ -171,6 +174,8 @@ type Stale struct{ ID, Reason string }
 type Report struct {
 	Rows  []ReportRow
 	Stale []Stale
+	// TotalID is the identifier the total's rows carry.
+	TotalID string
 }
 
 // Compare reports the candidate against the baseline for every score of every
@@ -181,7 +186,14 @@ type Report struct {
 // is stale and never compared
 // (DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES).
 func Compare(baseline, candidate []Row, c Config) Report {
-	var rep Report
+	return CompareTotal(baseline, candidate, c, "total")
+}
+
+// CompareTotal is [Compare] with the total's rows under the given identifier,
+// so two sets of days (generated and recorded) are compared apart and their
+// totals never mix.
+func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
+	rep := Report{TotalID: totalID}
 	base, dupB := index(baseline)
 	cands, dupC := index(candidate)
 	for _, id := range dupB {
@@ -224,7 +236,7 @@ func Compare(baseline, candidate []Row, c Config) Report {
 		rep.Rows = append(rep.Rows, rows(p[0], p[1], p[0].ID, 1, c, ratios, ref)...)
 	}
 	if len(pairs) > 0 {
-		rep.Rows = append(rep.Rows, rows(total[0], total[1], "total", n, c, ratios, ref)...)
+		rep.Rows = append(rep.Rows, rows(total[0], total[1], totalID, n, c, ratios, ref)...)
 	}
 	return rep
 }
@@ -280,6 +292,7 @@ func rows(b, k Row, id string, scale float64, c Config, ratios []float64, ref fl
 				return outcome(ev(k)-ev(b), tol)
 			}
 			want := at(ref)
+			r.Outcome = want
 			for _, ratio := range ratios {
 				if got := at(ratio); got != want {
 					r.Flipped = append(r.Flipped, Flip{ratio, got, want})
@@ -319,4 +332,70 @@ func num(v float64) string {
 		v = 0 // no negative zero
 	}
 	return strconv.FormatFloat(v, 'f', 3, 64)
+}
+
+// Agreement is whether recorded days rank a change the way generated days do
+// (JRN-TUNE-CONTROL-001.C4): the net-cost outcome of the recorded total
+// against the generated total's.
+type Agreement struct {
+	// Judged is false when either report holds no total, so there is no
+	// ranking to compare.
+	Judged bool
+	// Agree is whether the two totals' outcomes are equal.
+	Agree bool
+	// Generated and Recorded are the totals' net-cost outcomes (better, worse
+	// or tie).
+	Generated, Recorded string
+	// Differing are the recorded days whose own outcome differs from the
+	// generated total's, in report order.
+	Differing []DayOutcome
+}
+
+// DayOutcome is one recorded day's net-cost outcome.
+type DayOutcome struct{ ID, Outcome string }
+
+// Judge compares the generated report's total net-cost outcome with the
+// recorded report's and lists the recorded days that rank otherwise. It is
+// pure.
+func Judge(generated, recorded Report) Agreement {
+	var a Agreement
+	find := func(r Report, id string) (string, bool) {
+		for _, x := range r.Rows {
+			if x.ID == id && x.Score == NetCost {
+				return x.Outcome, true
+			}
+		}
+		return "", false
+	}
+	g, okG := find(generated, generated.TotalID)
+	rc, okR := find(recorded, recorded.TotalID)
+	if !okG || !okR {
+		return a
+	}
+	a.Judged, a.Generated, a.Recorded, a.Agree = true, g, rc, g == rc
+	for _, x := range recorded.Rows {
+		if x.Score == NetCost && x.ID != recorded.TotalID && x.Outcome != g {
+			a.Differing = append(a.Differing, DayOutcome{x.ID, x.Outcome})
+		}
+	}
+	return a
+}
+
+// Text is the agreement as tab-separated lines: agree, or ranking differs
+// naming both outcomes, then one line per recorded day that ranks otherwise
+// than the generated total.
+func (a Agreement) Text() string {
+	var b strings.Builder
+	switch {
+	case !a.Judged:
+		b.WriteString("real and generated days\tnot judged\ta total is missing\n")
+	case a.Agree:
+		fmt.Fprintf(&b, "real and generated days\tagree\tnet cost: %s\n", a.Generated)
+	default:
+		fmt.Fprintf(&b, "real and generated days\t%s\tgenerated: %s\trecorded: %s\n", RankingFlips, a.Generated, a.Recorded)
+	}
+	for _, d := range a.Differing {
+		fmt.Fprintf(&b, "recorded day differs\t%s\t%s\t(generated total: %s)\n", d.ID, d.Outcome, a.Generated)
+	}
+	return b.String()
 }

@@ -150,3 +150,24 @@ func TestDaysRefusesWhatItCannotRead(t *testing.T) {
 		t.Error("a location that does not exist gave no error")
 	}
 }
+
+// JRN-TUNE-CONTROL-001.C4: a day's measurements come in either form: an
+// export-form sample is one real grid measurement received at its own time, a
+// missing grid sample is no measurement, and a recording's are as recorded.
+func TestDayMeasurementsInEitherForm(t *testing.T) {
+	t0 := time.Unix(1798761600, 0)
+	d := NewDay("d/feed", []Sample{{At: t0, GridW: -100}, {At: t0.Add(time.Minute), GridW: math.NaN(), SolarW: 5},
+		{At: t0.Add(2 * time.Minute), GridW: 50}})
+	ms := d.Measurements()
+	if len(ms) != 2 {
+		t.Fatalf("%d measurements, want the two with grid power", len(ms))
+	}
+	m := ms[1]
+	if !m.Received.Equal(t0.Add(2*time.Minute)) || !m.Source.Equal(m.Received) || m.Role != RoleSite || m.Name != NameGrid || m.Origin != OriginReal || m.Value != 50 {
+		t.Errorf("export sample as a measurement: %+v", m)
+	}
+	rec := []Measurement{{Received: t0, Role: RoleLoad, Name: "car", Origin: OriginSimulated, Value: 3}}
+	if got := (Day{Name: "r", Recording: rec}).Measurements(); len(got) != 1 || got[0] != rec[0] {
+		t.Errorf("recording as recorded: %+v", got)
+	}
+}

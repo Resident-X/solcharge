@@ -80,6 +80,25 @@ func (d Day) Samples() ([]Sample, error) {
 	return d.samples, nil
 }
 
+// Measurements is the day's measurements in either form, in order of receipt:
+// a recording day's as recorded, an export-form day's as one real grid
+// measurement per sample that holds grid power, received at the sample's own
+// time and stamped with it. A sample with no grid power is no measurement,
+// never a zero.
+func (d Day) Measurements() []Measurement {
+	if d.Recording != nil {
+		return d.Recording
+	}
+	var out []Measurement
+	for _, s := range d.samples {
+		if math.IsNaN(s.GridW) {
+			continue
+		}
+		out = append(out, Measurement{Received: s.At, Source: s.At, Role: RoleSite, Name: NameGrid, Origin: OriginReal, Value: s.GridW})
+	}
+	return out
+}
+
 // Days lists and reads every recorded day in dir, in name order. It is an
 // error, naming the file, when a feed file is not in the home-automation
 // export format or cannot be read, and an error when dir holds no feed file.

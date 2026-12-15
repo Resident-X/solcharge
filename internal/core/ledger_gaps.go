@@ -262,7 +262,7 @@ func (l *Ledger) settleResidual(ld LedgerLoad, m *Meter, g float64, now, dayStar
 func (l *Ledger) addImport(name string, intendedWh, unintendedWh float64, binding Binding, today float64) {
 	e := Classes{IntendedWh: intendedWh, UnintendedWh: unintendedWh}
 	loss := Losses{UnintendedByBinding: map[Binding]float64{binding: unintendedWh}, MissedByBinding: map[Binding]float64{}}
-	l.add(name, e, loss, today)
+	l.add(name, e, loss, 0, today) // a gap has no paired battery reading, so no battery share
 }
 
 // report adds an interval no meter could cover, newest last, keeping the
