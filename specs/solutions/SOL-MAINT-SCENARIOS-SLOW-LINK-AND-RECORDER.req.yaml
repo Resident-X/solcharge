@@ -3,11 +3,24 @@ type: deliverable
 category: solution
 title: A slow or failing home-automation link never delays a decision, proven at the outside of the behaviour
 status: active
-version: 1
+version: 2
 text: |
-  Restores the home-automation-link half of the criterion that decisions continue on time when the link or persistent storage is slow or failing: a blocked, a slow and a failing link are proven at the decision boundary to leave decision times, bindings and commands identical to a run with a healthy link, and the site recorder's storage is either proven the same way or stated as outside persistent storage for this criterion.
+  Restores the home-automation-link half of the criterion that decisions continue on time when the link or persistent storage is slow or failing, and proves the site recorder's storage the same way: a blocked, a slow and a failing link, and an unwritable, a blocked and a failing recording location, are each shown at the decision boundary to leave decision times, bindings and commands identical to a run with a healthy link and recorder.
 
-  Scope boundary: no new behaviour beyond a test seam if one is needed; scenario tests only.
+  Settled design (readiness pass):
+  - "Link" is the publish side: the real home-automation publisher, wired into the decision hook as the program wires it (publisher and recorder fanned out on one observe hook, publish interval set to the decision bound). Inbound measurements are fed by the scenario harness directly; losing them is staleness, governed elsewhere, and out of scope here.
+  - The baseline is a healthy link and recorder (every publish and write succeeds at once), not a run with no view.
+  - Slow: each publish or write takes virtual time longer than several decision bounds. Failing: every publish or write returns an error. Blocked: it waits on a gate released only at teardown. The obligation sets no threshold, so positive and near-miss (healthy) cases suffice; no boundary case.
+  - "Shown to have been used": publish attempts above zero for the link; dropped lines or write attempts above zero for the recorder.
+  - The recorder's storage is proven, not excluded: its observe hook runs on the decision path under the loop's lock, so leaving it unproven would leave a writer on the decision path outside the obligation.
+
+  Placement (extend the harness's existing failure-injection seam, as the storage scenario does):
+  - internal/reqscenario harness: new optional Setup fields for the link (healthy, blocked, slow, failing, with a delay) and the recording location (healthy, unwritable, blocked, failing), zero values leaving every existing scenario unchanged; the adapter builds the real publisher over an injected link connection and the real recorder over an injected write function, releasing gates before their Close in last-in-first-out cleanup. New scenario file for these cases. Only the adapter imports the publisher and recorder packages.
+  - internal/recorder: the existing unexported write hook becomes an exported optional Write option (unset means the file write), mirroring the loop's Write option; its package tests follow the rename.
+  - Rejected: reusing the loop package's hand-built stuck broker (it is that package's inside proof and sees loop types); a real broker paused or killed (real time and network, not fast or deterministic); a package-level mutable hook (global state that races under parallel tests); a slow or full filesystem (not portable).
+  - The loop-package blocked-publisher test and the recorder's own package tests stay as the inside proofs.
+
+  Scope boundary: no new behaviour; the only production change is the recorder's exported write option. Tests cite the obligation criterion, use synthetic run ids and temporary directories only, and run fast in virtual time.
 rationale: |
   ## Why
   The attestation of OBL-SAFETY-001.C11 after the storage scenario found the storage half proven at the decision boundary but the link half proven only by a loop-package test with a hand-built publisher, and only for a blocked link; the recorder's storage is proven only inside its package.
@@ -22,3 +35,5 @@ links:
     type: targets
   - target: SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE
     type: depends-on
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by

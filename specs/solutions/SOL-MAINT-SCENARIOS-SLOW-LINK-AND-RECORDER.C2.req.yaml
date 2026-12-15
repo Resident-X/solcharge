@@ -1,12 +1,12 @@
 id: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER.C2
 type: criterion
-title: The recorder's storage is shown not to delay a decision, or stated as outside persistent storage here
+title: The recorder's storage, unwritable, blocked or failing, is shown not to delay a decision
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  With the site recorder's storage unwritable, blocked or failing, decision times, bindings and commands are unchanged, shown at the decision boundary, or the criterion's meaning of persistent storage is recorded as excluding it (OBL-SAFETY-001.C11). Scope boundary: scenario tests only; no new behaviour.
+text: |
+  With the site recorder's recording location unwritable, blocked or failing (the real recorder over an injected write, fanned into the decision hook as the program does), decision times, bindings and commands equal those of a run with a healthy recorder, shown at the decision boundary, and the recorder is shown to have been used by its dropped lines or write attempts (OBL-SAFETY-001.C11). Scope boundary: scenario tests only; the only production change is the recorder's exported optional write option, unset meaning the file write.
 links:
   - target: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER
     type: criterion-of
