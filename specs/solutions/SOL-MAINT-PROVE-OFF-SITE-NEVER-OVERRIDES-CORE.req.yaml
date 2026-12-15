@@ -1,0 +1,35 @@
+id: SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE
+type: deliverable
+category: solution
+title: An off-site feature that blocks or overrides the core fails a gate
+status: active
+version: 1
+text: |
+  Restores 1 requirement-chain criterion whose attestation was withdrawn because its proof was not at the outside of the behaviour it states. As a standing obligation it is attested on mechanical gates that fail on the violation, each a structural check, because a gate that judged what an off-site feature means to do could not be mechanical:
+  - Never waits: the existing gates that refuse any I/O or real-clock read in the decision core and the control loop, extended so they name this obligation.
+  - Never overrides: an import rule over the module that fails when any off-site package (one that dials off the host, or any later off-site feature) imports the decision core, the control loop or the command path, so an off-site feature reaches the core only through the bounded entry for standing policy and one-off requests.
+  - Failure removes only what it adds: a run of the program in which the off-site feature fails shows control continuing on the configured policy, with only what the feature added gone.
+
+  It waits on the home-automation task, because that is where the entry for standing policy and one-off requests first exists; before it, the import rule has no permitted entry to name and the failure run has no feature to fail. No new behaviour: a gate or run that exposes a defect in delivered behaviour is fixed in the same change.
+
+  Scope boundary: the gates and the failure run only.
+rationale: |
+  ## Why
+  The 2026-12-15 re-judge withdrew this attestation: the named gate fails only on an unlisted outbound dial, not on an off-site feature that blocks or overrides the core. Split on 2026-12-15 from the whole-program and persistence proof work, whose other proofs can be built now, because the override and failure clauses need the policy and request entry the home-automation task builds.
+
+  ## Rejected
+  - A gate that inspects what an off-site feature sends (meaning, not structure): not mechanical, and a new feature defeats it silently.
+  - Attesting now on the purity gates alone: they prove only that the core never waits, leaving two of the three clauses unproven.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: OBL-LOCAL-CORE-001.C3
+    type: targets
+  - target: TSK-HOME-AUTOMATION
+    type: depends-on

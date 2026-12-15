@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T09:09:21.440993Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/gaps_test.go::TestTotalsResumeAtTheStoredRecordAcrossRepeatedRestarts,TestLostLinkGapEnergyReachesTheTotalsFromTheMeter,TestReportsResumingJustShortOfTheLossBoundOpenNoGap,TestNoReportForExactlyTheLossBoundOpensTheGap
+    - internal/loop/persist_test.go::TestLostRecordRestartsCountingVisibly
+    - internal/tools/bench/main_test.go::TestNetCostDifferenceAtItsToleranceReadsNoChange,TestPerBindingDifferenceAtTheClassToleranceReadsNoChange,TestRecordedDaysOfOneSiteScoreAlikeWhateverTheLoadDrew,TestRecordedDaysWithADifferentUncontrolledPowerScoreDifferently,TestLoadThatNeverReportedIsMissingNotZero,TestGridLineMovedByOneStepChangesTheScore,TestLoadLineMovedLaterBeforeTheSameGridLineLeavesTheScore,TestLoadAndGridLinesAtOneInstantCountInFileOrder,TestRecordingOutOfReceiptOrderIsRefusedNamingTheLine
+  artifact_version: 0b80a5cda58340e1d61d0e39c731a67736b39e98
+attested_by: crun-4ddcd7c23768bdb8
+links:
+  - target: SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE.C1
+    type: satisfies

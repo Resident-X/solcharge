@@ -1,0 +1,20 @@
+id: EVD-REQ-RECORDS-PERSIST-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-RECORDS-PERSIST-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T09:13:38Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDS-PERSIST-001.C2","synthesised_at":"2026-12-15T09:13:38.683156Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2, behaviour boundary (persistence: records that survive a restart, on the control loop's restart rig). Final-state intent (v2, owner ruling 2026-12-15): a total never decreases while running and never falls below its stored record; after a restart it resumes from that record (below the last shown value by at most the restart loss); a missing or unreadable record restarts from zero, reports it, and control proceeds. Never decreases within a run and resumes exactly at the record across four restarts: internal/loop/gaps_test.go::TestTotalsResumeAtTheStoredRecordAcrossRepeatedRestarts (boundary: resume equals the record). Lower than shown by at most the loss: internal/loop/persist_test.go::TestRestartLosesAtMostTheWriteInterval. Lost record: internal/loop/persist_test.go::TestLostRecordRestartsCountingVisibly over missing, unreadable and no-energy-section records, now asserting every total is zero before counting resumes (a probe that carried a total over fails it), one log line, control proceeds, the report clears on the next write. Fresh refute pass: the zero-start gap it found is closed in this change. Acknowledged scope boundary: a device meter running backwards mid-run is REQ-UNOBSERVED-ENERGY-001.C3's (reported interval), not this clause. Decision: attest.
+links:
+  - target: REQ-RECORDS-PERSIST-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

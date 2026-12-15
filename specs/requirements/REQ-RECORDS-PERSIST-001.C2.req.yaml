@@ -2,11 +2,14 @@ id: REQ-RECORDS-PERSIST-001.C2
 type: criterion
 title: Cumulative totals never go backwards
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A cumulative total only increases; if its stored record is missing or unreadable it restarts from zero, reports when counting restarted, and control proceeds.
+text: |
+  A cumulative total never decreases while the system runs and never falls below its stored record; after a restart it resumes from that record, so it may stand lower than its last published value by no more than the energy a restart is allowed to lose. If its stored record is missing or unreadable it restarts from zero, reports when counting restarted, and control proceeds.
+rationale: |
+  ## Why
+  "Only increases" taken literally conflicts with the restart criterion of this requirement, which lets a restart lose up to the configured interval: after a power cut the total resumes from the stored record, below the last value shown. The owner ruled on 2026-12-15 that a total may fall back across a restart within that interval ("we lose time anyway during a restart"), so the guarantee is stated against the stored record and within a run, not against the last published value.
 links:
   - target: REQ-RECORDS-PERSIST-001
     type: criterion-of
