@@ -316,23 +316,24 @@ func standingPolicy(t *testing.T, s Setup) string {
 			"]\n      from: \"" + w.From + "\"\n      until: \"" + w.Until + "\"\n      " + powerKey + ": " +
 			strconv.FormatFloat(w.PowerW, 'f', -1, 64) + "\n"
 	}
-	out, order := "standing_policy:\n", ""
+	out, runs, demands := "standing_policy:\n", "", ""
 	if len(s.ScheduledRuns) > 0 {
 		out += "  forced_runs:\n"
 		for i, w := range s.ScheduledRuns {
 			out += entry("run", i, w, "power_w")
-			order += "    - {load: car, demand: run" + strconv.Itoa(i) + "}\n"
+			runs += "    - {load: car, demand: run" + strconv.Itoa(i) + "}\n"
 		}
 	}
 	if len(s.StandingDemands) > 0 {
 		out += "  demands:\n"
 		for i, w := range s.StandingDemands {
 			out += entry("demand", i, w, "minimum_power_w")
-			order += "    - {load: car, demand: demand" + strconv.Itoa(i) + "}\n"
+			demands += "    - {load: car, demand: demand" + strconv.Itoa(i) + "}\n"
 		}
 	}
-	// The site-wide priority lists each forced run and demand once.
-	return out + "  priority:\n" + order
+	// The site-wide priority lists each forced run and demand once, demands
+	// before runs: the order a demand and a run at one rank always had.
+	return out + "  priority:\n" + demands + runs
 }
 
 // build makes the load interface and a loop over it and starts both.
