@@ -1,0 +1,16 @@
+id: EVD-SOL-TRIAL-HOME-AUTOMATION-VIEW-C4-TEST
+type: evidence
+title: test evidence for SOL-TRIAL-HOME-AUTOMATION-VIEW.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T04:43:19.018398Z"
+artifact:
+  kind: external
+  reference: internal/ha/ha_test.go::TestReconnectPublishesEverythingAgain,TestHomeAutomationRestartAnnouncesAgain
+  artifact_version: bdc36db4fed084b95065f737bfce155b9c72a3e2
+attested_by: crun-cadd82ffe1ac73cb
+links:
+  - target: SOL-TRIAL-HOME-AUTOMATION-VIEW.C4
+    type: satisfies

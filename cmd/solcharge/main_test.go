@@ -192,6 +192,8 @@ type link struct{ closed bool }
 
 func (l *link) Close() { l.closed = true }
 
+func (l *link) Publish(string, []byte, bool, time.Duration) error { return nil }
+
 // fakeBroker stands in for the site's message broker for one test: each
 // connection is recorded and, where deliver is set, handed messages before
 // connect returns; the password environment variable reads as unset.
@@ -249,7 +251,7 @@ func TestRunReadsTheSiteFromTheBroker(t *testing.T) {
 		t.Fatalf("%d connections, want 1", len(*seen))
 	}
 	o := (*seen)[0]
-	if o.URL != "tcp://broker.example:1883" || o.Username != "solcharge" || o.Password != "s3cret" || len(o.Topics) != 1 || o.Topics[0] != "site/grid" {
+	if o.URL != "tcp://broker.example:1883" || o.Username != "solcharge" || o.Password != "s3cret" || len(o.Topics) != 2 || o.Topics[0] != "site/grid" || o.Topics[1] != "homeassistant/status" {
 		t.Errorf("connected with %+v", o)
 	}
 	if len(m.Sent()) != before+1 {
@@ -581,5 +583,56 @@ func stubDriver(t *testing.T, mk func() load.Driver) {
 	t.Cleanup(func() { drivers["ocpp-charger"] = was })
 	drivers["ocpp-charger"] = func(inst *config.Installation, _ clock.Clock, _ string, _ io.Writer) (map[string]load.Driver, func(), error) {
 		return map[string]load.Driver{inst.Loads()[0].Name: mk()}, func() {}, nil
+	}
+}
+
+// OBL-SAFETY-001.C11, REQ-HA-UNAVAILABLE-001.C1, REQ-HA-UNAVAILABLE-001.C3:
+// the control mode publishes to home automation over the one broker link it
+// reads the site from, never a second: that link carries a retained will saying
+// the system is offline, listens for the home-automation system's birth message,
+// and tells the publisher of each connection, while the commissioning check's
+// link carries no will.
+func TestRunPublishesOverTheOneBrokerLink(t *testing.T) {
+	stubDriver(t, func() load.Driver { return loadtest.New(load.Report{}) })
+	seen, _ := fakeBroker(t, nil)
+	passwordSet(t)
+	wait := stopped
+	defer func() { stopped = wait }()
+	stopped = func() {}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", writeEdited(t, "state_dir: /var/lib/solcharge", "state_dir: "+t.TempDir())}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s%s", code, out.String(), errOut.String())
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("%d broker connections, want the one", len(*seen))
+	}
+	o := (*seen)[0]
+	if o.Will == nil || o.Will.Topic != "solcharge/status" || string(o.Will.Payload) != "offline" || !o.Will.Retain {
+		t.Errorf("the link's will is %+v, want a retained %q on solcharge/status", o.Will, "offline")
+	}
+	if o.OnConnect == nil {
+		t.Error("the publisher is not told of a connection")
+	}
+	if o.KeepAlive != config.DefaultTuning().BrokerKeepAlive {
+		t.Errorf("the link's keepalive is %s, want the configured %s", o.KeepAlive, config.DefaultTuning().BrokerKeepAlive)
+	}
+}
+
+// OBL-SAFETY-001.C11: the commissioning check keeps a link with no will, so
+// running it never marks the running system offline.
+func TestCommissionLinkHasNoWill(t *testing.T) {
+	stubDriver(t, func() load.Driver { return loadtest.New(load.Report{}) })
+	seen, _ := fakeBroker(t, nil)
+	passwordSet(t)
+	was := checkLoad
+	t.Cleanup(func() { checkLoad = was })
+	checkLoad = passed(true)
+	path, _ := stateSite(t)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"commission", path}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if len(*seen) != 1 || (*seen)[0].Will != nil || (*seen)[0].OnConnect != nil {
+		t.Errorf("the commissioning check connected with %+v, want one link with no will", *seen)
 	}
 }

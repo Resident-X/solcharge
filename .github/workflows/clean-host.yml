@@ -29,6 +29,7 @@ on:
       - internal/core/protect/*
       - internal/core/site/*
       - internal/device/*
+      - internal/ha/*
       - internal/load/*
       - internal/loop/*
       - internal/ocpp/*
@@ -43,6 +44,7 @@ on:
       - examples/*.yaml
       - docs/SETUP.md
       - docs/STATE.md
+      - docs/MQTT.md
       - release/clean-host.sh
       - Taskfile.yml
       - .github/workflows/clean-host.yml

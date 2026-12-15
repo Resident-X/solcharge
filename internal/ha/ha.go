@@ -1,0 +1,409 @@
+// Package ha publishes the system's site and loads to the home-automation
+// system over the site's message broker, as discovered devices
+// (DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION): one site device that shows
+// the grid reading, the grid figure control decided on, solar generation and
+// the surplus, each with whether it is fresh, and one device per load with its
+// own availability. The wire is documented in docs/MQTT.md.
+//
+// Nothing stale is shown as current: each measurement has its own freshness
+// topic that its entity's availability lists, judged again on the injected
+// clock from the last readings seen, so a stalled loop cannot freeze the view
+// as fresh (REQ-HA-SITE-VIEW-001.C1). A retained will marks the system, and so
+// every entity, unavailable when the connection ends unclean, and a clean
+// stop publishes the same word (REQ-HA-UNAVAILABLE-001.C1).
+//
+// The publisher never holds up a decision (OBL-SAFETY-001.C11): the control
+// loop hands each decision to [Publisher.Observe], which only stores it, and a
+// goroutine of the publisher's own works out what is to be shown from the
+// newest observation and publishes only what changed, only while connected.
+// A backlog never builds: what is published is always the newest state.
+package ha
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/loop"
+)
+
+// The words of availability and freshness topics.
+const (
+	Online  = "online"
+	Offline = "offline"
+)
+
+// Conn is the broker link as the publisher uses it.
+type Conn interface {
+	// Publish publishes one message, waiting at most wait for the broker.
+	Publish(topic string, payload []byte, retain bool, wait time.Duration) error
+}
+
+// Options are what a publisher runs on.
+type Options struct {
+	Clock clock.Clock
+	Names config.HomeAutomation
+	// Interval is how often freshness is judged again with no decision
+	// arriving: the decision bound.
+	Interval time.Duration
+	// Wait is how long one publish waits for the broker before the round is
+	// given up and tried again.
+	Wait time.Duration
+	// Solar is the bounds of the optional solar generation reading, where
+	// HasSolar says the site reads one.
+	Solar    site.Bounds
+	HasSolar bool
+	// Log is where the first failure to publish, and its end, are reported.
+	Log io.Writer
+}
+
+// Publisher is the home-automation view.
+type Publisher struct {
+	o Options
+
+	mu     sync.Mutex
+	obs    loop.Observation
+	have   bool
+	full   bool // everything is to be published again
+	conn   Conn
+	closed bool
+	timer  clock.Timer
+
+	wake chan struct{}
+	stop chan struct{}
+	done chan struct{}
+
+	// Owned by the publisher's goroutine.
+	sent    map[string]string
+	online  bool
+	failing bool
+}
+
+// New is a publisher that publishes nothing until it has a connection
+// ([Publisher.Attach]) and an observation, and it is running.
+func New(o Options) *Publisher {
+	if o.Wait <= 0 {
+		o.Wait = 5 * time.Second
+	}
+	p := &Publisher{o: o, full: true, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), sent: map[string]string{}}
+	go p.run()
+	p.mu.Lock()
+	p.arm()
+	p.mu.Unlock()
+	return p
+}
+
+// StatusTopic is the topic the system's availability is published on, which
+// is also its will.
+func (p *Publisher) StatusTopic() string { return p.o.Names.BaseTopic + "/status" }
+
+// Will is the retained message the broker publishes on the system's behalf
+// when its connection ends without a clean disconnect.
+func (p *Publisher) Will() *broker.Will {
+	return &broker.Will{Topic: p.StatusTopic(), Payload: []byte(Offline), Retain: true}
+}
+
+// BirthTopic is the topic the home-automation system announces itself on.
+func (p *Publisher) BirthTopic() string { return p.o.Names.DiscoveryPrefix + "/status" }
+
+// Topics are the broker topics the publisher listens on.
+func (p *Publisher) Topics() []string { return []string{p.BirthTopic()} }
+
+// Attach gives the publisher its connection.
+func (p *Publisher) Attach(c Conn) {
+	p.mu.Lock()
+	p.conn = c
+	p.mu.Unlock()
+	p.signal()
+}
+
+// Connected is told a connection to the broker was established: everything is
+// published again. It only hands off and returns.
+func (p *Publisher) Connected() {
+	p.mu.Lock()
+	p.full = true
+	p.mu.Unlock()
+	p.signal()
+}
+
+// Receive takes a message from the broker's intake. Only a birth message the
+// home-automation system announces while the system runs is acted on: it
+// announces everything again. A retained one, which the connection brings
+// every time, needs nothing, as the connection's own announcement covers it.
+// It only hands off and returns.
+func (p *Publisher) Receive(m broker.Message) {
+	if m.Topic != p.BirthTopic() || m.Replayed || strings.TrimSpace(string(m.Payload)) != Online {
+		return
+	}
+	p.Connected()
+}
+
+// Observe is handed each decision. It stores the newest and returns at once.
+func (p *Publisher) Observe(o loop.Observation) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.obs, p.have = o, true
+	p.mu.Unlock()
+	p.signal()
+}
+
+// Close stops publishing and says the system is offline, waiting at most the
+// configured time for the broker, since a clean disconnect does not fire the
+// will.
+func (p *Publisher) Close() {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
+	if p.timer != nil {
+		p.timer.Stop()
+	}
+	conn := p.conn
+	p.mu.Unlock()
+	close(p.stop)
+	<-p.done
+	if conn != nil {
+		_ = conn.Publish(p.StatusTopic(), []byte(Offline), true, p.o.Wait)
+	}
+}
+
+func (p *Publisher) signal() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+// arm sets the timer that judges freshness again. The caller holds mu.
+func (p *Publisher) arm() {
+	if p.o.Interval <= 0 {
+		return
+	}
+	p.timer = p.o.Clock.AfterFunc(p.o.Interval, func() {
+		p.mu.Lock()
+		if !p.closed {
+			p.arm()
+		}
+		p.mu.Unlock()
+		p.signal()
+	})
+}
+
+func (p *Publisher) run() {
+	defer close(p.done)
+	for {
+		select {
+		case <-p.wake:
+		case <-p.stop:
+			return
+		}
+		p.round()
+	}
+}
+
+// msg is one message to publish.
+type msg struct{ topic, payload string }
+
+// round publishes what the newest observation shows, at the clock's time,
+// that has not been published.
+func (p *Publisher) round() {
+	p.mu.Lock()
+	obs, have, full, conn := p.obs, p.have, p.full, p.conn
+	p.full = false
+	p.mu.Unlock()
+	if !have || conn == nil {
+		if full {
+			p.mu.Lock()
+			p.full = true
+			p.mu.Unlock()
+		}
+		return
+	}
+	if full {
+		p.sent, p.online = map[string]string{}, false
+	}
+	cfg, state := p.view(obs, p.o.Clock.Now())
+	for _, m := range append(cfg, state...) {
+		if p.sent[m.topic] == m.payload {
+			continue
+		}
+		if !p.send(conn, m.topic, m.payload, true) {
+			return
+		}
+		p.sent[m.topic] = m.payload
+	}
+	if !p.online {
+		if !p.send(conn, p.StatusTopic(), Online, true) {
+			return
+		}
+		p.online = true
+	}
+	if p.failing {
+		p.failing = false
+		p.say("publishing to the home-automation system works again")
+	}
+}
+
+// send publishes one message; a failure ends the round and has everything
+// published again at the next.
+func (p *Publisher) send(c Conn, topic, payload string, retain bool) bool {
+	if err := c.Publish(topic, []byte(payload), retain, p.o.Wait); err != nil {
+		p.mu.Lock()
+		p.full = true
+		p.mu.Unlock()
+		if !p.failing {
+			p.failing = true
+			p.say("cannot publish to the home-automation system: %v; control goes on, and the view is published again once it can be", err)
+		}
+		return false
+	}
+	return true
+}
+
+func (p *Publisher) say(format string, a ...any) {
+	if p.o.Log != nil {
+		_, _ = fmt.Fprintf(p.o.Log, format+"\n", a...)
+	}
+}
+
+// The site device's entities.
+type measure struct{ key, name string }
+
+var siteMeasures = []measure{
+	{"real_grid_w", "Grid power"},
+	{"control_grid_w", "Grid power used for control"},
+	{"solar_w", "Solar generation"},
+	{"surplus_w", "Surplus"},
+}
+
+// Topic builders.
+func (p *Publisher) siteTopic(key string) string  { return p.o.Names.BaseTopic + "/site/" + key }
+func (p *Publisher) freshTopic(key string) string { return p.siteTopic(key) + "/freshness" }
+func (p *Publisher) loadTopic(slug, leaf string) string {
+	return p.o.Names.BaseTopic + "/load/" + slug + "/" + leaf
+}
+
+// Slug is a load's name as a topic and an id carry it: lower case letters,
+// digits, - and _, anything else an underscore.
+func Slug(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "load"
+	}
+	return b.String()
+}
+
+// slugs gives each load its own slug, in the observation's order.
+func slugs(ls []loop.LoadView) []string {
+	used := map[string]bool{}
+	out := make([]string, len(ls))
+	for i, l := range ls {
+		s := Slug(l.Name)
+		for n := 2; used[s]; n++ {
+			s = Slug(l.Name) + "_" + strconv.Itoa(n)
+		}
+		used[s] = true
+		out[i] = s
+	}
+	return out
+}
+
+func watts(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }
+
+func word(ok bool) string {
+	if ok {
+		return Online
+	}
+	return Offline
+}
+
+// view is every message the observation shows at now: the discovery
+// announcements, then the freshness and availability topics and the values.
+func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []msg) {
+	n := p.o.Names
+	site1 := n.NodeID
+	device := map[string]any{"identifiers": []string{site1}, "name": "Solcharge site", "manufacturer": "solcharge"}
+	status := map[string]string{"topic": p.StatusTopic()}
+	var vals []msg
+	surplus, surplusOK := o.Cfg.Surplus(o.Control, drawsOf(o), now)
+	fresh := map[string]bool{
+		"real_grid_w":    o.Cfg.Grid.Fresh(o.Real.Grid, now),
+		"control_grid_w": o.Cfg.Grid.Fresh(o.Control.Grid, now),
+		"solar_w":        p.o.HasSolar && p.o.Solar.Fresh(o.Real.PV, now),
+		"surplus_w":      surplusOK,
+	}
+	value := map[string]float64{"real_grid_w": o.Real.Grid.Value, "control_grid_w": o.Control.Grid.Value, "solar_w": o.Real.PV.Value, "surplus_w": surplus}
+	for _, m := range siteMeasures {
+		if m.key == "solar_w" && !p.o.HasSolar {
+			continue
+		}
+		announce = append(announce,
+			p.config("sensor", site1, m.key, map[string]any{
+				"name": m.name, "unique_id": site1 + "_" + m.key, "state_topic": p.siteTopic(m.key),
+				"availability": []map[string]string{status, {"topic": p.freshTopic(m.key)}}, "availability_mode": "all",
+				"payload_available": Online, "payload_not_available": Offline,
+				"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement", "device": device,
+			}),
+			p.config("binary_sensor", site1, m.key+"_fresh", map[string]any{
+				"name": m.name + " fresh", "unique_id": site1 + "_" + m.key + "_fresh", "state_topic": p.freshTopic(m.key),
+				"payload_on": Online, "payload_off": Offline, "entity_category": "diagnostic",
+				"availability": []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline, "device": device,
+			}))
+		state = append(state, msg{p.freshTopic(m.key), word(fresh[m.key])})
+		if fresh[m.key] {
+			vals = append(vals, msg{p.siteTopic(m.key), watts(value[m.key])})
+		}
+	}
+	for i, s := range slugs(o.Loads) {
+		l := o.Loads[i]
+		node := site1 + "_" + s
+		dev := map[string]any{"identifiers": []string{node}, "name": l.Name, "via_device": site1, "manufacturer": "solcharge"}
+		avail := p.loadTopic(s, "availability")
+		drawFresh := l.Bounds.Fresh(l.Draw, now)
+		announce = append(announce, p.config("sensor", node, "draw_w", map[string]any{
+			"name": "Draw", "unique_id": node + "_draw_w", "state_topic": p.loadTopic(s, "draw_w"),
+			"availability": []map[string]string{status, {"topic": avail}, {"topic": p.loadTopic(s, "draw_w/freshness")}}, "availability_mode": "all",
+			"payload_available": Online, "payload_not_available": Offline,
+			"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement", "device": dev,
+		}))
+		state = append(state, msg{avail, word(!l.Lost && l.Linked)}, msg{p.loadTopic(s, "draw_w/freshness"), word(drawFresh)})
+		if drawFresh {
+			vals = append(vals, msg{p.loadTopic(s, "draw_w"), watts(l.Draw.Value)})
+		}
+	}
+	return announce, append(state, vals...)
+}
+
+func drawsOf(o loop.Observation) []site.LoadDraw {
+	ds := make([]site.LoadDraw, len(o.Loads))
+	for i, l := range o.Loads {
+		ds[i] = site.LoadDraw{Reading: l.Draw, Bounds: l.Bounds}
+	}
+	return ds
+}
+
+// config is one entity's discovery announcement.
+func (p *Publisher) config(component, node, object string, body map[string]any) msg {
+	b, _ := json.Marshal(body) // maps of strings, numbers and lists: cannot fail
+	return msg{fmt.Sprintf("%s/%s/%s/%s/config", p.o.Names.DiscoveryPrefix, component, node, object), string(b)}
+}

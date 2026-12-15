@@ -1048,3 +1048,35 @@ func LoadCausedImport(gridW, drawW, guaranteedW float64, span time.Duration) (in
 }
 
 func finite(x float64) bool { return !math.IsNaN(x) && !math.IsInf(x, 0) }
+
+// LoadDraw is one controlled load's own draw reading with the bounds it is
+// judged by.
+type LoadDraw struct {
+	Reading Reading
+	Bounds  Bounds
+}
+
+// Surplus is the site's surplus at now (DEF-SURPLUS): the solar generation
+// left after the house load, with the power a declared battery is charging
+// from counted in and its discharge taken off, as the grid reading and the
+// controlled loads' own draw show it: the loads' draw less the grid reading,
+// less the battery's discharge or plus its charging. Only a load whose draw is
+// fresh counts, so a load that has gone quiet never makes surplus look larger
+// than it was (REQ-NO-OVERSTATED-SURPLUS-001.C1). ok is false, and there is no
+// figure, while the site's required measurements are stale
+// ([Config.Fresh]): the grid reading, or a declared battery's power.
+func (c Config) Surplus(in Inputs, loads []LoadDraw, now time.Time) (w float64, ok bool) {
+	if !c.Fresh(in, now) {
+		return 0, false
+	}
+	for _, l := range loads {
+		if l.Bounds.Fresh(l.Reading, now) {
+			w += l.Reading.Value
+		}
+	}
+	w -= in.Grid.Value
+	if c.BatteryDeclared {
+		w -= in.Battery.Value
+	}
+	return w, true
+}

@@ -538,6 +538,13 @@ func (s Snapshot) inputs(r Report) core.Inputs {
 // time.
 func (s Snapshot) Time() time.Time { return s.at }
 
+// Site is the site's measurements as the snapshot read them from the source:
+// the real grid reading, solar generation and a declared battery's power and
+// state of charge.
+func (s Snapshot) Site() site.Inputs {
+	return site.Inputs{Grid: s.grid, PV: s.pv, Battery: s.battery, SoC: s.soc}
+}
+
 // Report is the named load's report in the snapshot.
 func (s Snapshot) Report(name string) (Report, bool) {
 	if s.by == nil {

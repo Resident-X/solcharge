@@ -214,6 +214,18 @@ loads:
         min_w: -50
         max_w: 10800
 
+# The names the system publishes to the home-automation system under, all
+# optional (docs/MQTT.md). The base topic is where its state and availability
+# are published, the discovery prefix is the one the home-automation system
+# discovers devices under, and the node id names the discovered site device.
+# home_automation:
+#   # The topic the system publishes under.
+#   base_topic: solcharge
+#   # The prefix the home-automation system discovers devices under.
+#   discovery_prefix: homeassistant
+#   # The node id of the discovered site device.
+#   node_id: solcharge
+
 # The simulated site the simulation mode (solcharge simulate) runs. Optional,
 # and read by no other mode.
 # simulation:
@@ -312,3 +324,7 @@ loads:
 #   unaccounted_list_len: 20
 #   # How many ended sessions of each load are kept, the oldest dropped first.
 #   session_history_len: 20
+#   # How often the system proves its link to the broker alive. The broker
+#   # marks the site and every load unavailable in the home-automation
+#   # system once it has heard nothing for one and a half times this.
+#   broker_keepalive: 30s
