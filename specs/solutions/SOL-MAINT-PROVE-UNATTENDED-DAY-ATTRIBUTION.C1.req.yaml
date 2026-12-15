@@ -1,0 +1,13 @@
+id: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION.C1
+type: criterion
+title: An unattended day is walked with every unit of load-caused import intended or attributed
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+scope: proof only; no behaviour change
+text: |-
+  A played unattended day on the released program, with a load given a guaranteed draw through its standing policy or a request and with the binding constraint changing during the day, reports every unit of load-caused import either as intended or attributed to the constraint in force when it occurred. Near-miss: draw just above the guaranteed draw that surplus does not cover is attributed, not intended. Boundary: draw exactly at the guaranteed draw that surplus does not cover is intended import.
+links:
+  - target: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION
+    type: criterion-of

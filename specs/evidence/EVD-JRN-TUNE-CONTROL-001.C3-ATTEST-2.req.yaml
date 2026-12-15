@@ -1,0 +1,20 @@
+id: EVD-JRN-TUNE-CONTROL-001.C3-ATTEST-2
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:57:33Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C3","synthesised_at":"2026-12-15T07:57:33.476281Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"SOL-MAINT-BENCH-LOSSES-BY-BINDING","kind":"solution","state":"satisfied","status":"active","artifact_version":"784c8f535018a366e8a0e88480da1d1f61ff5d64"},{"input_id":"SOL-MAINT-PROVE-JOURNEYS","kind":"solution","state":"satisfied","status":"active","artifact_version":"aae56a9da14ea4272bf8357fb82917140b87659e"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2, benchmark tool run end to end. Two played candidates lose under different binding constraints and each is named under its own constraint while the untouched constraints read no change (TestTuningSetsReportWhereTheCandidateLosesByBindingConstraint, TestSecondCandidateIsNamedUnderItsOwnBindingConstraint). Near-miss: energy moved between two constraints shows per constraint while the class total reads no change. Boundary: a per-constraint difference exactly at the class tolerance reads no change, just over reads change (internal/tools/bench/main_test.go). Per-binding attribution correctness is the requirement criteria's own proof. Fresh refute pass: attest.
+links:
+  - target: JRN-TUNE-CONTROL-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,28 @@
+id: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION
+type: deliverable
+category: solution
+title: The unattended day withdrawn from attestation is walked end to end
+status: active
+version: 1
+text: |
+  Restores 1 requirement-chain criterion whose attestation was withdrawn because its proof was not at the outside of the behaviour it states (JRN-UNATTENDED-DAY-001.C2). An unattended day is walked end to end through the program a user runs, so the criterion can be attested again. No new behaviour: a walk that exposes a defect in delivered behaviour is fixed in the same change.
+
+  It waits on the home-automation task, because that is where standing policy and requests first reach the running program; until then nothing the program is given sets a guaranteed draw, and the split between intended and attributed import can only be shown inside the benchmark runner, which is the proof that was withdrawn. It reuses the end-to-end walks the journey-proof work adds on the release rig rather than a new harness.
+
+  Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task.
+rationale: |
+  ## Why
+  The 2026-12-15 re-judge withdrew this attestation: the intended/attributed split at the guaranteed draw and attribution under a changing binding are proven only by core package tests, and the played day covers only the restart-gap case. Split from the journey-proof work on 2026-12-15 because its walk needs a guaranteed draw the program cannot yet be given.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: JRN-UNATTENDED-DAY-001.C2
+    type: targets
+  - target: TSK-HOME-AUTOMATION
+    type: depends-on

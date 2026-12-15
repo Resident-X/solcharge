@@ -1,0 +1,13 @@
+id: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING.C2
+type: criterion
+title: A benchmark run shows generated scenarios and real days rank candidates the same way
+status: active
+version: 1
+measurement_type: binary
+verification: analysis
+scope: proof only
+text: |-
+  A one-off run of the benchmark tool over the generated scenarios and the recorded real days, for the baseline and several candidates drawn from the tool's existing tuning settings, shows that each candidate's outcome against the baseline (better, worse or no change in net cost) is the same over both sets, with at least one candidate not a tie. The evidence quotes only the tool's agreement lines, never lines naming a recorded day. The "when available" condition is already shown by runs of the tool (recorded days present are judged; none configured is skipped; a configured location that is empty fails); the walk cites those runs rather than rebuilding them.
+links:
+  - target: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING
+    type: criterion-of

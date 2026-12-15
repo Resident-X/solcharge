@@ -1,13 +1,13 @@
 id: SOL-MAINT-PROVE-JOURNEYS.C1
 type: criterion
-title: The journeys withdrawn from attestation are each walked end to end
+title: The installer's stated response time and resolution are walked from commissioning into control
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
 scope: proof only; no behaviour change
-text: |-
-  An end-to-end demonstration walks each withdrawn journey and shows the outcome the criterion states (JRN-CONFIGURE-SITE-001.C8, JRN-REVIEW-ENERGY-001.C3, JRN-TUNE-CONTROL-001.C3, JRN-TUNE-CONTROL-001.C4, JRN-UNATTENDED-DAY-001.C2).
+text: |
+  A walk configures a load with its own response time and resolution that differ from its device type's, runs the commissioning check against a simulated charger that behaves within them, and then plays control: every level sent is a whole multiple of the stated resolution, and no raise follows a change sooner than the stated response time (a cut is not held back). It shows this for a device slower and coarser than its type declares and for one quicker and finer. Near-miss for each stated value: a device slower than its stated response time, and a device coarser than its stated resolution, each fails the check, and the load is not controlled on the stated values: it is never raised above its floor. Boundary for each stated value: a device that responds exactly at the stated response time, and one whose steps are exactly the stated resolution, each passes the check and is controlled on the stated values.
 links:
   - target: SOL-MAINT-PROVE-JOURNEYS
     type: criterion-of
