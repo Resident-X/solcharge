@@ -1,0 +1,19 @@
+id: EVD-SOL-SYNTHETIC-DAY-PARITY-C1-TEST
+type: evidence
+title: test evidence for SOL-SYNTHETIC-DAY-PARITY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T16:05:01.205028Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/synthetic_day_test.go::TestSyntheticDayIsRecordedReproducibly,TestSyntheticDayOneCommandOffFailsNamingTheTick,TestSyntheticFullDayIsRecordedReproducibly
+    - internal/realdays/synthday_test.go::TestSyntheticDayRoundTripsAndNamesTheFirstDifferingTick
+    - cmd/solcharge/release_determinism_test.go::TestReleasePlaysOfTheSyntheticDayRecordIdenticalDays
+  artifact_version: aabcdc16d725c8cd60da2cf3bf768f8bf141d0bf
+attested_by: crun-a90cf3c588508fdf
+links:
+  - target: SOL-SYNTHETIC-DAY-PARITY.C1
+    type: satisfies
