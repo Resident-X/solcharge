@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROVE-JOURNEYS-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-JOURNEYS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T07:48:06.501331Z"
+artifact:
+  kind: external
+  reference: internal/tools/bench/main_test.go::TestTuningSetsReportWhereTheCandidateLosesByBindingConstraint,TestEnergyMovedBetweenBindingsShowsPerBindingAndNotInTheClass,TestPerBindingDifferenceAtTheClassToleranceReadsNoChange
+  artifact_version: 90acbd22cbecdd9cfff2caea50bea1e58f2b42ba
+attested_by: crun-5e38668a985467a4
+links:
+  - target: SOL-MAINT-PROVE-JOURNEYS.C3
+    type: satisfies
