@@ -5,7 +5,7 @@ title: An on/off load runs through its own controller and the shared protection 
 status: active
 version: 3
 text: |-
-  Supply the on/off load kind's controller through the per-kind seam: it starts only on surplus that has sustained its expected on draw, declared until it has run and learned after, holds and stops on the import and time bounds, and sends every command through the shared protection gate so its declared protections hold under flickering surplus and restarts. The leaf also carries the minimum a real on/off load needs to reach the controller on the shipped path: the installation configuration maps a discrete load shape to this kind with its declared on draw, a simulated on/off device joins the shared simulated loads, and the learned draw persists as its own section of the one state file. Commissioning a real discrete device type belongs to device onboarding.
+  Supply the on/off load kind's controller through the per-kind seam: it starts only on surplus that has sustained its expected on draw, declared until it has run and learned after, holds and stops on the import and time bounds, and sends every command through the shared protection gate so its declared protections hold under flickering surplus and restarts. The leaf also carries the minimum a real on/off load needs to reach the controller on the shipped path: the installation configuration maps a discrete load shape to this kind with its declared on draw, a simulated on/off device joins the shared simulated loads, and the learned draw persists as its own section of the one state file. Commissioning a real discrete device type belongs to device onboarding. The controller is a new package beside the continuous one and is registered in the seam, not a branch inside the continuous controller or the decision step. The declared on draw comes from the device type's declaration, which the installation may override in either direction; the learning run count and tolerance are tuning values beside the floor-hold ones. The decision carries the protection holding a load and when it ends, with one plain-words reason built from a single binding-keyed table that is not specific to any kind.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C3
     type: derives-from
@@ -64,6 +64,10 @@ links:
   - target: OBL-SAFETY-001.C12
     type: targets
   - target: DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS
+    type: justified-by
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
     type: justified-by
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C5
