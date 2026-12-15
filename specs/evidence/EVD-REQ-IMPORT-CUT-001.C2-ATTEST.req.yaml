@@ -2,11 +2,11 @@ id: EVD-REQ-IMPORT-CUT-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-IMPORT-CUT-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T00:10:03Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CUT-001.C2","synthesised_at":"2026-12-13T00:10:03.799806Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-CUT-SEES-REDUCED-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none. Weak spot: the smallest import tested is 150 W; the clause names no threshold.
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). All proof is unit tests inside internal/core; reqscenario has no scenario for C2 (the open reductions scenario work does not list it). Missing: first measurement showing import is acted on without waiting for confirmation: missing No black-box scenario in internal/reqscenario; SOL-REQSCEN-REDUCTIONS targets only IMPORT-CUT C1 and C3. Smallest import tested is 150 W, no near-miss/boundary at the decision boundary.
 links:
   - target: REQ-IMPORT-CUT-001.C2
     type: satisfies

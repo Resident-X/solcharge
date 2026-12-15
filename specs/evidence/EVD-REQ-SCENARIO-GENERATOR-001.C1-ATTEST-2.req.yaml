@@ -1,0 +1,20 @@
+id: EVD-REQ-SCENARIO-GENERATOR-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-SCENARIO-GENERATOR-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SCENARIO-GENERATOR-001.C1","synthesised_at":"2026-12-15T05:46:42.775261Z","entries":[{"input_id":"SOL-BENCH-SCENARIO-GENERATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"60e620aa583932c8df8f88cb204cbc8e8513cf31"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program), blind refute pass upheld. Proof per clause: same id gives identical scenario on every run -> internal/scenario/scenario_test.go::TestSameIdentifierGivesIdenticalScenario; identical across platforms -> internal/scenario/scenario_test.go::TestDigestsMatchStoredOnEveryPlatform (stored digests, linux and darwin runs); replay gives same ledger -> internal/scenariorun/run_test.go::TestReplayGivesTheSameLedger. The generator is run by identifier and compared with stored digests on each platform, and a runner replay reproduces the same outcome; no threshold clause, so no near-miss/boundary needed.
+links:
+  - target: REQ-SCENARIO-GENERATOR-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

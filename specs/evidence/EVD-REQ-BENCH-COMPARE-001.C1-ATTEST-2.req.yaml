@@ -1,0 +1,20 @@
+id: EVD-REQ-BENCH-COMPARE-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-BENCH-COMPARE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BENCH-COMPARE-001.C1","synthesised_at":"2026-12-15T05:46:46.293862Z","entries":[{"input_id":"SOL-BENCH-COMPARE-AND-RATIO-SWEEP","kind":"solution","state":"satisfied","status":"active","artifact_version":"63dd0ebccad36bc10a594931828d9c82c8236926"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program), blind refute pass upheld. Proof per clause: per-scenario and total difference of every score reported -> internal/tools/bench/main_test.go::TestTuningSetsAreComparedAndEveryRowIsComplete; internal/bench/bench_test.go::TestEveryScoreIsReportedPerScenarioAndInTotal; tuning values chosen without code change -> internal/scenariorun/run_test.go::TestRunUnderTuningValues. The benchmark tool is run and its compared report checked per scenario, total and per tuning set; no threshold clause.
+links:
+  - target: REQ-BENCH-COMPARE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

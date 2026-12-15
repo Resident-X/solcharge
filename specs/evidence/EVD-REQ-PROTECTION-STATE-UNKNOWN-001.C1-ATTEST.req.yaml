@@ -2,11 +2,11 @@ id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-13T00:10:34Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C1","synthesised_at":"2026-12-13T00:10:34.908243Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: persisting protection state across restarts is not built (SOL-CORE-REQUESTS-AND-DEVICE-LIMITS.C2 scope).
 
   Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Proof is solution unit tests in internal/core; the reqscenario restart tests do not cover a load found running at startup. Missing: load found running at start treated as started then: missing reqscenario only covers restart of a system-started load (OBL-SAFETY-001.C6); no scenario starts the system with a load already running
 links:
   - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
     type: satisfies

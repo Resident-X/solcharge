@@ -2,17 +2,19 @@ id: EVD-REQ-SUSTAINED-SURPLUS-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-SUSTAINED-SURPLUS-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:30:30Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-SUSTAINED-SURPLUS-001.C1","synthesised_at":"2026-12-14T11:30:30.692884Z","entries":[{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-SUSTAINED-SURPLUS-001.C1. TestStalenessRestartsTheRun asserts the run ends on a non-numeric, implausible, replayed, missing or aged reading and restarts only at the first fresh reading after; TestDecisionStateCarriesTheRun asserts the same through the decision step; TestWindowFollowsTheRun asserts pre-stale samples are not kept as evidence. Scope boundary: none.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). The black-box scenario proves the start half with all three cases, but the raise half of the clause has no outside scenario. Missing: pre-stale surplus counts toward no raise after fresh return: missing scenarios only observe starts after the gap; no raise-after-stale case with positive, near-miss and boundary
 links:
   - target: REQ-SUSTAINED-SURPLUS-001.C1
     type: satisfies

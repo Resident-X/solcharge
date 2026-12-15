@@ -1,0 +1,20 @@
+id: EVD-REQ-IMPORT-CONSERVATION-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-IMPORT-CONSERVATION-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CONSERVATION-001.C3","synthesised_at":"2026-12-15T05:46:45.968232Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program), blind refute pass upheld. Proof per clause: site class totals equal sum over loads, today and total -> cmd/solcharge/accounting_day_test.go::TestAccountedDayAddsUpClosesAndSurvivesARestart; internal/core/ledger_linked_test.go::TestSiteTotalsAreTheSumOfTheLoadsAcrossAGapAndMidnight. The played day through the daemon asserts site totals against load totals across a gap, midnight and a restart; the two-load sum case is at the ledger API.
+links:
+  - target: REQ-IMPORT-CONSERVATION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

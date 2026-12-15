@@ -1,0 +1,20 @@
+id: EVD-REQ-CONFIG-REFUSED-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-CONFIG-REFUSED-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CONFIG-REFUSED-001.C3","synthesised_at":"2026-12-15T05:46:43.502744Z","entries":[{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: configuration), blind refute pass upheld. Proof per clause: unsupported device type refused and named -> internal/config/config_test.go::TestLoadNeedsSupportedTypeAndOwnDraw (misspelt type, missing type, profile type); load with no own-draw source refused and named; bound draw accepted -> internal/config/config_test.go::TestLoadNeedsSupportedTypeAndOwnDraw (near-miss: topic bound accepted). The configuration loader is the outside for configuration behaviour; the test gives configurations and asserts what is refused, with the named path, plus the accepted near-miss. No threshold in the clause.
+links:
+  - target: REQ-CONFIG-REFUSED-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

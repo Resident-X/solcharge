@@ -4,7 +4,7 @@ category: task
 title: Each requirement the single-load core claims is proven by black-box scenarios
 status: active
 level: task
-version: 2
+version: 3
 text: |
   Prove each requirement the single-load core claims as a requirement, not only as one implementation's unit tests, so its attestation can close (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). TSK-CORE-PARITY delivered the core and matched it to the predecessor; no requirement-chain criterion was satisfied when it was sealed, because the only proof was solution tests written against the core's internals.
 
@@ -92,3 +92,55 @@ links:
     type: targets
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
+  - target: OBL-SAFETY-001.C1
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C1
+    type: targets
+  - target: REQ-COST-COMPONENTS-001.C2
+    type: targets
+  - target: REQ-DECISION-TIMING-001.C3
+    type: targets
+  - target: REQ-FRESHNESS-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C2
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C4
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C1
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C1
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-LOST-LOAD-001.C1
+    type: targets
+  - target: REQ-LOST-LOAD-001.C3
+    type: targets
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C2
+    type: targets
+  - target: REQ-REFUSED-REDUCTION-001.C2
+    type: targets
+  - target: REQ-REQUEST-PROMPTNESS-001.C1
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C1
+    type: targets
+  - target: REQ-SITE-MEASUREMENTS-001.C1
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C1
+    type: targets

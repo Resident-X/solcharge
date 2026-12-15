@@ -1,0 +1,20 @@
+id: EVD-REQ-DEVICE-DECLARATION-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-DEVICE-DECLARATION-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:47Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-DECLARATION-001.C2","synthesised_at":"2026-12-15T05:46:47.270171Z","entries":[{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: configuration), blind refute pass upheld. Proof per clause: undeclared-reportable state treated as unconfirmed (run state unknown, fail-safe unconfirmed, command held at floor) -> internal/load/passed_test.go::TestUnreportedStatesTakenAsUnconfirmed (external load_test package, config parsed with a declaring type vs a reporting type, command out). Config given with a type declaring states unreported yields unconfirmed states and a floor-held command, against a reporting-type control; the other-way case is the near-miss.
+links:
+  - target: REQ-DEVICE-DECLARATION-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

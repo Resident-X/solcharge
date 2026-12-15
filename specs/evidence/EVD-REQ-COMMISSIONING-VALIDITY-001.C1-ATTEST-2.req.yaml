@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-VALIDITY-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-COMMISSIONING-VALIDITY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:47Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-VALIDITY-001.C1","synthesised_at":"2026-12-15T05:46:47.038356Z","entries":[{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: persistence), blind refute pass upheld. Proof per clause: commissioning result persists across restart -> internal/commission/persist_test.go::TestAPassSurvivesARestart; cmd/solcharge/commission_test.go::TestCommissionCommandReportsKeepsAndExits; cmd/solcharge/commission_test.go::TestRunReportsAnUnreadableStateFileOnce. A real check against a simulated charger writes the state file and a fresh read restores the pass covering its load; the commission command keeps it and the run mode reads it back (unreadable file handled). Unconditional clause, so no threshold cases needed.
+links:
+  - target: REQ-COMMISSIONING-VALIDITY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

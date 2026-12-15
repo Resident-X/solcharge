@@ -16,7 +16,8 @@ file holds only the session steps and the operator's pause policy, never a copy 
    main`; otherwise run `git fetch origin main` only and say the counts below may be stale. If the pull changed
    `.claude/skills/start-work/SKILL.md`, read this file again before continuing, so a merged change to this skill
    takes effect in this session. Then `task sc:index` and `./engine/staircase --format json attestation sweep`
-   (it only adds missing entries to the local queue, so it is safe to repeat).
+   (it only adds missing entries to the local queue, so it is safe to repeat; it attests nothing, and every path that
+   attests a requirement-chain criterion judges it against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
 
    Then one read of the latest daily full verification of
    `main`: run `task check:daily` if the Taskfile has it (`task --list-all | grep -q '^\* check:daily'`). Its first

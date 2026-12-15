@@ -2,17 +2,19 @@ id: EVD-REQ-MISSED-SURPLUS-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-MISSED-SURPLUS-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:30:30Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-MISSED-SURPLUS-001.C2","synthesised_at":"2026-12-14T11:30:30.365832Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-MISSED-SURPLUS-001.C2. TestIneligibleLoadsCountNoMissedSurplus asserts zero for unavailable, faulted, stopped by request, forced run, at target, no surplus demand and capped loads (with a control that counts), none while the site is stale, and TestLostAtIntervalStartCountsNoMissedSurplus covers a lost load. Scope boundary: none.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Proof is a core-package ledger unit test only; the many-condition clause lacks outside scenarios with near-miss and boundary cases. Missing: no missed surplus for unavailable/faulted/stopped/at target/no demand/under-draw by choice/stale: missing no black-box scenario; stale-bound near-miss and boundary at the outside not shown
 links:
   - target: REQ-MISSED-SURPLUS-001.C2
     type: satisfies

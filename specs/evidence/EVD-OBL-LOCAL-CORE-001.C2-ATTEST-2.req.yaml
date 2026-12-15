@@ -1,0 +1,20 @@
+id: EVD-OBL-LOCAL-CORE-001.C2-ATTEST-2
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C2","synthesised_at":"2026-12-15T05:46:46.882028Z","entries":[{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: gate), blind refute pass upheld. Proof per clause: no outbound dial outside broker link and loopback simulator -> cmd/solcharge/release_docs_test.go::TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName; simulation process opens only loopback sockets -> cmd/solcharge/release_docs_test.go::TestSimulationOpensOnlyLoopbackSockets. Standing obligation attested on mechanical gates that fail the build on any new outbound dial or non-loopback socket; both tests exist.
+links:
+  - target: OBL-LOCAL-CORE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

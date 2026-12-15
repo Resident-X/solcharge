@@ -2,17 +2,19 @@ id: EVD-REQ-CAP-REDUCTION-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-CAP-REDUCTION-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:32:22Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-CAP-REDUCTION-001.C2","synthesised_at":"2026-12-14T11:32:22.011331Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-CAP-REDUCTION-001.C2. Intent: each cap reduction covers the excess its measurement shows and reductions repeat until import is under the cap. Composition: SOL-CORE-CUTS-CAPS-HOLDS, TSK-CORE-PARITY. Intent fit: TestImportAboveACapReducedWithinTheTime (excess 250/500/700 W, none before the configured time, rounded up to whole steps, off below floor) and TestCapReductionsRepeatUntilUnderTheCap (further reduction after the configured interval until under cap). Scope boundary: none. Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Proof is only core package unit tests; no reqscenario test cites the criterion; the open scenario solution has not landed it. Missing: each reduction at least the excess: missing no black-box scenario; reductions repeat until under cap: missing no black-box scenario
 links:
   - target: REQ-CAP-REDUCTION-001.C2
     type: satisfies

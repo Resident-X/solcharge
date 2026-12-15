@@ -1,0 +1,20 @@
+id: EVD-JRN-TUNE-CONTROL-001.C6-ATTEST-2
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C6","synthesised_at":"2026-12-15T05:46:45.55411Z","entries":[{"input_id":"SOL-BENCH-COMPARE-AND-RATIO-SWEEP","kind":"solution","state":"satisfied","status":"active","artifact_version":"63dd0ebccad36bc10a594931828d9c82c8236926"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program), blind refute pass upheld. Proof per clause: ranking repeated over configured ratio range, differing ratios reported -> internal/bench/bench_test.go::TestRankingIsRepeatedAcrossTheRatioRange (flip at range end ratio 2, near-miss all-better day, reference-only range); internal/tools/bench/main_test.go::TestFullSweepOfUnchangedTuningIsNoChange. The benchmark's comparison is driven through its public API from an external test package and the bench tool is run in internal/tools/bench tests; positive, near-miss and range-boundary cases are present.
+links:
+  - target: JRN-TUNE-CONTROL-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

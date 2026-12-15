@@ -2,17 +2,19 @@ id: EVD-OBL-SAFETY-001.C1-ATTEST
 type: evidence
 title: Attestation of OBL-SAFETY-001.C1
 status: active
-version: 1
+version: 3
 result: pass
 method: analysis
 observed_at: "2026-12-14T10:56:19Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C1","synthesised_at":"2026-12-14T10:56:19.951874Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Surplus counts as zero and no load is raised on it while a site measurement is stale: at-bound, past-bound and 1 ns inside cases for a running load, restart after a lost link, resume, start from surplus, a declared battery, and non-finite or implausible grid readings (TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound, TestStaleBatteryNeverRaisesOnRestartOrResume, TestUnusableGridReadingNeverStartsOrRaises, TestStaleGridAtTheFreshnessBoundNeverStartsALoad, TestStaleGridNamesTheStaleMeasurementsOnEveryPath). Mutations of the freshness rule fail them. A fresh judge found every clause covered; the thinnest corner is own-draw age on restart and resume, which shares the same rule.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). The staleness-to-zero-surplus behaviour is proven only by tests inside the core package; no scenario at the decision boundary (reqscenario) shows a stale site measurement stopping starts and raises with positive, near-miss and boundary cases. Missing: surplus zero and no raise while a site measurement is stale: missing no black-box scenario in internal/reqscenario for stale grid/battery -> surplus zero (reqscenario freshness tests cover only source clock offset and silent source verdict)
 links:
   - target: OBL-SAFETY-001.C1
     type: satisfies

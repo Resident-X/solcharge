@@ -1,0 +1,20 @@
+id: EVD-REQ-SCENARIO-GENERATOR-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-SCENARIO-GENERATOR-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SCENARIO-GENERATOR-001.C3","synthesised_at":"2026-12-15T05:46:43.277488Z","entries":[{"input_id":"SOL-BENCH-SCENARIO-GENERATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"60e620aa583932c8df8f88cb204cbc8e8513cf31"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: whole-program), blind refute pass upheld. Proof per clause: successive cloud and house-load events differ in size, duration and spacing, cycling exempt -> internal/scenario/scenario_test.go::TestEventsAreNotArtificiallyRegular. The generator's output is its outside; the test checks 60 seeds across every class, proves the regularity check flags fixed size/duration/spacing, exempts only the Cycling load and requires 1000+ events.
+links:
+  - target: REQ-SCENARIO-GENERATOR-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

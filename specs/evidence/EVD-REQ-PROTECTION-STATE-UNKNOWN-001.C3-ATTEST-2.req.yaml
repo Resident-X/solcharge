@@ -1,0 +1,20 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C3","synthesised_at":"2026-12-15T05:46:46.070448Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-CORE-STATE-AND-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"4c653a8d8501f53a26e7f9810f6a9feba0824a2c"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: every stop counts toward stop limit whatever caused it -> internal/reqscenario/req_stops_test.go::TestEveryStopCountsACommandedStop/…AStopRequest/…ASelfStop/…AnUnplug/…ARefusedStopPursuedByTheAlternative; ::TestAStopThatIsNotCountedIsNotHeld. Black-box scenarios give each cause a positive, boundary (held until the first stop leaves the period) and near-miss (no earlier stop) case. The attestation text cites core unit tests, but the outside proof exists.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -2,17 +2,19 @@ id: EVD-REQ-DEVICE-DECLARATION-001.C3-ATTEST
 type: evidence
 title: Attestation of REQ-DEVICE-DECLARATION-001.C3
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-15T04:31:24Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-DECLARATION-001.C3","synthesised_at":"2026-12-15T04:31:24.082719Z","entries":[{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-DEVICE-DECLARATION-001.C3. Final-state intent: a device type's declaration holds only bounds true of every device it drives, each with its ground recorded beside it, and an installation's own device is never refused a range the standard allows; installation-stated characteristics only tighten. Composition: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS with evidence C3 and C4, pass and active. Intent fit: the charger declaration is the signalling standard's 6 to 80 A with the ground recorded in the declaration source; a 63 A single-phase charger is accepted and commanded within its limit while 81 A is refused; a raised floor is never commanded below. Acknowledged scope boundary: no multi-phase variant exists yet; the declaration's own protections are declared as none. Decision: attest.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: configuration). Positive (63) and near-miss (81) exist through configuration, but the boundary at the standard's own ceiling (80 A accepted) and the recorded-ground clause are not proven. Missing: declaration is the standard's 6 to 80 A: missing reads the constants rather than a refusal/acceptance run; exactly 80 A (the ceiling) accepted: missing boundary case at 80 A, and floor boundary 6 A, not exercised through the config; ground-recorded-beside-value has no gate
 links:
   - target: REQ-DEVICE-DECLARATION-001.C3
     type: satisfies

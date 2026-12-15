@@ -1,0 +1,20 @@
+id: EVD-PER-MAINTAINER-001.C7-ATTEST-2
+type: evidence
+title: Attestation of PER-MAINTAINER-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T05:46:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-MAINTAINER-001.C7","synthesised_at":"2026-12-15T05:46:44.850163Z","entries":[{"input_id":"SOL-MAINT-CITED-NODES-STAY-LIVE","kind":"solution","state":"satisfied","status":"active","artifact_version":"42ffe9e2d11d426f5fa79b35af176f6d7fe1bfbe"},{"input_id":"SOL-MAINT-CODE-CITES-LIVING-NODES","kind":"solution","state":"satisfied","status":"active","artifact_version":"62b6c45e90f479fb62eea90e658e0f7f92f83bad"},{"input_id":"SOL-MAINT-COMMENTS-CITE-DEVICE-TYPE-DECISION","kind":"solution","state":"satisfied","status":"active","artifact_version":"internal/tools/citecheck/living_test.go::TestCommentsCiteActiveNodes"}]}'
+attested_by: david
+text: |-
+  Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: gate), blind refute pass upheld. Proof per clause: citations reach living nodes -> internal/tools/citecheck/living_test.go::TestCommentsCiteActiveNodes. Fast citecheck gate fails the build on any comment citing a missing, deprecated or delivery-item node; this is the mechanical gate for the standing obligation.
+links:
+  - target: PER-MAINTAINER-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

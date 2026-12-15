@@ -2,17 +2,19 @@ id: EVD-REQ-IMPORT-CUT-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-IMPORT-CUT-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:30:30Z"
-valid_until: until-superseded
+valid_until: "2026-12-14T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-IMPORT-CUT-001.C1","synthesised_at":"2026-12-14T11:30:30.237518Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-IMPORT-CUT-001.C1. TestNoCutOnExportInsideTheMarginOrEntitledImport asserts no cut for export inside the margin (including zero and just under it) and for import within the load's entitlement at its guaranteed draw, with the cut only above it. Scope boundary: none.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control). Proof rests on core package unit tests; no reqscenario scenario for import cuts exists yet. Missing: export under the margin and import within entitlement cause no reduction: missing black-box scenario with positive, near-miss and boundary cases at the margin and the entitlement
 links:
   - target: REQ-IMPORT-CUT-001.C1
     type: satisfies
