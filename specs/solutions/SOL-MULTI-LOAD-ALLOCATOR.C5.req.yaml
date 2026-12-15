@@ -1,7 +1,7 @@
 id: SOL-MULTI-LOAD-ALLOCATOR.C5
 type: criterion
 title: Deadline demands on two loads are met in priority order at the decision boundary
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MULTI-LOAD-ALLOCATOR
     type: criterion-of
+attributes:
+  deprecation_reason: 'moved to the deadline leaf as SOL-MULTI-LOAD-DEADLINES.C4: it needs urgency, which that leaf adds'

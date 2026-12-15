@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Surplus is shared across loads by demand rank and share groups, with guaranteed draw first and import attributed by rank
 status: active
-version: 2
+version: 3
 text: |-
-  Add the cross-load allocator: guaranteed draw is fed from surplus first, spare surplus follows the ordered priority list and its weighted share groups, surplus passes on and lower ranks give way without rotation, reductions follow rank, allowances stay with their own load, the site limit holds with a load lost, and import is attributed by rank.
+  Add the cross-load allocator as a new pure layer the loop calls before the per-load decisions, so each load's controller receives its offered share and a permission to raise, and the energy ledger receives each load's rank and group. Guaranteed draw is fed from surplus first, spare surplus follows the site-wide ordered priority list and its weighted share groups, surplus passes on and lower ranks give way without rotation, reductions follow rank, allowances stay with their own load, the site limit holds with a load lost, and import is attributed by rank. A load serving no listed demand ranks below every listed demand in configuration order. Placement: a new allocator package; the allocator's grant is added to the core decision inputs and its waiting reasons join the one precedence table; a raise held back for one-change-per-step reuses the loop's passed-not-issued path; the site hard limit across loads and the lost-load count already live in the command gate, so those clauses are proven over it. The site-wide priority list, share groups and weights are new standing-policy configuration that replaces the per-entry rank key, so equal ranks exist only as explicit groups (the existing configuration code is extended, not reused as it stands). Urgent-demand ordering and the two-load deadline proof belong to the deadline leaf, which builds on this one.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C4
     type: derives-from
@@ -20,8 +20,6 @@ links:
   - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
     type: justified-by
   - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
-    type: justified-by
-  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
     type: justified-by
   - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
     type: justified-by
@@ -84,6 +82,12 @@ links:
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
     type: targets
   - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C1
+    type: targets
+  - target: REQ-GIVE-WAY-001.C1
+    type: targets
+  - target: REQ-GIVE-WAY-001.C2
     type: targets
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-ALLOCATOR.C3
