@@ -369,3 +369,84 @@ func TestMeterFirstReadingAfterResetAnchorsOnIntegratedInterval(t *testing.T) {
 		t.Errorf("total %.3f Wh, want %.3f", l.Loads["car"].Total.Sum(), lagWh(30*time.Second))
 	}
 }
+
+// gapRecovery runs a load observed for a minute at lagDrawW, lost for 30 s,
+// then observed again with the only reading received during the loss, 5 s
+// before the last lost decision; a second reading arrives 10 s after recovery.
+// It gives the ledger at the recovery decision and after the second reading.
+func gapRecovery(t *testing.T) (atRecovery, after core.Ledger) {
+	t.Helper()
+	tick := func(l core.Ledger, at, readAt time.Duration, lost bool) core.Ledger {
+		now := At(at)
+		in := Fresh(now)
+		in.LoadDraw = R(lagDrawW, now)
+		if lost {
+			in.LastReport = time.Time{}
+		}
+		ll := core.LedgerLoad{Name: "car", Cfg: Cfg, In: in, Next: core.State{DrawW: lagDrawW, DrawSeen: true}}
+		ll.Energy = R(1000+lagWh(readAt)+500, At(readAt)) // the gap's 500 Wh beyond measured power is import
+		if readAt < 60*time.Second {
+			ll.Energy = R(1000+lagWh(readAt), At(readAt))
+		}
+		l.MaxUnaccounted = 5
+		return core.Account(l, Cfg.Site, site.Inputs{Grid: R(-1000, now)}, []core.LedgerLoad{ll}, time.Minute, time.UTC, now)
+	}
+	var l core.Ledger
+	for at := time.Duration(0); at <= 60*time.Second; at += 10 * time.Second {
+		l = tick(l, at, at, false)
+	}
+	for at := 70 * time.Second; at <= 90*time.Second; at += 10 * time.Second {
+		l = tick(l, at, 60*time.Second, true)
+	}
+	// the reading was received at 85 s, before the 90 s decision, while lost
+	atRecovery = tick(l, 100*time.Second, 85*time.Second, false)
+	after = tick(atRecovery, 110*time.Second, 110*time.Second, false)
+	return
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C1, REQ-UNOBSERVED-ENERGY-001.C2,
+// JRN-REVIEW-ENERGY-001.C2: a reading fresh by the bound, received during a gap
+// before the previous decision, closes the gap at the first observed decision,
+// as the ledger did before meter lag was anchored at the reading's instant.
+// The figures below were taken by running this scenario against origin/main's
+// ledger: the gap closes at the 100 s decision with nothing covered, nothing
+// intended and nothing unaccounted, and after the next reading the load's
+// total is 729.1667 Wh with 562.5 Wh import, all unintended. The only
+// difference is that the closing decision books the 20.8333 Wh of draw
+// integrated since the previous decision (552.0833 Wh of import, main 531.25),
+// which main left to the next reading to book as import.
+func TestGapClosesOnAReadingReceivedDuringIt(t *testing.T) {
+	r, a := gapRecovery(t)
+	m := r.Meters["car"]
+	if !m.Valid || m.Wh != 1000+lagWh(85*time.Second)+500 || !m.At.Equal(At(100*time.Second)) || m.GapCoveredWh != 0 {
+		t.Fatalf("gap not closed at the first observed decision: %+v", m)
+	}
+	c := r.Loads["car"].Total
+	if len(r.Unaccounted) != 0 || c.IntendedWh != 0 || math.Abs(c.UnintendedWh-552.0833) > 0.001 {
+		t.Errorf("at closure: intended %.4f unintended %.4f unaccounted %d, want 0, 552.0833, 0", c.IntendedWh, c.UnintendedWh, len(r.Unaccounted))
+	}
+	ca := a.Loads["car"].Total
+	if ca.IntendedWh != 0 || math.Abs(ca.UnintendedWh-562.5) > 0.001 || math.Abs(ca.Sum()-729.1667) > 0.001 {
+		t.Errorf("after the next reading: intended %.4f unintended %.4f total %.4f, main gives 0, 562.5, 729.1667", ca.IntendedWh, ca.UnintendedWh, ca.Sum())
+	}
+}
+
+// JRN-REVIEW-ENERGY-001.C2, REQ-IMPORT-CONSERVATION-001.C1: a reading received
+// exactly at the previous decision, first seen at the next, is settled there
+// and books no import.
+func TestMeterReadingReceivedAtThePreviousDecisionIsSettledNext(t *testing.T) {
+	var l core.Ledger
+	l = varAccount(l, varTick{at: 0, readAt: 0, drawW: lagDrawW, value: 1000})
+	l = varAccount(l, varTick{at: 10 * time.Second, drawW: lagDrawW, noMeter: true})
+	l = varAccount(l, varTick{at: 20 * time.Second, readAt: 10 * time.Second, drawW: lagDrawW, value: 1000 + lagWh(10*time.Second)})
+	if m := l.Meters["car"]; !m.ReadAt.Equal(At(10 * time.Second)) {
+		t.Fatalf("reading received at the previous decision not settled: %+v", m)
+	}
+	l = varAccount(l, varTick{at: 30 * time.Second, readAt: 30 * time.Second, drawW: lagDrawW, value: 1000 + lagWh(30*time.Second)})
+	if imp := impWh(l); imp > 0.01 {
+		t.Errorf("import %.3f Wh", imp)
+	}
+	if d := l.Loads["car"].Total.Sum() - lagWh(30*time.Second); math.Abs(d) > 0.01 {
+		t.Errorf("total %.3f Wh, want %.3f", l.Loads["car"].Total.Sum(), lagWh(30*time.Second))
+	}
+}

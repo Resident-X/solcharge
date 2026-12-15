@@ -207,6 +207,14 @@ func (l *Ledger) settle(ld LedgerLoad, prevAt time.Time, prevTotal float64, now,
 	if integrated {
 		since = prevAt
 	}
+	// While the load was unobserved the ledger integrated none of that span for
+	// the meter, so a reading received during the gap, before the previous
+	// decision, double counts nothing: it closes the gap at the first observed
+	// decision, anchored at the total the gap left, which the ledger held
+	// throughout it (REQ-UNOBSERVED-ENERGY-001.C1, .C2).
+	if m.gap && m.Valid && !ld.Energy.Received.Before(m.gapStart) {
+		since = m.gapStart
+	}
 	usable := ld.usableEnergy(now) && (!m.Valid || ld.Energy.Received.After(m.ReadAt)) && !ld.Energy.Received.Before(since)
 	from := m.At
 	// The load's total at the reading's own instant, from the ledger's own
