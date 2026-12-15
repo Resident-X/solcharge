@@ -5,15 +5,15 @@ title: The journeys withdrawn from attestation are each walked end to end
 status: active
 version: 2
 text: |
-  Restores 4 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (JRN-CONFIGURE-SITE-001.C8, JRN-REVIEW-ENERGY-001.C3, JRN-TUNE-CONTROL-001.C3, JRN-TUNE-CONTROL-001.C4). Each journey is walked end to end through the program a user runs, not through package tests, so it can be attested again. No new behaviour: a walk that exposes a defect in delivered behaviour is fixed in the same change, and a criterion leaves this work once it is attested on that proof.
+  Restores 3 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (JRN-CONFIGURE-SITE-001.C8, JRN-REVIEW-ENERGY-001.C3, JRN-TUNE-CONTROL-001.C3). Each journey is walked end to end through the program a user runs, not through package tests, so it can be attested again. No new behaviour: a walk that exposes a defect in delivered behaviour is fixed in the same change, and a criterion leaves this work once it is attested on that proof.
 
   Where each walk runs (existing seams, extended; no new harness):
   - The installer and owner walks run the released program's entry point on the release rig in the program's own tests: a real configuration file, a commissioning run against the simulated charger over its device protocol, then a played control day in virtual time on the one simulated site. A new end-to-end harness is rejected: it would duplicate the release rig and the first release's own journey walk, which should reuse these walks. The requirement-scenario harness is rejected: it proves control at the decision boundary, not a journey. Package-level ledger or benchmark tests are rejected: they are the proof that was withdrawn.
-  - The maintainer walks run the benchmark tool's entry point in its own tests, and for real-day agreement a one-off run of the tool on the owner's machine.
+  - The maintainer walk runs the benchmark tool's entry point in its own tests.
 
-  What each walk shows is in the criteria. Energy is shown through the energy record the running program persists; how home automation presents that record belongs to the home-automation task's owner journey, not here. Recorded real days are read only from the configured private location; evidence quotes the tool's verdict and ranking lines, never day data. A walk that fits the configured fast-suite budget runs in the fast suite; one that does not is marked slow.
+  What each walk shows is in the criteria. Energy is shown through the energy record the running program persists; how home automation presents that record belongs to the home-automation task's owner journey, not here. A walk that fits the configured fast-suite budget runs in the fast suite; one that does not is marked slow.
 
-  Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task. The unattended-day attribution journey is split into its own maintenance solution, because the program cannot yet be given a guaranteed draw through its configuration or requests.
+  Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task. The unattended-day attribution journey is split into its own maintenance solution, because the program cannot yet be given a guaranteed draw through its configuration or requests. The ranking-agreement journey is split into its own maintenance solution too, because a run of the tool over the generated scenarios and the recorded days found they rank some candidates differently, so it needs a change before it can be walked.
 rationale: |
   ## Why
   The 2026-12-15 re-judge withdrew these attestations against the verification rule for requirements, and no open work covered them, so without this they would be a gap count and not work. Remediation of work that shipped short belongs in the maintenance lane.
@@ -22,9 +22,10 @@ rationale: |
   - JRN-CONFIGURE-SITE-001.C8: The attestation itself says no single test chains a commissioning pass to control on the stated values; a journey needs an end-to-end demonstration of that chain.
   - JRN-REVIEW-ENERGY-001.C3: A journey criterion needs an end-to-end demonstration; the attestation cites only ledger unit tests in the core package, with no outside run showing stale-period energy reported as import.
   - JRN-TUNE-CONTROL-001.C3: Proof is bench/ledger package unit tests, not a run of the benchmark tool or journey demonstration; a maintainer seeing where a change gains or loses is not demonstrated end to end.
-  - JRN-TUNE-CONTROL-001.C4: No end-to-end demonstration that generated scenarios and recorded days rank a change the same way; only bench.Judge is tested on hand-built reports (internal/bench/bench_test.go::TestJudgeAgreesOnTheSameRankingAndNamesADifference), not a benchmark run over both sets.
 
   JRN-UNATTENDED-DAY-001.C2 moved to its own maintenance solution, which waits on the program being given a guaranteed draw.
+
+  JRN-TUNE-CONTROL-001.C4 moved to its own maintenance solution on 2026-12-15: the first walk of it found the generated scenarios rate two candidates a tie that the recorded days rate worse.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -38,11 +39,7 @@ links:
     type: targets
   - target: JRN-TUNE-CONTROL-001.C3
     type: targets
-  - target: JRN-TUNE-CONTROL-001.C4
-    type: targets
   - target: DEC-ONE-SIMULATED-SITE
-    type: justified-by
-  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
     type: justified-by
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
