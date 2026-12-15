@@ -143,7 +143,11 @@ func (d *Driver) attach(ws *websocket.Conn) *link {
 		l.close()
 		return l
 	}
-	go l.work()
+	// The worker counts as under way from the moment the link is current, not
+	// from when it is first scheduled, so a driver that has a link but has not
+	// yet begun to establish it is never taken for idle (PER-MAINTAINER-001.C2).
+	end := l.begin()
+	go l.work(end)
 	return l
 }
 

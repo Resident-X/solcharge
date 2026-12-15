@@ -250,8 +250,8 @@ func (cp *ChargePoint) Connect(ctx context.Context) error {
 	cp.ws, cp.ctx, cp.end = ws, lctx, end
 	cp.linkRecvN = 0
 	cp.mu.Unlock()
-	go cp.read(ws, lctx)
 	if cp.o.Unbooted {
+		go cp.read(ws, lctx)
 		cp.mu.Lock()
 		cp.reconcileLocked(true)
 		cp.mu.Unlock()
@@ -271,6 +271,9 @@ func (cp *ChargePoint) Connect(ctx context.Context) error {
 			}
 		}
 	})
+	// Its boot is the first frame on the link, written before it answers any
+	// call of the central system's (PER-MAINTAINER-001.C2).
+	go cp.read(ws, lctx)
 	cp.mu.Lock()
 	cp.reconcileLocked(true)
 	cp.mu.Unlock()

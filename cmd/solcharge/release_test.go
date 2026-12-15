@@ -416,7 +416,23 @@ func (r *relRig) control(script func()) (int, string, *relTap) {
 	var out bytes.Buffer
 	errOut := &safeBuf{}
 	code := run([]string{"run", r.path}, &out, errOut)
+	r.linkEnded()
 	return code, errOut.String(), tap
+}
+
+// linkEnded waits, in real time, until the charge point has seen the end of the
+// link the artefact closed on stopping, so the next step of the rig finds it
+// down at once and dials, however the two ends were scheduled
+// (PER-MAINTAINER-001.C2). It looks only for the event, never for a time to have
+// passed.
+func (r *relRig) linkEnded() {
+	for end := time.Now().Add(30 * time.Second); r.cp.Connected(); {
+		if !time.Now().Before(end) {
+			r.t.Errorf("the charge point never saw the link end when the artefact stopped")
+			return
+		}
+		runtime.Gosched()
+	}
 }
 
 // replayed is one decision the core and the gate took again, offline, on the
@@ -686,7 +702,9 @@ func playReleaseDay(t *testing.T, day relDay) *playedDay {
 	r.step = time.Second
 	var out, errOut bytes.Buffer
 	r.tap = &relTap{clk: r.vclk}
-	if code := run([]string{"commission", r.path}, &out, &errOut); code != exitOK || !strings.Contains(out.String(), "load charger: commissioning check PASSED") ||
+	code = run([]string{"commission", r.path}, &out, &errOut)
+	r.linkEnded()
+	if code != exitOK || !strings.Contains(out.String(), "load charger: commissioning check PASSED") ||
 		!strings.Contains(out.String(), "fail-safe: engaged") {
 		t.Fatalf("the commissioning check did not pass: exit %d\n%s%s", code, out.String(), errOut.String())
 	}
