@@ -26,3 +26,7 @@ links:
     type: justified-by
   - target: DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: ea462d118d2c174fce8dfb7c871ef277c6a381814d65ab8edbc839ede26d9b5c
+  gating_profile: ""
