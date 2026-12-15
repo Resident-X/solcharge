@@ -35,6 +35,7 @@ on:
       - internal/ocpp/*
       - internal/ocpp/ocppj/*
       - internal/simcp/*
+      - internal/simstate/*
       - internal/simsite/*
       - internal/sitelink/*
       - internal/state/*

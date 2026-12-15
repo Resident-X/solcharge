@@ -28,8 +28,9 @@ func walkStated(t *testing.T, stated string, sim func(*simcp.ChargePoint), day [
 	r.pubOn = true
 	r.solar = func(time.Time) float64 { return 9000 }
 	r.step = time.Second
-	var out, errOut bytes.Buffer
-	commCode = run([]string{"commission", r.path}, &out, &errOut)
+	// the link's own lines are written as it closes, after the run returns
+	out, errOut := &safeBuf{}, &safeBuf{}
+	commCode = run([]string{"commission", r.path}, out, errOut)
 	commOut = out.String() + errOut.String()
 	from := len(r.sample)
 	code, log, tap := r.control(func() { r.play(day) })

@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C8-ATTEST
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T09:02:21Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C8","synthesised_at":"2026-12-15T09:02:21.168966Z","entries":[{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"}]}'
+attested_by: david
+text: |-
+  Proven through the vehicle behaviour in virtual time by internal/simcp/vehicle_test.go: TestVehicleFillsTapersAndStops (part full to full, monotone SoC and falling draw, zero at exactly full, energy ~6000 Wh of 60% of 10 kWh, stays zero after full), TestVehicleTaperBeginsExactlyAtTheConfiguredFraction (49, 49.999, 50 full; 50.001, 51 less; 100 none), TestVehicleHonoursItsConfiguredSizeAndTaperStart (20 kWh, taper 0.8, 79.999/80 full, 80.001 less, 30% fill ~6000 Wh), TestVehicleTapersProgressively (80.5 to 99.9 strictly falling, nonzero just below full, zero at 100).
+links:
+  - target: REQ-LIVE-SIMULATION-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

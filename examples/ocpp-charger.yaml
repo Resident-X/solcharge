@@ -35,6 +35,13 @@
 # controls a real device, and the simulated charger dials that address with
 # the load's charge_point_id and password. The run command never starts a
 # simulator.
+#
+# A trial's load entry is the real device's entry, unchanged: nothing in a load
+# entry says it is simulated, and the trial's own settings are in the
+# simulation section below. To trial on the site's live grid readings, set
+# simulation.live. If the real system already runs on the same broker, give the
+# trial its own home_automation base_topic and node_id, so it does not
+# overwrite the real system's entities.
 
 # The site's message broker, which every site measurement is read from.
 broker:
@@ -232,6 +239,20 @@ loads:
 #   # How often the simulated site's meter reads; above 0s. Set it to match
 #   # the real meter when trialling a site.
 #   meter_interval: 5s
+#   # Run on the site's live measurements instead of a scripted house load and
+#   # solar: the system controls on the real grid power the broker delivers
+#   # plus each simulated charger's draw. Without it the run is scripted and
+#   # needs no broker. It refuses to start if the trial would publish to, or
+#   # read the draw of, anything a real measurement or device of this file uses.
+#   live: true
+#   # The simulated vehicle's battery in kWh, the percentage of full at which
+#   # the current it accepts begins to fall, and the percentage of full it is
+#   # first plugged in at. The household sets whether it is connected and its
+#   # state of charge from home automation, and that state is kept across a
+#   # restart in a "simulation" folder under state_dir.
+#   vehicle_kwh: 60
+#   vehicle_taper_from_pct: 80
+#   vehicle_start_pct: 20
 
 # The standing policy the site starts from: how it runs hands-off. The
 # section and every value in it are optional; a value left out constrains

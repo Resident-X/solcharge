@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME.C1
+type: criterion
+title: A device responding exactly at its stated time is walked from commissioning into control
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The journey rig lets the driver deliver each command before the virtual clock advances, so a device that responds exactly at its stated time is walked from commissioning into control and passes, and one that responds later fails as slow. Proven by the journey walk of a device responding exactly at its stated time, by a unit test of the commissioning check for a device responding exactly at, and later than, its stated time with a baseline taken on a report, and by the journey walks passing three times under the race detector. Out of scope: the commissioning check's rule for reading a response.
+links:
+  - target: SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME
+    type: criterion-of
