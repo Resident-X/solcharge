@@ -1,0 +1,26 @@
+id: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING
+type: deliverable
+category: solution
+title: The benchmark judges every set of days on the same footing, and generated and real days rank candidates alike
+status: active
+version: 1
+text: |
+  Restores JRN-TUNE-CONTROL-001.C4 and the noise rule of REQ-BENCH-COMPARE-001.C2 for sets of different sizes. The benchmark judges whether a candidate differs from the baseline on the same footing for any set of days: the noise allowance for a set's total does not grow with how many days the set holds, and is not widened by days on which the candidate cannot change the score. Generated scenarios and recorded days that show the same loss per day then get the same verdict, so the ranking-agreement check compares like with like. Once fixed, the ranking-agreement journey is walked by a one-off run of the tool over the generated scenarios and the recorded days.
+
+  Scope boundary: how a set's total is judged against noise, and the walk of the ranking-agreement journey. The per-scenario tolerances and the scenario set itself are unchanged.
+rationale: |
+  ## Why
+  On 2026-12-15 the first end-to-end walk of the ranking-agreement journey ran the benchmark tool over the generated scenarios and the recorded days for seven candidates. Two candidates (a wider export margin and a wider rise hysteresis) were a tie on the generated set and worse on the recorded days. Homework found both sets measure nearly the same loss per day under the same binding constraints; the verdicts differ only because a total's tolerance is the per-scenario tolerance times the number of scenarios, so a larger set absorbs a loss a smaller set reports. That is a fault in delivered benchmark behaviour, not a gap in the scenario set, so it belongs in the maintenance lane tracing to the criteria it restores.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-SYNTHETIC-SCENARIOS-ARE-PRIMARY-TEST-DATA
+    type: justified-by
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: targets
+  - target: REQ-BENCH-COMPARE-001.C2
+    type: targets

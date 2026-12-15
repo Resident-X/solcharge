@@ -1,0 +1,13 @@
+id: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING.C1
+type: criterion
+title: A set's verdict does not depend on how many days it holds
+status: active
+version: 1
+measurement_type: binary
+verification: test
+scope: benchmark total judgement
+text: |-
+  A run of the benchmark tool gives a candidate the same verdict on two sets of days that show the same per-day difference from the baseline, whatever the number of days in each set and however many of them the candidate cannot change. Near-miss: a per-day difference just within the configured tolerance reads no change on both sets. Boundary: a per-day difference exactly at the configured tolerance reads no change on both sets, and one just over it reads a change on both.
+links:
+  - target: SOL-MAINT-BENCH-VERDICT-SAME-FOOTING
+    type: criterion-of
