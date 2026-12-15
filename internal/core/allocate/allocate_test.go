@@ -44,7 +44,7 @@ func TestForcedRunTakesSurplusBeforeAHigherRankedSurplusOnlyDemand(t *testing.T)
 	forced.GuaranteedW, forced.TakesSpare = 2000, false
 	r := alloc(3000, first, forced)
 	ceil(t, r, 1, 2000)
-	ceil(t, r, 0, 1000-1000) // 1000 W is left, below the car's floor
+	ceil(t, r, 0, 0) // 1000 W is left, below the car's floor
 	// Positive: with the forced run's draw covered, 4000 W leaves the car 2000 W.
 	r = alloc(4000, first, forced)
 	ceil(t, r, 0, 2000)

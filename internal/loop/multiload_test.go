@@ -34,11 +34,6 @@ func daytime(name, loadName string) string {
 	return "    - name: " + name + "\n      load: " + loadName + "\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n"
 }
 
-// allowance is a demand with a minimum-power allowance of its floor.
-func allowance(name, loadName string) string {
-	return daytime(name, loadName) + "      minimum_power_w: 1380\n"
-}
-
 // pair is two loads on the simulated site, the installation read from the
 // file as the program reads it, and every decision of each recorded.
 type pair struct {
@@ -135,8 +130,8 @@ func (p *pair) stoppedAfterStart(n string) bool {
 	return false
 }
 
-// SOL-MULTI-LOAD-ALLOCATOR.C6 reaches the loop here: the installation of two
-// loads is read from a file, and both loads are decided on.
+// The installation of two loads is read from a file, and both loads are
+// decided on.
 //
 // REQ-START-SUSTAINED-001.C3, REQ-GUARANTEED-DRAW-FIRST-001.C2: with two
 // surplus-only demands and surplus for both, at most one load is started or

@@ -149,33 +149,53 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	res.RaiseOrder = raiseOrder(loads, order)
 	reduceOrder(loads, order, res.Grants)
 	if !pool.OK {
-		// Nothing is started or raised on a pool that is not paired, and no
-		// load gives way on one.
-		for i, l := range loads {
-			res.Grants[i].CeilW = math.Max(math.Max(l.CmdW, l.GuaranteedW), 0)
-			res.Grants[i].Wait, res.Grants[i].Why = WaitAwaiting, "waiting for every load's own measurement before using the newest site measurement"
-		}
+		holdUnpaired(loads, res.Grants)
 		return res, next
 	}
+	rem := unclaimedSurplus(loads, pool)
+	covered := claimGuaranteed(loads, order, &rem)
+	grantSpare(loads, order, covered, &rem, res.Grants)
+	giveWay(cfg, st, now, loads, order, res.Grants, next)
+	return res, next
+}
+
+// holdUnpaired is the grants on a pool that is not paired: nothing is started
+// or raised, and no load gives way.
+func holdUnpaired(loads []Load, grants []Grant) {
+	for i, l := range loads {
+		grants[i].CeilW = math.Max(math.Max(l.CmdW, l.GuaranteedW), 0)
+		grants[i].Wait, grants[i].Why = WaitAwaiting, "waiting for every load's own measurement before using the newest site measurement"
+	}
+}
+
+// unclaimedSurplus is the pool less what loads that cannot take surplus but
+// draw hold: they are counted at their measured draw, as house load is.
+func unclaimedSurplus(loads []Load, pool Pool) float64 {
 	rem := math.Max(pool.W, 0)
-	// A load that cannot take surplus but draws is counted at its measured
-	// draw, as house load is: it takes that much of the pool.
 	for _, l := range loads {
 		if !l.TakesSpare && l.GuaranteedW <= 0 && l.DrawW > 0 {
 			rem -= l.DrawW
 		}
 	}
-	rem = math.Max(rem, 0)
-	// Guaranteed draws claim the surplus first, in priority order, whatever
-	// any surplus-only demand's rank (REQ-GUARANTEED-DRAW-FIRST-001.C1).
-	covered := make([]float64, n)
+	return math.Max(rem, 0)
+}
+
+// claimGuaranteed lets guaranteed draws claim the surplus first, in priority
+// order, whatever any surplus-only demand's rank
+// (REQ-GUARANTEED-DRAW-FIRST-001.C1). It gives what each was covered.
+func claimGuaranteed(loads []Load, order []int, rem *float64) []float64 {
+	covered := make([]float64, len(loads))
 	for _, i := range order {
-		covered[i] = math.Min(loads[i].GuaranteedW, rem)
-		rem -= covered[i]
+		covered[i] = math.Min(loads[i].GuaranteedW, *rem)
+		*rem -= covered[i]
 	}
-	// Spare surplus goes by rank; the members of one rank share it.
+	return covered
+}
+
+// grantSpare gives the spare surplus by rank; the members of one rank share it.
+func grantSpare(loads []Load, order []int, covered []float64, rem *float64, grants []Grant) {
+	n := len(loads)
 	var spareHolders []string
-	spareTaken := make([]float64, n)
 	for k := 0; k < n; {
 		j := k
 		for j < n && loads[order[j]].Rank == loads[order[k]].Rank {
@@ -192,18 +212,17 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 			}
 			members = append(members, i)
 		}
-		take := share(loads, members, rem)
+		take := share(loads, members, *rem)
 		var held []string
 		for _, i := range members {
-			spareTaken[i] = take[i]
-			rem -= take[i]
+			*rem -= take[i]
 			if take[i] > 0 {
 				held = append(held, loads[i].Name)
 			}
 		}
 		for _, i := range members {
 			l := loads[i]
-			g := &res.Grants[i]
+			g := &grants[i]
 			g.CeilW = l.GuaranteedW + take[i]
 			if l.MaxW > 0 && g.CeilW > l.MaxW {
 				g.CeilW = l.MaxW
@@ -218,10 +237,13 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 		spareHolders = append(spareHolders, held...)
 		k = j
 	}
-	// A load above its ceiling gives way only for a higher-ranked demand that
-	// wants more, and only once that has persisted.
+}
+
+// giveWay holds a load above its ceiling to it only for a higher-ranked demand
+// that wants more, and only once that has persisted; next carries the times.
+func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, grants []Grant, next State) {
 	for i, l := range loads {
-		g := &res.Grants[i]
+		g := &grants[i]
 		if !(g.CeilW < l.CmdW) || l.CannotReduce {
 			// REQ-GIVE-WAY-001.C1: a load that cannot be lowered now (lost,
 			// unavailable or faulted) cannot give way, so none waits for it.
@@ -231,7 +253,7 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 		wanted := ""
 		for _, j := range order {
 			o := loads[j]
-			if o.Rank < l.Rank && o.TakesSpare && res.Grants[j].CeilW > o.CmdW {
+			if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW {
 				wanted = o.Name
 				break
 			}
@@ -256,12 +278,11 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 			why += ", which " + l.HeldBy
 		}
 		for j, o := range loads {
-			if o.Rank < l.Rank && o.TakesSpare && res.Grants[j].CeilW > o.CmdW && res.Grants[j].Wait != WaitAwaiting {
-				res.Grants[j].Wait, res.Grants[j].Why = WaitGiveWay, why
+			if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW && grants[j].Wait != WaitAwaiting {
+				grants[j].Wait, grants[j].Why = WaitGiveWay, why
 			}
 		}
 	}
-	return res, next
 }
 
 // waitFor names what holds load i below its maximum: another load's
