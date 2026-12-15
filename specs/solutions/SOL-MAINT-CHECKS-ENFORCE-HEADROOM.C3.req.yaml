@@ -1,0 +1,12 @@
+id: SOL-MAINT-CHECKS-ENFORCE-HEADROOM.C3
+type: criterion
+title: A share of one judges at the budget as before
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With the headroom shares set to one, the check round passes and fails exactly as it did when judging at the budgets, and a share that is missing or outside zero to one is refused as a configuration error. Out of scope: the share values and the build budget.
+links:
+  - target: SOL-MAINT-CHECKS-ENFORCE-HEADROOM
+    type: criterion-of

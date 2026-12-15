@@ -1,0 +1,12 @@
+id: SOL-MAINT-CHECKS-ENFORCE-HEADROOM.C1
+type: criterion
+title: A fast test over its headroom share fails the round
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A check round fails, naming the test, its time alone, the share and the per-test budget, when a fast test run alone takes longer than the configured headroom share of the per-test budget, and passes a test within the share, proven by results crafted below, at and above the share. A cached result is still not judged. Out of scope: the share values and trimming tests.
+links:
+  - target: SOL-MAINT-CHECKS-ENFORCE-HEADROOM
+    type: criterion-of
