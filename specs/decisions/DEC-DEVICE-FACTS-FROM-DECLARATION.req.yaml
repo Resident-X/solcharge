@@ -2,7 +2,7 @@ id: DEC-DEVICE-FACTS-FROM-DECLARATION
 type: decision
 category: tactical
 title: Device characteristics reach control only through the declaration and configuration; the installer adopts commissioning proposals in one step, and run-time observation only tightens
-status: active
+status: deprecated
 version: 2
 decided_by: david
 decided_on: "2026-12-11"

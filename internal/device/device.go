@@ -3,9 +3,10 @@
 // compiled driver and, later, one from a device profile enter the same
 // registry and pass the same completeness check
 // (DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND, REQ-DEVICE-DECLARATION-001.C1).
-// Device characteristics reach control only through the declaration and the
-// installation configuration that may tighten it
-// (DEC-DEVICE-FACTS-FROM-DECLARATION).
+// A device type's declaration fixes only what every device it drives shares;
+// the installation configuration states the rest, limits and protections
+// that may only tighten the declaration and characteristics that it may state
+// in either direction (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES).
 package device
 
 import (

@@ -1,0 +1,12 @@
+id: REQ-MULTI-PHASE-LOAD-001.C1
+type: criterion
+title: A load's draw is its total across the phases it uses
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For a load that uses several phases, the draw the system measures, confirms and shares out is its total across those phases, and its least controllable draw is its floor on every one of them.
+links:
+  - target: REQ-MULTI-PHASE-LOAD-001
+    type: criterion-of

@@ -1,0 +1,20 @@
+id: REQ-MULTI-PHASE-LOAD-001
+type: requirement
+category: functional
+title: A load that draws on several phases is controlled with its draw counted on every phase
+status: active
+priority: should
+version: 1
+text: |
+  The system shall control a load that draws on more than one phase of the site's supply, counting its draw on every phase it uses wherever that load's draw is measured, limited or shared out.
+rationale: |
+  Many home chargers at sites with a three-phase supply draw on all three phases, which multiplies both the least and the most such a load can draw: it cannot run on less surplus than its floor on every phase it uses. The first compiled charger type declares a single-phase variant only, so such a charger cannot be configured today. Some of these chargers can switch between one and three phases so that they can run on a smaller surplus; whether the system commands that switch is a separate question, left open here.
+links:
+  - target: PER-OWNER-001.C1
+    type: derives-from
+  - target: PER-OWNER-001.C3
+    type: derives-from
+  - target: PER-INSTALLER-001.C1
+    type: derives-from
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term

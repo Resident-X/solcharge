@@ -4,17 +4,17 @@ category: functional
 title: A commissioning check measures a load's response and fail-safe against its declaration, within every limit
 status: active
 priority: must
-version: 2
+version: 3
 text: |-
-  The system shall provide, for each controlled load, a commissioning check that measures the load's response to commands across its configured range, as far as the load's hard limits and the site's limits allow at the time, and its fall to its device fail-safe when control stops being refreshed, and reports each against its device type's declaration together with any part of the range a limit kept it from reaching.
+  The system shall provide, for each controlled load, a commissioning check that measures the load's response to commands across its configured range, as far as the load's hard limits and the site's limits allow at the time, and its fall to its device fail-safe when control stops being refreshed, and reports each against what is declared for that load, which is its device type's declaration with any response time or resolution its installation configuration states in its place, together with any part of the range a limit kept it from reaching.
 links:
   - target: JRN-CONFIGURE-SITE-001.C2
     type: derives-from
   - target: PER-INSTALLER-001.C3
     type: derives-from
-  - target: DEC-DEVICE-FACTS-FROM-DECLARATION
-    type: justified-by
   - target: JRN-CONFIGURE-SITE-001.C6
     type: derives-from
   - target: JRN-CONFIGURE-SITE-001.C7
     type: derives-from
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
