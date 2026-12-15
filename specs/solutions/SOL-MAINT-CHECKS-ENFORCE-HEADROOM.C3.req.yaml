@@ -1,7 +1,7 @@
 id: SOL-MAINT-CHECKS-ENFORCE-HEADROOM.C3
 type: criterion
 title: A share of one judges at the budget as before
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

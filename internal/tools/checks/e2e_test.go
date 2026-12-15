@@ -59,13 +59,13 @@ func checks(t *testing.T, bin, dir string, env []string, args ...string) (string
 	return string(out), code
 }
 
-// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: end to end in a throwaway module, round runs
-// the fast tests, compiles every test (slow ones included) without running
-// slow ones, fails a fast test over the per-test budget naming it, and fails
-// checks over the build budget; full runs the slow tests too and names each
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end in a throwaway module, round
+// runs the fast tests, compiles every test (slow ones included) without
+// running slow ones, passes with a warning when a fast test, the fast suite
+// or the checks are over their targets, and fails, naming it, a test that
+// hangs past the hard limit; full runs the slow tests too and names each
 // failure with its platform in the log and the run summary.
-// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the round fails a fast suite over the
-// suite budget, naming its total and its slowest tests.
+// PER-MAINTAINER-001.C5
 // DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the tool refuses to run without its
 // tuning flags, and takes no comparison base.
 // Slow: it builds and runs go many times.
@@ -88,7 +88,7 @@ func TestChecksEndToEnd(t *testing.T) {
 		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {\n\tif !testing.Short() {\n\t\tt.Fatal(\"slow part ran\")\n\t}\n}\n",
 	})
 	noLint(t, dir)
-	round := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "1s"}
+	round := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"}
 	p := platform()
 
 	// The fast tests pass; a's slow test is skipped.
@@ -100,7 +100,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a missing tuning flag, or the
 	// comparison base the round no longer takes, refuses to run.
 	for _, args := range [][]string{
-		{"round", "-build-budget", "60s", "-test-budget", "1s"},
+		{"round", "-build-target", "60s", "-test-target", "1s"},
 		append([]string{"round", "-base", "main"}, round[1:]...),
 		{"daily"},
 	} {
@@ -118,41 +118,43 @@ func TestChecksEndToEnd(t *testing.T) {
 	}
 	fixture(t, dir, map[string]string{"c/slow_test.go": "package c\n\nimport \"testing\"\n\nfunc TestSlowC(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tt.Fatal(\"slow test ran\")\n}\n"})
 
-	// A fast test over the per-test budget fails, named with its time.
+	// C1, C3: every time over its target with all tests passing passes, with a
+	// warning for each, and the round reports its times, the cached ones marked.
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n"})
-	out, code = checks(t, bin, dir, nil, []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms"}...)
-	if code == 0 || !strings.Contains(out, "over budget: b TestB took") || !strings.Contains(out, "over the per-test budget of 100ms") {
-		t.Fatalf("test over budget: exit %d\n%s", code, out)
+	over := []string{"round", "-build-target", "1ms", "-suite-target", "200ms", "-test-target", "100ms", "-test-timeout", "3m"}
+	out, code = checks(t, bin, dir, nil, over...)
+	for _, want := range []string{
+		"Build checks: all passed on " + p,
+		"warning: the build checks took ", "over the build target of 1ms",
+		"warning: the fast suite took ", "over the suite target of 200ms",
+		"warning: b.TestB took ", "over the per-test target of 100ms: a candidate to mark slow",
+		"time: slowest: b.TestB 3",
+	} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Fatalf("every time over its target: exit %d, want %q\n%s", code, want, out)
+		}
+	}
+	if strings.Contains(out, marker) {
+		t.Fatalf("a warning carried the failure marker\n%s", out)
+	}
+	out, code = checks(t, bin, dir, nil, over...)
+	if code != 0 || !strings.Contains(out, "warning: b.TestB took ") || !strings.Contains(out, "(cached), over the per-test target of 100ms") {
+		t.Fatalf("cached time: exit %d\n%s", code, out)
 	}
 
-	// PER-MAINTAINER-001.C5: a test slow only in the suite (it sleeps unless
-	// run by name) passes after its solo re-run; the next round replays the
-	// slow time from the cache and does not judge it.
-	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) {\n\tfor _, a := range os.Args {\n\t\tif strings.HasPrefix(a, \"-test.run\") {\n\t\t\treturn\n\t\t}\n\t}\n\ttime.Sleep(300 * time.Millisecond)\n}\n"})
-	loaded := []string{"round", "-build-budget", "60s", "-suite-budget", "30s", "-test-budget", "100ms"}
-	out, code = checks(t, bin, dir, nil, loaded...)
-	if code != 0 || !strings.Contains(out, "under budget alone: b TestB") || !strings.Contains(out, "-count=1 -run ^TestB$") {
-		t.Fatalf("test slow only in the suite: exit %d\n%s", code, out)
+	// C2: a test still running at the hard limit is stopped and fails the
+	// round, named as a failure and not as a time warning.
+	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestHang(t *testing.T) { time.Sleep(time.Hour) }\n"})
+	hang := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "2s"}
+	began := time.Now()
+	out, code = checks(t, bin, dir, nil, hang...)
+	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang") || !strings.Contains(out, "test timed out after 2s") || strings.Contains(out, "warning: b.TestHang") {
+		t.Fatalf("hanging test: exit %d\n%s", code, out)
 	}
-	out, code = checks(t, bin, dir, nil, loaded...)
-	if code != 0 || !strings.Contains(out, "not judged: b TestB took") || strings.Contains(out, "-run ^TestB$") {
-		t.Fatalf("cached slow time: exit %d\n%s", code, out)
+	if took := time.Since(began); took > time.Minute {
+		t.Errorf("a hang at a 2s limit took %s", took)
 	}
-	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n"})
-
-	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a fast suite over the suite budget
-	// fails, naming its total and its slowest tests, slowest first.
-	out, code = checks(t, bin, dir, nil, []string{"round", "-build-budget", "60s", "-suite-budget", "200ms", "-test-budget", "1s"}...)
-	if code == 0 || !strings.Contains(out, "over the suite budget of 200ms; slowest: b.TestB 3") ||
-		!strings.Contains(out, marker+p+" (the fast suite took ") || !strings.Contains(out, "Build checks: 1 failing on "+p) {
-		t.Fatalf("suite over budget: exit %d\n%s", code, out)
-	}
-
-	// Checks over the build budget fail.
-	out, code = checks(t, bin, dir, nil, []string{"round", "-build-budget", "1ms", "-suite-budget", "30s", "-test-budget", "1s"}...)
-	if code == 0 || !strings.Contains(out, "over the build budget of 1ms") {
-		t.Fatalf("build budget: exit %d\n%s", code, out)
-	}
+	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n"})
 
 	// The full run runs slow tests too and names each failure with its
 	// platform, in the log and the run summary.
@@ -277,7 +279,7 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 		return failed, out, code
 	}
 	noLint(t, dir)
-	round := []string{"round", "-build-budget", "10m", "-suite-budget", "10m", "-test-budget", "1m"}
+	round := []string{"round", "-build-target", "10m", "-suite-target", "10m", "-test-target", "1m", "-test-timeout", "10m"}
 	// warm runs the round with no sentinel, so every test passes and its
 	// result is cached, then sets the sentinel.
 	warm := func(step string) {

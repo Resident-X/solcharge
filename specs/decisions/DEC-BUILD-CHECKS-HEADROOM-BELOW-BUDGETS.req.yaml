@@ -2,7 +2,7 @@ id: DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS
 type: decision
 category: tactical
 title: The check round holds fast tests and the fast suite to a headroom share of their budgets
-status: active
+status: deprecated
 version: 1
 decided_by: david
 text: |
@@ -29,3 +29,5 @@ chosen: Hold every fast test and the suite to a configured headroom share of its
 links:
   - target: PER-MAINTAINER-001.C5
     type: addresses
+attributes:
+  deprecation_reason: Superseded by DEC-BUILD-TIME-REPORTED-NOT-JUDGED (owner, 2026-12-15).

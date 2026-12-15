@@ -1,0 +1,16 @@
+id: EVD-SOL-REQSCEN-REDUCTIONS-C3-TEST
+type: evidence
+title: test evidence for SOL-REQSCEN-REDUCTIONS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T07:00:38.856145Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_floor_hold_bound_test.go::TestTheImportBoundStopsTheLoad,TestTheTimeBoundStopsTheLoad,TestASpellThatEndsShortOfTheBoundsLeavesTheLoadRunning,TestAFloorHoldBoundInsideTheMinimumOnTimeStopsWhenItEnds
+  artifact_version: fdab9229239683412a89bd84aaa0321be2cfaaa1
+attested_by: crun-6b423468d23ebed9
+links:
+  - target: SOL-REQSCEN-REDUCTIONS.C3
+    type: satisfies

@@ -2,7 +2,7 @@ id: SOL-MAINT-CHECKS-ENFORCE-HEADROOM
 type: deliverable
 category: solution
 title: The check round fails a fast test or the fast suite that is over its configured headroom share of its budget
-status: active
+status: deprecated
 version: 1
 text: |
   Restores PER-MAINTAINER-001.C5 as a standing guarantee. The check round (internal/tools/checks) judges each fast test run alone and the fast suite as a whole against a configured headroom share of the per-test and suite budgets (DEC-BUILD-CHECKS-HEADROOM-BELOW-BUDGETS), failing the round, naming the test or the suite, its time, the share and the budget, when one is over its share. The shares are configured next to the budgets, with every budget a required setting, and a share of one restores judging at the budget. The existing budget checks, the alone-run of a test over the budget, and the rule that a cached result is not judged are unchanged. The build budget is not given a share here.
@@ -28,3 +28,5 @@ links:
     type: justified-by
   - target: SOL-MAINT-FAST-SUITE-WITHIN-HEADROOM
     type: depends-on
+attributes:
+  deprecation_reason: The owner decided on 2026-12-15 that build checks never fail on measured time (DEC-BUILD-TIME-REPORTED-NOT-JUDGED); enforcing a headroom share is not wanted.

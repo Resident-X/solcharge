@@ -1,0 +1,20 @@
+id: EVD-REQ-BATTERY-SURPLUS-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-SURPLUS-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:02:51Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-SURPLUS-001.C3","synthesised_at":"2026-12-15T07:02:51.971624Z","entries":[{"input_id":"SOL-BENCH-BATTERY-SURPLUS-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"0088537013c6b601ff7b16c43c8c75decf991404"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"partial","breakdown":[{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C1","state":"satisfied"},{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C2","state":"unsatisfied"},{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C3","state":"satisfied"}],"status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Scenarios drive a battery reading that never arrives, a gap inside the freshness bound, a gap at the bound, and a running load when the reading stops.
+links:
+  - target: REQ-BATTERY-SURPLUS-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

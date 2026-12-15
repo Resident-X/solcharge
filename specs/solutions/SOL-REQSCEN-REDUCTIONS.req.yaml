@@ -3,9 +3,16 @@ type: deliverable
 category: solution
 title: Black-box scenarios for import caps, import cuts, bounded floor holds and battery surplus
 status: active
-version: 2
+version: 4
 text: |
   Proves the cap-reduction, raise-under-cap, import-cut, uncertain-draw reduction, floor-hold and battery-surplus clauses with positive, near-miss and boundary scenarios on the shared requirement-scenario harness, judged by what the simulated load's measured draw does.
+
+  Settled for the build:
+  - One scenario file per requirement, alongside the siblings' files. The shared harness and its adapter are extended, not duplicated, with the vocabulary these clauses need: the cap interval, the floor-hold import and time bounds, and a site battery (declared, constant charging or discharging, its meter silenced, its offer threshold and state of charge). The new names stay core-free under the harness's import guards, and the one harness serves the battery clauses too.
+  - Guaranteed draw and forced runs are driven through a forced request, because that is the only way a guaranteed draw reaches the boundary today; the scenarios' doc comment says so.
+  - The peak cap's configured time is the site's import-limit time. Cap reductions repeat at the configured cap interval. A floor hold ends when accumulated import or elapsed time reaches its bound, inclusive on both, whichever comes first, and only where the demand entitles no grid draw.
+  - Targets already attested stay in scope: their scenarios serve the restructure guard (TSK-REQUIREMENT-SCENARIOS.C2). Existing precedence and safety-bound scenarios already cover parts of the cap clauses; the new files reuse their helpers.
+  - The scenarios keep to short virtual windows; the check round reports their times against the targets and fails only on results or a hang (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
 links:
   - target: TSK-REQUIREMENT-SCENARIOS.C1
     type: derives-from
@@ -77,8 +84,14 @@ links:
     type: justified-by
   - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
     type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 8569357e8ef921380ba1736dda28ce9b4c9cbf0bae4d5663a2d646a7273b8c05
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-REQSCEN-REDUCTIONS.C1
     class: whole-set

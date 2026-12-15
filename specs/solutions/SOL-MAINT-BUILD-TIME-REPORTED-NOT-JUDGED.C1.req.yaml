@@ -1,0 +1,12 @@
+id: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED.C1
+type: criterion
+title: The round's result never depends on measured time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A round whose checks and tests all pass passes when a fast test, the fast suite or the whole round takes longer than its configured target, and a round with a failing test fails whatever the times; a time over its target is reported as a warning naming the time and the target. Positive: every time over its target with all tests passing passes. Near-miss: a failing test with every time under its target fails. Boundary: a time exactly at its target passes with no warning. The check round passes on the main branch once merged. Out of scope: which tests are marked slow.
+links:
+  - target: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: criterion-of

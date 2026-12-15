@@ -1,0 +1,12 @@
+id: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED.C3
+type: criterion
+title: Every round reports its times against their targets
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every round reports the checks' time, the fast suite's time and its slowest tests against their configured targets, marks a time served from the test cache as cached, and names each fast test over the per-test target as a candidate to mark slow. Out of scope: acting on the report.
+links:
+  - target: SOL-MAINT-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: criterion-of
