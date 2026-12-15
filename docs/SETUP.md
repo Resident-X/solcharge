@@ -130,6 +130,17 @@ would read a real device's draw. `solcharge validate` reports the same clashes f
 or the trial overwrites the real system's entities and its online/offline status. The combined figure is stale
 whenever the real reading is: missing, old, not a number, redelivered or outside its plausible range.
 
+**Recording.** The optional `recording` section makes a run write the site's measurements to disk, so the benchmark
+can replay real days. `recording.location` is an absolute directory, which must lie outside any repository (the
+file is refused, by `validate` too, when it or a directory above it holds a `.git` entry); `recording.retention_days`
+is how many days to keep, a day exactly that old being kept, and unset keeps every day. Each run writes one feed file
+per local day under `<location>/<year>-<month>-<day>/`, finished days are compressed, and the grid, solar and battery
+readings are always recorded as real while a load's draw is recorded as real in `run` and as simulated in `simulate`,
+so a replay never takes simulated draw for what the meter saw. A simulation on its scripted site records nothing and
+says so at start. A recording that cannot be written drops lines and says so once; it never stops control. Give each run its own recording location: two runs recording one site into one location record its days twice. A
+feed file another run is still writing is never repaired, compressed or removed; a run that stopped mid-line has its
+file repaired at the next start. To benchmark the recorded days, `export SOLCHARGE_REAL_DAYS=<location>`.
+
 **The simulated vehicle.** Each simulated charger carries a vehicle that charges as a real one does: its state of
 charge rises with the energy it takes, the current it accepts falls from `simulation.vehicle_taper_from_pct`
 (default 80) down to a trickle at full, and it draws nothing when full. `simulation.vehicle_kwh` (default 60) is

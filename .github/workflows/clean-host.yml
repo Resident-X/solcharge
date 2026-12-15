@@ -34,6 +34,8 @@ on:
       - internal/loop/*
       - internal/ocpp/*
       - internal/ocpp/ocppj/*
+      - internal/realdays/*
+      - internal/recorder/*
       - internal/simcp/*
       - internal/simstate/*
       - internal/simsite/*
