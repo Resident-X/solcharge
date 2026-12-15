@@ -1,0 +1,20 @@
+id: EVD-REQ-FLOOR-HOLD-BOUND-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-FLOOR-HOLD-BOUND-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:02:51Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-FLOOR-HOLD-BOUND-001.C2","synthesised_at":"2026-12-15T07:02:51.612605Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"partial","breakdown":[{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C1","state":"satisfied"},{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C2","state":"unsatisfied"},{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C3","state":"satisfied"}],"status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Scenarios drive the time bound with positive (50 W and 1 W), near-miss (a spell short of the time) and an exact boundary stop time, plus the minimum-on-time protection qualifier; cold-reviewed clean and WF-REVIEW passed.
+links:
+  - target: REQ-FLOOR-HOLD-BOUND-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

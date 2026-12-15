@@ -1,0 +1,20 @@
+id: EVD-REQ-BATTERY-SURPLUS-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-SURPLUS-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T07:02:52Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-SURPLUS-001.C4","synthesised_at":"2026-12-15T07:02:52.070861Z","entries":[{"input_id":"SOL-BENCH-BATTERY-SURPLUS-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"0088537013c6b601ff7b16c43c8c75decf991404"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"partial","breakdown":[{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C1","state":"satisfied"},{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C2","state":"unsatisfied"},{"criterion_id":"TSK-REQUIREMENT-SCENARIOS.C3","state":"satisfied"}],"status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Scenarios drive a battery that never yields stopping the load within the floor-hold bounds, a yielding battery leaving it running, and the one-watt boundary at the floor.
+links:
+  - target: REQ-BATTERY-SURPLUS-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 2
