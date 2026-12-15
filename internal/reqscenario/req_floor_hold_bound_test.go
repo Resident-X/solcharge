@@ -142,16 +142,20 @@ func TestTheTimeBoundStopsTheLoad(t *testing.T) {
 		}
 	})
 	t.Run("boundary", func(t *testing.T) {
-		// the stop comes no sooner than the configured time and within the
-		// first measurement of the spell plus one decision tick after it (the
-		// spell begins at the first measurement after the drop, and the stop
-		// is taken on the tick that follows reaching the time).
+		// Virtual time is exact: the drop falls on a site measurement, which
+		// begins the spell, and the time bound is reached when the spell has
+		// lasted the configured time (reaching it counts,
+		// DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME). The stop is observed two
+		// measurement intervals later: the decision that takes it, then the
+		// load's confirmed change.
 		r, p := atFloor(t)
 		from := spell(r, p, 50, p.FloorHoldTime+time.Minute)
-		after, ok := stoppedAfter(r, from)
-		// the spell begins at the first site measurement of the import
-		if !ok || after < p.FloorHoldTime || after > p.FloorHoldTime+2*every {
-			t.Errorf("a spell was stopped %v (%v) after the drop, want no sooner than the configured %v and within a measurement and a decision tick (%v) of it", after, ok, p.FloorHoldTime, 2*every)
+		if from%every != 0 {
+			t.Fatalf("the drop at %v is not on a site measurement", from)
+		}
+		want := from + p.FloorHoldTime + 2*every
+		if at, ok := firstChange(r, from, isOff); !ok || at != want {
+			t.Errorf("a spell was stopped at %v (%v), want exactly %v: the spell began at %v and the configured %v counts when reached", at, ok, want, from, p.FloorHoldTime)
 		}
 	})
 }
@@ -192,8 +196,8 @@ func TestAFloorHoldBoundInsideTheMinimumOnTimeStopsWhenItEnds(t *testing.T) {
 // the time bound, with the import small, leaves it running well past where
 // the bound would have been (positive); the same when the import bound was
 // nearly reached (near-miss: import a watt a second short); and a spell that
-// ends a few measurements short of the time bound leaves it running (boundary),
-// while one that ends a few past it has already stopped the load.
+// ends a tick short of the time bound leaves it running (boundary), while one
+// that ends exactly at it has stopped the load.
 func TestASpellThatEndsShortOfTheBoundsLeavesTheLoadRunning(t *testing.T) {
 	ends := func(importW float64, after time.Duration) (*rs.Rig, rs.Params, time.Duration) {
 		r, p := atFloor(t)
@@ -217,14 +221,16 @@ func TestASpellThatEndsShortOfTheBoundsLeavesTheLoadRunning(t *testing.T) {
 		}
 	})
 	t.Run("boundary", func(t *testing.T) {
+		// the spell begins at the drop (a site measurement) and ends exactly at
+		// the bound, or one decision tick short of it
 		p := rs.New(t, rs.Setup{}).Params()
-		r, _, from := ends(50, p.FloorHoldTime-3*every)
+		r, _, from := ends(50, p.FloorHoldTime-decisionEvery)
 		if _, ok := stoppedAfter(r, from); ok || r.LevelW() != p.FloorW {
-			t.Errorf("a spell that ended a few measurements short of the time bound left the load at %v W (stopped: %v), want it running", r.LevelW(), ok)
+			t.Errorf("a spell that ended a tick short of the time bound left the load at %v W (stopped: %v), want it running", r.LevelW(), ok)
 		}
-		r, _, from = ends(50, p.FloorHoldTime+3*every)
+		r, _, from = ends(50, p.FloorHoldTime)
 		if _, ok := stoppedAfter(r, from); !ok {
-			t.Errorf("a spell that reached the time bound did not stop the load")
+			t.Errorf("a spell that ended exactly at the time bound did not stop the load: reaching the bound counts")
 		}
 	})
 }
