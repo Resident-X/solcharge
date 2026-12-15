@@ -1,12 +1,13 @@
 # Setting up solcharge
 
 This is written for someone who has only the release: the `solcharge` binary, the commented example
-configuration in `examples/`, this guide and `STATE.md`. `SHA256SUMS` lists the checksum of each file; check
+configuration in `examples/`, this guide, `STATE.md` and `MQTT.md`. `SHA256SUMS` lists the checksum of each file; check
 them with `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS`) before you install.
 
 `solcharge` is one static program for Linux on amd64. It needs nothing installed beside it: no runtime, no
 library, no service of its own. It reads one installation configuration file, and keeps what it must not lose
-across a restart in one state file (see `STATE.md`). It has four commands, in the order you use them:
+across a restart in one state file (see `STATE.md`), and publishes its site and loads to home automation over the
+broker (see `MQTT.md`). It has four commands, in the order you use them:
 
 ```
 solcharge validate <configuration file>

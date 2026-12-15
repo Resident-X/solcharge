@@ -1,0 +1,20 @@
+id: EVD-JRN-SESSION-TARGET-001.C7-ATTEST
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T04:31:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C7","synthesised_at":"2026-12-15T04:31:30.18611Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SESSION-TARGET-001.C7. Final-state intent: a load that draws less than it is offered while it can still take energy is held at no less than its minimum draw and is never switched off or restarted for drawing less. Composition: SOL-CORE-RAISE-AND-START, SOL-MAINT-PROVE-UNPROVEN-CLAUSES (C7 test evidence) and SOL-REQSCEN-HARNESS-SURPLUS-START (C1-C4 test evidence), with TSK-CORE-PARITY, all pass and active. Intent fit: core tests over multi-minute sessions with caps stepping below the floor assert no command under the floor, no off and no restart; black-box scenarios add positive, near-miss and boundary cases (a draw 1 W under the floor, and 1 W); the inverse case shows a load that takes no energy is still switched off when unsupported. Acknowledged scope boundary: TSK-REQUIREMENT-SCENARIOS is an unsealed aggregation, and its leaves for this clause are satisfied. Decision: attest.
+links:
+  - target: JRN-SESSION-TARGET-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

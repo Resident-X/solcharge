@@ -34,6 +34,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/ocpp"
@@ -157,7 +158,12 @@ var stopped = func() {
 }
 
 // closer is a connection the control mode closes when it stops.
-type closer interface{ Close() }
+type closer interface {
+	Close()
+	// Publish publishes one message, waiting at most the given time for the
+	// broker (ha.Conn).
+	Publish(topic string, payload []byte, retain bool, wait time.Duration) error
+}
 
 // connect connects to the site's message broker, handing each message it
 // delivers to handle through its one intake.
@@ -245,20 +251,39 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Passes: keptPasses(path, inst, stderr), ConfigFile: path,
+	st := inst.Site()
+	pub := ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr})
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: pub.Observe, Passes: keptPasses(path, inst, stderr), ConfigFile: path,
 		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen})
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
 	src.OnArrival(l.Measured)
 	l.Start()
+	// The home-automation view rides the one broker link: the system's
+	// availability is its retained will, and the home-automation system's
+	// birth message is read through the same intake as the measurements. The
+	// handler only hands off and returns (OBL-SAFETY-001.C11).
 	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
-		ClientID: clientID(), Topics: src.Topics(), Retry: brokerRetry, Log: stderr}, src.Receive)
+		ClientID: clientID(), Topics: append(src.Topics(), pub.Topics()...), Retry: brokerRetry, Log: stderr,
+		KeepAlive: inst.Tuning().BrokerKeepAlive, Will: pub.Will(), OnConnect: pub.Connected}, func(m broker.Message) {
+		if m.Topic == pub.BirthTopic() {
+			pub.Receive(m)
+			return
+		}
+		src.Receive(m)
+	})
 	if err != nil {
+		pub.Close()
 		l.Stop()
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
+	pub.Attach(link)
 	stopped()
+	// A clean disconnect does not fire the will, so the system says it is
+	// offline itself, within a bounded wait, before it disconnects.
+	pub.Close()
 	link.Close()
 	l.Stop()
 	return exitOK

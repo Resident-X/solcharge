@@ -1,0 +1,20 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C8-ATTEST
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-15T04:31:23Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C8","synthesised_at":"2026-12-15T04:31:23.942132Z","entries":[{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-CONFIGURE-SITE-001.C8. Final-state intent: an installer can state a load's own response time and resolution (and floor) when the installed device differs from its type's declaration, and the load is controlled on them once a passed commissioning check has judged it against those values. Composition: SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS with evidence C1-C4 (tests) and C6 (demonstration), all pass and active. Intent fit: stated values reach the core, command rounding and fail-safe validation; a misplaced unit key is refused by name; commissioning judges against the stated values; any response-time or resolution change withdraws a pass. No single test chains a commissioning pass to control on the stated values; the values are resolved once and every reader takes them from that resolution. Acknowledged scope boundary: commissioning proposing and adopting values in one step is out of scope, owned by the device-onboarding work. Decision: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

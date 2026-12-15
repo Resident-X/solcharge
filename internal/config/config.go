@@ -206,6 +206,7 @@ type Installation struct {
 	tuning Tuning
 	policy Policy
 	sim    Simulation
+	ha     HomeAutomation
 	// stateDir is the directory the one state file is kept in.
 	stateDir string
 	// accepted is set only by [Parse] on a configuration with no problem, so
@@ -226,6 +227,10 @@ func (in *Installation) Site() Site { return in.site }
 
 // OCPP is where the OCPP central system listens for the chargers.
 func (in *Installation) OCPP() OCPP { return in.ocpp }
+
+// HomeAutomation is where and under what names the system publishes to the
+// home-automation system (DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION).
+func (in *Installation) HomeAutomation() HomeAutomation { return in.ha }
 
 // Simulation is the simulated site's setting, for the simulation mode.
 func (in *Installation) Simulation() Simulation { return in.sim }
@@ -297,7 +302,8 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation"}
+	topKeys     = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation"}
+	haKeys      = []string{"base_topic", "discovery_prefix", "node_id"}
 	simKeys     = []string{"meter_interval"}
 	ocppKeys    = []string{"listen"}
 	policyKeys  = []string{"battery_threshold_pct"}
@@ -383,6 +389,7 @@ func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)
 	in.policy = readPolicy(top, in.site)
 	in.stateDir = readStateDir(top)
 	in.sim = readSimulation(top)
+	in.ha = readHomeAutomation(top.sub("home_automation", haKeys))
 	in.loads = f.readLoads(top, reg)
 	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)
 	if rep := r.sorted(); len(rep) > 0 {
@@ -1162,4 +1169,46 @@ func readOCPP(s *section, loads []Load) OCPP {
 		o.Listen = addr
 	}
 	return o
+}
+
+// HomeAutomation names what the system publishes to the home-automation
+// system: the topic its state is published under, the prefix the
+// home-automation system discovers devices under, and the node id of the
+// discovered site device. Each has a default; none bounds safety.
+type HomeAutomation struct {
+	BaseTopic, DiscoveryPrefix, NodeID string
+}
+
+// The defaults of the home-automation names.
+const (
+	DefaultBaseTopic       = "solcharge"
+	DefaultDiscoveryPrefix = "homeassistant"
+	DefaultNodeID          = "solcharge"
+)
+
+// readHomeAutomation reads the home-automation names over their defaults. A
+// name must be usable in a topic: not empty, with no wildcard, no slash for
+// the node id, and no white space.
+func readHomeAutomation(s *section) HomeAutomation {
+	h := HomeAutomation{BaseTopic: DefaultBaseTopic, DiscoveryPrefix: DefaultDiscoveryPrefix, NodeID: DefaultNodeID}
+	for _, f := range []struct {
+		key   string
+		to    *string
+		slash bool
+	}{{"base_topic", &h.BaseTopic, true}, {"discovery_prefix", &h.DiscoveryPrefix, true}, {"node_id", &h.NodeID, false}} {
+		v, ok := s.text(f.key)
+		if !ok {
+			continue
+		}
+		bad := strings.ContainsAny(v, "+# \t\n") || strings.HasPrefix(v, "/") || strings.HasSuffix(v, "/") || strings.Contains(v, "//")
+		if !f.slash && strings.Contains(v, "/") {
+			bad = true
+		}
+		if bad {
+			s.r.add(s.vals[f.key], join(s.path, f.key), "%q cannot name a topic: write it with letters, digits, - and _ (and / between levels where it is a topic)", v)
+			continue
+		}
+		*f.to = v
+	}
+	return h
 }
