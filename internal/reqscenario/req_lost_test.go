@@ -191,16 +191,15 @@ func TestALoadDrawingAboveItsCommandIsCountedAtItsDraw(t *testing.T) {
 	})
 }
 
-// REQ-LOST-LOAD-001.C4: a load is counted at its commanded level even where it
-// draws less. A raise whose new command would take the site over its hard limit
-// is refused although the load's measured draw sits well under the limit; the
-// limit alone decides it. The rig holds one load, whose own ceiling is the
-// lower of its limit and the site's, so this pins the commanded side of the
-// count (a load drawing under its command is not counted at the draw alone,
-// and the limit is inclusive); the other-loads side, a load counted at a
-// command above its draw against a second load's raise, needs a second load
-// the rig does not have.
-func TestALoadDrawingBelowItsCommandIsCountedAtTheCommand(t *testing.T) {
+// REQ-LOST-LOAD-001.C4: a raise is judged against the site's hard limit with
+// the limit inclusive, whether the load draws less than or exactly its command.
+// The rig holds one load, whose own ceiling is the lower of its limit and the
+// site's, so a raise is refused on that ceiling before the count of the load at
+// the higher of its command and its draw is reached. These cases therefore do
+// NOT tell counting at the command from counting at the measured draw (a
+// mutation to the measured draw alone passes them). That half of the clause
+// needs a second load, whose raise sees this load's counted current.
+func TestARaiseUnderTheSiteLimitWithALoadDrawingBelowItsCommand(t *testing.T) {
 	// stepped reports whether a settled load is raised one step under a site
 	// hard limit of limitA amps, its measured draw held at drawW below (or at)
 	// its command; and the command it was raised from, the command a raise
