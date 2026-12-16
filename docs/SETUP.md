@@ -97,6 +97,22 @@ device, a role for each value the declaration says the device reports, a hard li
 a schema does not state. A document the schema admits can still be refused by validate; one the schema refuses for its
 shape is always refused.
 
+A test walks every item the reader accepts, removes each in turn from a valid document and gives each a value of the
+wrong kind, and holds the schema to the reader's verdict; these are the rules only validate judges, because each
+depends on another item or on how large a value is:
+
+- a load names its device `type` or a `profile`, one of the two;
+- the items the load's device needs: `ocpp.listen` and the load's `charge_point_id` for a charger reached over OCPP, `profiles` for a load that selects one;
+- a load's `draw` binding has a `topic` and a `unit` only where its device does not report its own draw;
+- `progress_rate` where the device reports progress;
+- `max_stops` and `stop_period` together;
+- the battery the priority list or a demand refers to (`site.battery`, its `state_of_charge`, a demand's `from_battery`);
+- each demand and forced run is named in the priority list, and an entry there names a load and a demand, the battery or a group;
+- the `duration` or `energy_kwh` the forced run's `bound` calls for;
+- `retention_days` with a `location`;
+- each role and declaration item the declaration's shape and reports call for (a role for each value reported, the minimum on and off times of an on/off device, `progress_unit` with a progress role);
+- a duration of zero: the schema's pattern admits `0s`, and validate refuses it wherever a duration must be above zero.
+
 ## 2. Check it: `validate`
 
 ```
