@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
+type: criterion
+title: One load is commissioned inside the running system while every other load stays controlled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The installer starts a check for one load through the commissioning command, a client of a local channel of the running system that admits only a caller with the installer's access to the installation and is never reachable through the broker or home automation; while the check runs, that load is commanded only by the check, through the one command gate within its hard limits and the site's limits, and every other load keeps being decided on with the checked load's draw counted like any other. The load is reported as under commissioning where its state is reported; the condition ends when the check passes or fails, after which the load is controlled only if a pass covers it; a request for a load already under a check is refused with the reason. The shipped setup documentation tells the installer how to commission a load of a running system. Positive, near-miss (a caller without the installer's access) and boundary cases. Out of scope: simulation mode's own commissioning of each simulated device at start, which stays as it is.
+links:
+  - target: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
+    type: criterion-of

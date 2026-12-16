@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C4
+type: criterion
+title: The release ships a synthetic example profile with the documentation an installer needs to use one
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The release carries one synthetic, generic example device profile naming no real device, an example configuration that binds it, and setup documentation of the profile format that states a device must publish its fail-safe state to be controlled above its floor; the example passes the validate command and the published schema, and it is the profile the simulated broker device runs in simulation mode. Out of scope: profiles for real devices, which are not reviewed into this repository.
+links:
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
+    type: criterion-of

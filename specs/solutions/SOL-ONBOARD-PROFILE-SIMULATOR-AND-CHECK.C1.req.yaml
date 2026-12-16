@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C1
+type: criterion
+title: Any valid profile drives a simulated device that can show every guarded deviation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A simulated device driven by any valid device profile publishes its values and takes commands as that profile describes, on the injected clock, as part of the one simulated site so its draw appears in the site's grid reading; it can be set to every deviation the safety and commissioning criteria guard against (link loss, values that cannot be interpreted or are implausible, refused commands, slow response, state changes it makes by itself, faults, an ignored fail-safe, a running state that disagrees with its draw, and implausible progress), and in each case the system reports it or falls back as required; set to behave as declared it passes its commissioning check without real time. Out of scope: the simulated OCPP charge point, which already exists.
+links:
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-FILES.C4
+type: criterion
+title: The release publishes a schema of the configuration and the profile format that stays in step with what the system accepts
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The release carries a machine-readable schema of the installation configuration and of the device-profile format, documented in the shipped setup documentation so a configuration interface or an assistant holding only the release can check what it writes; a test proves every key the reader accepts is in the schema, nothing the schema admits is refused for its shape, and the shipped example configuration validates against it. Out of scope: shipping an example device profile, which the simulator slice covers.
+links:
+  - target: SOL-ONBOARD-PROFILE-FILES
+    type: criterion-of

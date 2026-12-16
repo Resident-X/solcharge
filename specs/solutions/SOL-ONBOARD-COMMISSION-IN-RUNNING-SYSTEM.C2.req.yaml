@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C2
+type: criterion
+title: A range the limits held back is finished once headroom allows, without the installer
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Where a check could not reach part of a load's configured range because a limit held it back, the running system measures that part against the declaration once the limits next allow it, without the installer acting, through the one command gate within every limit while the other loads stay controlled, and keeps the result and its findings as the check's own are kept. Positive, near-miss (headroom just short of the unreached step) and boundary cases in virtual time. Out of scope: proposing configuration changes from the result, which the proposal slice covers.
+links:
+  - target: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
+    type: criterion-of

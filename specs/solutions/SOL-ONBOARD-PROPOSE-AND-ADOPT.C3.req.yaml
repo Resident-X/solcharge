@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROPOSE-AND-ADOPT.C3
+type: criterion
+title: No surface the system offers through the broker or home automation adopts a proposal
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Adoption needs local access at the installer's level: a test over every topic the system subscribes to and every entity it publishes to home automation finds none that adopts a proposal or writes the installation configuration. Out of scope: who may act within home automation, which the home-automation system decides.
+links:
+  - target: SOL-ONBOARD-PROPOSE-AND-ADOPT
+    type: criterion-of
