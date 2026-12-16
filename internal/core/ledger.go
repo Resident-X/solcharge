@@ -344,7 +344,7 @@ func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 			next.Loads[l.Name] = Totals{}
 		}
 		next.start[l.Name] = entitlement{
-			guaranteedW: l.Cfg.guaranteedDraw(l.In), rank: l.Rank, group: l.Group,
+			guaranteedW: l.Cfg.guaranteedDraw(l.In, now), rank: l.Rank, group: l.Group,
 			binding: ledgerBinding(l.Decision.Binding), roomW: math.Max(0, l.Cfg.CeilingW()-l.Decision.Command.W()), eligible: l.eligible(),
 		}
 		if !known || dt == 0 || l.Cfg.lost(l.In, now) {

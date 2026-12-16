@@ -33,6 +33,8 @@ type Site struct {
 	state   map[string]float64
 	latest  site.Reading // the meter's latest delivered reading
 	peakW   float64
+	// threshold is the battery's entry in the standing policy's priority list.
+	threshold site.Threshold
 	// follow is set for a battery run by its own controller
 	// ([Site.SetBatteryFollowing]), with the most it charges and discharges
 	// at; batLatest is the battery meter's latest delivered reading.
@@ -407,12 +409,23 @@ func (s *Site) SoC() site.Reading {
 	return site.Reading{}
 }
 
-// BatteryThreshold is the standing policy's battery threshold: none.
+// BatteryThreshold is the battery's own entry in the standing policy's
+// priority list as set by [Site.SetBatteryThreshold]: none until set.
 func (s *Site) BatteryThreshold() site.Threshold {
 	if live := s.liveBase(); live != nil {
 		return live.BatteryThreshold()
 	}
-	return site.Threshold{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.threshold
+}
+
+// SetBatteryThreshold sets the battery's entry in the standing policy's
+// priority list, as the installation configuration states it.
+func (s *Site) SetBatteryThreshold(th site.Threshold) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.threshold = th
 }
 
 // Draw is a load's draw as the site reads it: never, as each simulated

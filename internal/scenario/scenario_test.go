@@ -291,7 +291,8 @@ func TestClassesHaveEventsToJudge(t *testing.T) {
 // fault leaves the grid reading alone.
 func TestAppendedBatteryClasses(t *testing.T) {
 	cs := scenario.Classes()
-	if n := len(cs); n < 2 || cs[n-2].Name != "battery-no-yield" || cs[n-1].Name != "meter-battery-stale" {
+	if n := len(cs); n < 4 || cs[n-4].Name != "battery-no-yield" || cs[n-3].Name != "meter-battery-stale" ||
+		cs[n-2].Name != "battery-shared-rank" || cs[n-1].Name != "battery-kept-off" {
 		t.Fatalf("the last classes are not the appended battery classes, in order: %v", cs)
 	}
 	fixed := gen(t, "battery-no-yield/1")
@@ -311,12 +312,31 @@ func TestAppendedBatteryClasses(t *testing.T) {
 		}
 	}
 	// the earlier classes carry no kind or target line, so their text is as it was
-	for _, c := range cs[:len(cs)-2] {
+	for _, c := range cs[:len(cs)-4] {
 		txt := string(gen(t, c.Name+"/1").Canonical())
 		for _, ln := range strings.Split(txt, "\n") {
 			if strings.HasPrefix(ln, "batterykind=") || (strings.HasPrefix(ln, "fault=") && strings.Count(ln, ",") > 3) {
 				t.Errorf("%s: canonical line %q is not as it was", c.Name, ln)
 			}
 		}
+	}
+}
+
+// SOL-MULTI-LOAD-BATTERY-RANK.C4: the generator adds reproducible battery
+// scenarios, one with the battery sharing a rank with the load's demand and one
+// with the load's minimum-power demand kept off a battery that discharges; the
+// same seed gives the same day.
+func TestBatteryPolicyClasses(t *testing.T) {
+	for id, want := range map[string]scenario.BatteryPolicy{"battery-shared-rank/1": scenario.SharedRank, "battery-kept-off/1": scenario.KeptOff} {
+		s := gen(t, id)
+		if s.BatteryPolicy != want || s.BatteryKind != scenario.BatteryFollowing || s.BatteryChargeW == 0 || s.BatteryDischargeW == 0 {
+			t.Errorf("%s: policy %q, battery %q charging %d W discharging %d W", id, s.BatteryPolicy, s.BatteryKind, s.BatteryChargeW, s.BatteryDischargeW)
+		}
+		if again := gen(t, id); again.Digest() != s.Digest() {
+			t.Errorf("%s is not reproducible", id)
+		}
+	}
+	if gen(t, "battery-kept-off/1").Allowance != scenario.MinimumPower || gen(t, "battery-shared-rank/1").Allowance != scenario.SurplusOnly {
+		t.Error("the kept-off class entitles a minimum power and the shared-rank class draws surplus only")
 	}
 }

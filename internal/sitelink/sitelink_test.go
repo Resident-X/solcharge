@@ -680,8 +680,8 @@ func TestBatteryReadAsConfigured(t *testing.T) {
 	if b := l.site.Battery(); !math.IsNaN(b.Value) || !b.Received.Equal(clk.Now()) {
 		t.Errorf("a payload with no usable battery power left %+v; want a stale reading received now that is not zero", b)
 	}
-	withPolicy := parse(t, bat, device.Compiled(), strings.Replace(minimal, "SOLAR\n", bat, 1)+"standing_policy:\n  battery_threshold_pct: 60\n")
-	if th := sitelink.New(withPolicy, clk).BatteryThreshold(); !th.Set || th.Percent != 60 {
+	withPolicy := parse(t, bat, device.Compiled(), strings.Replace(minimal, "SOLAR\n", bat, 1)+"standing_policy:\n  priority:\n    - battery:\n        threshold:\n          - state_of_charge: 60\n")
+	if th := sitelink.New(withPolicy, clk).BatteryThreshold(); !th.Set || th.Percent != 60 || th.Rank != 1 {
 		t.Errorf("with a 60 %% threshold configured the link serves %+v", th)
 	}
 }

@@ -85,24 +85,52 @@ type Config struct {
 	// DEC-ASSUME-FLAT-TARIFF).
 	ImportValue, ExportValue float64
 	Battery, SoC             Bounds
+	// DischargingW is the configured discharging threshold in watts
+	// (DEF-BATTERY-DISCHARGING): a declared battery discharges only while its
+	// fresh measured power into the site exceeds it.
+	DischargingW float64
 }
 
-// Threshold is the standing policy's battery threshold, a state of charge in
-// percent; Set is false while the policy sets none, which constrains nothing
+// Threshold is the battery's own entry in the standing policy's priority list
+// (DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY): its place (Rank, 1 the highest, with
+// the share Group it sits in and its Weight there) and a flat threshold, a
+// state of charge in percent. Set is false while the entry sets no threshold
+// or there is no entry, and the battery then claims no surplus
 // (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
 type Threshold struct {
 	Set     bool
 	Percent float64
+	Rank    int
+	Group   string
+	Weight  float64
+}
+
+// Below reports whether the battery is below its threshold at now and so
+// claims its place: a threshold is set and the state of charge is not fresh
+// and at or above it. A state of charge that is stale or missing is unknown,
+// and an unknown one is below every threshold (REQ-BATTERY-PRIORITY-001.C3).
+func (c Config) Below(th Threshold, soc Reading, now time.Time) bool {
+	return th.Set && !(c.SoC.Fresh(soc, now) && soc.Value >= th.Percent)
 }
 
 // Offered reports whether the standing policy offers a declared battery's
-// charging to surplus-drawn power at now: always where it sets no threshold,
-// and otherwise only while the state of charge is fresh and at or above it. A
-// state of charge that is stale or missing is unknown, and an unknown one is
-// below every threshold (REQ-BATTERY-PRIORITY-001.C3); it never makes surplus
+// charging to surplus-drawn power of a demand ranked rank (zero: unlisted,
+// below every listed one) at now: always where it sets no threshold or the
+// demand is urgent, ranked above the battery or sharing its rank (the
+// allocator bounds it to its weighted share, which leaves the battery its own,
+// REQ-BATTERY-PRIORITY-001.C5), and otherwise only while the
+// battery is not below its threshold ([Config.Below]). It never makes surplus
 // stale.
-func (c Config) Offered(th Threshold, soc Reading, now time.Time) bool {
-	return !th.Set || c.SoC.Fresh(soc, now) && soc.Value >= th.Percent
+func (c Config) Offered(th Threshold, soc Reading, now time.Time, rank int, urgent bool) bool {
+	return !c.Below(th, soc, now) || urgent || rank > 0 && th.Rank > 0 && rank <= th.Rank
+}
+
+// Discharging reports whether a declared battery discharges at now
+// (DEF-BATTERY-DISCHARGING): its measurement is fresh and its power into the
+// site exceeds the discharging threshold; a reading exactly at it is not
+// discharging, and a stale one never is.
+func (c Config) Discharging(in Inputs, now time.Time) bool {
+	return c.BatteryDeclared && c.Battery.Fresh(in.Battery, now) && in.Battery.Value > c.DischargingW
 }
 
 // Offer is what the decision step tells the window about a declared battery's

@@ -44,7 +44,7 @@ func (f *file) readStanding(top *section, in *Installation) {
 			}
 		}
 	}
-	f.readPriority(s, byLoad)
+	battery := f.readPriority(s, byLoad)
 	for name, entries := range byLoad {
 		i := f.loadIndex(name)
 		if err := demand.CheckSet(entries, f.limits(i)); err != nil {
@@ -52,8 +52,11 @@ func (f *file) readStanding(top *section, in *Installation) {
 			continue
 		}
 	}
-	if len(byLoad) > 0 && len(s.r.problems) == 0 {
-		in.policy.Demands = byLoad
+	if len(s.r.problems) == 0 {
+		in.policy.Battery = battery
+		if len(byLoad) > 0 {
+			in.policy.Demands = byLoad
+		}
 	}
 }
 
@@ -65,7 +68,8 @@ func (f *file) readStanding(top *section, in *Installation) {
 // (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). Every entry of every
 // load is listed exactly once; one that is not, is named
 // (DEC-INSTALLATION-CONFIG-STRICT-YAML).
-func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) {
+func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) BatteryEntry {
+	var batteryEntry BatteryEntry
 	type at struct {
 		load string
 		i    int
@@ -80,7 +84,7 @@ func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) {
 	n := s.vals["priority"]
 	if n != nil && n.Kind != yaml.SequenceNode {
 		s.r.add(n, join(s.path, "priority"), "must be a list (each entry starting with \"- \"), not %s", describe(n))
-		return
+		return batteryEntry
 	}
 	place := func(sec *section, group string, rank int) {
 		load, _ := sec.text("load")
@@ -114,9 +118,69 @@ func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) {
 			}
 		}
 	}
+	batteryListed := false
+	isBattery := func(m *yaml.Node) bool {
+		return m.Kind == yaml.MappingNode && len(m.Content) >= 2 && m.Content[0].Value == "battery"
+	}
+	placeBattery := func(m *yaml.Node, path, group string, rank int) {
+		bs := s.r.section(m, m, path, []string{"battery"})
+		if batteryListed {
+			s.r.add(m, path, "the battery is listed twice; it is listed once")
+			return
+		}
+		batteryListed = true
+		e := BatteryEntry{Listed: true, Rank: rank, Group: group}
+		st := f.in.site
+		if st.Battery.Topic == "" {
+			s.r.add(m, path, "a battery entry needs a battery: declare site.battery with its power and state_of_charge, or remove the entry")
+		}
+		if body := bs.vals["battery"]; body == nil || body.Kind == yaml.ScalarNode && body.Value == "" {
+			// A bare entry: the battery holds its place and claims no surplus.
+		} else {
+			b := bs.sub("battery", batteryEntryKeys)
+			if b.has("weight") {
+				if x, ok := b.atLeast("weight", 0, true); ok {
+					e.Weight = x
+				}
+				if group == "" {
+					s.r.add(b.vals["weight"], join(b.path, "weight"), "a weight is for a member of a share group: put the entry in a group, or remove the weight")
+				}
+			}
+			if t := b.vals["threshold"]; t != nil {
+				switch {
+				case t.Kind != yaml.SequenceNode:
+					s.r.add(t, join(b.path, "threshold"), "must be a list of points (each \"- state_of_charge: 80\"), not %s", describe(t))
+				case len(t.Content) == 0:
+					s.r.add(t, join(b.path, "threshold"), "must hold a point; remove the threshold for a battery that claims no surplus")
+				case len(t.Content) > 1:
+					s.r.add(t.Content[1], fmt.Sprintf("%s[1]", join(b.path, "threshold")), "only one point is supported, a flat threshold: remove the second")
+				default:
+					pt := s.r.section(t.Content[0], t.Content[0], fmt.Sprintf("%s[0]", join(b.path, "threshold")), batteryPointKeys)
+					x, ok := pt.number("state_of_charge")
+					switch {
+					case !ok:
+						if !pt.has("state_of_charge") {
+							pt.missing("state_of_charge", "the state of charge, in percent, below which the battery keeps the power it is charging from")
+						}
+					case x < 0 || x > 100:
+						s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
+					case st.BatterySoC.Topic == "":
+						s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
+					default:
+						e.ThresholdSet, e.ThresholdPct = true, x
+					}
+				}
+			}
+		}
+		batteryEntry = e
+	}
 	if n != nil {
 		for i, item := range n.Content {
 			path := fmt.Sprintf("%s[%d]", join(s.path, "priority"), i)
+			if isBattery(item) {
+				placeBattery(item, path, "", i+1)
+				continue
+			}
 			if item.Kind == yaml.MappingNode && len(item.Content) >= 2 && item.Content[0].Value == "group" {
 				g := s.r.section(item, item, path, []string{"group"})
 				gn := g.vals["group"]
@@ -125,6 +189,10 @@ func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) {
 					continue
 				}
 				for j, m := range gn.Content {
+					if isBattery(m) {
+						placeBattery(m, fmt.Sprintf("%s.group[%d]", path, j), fmt.Sprintf("group-%d", i+1), i+1)
+						continue
+					}
 					place(s.r.section(m, m, fmt.Sprintf("%s.group[%d]", path, j), priorityKeys), fmt.Sprintf("group-%d", i+1), i+1)
 				}
 				continue
@@ -133,7 +201,7 @@ func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) {
 		}
 	}
 	if len(s.r.problems) > 0 {
-		return
+		return batteryEntry
 	}
 	keys := make([]string, 0, len(where))
 	for key := range where {
@@ -146,6 +214,7 @@ func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) {
 			s.r.add(s.at, join(s.path, "priority"), "%q of %q is not listed: every demand and forced run is listed once, in priority order, highest first", e.Name, w.load)
 		}
 	}
+	return batteryEntry
 }
 
 func (f *file) loadIndex(name string) int {
@@ -191,6 +260,9 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 		if w, ok := s.atLeast("minimum_power_w", 0, true); ok {
 			e.MinW = w
 		}
+		if v, ok := s.flag("from_battery"); ok {
+			e.BatterySet, e.FromBattery = true, v
+		}
 		if kwh, ok := s.atLeast("target_kwh", 0, true); ok {
 			e.TargetWh = kwh * 1000
 		}
@@ -206,6 +278,11 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 		}
 	} else {
 		f.readRun(s, &e)
+	}
+	// REQ-BATTERY-DRAW-001.C5: on a site with a battery, each demand whose
+	// allowance entitles grid draw states whether it may draw from the battery.
+	if kind == demand.KindDemand && f.in.site.Battery.Topic != "" && e.EntitlesGrid() && !e.BatterySet && !s.has("from_battery") {
+		s.missing("from_battery", fmt.Sprintf("whether the demand %q may draw from the battery while it discharges (true or false); the site has a battery and the demand's allowance entitles grid draw", e.Name))
 	}
 	if len(s.r.problems) > bad {
 		return e, "", false

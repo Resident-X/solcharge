@@ -394,8 +394,7 @@ func (l *Loop) decide() {
 
 // unlisted is the rank of a load that serves no listed demand: below every
 // listed demand, in the installation's order.
-func (l *Loop) unlisted(idx int) int {
-	top := 0
+func (l *Loop) unlisted(idx, top int) int {
 	for _, es := range l.standing {
 		for _, e := range es {
 			top = max(top, e.Rank)
@@ -409,7 +408,8 @@ func (l *Loop) unlisted(idx int) int {
 // ahead. A site with one load has nothing to share, and its load is decided on
 // its own limits as it always was. The caller holds mu.
 func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
-	if len(ps) < 2 {
+	bat, batteryMember := l.batteryClaim(snap, ps, now)
+	if len(ps) < 2 && !batteryMember {
 		return nil
 	}
 	var draws []site.LoadDraw
@@ -429,9 +429,9 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		o := p.in.Standing
 		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
 			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
-			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev)}
+			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now)}
 		if o.Entry == "" {
-			ld.Rank, ld.Group, ld.Weight = l.unlisted(i), "", 0
+			ld.Rank, ld.Group, ld.Weight = l.unlisted(i, bat.Rank), "", 0
 		}
 		if fresh {
 			ld.DrawW = max(r.Draw.Value, 0)
@@ -447,12 +447,53 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		loads[i] = ld
 	}
 	surplus, ok := ps[0].cfg.Site.Surplus(ps[0].in.Site, draws, now)
+	if batteryMember {
+		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
+	}
 	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired}, loads)
 	l.alloc = st
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
 	}
-	return res.RaiseOrder
+	order := res.RaiseOrder[:0:0]
+	for _, i := range res.RaiseOrder {
+		if i < len(ps) { // the battery is no load to start or raise
+			order = append(order, i)
+		}
+	}
+	return order
+}
+
+// batteryName is the name the battery goes by in the allocator.
+const batteryName = "battery"
+
+// batteryClaim is the battery's entry in the priority list where it claims its
+// place on this decision: a declared battery with a threshold, below it
+// (REQ-BATTERY-PRIORITY-001.C1, .C3). Above its threshold, or with no entry or
+// no threshold, it claims no surplus and its charging is free for loads
+// (DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY).
+func (l *Loop) batteryClaim(snap load.Snapshot, ps []pending, now time.Time) (site.Threshold, bool) {
+	th := snap.BatteryThreshold()
+	if len(ps) == 0 || !ps[0].cfg.Site.BatteryDeclared || th.Rank == 0 {
+		return th, false
+	}
+	return th, ps[0].cfg.Site.Below(th, snap.Site().SoC, now)
+}
+
+// batteryLoad is the battery as a member of the allocator's priority list: a
+// load that is not commanded, whose charging power is its draw. Alone at its
+// rank it claims the power it is charging from, so no lower-ranked demand is
+// raised into it; in a share group it also claims its weighted share of the
+// rank's spare surplus, leaving it at least its own
+// (REQ-BATTERY-PRIORITY-001.C5, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+func (l *Loop) batteryLoad(th site.Threshold, bat site.Reading, pool float64) allocate.Load {
+	charging := math.Max(-bat.Value, 0)
+	most := charging
+	if th.Group != "" {
+		most = math.Max(pool, charging)
+	}
+	return allocate.Load{Name: batteryName, Rank: th.Rank, Group: th.Group, Weight: th.Weight, TakesSpare: true,
+		MaxW: most, StepW: 1, CmdW: math.MaxFloat64 / 4, DrawW: charging, CannotReduce: true}
 }
 
 // oneChange lets at most one load be started or raised in a step, the first in

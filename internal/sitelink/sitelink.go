@@ -182,5 +182,5 @@ func (s *Site) SoC() site.Reading {
 // (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET); changing it at
 // run time is the home-automation link's.
 func (s *Site) BatteryThreshold() site.Threshold {
-	return site.Threshold{Set: s.policy.BatteryThresholdSet, Percent: s.policy.BatteryThresholdPct}
+	return s.policy.Battery.Threshold()
 }

@@ -48,7 +48,7 @@ func (k onOffController) propose(c proposeCtx) kindProposal {
 	cfg, oc := k.cfg, k.cfg.OnOff
 	os := c.next.OnOff
 	oin := onOffInputs(cfg.inputsFor(c.in, c.next, c.siteFresh, c.drawFresh, lowestCap(cfg.ImportLimitW, c.in.PeakCapW),
-		cfg.guaranteedDraw(c.in), c.now))
+		cfg.guaranteedDraw(c.in, c.now), c.now))
 	var p kindProposal
 	if c.siteFresh && c.drawFresh {
 		on, why, s := os.Start(oc, oin, c.cmdW)

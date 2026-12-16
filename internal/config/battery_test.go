@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,34 +69,118 @@ func TestBatteryBindingRefusals(t *testing.T) {
 		[2]string{"site.battery.power.unit", "must be one of W, kW"})
 }
 
-// DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
-// the standing policy starts from the optional standing-policy section,
-// checked as strictly as the rest: left out, or with no threshold, the
-// battery threshold is unset; set, it is read from 0 to 100 percent, and
-// refused where the site declares no battery or no state of charge to judge
-// it against, each refusal saying what to set.
-func TestBatteryThresholdFromThePolicySection(t *testing.T) {
+// DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY, DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET:
+// the battery's threshold is part of its own entry in the priority list, a
+// list of points of which one is read; left out, or with no threshold, the
+// battery claims no surplus. It is read from 0 to 100 percent, a second point
+// and the retired standing_policy key are refused by the strict reading, and
+// the entry is refused where the site declares no battery or no state of
+// charge to judge it against, each refusal saying what to set.
+func TestBatteryThresholdOnThePriorityEntry(t *testing.T) {
 	full := batteryPower + batterySoC
-	if p := accepted(t, withBattery(t, full, "")).Policy(); p.BatteryThresholdSet {
-		t.Errorf("no policy section: %+v, want no threshold", p)
+	entry := func(body string) string { return "standing_policy:\n  priority:\n    - battery:\n" + body }
+	if p := accepted(t, withBattery(t, full, "")).Policy(); p.Battery.Listed || p.Battery.ThresholdSet {
+		t.Errorf("no policy section: %+v, want no entry", p.Battery)
 	}
-	if p := accepted(t, withBattery(t, full, "standing_policy: {}\n")).Policy(); p.BatteryThresholdSet {
-		t.Errorf("an empty policy section: %+v, want no threshold", p)
+	if p := accepted(t, withBattery(t, full, "standing_policy: {}\n")).Policy(); p.Battery.Listed {
+		t.Errorf("an empty policy section: %+v, want no entry", p.Battery)
 	}
-	for _, pct := range []string{"0", "80", "100"} {
-		p := accepted(t, withBattery(t, full, "standing_policy:\n  battery_threshold_pct: "+pct+"\n")).Policy()
-		if !p.BatteryThresholdSet || p.BatteryThresholdPct != map[string]float64{"0": 0, "80": 80, "100": 100}[pct] {
-			t.Errorf("threshold %s read as %+v", pct, p)
+	if p := accepted(t, withBattery(t, full, "standing_policy:\n  priority:\n    - battery: {}\n")).Policy(); !p.Battery.Listed || p.Battery.ThresholdSet || p.Battery.Rank != 1 {
+		t.Errorf("a bare battery entry: %+v, want listed at rank 1 with no threshold", p.Battery)
+	}
+	for _, pct := range []float64{0, 80, 100} {
+		body := entry("        threshold:\n          - state_of_charge: " + map[float64]string{0: "0", 80: "80", 100: "100"}[pct] + "\n")
+		b := accepted(t, withBattery(t, full, body)).Policy().Battery
+		if !b.Listed || !b.ThresholdSet || b.ThresholdPct != pct || b.Rank != 1 {
+			t.Errorf("threshold %v read as %+v", pct, b)
 		}
 	}
-	refused(t, withBattery(t, full, "standing_policy:\n  battery_threshold_pct: 100.5\n"),
-		[2]string{"standing_policy.battery_threshold_pct", "from 0 to 100 percent"})
-	refused(t, withBattery(t, full, "standing_policy:\n  battery_threshold_pct: -1\n"),
-		[2]string{"standing_policy.battery_threshold_pct", "from 0 to 100 percent"})
+	point := func(x string) string { return entry("        threshold:\n          - state_of_charge: " + x + "\n") }
+	refused(t, withBattery(t, full, point("100.5")),
+		[2]string{"standing_policy.priority[0].battery.threshold[0].state_of_charge", "from 0 to 100 percent"})
+	refused(t, withBattery(t, full, point("-1")),
+		[2]string{"standing_policy.priority[0].battery.threshold[0].state_of_charge", "from 0 to 100 percent"})
+	refused(t, withBattery(t, full, entry("        threshold:\n          - state_of_charge: 50\n          - state_of_charge: 80\n")),
+		[2]string{"standing_policy.priority[0].battery.threshold[1]", "only one point is supported"})
+	refused(t, withBattery(t, full, "standing_policy:\n  battery_threshold_pct: 80\n"),
+		[2]string{"standing_policy.battery_threshold_pct", "unknown item"})
 	refused(t, withBattery(t, full, "standing_policy:\n  peak_import_cap_w: 3000\n"),
 		[2]string{"standing_policy.peak_import_cap_w", "unknown item"})
-	refused(t, validFile+"standing_policy:\n  battery_threshold_pct: 80\n",
-		[2]string{"standing_policy.battery_threshold_pct", "needs a battery: declare site.battery"})
-	refused(t, withBattery(t, batteryPower, "standing_policy:\n  battery_threshold_pct: 80\n"),
-		[2]string{"standing_policy.battery_threshold_pct", "set site.battery.state_of_charge"})
+	refused(t, validFile+point("80"),
+		[2]string{"standing_policy.priority[0]", "needs a battery: declare site.battery"})
+	refused(t, withBattery(t, batteryPower, point("80")),
+		[2]string{"standing_policy.priority[0].battery.threshold[0].state_of_charge", "set site.battery.state_of_charge"})
+	refused(t, withBattery(t, full, "standing_policy:\n  priority:\n    - battery: {}\n    - battery: {}\n"),
+		[2]string{"standing_policy.priority[1]", "listed twice"})
+	refused(t, withBattery(t, full, entry("        weight: 2\n")),
+		[2]string{"standing_policy.priority[0].battery.weight", "a weight is for a member of a share group"})
+}
+
+// DEC-BATTERY-DISCHARGING: the discharging threshold is a tuning value in
+// watts with a default of the order of the export margin, read into the core
+// for a site with a battery.
+func TestBatteryDischargingTuning(t *testing.T) {
+	in := accepted(t, withBattery(t, batteryPower, ""))
+	if w := in.CoreConfig(0, nominal, t0).Site.DischargingW; w != 100 {
+		t.Errorf("the default discharging threshold is %v W, want 100", w)
+	}
+	set := strings.Replace(withBattery(t, batteryPower, ""), "  export_margin_w: 150\n", "  export_margin_w: 150\n  battery_discharging_w: 250\n", 1)
+	if w := accepted(t, set).CoreConfig(0, nominal, t0).Site.DischargingW; w != 250 {
+		t.Errorf("a configured discharging threshold reads as %v W, want 250", w)
+	}
+}
+
+const batteryDemands = `standing_policy:
+  demands:
+    - name: overnight minimum
+      load: car
+      days: [fri]
+      from: "22:00"
+      until: "06:00"
+      minimum_power_w: 1500
+%s    - name: daytime solar
+      load: car
+      days: [mon]
+      from: "10:00"
+      until: "15:00"
+  priority:
+    - {load: car, demand: overnight minimum}
+    - {load: car, demand: daytime solar}
+`
+
+// REQ-BATTERY-DRAW-001.C5: on a site with a battery, a standing policy that
+// does not state, for each demand whose allowance entitles grid draw, whether
+// it may draw from the battery is refused, naming the demand by its configured
+// name; the same demand with the setting stated is accepted, and a surplus-only
+// demand needs none. A site with no battery asks for none.
+func TestBatteryDrawSettingRequiredPerEntitledDemand(t *testing.T) {
+	site := batteryPower
+	refused(t, withBattery(t, site, fmt.Sprintf(batteryDemands, "")),
+		[2]string{"standing_policy.demands[0].from_battery", `"overnight minimum"`})
+	for _, v := range []bool{true, false} {
+		in := accepted(t, withBattery(t, site, fmt.Sprintf(batteryDemands, fmt.Sprintf("      from_battery: %v\n", v))))
+		d := in.Policy().DemandsOf("car")[0]
+		if !d.BatterySet || d.FromBattery != v {
+			t.Errorf("from_battery %v read as set %v, answer %v", v, d.BatterySet, d.FromBattery)
+		}
+		if s := in.Policy().DemandsOf("car")[1]; s.BatterySet {
+			t.Errorf("the surplus-only demand read a setting it was not given: %+v", s)
+		}
+	}
+	refused(t, withBattery(t, site, fmt.Sprintf(batteryDemands, "      from_battery: maybe\n")),
+		[2]string{"standing_policy.demands[0].from_battery", "true or false"})
+	accepted(t, validFile+fmt.Sprintf(batteryDemands, ""))
+}
+
+// REQ-BATTERY-PRIORITY-001.C5, DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY: the battery
+// takes its place in a share group of the priority list with a weight, sharing
+// the rank of the demands beside it.
+func TestBatteryEntryInShareGroup(t *testing.T) {
+	file := withBattery(t, batteryPower+batterySoC, "standing_policy:\n  demands:\n    - name: solar\n      load: car\n      days: [mon]\n      from: \"10:00\"\n      until: \"15:00\"\n"+
+		"  priority:\n    - group:\n        - {load: car, demand: solar, weight: 1}\n        - battery:\n            weight: 3\n            threshold:\n              - state_of_charge: 70\n")
+	in := accepted(t, file)
+	b, d := in.Policy().Battery, in.Policy().DemandsOf("car")[0]
+	if !b.Listed || b.Rank != 1 || b.Group == "" || b.Group != d.Group || b.Weight != 3 || b.ThresholdPct != 70 || d.Rank != 1 {
+		t.Errorf("battery entry %+v and demand %+v, want one rank and group, weight 3, threshold 70", b, d)
+	}
 }
