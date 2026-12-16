@@ -63,6 +63,10 @@ links:
     type: depends-on
   - target: DEF-BATTERY-DISCHARGING
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 9147f0cd5767c4560a71523986c7edf929f163fb920333d2f43d9b74760f42e6
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
     class: new-condition
