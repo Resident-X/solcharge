@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-ONE-LOAD-UNREACHABLE.C1
+type: criterion
+title: One unreachable load is reported and left while the other stays under control, shown by a whole-program walk
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  A run of the whole program with two configured loads against simulated devices shows: when one load becomes unreachable it is reported as unreachable through the home-automation surface and receives no further commands, while the other load continues to receive and follow commands (positive); a load that returns within the detection bound is not reported lost (near-miss); and at the detection bound itself, the other load's control is unchanged on both sides (boundary).
+links:
+  - target: SOL-MAINT-WALK-ONE-LOAD-UNREACHABLE
+    type: criterion-of
