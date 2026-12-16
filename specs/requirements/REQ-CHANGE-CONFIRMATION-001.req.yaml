@@ -4,9 +4,11 @@ category: functional
 title: A load's response to its last change is confirmed only by a current measurement of its own draw
 status: active
 priority: must
-version: 3
+version: 4
 text: |
-  The system shall accept as confirmation that a load followed its last change only a measurement of that load's own draw taken at least the load's response time after the change: the response time its installation configuration states, otherwise its device type's declared one.
+  The system shall accept as confirmation that a load followed its last change only a measurement of that load's own draw received more than the load's response time after the change: the response time its installation configuration states, otherwise its device type's declared one.
+rationale: |
+  A measurement is known only by when it was received, not when it was taken, so a reading received exactly at the response time may have been taken, or averaged, before the load settled. Confirmation therefore needs a reading received strictly after the response time. A source that averages over an interval declares a response time long enough to cover that interval. The cost is that a raise can wait one measurement when the response time falls exactly on a reading.
 links:
   - target: OBL-SAFETY-001.C2
     type: derives-from
