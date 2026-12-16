@@ -620,3 +620,69 @@ func TestMeasurementInsideTheResponseTimeDoesNotConfirm(t *testing.T) {
 		}
 	})
 }
+
+// REQ-CHANGE-CONFIRMATION-001.C1: what confirms a load's change is a
+// measurement of the load's own draw. A site reading that moves while the
+// load's own draw does not, such as one that moves as it would had the load
+// followed, never confirms the change: a load that has not shown the raise in
+// its own draw is not raised again, however the site reading moves and for
+// however long past the response time, and one that has shown it is. A
+// confirmation judged on the site meter would raise the first load again once
+// the reading had moved past the response time.
+func TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	// run raises the load once, by far more than the tolerance, then holds
+	// its draw where it was (or lets it follow) while the surplus the site
+	// meter shows takes further values from the response time on, within the
+	// time the evidence for a further rise takes. The time an under-drawing
+	// load is cut back after is made long: after a cut its draw would
+	// truthfully follow a lower command, which is a different change.
+	setup := rs.Setup{Tuning: map[string]string{"underdraw_time": "1h"}}
+	run := func(t *testing.T, follows bool) (first, later []raise, r *rs.Rig) {
+		t.Helper()
+		r = rs.New(t, setup)
+		r.SetSurplus(3000)
+		r.Run(200 * time.Second)
+		base := r.LevelW()
+		if base < p.FloorW {
+			t.Fatalf("the load did not start")
+		}
+		if !follows {
+			r.Ignore(base) // it keeps drawing what it did whatever it is commanded
+		}
+		r.SetSurplus(3000 + 2*p.ToleranceW)
+		for i := 0; i < 24 && len(raises(r)) == 0; i++ {
+			r.Run(every)
+		}
+		r.Run(p.ResponseTime + every)
+		first = raises(r)
+		if len(first) == 0 || first[0].From != base || first[0].W-base <= p.ToleranceW {
+			t.Fatalf("raises %v, want a first one from %v W by more than the tolerance %v W", first, base, p.ToleranceW)
+		}
+		// The site reading now moves, as it would had the load followed the
+		// raise and then as it would on a further rise in surplus.
+		for _, w := range []float64{3000 + p.ToleranceW, 3000 + 4*p.ToleranceW, 3000 + 6*p.ToleranceW} {
+			r.SetSurplus(w)
+			r.Run(p.UnderdrawTime / 4)
+		}
+		r.Run(300 * time.Second) // far longer than the evidence a further rise needs
+		return first, raises(r)[len(first):], r
+	}
+	t.Run("positive: a load that shows the raise in its draw is raised again", func(t *testing.T) {
+		if _, later, _ := run(t, true); len(later) == 0 {
+			t.Errorf("a load following its raise was never raised again on a rising surplus")
+		}
+	})
+	t.Run("near-miss and boundary: a load whose draw did not move is never raised again", func(t *testing.T) {
+		// The site reading moved at, before and long past the response time
+		// after the raise, by the change the raise would have made and by
+		// more; the load's draw never moved.
+		first, later, r := run(t, false)
+		for _, x := range later {
+			t.Errorf("raised to %v W on a site reading that moved while the load's own draw did not", x.W)
+		}
+		if r.LevelW() != first[0].W {
+			t.Errorf("commanded %v W, want it held at the %v W raised to while the load's draw did not move", r.LevelW(), first[0].W)
+		}
+	})
+}
