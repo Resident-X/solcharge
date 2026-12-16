@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: Surplus sharing to an off higher-ranked demand is proven by two-load requirement scenarios
 status: active
-version: 1
+version: 2
 text: |
   Proves, from the outside, the sharing clauses of OBL-OBJECTIVE-001.C3 and .C5 that need a second ranked load: an off higher-ranked demand is reserved the surplus its own start rule needs, the lower-ranked load gives way after the configured give-way time and the higher-ranked load starts; below that need nothing is withheld from the lower-ranked load. The reservation itself is built and proven at the loop level; this leaf lifts that proof to the requirement-scenario decision boundary (readings and requests in, commands and reasons out, in virtual time), reading the lower-ranked load's received command and the reason, never an allocation internal.
 
   Waits on the harness gaining a second load (the sibling that extends the harness with a second simulated load); it adds ranking to the harness vocabulary only as far as these scenarios need. Scenarios: positive (the lower-ranked load is reduced after the give-way time and the higher-ranked load starts), near-miss (surplus one watt short of the start need starts nothing and reduces nothing), boundary (surplus exactly at the need starts the load), a running higher-ranked load reserved only its floor, and a higher-ranked load held by a protection reserves nothing. No new behaviour; a scenario that exposes a defect is fixed in the same change.
+
+  Placement (settled): extend the existing requirement-scenario harness; no new seam, no ranking verb, no second rig. The second load stays the surplus-only continuous charger ranked after the first, as the sibling built it. The harness refusal of a second load together with an on/off first load is lifted for the on/off first load only (Alternative, Sessionless and standing-policy setups stay refused), so the higher-ranked load can be the synthetic on/off device; both device types are then registered. The second-load handle gains a read of the reason it was last given. The give-way time and the second load's floor and step are read from the configured parameters the harness already exposes (extended to the second load where needed), never as literals in a scenario. The scenarios live in one new scenario file for the priority-order obligation, citing OBL-OBJECTIVE-001.C3 and .C5, REQ-GIVE-WAY-001 and REQ-SURPLUS-PASSES-ON-001.C2. No scenario relies on the first load drawing below its command (that is a separate leaf). A continuous first load alone is rejected as the only case: a running continuous load takes surplus up to its maximum, so "reserved only its floor" cannot be told apart.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
