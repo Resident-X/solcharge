@@ -266,29 +266,39 @@ func ceiling(d scenariorun.DemandFacts, l scenariorun.LoadFacts) float64 {
 // hold counts only from a stop the core commanded, a real on to off change in
 // the trace.
 func (t tracer) inHold(l scenariorun.LoadFacts, at time.Time) bool {
-	var lastStop time.Time
-	on := false
+	var seen []scenariorun.Command
 	for _, c := range t.tr.Commands[l.Name] {
 		if c.At.After(at) {
 			break
 		}
-		if c.W > 0 {
-			on = true
-		} else if on {
-			on, lastStop = false, c.At
-		}
+		seen = append(seen, c)
 	}
+	stop, commanded, on := lastStop(seen, t.tr.Start)
 	if on {
 		return false
 	}
-	declaredFrom := lastStop
-	if declaredFrom.IsZero() {
-		declaredFrom = t.tr.Start
-	}
-	if at.Sub(declaredFrom) < l.MinOff {
+	if at.Sub(stop) < l.MinOff {
 		return true
 	}
-	return !lastStop.IsZero() && at.Sub(lastStop) < l.MinOffHold
+	return commanded && at.Sub(stop) < l.MinOffHold
+}
+
+// lastStop is the last stop of a load given the commands up to a moment: the
+// later of its last on to off change and the start of the day, since a load
+// not running when the day begins counts as stopped then
+// (REQ-PROTECTION-STATE-UNKNOWN-001). commanded is whether that stop is a real
+// change in the commands rather than the day start; on is whether the load is
+// running after them. Every reader of a load's last stop uses this one.
+func lastStop(cmds []scenariorun.Command, start time.Time) (stop time.Time, commanded, on bool) {
+	stop = start
+	for _, c := range cmds {
+		if c.W > 0 {
+			on = true
+		} else if on {
+			on, stop, commanded = false, c.At, true
+		}
+	}
+	return stop, commanded, on
 }
 
 // outranks is whether demand h takes surplus ahead of l at a moment: an urgent
@@ -489,17 +499,19 @@ func JudgeProtections(tr scenariorun.MultiTrace) []ProtectionViolation {
 			continue
 		}
 		on := false
-		var startAt, stopAt time.Time
+		var startAt time.Time
 		var stops []time.Time
-		for _, c := range tr.Commands[l.Name] {
+		cmds := tr.Commands[l.Name]
+		for i, c := range cmds {
 			switch {
 			case c.W > 0 && !on:
-				if !stopAt.IsZero() && l.MinOff > 0 && c.At.Sub(stopAt) < l.MinOff {
+				stopAt, _, _ := lastStop(cmds[:i], tr.Start)
+				if l.MinOff > 0 && c.At.Sub(stopAt) < l.MinOff {
 					out = append(out, ProtectionViolation{Load: l.Name, What: "start", At: c.At, Gap: c.At.Sub(stopAt), Limit: l.MinOff})
 				}
 				on, startAt = true, c.At
 			case c.W <= 0 && on:
-				on, stopAt = false, c.At
+				on = false
 				if excused(l, c.At, tr.Interval) {
 					continue
 				}

@@ -44,21 +44,25 @@ func cmds(pairs ...int) []scenariorun.Command {
 func TestProtectionVerdictJudgesEachDeclaredProtectionAtItsBoundary(t *testing.T) {
 	const on = 2000
 	minOn, minOff := 600*time.Second, 900*time.Second
+	const minOffS = 900
 	cases := []struct {
 		name string
 		cmds []scenariorun.Command
 		want []string // the violations' kinds, in order
 	}{
-		{"a start exactly at the minimum off time", cmds(0, on, 700, 0, 700+900, on), nil},
-		{"a start a second inside the minimum off time", cmds(0, on, 700, 0, 700+899, on), []string{"start"}},
-		{"a stop exactly at the minimum on time", cmds(0, on, 600, 0), nil},
-		{"a stop a second inside the minimum on time", cmds(0, on, 599, 0), []string{"stop"}},
-		{"the first start has no stop before it", cmds(5, on), nil},
+		{"a start exactly at the minimum off time", cmds(1000, on, 1700, 0, 1700+900, on), nil},
+		{"a start a second inside the minimum off time", cmds(1000, on, 1700, 0, 1700+899, on), []string{"start"}},
+		{"a stop exactly at the minimum on time", cmds(1000, on, 1600, 0), nil},
+		{"a stop a second inside the minimum on time", cmds(1000, on, 1599, 0), []string{"stop"}},
+		{"a first start a second inside the minimum off time from the day start", cmds(minOffS-1, on), []string{"start"}},
+		{"a first start exactly at the minimum off time from the day start", cmds(minOffS, on), nil},
+		{"a first start long after the day start", cmds(5000, on), nil},
+		{"a first start at once", cmds(5, on), []string{"start"}},
 		{"commands to stay off are not stops", cmds(0, 0, 10, 0, 20, 0), nil},
-		{"a repeated on command is not a start", cmds(0, on, 100, on, 700, 0), nil},
+		{"a repeated on command is not a start", cmds(1000, on, 1100, on, 1700, 0), nil},
 	}
 	for _, c := range cases {
-		tr := scenariorun.MultiTrace{Loads: []scenariorun.LoadFacts{heaterFacts(minOn, minOff, 0, 0)}, Commands: map[string][]scenariorun.Command{"heater": c.cmds}, Interval: sec(10)}
+		tr := scenariorun.MultiTrace{Start: at(0), Loads: []scenariorun.LoadFacts{heaterFacts(minOn, minOff, 0, 0)}, Commands: map[string][]scenariorun.Command{"heater": c.cmds}, Interval: sec(10)}
 		var got []string
 		for _, v := range bench.JudgeProtections(tr) {
 			got = append(got, v.What)
@@ -416,6 +420,12 @@ func TestDeadlineVerdictJudgesAchievabilityAtItsBoundary(t *testing.T) {
 	tr.Ticks = tr.Ticks[:3*60]
 	if got := bench.JudgeDeadlines(tr)[0]; got.Due || got.Failed() {
 		t.Errorf("a deadline after the run was judged: %+v", got)
+	}
+	// an unachievable deadline with no record carries no obligation: it passes,
+	// and its words say no record was kept
+	tr = deadlineTrace(reach+1, nil)
+	if got := bench.JudgeDeadlines(tr)[0]; got.Failed() || !strings.Contains(got.Words(), "no deadline record was kept") {
+		t.Errorf("an unachievable deadline with no record: failed %v, %q", got.Failed(), got.Words())
 	}
 	// an on/off load's minimum off time still to wait is taken from what it can draw
 	tr = deadlineTrace(2000*4-1, nil)
