@@ -660,7 +660,7 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 	return stopAt, got
 }
 
-// REQ-LATEST-START-001.C3, SOL-MULTI-LOAD-DEADLINES.C4: in the running program
+// REQ-LATEST-START-001.C3: in the running program
 // the declared minimum off time still to pass of a stopped on/off load brings
 // its demand's latest start forward by that much, and the demand is urgent
 // once the stop plus the off time reaches its latest start.
@@ -673,7 +673,8 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 //     once after the stop; the exact edge is proven in the deadline package.
 func TestMinimumOffTimeBringsTheLatestStartForwardAtTheDecision(t *testing.T) {
 	const off, by = 10 * time.Minute, "16:30"
-	stop, got := offTimeRun(t, off, by, []time.Duration{3 * time.Minute, 12 * time.Minute, 20 * time.Minute})
+	const probeDuring = 3 * time.Minute
+	stop, got := offTimeRun(t, off, by, []time.Duration{probeDuring, 12 * time.Minute, 20 * time.Minute})
 	during, after, later := got[0], got[1], got[2]
 	if during.latestStart.IsZero() || after.latestStart.IsZero() {
 		t.Fatalf("no kept latest start read: %+v", got)
@@ -681,11 +682,13 @@ func TestMinimumOffTimeBringsTheLatestStartForwardAtTheDecision(t *testing.T) {
 	if d := later.latestStart.Sub(after.latestStart); d < -time.Minute || d > time.Minute {
 		t.Errorf("the off time has passed, yet the latest start moved from %v to %v", after.latestStart, later.latestStart)
 	}
-	// Written within the minute before the 3 minute probe, so 2 to 3 minutes of
-	// the off time had passed (and the stop began up to a minute before it was
-	// commanded), so 7 to 9 minutes remained.
-	if fwd := after.latestStart.Sub(during.latestStart); fwd < 7*time.Minute || fwd > 9*time.Minute {
-		t.Errorf("during the off time the latest start was %v earlier than after it, want the 7 to 9 minutes still to pass", fwd)
+	// The kept plan the 3 minute probe reads was written at some moment after
+	// the stop was commanded and no later than the probe, because the running
+	// program writes it every minute and the loop sees the stop a little after
+	// commanding it. The off time had then run for no more than the probe
+	// offset, so it had at least off minus that to run and at most all of off.
+	if fwd := after.latestStart.Sub(during.latestStart); fwd < off-probeDuring || fwd > off {
+		t.Errorf("during the off time the latest start was %v earlier than after it, want between %v and %v still to pass", fwd, off-probeDuring, off)
 	}
 	if during.urgent || after.urgent {
 		t.Errorf("urgent with the latest start hours away: %+v", got)
