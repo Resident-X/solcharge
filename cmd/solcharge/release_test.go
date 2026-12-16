@@ -322,11 +322,29 @@ func (r *relRig) framesLanded() bool {
 }
 
 // quiet is one look at whether nothing is still on its way or being handled:
-// the charge point has answered every call it sent, the driver holds no
-// command, every frame the driver wrote has landed, and the publisher has no
-// round pending (PER-MAINTAINER-001.C2).
-func (r *relRig) quiet() bool {
-	return r.cp.Awaiting() == 0 && r.driverIdle() && r.framesLanded() && r.viewCaughtUp()
+// every count of [relRig.unquiet] is quiet (PER-MAINTAINER-001.C2).
+func (r *relRig) quiet() bool { return len(r.unquiet()) == 0 }
+
+// unquiet is one look at each count the rig waits on, naming every one that
+// is not quiet: the charge point has answered every call it sent, the driver
+// holds no command, every frame the driver wrote has landed, and the
+// publisher has no round pending. Each is a count that moves on an event,
+// never on elapsed time (PER-MAINTAINER-001.C2).
+func (r *relRig) unquiet() []string {
+	var not []string
+	if n := r.cp.Awaiting(); n != 0 {
+		not = append(not, fmt.Sprintf("the charge point awaits the answer to %d calls", n))
+	}
+	if !r.driverIdle() {
+		not = append(not, "the driver has a command in hand or queued")
+	}
+	if !r.framesLanded() {
+		not = append(not, "a frame the driver wrote has not landed at the charge point")
+	}
+	if !r.viewCaughtUp() {
+		not = append(not, "the home-automation publisher has a round pending")
+	}
+	return not
 }
 
 // viewCaughtUp reports whether the home-automation publisher has no round
@@ -347,7 +365,8 @@ func (r *relRig) viewCaughtUp() bool {
 // time: success never depends on a time having passed. The yield only gives the
 // goroutines that must move the counts a turn, and the short sleep after many
 // yields only avoids spinning; the deadline is a failure report, never a
-// success (PER-MAINTAINER-001.C2).
+// success, and the report names every count that was not quiet
+// (PER-MAINTAINER-001.C2).
 func (r *relRig) settle() {
 	for polls, end := 0, time.Now().Add(30*time.Second); time.Now().Before(end); polls++ {
 		if r.quiet() {
@@ -360,7 +379,7 @@ func (r *relRig) settle() {
 		}
 	}
 	sent, recv := r.cp.Frames()
-	r.t.Errorf("the rig never settled: sent %d received %d awaiting %d", sent, recv, r.cp.Awaiting())
+	r.t.Errorf("the rig never settled (sent %d, received %d): %s", sent, recv, strings.Join(r.unquiet(), "; "))
 }
 
 // publish sends the simulated site's grid power to the broker, and waits for

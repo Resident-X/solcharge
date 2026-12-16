@@ -230,6 +230,7 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	}
 	r.step = 2 * time.Second
 	var heldNotQuiet, droppedQuiet bool
+	var notQuiet []string
 	code, log, _ := r.control(func() {
 		r.advance(40 * time.Second)
 		r.cp.HoldFrames(true)
@@ -243,7 +244,8 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 		// The charge point may reconnect and send afresh, so quiet is looked
 		// for from the moment of the drop rather than at a later one.
 		for end := time.Now().Add(10 * time.Second); !droppedQuiet && time.Now().Before(end); {
-			droppedQuiet = r.quiet()
+			notQuiet = r.unquiet()
+			droppedQuiet = len(notQuiet) == 0
 			// Yield between looks: a spin starves the goroutines whose
 			// progress makes the rig quiet on a runner with few cores.
 			runtime.Gosched()
@@ -262,6 +264,6 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 		t.Error("the rig was quiet with a frame held in transit")
 	}
 	if !droppedQuiet {
-		t.Error("the rig stayed not quiet after the link dropped with a frame held")
+		t.Errorf("the rig stayed not quiet after the link dropped with a frame held: %s", strings.Join(notQuiet, "; "))
 	}
 }
