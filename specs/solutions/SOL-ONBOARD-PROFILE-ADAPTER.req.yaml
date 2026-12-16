@@ -4,8 +4,8 @@ category: solution
 title: One built-in adapter reads and commands a broker device through its profile behind the load interface, and confirms it on every link establishment
 status: active
 version: 1
-text: |-
-  A load bound to a device profile is read and commanded through one built-in adapter that uses the shared value-binding mechanism for every role and sits behind the one load interface and command gate; a value that is absent or cannot be interpreted is missing and holds the load at its floor, and every interruption of the device's link is a new establishment that must confirm the load and its fail-safe again before anything above the floor.
+text: |
+  A load bound to a device profile is read and commanded through one built-in adapter that uses the shared value-binding mechanism for every role and sits behind the one load interface and command gate; a value that is absent or cannot be interpreted is missing and holds the load at its floor, every interruption of the device's link is a new establishment that must confirm the load and its fail-safe again before anything above the floor, and a load's commissioning pass covers the profile it selects, so an edit to the profile that does more than tighten its declaration withdraws the pass.
 links:
   - target: TSK-DEVICE-ONBOARDING.C1
     type: derives-from
@@ -47,6 +47,8 @@ links:
     type: targets
   - target: SOL-ONBOARD-PROFILE-FILES
     type: depends-on
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C2
     class: new-condition
