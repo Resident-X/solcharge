@@ -34,5 +34,5 @@ links:
     type: supersedes
 brief_confirmation:
   confirmer: claude-reviewer-review-brief (claude-opus-5-5)
-  fingerprint: 0320c5896dea575e702fcb57a2be3f224af8104a608aff2214321ce6e5417032
+  fingerprint: 0efd78e83ad9ca1aadbcc0e53b8f32ff6648fd51368289abb7f390670eb549f5
   gating_profile: ""
