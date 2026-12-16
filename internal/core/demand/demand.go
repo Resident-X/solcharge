@@ -248,13 +248,14 @@ func (e Entry) deadlineInWindow() bool {
 
 // deadlineAt is the instant of the deadline in the occurrence that starts at
 // start: the deadline's wall-clock time on the day the window starts, or the
-// next day where it is no later than the window's start.
+// next day where it is no later than the window's start. A deadline is an
+// end edge (REQ-LOCAL-TIME-001.C1, DEC-WINDOW-EDGE-IN-CHANGED-HOUR).
 func (e Entry) deadlineAt(loc *time.Location, start time.Time) time.Time {
 	y, m, d := start.In(loc).Date()
 	if e.Deadline.Hour*60+e.Deadline.Minute <= e.Schedule.Start.Hour*60+e.Schedule.Start.Minute {
 		d++
 	}
-	return time.Date(y, m, d, e.Deadline.Hour, e.Deadline.Minute, 0, 0, loc)
+	return e.Deadline.At(loc, y, m, d, calendar.EndEdge)
 }
 
 // CheckSet judges a load's entries: each against the limits, and no name used

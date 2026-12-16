@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: A window edge inside the skipped or repeated hour is proven at the outside of the behaviour
 status: active
-version: 1
+version: 3
 text: |
   Restores the part of the window-across-a-clock-change criterion that the scenarios for windows wholly clear of the changed hour leave unproven: a window edge that falls inside the skipped or repeated local hour.
 
-  Open before it can be built (a choice the site owner would notice): on the autumn change night a stated local time such as 01:30 happens twice, and on the spring change night it does not happen. Which instant a start or end at such a time means is settled by no node. The predecessor treats both occurrences as inside a window; the current calendar picks one without stating which. The recommendation is that a start takes the first occurrence and an end the last, so a window is never shortened, and that a skipped time rolls to the first instant after the gap. The build's readiness pass takes this to the operator as a concrete scenario before any test is written.
+  A window start stated at a time the clock repeats takes its first occurrence, an end (and a deadline) takes its last occurrence, and a time the clock skips rolls to the first instant after the gap, so a window is never shortened. The calendar applies this itself instead of leaving it to the platform's time construction, and scenarios prove each edge kind through the decision boundary on both change nights.
+
+  Where it lands: the shared calendar's one resolution of a stated local time to an instant, which both a window's edges and a demand's deadline use, takes the kind of edge (start, or end and deadline) and applies the rule itself rather than the platform's time construction. The accounting day is a different clause and is unchanged. The predecessor's engine stays untouched; the difference from it is a listed divergence.
+
+  How it is proven: scenarios through the scenario rig in virtual time, in the zone the existing clock-change scenarios use, with edges at a time inside the changed hour on both change nights. Each of start, end and deadline has a positive, a near-miss (the instant the platform's choice would give) and a boundary case (one second either side of the resolved edge). A window lying wholly inside the skipped hour, whose two edges roll to the same instant and so does not run that night, is asserted at its boundary. The rig's window gains a deadline field the configuration already reads.
 rationale: |-
   The refute pass of the attestation of REQ-LOCAL-TIME-001.C1 after the window-spanning scenarios found every proven edge clear of the changed hour.
 links:
@@ -21,3 +25,11 @@ links:
     type: targets
   - target: SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE
     type: depends-on
+  - target: DEC-WINDOW-EDGE-IN-CHANGED-HOUR
+    type: justified-by
+  - target: DEC-PREDECESSOR-DIVERGENCES
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 8ec451e691eced97c98434ce78528ed0a09a73fc2542f1fab051f914e9625c7d
+  gating_profile: ""

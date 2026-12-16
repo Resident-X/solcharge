@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SCENARIOS-WINDOW-EDGE-IN-CHANGED-HOUR-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-WINDOW-EDGE-IN-CHANGED-HOUR.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T05:31:19.378574Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_local_time_test.go::TestAWindowStartInTheSkippedHourMeansTheFirstInstantAfterTheGap,TestAWindowEndInTheSkippedHourMeansTheFirstInstantAfterTheGap,TestAWindowStartInTheRepeatedHourMeansItsFirstOccurrence,TestAWindowEndInTheRepeatedHourMeansItsLastOccurrence,TestAWindowWhollyInTheSkippedHourDoesNotRunThatNight,TestADeadlineInTheChangedHourMeansTheEndOfThatHour,TestAWindowWhollyInTheRepeatedHourRunsFromItsFirstStartToItsLastEnd
+    - internal/core/calendar/calendar_test.go::TestAtResolvesChangedHourTimes
+  artifact_version: 98395a69d7627c17fba2f3746e2826ec29df5469
+attested_by: crun-8602a1a989776ab1
+links:
+  - target: SOL-MAINT-SCENARIOS-WINDOW-EDGE-IN-CHANGED-HOUR.C1
+    type: satisfies
