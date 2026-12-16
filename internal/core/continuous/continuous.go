@@ -991,6 +991,15 @@ func (cfg Config) judge(in Inputs, w site.Window, cmdW float64, s State) (float6
 	return next, why, s
 }
 
+// StartNeedW is the surplus a load that is off needs, beyond the guaranteed
+// draw allowanceW, before it starts: its floor, the export margin and the
+// hysteresis, the most the start test asks of a sample, less the allowance.
+// The allocator reserves it ahead of lower-ranked loads
+// (OBL-OBJECTIVE-001.C5).
+func (cfg Config) StartNeedW(allowanceW float64) float64 {
+	return cfg.FloorW + cfg.ExportMarginW + cfg.HysteresisW - allowanceW
+}
+
 // start decides for a load that is off: it starts once surplus, with its
 // demand's grid allowance, has sustained its floor for the start time, at
 // the level the evidence supports above the floor. Over the start time,

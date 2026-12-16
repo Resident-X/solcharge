@@ -116,6 +116,14 @@ func (c Config) Engine(s State) continuous.Config {
 		FloorHoldImportWh: c.FloorHoldImportWh, FloorHoldTime: c.FloorHoldTime}
 }
 
+// StartNeedW is the surplus an on/off load that is off needs, beyond the
+// guaranteed draw allowanceW, before it starts: the on draw its start is
+// judged against, with the export margin, less the allowance
+// (OBL-OBJECTIVE-001.C5, DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS).
+func (c Config) StartNeedW(s State, allowanceW float64) float64 {
+	return c.Engine(s).StartNeedW(allowanceW)
+}
+
 // Limit names what set a decision of the controller. The decision step
 // documents each as a binding constraint.
 type Limit int

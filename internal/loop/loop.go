@@ -429,7 +429,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		o := p.in.Standing
 		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
 			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
-			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now)}
+			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now), StartNeedW: p.cfg.StartNeedW(p.in, p.prev, now)}
 		if o.Entry == "" {
 			ld.Rank, ld.Group, ld.Weight = l.unlisted(i, bat.Rank), "", 0
 		}

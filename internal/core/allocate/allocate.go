@@ -47,6 +47,12 @@ type Load struct {
 	// where none: the pool counts a load at what it draws, never at what it
 	// was commanded (REQ-UNCOMMANDED-DRAW-001.C2).
 	CmdW, DrawW float64
+	// StartNeedW is the surplus the load's own start rule needs, beyond its
+	// guaranteed draw, before it starts from off; zero where it has no start
+	// rule of its own, and its floor is then what it is reserved. It is judged
+	// by the load's own controller from the inputs its start test uses, never
+	// restated here (OBL-OBJECTIVE-001.C5).
+	StartNeedW float64
 	// HeldBy, where not empty, says in plain words which device protection
 	// holds the load as it is and until when: a load that is off cannot be
 	// started, one that runs cannot be stopped.
@@ -54,6 +60,13 @@ type Load struct {
 	// CannotReduce is set for a load that cannot be lowered now (lost,
 	// unavailable or faulted): a reduction never waits for it.
 	CannotReduce bool
+}
+
+// starting is whether the load is off, takes surplus and is judged to start on
+// the surplus its own start rule needs, StartNeedW, which the guaranteed draw
+// does not cover.
+func (l Load) starting() bool {
+	return !l.running() && l.StartNeedW > 0 && l.GuaranteedW < l.FloorW
 }
 
 // running is whether the load runs or is commanded to.
@@ -229,6 +242,7 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 			}
 			members = append(members, i)
 		}
+		remBefore := *rem
 		take := share(loads, members, *rem)
 		var held []string
 		for _, i := range members {
@@ -241,6 +255,12 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 			l := loads[i]
 			g := &grants[i]
 			g.CeilW = l.GuaranteedW + take[i]
+			if l.starting() && take[i] > 0 && len(members) == 1 {
+				// What is reserved to start it lowers other loads' ceilings only: its
+				// own grant is as it was, the level its start may go to out of the
+				// surplus (an on/off load's is its floor).
+				g.CeilW = l.GuaranteedW + roundDown(math.Min(remBefore, math.Max(l.MaxW-l.GuaranteedW, 0)), l.StepW)
+			}
 			if l.MaxW > 0 && g.CeilW > l.MaxW {
 				g.CeilW = l.MaxW
 			}
@@ -332,8 +352,11 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 
 // share splits rem among the members of one rank: equally, or by weight, each
 // within its own bounds. A member that runs keeps at least its floor while the
-// surplus covers every running member's floor; one that is off starts only
-// where its share reaches its floor, so the set is not stopped and started in
+// surplus covers every running member's floor; one that is off and has a start
+// rule of its own is reserved the surplus that rule needs, all of it or none,
+// so a lower rank gives way only for a start that can happen
+// (OBL-OBJECTIVE-001.C5, REQ-SURPLUS-PASSES-ON-001.C2); another that is off
+// starts only where its share reaches its floor, so the set is not stopped and started in
 // turn (REQ-START-SUSTAINED-001.C3). A share a member cannot use goes to the
 // others (REQ-GUARANTEED-DRAW-FIRST-001.C4). Shares are in whole steps, rounded
 // down, so the split holds within a step of the load.
@@ -350,6 +373,9 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 			l := loads[i]
 			room := math.Max(l.MaxW-l.GuaranteedW, 0)
 			hi[i] = room
+			if l.starting() {
+				hi[i] = l.StartNeedW
+			}
 			if l.running() {
 				lo[i] = math.Min(math.Max(l.FloorW-l.GuaranteedW, 0), room)
 			}
@@ -372,6 +398,15 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 		worst, deficit := -1, 0.0
 		for _, i := range active {
 			l := loads[i]
+			if l.starting() {
+				// Reserved whole or not at all, never rounded to a step.
+				if s[i] > 0 && s[i] < l.StartNeedW-1e-9 {
+					if d := l.StartNeedW - s[i]; d > deficit {
+						worst, deficit = i, d
+					}
+				}
+				continue
+			}
 			s[i] = roundDown(s[i], l.StepW)
 			if !l.running() && l.GuaranteedW < l.FloorW && s[i] > 0 && l.GuaranteedW+s[i] < l.FloorW {
 				if d := l.FloorW - l.GuaranteedW - s[i]; d > deficit {
@@ -387,7 +422,13 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 		}
 		for _, i := range active {
 			l := loads[i]
-			if !l.running() && l.GuaranteedW < l.FloorW && l.GuaranteedW+s[i] < l.FloorW {
+			if l.starting() {
+				if s[i] < l.StartNeedW-1e-9 {
+					s[i] = 0
+				} else {
+					s[i] = l.StartNeedW
+				}
+			} else if !l.running() && l.GuaranteedW < l.FloorW && l.GuaranteedW+s[i] < l.FloorW {
 				s[i] = 0
 			}
 			out[i] = s[i]
