@@ -55,7 +55,7 @@ links:
     type: targets
 brief_confirmation:
   confirmer: claude-sonnet-5-5
-  fingerprint: c8d1adbde7cd759cc16b8fcc5a60f25a544bcd9b3aa20cdfae4722495c1ef331
+  fingerprint: 06cd5db966ddca018579296fcecb10f204a2e3e707a0ce7abdce401a6c26b015
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C2
