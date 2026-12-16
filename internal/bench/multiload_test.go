@@ -175,7 +175,7 @@ func TestShareVerdictJudgesSplitAtToleranceAndCountsRotation(t *testing.T) {
 // priorityTrace is a heater ranking above a car with a minimum power, over n
 // ticks of the given surplus with the heater drawing h and the car c.
 func priorityTrace(n, surplus, h, c int, mod func(*scenariorun.MultiTrace)) scenariorun.MultiTrace {
-	tr := scenariorun.MultiTrace{Loads: []scenariorun.LoadFacts{heaterFacts(0, 600*time.Second, 0, 0), chargerFacts("car")},
+	tr := scenariorun.MultiTrace{Loads: []scenariorun.LoadFacts{heaterFacts(0, 0, 0, 0), chargerFacts("car")},
 		Interval: sec(10), Allow: sec(100), Start: at(0), End: at(n * 10), Commands: map[string][]scenariorun.Command{},
 		Demands: []scenariorun.DemandFacts{
 			{Demand: scenario.Demand{Load: "heater", Name: "water", Allowance: scenario.SurplusOnly}, Rank: 1},
@@ -215,6 +215,7 @@ func TestPriorityVerdictJudgesEachConditionAndTheAllowance(t *testing.T) {
 			}
 		}, 0},
 		{"the higher load is within its minimum off time", 30, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
+			tr.Loads[0].MinOff = 600 * time.Second
 			tr.Commands["heater"] = cmds(-100, 2000, -50, 0)
 		}, 0},
 		{"the higher load has reached its target", 30, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
@@ -283,6 +284,33 @@ func TestPriorityAllowanceAndHoldFollowTheConfiguredWaits(t *testing.T) {
 		tr := priorityTrace(c.n, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
 			tr.Loads[0].MinOff, tr.Loads[0].MinOffHold = c.minOff, c.hold
 			tr.Commands["heater"] = cmds(-100, 2000, -50, 0)
+		})
+		if got := bench.JudgePriority(tr); len(got) != c.want {
+			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
+		}
+	}
+}
+
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: a load not running when the day begins
+// counts as stopped then, so its declared minimum off time holds it from the
+// start of the day, just inside and just outside; the system's minimum off hold
+// does not, as no stop was commanded.
+func TestPriorityDeclaredOffHoldCountsFromTheStartOfTheDay(t *testing.T) {
+	// 10 s ticks from 10 s; the car takes surplus the heater could have
+	for _, c := range []struct {
+		name         string
+		minOff, hold time.Duration
+		n            int
+		want         int
+	}{
+		{"a declared off time covering the whole stretch", sec(400), 0, 30, 0},
+		{"a declared off time leaving a stretch one tick over the allowance", sec(200), 0, 30, 1},
+		{"a declared off time leaving a stretch exactly the allowance", sec(210), 0, 30, 0},
+		{"a system hold alone does not hold a load that never ran", 0, sec(400), 30, 1},
+		{"a system hold beside a short declared off time does not either", sec(30), sec(400), 30, 1},
+	} {
+		tr := priorityTrace(c.n, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
+			tr.Loads[0].MinOff, tr.Loads[0].MinOffHold = c.minOff, c.hold
 		})
 		if got := bench.JudgePriority(tr); len(got) != c.want {
 			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
@@ -497,7 +525,7 @@ func TestGeneratedDaysServeDemandsInPriorityOrder(t *testing.T) {
 		id       string
 		from, to time.Duration
 	}{{"multi-share-by-weight/1", 10 * time.Hour, 12 * time.Hour}, {"multi-grid-first/1", 10 * time.Hour, 14 * time.Hour},
-		{"multi-onoff-protections/1", 9 * time.Hour, 13 * time.Hour}} {
+		{"multi-onoff-protections/1", 9 * time.Hour, 13 * time.Hour}, {"multi-onoff-protections/2", 9 * time.Hour, 13 * time.Hour}} {
 		if v := bench.JudgePriority(generated(t, c.id, c.from, c.to)); len(v) != 0 {
 			t.Errorf("%s: %v", c.id, v)
 		}

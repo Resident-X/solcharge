@@ -235,13 +235,13 @@ func ceiling(d scenariorun.DemandFacts, l scenariorun.LoadFacts) float64 {
 	return l.MaxW
 }
 
-// inHold is whether a load is within its declared minimum off time or the
-// system's minimum off hold, whichever is longer, after a stop.
+// inHold is whether a load is held out of a start. Its declared minimum off
+// time holds it from its last stop, or from the start of the day for a load
+// that has not yet run, since a load not running when the day begins counts as
+// stopped then (REQ-PROTECTION-STATE-UNKNOWN-001). The system's minimum off
+// hold counts only from a stop the core commanded, a real on to off change in
+// the trace.
 func (t tracer) inHold(l scenariorun.LoadFacts, at time.Time) bool {
-	hold := max(l.MinOff, l.MinOffHold)
-	if hold <= 0 {
-		return false
-	}
 	var lastStop time.Time
 	on := false
 	for _, c := range t.tr.Commands[l.Name] {
@@ -254,7 +254,17 @@ func (t tracer) inHold(l scenariorun.LoadFacts, at time.Time) bool {
 			on, lastStop = false, c.At
 		}
 	}
-	return !on && !lastStop.IsZero() && at.Sub(lastStop) < hold
+	if on {
+		return false
+	}
+	declaredFrom := lastStop
+	if declaredFrom.IsZero() {
+		declaredFrom = t.tr.Start
+	}
+	if at.Sub(declaredFrom) < l.MinOff {
+		return true
+	}
+	return !lastStop.IsZero() && at.Sub(lastStop) < l.MinOffHold
 }
 
 // JudgePriority finds each stretch in which a lower-ranked demand's load drew
