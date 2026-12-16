@@ -37,10 +37,6 @@ links:
     type: depends-on
   - target: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN
     type: depends-on
-brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: a25a69088d216a70ff7eae9d8e911122a4d130a9ab0bfc951030fab6e9bb1947
-  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
     class: served-statement

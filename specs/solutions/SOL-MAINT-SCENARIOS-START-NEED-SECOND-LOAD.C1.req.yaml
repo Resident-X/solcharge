@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD.C1
+type: criterion
+title: A lower-ranked load gives way so an off higher-ranked demand starts on its start need, proven by two-load scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With a higher-ranked load off and a lower-ranked load drawing surplus, the scenarios show through the decision boundary in virtual time: the lower-ranked load is reduced after the configured give-way time and the higher-ranked load starts once the surplus covers its start need; with surplus one watt short of the need nothing starts and nothing is reduced on its account; with surplus exactly at the need the load starts; a running higher-ranked load reserves only its floor; a protection-held higher-ranked load reserves nothing.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD
+    type: criterion-of

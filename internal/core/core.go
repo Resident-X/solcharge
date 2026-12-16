@@ -1870,6 +1870,34 @@ func (cfg Config) GuaranteedLevelW(in Inputs, prev State, now time.Time) float64
 	return math.Min(k.requestLevel(g), cfg.CeilingW())
 }
 
+// StartNeedW is the surplus the load's own start rule needs before it starts
+// from off, beyond its guaranteed draw: what the allocator reserves it ahead of
+// lower-ranked loads (OBL-OBJECTIVE-001.C5). Zero or less means the guaranteed
+// draw alone covers it.
+func (cfg Config) StartNeedW(in Inputs, prev State, now time.Time) float64 {
+	g := cfg.guaranteedDraw(in, now)
+	if cfg.Kind == KindOnOff {
+		return cfg.OnOff.StartNeedW(prev.OnOff, g)
+	}
+	return cfg.controlFor(prev, in.Observed.StepW).StartNeedW(g)
+}
+
+// StartHeldWords says in plain words which declared protection holds a load that
+// is off from starting on this tick, and until when; empty where none does. It
+// is judged on the tick's own state, never a previous decision's, so a hold on
+// its first tick, or on the first tick after a restart, is already seen
+// (OBL-SAFETY-001.C6, REQ-GIVE-WAY-001.C2).
+func (cfg Config) StartHeldWords(prev State, now time.Time) string {
+	decl := cfg.Load.Protections
+	if prev.Command.W() > 0 || prev.Protect.Running {
+		return ""
+	}
+	if h, ok := decl.StartHold(prev.Protect, now); ok {
+		return HoldWords(h, now)
+	}
+	return ""
+}
+
 // HoldWords says in plain words which declared protection holds the load and
 // when it ends, for a demand that waits on it.
 func HoldWords(h ProtectionHold, now time.Time) string {

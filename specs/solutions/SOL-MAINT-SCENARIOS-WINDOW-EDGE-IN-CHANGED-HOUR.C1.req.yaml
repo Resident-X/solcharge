@@ -2,11 +2,11 @@ id: SOL-MAINT-SCENARIOS-WINDOW-EDGE-IN-CHANGED-HOUR.C1
 type: criterion
 title: A window edge inside the skipped or repeated local hour starts and ends the load at the stated local time, with a positive, a near-miss and a boundary case
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Across a clock change in both directions, a window whose start or end falls inside the skipped (spring) or repeated (autumn) local hour, for a scheduled forced run and a standing demand, starts and ends at the meaning the site owner's policy settles for that edge, with a positive, a near-miss and a boundary case at each edge (REQ-LOCAL-TIME-001.C1). Scope boundary: scenario tests, and any behaviour change the settled meaning requires.
+text: |
+  Across a clock change in both directions, a window whose start or end, or a demand's deadline, falls inside the skipped (spring) or repeated (autumn) local hour, for a scheduled forced run and a standing demand, starts and ends at the meaning the site owner's policy settles for that edge, with a positive, a near-miss and a boundary case at each edge (REQ-LOCAL-TIME-001.C1). Scope boundary: scenario tests, and any behaviour change the settled meaning requires.
 links:
   - target: SOL-MAINT-SCENARIOS-WINDOW-EDGE-IN-CHANGED-HOUR
     type: criterion-of

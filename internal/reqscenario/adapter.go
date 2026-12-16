@@ -353,7 +353,7 @@ func standingPolicy(t *testing.T, s Setup) string {
 		return ""
 	}
 	entry := func(kind string, i int, w Window, powerKey string) string {
-		for _, v := range append([]string{w.From, w.Until}, w.Days...) {
+		for _, v := range append([]string{w.From, w.Until, w.Deadline}, w.Days...) {
 			if strings.ContainsFunc(v, unicode.IsControl) || strings.ContainsAny(v, "\"[]") {
 				t.Fatalf("window value %q: control characters, quotes and brackets are not allowed", v)
 			}
@@ -365,6 +365,9 @@ func standingPolicy(t *testing.T, s Setup) string {
 		}
 		if w.TargetKWh > 0 {
 			text += "      target_kwh: " + strconv.FormatFloat(w.TargetKWh, 'f', -1, 64) + "\n"
+		}
+		if w.Deadline != "" {
+			text += "      deadline: \"" + w.Deadline + "\"\n"
 		}
 		return text
 	}

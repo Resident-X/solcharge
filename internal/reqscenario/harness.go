@@ -208,6 +208,9 @@ type Window struct {
 	PowerW      float64
 	// TargetKWh, above zero, is a standing demand's energy target in kWh.
 	TargetKWh float64
+	// Deadline, where set (hh:mm), is a standing demand's local time to reach
+	// the target by.
+	Deadline string
 }
 
 // Storage is how the state storage behaves.

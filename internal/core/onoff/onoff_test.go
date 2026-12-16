@@ -211,3 +211,34 @@ func TestAdmitsBoundsAtTheDeclaredDrawWhereNoHardLimitIsGiven(t *testing.T) {
 		}
 	}
 }
+
+// OBL-OBJECTIVE-001.C5, DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS: the surplus
+// an off on/off load is reserved is what its start judges, on the draw the
+// controller expects, learned or declared, never the declared one alone:
+// surplus at the need starts it and one watt less does not.
+func TestStartNeedFollowsTheLearnedDrawNotTheDeclaredOne(t *testing.T) {
+	cfg := testConfig()
+	cfg.Site.Grid.MaxAge = time.Minute
+	for _, learnedW := range []float64{0, 1500, 2600} {
+		s := State{Learned: learnedW}
+		want := cfg.Expected(s)
+		need := cfg.StartNeedW(s, 0)
+		if need != want+cfg.ExportMarginW {
+			t.Errorf("learned %v W: need %v W, want the expected draw %v W and the margin", learnedW, need, want)
+		}
+		startsOn := func(surplusW float64) bool {
+			var w site.Window
+			for i := range 30 {
+				w.Samples = append(w.Samples, site.Sample{At: t0.Add(time.Duration(i) * 5 * time.Second), W: surplusW, Mean: surplusW})
+			}
+			on, _, _ := s.Start(cfg, Inputs{Window: w, Draw: site.Reading{Received: t0.Add(150 * time.Second)}, DrawFresh: true}, 0)
+			return on
+		}
+		if !startsOn(need) {
+			t.Errorf("learned %v W: surplus %v W, the need, does not start it", learnedW, need)
+		}
+		if startsOn(need - 1) {
+			t.Errorf("learned %v W: surplus %v W, one watt short, starts it", learnedW, need-1)
+		}
+	}
+}
