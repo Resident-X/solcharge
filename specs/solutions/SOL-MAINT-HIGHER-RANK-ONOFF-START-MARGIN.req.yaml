@@ -27,3 +27,7 @@ links:
     type: targets
   - target: DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 0c8468978bb560aeb4f6b0d95bbec243a74f46c5003f0ea56229ae6f189f8b1d
+  gating_profile: ""
