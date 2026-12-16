@@ -38,8 +38,8 @@ links:
   - target: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5
-  fingerprint: bda6bcf229b3c570fc362bec1b50c5b19ea98bcfac6903f24c723a7c8ab86f73
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 1b7ceba7106d761c6d46b116e924a6f6e9a43653f537645bf27034b1447fc751
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
