@@ -10,8 +10,9 @@ import (
 
 // OBL-SAFETY-001.C11 (storage half): deciding never waits on storage. Two
 // runs fed identical readings give identical decision times, bindings and
-// commands, one over an instant state writer and one over a blocked, a slow or
-// a failing one; the blocked writer is shown to have been called, and is
+// commands, one over an instant state writer (the healthy reference run, the
+// near-miss) and one over a blocked, a slow or a failing one (the positives);
+// the blocked writer is shown to have been called, and is
 // released before the loop stops.
 func TestDecidingNeverWaitsOnStorage(t *testing.T) {
 	// The readings: surplus that starts the load and raises it, then falls
@@ -34,8 +35,8 @@ func TestDecidingNeverWaitsOnStorage(t *testing.T) {
 		set  rs.Setup
 	}{
 		{"positive: blocked storage", rs.Setup{Storage: rs.StorageBlocked}},
-		{"near-miss: slow storage, each write minutes of virtual time", rs.Setup{Storage: rs.StorageSlow, StorageDelay: 7 * time.Minute}},
-		{"near-miss: storage that fails", rs.Setup{Storage: rs.StorageFailing}},
+		{"positive: slow storage, each write minutes of virtual time", rs.Setup{Storage: rs.StorageSlow, StorageDelay: 7 * time.Minute}},
+		{"positive: storage that fails", rs.Setup{Storage: rs.StorageFailing}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := rs.New(t, c.set)

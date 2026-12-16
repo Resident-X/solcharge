@@ -508,7 +508,7 @@ func TestRecorderShortWriteLeavesAFileTheReaderAccepts(t *testing.T) {
 	t0 := local(5, 12, 0, 0)
 	var calls int
 	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
-		writeFn: func(f *os.File, b []byte) (int, error) {
+		Write: func(f *os.File, b []byte) (int, error) {
 			calls++
 			if calls == 3 {
 				n, _ := f.Write(b[:len(b)/2])
@@ -533,7 +533,7 @@ func TestRecorderFailedFirstWriteLeavesNoFile(t *testing.T) {
 	dir := t.TempDir()
 	t0 := local(5, 12, 0, 0)
 	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
-		writeFn: func(*os.File, []byte) (int, error) { return 0, io.ErrClosedPipe }})
+		Write: func(*os.File, []byte) (int, error) { return 0, io.ErrClosedPipe }})
 	r.Observe(obs(rd(1, t0.Add(time.Second))))
 	r.Close()
 	if got := feeds(t, dir); len(got) != 0 {
@@ -590,7 +590,7 @@ func TestRecorderFailedBatchLeavesNoFileAndCountsEveryLine(t *testing.T) {
 	dir := t.TempDir()
 	t0 := local(5, 12, 0, 0)
 	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
-		writeFn: func(*os.File, []byte) (int, error) { return 0, io.ErrClosedPipe }})
+		Write: func(*os.File, []byte) (int, error) { return 0, io.ErrClosedPipe }})
 	r.Observe(loop.Observation{Real: site.Inputs{PV: rd(4000, t0.Add(time.Second))}, Loads: []loop.LoadView{draw("ev", rd(1000, t0.Add(time.Second)))}})
 	r.Observe(obs(rd(-100, t0.Add(2*time.Second))))
 	r.Close()
@@ -610,7 +610,7 @@ func TestRecorderShortBatchWriteKeepsEarlierBatchesAndCountsTheBatch(t *testing.
 	t0 := local(5, 12, 0, 0)
 	var calls int
 	r := New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: t0}, RunID: "r1", Log: &safeBuf{},
-		writeFn: func(f *os.File, b []byte) (int, error) {
+		Write: func(f *os.File, b []byte) (int, error) {
 			calls++
 			if calls == 2 {
 				n, _ := f.Write(b[:len(b)-3])

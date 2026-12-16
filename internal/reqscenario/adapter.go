@@ -1,10 +1,13 @@
 package reqscenario
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -22,9 +25,11 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
+	siterecorder "github.com/Resident-X/solcharge/internal/recorder"
 	"github.com/Resident-X/solcharge/internal/simsite"
 	"github.com/Resident-X/solcharge/internal/state"
 )
@@ -82,6 +87,7 @@ type Rig struct {
 	every     time.Duration
 	start     time.Time // the virtual time the rig began at
 	store     *storage
+	view      *view
 	solar     atomic.Uint64
 	silent    atomic.Bool
 	skew      atomic.Int64
@@ -283,6 +289,9 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	// requires one); the loop is given what the installation says. Whether a
 	// restart keeps what is in it is the setup's: see Restart.
 	text += "state_dir: " + strconv.Quote(t.TempDir()) + "\n"
+	if loc := recordingLocation(t, s.Recording); loc != "" {
+		text += "recording:\n  location: " + strconv.Quote(loc) + "\n"
+	}
 	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery, savedCh: make(chan struct{}), start: start}
 	if !s.Start.IsZero() {
 		r.start = s.Start
@@ -300,10 +309,15 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter})
 	r.sim.Register(r.car)
 	r.store = newStorage(s.Storage, r.clk, s.StorageDelay)
+	r.view = newView(r.inst, r.clk, s.Link, s.LinkDelay, s.Recording)
 	r.build()
 	// Cleanups run last in, first out: the storage is released before the loop
-	// stops, which waits on its writer.
+	// stops, which waits on its writer; the link and the recording location
+	// are released before the publisher and the recorder close, which wait on
+	// their own goroutines.
 	t.Cleanup(r.store.release)
+	t.Cleanup(r.view.close)
+	t.Cleanup(r.view.release)
 	return r
 }
 
@@ -382,7 +396,7 @@ func (r *Rig) build() {
 	st := &step{r: r, check: check}
 	r.st = st
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: load.Passes{"car": true},
-		Steps: func(string) loop.Step { return st }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(),
+		Steps: func(string) loop.Step { return st }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
@@ -869,3 +883,167 @@ func (r *Rig) StorageWrites() int { return int(r.store.calls.Load()) }
 
 // ReleaseStorage lets every blocked or slow write finish.
 func (r *Rig) ReleaseStorage() { r.store.release() }
+
+// recordingLocation is the recording location the installation declares for
+// the setup's recording, empty for none: a fresh directory under the test's
+// temporary directory, or, where the location is unwritable, a regular file
+// standing where its directory should be.
+func recordingLocation(t *testing.T, k Recording) string {
+	if k == RecordingNone {
+		return ""
+	}
+	loc := t.TempDir() + "/recording"
+	if k == RecordingUnwritable {
+		if err := os.WriteFile(loc, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return loc
+}
+
+// view is the home-automation publisher and the site recorder a rig's loop
+// hands each decision to, fanned out on the one observe hook as the program
+// does: the real publisher over an injected link and the real recorder over
+// an injected write, each healthy, blocked, slow or failing as the setup says.
+type view struct {
+	link      Link
+	recording Recording
+	clk       *simsite.Virtual
+	delay     time.Duration
+	gate      chan struct{}
+	once      sync.Once
+	publishes atomic.Int64
+	writes    atomic.Int64
+	pub       *ha.Publisher
+	rec       *siterecorder.Recorder
+}
+
+func newView(inst *config.Installation, clk *simsite.Virtual, l Link, delay time.Duration, k Recording) *view {
+	v := &view{link: l, recording: k, clk: clk, delay: delay, gate: make(chan struct{})}
+	if l != LinkNone {
+		st := inst.Site()
+		v.pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+			Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: io.Discard})
+		v.pub.Attach(v)
+	}
+	if k != RecordingNone {
+		rec := inst.Recording()
+		v.rec = siterecorder.New(siterecorder.Options{Dir: rec.Location, Retention: rec.RetentionDays, Zone: inst.Site().Zone, Clock: clk,
+			RunID: "scenario-run", Log: io.Discard, Write: v.write()})
+	}
+	return v
+}
+
+// Publish is the link the publisher publishes over.
+func (v *view) Publish(string, []byte, bool, time.Duration) error {
+	v.publishes.Add(1)
+	switch v.link {
+	case LinkFailing:
+		return errors.New("the home-automation link failed")
+	case LinkSlow:
+		v.wait()
+	case LinkBlocked:
+		<-v.gate
+	}
+	return nil
+}
+
+// write is the recorder's write, nil for the file write itself.
+func (v *view) write() func(*os.File, []byte) (int, error) {
+	switch v.recording {
+	case RecordingBlocked:
+		return func(f *os.File, b []byte) (int, error) {
+			v.writes.Add(1)
+			<-v.gate
+			return f.Write(b)
+		}
+	case RecordingFailing:
+		return func(*os.File, []byte) (int, error) {
+			v.writes.Add(1)
+			return 0, errors.New("the recording location failed")
+		}
+	}
+	return nil
+}
+
+// wait waits the link's delay of virtual time, or until released.
+func (v *view) wait() {
+	done := make(chan struct{})
+	t := v.clk.AfterFunc(v.delay, func() { close(done) })
+	select {
+	case <-done:
+	case <-v.gate:
+		t.Stop()
+	}
+}
+
+// observe is the one observe hook the loop is given: the publisher's and the
+// recorder's, each handed every decision in turn, nil when there is neither.
+func (v *view) observe() func(loop.Observation) {
+	var set []func(loop.Observation)
+	if v.pub != nil {
+		set = append(set, v.pub.Observe)
+	}
+	if v.rec != nil {
+		set = append(set, v.rec.Observe)
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return func(o loop.Observation) {
+		for _, f := range set {
+			f(o)
+		}
+	}
+}
+
+// release lets every blocked or slow publish and write finish.
+func (v *view) release() { v.once.Do(func() { close(v.gate) }) }
+
+// close closes the publisher and the recorder.
+func (v *view) close() {
+	if v.pub != nil {
+		v.pub.Close()
+	}
+	if v.rec != nil {
+		v.rec.Close()
+	}
+}
+
+// LinkPublishes is how many publishes the home-automation view has tried over
+// its link.
+func (r *Rig) LinkPublishes() int { return int(r.view.publishes.Load()) }
+
+// RecordingWrites is how many writes the site recorder has begun to a blocked
+// or failing recording location; the file write itself counts none.
+func (r *Rig) RecordingWrites() int { return int(r.view.writes.Load()) }
+
+// RecordedLines is how many lines the site recorder has written to files under
+// its recording location; a blocked, failing or unwritable location holds none.
+func (r *Rig) RecordedLines() int {
+	if r.view.rec == nil {
+		return 0
+	}
+	n := 0
+	_ = filepath.WalkDir(r.inst.Recording().Location, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if name := d.Name(); !strings.HasPrefix(name, "feed") || !strings.HasSuffix(name, ".jsonl") {
+			return nil
+		}
+		if b, err := os.ReadFile(p); err == nil {
+			n += bytes.Count(b, []byte("\n"))
+		}
+		return nil
+	})
+	return n
+}
+
+// RecordingDropped is how many lines the site recorder has dropped.
+func (r *Rig) RecordingDropped() int {
+	if r.view.rec == nil {
+		return 0
+	}
+	return int(r.view.rec.Dropped())
+}
