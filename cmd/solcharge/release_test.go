@@ -493,15 +493,20 @@ func (r *relRig) publish() {
 	tap.pubs = append(tap.pubs, relPub{at: now, gridW: w, payload: payload})
 	want := len(tap.pubs)
 	tap.mu.Unlock()
-	for try := 0; ; try++ {
-		r.b.Publish(r.t, "site/grid", []byte(payload), false)
-		for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); time.Sleep(20 * time.Microsecond) {
-			if tap.handledN() >= want {
-				return
-			}
+	// Published once: settle has held the clock until every broker link of
+	// the artefact's is connected and subscribed, so the measurement is
+	// delivered. Published again, a copy handled after the clock moved on
+	// would be a decision the clock overtakes (PER-MAINTAINER-001.C2). The
+	// deadline is a failure report, never a success.
+	r.b.Publish(r.t, "site/grid", []byte(payload), false)
+	for polls, end := 0, time.Now().Add(30*time.Second); tap.handledN() < want; polls++ {
+		if !time.Now().Before(end) {
+			r.t.Fatalf("the artefact never handled the published measurement %s: %s", payload, strings.Join(r.unquiet(), "; "))
 		}
-		if try > 100 {
-			r.t.Fatalf("the artefact never handled the published measurement %s", payload)
+		if polls < 200 {
+			runtime.Gosched()
+		} else {
+			time.Sleep(20 * time.Microsecond)
 		}
 	}
 }
