@@ -226,22 +226,9 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 	day := Start(sc)
 	start := day.Add(from)
 	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
-	text := strings.Replace(installation, "state_dir:", multiPolicy(sc)+"state_dir:", 1) + multiLoads(sc)
-	if len(tuning) > 0 {
-		keys := make([]string, 0, len(tuning))
-		for k := range tuning {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			if strings.ContainsFunc(k+tuning[k], unicode.IsControl) {
-				return Result{}, fmt.Errorf("tuning value %q: control characters are not allowed", k)
-			}
-		}
-		text += "tuning:\n"
-		for _, k := range keys {
-			text += "  " + k + ": " + tuning[k] + "\n"
-		}
+	text, err := multiText(sc, tuning)
+	if err != nil {
+		return Result{}, err
 	}
 	reg, err := device.NewRegistry(append(device.Compiled().All(), heaterDeclaration())...)
 	if err != nil {
@@ -262,20 +249,7 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 	if err := conditions(s, sc, day); err != nil {
 		return Result{}, err
 	}
-	names := []string{"car"}
-	visits := map[string][]scenario.Visit{"car": sc.Visits}
-	facts := []LoadFacts{{Name: "car", Kind: scenario.Continuous, FloorW: chargerFloorW, MaxW: chargerMaxW}}
-	for _, l := range sc.Loads {
-		names = append(names, l.Name)
-		visits[l.Name] = l.Visits
-		f := LoadFacts{Name: l.Name, Kind: l.Kind, FloorW: chargerFloorW, MaxW: chargerMaxW}
-		if l.Kind == scenario.OnOff {
-			f.FloorW, f.MaxW = float64(l.OnW), float64(l.OnW)
-			f.MinOn, f.MinOff = time.Duration(l.MinOnS)*time.Second, time.Duration(l.MinOffS)*time.Second
-			f.MaxStops, f.StopPeriod = l.MaxStops, time.Duration(l.StopPeriodS)*time.Second
-		}
-		facts = append(facts, f)
-	}
+	names, visits, facts := multiFacts(sc)
 	sims := map[string]*loadtest.Simulated{}
 	drivers := map[string]load.Driver{}
 	passes := load.Passes{}
@@ -301,46 +275,12 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 			reasonsMu.Unlock()
 		}})
 
-	for name, vs := range visits {
-		m := sims[name]
-		for _, v := range vs {
-			if !at(v.DepartS).After(start) {
-				continue
-			}
-			if arrive := at(v.ArriveS).Sub(start); arrive > 0 {
-				c.AfterFunc(arrive, func() { m.Plug(true) })
-			} else {
-				m.Plug(true)
-			}
-			c.AfterFunc(at(v.DepartS).Sub(start), func() { m.Plug(false) })
-		}
-	}
+	scheduleVisits(c, sims, visits, start, at)
 
 	houseW, solarW := house(sc, day), solar(sc, day)
 	cfg := inst.CoreConfig(0, site.Reading{}, start)
 	decisionBound := inst.Tuning().DecisionBound
-	tr := &MultiTrace{ID: sc.ID(), Loads: facts, Start: start, Interval: MeterEvery, Commands: map[string][]Command{},
-		// REQ-GIVE-WAY-001 and REQ-START-SUSTAINED-001: the lower load gives way
-		// after the start time, and the higher load then starts after its own.
-		Allow: 2*inst.Tuning().StartTime + 2*(cfg.Control.ResponseTime+MeterEvery), ExportMarginW: inst.Tuning().ExportMarginW}
-	var maxConfirm time.Duration
-	for i := range tr.Loads {
-		tr.Loads[i].MinOffHold = inst.Tuning().MinOffHold
-		for _, il := range inst.Loads() {
-			if il.Name == tr.Loads[i].Name {
-				tr.Loads[i].FailSafeConfirm = il.FailSafeConfirmTime
-			}
-		}
-		maxConfirm = max(maxConfirm, tr.Loads[i].FailSafeConfirm)
-	}
-	tr.WaitFloor = 2 * (tr.Allow + maxConfirm)
-	rank := 0
-	for i, d := range sc.Demands {
-		if i == 0 || d.Weight == 0 || sc.Demands[i-1].Weight == 0 {
-			rank++
-		}
-		tr.Demands = append(tr.Demands, DemandFacts{Demand: d, Rank: rank})
-	}
+	tr := newMultiTrace(sc, inst, cfg, start, facts)
 	res := Result{Start: start, Delivered: map[scenario.FaultKind]int{}}
 	var seen core.Ledger
 	stop := s.Meter(MeterEvery, func(r site.Reading) {
@@ -374,22 +314,14 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 	for _, name := range names {
 		tr.Commands[name] = commandsOf(sims[name])
 	}
-	if f, err := state.Read(dir); err == nil {
-		var books map[string]deadline.Book
-		if ok, err := f.Get(loop.DeadlinesSection, &books); ok && err == nil {
-			for _, name := range names {
-				for key, p := range books[name].Pending {
-					if !p.UrgentAt.IsZero() && !p.Done {
-						tr.Deadlines = append(tr.Deadlines, DeadlineOutcome{Load: name, Demand: key, Deadline: p.Deadline, UrgentAt: p.UrgentAt, Open: true})
-					}
-				}
-				for _, r := range books[name].Records {
-					tr.Deadlines = append(tr.Deadlines, DeadlineOutcome{Load: name, Demand: r.Name, Deadline: r.Deadline, Met: r.Met,
-						ReachedAt: r.ReachedAt, UrgentAt: r.UrgentAt, EndedAt: r.EndedAt, ShortfallWh: r.ShortfallWh, Words: r.Words})
-				}
-			}
-		}
-	}
+	tr.Deadlines = append(tr.Deadlines, deadlineOutcomes(dir, names)...)
+	settleTrace(tr)
+	res.Multi = tr
+	return res, nil
+}
+
+// settleTrace rounds the recorded draws and states the stops the run excuses.
+func settleTrace(tr *MultiTrace) {
 	for i := range tr.Ticks {
 		for j := range tr.Ticks[i].Loads {
 			tr.Ticks[i].Loads[j].DrawW = math.Round(tr.Ticks[i].Loads[j].DrawW*10) / 10
@@ -402,8 +334,123 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 	for i := range tr.Loads {
 		tr.Loads[i].ExcusedStops = excused
 	}
-	res.Multi = tr
-	return res, nil
+}
+
+// multiText is the simulated installation's configuration text: the standing
+// policy, the loads and the given tuning values.
+func multiText(sc scenario.Scenario, tuning map[string]string) (string, error) {
+	text := strings.Replace(installation, "state_dir:", multiPolicy(sc)+"state_dir:", 1) + multiLoads(sc)
+	if len(tuning) == 0 {
+		return text, nil
+	}
+	keys := make([]string, 0, len(tuning))
+	for k := range tuning {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if strings.ContainsFunc(k+tuning[k], unicode.IsControl) {
+			return "", fmt.Errorf("tuning value %q: control characters are not allowed", k)
+		}
+	}
+	text += "tuning:\n"
+	for _, k := range keys {
+		text += "  " + k + ": " + tuning[k] + "\n"
+	}
+	return text, nil
+}
+
+// multiFacts is the run's load names, each load's visits and each load's
+// facts, the car first.
+func multiFacts(sc scenario.Scenario) ([]string, map[string][]scenario.Visit, []LoadFacts) {
+	names := []string{"car"}
+	visits := map[string][]scenario.Visit{"car": sc.Visits}
+	facts := []LoadFacts{{Name: "car", Kind: scenario.Continuous, FloorW: chargerFloorW, MaxW: chargerMaxW}}
+	for _, l := range sc.Loads {
+		names = append(names, l.Name)
+		visits[l.Name] = l.Visits
+		f := LoadFacts{Name: l.Name, Kind: l.Kind, FloorW: chargerFloorW, MaxW: chargerMaxW}
+		if l.Kind == scenario.OnOff {
+			f.FloorW, f.MaxW = float64(l.OnW), float64(l.OnW)
+			f.MinOn, f.MinOff = time.Duration(l.MinOnS)*time.Second, time.Duration(l.MinOffS)*time.Second
+			f.MaxStops, f.StopPeriod = l.MaxStops, time.Duration(l.StopPeriodS)*time.Second
+		}
+		facts = append(facts, f)
+	}
+	return names, visits, facts
+}
+
+// scheduleVisits plugs and unplugs each load at its visits' times; a visit
+// already over at the start is skipped.
+func scheduleVisits(c *simsite.Virtual, sims map[string]*loadtest.Simulated, visits map[string][]scenario.Visit, start time.Time, at func(int) time.Time) {
+	for name, vs := range visits {
+		m := sims[name]
+		for _, v := range vs {
+			if !at(v.DepartS).After(start) {
+				continue
+			}
+			if arrive := at(v.ArriveS).Sub(start); arrive > 0 {
+				c.AfterFunc(arrive, func() { m.Plug(true) })
+			} else {
+				m.Plug(true)
+			}
+			c.AfterFunc(at(v.DepartS).Sub(start), func() { m.Plug(false) })
+		}
+	}
+}
+
+// newMultiTrace is the trace a run fills: its loads' facts with the installed
+// protections, the allowances the verdict judges by, and the ranked demands.
+func newMultiTrace(sc scenario.Scenario, inst *config.Installation, cfg core.Config, start time.Time, facts []LoadFacts) *MultiTrace {
+	tr := &MultiTrace{ID: sc.ID(), Loads: facts, Start: start, Interval: MeterEvery, Commands: map[string][]Command{},
+		// REQ-GIVE-WAY-001 and REQ-START-SUSTAINED-001: the lower load gives way
+		// after the start time, and the higher load then starts after its own.
+		Allow: 2*inst.Tuning().StartTime + 2*(cfg.Control.ResponseTime+MeterEvery), ExportMarginW: inst.Tuning().ExportMarginW}
+	var maxConfirm time.Duration
+	for i := range tr.Loads {
+		tr.Loads[i].MinOffHold = inst.Tuning().MinOffHold
+		for _, il := range inst.Loads() {
+			if il.Name == tr.Loads[i].Name {
+				tr.Loads[i].FailSafeConfirm = il.FailSafeConfirmTime
+			}
+		}
+		maxConfirm = max(maxConfirm, tr.Loads[i].FailSafeConfirm)
+	}
+	tr.WaitFloor = 2 * (tr.Allow + maxConfirm)
+	rank := 0
+	for i, d := range sc.Demands {
+		if i == 0 || d.Weight == 0 || sc.Demands[i-1].Weight == 0 {
+			rank++
+		}
+		tr.Demands = append(tr.Demands, DemandFacts{Demand: d, Rank: rank})
+	}
+	return tr
+}
+
+// deadlineOutcomes reads the deadline records the run persisted: each open
+// urgent occurrence and each recorded one.
+func deadlineOutcomes(dir string, names []string) []DeadlineOutcome {
+	f, err := state.Read(dir)
+	if err != nil {
+		return nil
+	}
+	var books map[string]deadline.Book
+	if ok, err := f.Get(loop.DeadlinesSection, &books); !ok || err != nil {
+		return nil
+	}
+	var out []DeadlineOutcome
+	for _, name := range names {
+		for key, p := range books[name].Pending {
+			if !p.UrgentAt.IsZero() && !p.Done {
+				out = append(out, DeadlineOutcome{Load: name, Demand: key, Deadline: p.Deadline, UrgentAt: p.UrgentAt, Open: true})
+			}
+		}
+		for _, r := range books[name].Records {
+			out = append(out, DeadlineOutcome{Load: name, Demand: r.Name, Deadline: r.Deadline, Met: r.Met,
+				ReachedAt: r.ReachedAt, UrgentAt: r.UrgentAt, EndedAt: r.EndedAt, ShortfallWh: r.ShortfallWh, Words: r.Words})
+		}
+	}
+	return out
 }
 
 // ExcusedStops are the moments a stop is required: when a device reported a

@@ -181,7 +181,7 @@ func TestSetCoversTheStatedConditionClasses(t *testing.T) {
 			t.Errorf("%s: the load never comes", c.Name)
 		}
 		mark("allowance " + string(s.Allowance))
-		// SOL-MULTI-LOAD-BENCH-SCENARIOS.C1: each demand's allowance, each load's
+		// REQ-SCENARIO-GENERATOR-001.C2: each demand's allowance, each load's
 		// control shape, several loads and share groups
 		if len(s.Loads) > 0 {
 			mark("several loads")
@@ -366,7 +366,7 @@ func TestBatteryPolicyClasses(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C1: the multi-load classes follow the earlier
+// REQ-SCENARIO-GENERATOR-001.C2: the multi-load classes follow the earlier
 // classes, give the same day for the same seed, say their loads and demands in
 // the canonical text only when they have them, and cover both control shapes,
 // every grid allowance and a share group; of the two deadline classes one sets

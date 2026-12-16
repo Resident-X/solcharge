@@ -191,7 +191,7 @@ func Classes() []Class {
 			BatteryPolicy: SharedRank},
 		Class{Name: "battery-kept-off", Sky: Clear, Season: Equinox, House: Steady, Battery: BatteryFollowing, Allowance: MinimumPower,
 			BatteryPolicy: KeptOff},
-		// multi-load classes (SOL-MULTI-LOAD-BENCH-SCENARIOS): the first load is
+		// multi-load classes (REQ-SCENARIO-GENERATOR-001.C2): the first load is
 		// the continuous car; the scenario's loads and demands list the rest
 		Class{Name: "multi-deadline-just-achievable", Sky: Clear, Season: Equinox, House: Steady, Allowance: ByDeadline, Multi: MultiDeadlineAchievable},
 		Class{Name: "multi-deadline-just-unachievable", Sky: Clear, Season: Equinox, House: Steady, Allowance: ByDeadline, Multi: MultiDeadlineUnachievable},

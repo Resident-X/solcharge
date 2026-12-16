@@ -36,7 +36,7 @@ type Finding struct {
 	Words string
 }
 
-// MultiVerdict is one multi-load day's verdict (SOL-MULTI-LOAD-BENCH-SCENARIOS):
+// MultiVerdict is one multi-load day's verdict (REQ-SCENARIO-GENERATOR-001.C2):
 // every finding and whether the day passes.
 type MultiVerdict struct {
 	Scenario string

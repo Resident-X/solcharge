@@ -1070,7 +1070,7 @@ func TestAgreementLineBoundaryIsExactlyAtTheAllowanceTowardBetter(t *testing.T) 
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C5: the tool prints each multi-load scenario's
+// REQ-SCENARIO-GENERATOR-001.C2: the tool prints each multi-load scenario's
 // verdict and its causes in plain words after the score table, with the
 // deadlines-met score on a day that carries a deadline demand, and exits 0
 // whenever a report is produced.

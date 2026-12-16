@@ -104,7 +104,7 @@ type Config struct {
 	RatioMin, RatioMax, RatioStep float64
 	// ShareTolerance is the most a share group's measured split of spare
 	// surplus may differ from its configured weights, as a share of the spare
-	// (SOL-MULTI-LOAD-BENCH-SCENARIOS): 0.1 is ten points.
+	// (REQ-SCENARIO-GENERATOR-001.C2): 0.1 is ten points.
 	ShareTolerance float64
 	// PrioritySustained is how long a lower-ranked load may keep a higher-ranked
 	// demand unserved before the priority verdict counts it a violation

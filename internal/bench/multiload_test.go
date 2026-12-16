@@ -36,7 +36,7 @@ func cmds(pairs ...int) []scenariorun.Command {
 	return out
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C3: the verdict counts a start within the
+// OBL-SAFETY-001.C6: the verdict counts a start within the
 // declared minimum off time, a stop within the minimum on time and a stop
 // beyond the limit on stops, exactly at the limit being within it, and not a
 // stop a hard limit or a fault required; traces with each just inside and just
@@ -120,7 +120,7 @@ func shareTrace(n, surplus, a, b int, wa, wb int, cs map[string][]scenariorun.Co
 	return tr
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C4: the verdict measures the split of the spare
+// REQ-GUARANTEED-DRAW-FIRST-001.C4: the verdict measures the split of the spare
 // surplus against the configured weights within the configured tolerance, with
 // traces just inside and just outside it, and counts a stop made in turn.
 func TestShareVerdictJudgesSplitAtToleranceAndCountsRotation(t *testing.T) {
@@ -176,7 +176,7 @@ func TestShareVerdictJudgesSplitAtToleranceAndCountsRotation(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C4: a stop is made in turn when the surplus has
+// REQ-GUARANTEED-DRAW-FIRST-001.C4: a stop is made in turn when the surplus has
 // covered both floors for longer than the allowance at any tick within one
 // interval of the stop, not only the first: here the tick an interval before the
 // stop has been covered for exactly the allowance, the stop tick for longer.
@@ -211,7 +211,7 @@ func priorityTrace(n, surplus, h, c int, mod func(*scenariorun.MultiTrace)) scen
 	return tr
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: a lower-ranked load drawing beyond its
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: a lower-ranked load drawing beyond its
 // guaranteed draw while a higher-ranked demand is active, available, unmet,
 // below its ceiling and outside a protection hold is a violation once it has
 // lasted longer than the allowance; the near-miss traces each lack one
@@ -266,7 +266,7 @@ func TestPriorityVerdictJudgesEachConditionAndTheAllowance(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: a stretch is judged against the
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: a stretch is judged against the
 // configured priority sustained period alone: exactly the period and one tick
 // under it pass, one tick beyond it fails, a 40-minute starvation fails under
 // the default period, and a period not above the configured waits is refused;
@@ -336,7 +336,7 @@ func TestPriorityPeriodIsTheOnlyAllowanceAndHoldFollowTheConfiguredWaits(t *test
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: a load not running when the day begins
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: a load not running when the day begins
 // counts as stopped then, so its declared minimum off time holds it from the
 // start of the day, just inside and just outside; the system's minimum off hold
 // does not, as no stop was commanded.
@@ -379,7 +379,7 @@ func deadlineTrace(target int, rec *scenariorun.DeadlineOutcome) scenariorun.Mul
 	return tr
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: a deadline is achievable when the load's
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: a deadline is achievable when the load's
 // most over the time it is available before the deadline reaches the target;
 // an achievable deadline that is missed, or has no record, fails, an
 // unachievable one does not, and the cause of a miss is read from its record.
@@ -437,7 +437,7 @@ func TestDeadlineVerdictJudgesAchievabilityAtItsBoundary(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C5: the report states each scenario's verdict
+// REQ-SCENARIO-GENERATOR-001.C2: the report states each scenario's verdict
 // and its causes in plain words, and a failing scenario reads FAIL with them.
 func TestMultiLoadReportStatesVerdictAndCauses(t *testing.T) {
 	tr := deadlineTrace(4600*4, &scenariorun.DeadlineOutcome{Words: "Missed: the load is not available, so it stays off."})
@@ -463,7 +463,7 @@ func TestMultiLoadReportStatesVerdictAndCauses(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: the deadlines-met score is a row only on
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: the deadlines-met score is a row only on
 // days that carry deadline demands, and a difference in it is a change.
 func TestDeadlinesMetScoreAppearsOnlyOnDaysWithDeadlines(t *testing.T) {
 	with := func(id string, met float64) bench.Row {
@@ -511,7 +511,7 @@ func slow(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2, C5: on the benchmark's deadline scenarios,
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES, REQ-SCENARIO-GENERATOR-001.C2: on the benchmark's deadline scenarios,
 // in a fast window around the deadline, the just-achievable deadline is met and
 // recorded as met, and the just-unachievable one is missed as the load's limits
 // make unavoidable, with the record's cause in the report.
@@ -534,7 +534,7 @@ func TestGeneratedDeadlineDaysMeetTheAchievableAndReportTheUnachievable(t *testi
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C3, C5: on the benchmark's on/off load day the
+// OBL-SAFETY-001.C6, REQ-SCENARIO-GENERATOR-001.C2: on the benchmark's on/off load day the
 // heater starts and stops on the cloud edges and none of its declared
 // protections fail.
 func TestGeneratedOnOffDayKeepsItsDeclaredProtections(t *testing.T) {
@@ -555,7 +555,7 @@ func TestGeneratedOnOffDayKeepsItsDeclaredProtections(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C4, C5: on the benchmark's share day, two
+// REQ-GUARANTEED-DRAW-FIRST-001.C4, REQ-SCENARIO-GENERATOR-001.C2: on the benchmark's share day, two
 // continuous loads holding one rank split the spare surplus by their weights
 // within the configured tolerance, with no stop or start made in turn.
 func TestGeneratedShareDaySplitsByWeightWithoutRotation(t *testing.T) {
@@ -568,7 +568,7 @@ func TestGeneratedShareDaySplitsByWeightWithoutRotation(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: on the benchmark's other multi-load days
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: on the benchmark's other multi-load days
 // no lower-ranked demand's load draws beyond its guaranteed draw ahead of a
 // higher-ranked demand that could be served.
 func TestGeneratedDaysServeDemandsInPriorityOrder(t *testing.T) {
@@ -583,7 +583,7 @@ func TestGeneratedDaysServeDemandsInPriorityOrder(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C5: the full multi-load runs, every class at
+// REQ-SCENARIO-GENERATOR-001.C2: the full multi-load runs, every class at
 // several seeds over a whole day, are slow and run on demand and daily; the
 // protections, deadlines and share verdicts hold on each.
 func TestEveryMultiLoadDayOverAWholeDayHoldsItsVerdicts(t *testing.T) {
@@ -603,7 +603,7 @@ func TestEveryMultiLoadDayOverAWholeDayHoldsItsVerdicts(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C4: the share tolerance is a benchmark
+// REQ-GUARANTEED-DRAW-FIRST-001.C4: the share tolerance is a benchmark
 // configuration value, read from the configuration file and refused when out of
 // range.
 func TestShareToleranceIsABenchmarkConfigurationValue(t *testing.T) {
@@ -638,7 +638,7 @@ func urgentCar(rec scenariorun.DeadlineOutcome) func(*scenariorun.MultiTrace) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: an urgent demand outranks a non-urgent
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: an urgent demand outranks a non-urgent
 // one whatever their ranks (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST), read from
 // the deadline record at each tick; between two urgent demands rank decides.
 func TestPriorityUrgentDemandOutranksNonUrgentFromTheRecord(t *testing.T) {
@@ -677,7 +677,7 @@ func TestPriorityUrgentDemandOutranksNonUrgentFromTheRecord(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: the higher load is below its ceiling only
+// DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES: the higher load is below its ceiling only
 // by more than the ceiling slack; a running higher load needs no offered
 // surplus; a stretch the higher load is unavailable in is reset.
 func TestPriorityCeilingRunningAndAvailabilityBoundaries(t *testing.T) {
@@ -705,7 +705,7 @@ func TestPriorityCeilingRunningAndAvailabilityBoundaries(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C3: only a stop the run itself required (a
+// OBL-SAFETY-001.C6: only a stop the run itself required (a
 // device fault or import over the configured limit) is excused, within one
 // tick of it and for that load alone; a meter fault never excuses.
 func TestProtectionExcusedStopsAreOnlyRunInjectedAndWithinOneTick(t *testing.T) {
