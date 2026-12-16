@@ -50,6 +50,11 @@ type's own value, and the keys of a load commanded in watts end `_w` instead of 
   delivered that reaches it (above 0, up to 1; left out is 1). They turn a one-off target given as a charge level
   into the energy to deliver. `tuning.session_absence` (default 30s) is how long the car must be gone before its
   session, and any one-off target set for it, ends.
+- `cautious_rate_w`: the rate, in watts of energy delivered, a demand with a `deadline` is predicted to need until the
+  load's own rate is learned from its runs (`tuning.deadline_runs` of them); left out, it is the load's lowest running
+  power. A standing demand's `deadline` is a time of day after its window's start and no later than its end, and the
+  demand needs a `target_kwh`; `tuning.deadline_margin` brings the grid's start forward of the latest moment that
+  still reaches it.
 
 A charger may be given a `hard_limit_a` up to 80 A, the most its signalling can express; set it from the charger's
 rating.

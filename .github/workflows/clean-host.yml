@@ -27,6 +27,7 @@ on:
       - internal/core/allocate/*
       - internal/core/calendar/*
       - internal/core/continuous/*
+      - internal/core/deadline/*
       - internal/core/demand/*
       - internal/core/onoff/*
       - internal/core/protect/*

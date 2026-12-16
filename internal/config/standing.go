@@ -194,6 +194,16 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 		if kwh, ok := s.atLeast("target_kwh", 0, true); ok {
 			e.TargetWh = kwh * 1000
 		}
+		if s.has("deadline") {
+			if v, ok := s.text("deadline"); ok {
+				c, err := demand.ParseClock(v)
+				if err != nil {
+					s.r.add(s.vals["deadline"], join(s.path, "deadline"), "%v", err)
+				} else {
+					e.HasDeadline, e.Deadline = true, c
+				}
+			}
+		}
 	} else {
 		f.readRun(s, &e)
 	}

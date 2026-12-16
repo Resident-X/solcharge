@@ -29,6 +29,10 @@ type Load struct {
 	Rank   int
 	Group  string
 	Weight float64
+	// Urgent is whether the demand the load serves is urgent: it takes surplus
+	// ahead of every non-urgent demand on any load, and among urgent demands
+	// by rank (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST).
+	Urgent bool
 	// GuaranteedW is the load's guaranteed draw as the level it runs at
 	// (DEF-GUARANTEED-DRAW), zero for none or below its floor.
 	GuaranteedW float64
@@ -141,6 +145,14 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	for i, l := range loads {
 		res.Grants[i] = Grant{CeilW: math.Max(l.GuaranteedW, 0), Rank: l.Rank, Group: l.Group}
 	}
+	// An urgent demand ranks ahead of every non-urgent one: the allocator
+	// works on the ranks so reckoned, and each grant keeps the demand's own.
+	loads = slicesCloneLoads(loads)
+	for i := range loads {
+		if loads[i].Urgent {
+			loads[i].Rank -= urgentRankBase
+		}
+	}
 	order := make([]int, n)
 	for i := range order {
 		order[i] = i
@@ -158,6 +170,11 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	giveWay(cfg, st, now, loads, order, res.Grants, next)
 	return res, next
 }
+
+// urgentRankBase lifts an urgent demand's rank above any listed one.
+const urgentRankBase = 1 << 30
+
+func slicesCloneLoads(a []Load) []Load { return append([]Load(nil), a...) }
 
 // holdUnpaired is the grants on a pool that is not paired: nothing is started
 // or raised, and no load gives way.

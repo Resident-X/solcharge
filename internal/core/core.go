@@ -269,6 +269,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
@@ -455,6 +456,10 @@ type Config struct {
 	// SessionAbsence is how long a load must be unavailable before its session
 	// has ended; zero ends it at once (REQ-ONE-OFF-LIFETIME-001.C1, DEF-SESSION).
 	SessionAbsence time.Duration
+	// Deadline is what the deadline model is tuned by for this load
+	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD); the decision step itself reads
+	// none of it, the plan layer above does.
+	Deadline deadline.Config
 }
 
 // RequestKind is what a one-off request asks.
@@ -789,8 +794,9 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	// binding keeps its own reason.
 	if in.Standing.Governed && in.Standing.Reason != "" && (d.Binding == BindingScheduledRun || d.Binding == BindingNoDemand) {
 		d.Reason = in.Standing.Reason
-	} else if in.Standing.OneOff && in.Standing.Reason != "" && in.Standing.Entry != "" && d.Binding != BindingRequest {
-		// A one-off target in force says what ends it beside the binding.
+	} else if (in.Standing.OneOff || in.Standing.Urgent) && in.Standing.Reason != "" && in.Standing.Entry != "" && d.Binding != BindingRequest {
+		// A one-off target in force, and an urgent deadline demand, say what
+		// ends them beside the binding.
 		d.Reason += " " + in.Standing.Reason
 	}
 	if d.Binding == BindingRequest && in.Request.Ends != "" {
@@ -1785,6 +1791,33 @@ func allocBinding(b Binding, w allocate.Wait) bool {
 
 // Lost reports whether the load is lost at now (REQ-LOST-LOAD-001.C1).
 func (cfg Config) Lost(in Inputs, now time.Time) bool { return cfg.lost(in, now) }
+
+// AchievableW is the most the load can draw: its ceiling within its hard
+// limits, and no more than the value of the lowest import cap in force, with no
+// forecast of the house load (the deadline's margin absorbs that)
+// (DEF-LATEST-START, REQ-LATEST-START-001.C3).
+func (cfg Config) AchievableW(in Inputs) float64 {
+	w := cfg.CeilingW()
+	if c := lowestCap(cfg.ImportLimitW, in.PeakCapW); c > 0 {
+		w = math.Min(w, c)
+	}
+	return w
+}
+
+// OffLeft is the declared minimum off time still to pass before the load may
+// be started: zero where it runs, has never been seen stopped, or the time has
+// passed (REQ-LATEST-START-001.C3). The system's own start wait is control
+// tuning, not a protection, and is not counted
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+func (cfg Config) OffLeft(prev State, now time.Time) time.Duration {
+	if !prev.Protect.Known || prev.Protect.Running {
+		return 0
+	}
+	if h, ok := cfg.Load.Protections.StartHold(prev.Protect, now); ok {
+		return max(h.Ends.Sub(now), 0)
+	}
+	return 0
+}
 
 // GuaranteedLevelW is the level the load's guaranteed draw (DEF-GUARANTEED-DRAW)
 // runs it at on the inputs: the level its kind gives a forced run of it, never

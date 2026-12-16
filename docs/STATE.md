@@ -16,7 +16,8 @@ section: the energy totals, written by the running system once per
 `state_write_interval`, so a restart loses at most that much accounting. The
 simulation mode never writes the file. A load with standing demands in the
 installation configuration's `standing_policy` also has the `demand-windows`
-section. Later records join the same file as
+section, and one with a demand that has a `deadline` the `time-to-target` and
+`deadlines` sections. Later records join the same file as
 further named sections.
 
 ## The energy section
@@ -74,6 +75,36 @@ brought up to date by. A restart inside a window goes on toward the same
 target and does not draw it again; a window that has ended leaves no
 occurrence, so the next one starts from zero. A missing or unreadable record
 starts every occurrence from zero.
+
+## The time-to-target section
+
+`sections.time-to-target.<load>` is what is known of the load's rate towards its
+targets, written with the energy section: `samples` is the rate, in watts of
+energy delivered, of each of its latest completed runs (at most
+`deadline_runs`), oldest first; `in_run`, `run_wh` and `run_for` are the run in
+progress; `last_at`, `last_wh` and `have_wh` are the last reading it was brought
+up to date by. Until the load has completed `deadline_runs` runs the rate it is
+predicted at is its `cautious_rate_w`; after them it is the mean of `samples`.
+A restart gives the same prediction. A missing or unreadable record starts the
+load from the cautious rate.
+
+## The deadlines section
+
+`sections.deadlines.<load>` is the load's deadline occurrences, written with
+the energy section. `pending` holds, by the demand's name, each occurrence not
+yet ended: when it `start`ed, its `deadline`, its `target_wh`, whether it is
+`urgent` and `urgent_at`, its `latest_start`, whether its deadline was `judged`
+and `missed` with the `shortfall_wh`, `held` (how long, by binding constraint,
+the load was below the draw it needed after the latest start) and `done` once
+its target was reached and its record written. `records` holds the ended
+occurrences, newest last, the latest `deadline_record_len` of them. Each has the
+demand's `name`, the occurrence's `start` and `deadline`, `met`, `reached_at`
+(when the target was reached, absent if it never was), for a miss `shortfall_wh`
+and its `cause` (the binding constraint that held the load below the draw it
+needed for longest, one of those listed above) with `cause_words`, `urgent_at`,
+`ended_at`, `ended_by` and the whole outcome in plain `words`. A demand that is
+urgent stays urgent after a restart. A missing or unreadable record starts
+every occurrence afresh.
 
 ## Fields
 
