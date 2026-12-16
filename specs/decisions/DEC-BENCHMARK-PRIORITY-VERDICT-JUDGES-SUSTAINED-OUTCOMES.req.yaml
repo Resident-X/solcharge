@@ -5,6 +5,8 @@ title: The priority verdict judges a sustained period from readings, configurati
 status: active
 version: 1
 decided_by: david
+text: |
+  The benchmark's priority-order verdict is judged from readings, configuration and commands alone, never from the core's own recorded waits. A stretch counts as a violation only when it outlasts a configured sustained period, a benchmark configuration value that is refused unless it exceeds twice the sum of the configured start, give-way, response and fail-safe confirmation waits; the core's recorded reason is printed beside each violation for diagnosis and never excuses one. A demand outranks another at a tick when it is urgent and the other is not, or when both or neither are urgent and it has the better rank. A load not running when the day begins counts as stopped at the start of the day, so its declared minimum off time holds it from the start, while the system's minimum off hold counts only from a stop the core commanded. An excused stop is one the run itself injected from outside the core, never a measurement fault.
 rationale: |
   ## Context
   The priority-order score exists so a maintainer tuning control can see that a change starves no higher rank (JRN-TUNE-CONTROL-001); the requirement it guards is surplus shared in priority order over sustained periods, with short transients excepted (OBL-OBJECTIVE-001.C5). A later session would otherwise reopen how the score decides that a higher rank was starved.
