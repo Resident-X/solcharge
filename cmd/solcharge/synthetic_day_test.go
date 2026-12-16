@@ -383,6 +383,13 @@ func TestSyntheticDayViewAgreesWithTheRecordedReadings(t *testing.T) {
 		}
 	}
 	t.Logf("ticks checked on the captured view, by kind: %v", kinds)
+	if t.Failed() {
+		for _, m := range view {
+			if m.topic == "availability" || m.topic == "draw_w" {
+				t.Logf("TMPDIAG view %s %s=%s", m.at.Format("15:04:05.000"), m.topic, m.payload)
+			}
+		}
+	}
 	for _, kind := range []string{"inside the limit", "past the limit", "link down"} {
 		if kinds[kind] == 0 {
 			t.Errorf("the day has no tick with %s, so the view is not judged there", kind)

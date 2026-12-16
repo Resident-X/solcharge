@@ -231,6 +231,7 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	r.step = 2 * time.Second
 	var heldNotQuiet, droppedQuiet bool
 	var notQuiet []string
+	var dialsAtDrop int64
 	code, log, _ := r.control(func() {
 		r.advance(40 * time.Second)
 		r.cp.HoldFrames(true)
@@ -240,6 +241,7 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		heldNotQuiet = !r.quiet()
+		dialsAtDrop = tmpDials.Load()
 		r.cp.DropLink()
 		// The charge point may reconnect and send afresh, so quiet is looked
 		// for from the moment of the drop rather than at a later one.
@@ -265,5 +267,6 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	}
 	if !droppedQuiet {
 		t.Errorf("the rig stayed not quiet after the link dropped with a frame held: %s", strings.Join(notQuiet, "; "))
+		t.Logf("TMPDIAG redials after the drop: %d, charge point connected now %v", tmpDials.Load()-dialsAtDrop, r.cp.Connected())
 	}
 }
