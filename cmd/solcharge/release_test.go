@@ -494,9 +494,6 @@ func (r *relRig) publish() {
 	want := len(tap.pubs)
 	tap.mu.Unlock()
 	for try := 0; ; try++ {
-		if try > 0 {
-			fmt.Fprintf(os.Stderr, "TMPDIAG republish at virtual %s, try %d, handled %d of %d\n", now.Format("15:04:05.000"), try, tap.handledN(), want)
-		}
 		r.b.Publish(r.t, "site/grid", []byte(payload), false)
 		for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); time.Sleep(20 * time.Microsecond) {
 			if tap.handledN() >= want {
