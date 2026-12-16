@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T11:30:32.718449Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_lost_test.go::TestASecondLoadsRaiseKeepsALostFirstsPossibleDrawWithinTheSiteLimit
+    - internal/reqscenario/req_no_overstated_surplus_test.go::TestAnUnmeasuredLoadCannotEnlargeAnotherLoadsRaise
+    - internal/reqscenario/req_uncommanded_draw_test.go::TestASecondLoadDrawingBySelfLowersWhatTheFirstIsOffered,TestASecondLoadsDrawEqualToTheGapLeavesTheFirstAndAWattMoreLowersIt,TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus
+  artifact_version: e1e878e088a0ce08a7b19aa4eb1038a84e026f55
+attested_by: crun-0bb3bb4a29ff418a
+links:
+  - target: SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED.C1
+    type: satisfies
