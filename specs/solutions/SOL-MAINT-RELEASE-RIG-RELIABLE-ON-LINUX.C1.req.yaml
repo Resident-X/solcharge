@@ -2,11 +2,11 @@ id: SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX.C1
 type: criterion
 title: The release-rig tests pass reliably on linux/amd64
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Each failure listed in the solution is reproduced on linux/amd64 before the fix and its cause named as rig or program. After the fix, every test in the package that drives the release rig passes on repeated runs on linux/amd64 and on darwin/arm64, with no assertion or tolerance weakened and no wait made longer to hide an ordering; and a program-side cause, if any, is pinned by a deterministic test of the ordering that exposed it.
+text: |
+  Each failure listed in the solution is reproduced before the fix (on linux/amd64, or on darwin/arm64 where it reproduces there) and its cause named as rig, test script or program. After the fix, every test in the package that drives the release rig passes in at least 30 repeated runs at each of one, two and four processors on linux/amd64 and on darwin/arm64, with zero failures and the counts recorded, with no assertion or tolerance weakened and no wait made longer to hide an ordering; and a program-side cause, if any, is pinned by a deterministic test of the ordering that exposed it.
 links:
   - target: SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX
     type: criterion-of
