@@ -1,0 +1,28 @@
+id: EVD-REQ-NO-OVERSTATED-SURPLUS-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-NO-OVERSTATED-SURPLUS-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-16T09:58:48Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-NO-OVERSTATED-SURPLUS-001.C3","synthesised_at":"2026-12-16T09:58:48.085671Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b471a68569e32946c303250e445358f42c0cb63"},{"input_id":"SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"ed624dde689458234943154557f8aed8003cd1ed"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-NO-OVERSTATED-SURPLUS-001.C3 (kind: control, judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
+
+  Final-state intent: a reduction prompted by import goes ahead while any load's draw is uncertain or its measurement stale.
+
+  Proof at the decision boundary (internal/reqscenario): TestACutGoesAheadWhileTheLoadsDrawIsUncertain (silent meter and stale reading: positive, no-import near-miss, one-watt and freshness-bound-from-both-sides boundaries); TestACutGoesAheadWhileTheLoadIsMidChange (raise and start mid-change: positive, near-miss, one-watt and follow-lag boundaries); TestACutGoesAheadWhileASecondLoadsDrawIsUncertain (either of two loads silent, judged at site level against a measured twin: positive, near-miss, one-watt and freshness-bound boundaries). All pass.
+
+  Acknowledged scope boundary: the mid-change limb runs on one load (same mechanism for any load), and the stale no-import near-miss runs only before the bound, since a stale load may fall to its floor or off. Independent refute pass: upheld.
+
+  Decision: attest.
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
