@@ -81,3 +81,60 @@ func TestAnIdentityIsNeverCarriedAcrossAnEstablishment(t *testing.T) {
 		}
 	})
 }
+
+// SOL-ONBOARD-PROFILE-ADAPTER.C5, REQ-COMMISSIONING-VALIDITY-001.C2: a fresh
+// message on the identity topic that cannot be read as text leaves no identity
+// held, so a unit swapped without a link break is not taken for the one before.
+func TestAnUnreadableFreshIdentityClearsTheHeldOne(t *testing.T) {
+	held := func(t *testing.T) *rig {
+		r := newRig(t)
+		r.healthy()
+		if got := r.report("wa").Identity; got != "SN-a" {
+			t.Fatalf("before: identity %q, want SN-a", got)
+		}
+		return r
+	}
+	t.Run("an empty fresh identity clears it", func(t *testing.T) {
+		r := held(t)
+		r.msg("dev/a/serial", "")
+		if got := r.report("wa").Identity; got != "" {
+			t.Errorf("identity after an empty message: %q, want none", got)
+		}
+	})
+	t.Run("boundary: whitespace only is unreadable, as empty is", func(t *testing.T) {
+		r := held(t)
+		r.msg("dev/a/serial", " \t\n")
+		if got := r.report("wa").Identity; got != "" {
+			t.Errorf("identity after a whitespace-only message: %q, want none", got)
+		}
+	})
+	t.Run("boundary: a readable value with surrounding whitespace is kept trimmed", func(t *testing.T) {
+		r := held(t)
+		r.msg("dev/a/serial", "  SN-b \n")
+		if got := r.report("wa").Identity; got != "SN-b" {
+			t.Errorf("identity after a padded readable message: %q, want SN-b", got)
+		}
+	})
+	t.Run("near miss: a readable different value replaces it", func(t *testing.T) {
+		r := held(t)
+		r.msg("dev/a/serial", "SN-c")
+		if got := r.report("wa").Identity; got != "SN-c" {
+			t.Errorf("identity after a different readable message: %q, want SN-c", got)
+		}
+	})
+	t.Run("near miss: a replayed unreadable message changes nothing", func(t *testing.T) {
+		r := held(t)
+		r.replay("dev/a/serial", "")
+		if got := r.report("wa").Identity; got != "SN-a" {
+			t.Errorf("identity after a replayed empty message: %q, want SN-a", got)
+		}
+	})
+	t.Run("a readable identity after a cleared one is reported again", func(t *testing.T) {
+		r := held(t)
+		r.msg("dev/a/serial", "")
+		r.msg("dev/a/serial", "SN-d")
+		if got := r.report("wa").Identity; got != "SN-d" {
+			t.Errorf("identity after recovery: %q, want SN-d", got)
+		}
+	})
+}

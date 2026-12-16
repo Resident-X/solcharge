@@ -309,9 +309,10 @@ func (d *Driver) receiveLocked(m broker.Message, roles []string, now time.Time) 
 	// message that is not a replay, so what is held was reported on the current
 	// establishment (REQ-COMMISSIONING-VALIDITY-001.C2, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
 	if identityHere && !m.Replayed {
-		if v, ok := binding.Text(d.l.Roles["identity"].Field, m.Payload); ok {
-			d.identity = v
-		}
+		// A fresh message that cannot be read as text leaves nothing held, so a
+		// unit swapped without a link break is not taken for the one before it.
+		v, _ := binding.Text(d.l.Roles["identity"].Field, m.Payload)
+		d.identity = v
 	}
 	return began
 }
