@@ -1,25 +1,67 @@
-# The daily full run: every test, slow ones included, against main, through `task check:full`, which
-# reuses no cached test result; it saves no cache. It runs on Linux amd64 and macOS arm64; pull requests
-# run Linux only, so this is where the darwin/arm64 tests run (DEC-CI-GITHUB-HOSTED-RUNNERS). Each failing
-# test is named by platform, package and test in the run summary and the log, where `task check:daily`
-# reads it. It runs on the schedule and can be started by hand; either counts for the verdict. The
-# schedule is a tuning value, set by the cron below, off the top of the hour, where GitHub often
-# delays or drops scheduled runs. The tool versions and cache are in the shared checks.yml.
+# TEMPORARY (branch only, reverted before review): the repetition bar for the release-rig tests on
+# linux/amd64. Never reaches main.
 name: daily
 
 on:
-  schedule:
-    - cron: "23 16 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  check-full:
-    uses: ./.github/workflows/checks.yml
-    with:
-      task: check:full
-      ref: main
-      platforms: '[{"platform":"linux/amd64","runner":"ubuntu-24.04"},{"platform":"darwin/arm64","runner":"macos-15"}]'
-      timeout-minutes: 30
+  bar:
+    name: bar cpu ${{ matrix.cpu }} part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [1, 2, 4]
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run the whole package in 10 fresh processes
+        env:
+          CPU: ${{ matrix.cpu }}
+        run: |
+          go test -c -o "$RUNNER_TEMP/sol.test" ./cmd/solcharge
+          cd cmd/solcharge
+          fails=0
+          for i in $(seq 1 10); do
+            if "$RUNNER_TEMP/sol.test" -test.cpu "$CPU" -test.count 1 -test.v -test.timeout 20m > "$RUNNER_TEMP/p.out" 2>&1; then r=pass; else r=FAIL; fails=$((fails+1)); grep -E -- '--- FAIL|_test.go:[0-9]+:' "$RUNNER_TEMP/p.out" | grep -v 'is valid' | head -40; fi
+            echo "process $i cpu $CPU: $r, tests passed $(grep -cE '^--- PASS' "$RUNNER_TEMP/p.out"), failed $(grep -cE '^--- FAIL' "$RUNNER_TEMP/p.out"), skipped $(grep -cE '^--- SKIP' "$RUNNER_TEMP/p.out")"
+          done
+          echo "BAR cpu $CPU: 10 fresh processes, $fails failed"
+          test "$fails" -eq 0
+  underload:
+    name: under the fast suite's load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run the package in fresh processes while the fast suite runs
+        run: |
+          go test -c -o "$RUNNER_TEMP/sol.test" ./cmd/solcharge
+          (for k in 1 2 3; do go test -short -count=1 ./... > "$RUNNER_TEMP/short-$k.out" 2>&1; echo "short suite $k exit $?"; done) &
+          bg=$!
+          cd cmd/solcharge
+          fails=0
+          for i in 1 2 3; do for c in 1 2 4; do
+            if "$RUNNER_TEMP/sol.test" -test.cpu $c -test.count 1 -test.v -test.timeout 20m > "$RUNNER_TEMP/p.out" 2>&1; then r=pass; else r=FAIL; fails=$((fails+1)); grep -E -- '--- FAIL|_test.go:[0-9]+:' "$RUNNER_TEMP/p.out" | grep -v 'is valid' | head -40; fi
+            echo "process $i cpu $c under load: $r, tests passed $(grep -cE '^--- PASS' "$RUNNER_TEMP/p.out"), failed $(grep -cE '^--- FAIL' "$RUNNER_TEMP/p.out")"
+          done; done
+          wait $bg
+          echo "UNDERLOAD: 9 fresh processes, $fails failed"
+          test "$fails" -eq 0
