@@ -4,7 +4,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/protect"
 )
+
+type protectDeclaredT = protect.Declared
+
+var protectDeclared = protect.Declared{MinOn: 3 * time.Minute, MinOff: 3 * time.Minute}
 
 // REQ-DEVICE-DECLARATION-001.C1: every device type served by a compiled
 // driver carries each item of its declaration; a missing item fails naming
@@ -132,5 +139,68 @@ func TestRegistryRefusesIncomplete(t *testing.T) {
 func TestChargerDeclarationHoldsTheStandardsRange(t *testing.T) {
 	if Charger.Min != 6 || Charger.Max != 80 {
 		t.Errorf("the charger declares %g to %g A, want the signalling standard's 6 to 80 A", Charger.Min, Charger.Max)
+	}
+}
+
+// profileOnOff is a complete declaration of the on/off shape served through a
+// device profile.
+func profileOnOff() Declaration {
+	d := Charger
+	d.Type, d.Source, d.Shape, d.Unit = "profile-heater", DeviceProfile, Discrete, Watts
+	d.Min, d.Max, d.Resolution = 2000, 2000, 1
+	d.Protections = &protectDeclared
+	return d
+}
+
+// REQ-DEVICE-DECLARATION-001.C1: a declaration served through a profile of the
+// on/off shape that declares no minimum on time or no minimum off time is
+// incomplete, naming the missing one; with both it is complete (positive,
+// near-miss, boundary at one nanosecond), and a compiled driver's declaration
+// is not judged by this item.
+func TestOnOffProfileMustDeclareMinimumOnAndOffTimes(t *testing.T) {
+	d := profileOnOff()
+	if m := d.Missing(); len(m) != 0 {
+		t.Fatalf("a complete on/off profile declaration lacks %v", m)
+	}
+	for _, c := range []struct {
+		item string
+		set  func(*protectDeclaredT)
+	}{{"minimum on time", func(p *protectDeclaredT) { p.MinOn = 0 }}, {"minimum off time", func(p *protectDeclaredT) { p.MinOff = 0 }}} {
+		p := protectDeclared
+		c.set(&p)
+		d := profileOnOff()
+		d.Protections = &p
+		m := d.Missing()
+		if len(m) != 1 || !strings.Contains(m[0], c.item) {
+			t.Errorf("without the %s the declaration lacks %v, want only that item", c.item, m)
+		}
+	}
+	p := protectDeclared
+	p.MinOn, p.MinOff = 1, 1
+	d.Protections = &p
+	if m := d.Missing(); len(m) != 0 {
+		t.Errorf("minimum on and off times of one nanosecond are refused: %v", m)
+	}
+	compiled := profileOnOff()
+	compiled.Source, compiled.Protections = CompiledDriver, &protectDeclaredT{}
+	if m := compiled.Missing(); len(m) != 0 {
+		t.Errorf("a compiled on/off declaration is refused for its protections: %v", m)
+	}
+}
+
+// REQ-DEVICE-DECLARATION-001.C1: a progress unit the system does not know is
+// an incomplete declaration; none means the device reports no progress.
+func TestProgressUnitMustBeKnown(t *testing.T) {
+	d := Charger
+	if d.ReportsProgress() || len(d.Missing()) != 0 {
+		t.Fatalf("a declaration with no progress unit reports progress or is incomplete: %v", d.Missing())
+	}
+	d.ProgressUnit = "furlongs"
+	if m := d.Missing(); len(m) != 1 || !strings.Contains(m[0], "progress unit") {
+		t.Errorf("an unknown progress unit lacks %v", m)
+	}
+	d.ProgressUnit = "kWh"
+	if !d.ReportsProgress() || len(d.Missing()) != 0 {
+		t.Errorf("a known progress unit is refused: %v", d.Missing())
 	}
 }

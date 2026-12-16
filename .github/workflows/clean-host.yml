@@ -50,6 +50,7 @@ on:
       - go.mod
       - go.sum
       - examples/*.yaml
+      - schema/*.json
       - docs/SETUP.md
       - docs/STATE.md
       - docs/MQTT.md

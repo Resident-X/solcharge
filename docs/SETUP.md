@@ -1,7 +1,7 @@
 # Setting up solcharge
 
 This is written for someone who has only the release: the `solcharge` binary, the commented example
-configuration in `examples/`, this guide, `STATE.md` and `MQTT.md`. `SHA256SUMS` lists the checksum of each file; check
+configuration in `examples/`, the schemas in `schema/`, this guide, `STATE.md` and `MQTT.md`. `SHA256SUMS` lists the checksum of each file; check
 them with `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS`) before you install.
 
 `solcharge` is one static program for Linux on amd64. It needs nothing installed beside it: no runtime, no
@@ -58,6 +58,60 @@ type's own value, and the keys of a load commanded in watts end `_w` instead of 
 
 A charger may be given a `hard_limit_a` up to 80 A, the most its signalling can express; set it from the charger's
 rating.
+
+## Device profiles and the schemas
+
+A device that publishes its state and takes commands as messages on your broker, under topics of its own, is
+described by a device profile: one file per device type, written by you or taken from the device's own project.
+Name each profile and its file in the configuration (the path is relative to the configuration file's directory and
+may not leave it), and have each load select one with `profile` instead of `type`, giving its own `base_topic`
+if its device publishes under one (it is joined literally in front of each of the profile's topics; leave it out
+and the profile's topics are used as written). Two loads of one device type share one profile and differ only in
+their `base_topic`.
+
+```
+profiles:
+  heater: heater.yaml
+loads:
+  - name: heater
+    profile: heater
+    base_topic: home/heater/
+```
+
+A profile can only say where each value is found (a topic and, if the payload is structured, a field), its unit and
+scale, what each state value means, and how the device is commanded and its fail-safe refreshed. It holds no
+expression, template or include, and any other key is refused. It holds the device type's declaration (control shape,
+commandable range and resolution, response time, protections, fail-safe, the states and measurements the device
+reports, its variants) and a role for the command, for every value the declaration says the device reports and for the
+fail-safe refresh. A device of the on/off shape must declare its minimum on and off times. The validate command reads the
+configuration and every profile it names as one unit, names the file and the item of each problem in the one report,
+and refuses all of it on any one. A device that reports progress towards a target needs its plausible rate of progress
+stated in the load's entry as `progress_rate` (a `min_per_hour` and a `max_per_hour`, above 0 and the first below the
+second, in the progress unit the profile declares); it has no default.
+
+`schema/solcharge.schema.json` and `schema/device-profile.schema.json` are JSON Schemas of the configuration and of
+the profile format, for an editor, a configuration interface or an assistant that holds only the release to check what
+it writes. They state the shape of each item and the sections and items that must be there; the validate command is the authority,
+because it also judges values against each other (a minimum below its maximum, the minimum on and off times of an on/off
+device, a role for each value the declaration says the device reports, a hard limit within what the device draws), which
+a schema does not state. A document the schema admits can still be refused by validate; one the schema refuses for its
+shape is always refused.
+
+A test walks every item the reader accepts, removes each in turn from a valid document and gives each a value of the
+wrong kind, and holds the schema to the reader's verdict; these are the rules only validate judges, because each
+depends on another item or on how large a value is:
+
+- a load names its device `type` or a `profile`, one of the two;
+- the items the load's device needs: `ocpp.listen` and the load's `charge_point_id` for a charger reached over OCPP, `profiles` for a load that selects one;
+- a load's `draw` binding has a `topic` and a `unit` only where its device does not report its own draw;
+- `progress_rate` where the device reports progress;
+- `max_stops` and `stop_period` together;
+- the battery the priority list or a demand refers to (`site.battery`, its `state_of_charge`, a demand's `from_battery`);
+- each demand and forced run is named in the priority list, and an entry there names a load and a demand, the battery or a group;
+- the `duration` or `energy_kwh` the forced run's `bound` calls for;
+- `retention_days` with a `location`;
+- each role and declaration item the declaration's shape and reports call for (a role for each value reported, the minimum on and off times of an on/off device, `progress_unit` with a progress role);
+- a duration of zero: the schema's pattern admits `0s`, and validate refuses it wherever a duration must be above zero.
 
 ## 2. Check it: `validate`
 

@@ -169,12 +169,14 @@ tasks:
       - go run ./internal/tools/checks daily -workflow {{.DAILY_WORKFLOW}}
 
   release:
-    desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the setup documentation and the state file's documentation, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)
+    desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the schemas of the configuration and the profile format, the setup documentation and the state file's documentation, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)
     cmds:
       - rm -rf dist/release
       - mkdir -p dist/release/examples
       - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/release/solcharge ./cmd/solcharge
       - cp examples/*.yaml dist/release/examples/
+      - mkdir -p dist/release/schema
+      - cp schema/*.json dist/release/schema/
       - cp docs/SETUP.md docs/STATE.md docs/MQTT.md dist/release/
       - cd dist/release && shasum -a 256 $(find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort) > SHA256SUMS
 
