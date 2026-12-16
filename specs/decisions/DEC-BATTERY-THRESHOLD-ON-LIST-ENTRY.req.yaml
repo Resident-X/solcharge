@@ -4,8 +4,9 @@ category: tactical
 title: A site battery's threshold is stated on its own priority-list entry as a series of points, and a battery without one claims nothing
 status: active
 version: 1
-text: |
+text: |-
   A site battery's state-of-charge threshold is part of the battery's own entry in the priority list, stated as an ordered series of points; one point is a flat threshold. A battery with no entry in the list, or an entry with no threshold, makes no claim on surplus, as an unset standing-policy value constrains nothing. The battery stays measured and yielded to, never commanded. The threshold is not a separate standing-policy value. The series of points is the shape the threshold takes from the first release, so a threshold that varies by local time (a step or a straight line between points) needs no change to the configuration shape. The graph assumes at most one site battery.
+   While the battery is below its threshold, an urgent deadline demand ranked below it is still offered the battery's charging as surplus, because an urgent demand is served ahead of every other claim on surplus; a demand that is not urgent never is.
 rationale: |
   ## Context
   Owners with a battery ask for outcomes such as "keep it at about 40% for the night". A threshold stated as a single separate policy value leaves open what a site means that sets a threshold but never places the battery in the priority list, and it cannot later vary by time without a second setting.
