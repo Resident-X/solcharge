@@ -17,6 +17,9 @@ rationale: |
 
   ## Consequences
   A tuning change that lengthens the core's waits fails the run loudly until the period is raised, instead of giving a false verdict. A genuine starvation that outlasts the period is flagged; a legitimate wait chain inside it is not. The core's recorded reason is printed beside each violation, which makes a violation a one-line read.
+
+  ## Rulings that follow
+  A demand outranks another at a tick when it is urgent and the other is not, or when both are urgent or both are not and it has the better rank (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST); urgency is read per tick from the deadline outcome record the benchmark already scores, an open occurrence counting as urgent from its urgent time with no end, never from the core's reason. An excused stop for the protection verdict is one the run itself injected from outside the core: a device fault, or site import above the configured limit while the load draws above its floor; a measurement fault (stale, missing, repeated, implausible, late) never excuses a stop, because the core's stop inside a minimum on time on stale data is a real violation. The generated days inject neither today, so the excused set is empty until a class adds one.
 options_considered:
   - option: A violation is a stretch longer than a configured sustained period that must exceed twice the sum of the configured waits, judged from readings, configuration and commands alone; the core's recorded reason is shown beside it and never excuses it
     reason_rejected: ""
