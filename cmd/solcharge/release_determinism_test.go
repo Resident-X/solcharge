@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -243,6 +244,9 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 		// for from the moment of the drop rather than at a later one.
 		for end := time.Now().Add(10 * time.Second); !droppedQuiet && time.Now().Before(end); {
 			droppedQuiet = r.quiet()
+			// Yield between looks: a spin starves the goroutines whose
+			// progress makes the rig quiet on a runner with few cores.
+			runtime.Gosched()
 		}
 		r.cp.HoldFrames(false)
 		select {

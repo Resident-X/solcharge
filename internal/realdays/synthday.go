@@ -174,11 +174,33 @@ func FirstDifference(want, got SyntheticDay) string {
 			return fmt.Sprintf("tick %d at %s: recorded, not played", i+1, want.Ticks[i].At.UTC().Format(time.RFC3339Nano))
 		}
 		w, g := dayTickJSON(want.Ticks[i]), dayTickJSON(got.Ticks[i])
-		if w != g {
+		if w != g && !sameTickWithinRounding(want.Ticks[i], got.Ticks[i]) {
 			return fmt.Sprintf("tick %d at %s: recorded %s, played %s", i+1, want.Ticks[i].At.UTC().Format(time.RFC3339Nano), w, g)
 		}
 	}
 	return ""
+}
+
+// totalsToleranceWh is how far apart two recordings of the same energy total may
+// be and still agree: the last digits a platform's float arithmetic (fused
+// multiply-add on arm64, not on amd64) decides, far under any energy the day
+// accounts for (PER-MAINTAINER-001.C2).
+const totalsToleranceWh = 1e-6
+
+// sameTickWithinRounding reports whether two ticks are the same but for the
+// platform's rounding of their energy totals; every other field must be equal.
+func sameTickWithinRounding(a, b DayTick) bool {
+	if (a.Totals == nil) != (b.Totals == nil) {
+		return false
+	}
+	if a.Totals != nil {
+		x, y := *a.Totals, *b.Totals
+		if math.Abs(x.SolarWh-y.SolarWh) > totalsToleranceWh || math.Abs(x.ImportWh-y.ImportWh) > totalsToleranceWh || math.Abs(x.EnergyWh-y.EnergyWh) > totalsToleranceWh {
+			return false
+		}
+	}
+	a.Totals, b.Totals = nil, nil
+	return dayTickJSON(a) == dayTickJSON(b)
 }
 
 func dayTickJSON(t DayTick) string {

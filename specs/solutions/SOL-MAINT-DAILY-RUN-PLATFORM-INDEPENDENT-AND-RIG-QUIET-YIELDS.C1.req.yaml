@@ -1,0 +1,12 @@
+id: SOL-MAINT-DAILY-RUN-PLATFORM-INDEPENDENT-AND-RIG-QUIET-YIELDS.C1
+type: criterion
+title: The golden day agrees on both platforms and the rig-quiet test settles on a small runner
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The golden synthetic day's recording equals the day played on linux/amd64 and darwin/arm64, with energy totals compared within a stated 1e-6 Wh and every other field exactly, and a command one step off still names the first differing tick. The rig-quiet test yields between looks and passes in repeated fast runs on amd64. Proven by running the cmd/solcharge tests natively and as GOARCH=amd64, fast six times and full once. Out of scope: the view-agreement test's one intermittent daily failure, which did not reproduce.
+links:
+  - target: SOL-MAINT-DAILY-RUN-PLATFORM-INDEPENDENT-AND-RIG-QUIET-YIELDS
+    type: criterion-of
