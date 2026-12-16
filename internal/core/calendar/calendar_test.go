@@ -127,3 +127,33 @@ func TestWeeklyWindowBelongsToTheDayItStartsOn(t *testing.T) {
 		t.Error("a whole-day window is over at the same time the next day")
 	}
 }
+
+// REQ-LOCAL-TIME-001.C1 (DEC-WINDOW-EDGE-IN-CHANGED-HOUR): the resolver gives a
+// repeated time its first occurrence for a start and its last for an end, and a
+// skipped time the first instant after the gap, in both directions in two zones.
+func TestAtResolvesChangedHourTimes(t *testing.T) {
+	utc := func(y int, m time.Month, d, h, min int) time.Time { return time.Date(y, m, d, h, min, 0, 0, time.UTC) }
+	cases := []struct {
+		name       string
+		zone       string
+		y, d       int
+		m          time.Month
+		c          calendar.Clock
+		start, end time.Time
+	}{
+		{"London skipped", "Europe/London", 2027, 28, 3, calendar.Clock{Hour: 1, Minute: 30}, utc(2027, 3, 28, 1, 0), utc(2027, 3, 28, 1, 0)},
+		{"London repeated", "Europe/London", 2027, 31, 10, calendar.Clock{Hour: 1, Minute: 30}, utc(2027, 10, 31, 0, 30), utc(2027, 10, 31, 1, 30)},
+		{"London plain", "Europe/London", 2027, 31, 10, calendar.Clock{Hour: 3, Minute: 0}, utc(2027, 10, 31, 3, 0), utc(2027, 10, 31, 3, 0)},
+		{"Sydney repeated", "Australia/Sydney", 2027, 4, 4, calendar.Clock{Hour: 2, Minute: 30}, utc(2027, 4, 3, 15, 30), utc(2027, 4, 3, 16, 30)},
+		{"Sydney skipped", "Australia/Sydney", 2027, 3, 10, calendar.Clock{Hour: 2, Minute: 30}, utc(2027, 10, 2, 16, 0), utc(2027, 10, 2, 16, 0)},
+	}
+	for _, c := range cases {
+		loc := zone(t, c.zone)
+		if got := c.c.At(loc, c.y, c.m, c.d, calendar.StartEdge); !got.Equal(c.start) {
+			t.Errorf("%s: start = %s, want %s", c.name, got.UTC(), c.start)
+		}
+		if got := c.c.At(loc, c.y, c.m, c.d, calendar.EndEdge); !got.Equal(c.end) {
+			t.Errorf("%s: end = %s, want %s", c.name, got.UTC(), c.end)
+		}
+	}
+}
