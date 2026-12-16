@@ -111,6 +111,10 @@ func (l Level) NeededWh(c Conversion) (float64, error) {
 type Target struct {
 	Wh   float64
 	Text string
+	// By is the one-off deadline the target is to be reached by, zero for
+	// none, and Since when the target was set
+	// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+	By, Since time.Time
 }
 
 // Set reports whether there is a target.
@@ -125,6 +129,8 @@ type Request struct {
 	// with the value it starts from (WantLevel non-nil).
 	WantWh    float64
 	WantLevel *Level
+	// By is a target's optional deadline: the time it is to be reached by.
+	By time.Time
 	// Until is the stated end; zero for none, so it lasts for its session.
 	Until time.Time
 	// SetAt is when it was made, and Session the start of the session it was
@@ -190,12 +196,18 @@ func (r Request) admit(now time.Time, c Conversion) error {
 	if !r.Until.IsZero() && !r.Until.After(now) {
 		return fmt.Errorf("the stated end is not after the time of the request")
 	}
+	if !r.By.IsZero() && r.Kind != Goal {
+		return fmt.Errorf("a deadline is for a target: this request is not one")
+	}
 	switch r.Kind {
 	case Forced:
 		if math.IsNaN(r.W) || math.IsInf(r.W, 0) || r.W < 0 {
 			return fmt.Errorf("the forced run's power %v W is not a finite power from 0 up", r.W)
 		}
 	case Goal:
+		if !r.By.IsZero() && !r.By.After(now) {
+			return fmt.Errorf("the deadline is not after the time of the request")
+		}
 		_, _, err := targetOf(r, c)
 		return err
 	}
@@ -265,7 +277,7 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 			v.Command, v.W, v.Ends = r.Kind, r.W, ends
 		case Goal:
 			if wh, text, err := targetOf(r, c); err == nil {
-				v.Target, v.TargetEnds = Target{Wh: wh, Text: text}, ends
+				v.Target, v.TargetEnds = Target{Wh: wh, Text: text, By: r.By, Since: r.SetAt}, ends
 			}
 		}
 	}

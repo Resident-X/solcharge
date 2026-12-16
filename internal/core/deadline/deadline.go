@@ -1,0 +1,480 @@
+// Package deadline is the plan layer's model of a deadline demand: how long a
+// load needs to reach its target (learned per load from its own runs, from a
+// cautious default), the latest start that still reaches the target by the
+// deadline, whether the demand is urgent, and the record of each occurrence's
+// outcome with the cause of a miss (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD,
+// DEC-MISSED-DEADLINE-STAYS-URGENT, DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST,
+// DEC-LAYERED-PURE-DECISION-CORE). It is pure: the clock, the readings and the
+// zone are passed in, nothing is read or written here, and every kind of load
+// shares it. Its state is plain data that survives a restart.
+package deadline
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"time"
+)
+
+// Forever is the time to target of a load that can deliver nothing: far
+// enough away that a latest start from it is long past, and small enough
+// that reckoning with it cannot overflow.
+const Forever = 100 * 365 * 24 * time.Hour
+
+// Config is what the deadline model is tuned by, for one load.
+type Config struct {
+	// Margin brings every latest start forward, so grid draw begins that much
+	// before the latest moment that still reaches the target
+	// (DEF-LATEST-START).
+	Margin time.Duration
+	// Runs is how many completed runs a load needs before its own rate is
+	// used in place of the cautious default, and MinRun how long a run must
+	// have lasted to count (REQ-TIME-TO-TARGET-001.C1).
+	Runs   int
+	MinRun time.Duration
+	// Tolerance is the share below its rate a load's draw may fall and still
+	// count as drawing at that rate.
+	Tolerance float64
+	// DefaultRateW is the cautious rate, in watts of energy delivered, a
+	// load is predicted to need until its own is known.
+	DefaultRateW float64
+	// MaxRecords is how many ended occurrences' records are kept, the oldest
+	// dropped first.
+	MaxRecords int
+}
+
+// Learner is what is known of one load's rate towards its targets: the rate of
+// each of its latest completed runs, and the run in progress. A run is a
+// stretch of the load running; it counts the energy delivered and the time
+// only while the load draws at least the rate in use, so a load held down by
+// the surplus teaches nothing about what it delivers when it may draw freely.
+// It is plain data and survives a restart (REQ-TIME-TO-TARGET-001.C3).
+type Learner struct {
+	// Samples is the delivered rate, in watts, of each of the latest
+	// completed runs that counted, oldest first.
+	Samples []float64 `json:"samples,omitempty"`
+	// InRun is whether a run is in progress, with the energy and the time it
+	// has counted.
+	InRun  bool          `json:"in_run,omitempty"`
+	RunWh  float64       `json:"run_wh,omitempty"`
+	RunFor time.Duration `json:"run_for,omitempty"`
+	// LastAt and LastWh are the last reading the learner was brought up to
+	// date by, the load's cumulative energy register being valid when HaveWh.
+	LastAt time.Time `json:"last_at,omitzero"`
+	LastWh float64   `json:"last_wh,omitempty"`
+	HaveWh bool      `json:"have_wh,omitempty"`
+}
+
+// Rate is the rate, in watts of energy delivered, the load is predicted to
+// need: the mean of its latest configured number of runs once it has
+// completed that many, and until then the cautious default
+// (REQ-TIME-TO-TARGET-001.C1, .C2). learned says which.
+func (l Learner) Rate(cfg Config) (w float64, learned bool) {
+	if cfg.Runs > 0 && len(l.Samples) >= cfg.Runs {
+		s := l.Samples[len(l.Samples)-cfg.Runs:]
+		sum := 0.0
+		for _, x := range s {
+			sum += x
+		}
+		return sum / float64(len(s)), true
+	}
+	return cfg.DefaultRateW, false
+}
+
+// pace is the rate the run in progress has delivered at, once it has counted
+// the configured minimum run.
+func (l Learner) pace(cfg Config) (float64, bool) {
+	if !l.InRun || l.RunFor <= 0 || l.RunFor < cfg.MinRun {
+		return 0, false
+	}
+	return l.RunWh / l.RunFor.Hours(), true
+}
+
+// Effective is the rate the next prediction uses: the load's rate, or the
+// pace of the run in progress where that is slower, so progress slower than
+// predicted moves the latest start earlier (REQ-LATEST-START-001.C2).
+func (l Learner) Effective(cfg Config) float64 {
+	r, _ := l.Rate(cfg)
+	if p, ok := l.pace(cfg); ok && p < r {
+		r = p
+	}
+	return r
+}
+
+// Observe brings the learner up to date at now, on the load's cumulative
+// energy register in watt-hours (whOK false when there is none), its measured
+// draw in watts (drawFresh false when stale), and whether it ran. A gap longer
+// than maxGap ends the run, so time the system was not deciding is never
+// counted as the load's.
+func (l *Learner) Observe(cfg Config, now time.Time, wh float64, whOK bool, drawW float64, drawFresh, ran bool, maxGap time.Duration) {
+	var dWh float64
+	if whOK {
+		if l.HaveWh {
+			dWh = wh - l.LastWh
+			if dWh < 0 {
+				dWh = wh
+			}
+		}
+		l.LastWh, l.HaveWh = wh, true
+	}
+	var dt time.Duration
+	gap := false
+	if !l.LastAt.IsZero() {
+		if d := now.Sub(l.LastAt); d > maxGap {
+			gap = true
+		} else if d > 0 {
+			dt = d
+		}
+	}
+	if gap || !(ran && drawFresh) {
+		l.endRun(cfg)
+	}
+	if ran && drawFresh {
+		l.InRun = true
+		if dt > 0 && whOK && l.HaveWh && drawW >= l.Effective(cfg)*(1-cfg.Tolerance) {
+			l.RunWh += dWh
+			l.RunFor += dt
+		}
+	}
+	l.LastAt = now
+}
+
+// endRun completes the run in progress: it counts if it lasted the minimum.
+func (l *Learner) endRun(cfg Config) {
+	if l.InRun && l.RunFor > 0 && l.RunFor >= cfg.MinRun && l.RunWh > 0 {
+		l.Samples = append(l.Samples, l.RunWh/l.RunFor.Hours())
+		keep := max(cfg.Runs, 1)
+		if len(l.Samples) > keep {
+			l.Samples = append([]float64(nil), l.Samples[len(l.Samples)-keep:]...)
+		}
+	}
+	l.InRun, l.RunWh, l.RunFor = false, 0, 0
+}
+
+// TimeToTarget is how long the load is predicted to need to deliver
+// remainingWh at the draw it can achieve within its hard limits and any
+// import cap (REQ-TIME-TO-TARGET-001, REQ-LATEST-START-001.C3): the rate it
+// is predicted to deliver at, never above the draw it can achieve.
+func (l Learner) TimeToTarget(cfg Config, remainingWh, achievableW float64) time.Duration {
+	if remainingWh <= 0 {
+		return 0
+	}
+	rate := math.Min(l.Effective(cfg), achievableW)
+	if !(rate > 0) {
+		return Forever
+	}
+	d := remainingWh / rate * float64(time.Hour)
+	if d >= float64(Forever) {
+		return Forever
+	}
+	return time.Duration(d)
+}
+
+// LatestStart is the latest moment the demand may start from, as the load's
+// own controller reckons it: the deadline less the time to target, less the
+// remaining declared minimum off time that can delay the start, and less the
+// margin (DEF-LATEST-START, REQ-LATEST-START-001.C3).
+func LatestStart(deadline time.Time, ttt, offLeft, margin time.Duration) time.Time {
+	return deadline.Add(-ttt - max(offLeft, 0) - margin)
+}
+
+// Demand is one deadline demand's occurrence at a decision, as the standing
+// demands and the one-off request say it.
+type Demand struct {
+	// Key identifies the demand within the load.
+	Key string
+	// Start is when the occurrence began (the window's start, or for a
+	// one-off target when it was set); a new Start is a new occurrence.
+	Start time.Time
+	// Deadline is when the target is to be reached by.
+	Deadline time.Time
+	// TargetWh and DeliveredWh are the energy that reaches the target and the
+	// energy delivered toward it in the occurrence.
+	TargetWh, DeliveredWh float64
+}
+
+// Facts are what the load is at the decision.
+type Facts struct {
+	Now time.Time
+	// AchievableW is the most the load can draw within its hard limits and any
+	// import cap value; OffLeft the remaining declared minimum off time that
+	// can delay a start.
+	AchievableW float64
+	OffLeft     time.Duration
+	// DrawW is the load's measured draw, valid when DrawFresh.
+	DrawW     float64
+	DrawFresh bool
+	// Binding is the binding constraint of the load's latest decision, the one
+	// in force since the last step, and Words says a binding in plain words.
+	Binding string
+	Words   func(binding string) string
+	// Zone is the site's zone, for the times in plain words.
+	Zone *time.Location
+	// MaxGap is the longest time one step is counted for.
+	MaxGap time.Duration
+}
+
+// Plan is what the model says of one occurrence at a decision.
+type Plan struct {
+	// Urgent is whether the demand is urgent: from its latest start until its
+	// target is reached or it ends, deadline passed or not
+	// (REQ-LATE-DEADLINE-001).
+	Urgent bool
+	// LatestStart is the latest start, moving only while the demand is not
+	// yet urgent; UrgentAt is when it became urgent.
+	LatestStart time.Time
+	UrgentAt    time.Time
+	// Deadline is the occurrence's deadline and Passed whether it has passed.
+	Deadline time.Time
+	Passed   bool
+	// TimeToTarget is the predicted time to the target from now.
+	TimeToTarget time.Duration
+}
+
+// Occurrence is one deadline occurrence not yet ended, or ended and awaiting
+// the end of its window.
+type Occurrence struct {
+	Start    time.Time `json:"start"`
+	Deadline time.Time `json:"deadline"`
+	TargetWh float64   `json:"target_wh"`
+	// Urgent, UrgentAt and LatestStart are the occurrence's state.
+	Urgent      bool      `json:"urgent,omitempty"`
+	UrgentAt    time.Time `json:"urgent_at,omitzero"`
+	LatestStart time.Time `json:"latest_start,omitzero"`
+	// Judged is whether the deadline has been judged, Missed its verdict, and
+	// ShortfallWh how far short the target was at the deadline.
+	Judged      bool    `json:"judged,omitempty"`
+	Missed      bool    `json:"missed,omitempty"`
+	ShortfallWh float64 `json:"shortfall_wh,omitempty"`
+	// Held is, by binding, how long the load was below the draw it needed
+	// after the latest start.
+	Held        map[string]time.Duration `json:"held,omitempty"`
+	LastBinding string                   `json:"last_binding,omitempty"`
+	// RemainingWh is what remained at the last step; LastAt the last step.
+	RemainingWh float64   `json:"remaining_wh,omitempty"`
+	LastAt      time.Time `json:"last_at,omitzero"`
+	// Done is whether the target was reached and the record written; the
+	// occurrence is dropped once its window ends.
+	Done bool `json:"done,omitempty"`
+}
+
+// Record is the outcome of one deadline occurrence that ended, in plain words
+// and in figures (REQ-DEADLINE-OUTCOME-001).
+type Record struct {
+	// Name is the demand and Start the occurrence it is of.
+	Name  string    `json:"name"`
+	Start time.Time `json:"start"`
+	// Deadline is when the target was to be reached by.
+	Deadline time.Time `json:"deadline"`
+	// Met is whether the target was reached by the deadline, a target reached
+	// in the step the deadline fell in counting as reached by it.
+	Met bool `json:"met"`
+	// ReachedAt is when the target was reached, zero if it never was;
+	// ShortfallWh how far short it fell at the deadline of a miss.
+	ReachedAt   time.Time `json:"reached_at,omitzero"`
+	ShortfallWh float64   `json:"shortfall_wh,omitempty"`
+	// Cause is the binding constraint that held the load below the draw it
+	// needed for the longest time after the latest start, for a miss, and
+	// CauseWords the same in plain words.
+	Cause      string `json:"cause,omitempty"`
+	CauseWords string `json:"cause_words,omitempty"`
+	// UrgentAt is when the demand became urgent, zero if it never did.
+	UrgentAt time.Time `json:"urgent_at,omitzero"`
+	// EndedAt is when the record closed and EndedBy what ended the occurrence,
+	// in plain words.
+	EndedAt time.Time `json:"ended_at"`
+	EndedBy string    `json:"ended_by"`
+	// Words is the whole outcome in plain words.
+	Words string `json:"words"`
+}
+
+// Book is one load's deadline occurrences: those pending and the records of
+// those that ended, newest last. It is plain data and survives a restart
+// (REQ-DEADLINE-OUTCOME-001, DEC-STATE-IN-ONE-ATOMIC-FILE).
+type Book struct {
+	Pending map[string]*Occurrence `json:"pending,omitempty"`
+	Records []Record               `json:"records,omitempty"`
+}
+
+// Step brings the book up to date at the decision, for the deadline demands
+// the standing demands and the one-off request give now, and says each one's
+// plan. A demand that is no longer given ends: its record closes. The load's
+// learner l gives the predicted rate.
+func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan {
+	if b.Pending == nil {
+		b.Pending = map[string]*Occurrence{}
+	}
+	plans := map[string]Plan{}
+	live := map[string]bool{}
+	for _, d := range ds {
+		live[d.Key] = true
+	}
+	for _, k := range b.keys() {
+		if p := b.Pending[k]; !live[k] || !p.Start.Equal(startOf(ds, k)) {
+			b.end(cfg, f, k, p, "its window or session ended, or the demand was withdrawn")
+		}
+	}
+	for _, d := range ds {
+		p := b.Pending[d.Key]
+		if p == nil {
+			p = &Occurrence{Start: d.Start, LastAt: f.Now}
+			b.Pending[d.Key] = p
+		}
+		if p.Done {
+			continue
+		}
+		p.Deadline, p.TargetWh = d.Deadline, d.TargetWh
+		remaining := math.Max(d.TargetWh-d.DeliveredWh, 0)
+		reached := d.DeliveredWh >= d.TargetWh
+		b.hold(p, d, remaining, f)
+		p.LastBinding, p.RemainingWh, p.LastAt = f.Binding, remaining, f.Now
+		if !p.Judged && !f.Now.Before(p.Deadline) {
+			// The deadline is judged at the first step at or after it, a target
+			// reached in that same step counting as met.
+			p.Judged = true
+			if !reached {
+				p.Missed, p.ShortfallWh = true, remaining
+			}
+		}
+		if reached {
+			b.close(cfg, f, d.Key, p, f.Now, "its target was reached")
+			p.Done = true
+			continue
+		}
+		ttt := l.TimeToTarget(cfg, remaining, f.AchievableW)
+		if !p.Urgent {
+			p.LatestStart = LatestStart(p.Deadline, ttt, f.OffLeft, cfg.Margin)
+			if !f.Now.Before(p.LatestStart) {
+				p.Urgent, p.UrgentAt = true, f.Now
+			}
+		}
+		plans[d.Key] = Plan{Urgent: p.Urgent, LatestStart: p.LatestStart, UrgentAt: p.UrgentAt, Deadline: p.Deadline,
+			Passed: !f.Now.Before(p.Deadline), TimeToTarget: ttt}
+	}
+	return plans
+}
+
+func startOf(ds []Demand, key string) time.Time {
+	for _, d := range ds {
+		if d.Key == key {
+			return d.Start
+		}
+	}
+	return time.Time{}
+}
+
+func (b *Book) keys() []string {
+	ks := make([]string, 0, len(b.Pending))
+	for k := range b.Pending {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
+}
+
+// hold adds the time since the last step to the binding that held the load
+// below the draw it needed, once the demand is urgent.
+func (b *Book) hold(p *Occurrence, d Demand, remaining float64, f Facts) {
+	if !p.Urgent || p.LastAt.IsZero() || f.Binding == "" {
+		return
+	}
+	dt := f.Now.Sub(p.LastAt)
+	if dt <= 0 {
+		return
+	}
+	if f.MaxGap > 0 && dt > f.MaxGap {
+		dt = f.MaxGap
+	}
+	needed := f.AchievableW
+	if left := p.Deadline.Sub(f.Now); left > 0 {
+		needed = remaining / left.Hours()
+	}
+	if f.DrawFresh && f.DrawW >= needed {
+		return
+	}
+	if p.Held == nil {
+		p.Held = map[string]time.Duration{}
+	}
+	p.Held[f.Binding] += dt
+}
+
+// end closes the occurrence k that is no longer given: judged at its end where
+// its deadline was not judged, and dropped. An occurrence already closed is
+// only dropped.
+func (b *Book) end(cfg Config, f Facts, k string, p *Occurrence, by string) {
+	if !p.Done {
+		if !p.Judged {
+			p.Judged, p.Missed, p.ShortfallWh = true, true, p.RemainingWh
+		}
+		b.close(cfg, f, k, p, time.Time{}, by)
+	}
+	delete(b.Pending, k)
+}
+
+// close writes the occurrence's record.
+func (b *Book) close(cfg Config, f Facts, name string, p *Occurrence, reached time.Time, by string) {
+	r := Record{Name: name, Start: p.Start, Deadline: p.Deadline, Met: !p.Missed, ReachedAt: reached,
+		UrgentAt: p.UrgentAt, EndedAt: f.Now, EndedBy: by}
+	if p.Missed {
+		r.ShortfallWh = p.ShortfallWh
+		r.Cause = cause(p)
+		if r.Cause != "" && f.Words != nil {
+			r.CauseWords = f.Words(r.Cause)
+		}
+	}
+	r.Words = words(r, p, f.Zone)
+	b.Records = append(b.Records, r)
+	n := cfg.MaxRecords
+	if n < 1 {
+		n = 20
+	}
+	if len(b.Records) > n {
+		b.Records = append([]Record(nil), b.Records[len(b.Records)-n:]...)
+	}
+}
+
+// cause is the binding that held the load below the draw it needed for the
+// longest time after the latest start, the earliest in name order among equals;
+// where none did, the binding of the latest decision.
+func cause(p *Occurrence) string {
+	best, bestFor := "", time.Duration(0)
+	names := make([]string, 0, len(p.Held))
+	for n := range p.Held {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if p.Held[n] > bestFor {
+			best, bestFor = n, p.Held[n]
+		}
+	}
+	if best == "" {
+		return p.LastBinding
+	}
+	return best
+}
+
+func words(r Record, p *Occurrence, zone *time.Location) string {
+	if zone == nil {
+		zone = time.UTC
+	}
+	at := func(t time.Time) string { return t.In(zone).Format("15:04 on 2 Jan") }
+	kwh := func(wh float64) string { return fmt.Sprintf("%.2f kWh", wh/1000) }
+	switch {
+	case r.Met && !r.ReachedAt.IsZero():
+		return fmt.Sprintf("Met: the %s target was reached at %s, by its deadline of %s.", kwh(p.TargetWh), at(r.ReachedAt), at(r.Deadline))
+	case r.Met:
+		return fmt.Sprintf("Met: the target was reached by its deadline of %s.", at(r.Deadline))
+	}
+	out := fmt.Sprintf("Missed: the %s target was %s short at its deadline of %s", kwh(p.TargetWh), kwh(r.ShortfallWh), at(r.Deadline))
+	if !r.ReachedAt.IsZero() {
+		out += fmt.Sprintf(" and was reached later, at %s", at(r.ReachedAt))
+	} else {
+		out += "; " + r.EndedBy
+	}
+	out += "."
+	if r.CauseWords != "" {
+		out += " What held the load below the draw it needed for longest: " + r.CauseWords
+	}
+	return out
+}
