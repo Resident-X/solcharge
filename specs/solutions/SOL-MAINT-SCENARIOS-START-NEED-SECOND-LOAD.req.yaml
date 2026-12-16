@@ -27,3 +27,7 @@ links:
     type: depends-on
   - target: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: cd3efb5a66123cffc3ea924774c4a6f79947926d0b6b85017c2bab9cd8c5fa7c
+  gating_profile: ""
