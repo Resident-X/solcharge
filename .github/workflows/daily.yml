@@ -1,72 +1,25 @@
-# TEMPORARY (branch only, reverted before review): reproduces the release-rig failures on linux/amd64
-# by repetition. Never reaches main.
+# The daily full run: every test, slow ones included, against main, through `task check:full`, which
+# reuses no cached test result; it saves no cache. It runs on Linux amd64 and macOS arm64; pull requests
+# run Linux only, so this is where the darwin/arm64 tests run (DEC-CI-GITHUB-HOSTED-RUNNERS). Each failing
+# test is named by platform, package and test in the run summary and the log, where `task check:daily`
+# reads it. It runs on the schedule and can be started by hand; either counts for the verdict. The
+# schedule is a tuning value, set by the cron below, off the top of the hour, where GitHub often
+# delays or drops scheduled runs. The tool versions and cache are in the shared checks.yml.
 name: daily
 
 on:
+  schedule:
+    - cron: "23 16 * * *"
   workflow_dispatch:
-    inputs:
-      mode:
-        description: repro (named tests) or bar (whole package in fresh processes)
-        required: false
-        default: repro
 
 permissions:
   contents: read
 
 jobs:
-  named:
-    if: inputs.mode == 'repro'
-    name: repro ${{ matrix.what }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [probe, walk, view, underload]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Run
-        env:
-          WHAT: ${{ matrix.what }}
-        run: |
-          set +e
-          go test -c -o "$RUNNER_TEMP/sol.test" ./cmd/solcharge || exit 1
-          cd cmd/solcharge
-          probe='^TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld$'
-          walk='^TestWalk(ReadingExactlyAtTheBound|ReadingJustInsideTheBound|EnergyDrawnWhileSiteMeasurementsStale)'
-          view='^TestSyntheticDay'
-          named() { # $1 pattern, $2 count
-            "$RUNNER_TEMP/sol.test" -test.run "$1" -test.count "$2" -test.cpu 1,2,4 -test.v -test.timeout 50m > "$RUNNER_TEMP/named-$WHAT.out" 2>&1
-            grep -E 'TMPDIAG|_test.go:[0-9]+:' "$RUNNER_TEMP/named-$WHAT.out" | grep -v 'is valid' | sort | uniq -c | sort -rn | head -60
-            echo "PASS lines: $(grep -cE '^--- PASS' "$RUNNER_TEMP/named-$WHAT.out")  FAIL lines: $(grep -cE '^--- FAIL' "$RUNNER_TEMP/named-$WHAT.out")"
-          }
-          fresh() { # $1 runs per cpu
-            fails=0; runs=0
-            for i in $(seq 1 "$1"); do for c in 1 2 4; do
-              runs=$((runs+1))
-              if ! "$RUNNER_TEMP/sol.test" -test.run "$view" -test.count 1 -test.cpu $c -test.timeout 10m > "$RUNNER_TEMP/v.out" 2>&1; then
-                fails=$((fails+1)); echo "=== fresh run $i cpu $c failed"; grep -E 'TMPDIAG|_test.go:[0-9]+:' "$RUNNER_TEMP/v.out" | head -40
-              fi
-            done; done
-            echo "fresh synthetic-day processes: $runs runs, $fails failed"
-          }
-          case "$WHAT" in
-            probe) named "$probe" 30 ;;
-            walk) named "$walk" 30 ;;
-            view) fresh 30 ;;
-            underload)
-              (cd ../.. && go test -short -count=1 ./... > "$RUNNER_TEMP/short.out" 2>&1; echo "short suite exit $?" >> "$RUNNER_TEMP/short.out") &
-              bg=$!
-              WHAT=underload-probe named "$probe" 10
-              fresh 10
-              WHAT=underload-walk named "$walk" 10
-              wait $bg; tail -5 "$RUNNER_TEMP/short.out"
-              ;;
-          esac
-          true
+  check-full:
+    uses: ./.github/workflows/checks.yml
+    with:
+      task: check:full
+      ref: main
+      platforms: '[{"platform":"linux/amd64","runner":"ubuntu-24.04"},{"platform":"darwin/arm64","runner":"macos-15"}]'
+      timeout-minutes: 30

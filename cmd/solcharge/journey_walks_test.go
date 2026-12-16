@@ -331,7 +331,6 @@ func (w *staleWalk) staleAt(t *testing.T, first, lastStale time.Duration) {
 	}
 	solar, imp := w.deltas()
 	all := w.wh(w.before.At, w.after.At)
-	t.Logf("TMPDIAG last=%s before.At=%s after.At=%s solar=%.3f imp=%.3f all=%.3f stale=%.3f", w.last.Format("15:04:05.000"), w.before.At.Format("15:04:05.000"), w.after.At.Format("15:04:05.000"), solar, imp, all, stale)
 	if imp < stale-staleTolWh {
 		t.Errorf("import is %.2f Wh, the load drew %.2f Wh while readings were stale (from %s to %s)", imp, stale, from, to)
 	}

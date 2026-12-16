@@ -175,8 +175,6 @@ type relRig struct {
 
 const relHouseW = 400
 
-var tmpDials atomic.Int64 // TMP diagnostic
-
 // relOpt extends the rig's site for one walk, without a second harness: load
 // holds extra lines of the load's stanza (any key of a load entry, indented as
 // the example's are) and sim sets the simulated charge point up (any of its
@@ -264,14 +262,6 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	publisherMade = func(p *ha.Publisher) { r.pub.Store(p) }
 	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
 		tap := r.tap
-		calledAt := r.vclk.Now()
-		on := o.OnConnect
-		o.OnConnect = func() {
-			if on != nil {
-				on()
-			}
-			fmt.Fprintf(os.Stderr, "TMPDIAG broker link: connect called at %s, connected at %s\n", calledAt.Format("15:04:05.000"), r.vclk.Now().Format("15:04:05.000"))
-		}
 		return wasConnect(o, func(m broker.Message) {
 			tap.add(relEvent{kind: "msg", at: r.vclk.Now(), msg: m})
 			handle(m)
@@ -449,7 +439,6 @@ func (r *relRig) advance(d time.Duration) {
 			err := r.cp.Connect(ctx)
 			cancel()
 			if err == nil {
-				tmpDials.Add(1)
 				// The site's meter reads the charger's draw from the moment it
 				// connects.
 				r.settle()
