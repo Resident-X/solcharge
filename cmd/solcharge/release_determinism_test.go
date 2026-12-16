@@ -364,7 +364,7 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	}
 	r.step = 2 * time.Second
 	var heldNotQuiet, droppedQuiet bool
-	var notQuiet []string
+	var notQuiet, heldWhy []string
 	code, log, _ := r.control(func() {
 		r.advance(40 * time.Second)
 		r.cp.HoldFrames(true)
@@ -379,6 +379,7 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		heldNotQuiet = !r.quiet()
+		heldWhy = r.unquiet()
 		r.cp.DropLink()
 		for end := time.Now().Add(10 * time.Second); !droppedQuiet && time.Now().Before(end); {
 			notQuiet = r.unquiet()
@@ -399,6 +400,13 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	}
 	if !heldNotQuiet {
 		t.Error("the rig was quiet with a frame held in transit")
+	}
+	// Not quiet for any reason would pass on a state write or a broker link
+	// still connecting: the held frame itself must be what is counted.
+	if !slices.ContainsFunc(heldWhy, func(s string) bool {
+		return strings.Contains(s, "has not landed at the charge point") || strings.Contains(s, "awaits the answer to")
+	}) {
+		t.Errorf("the held frame is not what keeps the rig busy: %v", heldWhy)
 	}
 	if !droppedQuiet {
 		t.Errorf("the rig stayed not quiet after the link dropped with a frame held: %s", strings.Join(notQuiet, "; "))
