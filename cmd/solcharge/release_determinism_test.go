@@ -259,6 +259,11 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	code, log, _ := r.control(func() {
 		r.advance(40 * time.Second)
 		r.cp.HoldFrames(true)
+		// The charge point stays down once its link drops: a redial would
+		// open a new link whose frames are held too, so the rig would be quiet
+		// only for the moment between the drop and the redial. Set before the
+		// advance starts, so its goroutine reads it without a race.
+		r.dial = false
 		done := make(chan struct{})
 		go func() { r.advance(120 * time.Second); close(done) }()
 		for end := time.Now().Add(20 * time.Second); r.quiet() && time.Now().Before(end); {
@@ -266,8 +271,6 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 		}
 		heldNotQuiet = !r.quiet()
 		r.cp.DropLink()
-		// The charge point may reconnect and send afresh, so quiet is looked
-		// for from the moment of the drop rather than at a later one.
 		for end := time.Now().Add(10 * time.Second); !droppedQuiet && time.Now().Before(end); {
 			notQuiet = r.unquiet()
 			droppedQuiet = len(notQuiet) == 0
