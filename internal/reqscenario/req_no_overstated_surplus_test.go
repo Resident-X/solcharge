@@ -239,8 +239,8 @@ func firstReduction(r *rs.Rig, from time.Duration) (time.Duration, bool) {
 // reduction (near-miss). One watt of import is cut, and the load freshness
 // bound is tried from both sides: the import arriving as the reading is about
 // to go stale, one second inside the bound, at it and one second past it, and
-// well past it, when a load with no grid allowance is stopped
-// (boundary).
+// well past it (boundary). A stale load may fall to its floor or off; the
+// scenarios judge the site, not where the stale load ends.
 func TestACutGoesAheadWhileASecondLoadsDrawIsUncertain(t *testing.T) {
 	p := rs.New(t, rs.Setup{SecondLoad: true}).Params()
 	silence := map[string]func(*rs.Rig){
