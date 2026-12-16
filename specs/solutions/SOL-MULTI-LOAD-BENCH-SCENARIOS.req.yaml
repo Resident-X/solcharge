@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The benchmark generates and scores multi-load days with on/off loads and every grid allowance
 status: active
-version: 1
+version: 2
 text: |-
   Extend the seeded scenario generator and the benchmark to several loads of both control shapes that come and go, demands of every grid allowance and share groups, and score each multi-load day for priority order, deadlines met, on/off protections and the share split.
 links:
@@ -34,6 +34,8 @@ links:
   - target: SOL-MULTI-LOAD-ALLOCATOR
     type: depends-on
   - target: SOL-MULTI-LOAD-BATTERY-RANK
+    type: depends-on
+  - target: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN
     type: depends-on
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
