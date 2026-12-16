@@ -340,6 +340,10 @@ type Params struct {
 	// SiteLimitW is the site's hard limit in watts at the load's voltage.
 	LossBound  time.Duration
 	SiteLimitW float64
+	// FailSafeTime is how long after its last command a lost load's device
+	// fail-safe takes over; until then the load counts at its last command
+	// or its draw.
+	FailSafeTime time.Duration
 	// MinOn, MinOff, MaxStops and StopPeriod are the load's device
 	// protections as the configuration gives them: it may not be stopped
 	// within MinOn of starting nor started within MinOff of stopping, and

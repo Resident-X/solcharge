@@ -336,3 +336,97 @@ func TestASecondLoadsRaiseCountsTheFirstAtTheHigherOfItsCommandAndItsDraw(t *tes
 		})
 	}
 }
+
+// REQ-LOST-LOAD-001.C2: with the first of two loads lost at a high last
+// command, a raise of the second keeps the commanded draws plus the lost
+// load's possible draw within the site's hard limit, the limit inclusive. Every
+// case is judged inside the lost load's fail-safe window (counting it after
+// the fail-safe time is another clause). The lost load's possible draw is its
+// last command, or, where its meter has gone silent after its real draw was
+// pushed above its command, that stale draw, which is the higher: so the same
+// limit that allows a raise with the load lost at its command refuses it with
+// the stale draw counted. The limit between the counted total and the raised
+// total refuses the raise (positive), a limit clear of it allows it
+// (near-miss), and the total exactly at the limit is raised and a hair over it
+// is not (boundary).
+func TestASecondLoadsRaiseKeepsALostFirstsPossibleDrawWithinTheSiteLimit(t *testing.T) {
+	const surplus = 7000
+	// The loads settle under a site limit clear of them.
+	const clearA = 35
+	clear := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: strconv.Itoa(clearA)})
+	p := clear.Params()
+	volts := p.SiteLimitW / clearA
+	// over is how far the first load's real draw is pushed above its command:
+	// under the step, so the loads settle within every limit below.
+	over := p.StepW / 2
+	// reach is the level the second load ends at once the first is lost and the
+	// surplus allows a raise, under a site limit of limitW watts; stale has the
+	// first load's meter fall silent with its draw over its command.
+	reach := func(t *testing.T, limitW float64, stale bool) (first, second float64) {
+		t.Helper()
+		r := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: strconv.FormatFloat(limitW/volts, 'f', -1, 64)})
+		r.SetSurplus(surplus)
+		r.Run(5 * time.Minute)
+		first, second = r.LevelW(), r.Second().LevelW()
+		if first != p.MaxW || second < p.FloorW {
+			t.Fatalf("under a limit of %v W the loads settled at %v W and %v W, want the first at its maximum %v W and the second running", limitW, first, second, p.MaxW)
+		}
+		if stale {
+			r.Ignore(first + over)
+			r.Run(p.LoadFreshness / 2) // the draw is measured at least once
+			r.SilenceLoadMeter()
+		}
+		r.LoseLink(true)
+		r.SetSurplus(surplus + riseSurplus(0, p))
+		// Inside the fail-safe window, which runs from the loss being seen.
+		r.Run(p.LossBound + p.FailSafeTime/2)
+		return first, r.Second().LevelW()
+	}
+	for _, v := range []struct {
+		name  string
+		stale bool
+	}{{"lost", false}, {"lost with its meter silent", true}} {
+		t.Run(v.name, func(t *testing.T) {
+			first, target := reach(t, p.SiteLimitW, v.stale)
+			counted := first // the lost load's possible draw
+			if v.stale {
+				counted = first + over
+			}
+			// What the second held before the loss, to tell a refusal from a raise.
+			held := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: strconv.Itoa(clearA)})
+			held.SetSurplus(surplus)
+			held.Run(5 * time.Minute)
+			before := held.Second().LevelW()
+			if target <= before {
+				t.Fatalf("the second load was not raised from %v W with the first lost under a clear limit", before)
+			}
+			for _, c := range []struct {
+				name  string
+				limit float64
+				want  bool
+			}{
+				{"positive: the limit between the counted total and the raised total", counted + target - over/2, false},
+				{"near-miss: the limit clear of the raised total", counted + target + p.StepW, true},
+				{"boundary: the total exactly the limit", counted + target, true},
+				{"boundary: the total a hair over the limit", counted + target - 0.01, false},
+			} {
+				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
+					_, got := reach(t, c.limit, v.stale)
+					switch {
+					case got == target:
+						if !c.want {
+							t.Errorf("second raised to %v W with the first lost at %v W under a site limit of %v W, want it refused", got, counted, c.limit)
+						}
+					case got == before:
+						if c.want {
+							t.Errorf("second refused a raise to %v W with the first lost at %v W under a site limit of %v W, want it raised", target, counted, c.limit)
+						}
+					default:
+						t.Errorf("under a site limit of %v W the second load ended at %v W, want %v W or the raise to %v W", c.limit, got, before, target)
+					}
+				})
+			}
+		})
+	}
+}

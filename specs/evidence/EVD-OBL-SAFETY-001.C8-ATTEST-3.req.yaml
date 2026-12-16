@@ -1,0 +1,20 @@
+id: EVD-OBL-SAFETY-001.C8-ATTEST-3
+type: evidence
+title: Attestation of OBL-SAFETY-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-16T11:33:20Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C8","synthesised_at":"2026-12-16T11:33:20.118852Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1e878e088a0ce08a7b19aa4eb1038a84e026f55"},{"input_id":"SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"ed624dde689458234943154557f8aed8003cd1ed"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every contributing requirement criterion is now satisfied through the decision boundary, the last being REQ-LOST-LOAD-001.C2 (a lost load's possible draw counted with a second load, limit tried at, over and clear of it).
+links:
+  - target: OBL-SAFETY-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

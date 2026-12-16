@@ -224,7 +224,7 @@ type step struct {
 }
 
 func (s *step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
-	in = s.r.overlay(in)
+	in = s.r.overlay(s.rec, in)
 	d, next := s.check.Decide(cfg, in, prev, now)
 	var reps []Reported
 	for _, x := range d.Reports {
@@ -243,12 +243,17 @@ func (s *step) Passed(cfg core.Config, in core.Inputs, now time.Time, cmd core.C
 		s.rec.resumed = append(s.rec.resumed, now)
 		s.r.mu.Unlock()
 	}
-	s.check.Passed(cfg, s.r.overlay(in), now, cmd, resume)
+	s.check.Passed(cfg, s.r.overlay(s.rec, in), now, cmd, resume)
 }
 
 // overlay adds what the scenario feeds the decision beside the load's report:
-// the one-off request in force and the characteristics seen of the load.
-func (r *Rig) overlay(in core.Inputs) core.Inputs {
+// the one-off request in force and the characteristics seen of the load. They
+// are the first load's, as the rig's own verbs mean it: the second load of a
+// rig is decided on its report alone.
+func (r *Rig) overlay(rec *record, in core.Inputs) core.Inputs {
+	if rec != &r.rec {
+		return in
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	in.Request, in.Observed = r.request, r.observed
@@ -555,7 +560,7 @@ func (r *Rig) Params() Params {
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
-		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime, LossBound: c.LossBound,
+		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime, LossBound: c.LossBound, FailSafeTime: c.Load.FailSafeTime,
 		SiteLimitW: r.inst.Site().HardLimitA * r.inst.Voltage(0, site.Reading{}, r.start),
 		MinOn:      c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
