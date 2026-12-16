@@ -522,3 +522,25 @@ func TestProtectionHeldLoadReservesNothingWithNoGiveWayTime(t *testing.T) {
 	r, _ = allocate.Allocate(allocate.Config{}, allocate.State{}, t0, allocate.Pool{W: 3700, OK: true}, []allocate.Load{starter(1), runningEv(2)})
 	ceil(t, r, 1, 1600)
 }
+
+// OBL-SAFETY-001, REQ-GIVE-WAY-001.C2: with the surplus unknown (pool not OK)
+// nothing is reserved for an off load and the car's ceiling stays its command.
+func TestUnavailablePoolReservesNothingForAnOffLoad(t *testing.T) {
+	cfg := allocate.Config{GiveWay: giveWay}
+	loads := []allocate.Load{starter(1), runningEv(2)}
+	_, st := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 3700, OK: false}, loads)
+	r, _ := allocate.Allocate(cfg, st, t0.Add(giveWay), allocate.Pool{W: 3700, OK: false}, loads)
+	ceil(t, r, 1, 3000)
+}
+
+// OBL-SAFETY-001, REQ-GIVE-WAY-001.C2: an off load that cannot take surplus and
+// cannot be reduced (unavailable, lost link) reserves nothing, so the surplus
+// passes to the load below.
+func TestUnavailableOffLoadReservesNothing(t *testing.T) {
+	h := starter(1)
+	h.TakesSpare, h.CannotReduce = false, true
+	r := settled(3700, h, runningEv(2))
+	if got := r.Grants[1].CeilW; got < 3700-1e-6 {
+		t.Errorf("the car may draw %v W, want the whole 3700 W passed on", got)
+	}
+}

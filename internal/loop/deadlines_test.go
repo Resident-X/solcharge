@@ -628,10 +628,12 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 `
 	fresh := func() *duo {
 		d := newDuoOff(t, t0, demand, "    - {load: heater, demand: water}\n", minOff)
-		// No car is plugged in: with the heater held off, the surplus
-		// passes to it (REQ-SURPLUS-PASSES-ON-001.C2), and the heater would then
-		// wait for the car to give way once its off time has passed, which is
-		// not what this test measures.
+		// The car is unplugged: were it plugged in, it would take the surplus
+		// while the heater is held (REQ-SURPLUS-PASSES-ON-001.C2), and the
+		// heater would then wait out the give-way time (REQ-GIVE-WAY-001) once
+		// the hold ends, shifting its start. That interaction is not under
+		// test here; it is proven in
+		// TestCarKeepsDrawingWhileTheHeaterIsHeldAndTheHeaterWaitsOutTheGiveWay.
 		d.car.Plug(false)
 		d.site.SetHouse(simsite.Constant(500))
 		d.site.SetSolar(func(at time.Time) float64 {
@@ -685,7 +687,8 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 //   - Near-miss: once the off time has passed the latest start no longer moves.
 //   - Boundary (either side, with a wide margin because the stop is seen a few
 //     minutes after it is commanded): with the off time ending 30 minutes before
-//     the latest start the demand is not urgent, with it ending 5 minutes after it is, at
+//     the latest start the demand is not urgent, with it ending 5 minutes after it is (a near-miss margin kept clear of the
+//     give-way delay a plugged-in car would add, REQ-GIVE-WAY-001), at
 //     once after the stop; the exact edge is proven in the deadline package.
 func TestMinimumOffTimeBringsTheLatestStartForwardAtTheDecision(t *testing.T) {
 	const off, by = 10 * time.Minute, "16:30"

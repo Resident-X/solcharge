@@ -196,3 +196,38 @@ func TestFaultedHeaterReservesNothing(t *testing.T) {
 	d.heater.Fault(true)
 	holdsHeaterOff(t, d)
 }
+
+// REQ-SURPLUS-PASSES-ON-001.C2, REQ-GIVE-WAY-001.C1, REQ-GIVE-WAY-001.C2: with
+// the car plugged in and the heater held off by its minimum off time, the car
+// keeps the surplus; when the hold ends the heater, now a higher-ranked starter
+// with a reservation, starts about one give-way interval later, not before,
+// and the car is lowered only after the hold has ended.
+func TestCarKeepsDrawingWhileTheHeaterIsHeldAndTheHeaterWaitsOutTheGiveWay(t *testing.T) {
+	const hold = 20 * time.Minute
+	d := newDuoOff(t, t0, daytime("water", "heater")+daytime("sun", "car"), heaterFirst, hold)
+	d.site.SetHouse(simsite.Constant(0))
+	d.site.SetSolar(simsite.Constant(3700))
+	d.loop.Start()
+	t.Cleanup(d.loop.Stop)
+	if car, heater := d.to(hold - time.Minute); car < 1380 || heater != 0 {
+		t.Fatalf("while held: car %v W, heater %v W, want the car drawing and the heater off", car, heater)
+	}
+	if carLowered(d, t0) {
+		t.Errorf("the car was lowered while the heater was held")
+	}
+	d.to(hold + 30*time.Second)
+	if on := d.firstOn("heater"); !on.IsZero() {
+		t.Errorf("the heater started at %v, before the give-way time after the hold ended", on.Sub(t0))
+	}
+	if carLowered(d, t0) {
+		t.Errorf("the car was lowered within 30 s of the hold ending, before the give-way time")
+	}
+	car, heater := d.to(hold + 10*time.Minute)
+	on := d.firstOn("heater")
+	if heater != 2000 || on.IsZero() || on.Before(t0.Add(hold)) || on.After(t0.Add(hold+5*time.Minute)) {
+		t.Errorf("after the hold: heater %v W first on at %v, want it on within a few minutes of %v", heater, on.Sub(t0), hold)
+	}
+	if car > 3700-heaterNeedW || !carLowered(d, t0.Add(hold)) {
+		t.Errorf("after the hold: car %v W, want it lowered for the heater, and only after the hold", car)
+	}
+}
