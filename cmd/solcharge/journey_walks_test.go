@@ -272,6 +272,13 @@ func walkSiteStale(t *testing.T, resumeAfter time.Duration) *staleWalk {
 		w.decided[e.at] = true
 	}
 	w.after = readLedgerIfAny(r.dir)
+	// The ledger read as the stretch begins is the one persisted on the last
+	// fresh reading: one persisted earlier would count part of the fresh
+	// interval as stale, one persisted later part of the stale stretch as
+	// fresh (PER-MAINTAINER-001.C2).
+	if w.before.At.Before(w.last) {
+		t.Fatalf("the ledger read as the stretch began was persisted at %s, before the last fresh reading at %s", w.before.At, w.last)
+	}
 	if w.before.At.IsZero() || w.before.At.After(w.last.Add(time.Second)) || !w.after.At.After(w.last.Add(resumeAfter)) {
 		t.Fatalf("the ledger was persisted at %s as the stretch began (last reading %s) and %s after it", w.before.At, w.last, w.after.At)
 	}

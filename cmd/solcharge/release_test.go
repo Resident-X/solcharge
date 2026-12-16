@@ -186,10 +186,26 @@ type relLinks struct {
 
 // relLink is one broker link the artefact made: whether a connection of it
 // has been established and handed off to the artefact (its OnConnect has
-// returned), and whether the artefact has closed it.
+// returned), how many hand-offs are under way, and whether the artefact has
+// closed it. subscribed, where set, is the underlying link's own word on
+// whether it is connected and subscribed now, so a link lost after it was up
+// counts again until it is connected and handed off afresh.
 type relLink struct {
 	closer
 	up, closed atomic.Bool
+	handing    atomic.Int32
+	subscribed func() bool
+}
+
+// connecting reports whether the artefact's link is still to be connected
+// and handed off, or is being handed off a connection again after one was
+// lost: nothing the artefact publishes reaches the broker until it is
+// (PER-MAINTAINER-001.C2).
+func (l *relLink) connecting() bool {
+	if l.closed.Load() {
+		return false
+	}
+	return !l.up.Load() || l.handing.Load() != 0 || (l.subscribed != nil && !l.subscribed())
 }
 
 func (l *relLink) Close() {
@@ -198,6 +214,14 @@ func (l *relLink) Close() {
 }
 
 const relHouseW = 400
+
+// relHandledReport is how long, in real time, the rig waits for the artefact to
+// handle a published measurement before it reports that it never did. It only
+// reports a failure: a measurement handled sooner passes the same as one
+// handled later, and none is ever handled because the time ran out
+// (PER-MAINTAINER-001.C2, DEC-BUILD-TIME-REPORTED-NOT-JUDGED). It is no longer
+// than the rig ever gave a measurement to be handled.
+const relHandledReport = 20 * time.Second
 
 // relOpt extends the rig's site for one walk, without a second harness: load
 // holds extra lines of the load's stanza (any key of a load entry, indented as
@@ -292,6 +316,8 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 		l := &relLink{}
 		on := o.OnConnect
 		o.OnConnect = func() {
+			l.handing.Add(1)
+			defer l.handing.Add(-1)
 			if on != nil {
 				on()
 			}
@@ -308,6 +334,12 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 			return c, err
 		}
 		l.closer = c
+		s, ok := c.(interface{ Subscribed() bool })
+		if !ok {
+			t.Errorf("the artefact's broker link %T cannot say whether it is connected, so the rig cannot count a link that was lost (PER-MAINTAINER-001.C2)", c)
+		} else {
+			l.subscribed = s.Subscribed
+		}
 		r.links.mu.Lock()
 		r.links.all = append(r.links.all, l)
 		r.links.mu.Unlock()
@@ -384,15 +416,15 @@ func (r *relRig) linkEnding() bool {
 }
 
 // brokerConnecting reports whether a broker link the artefact made and has not
-// closed has yet to have a connection established and handed off to the
-// artefact: until then nothing the artefact publishes reaches the broker, and
-// the publisher publishes its view again only once it is told of the
-// connection (PER-MAINTAINER-001.C2).
+// closed has no connection established and handed off to the artefact now: not
+// yet, or not again since one was lost. Until it has, nothing the artefact
+// publishes reaches the broker, and the publisher publishes its view again
+// only once it is told of the connection (PER-MAINTAINER-001.C2).
 func (r *relRig) brokerConnecting() bool {
 	r.links.mu.Lock()
 	defer r.links.mu.Unlock()
 	for _, l := range r.links.all {
-		if !l.up.Load() && !l.closed.Load() {
+		if l.connecting() {
 			return true
 		}
 	}
@@ -497,9 +529,9 @@ func (r *relRig) publish() {
 	// the artefact's is connected and subscribed, so the measurement is
 	// delivered. Published again, a copy handled after the clock moved on
 	// would be a decision the clock overtakes (PER-MAINTAINER-001.C2). The
-	// deadline is a failure report, never a success.
+	// deadline is a failure report, never a success (relHandledReport).
 	r.b.Publish(r.t, "site/grid", []byte(payload), false)
-	for polls, end := 0, time.Now().Add(30*time.Second); tap.handledN() < want; polls++ {
+	for polls, end := 0, time.Now().Add(relHandledReport); tap.handledN() < want; polls++ {
 		if !time.Now().Before(end) {
 			r.t.Fatalf("the artefact never handled the published measurement %s: %s", payload, strings.Join(r.unquiet(), "; "))
 		}
