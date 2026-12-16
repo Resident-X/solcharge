@@ -150,3 +150,62 @@ func TestStandingPolicyMaxTargetKWh(t *testing.T) {
 		refused(t, file(bad, "2"), [2]string{"standing_policy.max_target_kwh", ""})
 	}
 }
+
+// DEF-DEMAND, DEF-LATEST-START: a standing demand carries a deadline, a time of
+// day after its window's start and no later than its end, and needs a target;
+// one with no target or outside its window is refused with the entry named.
+func TestStandingDeadlineIsReadAndRefusedOutsideItsWindowOrWithNoTarget(t *testing.T) {
+	one := func(extra string) string {
+		return validFile + "standing_policy:\n  demands:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n" + extra
+	}
+	in := accepted(t, one("      target_kwh: 5\n      deadline: \"16:30\"\n"))
+	d := in.Policy().DemandsOf("car")[0]
+	if !d.HasDeadline || d.Deadline.String() != "16:30" || d.TargetWh != 5000 {
+		t.Errorf("a deadline read as %+v", d)
+	}
+	if got := accepted(t, one("      target_kwh: 5\n")).Policy().DemandsOf("car")[0]; got.HasDeadline {
+		t.Errorf("a demand with no deadline reads %+v", got)
+	}
+	accepted(t, one("      target_kwh: 5\n      deadline: \"17:00\"\n")) // the window's end
+	accepted(t, one("      target_kwh: 5\n      deadline: \"09:01\"\n")) // a minute after its start
+	cases := []struct {
+		name, file, path, want string
+	}{
+		{"no target", one("      deadline: \"16:00\"\n"), "standing_policy.demands[0]", "needs a target"},
+		{"after the end", one("      target_kwh: 5\n      deadline: \"17:01\"\n"), "standing_policy.demands[0]", "outside the window"},
+		{"at the start", one("      target_kwh: 5\n      deadline: \"09:00\"\n"), "standing_policy.demands[0]", "outside the window"},
+		{"before the start", one("      target_kwh: 5\n      deadline: \"08:00\"\n"), "standing_policy.demands[0]", "outside the window"},
+		{"not a time", one("      target_kwh: 5\n      deadline: \"tea\"\n"), "standing_policy.demands[0].deadline", "want hh:mm"},
+		{"on a forced run", validFile + "standing_policy:\n  forced_runs:\n    - name: r\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      power_w: 3000\n      deadline: \"12:00\"\n", "standing_policy.forced_runs[0].deadline", "unknown item"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { refused(t, c.file, [2]string{c.path, c.want}) })
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-TIME-TO-TARGET-001.C1: the margin, the runs a load needs before its own
+// rate is used, the shortest run that counts and each load's cautious rate are
+// configured values read strictly: a refused value names its place, and the
+// cautious rate left out is the load's lowest running power.
+func TestDeadlineTuningAndCautiousRateAreConfigured(t *testing.T) {
+	in := accepted(t, validFile)
+	tu := in.Tuning()
+	if tu.DeadlineMargin != 15*time.Minute || tu.DeadlineRuns != 3 || tu.DeadlineMinRun != 5*time.Minute || tu.DeadlineRecordLen != 20 {
+		t.Errorf("the defaults are %+v", tu)
+	}
+	got := accepted(t, edit(t, "tuning:\n", "tuning:\n  deadline_margin: 0s\n  deadline_runs: 5\n")).Tuning()
+	if got.DeadlineMargin != 0 || got.DeadlineRuns != 5 {
+		t.Errorf("configured values read as %+v, want no margin and 5 runs", got)
+	}
+	refused(t, edit(t, "tuning:\n", "tuning:\n  deadline_runs: 0\n"), [2]string{"tuning.deadline_runs", ""})
+	refused(t, edit(t, "tuning:\n", "tuning:\n  deadline_margin: -5m\n"), [2]string{"tuning.deadline_margin", ""})
+	cfg := in.CoreConfig(0, nominal, t0)
+	if cfg.Deadline.DefaultRateW != cfg.Load.FloorW || cfg.Deadline.Margin != 15*time.Minute || cfg.Deadline.Runs != 3 {
+		t.Errorf("a load's deadline configuration %+v, want the cautious rate at its floor %v W", cfg.Deadline, cfg.Load.FloorW)
+	}
+	set := accepted(t, edit(t, "    charge_point_id:", "    cautious_rate_w: 3200\n    charge_point_id:")).CoreConfig(0, nominal, t0)
+	if set.Deadline.DefaultRateW != 3200 {
+		t.Errorf("a cautious rate set reads %v W, want 3200", set.Deadline.DefaultRateW)
+	}
+	refused(t, edit(t, "    charge_point_id:", "    cautious_rate_w: -1\n    charge_point_id:"), [2]string{"loads[0].cautious_rate_w", ""})
+}

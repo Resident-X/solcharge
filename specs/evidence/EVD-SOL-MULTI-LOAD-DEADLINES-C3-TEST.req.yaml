@@ -1,0 +1,20 @@
+id: EVD-SOL-MULTI-LOAD-DEADLINES-C3-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-DEADLINES.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T00:33:13.923158Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/demand/deadline_test.go::TestAnUrgentDemandGovernsAheadOfAHigherRankedOne
+    - internal/core/deadline/deadline_test.go::TestEachOccurrenceIsRecordedAsMetOrMissed,TestBookSurvivesARestart
+    - internal/core/deadlines_test.go::TestOneOffDeadlineIsCarriedByTheHighestPriorityActiveDemand,TestALateDemandIsUrgentAtOnceAndAMissedDeadlineStaysUrgent
+    - internal/loop/deadlines_test.go::TestDeadlineDemandIsUrgentAtItsLatestStartAndTheGridMakesUpTheRest,TestUrgencyAndLearnedRateSurviveARestart,TestAMissedDeadlineStaysUrgentAndIsRecordedWithItsCause
+  artifact_version: 31baa37e8284e2300cfbc653157f5b44fb616c6f
+attested_by: crun-291acf99371ad013
+links:
+  - target: SOL-MULTI-LOAD-DEADLINES.C3
+    type: satisfies

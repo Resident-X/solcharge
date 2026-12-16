@@ -71,3 +71,7 @@ func reason(b Binding, h *ProtectionHold, now time.Time) string {
 	}
 	return fmt.Sprintf("%s The device's protection also holds the load as it is: %s, until %s.", s, what, when)
 }
+
+// BindingWords is the binding constraint in plain words, as a decision's reason
+// says it.
+func BindingWords(b Binding) string { return reasons[b] }

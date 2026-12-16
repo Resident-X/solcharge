@@ -6,6 +6,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -125,6 +126,12 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		RetryCount:    t.RetryCount,
 
 		SessionAbsence: t.SessionAbsence,
+
+		// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: until a load's own rate is
+		// known it is predicted at the cautious rate, by default the slowest
+		// it can run.
+		Deadline: deadline.Config{Margin: t.DeadlineMargin, Runs: t.DeadlineRuns, MinRun: t.DeadlineMinRun,
+			Tolerance: t.LearnTolerance, DefaultRateW: cautiousRateW(l, floorW), MaxRecords: t.DeadlineRecordLen},
 	}
 	if discrete {
 		// DEC-CORE-PER-KIND-CONTROLLER: an on/off load's controller reads its
@@ -141,6 +148,15 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 			FloorHoldTime: t.FloorHoldTime}
 	}
 	return cfg
+}
+
+// cautiousRateW is the rate a load is predicted to need until its own is known:
+// the one its entry sets, else its lowest running power.
+func cautiousRateW(l Load, floorW float64) float64 {
+	if l.CautiousRateW > 0 {
+		return l.CautiousRateW
+	}
+	return floorW
 }
 
 // stepDown is x rounded down to a whole number of steps, never above x.

@@ -164,6 +164,10 @@ type Load struct {
 	// given, counted as one): they turn a charge-level target into energy
 	// (REQ-CHARGE-LEVEL-TARGET-001.C1). Separate from a simulated vehicle's.
 	CapacityKWh, Efficiency float64
+	// CautiousRateW is the rate, in watts of energy delivered, a deadline
+	// demand's load is predicted to need until its own rate is learned; zero
+	// takes its lowest running power (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+	CautiousRateW float64
 }
 
 // PauseMethod is how a charger load pauses (DEC-CHARGER-ADMISSION-AND-PAUSE).
@@ -356,7 +360,7 @@ var (
 	ocppKeys     = []string{"listen"}
 	policyKeys   = []string{"battery_threshold_pct", "max_target_kwh", "demands", "forced_runs", "priority"}
 	priorityKeys = []string{"load", "demand", "weight"}
-	demandKeys   = []string{"name", "load", "days", "from", "until", "minimum_power_w", "target_kwh"}
+	demandKeys   = []string{"name", "load", "days", "from", "until", "minimum_power_w", "target_kwh", "deadline"}
 	runKeys      = []string{"name", "load", "days", "from", "until", "power_w", "bound", "duration", "energy_kwh"}
 	batteryKeys  = []string{"power", "state_of_charge"}
 	socKeys      = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
@@ -366,7 +370,7 @@ var (
 	bindingKeys  = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	loadKeys     = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
 		"charge_point_id", "password", "pause_method",
-		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w", "capacity_kwh", "efficiency"}
+		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w", "capacity_kwh", "efficiency", "cautious_rate_w"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
 
@@ -791,6 +795,7 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 	}
 	readCharacteristics(s, decl, &l)
 	l.CapacityKWh, _ = s.atLeast("capacity_kwh", 0, true)
+	l.CautiousRateW, _ = s.atLeast("cautious_rate_w", 0, true)
 	if e, ok := s.atLeast("efficiency", 0, true); ok {
 		if e > 1 {
 			s.r.add(s.vals["efficiency"], join(s.path, "efficiency"), "%v is out of range: it must be above 0 and at most 1", e)

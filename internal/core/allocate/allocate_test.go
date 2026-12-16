@@ -397,3 +397,64 @@ func TestNoDemandWaitsForALoadThatCannotGiveWay(t *testing.T) {
 		}
 	}
 }
+
+// DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST: an urgent demand takes surplus ahead
+// of every non-urgent demand on either load, a higher-ranked one included, and
+// among urgent demands by rank; the raise goes to it first. Near-miss: the
+// same demands with none urgent are served by rank alone.
+func TestUrgentDemandsTakeSurplusAheadOfEveryNonUrgentDemand(t *testing.T) {
+	car, water := ev("car", 1), hw("water", 2)
+	car.GuaranteedW = 0
+	water.GuaranteedW, water.TakesSpare = 2000, false // urgent: its guaranteed draw is its ceiling
+	water.Urgent = true
+	// 3000 W of surplus: the urgent water takes its 2000 W first; the higher-ranked
+	// car is left 1000 W, below its floor.
+	r := alloc(3000, car, water)
+	ceil(t, r, 1, 2000)
+	ceil(t, r, 0, 0)
+	if got := r.RaiseOrder; len(got) != 2 || got[0] != 1 {
+		t.Errorf("the raise order %v, want the urgent demand's load first", got)
+	}
+	// Near-miss: not urgent, and not guaranteed, the car's rank wins the same surplus.
+	water.Urgent, water.GuaranteedW, water.TakesSpare = false, 0, true
+	r = alloc(3000, car, water)
+	ceil(t, r, 0, 3000)
+	ceil(t, r, 1, 0)
+	// Among urgent demands, rank decides: both guaranteed their ceiling, the
+	// surplus covers only the higher-ranked one's.
+	car.Urgent, car.GuaranteedW, car.TakesSpare = true, 3000, false
+	water.Urgent, water.GuaranteedW, water.TakesSpare = true, 2000, false
+	r = alloc(3500, water, car) // listed with water first, ranked second
+	if r.Grants[1].CeilW != 3000 || r.Grants[0].CeilW != 2000 {
+		t.Errorf("grants %+v", r.Grants)
+	}
+	if got := r.RaiseOrder; got[0] != 1 {
+		t.Errorf("raise order %v, want the higher-ranked urgent demand first", got)
+	}
+	among := r
+	// A higher-ranked guaranteed draw that is not urgent (a minimum-power
+	// allowance) is fed from the surplus after an urgent one that ranks below it.
+	minimum, urgentWater := ev("car", 1), hw("water", 2)
+	minimum.GuaranteedW, minimum.TakesSpare = 3000, false
+	urgentWater.GuaranteedW, urgentWater.TakesSpare, urgentWater.Urgent = 2000, false, true
+	r = alloc(2500, minimum, urgentWater)
+	if r.Grants[1].CeilW != 2000 || r.Grants[0].CeilW != 3000 {
+		t.Errorf("grants %+v", r.Grants)
+	}
+	if got := r.RaiseOrder; got[0] != 1 {
+		t.Errorf("raise order %v, want the urgent demand's load first", got)
+	}
+	// Without urgency the higher rank claims it first, and the water waits.
+	urgentWater.Urgent = false
+	r = alloc(2500, minimum, urgentWater)
+	if r.Grants[0].CeilW != 3000 || firstRaised(r, 1) {
+		t.Errorf("not urgent: grants %+v, raise order %v, want the higher rank first", r.Grants, r.RaiseOrder)
+	}
+	// The grant keeps the demand's own rank, for the ledger's attribution.
+	if among.Grants[1].Rank != 1 || among.Grants[0].Rank != 2 {
+		t.Errorf("ranks in the grants %d, %d, want the demands' own, 2 and 1", among.Grants[0].Rank, among.Grants[1].Rank)
+	}
+}
+
+// firstRaised is whether the second load is first in the raise order.
+func firstRaised(r allocate.Result, i int) bool { return r.RaiseOrder[0] == i }

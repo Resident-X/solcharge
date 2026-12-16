@@ -3,9 +3,17 @@ type: deliverable
 category: solution
 title: Deadline demands plan their latest start from learned time to target, stay urgent when late, and record each occurrence's outcome with its cause
 status: active
-version: 2
-text: |-
+version: 3
+text: |
   Add the pure deadline model above the standing demands and requests: per-load learned time to target persisted with the records, the latest start and urgency following actual progress, a late or missed deadline staying urgent, and a record of each deadline occurrence's outcome with its cause, and a one-off deadline carried by the load's highest-priority active demand. The no-progress alert waits for a reported progress reading.
+
+  Settled for the build (no predecessor behaviour exists to match; the predecessor has no deadlines):
+  - A standing deadline is a deadline clock time on a standing demand entry in the installation configuration. It is refused without a target, and refused unless it falls after the window's start and no later than its end. The margin and each load's cautious default rate are configured values, read strictly.
+  - The model is one pure seam in the plan layer (time to target and latest start from the remaining energy, the learned rate, the achievable draw and the margin), reusable by every load kind. The standing-demand entry and its resolved outcome carry the deadline, the latest start and an urgent flag.
+  - Urgency is state, not configuration: once urgent a demand never drops back; the latest start moves later only while the demand is not yet urgent. An urgent demand's guaranteed draw is its load's achievable ceiling, so it starts without the sustained-surplus wait and takes surplus first; the allocator orders urgent demands before non-urgent ones, then by rank. Raises stay one change per step.
+  - The achievable ceiling is bounded by the hard limits, the import cap value (no forecast of house load; the margin absorbs the rest, and a miss then names the import cap) and, for a load with declared minimum off time, the remaining off time. The system's own start-sustain wait is tuning, not a protection, and is not added.
+  - An occurrence's shortfall is judged at its deadline; its record closes when the occurrence ends (target reached, window end, session end, withdrawal), saying when the target was reached if it was. A pending occurrence and the learned rates are kept in the state file in new sections written off the decision path, so a restart keeps them; the sections are documented in the state-file reference in the same change. A miss names the binding that held the load below the needed draw for the most time after the latest start, accumulated per binding as the ledger already does.
+  - The one-off deadline clause is proven at the decision boundary, with the request as an input, as the finished sessions work proved the one-off lifetime clause; receiving a request from the home-automation system belongs to that task.
 links:
   - target: DEC-LAYERED-PURE-DECISION-CORE
     type: justified-by
@@ -59,7 +67,7 @@ links:
     type: targets
   - target: SOL-MULTI-LOAD-ALLOCATOR
     type: depends-on
-  - target: REQ-BATTERY-DRAW-001.C3
-    type: targets
-  - target: SOL-MULTI-LOAD-BATTERY-RANK
-    type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 4de2f009e135c74ce7900505537ab41fb72f4d38480bdae263c14548e69912d7
+  gating_profile: ""
