@@ -1,0 +1,21 @@
+id: SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW
+type: deliverable
+category: solution
+title: A load uses the surplus measured now and holds no headroom beyond the export margin, proven by scenarios
+status: active
+version: 1
+text: |
+  Proves, from the outside, the clauses of OBL-OBJECTIVE-001.C3 that no requirement scenario yet cites: a load uses the surplus measured now, holds no headroom for house load that has not occurred beyond the configured export margin, and reacts when house load changes. The behaviour is built and proven at the loop level; this leaf lifts that proof to the requirement-scenario decision boundary (readings and requests in, commands and reasons out, in virtual time), reading the load's received command, never an allocation internal.
+
+  Scenarios on the existing single-load harness: a settled load is raised to the surplus less the configured export margin and not held one step short of it (positive, near-miss and boundary at the margin, thresholds read from the configured parameters); a surplus that persists holds no further reserve for house load that has not occurred; and a house-load change in each direction is acted on (house load falls so surplus rises and the load is raised; house load rises so the load is cut back to the margin). No new behaviour; a scenario that exposes a defect is fixed in the same change.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: OBL-OBJECTIVE-001.C3
+    type: targets

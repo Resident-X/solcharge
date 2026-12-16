@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T12:07:23.289012Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_priority_order_test.go::TestLowerRankedLoadGivesWaySoAnOffHigherRankedLoadStartsOnItsStartNeed,TestSurplusAtTheStartNeedStartsTheHigherRankedLoadAndOneWattShortStartsNothing,TestARunningHigherRankedLoadIsReservedOnlyWhatItDraws,TestAHigherRankedLoadHeldByAProtectionReservesNothing,TestASurplusWithdrawnBeforeTheGiveWayTimeLowersNothing
+  artifact_version: 0c98b7dcacc7fa6dcdd1ff5270e8d1a61ca8ea1f
+attested_by: crun-2e50f1d926f62bb3
+links:
+  - target: SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD.C1
+    type: satisfies

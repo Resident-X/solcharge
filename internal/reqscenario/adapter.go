@@ -169,6 +169,16 @@ func (l *Load) LevelW() float64 { return levelOf(l.Delivered()) }
 // DrawW is what the load draws now.
 func (l *Load) DrawW() float64 { return l.sim.DrawW(l.r.clk.Now()) }
 
+// Reason is the plain-words reason of the load's latest decision.
+func (l *Load) Reason() string {
+	l.r.mu.Lock()
+	defer l.r.mu.Unlock()
+	if len(l.rec.bound) == 0 {
+		return ""
+	}
+	return l.rec.bound[len(l.rec.bound)-1].Reason
+}
+
 // scenarioType is the synthetic device type the scenarios register for a load
 // that declares an alternative reduction or no sessions: the compiled charger's
 // declaration under another name, read through the real parse.
@@ -196,7 +206,12 @@ var onOffType = device.Declaration{
 // registry is the device types the installation is read against.
 func (s Setup) registry(t *testing.T) *device.Registry {
 	if s.OnOff {
-		reg, err := device.NewRegistry(onOffType)
+		types := []device.Declaration{onOffType}
+		if s.SecondLoad {
+			// The second load is a compiled charger beside the on/off first.
+			types = append(types, device.Charger)
+		}
+		reg, err := device.NewRegistry(types...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -337,8 +352,8 @@ func installationText(t *testing.T, s Setup) string {
 		text = mustReplace(text, anchor, anchor+block)
 	}
 	if s.SecondLoad {
-		if s.OnOff || s.Alternative || s.Sessionless || len(s.ScheduledRuns)+len(s.StandingDemands) > 0 {
-			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first, with no standing policy of its own")
+		if s.Alternative || s.Sessionless || len(s.ScheduledRuns)+len(s.StandingDemands) > 0 {
+			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off), with no standing policy of its own")
 		}
 		text += secondLoad
 	}
@@ -535,8 +550,14 @@ func (r *Rig) schedule() {
 }
 
 // Params are the thresholds read from the rig's configuration.
-func (r *Rig) Params() Params {
-	c := r.inst.CoreConfig(0, site.Reading{}, r.start)
+func (r *Rig) Params() Params { return r.paramsOf(0) }
+
+// Params are the thresholds read from the second load's configuration.
+func (l *Load) Params() Params { return l.r.paramsOf(1) }
+
+// paramsOf is the thresholds of the i-th load of the installation.
+func (r *Rig) paramsOf(i int) Params {
+	c := r.inst.CoreConfig(i, site.Reading{}, r.start)
 	// The longest gap a run of surplus survives is the core's own rule,
 	// gap > MaxGap || gap >= Grid.MaxAge (internal/core/site Config.gapBreaks).
 	gap := c.Site.MaxGap
@@ -555,13 +576,13 @@ func (r *Rig) Params() Params {
 		// The configured hysteresis, in watts at the load's voltage, is the
 		// slack the scenarios carry a load with above its start margin; an
 		// on/off kind's controller has no hysteresis of its own.
-		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(0, site.Reading{}, r.start)
+		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(i, site.Reading{}, r.start)
 	}
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
 		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime, LossBound: c.LossBound, FailSafeTime: c.Load.FailSafeTime,
-		SiteLimitW: r.inst.Site().HardLimitA * r.inst.Voltage(0, site.Reading{}, r.start),
+		SiteLimitW: r.inst.Site().HardLimitA * r.inst.Voltage(i, site.Reading{}, r.start),
 		MinOn:      c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
