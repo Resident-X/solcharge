@@ -313,3 +313,40 @@ func TestUrgentDemandBelowTheBatteryIsOfferedItsCharging(t *testing.T) {
 		t.Errorf("%+v on the tick urgency ends, want no more than before", d)
 	}
 }
+
+// SOL-MULTI-LOAD-BATTERY-RANK.C2, REQ-BATTERY-DRAW-001.C3: a deadline demand kept
+// off a discharging battery draws only surplus until its latest start, drawing
+// its guaranteed draw from that step, and stays urgent, still drawing, once
+// its deadline has passed unmet; the urgency is the deadline model's, in
+// virtual time at the decision boundary.
+func TestDeadlineDemandKeptOffBatteryIsUrgentFromItsLatestStart(t *testing.T) {
+	cfg := coretest.BatteryCfg(dcfg())
+	cfg.Site.DischargingW = 100
+	e := by16(dTargetWh)
+	e.BatterySet, e.FromBattery = true, false
+	if !e.KeptOffBattery() {
+		t.Fatal("setup: the deadline demand is not kept off the battery")
+	}
+	p := &dplan{plan: newPlanWith(t, cfg, 0, func(l *coretest.Loop) {
+		l.Battery = coretest.Fixed(500)
+	}, e), yield: 0} // delivers nothing, so the target is never reached
+	for p.next().Before(coretest.At(dLatestStart)) {
+		if d := p.tick(); d.Command.W() != 0 || p.out.Urgent {
+			t.Fatalf("at %v, before the latest start: %+v, %+v, want held, only surplus", p.l.Now.Sub(coretest.T0), d, p.out)
+		}
+	}
+	d := p.tick()
+	if got := p.l.Now.Sub(coretest.T0); got != dLatestStart {
+		t.Fatalf("setup: the step is at %v", got)
+	}
+	if !p.out.Urgent || d.Command.W() < p.cfg.AchievableW(p.l.In) {
+		t.Fatalf("at the latest start: %+v, %+v, want urgent at the most the load can draw", p.out, d)
+	}
+	p.run(2*time.Hour + 30*time.Minute) // past the 16:00 deadline, unmet
+	if got := p.l.Now.Sub(coretest.T0); got <= 4*time.Hour {
+		t.Fatalf("setup: the step is at %v, want past the deadline", got)
+	}
+	if d := p.tick(); !p.out.Urgent || d.Command.W() < p.cfg.AchievableW(p.l.In) {
+		t.Errorf("after the deadline: %+v, %+v, want still urgent and drawing", p.out, d)
+	}
+}

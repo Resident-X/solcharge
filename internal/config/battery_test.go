@@ -172,6 +172,29 @@ func TestBatteryDrawSettingRequiredPerEntitledDemand(t *testing.T) {
 	accepted(t, validFile+fmt.Sprintf(batteryDemands, ""))
 }
 
+// REQ-BATTERY-DRAW-001.C5: a deadline entitles grid draw from the latest start
+// whatever the demand's minimum power, so a deadline-only demand on a site with
+// a battery states its setting too: refused naming the demand when unset,
+// accepted when set, and a demand with neither a minimum power nor a deadline
+// (surplus only) needs none. The deadline is read before the check is made.
+func TestBatteryDrawSettingRequiredForADeadlineOnlyDemand(t *testing.T) {
+	const head = "standing_policy:\n  demands:\n    - name: by evening\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n"
+	const tail = "  priority:\n    - {load: car, demand: by evening}\n"
+	file := func(body string) string { return withBattery(t, batteryPower, head+body+tail) }
+	refused(t, file("      target_kwh: 5\n      deadline: \"16:00\"\n"),
+		[2]string{"standing_policy.demands[0].from_battery", `"by evening"`})
+	for _, v := range []bool{true, false} {
+		in := accepted(t, file(fmt.Sprintf("      target_kwh: 5\n      deadline: \"16:00\"\n      from_battery: %v\n", v)))
+		if d := in.Policy().DemandsOf("car")[0]; !d.BatterySet || d.FromBattery != v || !d.HasDeadline {
+			t.Errorf("from_battery %v with a deadline read as %+v", v, d)
+		}
+	}
+	// Near miss: no minimum power and no deadline asks for no setting.
+	if d := accepted(t, file("")).Policy().DemandsOf("car")[0]; d.BatterySet {
+		t.Errorf("the surplus-only demand read a setting it was not given: %+v", d)
+	}
+}
+
 // REQ-BATTERY-PRIORITY-001.C5, DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY: the battery
 // takes its place in a share group of the priority list with a weight, sharing
 // the rank of the demands beside it.
