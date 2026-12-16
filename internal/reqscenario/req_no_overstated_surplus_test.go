@@ -199,3 +199,116 @@ func TestACutGoesAheadWhileTheLoadIsMidChange(t *testing.T) {
 		})
 	}
 }
+
+// twoLoadsOnSurplus is a rig of two loads on one site, both started on
+// surplus and settled: the first carries what it can and the second the rest.
+// The loads' summed level is returned beside the rig.
+func twoLoadsOnSurplus(t *testing.T) (r *rs.Rig, totalW float64) {
+	t.Helper()
+	r = rs.New(t, rs.Setup{SecondLoad: true})
+	r.SetSurplus(7000)
+	r.Run(5 * time.Minute)
+	if r.LevelW() <= r.Params().FloorW || r.Second().LevelW() < r.Params().FloorW {
+		t.Fatalf("the loads are at %v W and %v W, want both running on a surplus of 7000 W", r.LevelW(), r.Second().LevelW())
+	}
+	return r, r.LevelW() + r.Second().LevelW()
+}
+
+// firstReduction is the time, from the rig's epoch, of the first change at or
+// after from that took a load below the level it was commanded at, and
+// whether there was one.
+func firstReduction(r *rs.Rig, from time.Duration) (time.Duration, bool) {
+	var best time.Duration
+	found := false
+	for _, cs := range [][]rs.Delivery{r.Changes(), r.Second().Changes()} {
+		for i := 1; i < len(cs); i++ {
+			if at := cs[i].At.Sub(r.Epoch()); at >= from && cs[i].W < cs[i-1].W && (!found || at < best) {
+				best, found = at, true
+			}
+		}
+	}
+	return best, found
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C3: with two loads on one site, a reduction
+// prompted by import goes ahead while either load's draw is uncertain: its own
+// meter has fallen silent, or its last reading has gone stale. Under the same
+// import, against a twin site where every load is measured and settled, the
+// first reduction any load receives comes no later and the loads' summed draw
+// and summed level end no higher (positive). With no import there is no
+// reduction (near-miss). One watt of import is cut, and the load freshness
+// bound is tried from both sides: the import arriving as the reading is about
+// to go stale, one second inside the bound, at it and one second past it, and
+// well past it, when a load with no grid allowance is stopped
+// (boundary).
+func TestACutGoesAheadWhileASecondLoadsDrawIsUncertain(t *testing.T) {
+	p := rs.New(t, rs.Setup{SecondLoad: true}).Params()
+	silence := map[string]func(*rs.Rig){
+		"the first load's meter silent":  func(r *rs.Rig) { r.SilenceLoadMeter() },
+		"the second load's meter silent": func(r *rs.Rig) { r.Second().SilenceMeter() },
+	}
+	type outcome struct {
+		at        time.Duration
+		cut       bool
+		draw, lvl float64
+	}
+	// play has the import come once the silenced load's meter has been silent
+	// for quiet (not silenced at all where silence is nil).
+	play := func(t *testing.T, silence func(*rs.Rig), quiet time.Duration, importW float64) outcome {
+		t.Helper()
+		r, total := twoLoadsOnSurplus(t)
+		quietFrom := r.Elapsed()
+		if silence != nil {
+			silence(r)
+		}
+		r.Run(quiet)
+		r.SetSurplus(total - importW)
+		r.Run(15 * time.Second)
+		// The reduction is timed from the moment the meter fell silent, so a
+		// stale load's own fall to its floor before the import counts.
+		at, cut := firstReduction(r, quietFrom)
+		return outcome{at: at - quietFrom, cut: cut, draw: r.DrawW() + r.Second().DrawW(), lvl: r.LevelW() + r.Second().LevelW()}
+	}
+	same := func(t *testing.T, name string, silence func(*rs.Rig), quiet time.Duration, importW float64) {
+		t.Helper()
+		twin := play(t, nil, quiet, importW)
+		if !twin.cut {
+			t.Fatalf("%s: import over measured, settled loads was not cut", name)
+		}
+		got := play(t, silence, quiet, importW)
+		if !got.cut || got.at > twin.at {
+			t.Errorf("%s: first reduction %v after the meter went quiet (%v), want one no later than the measured twin's %v", name, got.at, got.cut, twin.at)
+		}
+		if got.draw > twin.draw || got.lvl > twin.lvl {
+			t.Errorf("%s: the loads end drawing %v W at %v W commanded, want no more than the twin's %v W and %v W", name, got.draw, got.lvl, twin.draw, twin.lvl)
+		}
+	}
+	for name, f := range silence {
+		t.Run("positive: "+name, func(t *testing.T) {
+			t.Parallel()
+			same(t, name, f, 0, 345)
+		})
+		t.Run("near-miss: "+name+", no import", func(t *testing.T) {
+			t.Parallel()
+			if got := play(t, f, 0, 0); got.cut {
+				t.Errorf("%s: a load was reduced %v after its meter went quiet with no import", name, got.at)
+			}
+		})
+		t.Run("boundary: "+name+", one watt of import", func(t *testing.T) {
+			t.Parallel()
+			same(t, name, f, 0, 1)
+		})
+		for bname, quiet := range map[string]time.Duration{
+			"import arriving as the reading is about to go stale": p.LoadFreshness - 5*time.Second,
+			"import one second inside the freshness bound":        p.LoadFreshness - time.Second,
+			"import at the freshness bound":                       p.LoadFreshness,
+			"import one second past the bound":                    p.LoadFreshness + time.Second,
+			"import well past the bound":                          3 * p.LoadFreshness,
+		} {
+			t.Run("boundary: "+name+", "+bname, func(t *testing.T) {
+				t.Parallel()
+				same(t, name+", "+bname, f, quiet, 345)
+			})
+		}
+	}
+}
