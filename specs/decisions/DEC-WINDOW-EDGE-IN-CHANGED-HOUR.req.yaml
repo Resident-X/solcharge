@@ -1,0 +1,28 @@
+id: DEC-WINDOW-EDGE-IN-CHANGED-HOUR
+type: decision
+category: tactical
+title: 'A window is never shortened by a clock change: a start takes the first occurrence of a repeated time, an end the last, and a skipped time rolls forward'
+status: active
+version: 1
+text: |
+  When a window start, window end or deadline is stated at a local time that the site's clock repeats or skips on a clock-change night, the instant it means is fixed so a window is never shortened. A start at a repeated time means its first occurrence. An end, and a deadline (which is an end), means its last occurrence. A time the clock skips means the first instant after the gap. Every component that reckons local windows and deadlines applies this one rule.
+rationale: |
+  ## Context
+  On the autumn change night a local time such as 01:30 happens twice; on the spring night a time such as 02:30 never happens. The requirement says windows keep their wall-clock times but names no instant for these times, and the calendar's time construction is unspecified by the language for them. The owner chose the rule on 2026-12-16.
+  ## Trade-offs
+  Never shortening a window means a window can run an hour longer on the autumn night, so a load may draw one extra hour, in return for no early stop or late start and safer deadlines. The predecessor's minute-of-day matching treated both occurrences as inside but left a skipped edge undefined.
+  ## Reversibility
+  Contained: one rule in the shared calendar; a different choice changes that rule and its scenarios only.
+  ## Consequences
+  The calendar resolves repeated and skipped times by this rule rather than by the platform's choice, and scenarios prove a positive, a near-miss and a boundary case at each edge kind.
+options_considered:
+  - option: A start takes the first occurrence of a repeated time, an end or deadline the last, and a skipped time rolls to the first instant after the gap
+    reason_rejected: ""
+  - option: Both occurrences inside, matched by minute of day, as the predecessor does
+    reason_rejected: leaves a skipped edge undefined and an end at a repeated time ambiguous
+  - option: First occurrence for every edge
+    reason_rejected: an end at a repeated time ends an hour early, shortening the window
+chosen: A start takes the first occurrence of a repeated time, an end or deadline the last, and a skipped time rolls to the first instant after the gap
+links:
+  - target: REQ-LOCAL-TIME-001.C1
+    type: addresses

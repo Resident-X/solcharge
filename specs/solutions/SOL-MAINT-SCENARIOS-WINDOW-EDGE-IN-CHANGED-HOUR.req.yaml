@@ -3,11 +3,11 @@ type: deliverable
 category: solution
 title: A window edge inside the skipped or repeated hour is proven at the outside of the behaviour
 status: active
-version: 1
+version: 2
 text: |
   Restores the part of the window-across-a-clock-change criterion that the scenarios for windows wholly clear of the changed hour leave unproven: a window edge that falls inside the skipped or repeated local hour.
 
-  Open before it can be built (a choice the site owner would notice): on the autumn change night a stated local time such as 01:30 happens twice, and on the spring change night it does not happen. Which instant a start or end at such a time means is settled by no node. The predecessor treats both occurrences as inside a window; the current calendar picks one without stating which. The recommendation is that a start takes the first occurrence and an end the last, so a window is never shortened, and that a skipped time rolls to the first instant after the gap. The build's readiness pass takes this to the operator as a concrete scenario before any test is written.
+  A window start stated at a time the clock repeats takes its first occurrence, an end (and a deadline) takes its last occurrence, and a time the clock skips rolls to the first instant after the gap, so a window is never shortened. The calendar applies this itself instead of leaving it to the platform's time construction, and scenarios prove each edge kind through the decision boundary on both change nights.
 rationale: |-
   The refute pass of the attestation of REQ-LOCAL-TIME-001.C1 after the window-spanning scenarios found every proven edge clear of the changed hour.
 links:
@@ -21,3 +21,5 @@ links:
     type: targets
   - target: SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE
     type: depends-on
+  - target: DEC-WINDOW-EDGE-IN-CHANGED-HOUR
+    type: justified-by
