@@ -337,9 +337,13 @@ func (d ProfileDeclaration) loosenedBy(now ProfileDeclaration) string {
 		return fmt.Sprintf("its maximum, raised from %g to %g", d.Max, now.Max)
 	case now.Min < d.Min:
 		return fmt.Sprintf("its minimum, lowered from %g to %g", d.Min, now.Min)
-	case now.FailSafeTime > d.FailSafeTime:
+	case protectionRemoved(float64(d.FailSafeTime), float64(now.FailSafeTime)):
+		return "its fail-safe time, removed"
+	case now.FailSafeTime > d.FailSafeTime && d.FailSafeTime != 0:
 		return fmt.Sprintf("its fail-safe time, lengthened from %s to %s", time.Duration(d.FailSafeTime), time.Duration(now.FailSafeTime))
-	case now.FailSafeMax > d.FailSafeMax:
+	case protectionRemoved(d.FailSafeMax, now.FailSafeMax):
+		return "its fail-safe level, removed"
+	case now.FailSafeMax > d.FailSafeMax && d.FailSafeMax != 0:
 		return fmt.Sprintf("its fail-safe level, raised from %g to %g", d.FailSafeMax, now.FailSafeMax)
 	case now.MinOn < d.MinOn:
 		return "its minimum on time, shortened"
@@ -407,7 +411,9 @@ func (e Entry) ChangedFrom(now Entry) string {
 		return "its variant"
 	case now.HardLimitA > e.HardLimitA:
 		return fmt.Sprintf("its hard limit, raised from %g A to %g A", e.HardLimitA, now.HardLimitA)
-	case now.FailSafeAfter > e.FailSafeAfter:
+	case protectionRemoved(float64(e.FailSafeAfter), float64(now.FailSafeAfter)):
+		return "its fail-safe time, removed"
+	case now.FailSafeAfter > e.FailSafeAfter && e.FailSafeAfter != 0:
 		return fmt.Sprintf("its fail-safe time, lengthened from %s to %s", time.Duration(e.FailSafeAfter), time.Duration(now.FailSafeAfter))
 	case now.FailSafeConfirmTime != e.FailSafeConfirmTime:
 		return "its time to confirm the fail-safe"
@@ -450,9 +456,13 @@ func (d Declared) loosenedBy(now Declared) string {
 		return fmt.Sprintf("what its device type declares: its maximum, raised from %g to %g", d.Max, now.Max)
 	case now.Min < d.Min:
 		return fmt.Sprintf("what its device type declares: its minimum, lowered from %g to %g", d.Min, now.Min)
-	case now.FailSafeTime > d.FailSafeTime:
+	case protectionRemoved(float64(d.FailSafeTime), float64(now.FailSafeTime)):
+		return "what its device type declares: its fail-safe time, removed"
+	case now.FailSafeTime > d.FailSafeTime && d.FailSafeTime != 0:
 		return fmt.Sprintf("what its device type declares: its fail-safe time, lengthened from %s to %s", time.Duration(d.FailSafeTime), time.Duration(now.FailSafeTime))
-	case now.FailSafeMax > d.FailSafeMax:
+	case protectionRemoved(d.FailSafeMax, now.FailSafeMax):
+		return "what its device type declares: its fail-safe level, removed"
+	case now.FailSafeMax > d.FailSafeMax && d.FailSafeMax != 0:
 		return fmt.Sprintf("what its device type declares: its fail-safe level, raised from %g to %g", d.FailSafeMax, now.FailSafeMax)
 	case now.Resolution != d.Resolution:
 		return fmt.Sprintf("what its device type declares: its resolution, changed from %g to %g", d.Resolution, now.Resolution)
@@ -462,6 +472,12 @@ func (d Declared) loosenedBy(now Declared) string {
 	return ""
 }
 
+// protectionRemoved reports whether a protection item the declaration held (a
+// non-zero value: zero is "none declared", never the tightest) is absent in
+// now. Removing a protection is a loosening whichever way the number moves, and
+// adding one is tightening (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+func protectionRemoved(was, now float64) bool { return was != 0 && now == 0 }
+
 // stopsTighter reports whether now limits stops at least as tightly as was
 // does: no limit is the loosest, and a limit allows no more stops in no
 // shorter a period.
@@ -469,7 +485,7 @@ func stopsTighter(was, now Entry) bool {
 	switch {
 	case was.MaxStops == 0:
 		return true
-	case now.MaxStops == 0:
+	case protectionRemoved(float64(was.MaxStops), float64(now.MaxStops)):
 		return false
 	}
 	return now.MaxStops <= was.MaxStops && now.StopPeriod >= was.StopPeriod

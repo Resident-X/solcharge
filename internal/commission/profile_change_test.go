@@ -54,6 +54,8 @@ func TestProfileEditsWithdrawAPassUnlessTheyOnlyTightenTheDeclaration(t *testing
 		{"a limit on stops added", func(p *commission.Profile) {
 			p.Declaration.MaxStops, p.Declaration.StopPeriod = 4, commission.Duration(time.Hour)
 		}, true},
+		{"a fail-safe time removed", func(p *commission.Profile) { p.Declaration.FailSafeTime = 0 }, false},
+		{"a fail-safe level removed", func(p *commission.Profile) { p.Declaration.FailSafeMax = 0 }, false},
 		{"a longer response time", func(p *commission.Profile) { p.Declaration.ResponseTime = commission.Duration(11 * time.Second) }, false},
 		{"a shorter response time", func(p *commission.Profile) { p.Declaration.ResponseTime = commission.Duration(9 * time.Second) }, false},
 		{"a coarser resolution", func(p *commission.Profile) { p.Declaration.Resolution = 200 }, false},
@@ -113,7 +115,9 @@ func TestADeclarationChangeKeepsAPassOnlyWhereItTightens(t *testing.T) {
 		{"a lower minimum", func(d *commission.Declared) { d.Min = 5 }, false},
 		{"a shorter fail-safe time", func(d *commission.Declared) { d.FailSafeTime = commission.Duration(30 * time.Second) }, true},
 		{"a longer fail-safe time", func(d *commission.Declared) { d.FailSafeTime = commission.Duration(2 * time.Minute) }, false},
-		{"a lower fail-safe level", func(d *commission.Declared) { d.FailSafeMax = 0 }, true},
+		{"a lower fail-safe level", func(d *commission.Declared) { d.FailSafeMax = 3 }, true},
+		{"a fail-safe time removed", func(d *commission.Declared) { d.FailSafeTime = 0 }, false},
+		{"a fail-safe level removed", func(d *commission.Declared) { d.FailSafeMax = 0 }, false},
 		{"a higher fail-safe level", func(d *commission.Declared) { d.FailSafeMax = 7 }, false},
 		{"a different resolution", func(d *commission.Declared) { d.Resolution = 2 }, false},
 		{"a different response time", func(d *commission.Declared) { d.ResponseTime = commission.Duration(5 * time.Second) }, false},
@@ -152,5 +156,67 @@ func TestAProfilePassSurvivesBeingKept(t *testing.T) {
 	}
 	if old.Profile != nil || old.ChangedFrom(commission.Entry{Variant: "x", Declared: commission.Declared{Min: 6}}) != "" {
 		t.Error("a record without a profile is not the entry of a load that selects none")
+	}
+}
+
+// REQ-COMMISSIONING-VALIDITY-001.C2: removing a protection the declaration holds
+// (its fail-safe time or level, its limit on stops) is never tightening, whichever
+// way the number moves; adding one is tightening, and a protection still present
+// and shortened keeps the pass: for a profile's declaration, a compiled device
+// type's and the entry's own fail-safe time.
+func TestRemovingAProtectionIsNotTighteningButAddingOneIs(t *testing.T) {
+	stops := func(d *commission.ProfileDeclaration) { d.MaxStops, d.StopPeriod = 4, commission.Duration(time.Hour) }
+	for _, c := range []struct {
+		name        string
+		from, to    func(*commission.ProfileDeclaration)
+		keepProfile bool
+	}{
+		{"fail-safe time removed", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeTime = 0 }, false},
+		{"fail-safe level removed", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, false},
+		{"limit on stops removed", stops, func(d *commission.ProfileDeclaration) { d.MaxStops, d.StopPeriod = 0, 0 }, false},
+		{"fail-safe time shortened, still present", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeTime = commission.Duration(time.Second) }, true},
+		{"fail-safe level lowered, still present", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 1 }, true},
+		{"limit on stops tightened, still present", stops, func(d *commission.ProfileDeclaration) { d.MaxStops, d.StopPeriod = 2, commission.Duration(2*time.Hour) }, true},
+		{"fail-safe time added", func(d *commission.ProfileDeclaration) { d.FailSafeTime = 0 }, func(*commission.ProfileDeclaration) {}, true},
+		{"fail-safe level added", func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, func(*commission.ProfileDeclaration) {}, true},
+		{"limit on stops added", func(*commission.ProfileDeclaration) {}, stops, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			was, now := profile(), profile()
+			c.from(&was.Declaration)
+			c.to(&now.Declaration)
+			if what := entryOf(was).ChangedFrom(entryOf(now)); c.keepProfile != (what == "") {
+				t.Errorf("profile: keep %v, got %q", c.keepProfile, what)
+			}
+		})
+	}
+	for _, c := range []struct {
+		name string
+		from func(*commission.Entry)
+		to   func(*commission.Entry)
+		keep bool
+	}{
+		{"device type fail-safe time removed", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeTime = 0 }, false},
+		{"device type fail-safe level removed", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, false},
+		{"device type fail-safe time shortened", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeTime = commission.Duration(time.Second) }, true},
+		{"device type fail-safe level lowered", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeMax = 1 }, true},
+		{"device type fail-safe time added", func(e *commission.Entry) { e.Declared.FailSafeTime = 0 }, func(*commission.Entry) {}, true},
+		{"device type fail-safe level added", func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, func(*commission.Entry) {}, true},
+		{"entry fail-safe time removed", func(*commission.Entry) {}, func(e *commission.Entry) { e.FailSafeAfter = 0 }, false},
+		{"entry fail-safe time shortened", func(*commission.Entry) {}, func(e *commission.Entry) { e.FailSafeAfter = commission.Duration(time.Second) }, true},
+		{"entry fail-safe time added", func(e *commission.Entry) { e.FailSafeAfter = 0 }, func(*commission.Entry) {}, true},
+		{"entry limit on stops removed", func(e *commission.Entry) { e.MaxStops, e.StopPeriod = 4, commission.Duration(time.Hour) }, func(e *commission.Entry) { e.MaxStops, e.StopPeriod = 0, 0 }, false},
+		{"entry limit on stops added", func(*commission.Entry) {}, func(e *commission.Entry) { e.MaxStops, e.StopPeriod = 4, commission.Duration(time.Hour) }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			was := commission.Entry{FailSafeAfter: commission.Duration(time.Minute), Declared: commission.Declared{Min: 6, Max: 32, Resolution: 1,
+				FailSafeTime: commission.Duration(time.Minute), FailSafeMax: 6}}
+			c.from(&was)
+			now := was
+			c.to(&now)
+			if what := was.ChangedFrom(now); c.keep != (what == "") {
+				t.Errorf("keep %v, got %q", c.keep, what)
+			}
+		})
 	}
 }
