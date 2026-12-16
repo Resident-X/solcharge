@@ -1,0 +1,18 @@
+id: EVD-SOL-ONBOARD-PROFILE-FILES-C1-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-PROFILE-FILES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T12:12:58.411676Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/profile_files_test.go::TestProfileConfigurationIsAcceptedWhole,TestProfileFileProblemsRefuseTheWholeConfiguration,TestOneBadProfileAmongValidOnesIsNamedAlone,TestLoadsShareAProfileWithTheirOwnBaseTopics,TestProfilePathThroughALinkOutOfTheDirectoryIsRefused
+    - cmd/solcharge/profile_files_exact_test.go::TestEveryProblemOfAProfileIsNamedTogether,TestRefusedProfileAddsNoProblemAboutItsLoads,TestProfileSelectionRefusals,TestProfilePathThroughALinkInsideTheDirectoryIsAccepted
+  artifact_version: cea0771525760065932167bcb026d49952dfc1d3
+attested_by: crun-d15df0178d7c0162
+links:
+  - target: SOL-ONBOARD-PROFILE-FILES.C1
+    type: satisfies

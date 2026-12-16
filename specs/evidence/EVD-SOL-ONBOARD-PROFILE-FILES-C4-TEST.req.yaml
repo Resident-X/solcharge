@@ -1,0 +1,19 @@
+id: EVD-SOL-ONBOARD-PROFILE-FILES-C4-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-PROFILE-FILES.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T12:12:58.677266Z"
+artifact:
+  kind: external
+  references:
+    - internal/config/schema_test.go::TestSchemasAdmitExactlyTheKeysTheReaderAccepts,TestShippedExampleValidatesAgainstTheSchema
+    - cmd/solcharge/profile_files_test.go::TestAcceptedProfileAndConfigurationValidateAgainstTheSchemas,TestEveryShippedExampleValidates,TestReleaseCarriesAndDocumentsTheSchemas
+    - internal/config/schema_walk_test.go::TestSchemaVerdictEqualsReaderVerdictAtEveryKey
+  artifact_version: cea0771525760065932167bcb026d49952dfc1d3
+attested_by: crun-d15df0178d7c0162
+links:
+  - target: SOL-ONBOARD-PROFILE-FILES.C4
+    type: satisfies
