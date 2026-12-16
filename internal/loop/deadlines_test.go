@@ -369,8 +369,14 @@ func newDuo(t *testing.T, start time.Time, demands, priority string) *duo {
 // newDuoOff is newDuo with the heater declaring a minimum off time of minOff.
 func newDuoOff(t *testing.T, start time.Time, demands, priority string, minOff time.Duration) *duo {
 	t.Helper()
+	return newDuoProtected(t, start, demands, priority, protect.Declared{MinOff: minOff})
+}
+
+// newDuoProtected is newDuo with the heater's declared protections given.
+func newDuoProtected(t *testing.T, start time.Time, demands, priority string, decl protect.Declared) *duo {
+	t.Helper()
 	hd := heater()
-	hd.Protections = &protect.Declared{MinOff: minOff}
+	hd.Protections = &decl
 	reg, err := device.NewRegistry(append(device.Compiled().All(), hd)...)
 	if err != nil {
 		t.Fatal(err)

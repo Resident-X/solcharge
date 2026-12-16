@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/allocate"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
@@ -229,5 +230,36 @@ func TestCarKeepsDrawingWhileTheHeaterIsHeldAndTheHeaterWaitsOutTheGiveWay(t *te
 	}
 	if car > 3700-heaterNeedW || !carLowered(d, t0.Add(hold)) {
 		t.Errorf("after the hold: car %v W, want it lowered for the heater, and only after the hold", car)
+	}
+}
+
+// REQ-GIVE-WAY-001.C1, OBL-SAFETY-001: a running heater inside its declared
+// minimum on time cannot be stopped, so a reduction does not wait on it: the
+// car, ranked above it, is lowered to what the surplus leaves, and the heater
+// stays on.
+func TestRunningHeaterInsideMinimumOnTimeIsNotWaitedOnByAReduction(t *testing.T) {
+	d := newDuoProtected(t, t0, daytime("sun", "car")+daytime("water", "heater"),
+		"    - {load: car, demand: sun}\n    - {load: heater, demand: water}\n", protect.Declared{MinOn: 40 * time.Minute})
+	d.site.SetHouse(simsite.Constant(0))
+	d.site.SetSolar(func(at time.Time) float64 {
+		switch {
+		case at.Before(t0.Add(6 * time.Minute)):
+			return 6000
+		case at.Before(t0.Add(20 * time.Minute)):
+			return 3550
+		}
+		return 2500
+	})
+	d.loop.Start()
+	t.Cleanup(d.loop.Stop)
+	if car, heater := d.to(19 * time.Minute); heater != 2000 || car < 1380 {
+		t.Fatalf("before the drop: car %v W, heater %v W, want both drawing", car, heater)
+	}
+	car, heater := d.to(30 * time.Minute)
+	if heater != 2000 {
+		t.Errorf("the heater draws %v W inside its minimum on time, want it kept on", heater)
+	}
+	if car != 0 {
+		t.Errorf("the car draws %v W after the surplus fell to 2500 W, want it stopped: the heater cannot be, and the surplus leaves the car less than its floor", car)
 	}
 }
