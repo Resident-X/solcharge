@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T23:57:40.54102Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_link_and_recorder_test.go::TestDecidingNeverWaitsOnTheRecordingLocation
+  artifact_version: bbb44060de0554a01f6b0f4480c72c348165055b
+attested_by: crun-b71a824d96dd7b58
+links:
+  - target: SOL-MAINT-SCENARIOS-SLOW-LINK-AND-RECORDER.C2
+    type: satisfies
