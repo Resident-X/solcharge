@@ -12,6 +12,7 @@ package loop
 import (
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/allocate"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -165,6 +167,12 @@ type Loop struct {
 	// (REQ-WINDOW-ENERGY-001); a load with no standing demands has neither.
 	standing map[string][]demand.Entry
 	windows  map[string]*demand.Tracker
+	// learners and books are, for each load with a deadline demand, what is
+	// known of its rate towards its targets and its deadline occurrences, kept
+	// in the state file across a restart (REQ-TIME-TO-TARGET-001.C3,
+	// REQ-DEADLINE-OUTCOME-001).
+	learners map[string]*deadline.Learner
+	books    map[string]*deadline.Book
 	// saved is what the state file kept of each on/off load's learned draw,
 	// read once at the start; learnedNow is what is kept now, by load.
 	saved      map[string]onoff.Saved
@@ -194,13 +202,18 @@ func New(o Options) *Loop {
 		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
+	l.learners, l.books = map[string]*deadline.Learner{}, map[string]*deadline.Book{}
 	for _, n := range o.Loads.Names() {
 		if es := o.Loads.StandingDemands(n); len(es) > 0 {
 			l.standing[n], l.windows[n] = es, &demand.Tracker{}
+			if slices.ContainsFunc(es, func(e demand.Entry) bool { return e.HasDeadline }) {
+				l.learners[n], l.books[n] = &deadline.Learner{}, &deadline.Book{}
+			}
 		}
 	}
 	if o.StateDir != "" {
 		l.restoreWindows()
+		l.restoreDeadlines()
 		l.restore()
 		l.saver = state.NewNotifyingWriterWith(o.StateDir, o.Write, l.written)
 	}
@@ -321,7 +334,7 @@ func (l *Loop) decide() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.stateOf(n, snap.Config(n))}
 		// The inputs carry the load's standing demands and its accepted one-off
 		// request, if any.
-		p.in = l.withStanding(n, snap, p.in, now)
+		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now)
 		p.in.Request = l.requests[n]
 		ps = append(ps, p)
 	}
@@ -414,7 +427,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		}
 		giveWay = max(giveWay, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
 		o := p.in.Standing
-		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, FloorW: p.cfg.Load.FloorW,
+		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
 			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
 			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev)}
 		if o.Entry == "" {
@@ -509,17 +522,55 @@ func (l *Loop) restoreWindows() {
 // sessions of one occurrence adds up. A load with no standing demands is left as
 // it was (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). The caller
 // holds mu.
-func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, now time.Time) core.Inputs {
+func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time) core.Inputs {
 	entries := l.standing[name]
 	if len(entries) == 0 {
 		return in
 	}
 	r, _ := snap.Report(name)
 	tr, zone := l.windows[name], l.o.Loads.Zone()
-	tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), snap.Config(name).DrawFresh(r.Draw, now) && r.Draw.Value > 0, l.bound)
-	in.Standing = demand.Resolve(zone, entries, tr.Occ, now)
+	drawFresh := snap.Config(name).DrawFresh(r.Draw, now)
+	tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), drawFresh && r.Draw.Value > 0, l.bound)
+	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, entries, tr, zone, now)
+	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, demand.Override{}, plans)
 	in.AllowanceW = in.Standing.AllowanceW
+	if in.Standing.Urgent {
+		// An urgent demand's guaranteed draw is the most its load can draw, so
+		// it starts without waiting for surplus to be sustained and takes
+		// surplus first (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST, DEF-GUARANTEED-DRAW).
+		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
+	}
 	return in
+}
+
+// planDeadlines brings the load's learned rate and deadline occurrences up to
+// date at the decision and gives each deadline demand's plan: its latest start
+// from the energy still to deliver, the learned rate, what the load can draw and
+// the declared minimum off time still to pass, and whether it is urgent
+// (REQ-LATEST-START-001, REQ-LATE-DEADLINE-001). A load with no deadline demand
+// has none. The caller holds mu.
+func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev core.State, cfg core.Config, drawFresh bool,
+	entries []demand.Entry, tr *demand.Tracker, zone *time.Location, now time.Time) map[string]deadline.Plan {
+	book, lr := l.books[name], l.learners[name]
+	if book == nil {
+		return nil
+	}
+	lr.Observe(cfg.Deadline, now, r.Energy.Value, !r.Energy.Received.IsZero(), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
+	achievable := cfg.AchievableW(in)
+	// A load commanded the most it can draw is held there by its limit: the
+	// import cap where that is what bounds it, and its full draw otherwise,
+	// whatever the controller names for a command nothing lowers.
+	binding := l.lastD[name].Binding
+	if w := l.lastD[name].Command.W(); w > 0 && w >= achievable {
+		binding = core.BindingMaximum
+		if achievable < cfg.CeilingW() {
+			binding = core.BindingImportCap
+		}
+	}
+	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(prev, now),
+		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
+		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound}
+	return book.Step(cfg.Deadline, *lr, facts, demand.Deadlines(zone, entries, tr.Occ, now, demand.Override{}))
 }
 
 // observe hands what the decision saw to the observer, which only enqueues.
@@ -587,6 +638,46 @@ func (l *Loop) restore() {
 	l.ledger = core.Restore(saved, l.o.MaxUnaccounted, l.o.MaxSessions, l.o.Loads.Names())
 }
 
+// LearnedRateSection and DeadlinesSection are the sections of the state file a
+// load's learned rate towards its targets and its deadline occurrences are kept
+// in, by load name, beside the sections of other records
+// (DEC-STATE-IN-ONE-ATOMIC-FILE): a load's prediction is the same immediately
+// after a restart (REQ-TIME-TO-TARGET-001.C3), and its records and pending
+// occurrences survive it (REQ-DEADLINE-OUTCOME-001).
+const (
+	LearnedRateSection = "time-to-target"
+	DeadlinesSection   = "deadlines"
+)
+
+// restoreDeadlines resumes each load's learned rate and deadline occurrences
+// from the state file. A record that is missing or unreadable starts the load
+// from the cautious rate and every occurrence afresh.
+func (l *Loop) restoreDeadlines() {
+	if len(l.books) == 0 {
+		return
+	}
+	f, err := state.Read(l.o.StateDir)
+	if err != nil {
+		return
+	}
+	var rates map[string]*deadline.Learner
+	if ok, err := f.Get(LearnedRateSection, &rates); ok && err == nil {
+		for n, v := range rates {
+			if _, has := l.learners[n]; has && v != nil {
+				l.learners[n] = v
+			}
+		}
+	}
+	var books map[string]*deadline.Book
+	if ok, err := f.Get(DeadlinesSection, &books); ok && err == nil {
+		for n, v := range books {
+			if _, has := l.books[n]; has && v != nil {
+				l.books[n] = v
+			}
+		}
+	}
+}
+
 // OnOffSection is the section of the state file an on/off load's learned draw
 // is kept in, by load name, beside the sections of other records
 // (DEC-STATE-IN-ONE-ATOMIC-FILE): the learned draw is the same immediately
@@ -643,6 +734,14 @@ func (l *Loop) persist(now time.Time) {
 	}
 	if len(l.windows) > 0 {
 		if err := l.saver.PutSection(WindowsSection, l.windows); err != nil {
+			l.written(err)
+		}
+	}
+	if len(l.books) > 0 {
+		if err := l.saver.PutSection(LearnedRateSection, l.learners); err != nil {
+			l.written(err)
+		}
+		if err := l.saver.PutSection(DeadlinesSection, l.books); err != nil {
 			l.written(err)
 		}
 	}

@@ -1,0 +1,20 @@
+id: EVD-REQ-LATE-DEADLINE-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-LATE-DEADLINE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-16T00:36:47Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LATE-DEADLINE-001.C1","synthesised_at":"2026-12-16T00:36:47.94788Z","entries":[{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"partial","breakdown":[{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C1","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C2","state":"satisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C3","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C4","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C5","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C6","state":"satisfied"}],"status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  The running loop starts a load already past its latest start at once (positive), holds a load back two seconds before the latest start (near-miss) and draws the maximum five seconds after it (boundary), through the decision boundary in virtual time. Judged by a blind refute pass against the verification-through-behaviour rule.
+links:
+  - target: REQ-LATE-DEADLINE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
