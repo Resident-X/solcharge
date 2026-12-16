@@ -91,8 +91,11 @@ second, in the progress unit the profile declares); it has no default.
 
 `schema/solcharge.schema.json` and `schema/device-profile.schema.json` are JSON Schemas of the configuration and of
 the profile format, for an editor, a configuration interface or an assistant that holds only the release to check what
-it writes. They state the shape of each item; the validate command is the authority, because it also judges values
-against each other.
+it writes. They state the shape of each item and the sections and items that must be there; the validate command is the authority,
+because it also judges values against each other (a minimum below its maximum, the minimum on and off times of an on/off
+device, a role for each value the declaration says the device reports, a hard limit within what the device draws), which
+a schema does not state. A document the schema admits can still be refused by validate; one the schema refuses for its
+shape is always refused.
 
 ## 2. Check it: `validate`
 

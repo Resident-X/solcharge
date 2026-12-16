@@ -212,7 +212,9 @@ func readProfile(r *reader, b []byte, name string) *profile {
 	}
 	top := r.section(root, root, "", profileKeys)
 	d := readProfileDeclaration(top.sub("declaration", declarationKeys), name)
-	roles := readRoles(top.sub("roles", profileRoleKeys()), d)
+	// A role is not refused for what a declaration item that was itself
+	// refused would have said.
+	roles := readRoles(top.sub("roles", profileRoleKeys()), d, !r.clean("declaration.progress_unit"))
 	return &profile{name: name, decl: d, roles: roles}
 }
 
@@ -285,12 +287,95 @@ func readProfileDeclaration(s *section, name string) device.Declaration {
 	d.AlwaysAvailable, _ = s.flag("always_available")
 	d.Alternative, _ = s.flag("alternative")
 	d.Variants = readProfileVariants(s)
-	if s.r.clean("declaration") {
-		for _, item := range d.Missing() {
-			s.r.add(s.at, "declaration", "the declaration lacks %s", item)
+	// Every missing item is named beside the values refused, except one whose
+	// own value was refused, which is already reported where it is.
+	var lacks []string
+	for _, item := range d.Missing() {
+		if !s.itemRefused(item, d) {
+			lacks = append(lacks, item)
 		}
 	}
+	for _, item := range lacks {
+		s.r.add(s.at, "declaration", "the declaration lacks %s", item)
+	}
 	return d
+}
+
+// itemRefused reports whether a problem was already found with the value the
+// completeness item d.Missing names, so the item is not reported twice. A
+// declaration that is not a set of items at all refuses every item.
+func (s *section) itemRefused(item string, d device.Declaration) bool {
+	for _, p := range s.r.problems {
+		if p.Path == s.path {
+			return true
+		}
+	}
+	has := func(prefixes ...string) bool {
+		for _, p := range prefixes {
+			if strings.HasPrefix(item, p) {
+				return true
+			}
+		}
+		return false
+	}
+	keys := func(ks ...string) bool {
+		for _, k := range ks {
+			if !s.r.clean(join(s.path, k)) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("control shape"):
+		return keys("shape")
+	case has("command unit"):
+		return keys("unit")
+	case has("commandable range"):
+		return keys("min", "max")
+	case has("an on draw"):
+		return keys("shape", "unit", "min", "max")
+	case has("resolution"):
+		return keys("resolution")
+	case has("response time"):
+		return keys("response_time")
+	case has("device protections"), has("minimum on time"), has("minimum off time"):
+		return keys("protections")
+	case has("device fail-safe"):
+		return keys("fail_safe")
+	case has("how soon"):
+		return keys("fail_safe.after")
+	case has("the most the device"):
+		return keys("fail_safe.max_level")
+	case has("a progress unit"):
+		return keys("progress_unit")
+	case has("reported state "):
+		for _, sr := range stateRoles {
+			if item == "reported state "+sr.report {
+				return keys("reports." + sr.role)
+			}
+		}
+	case has("reported measurement "):
+		for _, mr := range measureRoles {
+			if item == "reported measurement "+mr.report {
+				return keys("reports." + mr.role)
+			}
+		}
+	case has("variant "):
+		// A variant's items are skipped when that variant had a refused value.
+		for i, v := range d.Variants {
+			name := v.Name
+			if name == "" {
+				name = fmt.Sprint(i)
+			}
+			if strings.HasPrefix(item, "variant "+name+" ") {
+				return !s.r.clean(fmt.Sprintf("%s.variants[%d]", s.path, i))
+			}
+		}
+	case has("variants"):
+		return keys("variants")
+	}
+	return false
 }
 
 // readProfileVariants reads the declaration's variants.
@@ -320,7 +405,7 @@ func readProfileVariants(s *section) []device.Variant {
 // lacks one its declaration needs: the command, every state or measurement the
 // declaration says the device reports, the progress where it reports any, and
 // the fail-safe refresh where the declared fail-safe has a lapse.
-func readRoles(s *section, d device.Declaration) map[string]Role {
+func readRoles(s *section, d device.Declaration, progressUnitRefused bool) map[string]Role {
 	roles := map[string]Role{}
 	need := func(role, why string, needed bool) bool {
 		if s.has(role) {
@@ -375,9 +460,13 @@ func readRoles(s *section, d device.Declaration) map[string]Role {
 		role.Scale = readScale(rs)
 		roles[mr.role] = role
 	}
-	if d.ReportsProgress() {
+	// A refused progress unit leaves unknown whether the device reports
+	// progress, so the role is neither required nor refused then.
+	switch {
+	case progressUnitRefused:
+	case d.ReportsProgress():
 		need("progress", "the declaration says the device reports progress, so the profile must say where it is found", true)
-	} else if s.has("progress") {
+	case s.has("progress"):
 		s.r.add(s.vals["progress"], join(s.path, "progress"), "the declaration states no progress unit, so the device reports no progress and this role has no place")
 	}
 	if s.has("progress") {
@@ -396,7 +485,7 @@ func readRoles(s *section, d device.Declaration) map[string]Role {
 					rs.missing(k.key, "what is sent to command a device of the on/off shape "+strings.TrimSuffix(k.key, "_payload"))
 				}
 			}
-		} else {
+		} else if d.Shape == device.Continuous {
 			for _, k := range []string{"on_payload", "off_payload"} {
 				if rs.has(k) {
 					rs.r.add(rs.vals[k], join(rs.path, k), "applies only to a device of the on/off shape; this one is commanded at a level")

@@ -160,6 +160,7 @@
         "max",
         "resolution",
         "response_time",
+        "protections",
         "fail_safe",
         "reports",
         "variants"
@@ -175,7 +176,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -203,7 +205,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -231,7 +234,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -259,7 +263,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -287,7 +292,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -315,7 +321,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -342,7 +349,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -370,7 +378,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -391,7 +400,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "field": {
               "type": "string",
@@ -420,7 +430,8 @@
           "properties": {
             "topic": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
             },
             "payload": {
               "type": "string",
@@ -432,7 +443,10 @@
             "payload"
           ]
         }
-      }
+      },
+      "required": [
+        "command"
+      ]
     }
   },
   "required": [

@@ -781,12 +781,17 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 	if l.FailSafeConfirmTime, ok = s.duration("fail_safe_confirm_time", false); !ok && !s.has("fail_safe_confirm_time") {
 		s.missing("fail_safe_confirm_time", "the time allowed to confirm the load's device fail-safe"+noDefault)
 	}
-	decl, known, prof := f.readDeclaration(s, reg)
+	decl, known, prof, selects := f.readDeclaration(s, reg)
 	l.Declaration = decl
-	if prof != nil {
-		l.Profile = s.vals["profile"].Value
-		l.BaseTopic = readBaseTopic(s)
-		l.Roles = prof.resolve(l.BaseTopic)
+	if selects {
+		// A refused profile is reported where it is read; the load that
+		// selects it is not refused again for it.
+		base := readBaseTopic(s)
+		if prof != nil {
+			l.Profile = s.vals["profile"].Value
+			l.BaseTopic = base
+			l.Roles = prof.resolve(base)
+		}
 	} else if s.has("base_topic") {
 		s.r.add(s.keys["base_topic"], join(s.path, "base_topic"), "applies only to a load that selects a device profile")
 	}
@@ -883,33 +888,33 @@ func (f *file) checkLooser(s *section, l Load) {
 // compiled driver it names by type, or that of the profile it selects by
 // profile name. A profile the configuration names but that is refused is
 // reported where it is read, so the load is not refused again for it.
-func (f *file) readDeclaration(s *section, reg *device.Registry) (device.Declaration, bool, *profile) {
+func (f *file) readDeclaration(s *section, reg *device.Registry) (decl device.Declaration, known bool, prof *profile, selects bool) {
 	if !s.has("profile") {
 		if t, ok := s.text("type"); ok {
 			if _, named := f.profiles[t]; named {
 				s.r.add(s.vals["type"], join(s.path, "type"), "%q is a device profile; select it with profile: %s", t, t)
-				return device.Declaration{}, false, nil
+				return device.Declaration{}, false, nil, true
 			}
 		}
 		d, ok := readType(s, reg)
-		return d, ok, nil
+		return d, ok, nil, false
 	}
 	if s.has("type") {
 		s.r.add(s.keys["type"], join(s.path, "type"), "a load names a device type or selects a profile, not both")
 	}
 	name, ok := s.text("profile")
 	if !ok {
-		return device.Declaration{}, false, nil
+		return device.Declaration{}, false, nil, true
 	}
 	p, named := f.profiles[name]
 	switch {
 	case !named:
 		s.r.add(s.vals["profile"], join(s.path, "profile"), "no profile file is given for %q; the profiles the file names are %s", name, f.profileNames())
-		return device.Declaration{}, false, nil
+		return device.Declaration{}, false, nil, true
 	case p == nil:
-		return device.Declaration{}, false, nil
+		return device.Declaration{}, false, nil, true
 	}
-	return p.decl, true, p
+	return p.decl, true, p, true
 }
 
 // profileNames lists the profiles the file names, for a report.
