@@ -10,7 +10,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/load"
 )
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C1, REQ-DEVICE-PROFILE-001.C1: a load described
+// REQ-DEVICE-PROFILE-001.C1: a load described
 // only by a profile no code names is read from the device's own topics and
 // commanded as the profile says, for a continuous load and for an on/off load
 // alike, through the load interface and the one gate, in virtual time.

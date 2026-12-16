@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C5, REQ-COMMISSIONING-VALIDITY-001.C2,
+// REQ-COMMISSIONING-VALIDITY-001.C2,
 // REQ-LINK-ESTABLISHMENT-001.C4: an identity of either kind, the identity
 // role's value or the fallback of the profile's name with the base topic, is
 // reported only once a message that is not a replay has arrived since the
@@ -82,7 +82,7 @@ func TestAnIdentityIsNeverCarriedAcrossAnEstablishment(t *testing.T) {
 	})
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C5, REQ-COMMISSIONING-VALIDITY-001.C2: a fresh
+// REQ-COMMISSIONING-VALIDITY-001.C2: a fresh
 // message on the identity topic that cannot be read as text leaves no identity
 // held, so a unit swapped without a link break is not taken for the one before.
 func TestAnUnreadableFreshIdentityClearsTheHeldOne(t *testing.T) {

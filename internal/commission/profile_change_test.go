@@ -28,7 +28,7 @@ func entryOf(p *commission.Profile) commission.Entry {
 	return commission.Entry{Declared: commission.Declared{Min: 1000, Max: 5000, Resolution: 100}, Profile: p}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C4, REQ-COMMISSIONING-VALIDITY-001.C2: an edit to
+// REQ-COMMISSIONING-VALIDITY-001.C2: an edit to
 // a profile that only tightens its declaration keeps a pass, and any other edit
 // to what the profile says withdraws it, the reason naming the profile.
 func TestProfileEditsWithdrawAPassUnlessTheyOnlyTightenTheDeclaration(t *testing.T) {

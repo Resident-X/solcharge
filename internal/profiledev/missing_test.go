@@ -33,7 +33,7 @@ func named(rep load.Report, kind load.ConditionKind, load, role, topic string) b
 	return false
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C2, REQ-DEVICE-PROFILE-001.C5: a value the
+// REQ-DEVICE-PROFILE-001.C5: a value the
 // profile locates that is absent, of the wrong type, unmapped or outside its
 // plausible range is missing, and reported naming the load, the role and the
 // topic; an interpretable value at the edge of its range is not missing, and the
@@ -109,7 +109,7 @@ func TestARetainedValueDoesNotEndAMissingCondition(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C2: a load with a value missing is not started or
+// REQ-DEVICE-PROFILE-001.C5: a load with a value missing is not started or
 // raised on it, and falls to its floor while it stays missing: through the
 // gate, with the load running, never a level above the floor reaches the
 // device; a command to stop still does.
@@ -178,7 +178,7 @@ func TestAMissingValueHoldsALoadAtItsFloor(t *testing.T) {
 	})
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C2: a decision judges the one snapshot of readings
+// REQ-DEVICE-PROFILE-001.C5: a decision judges the one snapshot of readings
 // taken for it, so a value arriving mid-decision counts from the next.
 func TestAValueArrivingMidDecisionCountsFromTheNext(t *testing.T) {
 	r := ready(t)

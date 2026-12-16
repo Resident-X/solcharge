@@ -392,7 +392,7 @@ func scenario(t *testing.T, edit func(profileSite) profileSite, o ctlOpts, ids m
 
 const profileChanged = "its configuration changed since it was commissioned: the device profile it selects changed"
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C4, REQ-COMMISSIONING-VALIDITY-001.C2,
+// REQ-COMMISSIONING-VALIDITY-001.C2,
 // REQ-DEVICE-PROFILE-001.C1: through the control mode started on a state record
 // holding the passes of three loads, two serving one profile and a third
 // another, an edit to the profile is a change to every load that selects it.
@@ -421,7 +421,7 @@ func TestEditToWhereAValueIsFoundWithdrawsEveryPassOfTheLoadsThatSelectTheProfil
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C4: every other kind of edit to what the profile
+// REQ-COMMISSIONING-VALIDITY-001.C2: every other kind of edit to what the profile
 // says withdraws the passes too.
 func TestEditToWhatAProfileSaysOtherThanTighteningItsDeclarationWithdrawsThePasses(t *testing.T) {
 	slow(t)
@@ -448,7 +448,7 @@ func TestEditToWhatAProfileSaysOtherThanTighteningItsDeclarationWithdrawsThePass
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C4: an edit that only tightens the declaration
+// REQ-COMMISSIONING-VALIDITY-001.C2: an edit that only tightens the declaration
 // (a shorter fail-safe time, a longer protection), and an edit that leaves the
 // profile's content unchanged (a comment), keep every pass.
 func TestEditThatOnlyTightensTheDeclarationOrLeavesItsContentKeepsThePasses(t *testing.T) {
@@ -480,7 +480,7 @@ func TestEditThatOnlyTightensTheDeclarationOrLeavesItsContentKeepsThePasses(t *t
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C5, REQ-COMMISSIONING-VALIDITY-001.C2: a load
+// REQ-COMMISSIONING-VALIDITY-001.C2: a load
 // whose profile declares an identity role reports what the device reports
 // there: a different serial withdraws the pass, the same one keeps it, and two
 // loads sharing the profile at different base topics are covered or withdrawn on
@@ -532,7 +532,7 @@ func TestCoverageNamesAnIdentityThatIsNotTheCommissionedOne(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C5: a profile with no identity role gives its
+// REQ-COMMISSIONING-VALIDITY-001.C2: a profile with no identity role gives its
 // name with the load's base topic, so a pass earned under it is kept; two loads
 // sharing such a profile at different base topics are judged on their own.
 func TestAProfileWithoutAnIdentityRoleReportsItsNameWithTheBaseTopic(t *testing.T) {
@@ -573,7 +573,7 @@ func TestAProfileWithoutAnIdentityRoleReportsItsNameWithTheBaseTopic(t *testing.
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C5, REQ-COMMISSIONING-VALIDITY-001.C2: a load
+// REQ-COMMISSIONING-VALIDITY-001.C2: a load
 // that is read live in every other role but whose identity role is only
 // replayed or never heard is uncovered and never started, without the load being
 // unreadable.
@@ -595,7 +595,7 @@ func TestAnIdentityRoleHeardOnlyAsAReplayLeavesTheLoadUncovered(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C5: until a message that is not a replay has
+// REQ-COMMISSIONING-VALIDITY-001.C2: until a message that is not a replay has
 // arrived since the establishment began, the load has no identity and is
 // uncovered, as for any load; so is one that only hears the broker's retained
 // messages.

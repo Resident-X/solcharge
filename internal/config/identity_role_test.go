@@ -35,7 +35,7 @@ func identityLoad(t *testing.T, old, to string) (Load, error) {
 	return inst.Loads()[0], nil
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C5, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES: the
+// DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES: the
 // identity role is parsed like the other roles, with the load's base topic
 // joined in front, and checked like them; a profile without it stays valid.
 func TestIdentityRoleIsParsedCheckedAndOptional(t *testing.T) {

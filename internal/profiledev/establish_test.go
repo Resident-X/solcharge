@@ -40,7 +40,7 @@ func (r *rig) readable(base string) {
 	r.msg(base+"power", `{"p":0}`)
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C3, REQ-LINK-ESTABLISHMENT-001.C2: a load whose
+// REQ-LINK-ESTABLISHMENT-001.C2: a load whose
 // fail-safe is not confirmed armed for the current establishment is commanded at
 // no more than its floor, off for an on/off load; it is confirmed by an armed
 // report that is not a replay and arrives after the establishment began,
@@ -125,7 +125,7 @@ func TestAnArmedReportBeforeTheRefreshWasSentDoesNotConfirm(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C3: the fail-safe not confirmed is reported once
+// REQ-LINK-ESTABLISHMENT-001.C3: the fail-safe not confirmed is reported once
 // the configured time to confirm has passed, and not before; the refresh is
 // repeated at half the device's lapse, stops while the commissioning handle
 // stops it, and resumes.
@@ -187,7 +187,7 @@ func TestADeviceThatCannotReportItsFailSafeIsHeldAtItsFloor(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C3, REQ-LINK-ESTABLISHMENT-001.C3: every
+// REQ-LINK-ESTABLISHMENT-001.C3: every
 // interruption of the path is a new establishment: a connection of the broker
 // link, the device's availability going unavailable and then available, the
 // load lost and then reporting again, and a not-armed report. Each gives a
@@ -294,7 +294,7 @@ func TestACommandJudgedBeforeAnInterruptionIsNotSentAfterIt(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-PROFILE-ADAPTER.C3, REQ-LINK-ESTABLISHMENT-001.C1: a load whose
+// REQ-LINK-ESTABLISHMENT-001.C1: a load whose
 // state or own draw cannot be read, on the current establishment, is reported
 // and not commanded at all, and is commanded again once each has been read.
 func TestAnUnreadableLoadIsReportedAndNotCommanded(t *testing.T) {
