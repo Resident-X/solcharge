@@ -30,3 +30,7 @@ links:
     type: targets
   - target: REQ-HA-UNAVAILABLE-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-reviewer-review-brief (claude-opus-5-5)
+  fingerprint: 0320c5896dea575e702fcb57a2be3f224af8104a608aff2214321ce6e5417032
+  gating_profile: ""
