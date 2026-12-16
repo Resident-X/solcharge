@@ -172,11 +172,14 @@ func TestShareVerdictJudgesSplitAtToleranceAndCountsRotation(t *testing.T) {
 	}
 }
 
+// prioPeriod is the priority sustained period the unit traces are judged by.
+const prioPeriod = 100 * time.Second
+
 // priorityTrace is a heater ranking above a car with a minimum power, over n
 // ticks of the given surplus with the heater drawing h and the car c.
 func priorityTrace(n, surplus, h, c int, mod func(*scenariorun.MultiTrace)) scenariorun.MultiTrace {
 	tr := scenariorun.MultiTrace{Loads: []scenariorun.LoadFacts{heaterFacts(0, 0, 0, 0), chargerFacts("car")},
-		Interval: sec(10), Allow: sec(100), Start: at(0), End: at(n * 10), Commands: map[string][]scenariorun.Command{},
+		Interval: sec(10), ExportMarginW: 100, WaitFloor: sec(40), Start: at(0), End: at(n * 10), Commands: map[string][]scenariorun.Command{},
 		Demands: []scenariorun.DemandFacts{
 			{Demand: scenario.Demand{Load: "heater", Name: "water", Allowance: scenario.SurplusOnly}, Rank: 1},
 			{Demand: scenario.Demand{Load: "car", Name: "day", Allowance: scenario.MinimumPower, MinW: 1380}, Rank: 2}}}
@@ -207,7 +210,8 @@ func TestPriorityVerdictJudgesEachConditionAndTheAllowance(t *testing.T) {
 		{"the lower load takes surplus the higher could have", 11, 5000, 0, 3000, nil, 1},
 		{"for exactly the allowance", 10, 5000, 0, 3000, nil, 0},
 		{"the lower load draws only its guaranteed draw", 30, 5000, 0, 1380, nil, 0},
-		{"the surplus does not cover the higher load beside the guarantee", 30, 3300, 0, 3000, nil, 0},
+		{"the surplus is one watt under the start need beside the guarantee and margin", 30, 3479, 0, 3000, nil, 0},
+		{"the surplus is exactly the start need", 11, 3480, 0, 3000, nil, 1},
 		{"the higher load is at its ceiling", 30, 5000, 2000, 3000, nil, 0},
 		{"the higher load is not available", 30, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
 			for i := range tr.Ticks {
@@ -231,12 +235,12 @@ func TestPriorityVerdictJudgesEachConditionAndTheAllowance(t *testing.T) {
 		}, 0},
 	}
 	for _, c := range cases {
-		got := bench.JudgePriority(priorityTrace(c.n, c.s, c.h, c.c, c.mod))
+		got := bench.JudgePriority(priorityTrace(c.n, c.s, c.h, c.c, c.mod), prioPeriod)
 		if len(got) != c.want {
 			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
 		}
 	}
-	w := bench.JudgePriority(priorityTrace(11, 5000, 0, 3000, nil))[0].Words()
+	w := bench.JudgePriority(priorityTrace(11, 5000, 0, 3000, nil), prioPeriod)[0].Words()
 	for _, s := range []string{"car/day", "heater/water", "ranks higher", "00:00:10", "allowed 1m40s"} {
 		if !strings.Contains(w, s) {
 			t.Errorf("the violation reads %q, lacks %q", w, s)
@@ -244,29 +248,52 @@ func TestPriorityVerdictJudgesEachConditionAndTheAllowance(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: the allowance is the sum of the configured
-// waits and the higher load's fail-safe confirmation time, so a stretch just
-// inside it passes and one just beyond it fails; a protection hold that is the
-// declared minimum off time or the system's own minimum off hold excludes the
-// higher load, just inside it and not beyond it; a starvation of 40 minutes
-// fails whatever the allowance.
-func TestPriorityAllowanceAndHoldFollowTheConfiguredWaits(t *testing.T) {
-	// 10 s ticks; Allow 100 s plus a 90 s fail-safe confirmation is 190 s
-	confirm := func(tr *scenariorun.MultiTrace) { tr.Loads[0].FailSafeConfirm = sec(90) }
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: a stretch is judged against the
+// configured priority sustained period alone: exactly the period and one tick
+// under it pass, one tick beyond it fails, a 40-minute starvation fails under
+// the default period, and a period not above the configured waits is refused;
+// a protection hold that is the declared minimum off time or the system's own
+// minimum off hold excludes the higher load, just inside it and not beyond it.
+func TestPriorityPeriodIsTheOnlyAllowanceAndHoldFollowTheConfiguredWaits(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		n    int
-		mod  func(*scenariorun.MultiTrace)
 		want int
 	}{
-		{"a stretch exactly the allowance and confirmation time", 19, confirm, 0},
-		{"a stretch one tick beyond it", 20, confirm, 1},
-		{"without the confirmation time the same stretch fails", 19, nil, 1},
-		{"a 40-minute starvation", 240, confirm, 1},
+		{"a stretch one tick under the period", 9, 0},
+		{"a stretch exactly the period", 10, 0},
+		{"a stretch one tick beyond the period", 11, 1},
 	} {
-		if got := bench.JudgePriority(priorityTrace(c.n, 5000, 0, 3000, c.mod)); len(got) != c.want {
+		if got := bench.JudgePriority(priorityTrace(c.n, 5000, 0, 3000, nil), prioPeriod); len(got) != c.want {
 			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
 		}
+	}
+	// a 40-minute starvation fails the default 15-minute period; 15 minutes passes
+	def := bench.DefaultConfig().PrioritySustained
+	if got := bench.JudgePriority(priorityTrace(240, 5000, 0, 3000, nil), def); len(got) != 1 {
+		t.Errorf("a 40-minute starvation: %d violations %v, want 1", len(got), got)
+	}
+	if got := bench.JudgePriority(priorityTrace(90, 5000, 0, 3000, nil), def); len(got) != 0 {
+		t.Errorf("a stretch of exactly the default period: %d violations %v, want 0", len(got), got)
+	}
+	// a period not above the waits is refused, one tick above is accepted
+	tr := priorityTrace(11, 5000, 0, 3000, nil)
+	if bench.PriorityPeriodError(tr, tr.WaitFloor) == nil || bench.PriorityPeriodError(tr, tr.WaitFloor+sec(10)) != nil {
+		t.Errorf("the period at the configured wait sum is not refused, or one tick above it is")
+	}
+	cfg := bench.DefaultConfig()
+	cfg.PrioritySustained = tr.WaitFloor
+	if v := bench.JudgeMulti(tr, cfg); v.PriorityViolations == 0 || !strings.Contains(v.Findings[0].Words, "must exceed") {
+		t.Errorf("the verdict does not refuse a period at the wait sum: %+v", v.Findings)
+	}
+	// the recorded reason is printed beside a violation and never excuses one
+	rs := priorityTrace(11, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
+		for i := range tr.Ticks {
+			tr.Ticks[i].Loads[0].Reason = "sustaining the start"
+		}
+	})
+	if got := bench.JudgePriority(rs, prioPeriod); len(got) != 1 || !strings.Contains(got[0].Words(), "sustaining the start") {
+		t.Errorf("the recorded reason is not reported beside the violation: %v", got)
 	}
 	// the heater stopped at 100 s into the run: ticks at 110..: the higher load
 	// is held until the longer of its declared off time and the system's hold
@@ -285,7 +312,7 @@ func TestPriorityAllowanceAndHoldFollowTheConfiguredWaits(t *testing.T) {
 			tr.Loads[0].MinOff, tr.Loads[0].MinOffHold = c.minOff, c.hold
 			tr.Commands["heater"] = cmds(-100, 2000, -50, 0)
 		})
-		if got := bench.JudgePriority(tr); len(got) != c.want {
+		if got := bench.JudgePriority(tr, prioPeriod); len(got) != c.want {
 			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
 		}
 	}
@@ -304,15 +331,15 @@ func TestPriorityDeclaredOffHoldCountsFromTheStartOfTheDay(t *testing.T) {
 		want         int
 	}{
 		{"a declared off time covering the whole stretch", sec(400), 0, 30, 0},
-		{"a declared off time leaving a stretch one tick over the allowance", sec(200), 0, 30, 1},
-		{"a declared off time leaving a stretch exactly the allowance", sec(210), 0, 30, 0},
+		{"a declared off time leaving a stretch one tick over the period", sec(200), 0, 30, 1},
+		{"a declared off time leaving a stretch exactly the period", sec(210), 0, 30, 0},
 		{"a system hold alone does not hold a load that never ran", 0, sec(400), 30, 1},
 		{"a system hold beside a short declared off time does not either", sec(30), sec(400), 30, 1},
 	} {
 		tr := priorityTrace(c.n, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
 			tr.Loads[0].MinOff, tr.Loads[0].MinOffHold = c.minOff, c.hold
 		})
-		if got := bench.JudgePriority(tr); len(got) != c.want {
+		if got := bench.JudgePriority(tr, prioPeriod); len(got) != c.want {
 			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
 		}
 	}
@@ -526,7 +553,7 @@ func TestGeneratedDaysServeDemandsInPriorityOrder(t *testing.T) {
 		from, to time.Duration
 	}{{"multi-share-by-weight/1", 10 * time.Hour, 12 * time.Hour}, {"multi-grid-first/1", 10 * time.Hour, 14 * time.Hour},
 		{"multi-onoff-protections/1", 9 * time.Hour, 13 * time.Hour}, {"multi-onoff-protections/2", 9 * time.Hour, 13 * time.Hour}} {
-		if v := bench.JudgePriority(generated(t, c.id, c.from, c.to)); len(v) != 0 {
+		if v := bench.JudgePriority(generated(t, c.id, c.from, c.to), bench.DefaultConfig().PrioritySustained); len(v) != 0 {
 			t.Errorf("%s: %v", c.id, v)
 		}
 	}

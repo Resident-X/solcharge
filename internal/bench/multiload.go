@@ -66,12 +66,19 @@ func JudgeMulti(tr scenariorun.MultiTrace, c Config) MultiVerdict {
 	v := MultiVerdict{Scenario: tr.ID}
 	add := func(fs ...Finding) { v.Findings = append(v.Findings, fs...) }
 
-	pv := JudgePriority(tr)
-	v.PriorityViolations = len(pv)
+	var pv []PriorityViolation
+	if err := PriorityPeriodError(tr, c.PrioritySustained); err != nil {
+		v.PriorityViolations++
+		add(Finding{"priority", true, err.Error()})
+		pv = nil
+	} else {
+		pv = JudgePriority(tr, c.PrioritySustained)
+	}
+	v.PriorityViolations += len(pv)
 	for _, p := range pv {
 		add(Finding{"priority", true, p.Words()})
 	}
-	if len(pv) == 0 && len(tr.Demands) > 1 {
+	if v.PriorityViolations == 0 && len(tr.Demands) > 1 {
 		add(Finding{"priority", false, "demands were served in priority order: no lower-ranked load drew beyond its guaranteed draw while a higher-ranked demand could have taken the surplus"})
 	}
 
@@ -148,18 +155,35 @@ func MultiText(vs []MultiVerdict) string {
 
 // PriorityViolation is a stretch in which a lower-ranked demand's load drew
 // beyond its guaranteed draw while a higher-ranked demand was active, its load
-// available, unmet, below its ceiling and outside a protection hold, for
-// longer than the allowance.
+// available, unmet, below its ceiling and outside a protection hold, and
+// served or offered surplus that covered its start need, for longer than the
+// configured priority sustained period. Reason is the core's recorded reason
+// for the higher load at the start of the stretch, for diagnosis only.
 type PriorityViolation struct {
 	Higher, Lower string // "load/demand"
 	From, To      time.Time
 	Allow         time.Duration
+	Reason        string
+}
+
+// PriorityPeriodError refuses a priority sustained period that does not exceed
+// twice the sum of the configured waits the core imposes on a start, as the
+// core's waits and one reset of each would then be judged.
+func PriorityPeriodError(tr scenariorun.MultiTrace, period time.Duration) error {
+	if period <= tr.WaitFloor {
+		return fmt.Errorf("the priority sustained period %s must exceed twice the sum of the configured start, give-way, response and fail-safe confirmation waits, %s", period, tr.WaitFloor)
+	}
+	return nil
 }
 
 // Words is the violation in plain words.
 func (p PriorityViolation) Words() string {
-	return fmt.Sprintf("priority order broken: %s drew beyond its guaranteed draw from %s to %s while %s, which ranks higher, was available, unmet and could have taken the surplus (allowed %s)",
+	w := fmt.Sprintf("priority order broken: %s drew beyond its guaranteed draw from %s to %s while %s, which ranks higher, was available, unmet and could have taken the surplus (allowed %s)",
 		p.Lower, p.From.Format("15:04:05"), p.To.Format("15:04:05"), p.Higher, p.Allow)
+	if p.Reason != "" {
+		w += "; the core recorded: " + p.Reason
+	}
+	return w
 }
 
 func (t tracer) loadIndex(name string) int {
@@ -271,8 +295,10 @@ func (t tracer) inHold(l scenariorun.LoadFacts, at time.Time) bool {
 // beyond its guaranteed draw while a higher-ranked demand's load was available,
 // its demand unmet, the load below its ceiling and outside a protection hold,
 // and could have been served (it ran, or the surplus covered its lowest draw),
-// for longer than the trace's allowance.
-func JudgePriority(tr scenariorun.MultiTrace) []PriorityViolation {
+// for longer than the priority sustained period. The verdict is judged from
+// readings, configuration and commands alone: the core's recorded reason is
+// carried beside a violation and never excuses one.
+func JudgePriority(tr scenariorun.MultiTrace, period time.Duration) []PriorityViolation {
 	t := tracer{tr}
 	var out []PriorityViolation
 	for _, h := range tr.Demands {
@@ -286,11 +312,10 @@ func JudgePriority(tr scenariorun.MultiTrace) []PriorityViolation {
 			}
 			hd, ld := t.delivered(hi), t.delivered(li)
 			var from, last time.Time
-			// the higher load's own fail-safe confirmation may delay its start
-			allow := tr.Allow + tr.Loads[hi].FailSafeConfirm
+			var reason string
 			flush := func() {
-				if !from.IsZero() && last.Sub(from)+tr.Interval > allow {
-					out = append(out, PriorityViolation{Higher: h.Load + "/" + h.Name, Lower: l.Load + "/" + l.Name, From: from, To: last, Allow: allow})
+				if !from.IsZero() && last.Sub(from)+tr.Interval > period {
+					out = append(out, PriorityViolation{Higher: h.Load + "/" + h.Name, Lower: l.Load + "/" + l.Name, From: from, To: last, Allow: period, Reason: reason})
 				}
 				from = time.Time{}
 			}
@@ -302,11 +327,11 @@ func JudgePriority(tr scenariorun.MultiTrace) []PriorityViolation {
 				over := ll.DrawW > t.guaranteed(l, lf, k.At, lUnmet)+ceilingSlackW
 				// the lower demand's guaranteed draw is served from surplus first, so
 				// the higher load could start only on what is left of it
-				could := hl.DrawW > 0 || k.SurplusW >= hf.FloorW+t.guaranteed(l, lf, k.At, lUnmet)
+				could := hl.DrawW > 0 || k.SurplusW >= hf.FloorW+tr.ExportMarginW+t.guaranteed(l, lf, k.At, lUnmet)
 				active := hl.Available && hUnmet && hl.DrawW < ceiling(h, hf)-ceilingSlackW && !t.inHold(hf, k.At) && could
 				if ll.Available && over && active {
 					if from.IsZero() {
-						from = k.At
+						from, reason = k.At, hl.Reason
 					}
 					last = k.At
 				} else {

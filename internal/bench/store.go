@@ -102,6 +102,7 @@ func ReadConfig(path string) (Config, error) {
 		RatioMax         *float64           `json:"ratio_max"`
 		RatioStep        *float64           `json:"ratio_step"`
 		ShareTolerance   *float64           `json:"share_tolerance"`
+		PriorityS        *float64           `json:"priority_sustained_s"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -113,6 +114,9 @@ func ReadConfig(path string) (Config, error) {
 		if v != nil {
 			*p = *v
 		}
+	}
+	if in.PriorityS != nil {
+		c.PrioritySustained = time.Duration(*in.PriorityS * float64(time.Second))
 	}
 	for n, t := range in.Tolerance {
 		c.Tolerance[n] = t

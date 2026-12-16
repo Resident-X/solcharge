@@ -11,6 +11,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
 )
@@ -105,6 +106,11 @@ type Config struct {
 	// surplus may differ from its configured weights, as a share of the spare
 	// (SOL-MULTI-LOAD-BENCH-SCENARIOS): 0.1 is ten points.
 	ShareTolerance float64
+	// PrioritySustained is how long a lower-ranked load may keep a higher-ranked
+	// demand unserved before the priority verdict counts it a violation
+	// (OBL-OBJECTIVE-001.C5). It must exceed twice the sum of the configured
+	// waits the core imposes on a start, which the multi-load verdict checks.
+	PrioritySustained time.Duration
 }
 
 // DefaultConfig is the benchmark's built-in configuration: the reference
@@ -120,7 +126,7 @@ func DefaultConfig() Config {
 		Tolerance:        map[string]float64{Unintended: 200, Intended: 200, Solar: 200, Missed: 200, NetCost: 0.05},
 		ReferenceSolarWh: 20000,
 		RatioMin:         2, RatioMax: 12, RatioStep: 2,
-		ShareTolerance: 0.1}
+		ShareTolerance: 0.1, PrioritySustained: 15 * time.Minute}
 }
 
 // Validate names every problem with the configuration.
@@ -147,6 +153,9 @@ func (c Config) Validate() error {
 	}
 	if !(c.ShareTolerance > 0) || c.ShareTolerance >= 1 {
 		p = append(p, "the share tolerance must be above zero and below one")
+	}
+	if !(c.PrioritySustained > 0) {
+		p = append(p, "the priority sustained period must be above zero")
 	}
 	if len(p) > 0 {
 		return fmt.Errorf("benchmark configuration: %s", strings.Join(p, "; "))

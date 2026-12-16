@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -67,6 +68,9 @@ type DemandFacts struct {
 type LoadTick struct {
 	DrawW     float64
 	Available bool
+	// Reason is the core's recorded reason for the load at this tick, in plain
+	// words. It is for diagnosing a verdict and never decides one.
+	Reason string
 }
 
 // Tick is the site at one meter delivery: the surplus the loads could share
@@ -110,13 +114,19 @@ type MultiTrace struct {
 	Commands   map[string][]Command
 	Deadlines  []DeadlineOutcome
 	Start, End time.Time
-	// Interval is the spacing of the ticks. Allow is how long a lower-ranked
-	// load may draw beyond its guaranteed draw while a higher-ranked demand is
-	// unmet and could be served, before the higher-ranked load's own fail-safe
-	// confirmation time (LoadFacts.FailSafeConfirm) is added: the configured
-	// start time twice (REQ-GIVE-WAY-001, REQ-START-SUSTAINED-001) and one
-	// change per step (the load's response time and one tick).
+	// Interval is the spacing of the ticks. Allow is how long the shared
+	// surplus may be uncovered by a pair of loads before the share verdict
+	// counts it: the configured start time twice (REQ-GIVE-WAY-001,
+	// REQ-START-SUSTAINED-001) and one change per step (the load's response
+	// time and one tick).
 	Interval, Allow time.Duration
+	// WaitFloor is twice the sum of the configured waits the core imposes on a
+	// start: the start time twice, one change per step twice and the longest
+	// fail-safe confirmation. The priority sustained period must exceed it
+	// (OBL-OBJECTIVE-001.C5). ExportMarginW is the configured export margin a
+	// start needs on top of the load's lowest draw.
+	WaitFloor     time.Duration
+	ExportMarginW float64
 }
 
 // heaterDeclaration is the simulated site's on/off load: a 2000 W heater on
@@ -276,8 +286,17 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 		return Result{}, err
 	}
 	n := &atomic.Int64{}
+	reasons := map[string]string{}
+	var reasonsMu sync.Mutex
 	lp := loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: io.Discard, Passes: passes, StateDir: dir, WriteInterval: time.Minute,
-		MaxUnaccounted: 4, MaxSessions: 3, Steps: func(string) loop.Step { return countStep{n: n} }})
+		MaxUnaccounted: 4, MaxSessions: 3, Steps: func(string) loop.Step { return countStep{n: n} },
+		Observe: func(o loop.Observation) {
+			reasonsMu.Lock()
+			for _, v := range o.Loads {
+				reasons[v.Name] = v.Reason
+			}
+			reasonsMu.Unlock()
+		}})
 
 	for name, vs := range visits {
 		m := sims[name]
@@ -300,7 +319,8 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 	tr := &MultiTrace{ID: sc.ID(), Loads: facts, Start: start, Interval: MeterEvery, Commands: map[string][]Command{},
 		// REQ-GIVE-WAY-001 and REQ-START-SUSTAINED-001: the lower load gives way
 		// after the start time, and the higher load then starts after its own.
-		Allow: 2*inst.Tuning().StartTime + 2*(cfg.Control.ResponseTime+MeterEvery)}
+		Allow: 2*inst.Tuning().StartTime + 2*(cfg.Control.ResponseTime+MeterEvery), ExportMarginW: inst.Tuning().ExportMarginW}
+	var maxConfirm time.Duration
 	for i := range tr.Loads {
 		tr.Loads[i].MinOffHold = inst.Tuning().MinOffHold
 		for _, il := range inst.Loads() {
@@ -308,7 +328,9 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 				tr.Loads[i].FailSafeConfirm = il.FailSafeConfirmTime
 			}
 		}
+		maxConfirm = max(maxConfirm, tr.Loads[i].FailSafeConfirm)
 	}
+	tr.WaitFloor = 2 * (tr.Allow + maxConfirm)
 	rank := 0
 	for i, d := range sc.Demands {
 		if i == 0 || d.Weight == 0 || sc.Demands[i-1].Weight == 0 {
@@ -323,7 +345,9 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 		now := c.Now()
 		k := Tick{At: now, SurplusW: solarW(now) - houseW(now)}
 		for _, name := range names {
-			k.Loads = append(k.Loads, LoadTick{DrawW: sims[name].DrawW(now), Available: sims[name].Report().Available})
+			reasonsMu.Lock()
+			k.Loads = append(k.Loads, LoadTick{DrawW: sims[name].DrawW(now), Available: sims[name].Report().Available, Reason: reasons[name]})
+			reasonsMu.Unlock()
 		}
 		tr.Ticks = append(tr.Ticks, k)
 		if observe != nil {

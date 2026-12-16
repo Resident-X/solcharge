@@ -24,7 +24,7 @@
 // unreadable input or a stale baseline; 2 for bad usage.
 //
 // The configuration file (JSON) may set import_value, export_value, tolerance
-// (per score), reference_solar_wh, the ratio range and share_tolerance, the
+// (per score), reference_solar_wh, the ratio range, share_tolerance and priority_sustained_s, the
 // most a share group's measured split of spare surplus may differ from its
 // weights (default 0.1, ten points). A total's allowance is a
 // score's tolerance scaled by the solar the baseline used on the days the
