@@ -33,6 +33,10 @@ links:
     type: uses-term
   - target: DEF-HARD-LIMIT
     type: uses-term
+brief_confirmation:
+  confirmer: reviewer-brief (claude-sonnet-5-5)
+  fingerprint: 856d24eef149d0eae06513dd1355fc3bca81e97202d710010e8c94246365ffa9
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-FILES.C1
     class: whole-set
