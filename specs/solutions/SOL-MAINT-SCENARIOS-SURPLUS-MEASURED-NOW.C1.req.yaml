@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW.C1
+type: criterion
+title: A load follows the surplus measured now to the configured export margin, proven by scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With a load settled on a measured surplus, the scenarios show through the decision boundary in virtual time: the load is commanded to the surplus less the configured export margin; one step short of that is not commanded; a surplus exactly at the margin boundary is judged as the margin states; no reserve is held for house load that has not occurred; and a rise or fall in house load is followed in the commanded level, each case with its positive, near-miss and boundary at the configured margin.
+links:
+  - target: SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW
+    type: criterion-of

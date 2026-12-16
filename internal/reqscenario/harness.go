@@ -31,7 +31,7 @@
 //	Rig.SiteReplayed(bool)   the site meter's readings arrive marked buffered, retained or replayed
 //	Rig.LoseLink(bool)       the link to the load goes away, so its last report ages
 //	Setup.SiteHardLimitA     the site's hard limit in amps
-//	Setup.SecondLoad         a second continuous load on the same site; Rig.Second() its handle (SilenceMeter, Cap, Ignore, Delivered, Changes, LevelW, DrawW)
+//	Setup.SecondLoad         a second continuous load on the same site, beside a continuous or an on/off first; Rig.Second() its handle (SilenceMeter, Cap, Ignore, Delivered, Changes, LevelW, DrawW, Reason, Params)
 //	Rig.Cap/Refuse/StopByItself/Ignore/SilenceLoadMeter  how the closed-loop load misbehaves
 //	Rig.Restart()            the system restarts; its state is lost or persisted as Setup declares
 //	Rig.StateSaved()         a state record has been written to the installation's declared state directory
@@ -125,8 +125,9 @@ type Setup struct {
 	// either direction.
 	OnDrawW string
 	// SecondLoad adds a second continuous charger on the same site, declared
-	// through the installation beside the first: surplus-only and ranked after
-	// it, with no standing policy of its own. Rig.Second() is its handle; the
+	// through the installation beside the first (a continuous charger, or the
+	// on/off load of Setup.OnOff): surplus-only and ranked after it, with no
+	// standing policy of its own. Rig.Second() is its handle; the
 	// rig's own verbs keep meaning the first load.
 	SecondLoad bool
 	// ImportValue and ExportValue are the installation's value of a
@@ -340,6 +341,10 @@ type Params struct {
 	// SiteLimitW is the site's hard limit in watts at the load's voltage.
 	LossBound  time.Duration
 	SiteLimitW float64
+	// FailSafeTime is how long after its last command a lost load's device
+	// fail-safe takes over; until then the load counts at its last command
+	// or its draw.
+	FailSafeTime time.Duration
 	// MinOn, MinOff, MaxStops and StopPeriod are the load's device
 	// protections as the configuration gives them: it may not be stopped
 	// within MinOn of starting nor started within MinOff of stopping, and

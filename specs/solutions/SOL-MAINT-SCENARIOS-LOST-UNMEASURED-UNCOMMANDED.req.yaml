@@ -3,11 +3,19 @@ type: deliverable
 category: solution
 title: Lost, unmeasured and uncommanded draws are proven by two-load requirement scenarios
 status: active
-version: 1
+version: 4
 text: |
   Proves, from the outside, the control clauses that rest today only on unit tests and need a second load or an uncommanded draw on the site: REQ-LOST-LOAD-001.C2 (the other loads' commanded draws plus a lost load's possible draw stay within the site hard limit, whether or not measurements are available), REQ-NO-OVERSTATED-SURPLUS-001.C1 (a load without a fresh measurement never enlarges another load's raise), and REQ-UNCOMMANDED-DRAW-001.C1 and .C2 (surplus offered falls by the measured draw of a load the system does not command, counted at its measured draw). The work is black-box scenarios on the shared requirement-scenario harness, using its second simulated load, each clause with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
 
   Found by the attestation of OBL-SAFETY-001.C5 and .C8 at the close of the second-load harness build: both are held partial by these clauses alone.
+
+  Settled before the build (readiness):
+  - Placement: reuse the harness; one scenario file per requirement. The lost-load case goes in the existing lost-load scenario file (following its second-load higher-of-command-and-draw case), the unmeasured case in the existing no-overstated-surplus file, and the uncommanded-draw cases in a new file for that requirement. The one harness addition is the lost load's fail-safe time as a scenario parameter, read from the site configuration in the adapter, so a scenario can keep its raise inside the window where a lost load still counts at its last command without a literal.
+  - Lost load: lose the first load at a high level and raise the second; assert the second load's level. Every case is judged inside the lost load's fail-safe window, because the simulated load does not perform its own fail-safe; counting after the fail-safe time is another clause and is not asserted here. Cases: refused when the limit lies between the counted total and the raised total (positive), raised with headroom (near-miss), the counted draws plus the raised level exactly at the limit raised and one watt over refused (boundary). The "measurements stale" variant silences the lost load's meter after its real draw has been pushed above its command, so the stale draw outranks the command.
+  - Unmeasured load: the case must discriminate, so the first load's meter is silenced at a high draw and its real draw then capped lower, making the stale reading overstate the draw; the second load's level must stay within the surplus with the stale load counted at zero. Near-miss: the reading is fresh, the raise follows its draw, and the fresh level is shown to exceed the stale one. The reading's age is tried before, at and after the freshness bound. The exact tick at which a reading turns stale is the freshness clause's own threshold, pinned by its single-load scenario; with a silenced load the second load's raise is held back on either side of it, so a two-load scenario cannot tell the tick apart and does not assert it.
+  - Uncommanded draw (C1): the drawer is the second load, commanded off and drawing by itself; assert the first load's level. Near-miss: no uncommanded draw, no change; a small draw lowers the offer by that draw to the step resolution. Boundary: a draw equal to the gap between the surplus offered and the first load's current level leaves it where it is, and one watt more lowers it (the surplus has no margin term; a cut follows import only). The scenario runs past the configured give-way time. The form where a load under a stop request draws by itself waits on the home-automation request entry and is proven with the other request-entry cases, not here.
+  - Uncommanded draw (C2): the second load runs at a level and draws above it or below it; what the first load is offered changes by the difference between measured and commanded draw. Near-miss: a draw exactly at its command changes nothing. No threshold, so no boundary case. A first load that draws under its offer and the release of that offer to the second load is a different clause and is not asserted here.
+  - Left to implementation: the case tables and rounding to the step; whether the rise-evidence time fits the fail-safe window at the template values (if not, shorten the window through the scenario's tuning); and a defect any case exposes, fixed in the same change.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -27,3 +35,7 @@ links:
     type: targets
   - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 6280c04a91ba962b5575361f7edbc62526ede1b3ef4525566e5a7e1c86f1cc9e
+  gating_profile: ""
