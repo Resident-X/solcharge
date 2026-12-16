@@ -991,13 +991,22 @@ func (cfg Config) judge(in Inputs, w site.Window, cmdW float64, s State) (float6
 	return next, why, s
 }
 
+// startFloorW is the floor as the start test judges it: the floor rounded up to
+// a whole number of the resolution the load applies, the coarser of StepW and
+// AppliedStepW. The start test and the need the allocator reserves read this one
+// threshold (OBL-OBJECTIVE-001.C5).
+func (cfg Config) startFloorW() float64 {
+	return roundStep(cfg.FloorW, math.Max(cfg.StepW, cfg.AppliedStepW), true)
+}
+
 // StartNeedW is the surplus a load that is off needs, beyond the guaranteed
-// draw allowanceW, before it starts: its floor, the export margin and the
-// hysteresis, the most the start test asks of a sample, less the allowance.
-// The allocator reserves it ahead of lower-ranked loads
-// (OBL-OBJECTIVE-001.C5).
+// draw allowanceW, before it starts: its start floor, the export margin and the
+// hysteresis, the most the start test asks of a sample, less the allowance. It
+// is the threshold [Config.start] tests, so a surplus below it starts nothing
+// and a lower-ranked load is never lowered for it. The allocator reserves it
+// ahead of lower-ranked loads (OBL-OBJECTIVE-001.C5).
 func (cfg Config) StartNeedW(allowanceW float64) float64 {
-	return cfg.FloorW + cfg.ExportMarginW + cfg.HysteresisW - allowanceW
+	return cfg.startFloorW() + cfg.ExportMarginW + cfg.HysteresisW - allowanceW
 }
 
 // start decides for a load that is off: it starts once surplus, with its
@@ -1023,9 +1032,10 @@ func (cfg Config) StartNeedW(allowanceW float64) float64 {
 // that house load filled, is bounded and attributed
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (float64, Limit, State) {
+	startW := cfg.startFloorW()
 	floorOK := func(x site.Sample) bool {
-		return cfg.step(x.W+in.AllowanceW-cfg.ExportMarginW) >= cfg.FloorW &&
-			cfg.step(x.Mean+in.AllowanceW-cfg.ExportMarginW-cfg.HysteresisW) >= cfg.FloorW
+		return x.W+in.AllowanceW-cfg.ExportMarginW >= startW &&
+			x.Mean+in.AllowanceW-cfg.ExportMarginW-cfg.HysteresisW >= startW
 	}
 	// The newest sample must cover the floor whatever the configured start
 	// time: with a start time of zero, the stretch's length alone would let a
@@ -1035,7 +1045,7 @@ func (cfg Config) start(in Inputs, w site.Window, latest site.Sample, s State) (
 	}
 	for _, a := range w.Awaiting {
 		if !floorOK(a.Sample) {
-			if cfg.step(a.W+in.AllowanceW-cfg.ExportMarginW) < cfg.FloorW {
+			if a.W+in.AllowanceW-cfg.ExportMarginW < startW {
 				return 0, Latest, s
 			}
 			return 0, Hysteresis, s

@@ -458,3 +458,67 @@ func TestUrgentDemandsTakeSurplusAheadOfEveryNonUrgentDemand(t *testing.T) {
 
 // firstRaised is whether the second load is first in the raise order.
 func firstRaised(r allocate.Result, i int) bool { return r.RaiseOrder[0] == i }
+
+// settled is the allocation once the surplus has persisted for the give-way time.
+func settled(poolW float64, loads ...allocate.Load) allocate.Result {
+	_, st := allocate.Allocate(allocate.Config{GiveWay: giveWay}, allocate.State{}, t0, allocate.Pool{W: poolW, OK: true}, loads)
+	r, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay}, st, t0.Add(giveWay), allocate.Pool{W: poolW, OK: true}, loads)
+	return r
+}
+
+// starter is an off load of rank 1 whose own start rule needs 2100 W (floor 2000
+// W, a 100 W export margin), with a lower-ranked ev running at 3000 W.
+func starter(rank int) allocate.Load {
+	l := hw("water", rank)
+	l.StartNeedW = 2100
+	return l
+}
+
+func runningEv(rank int) allocate.Load {
+	l := ev("car", rank)
+	l.CmdW, l.DrawW = 3000, 3000
+	return l
+}
+
+// OBL-OBJECTIVE-001.C5, REQ-SURPLUS-PASSES-ON-001.C2: a lone off load is reserved
+// the surplus its start rule needs, all or none. Positive: at the need the car
+// below is left the rest; near-miss: one watt short reserves nothing; boundary:
+// the need itself is reserved.
+func TestOffLoadIsReservedItsStartNeedWholeOrNothing(t *testing.T) {
+	ceil(t, settled(3700, starter(1), runningEv(2)), 1, 1600)
+	ceil(t, settled(2100, starter(1), runningEv(2)), 1, 0)    // the car is left nothing: the need takes it all
+	ceil(t, settled(2099, starter(1), runningEv(2)), 1, 3000) // nothing reserved: the car is not lowered
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C2, REQ-START-SUSTAINED-001.C3: only a rank of one is
+// reserved a start need. Two off members of one group keep the share rule: a
+// surplus that covers both floors starts both, and one watt short of it
+// withholds nothing from the lower rank.
+func TestShareGroupKeepsItsFloorShareStartRule(t *testing.T) {
+	a, b := starter(1), starter(1)
+	a.Name, b.Name = "a", "b"
+	a.Group, b.Group, a.Weight, b.Weight = "g", "g", 1, 1
+	r := settled(4000, a, b, runningEv(2)) // 2*floor: both start, though under 2*need
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 2000)
+	ceil(t, r, 2, 0)
+	r = settled(3999, a, b, runningEv(2)) // 1 W short of both floors: none reserved
+	ceil(t, r, 2, 3900)
+	// A group with one member held by a protection is a rank of one: counted after the filter.
+	b.HeldBy = "minimum off time"
+	ceil(t, settled(3700, a, b, runningEv(2)), 2, 1600)
+	ceil(t, settled(2099, a, b, runningEv(2)), 2, 3000)
+}
+
+// REQ-GIVE-WAY-001.C2, OBL-SAFETY-001: a load a protection holds off reserves
+// nothing, even with a give-way time of zero: the lower command is never
+// lowered for it.
+func TestProtectionHeldLoadReservesNothingWithNoGiveWayTime(t *testing.T) {
+	h := starter(1)
+	h.HeldBy = "minimum off time"
+	r, _ := allocate.Allocate(allocate.Config{}, allocate.State{}, t0, allocate.Pool{W: 3700, OK: true}, []allocate.Load{h, runningEv(2)})
+	ceil(t, r, 1, 3700) // not lowered below its command
+	// Unheld, the same surplus lowers it at once.
+	r, _ = allocate.Allocate(allocate.Config{}, allocate.State{}, t0, allocate.Pool{W: 3700, OK: true}, []allocate.Load{starter(1), runningEv(2)})
+	ceil(t, r, 1, 1600)
+}

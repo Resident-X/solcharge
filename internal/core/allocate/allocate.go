@@ -355,7 +355,7 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 // surplus covers every running member's floor; one that is off and has a start
 // rule of its own is reserved the surplus that rule needs, all of it or none,
 // so a lower rank gives way only for a start that can happen
-// (OBL-OBJECTIVE-001.C5, REQ-SURPLUS-PASSES-ON-001.C2); another that is off
+// (OBL-OBJECTIVE-001.C5, REQ-SURPLUS-PASSES-ON-001.C2) where it is the rank's only member; another that is off
 // starts only where its share reaches its floor, so the set is not stopped and started in
 // turn (REQ-START-SUSTAINED-001.C3). A share a member cannot use goes to the
 // others (REQ-GUARANTEED-DRAW-FIRST-001.C4). Shares are in whole steps, rounded
@@ -365,6 +365,9 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 	if len(members) == 0 || rem <= 0 {
 		return out
 	}
+	// Only a rank of one is reserved a start need: members of a group start on
+	// their own floor share, alongside those running (REQ-START-SUSTAINED-001.C3).
+	sole := len(members) == 1
 	active := slicesClone(members)
 	for len(active) > 0 {
 		lo, hi := map[int]float64{}, map[int]float64{}
@@ -373,7 +376,7 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 			l := loads[i]
 			room := math.Max(l.MaxW-l.GuaranteedW, 0)
 			hi[i] = room
-			if l.starting() {
+			if sole && l.starting() {
 				hi[i] = l.StartNeedW
 			}
 			if l.running() {
@@ -398,7 +401,7 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 		worst, deficit := -1, 0.0
 		for _, i := range active {
 			l := loads[i]
-			if l.starting() {
+			if sole && l.starting() {
 				// Reserved whole or not at all, never rounded to a step.
 				if s[i] > 0 && s[i] < l.StartNeedW-1e-9 {
 					if d := l.StartNeedW - s[i]; d > deficit {
@@ -422,7 +425,7 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 		}
 		for _, i := range active {
 			l := loads[i]
-			if l.starting() {
+			if sole && l.starting() {
 				if s[i] < l.StartNeedW-1e-9 {
 					s[i] = 0
 				} else {

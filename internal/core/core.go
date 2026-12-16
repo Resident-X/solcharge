@@ -1879,7 +1879,23 @@ func (cfg Config) StartNeedW(in Inputs, prev State, now time.Time) float64 {
 	if cfg.Kind == KindOnOff {
 		return cfg.OnOff.StartNeedW(prev.OnOff, g)
 	}
-	return cfg.engine(prev).StartNeedW(g)
+	return cfg.controlFor(prev, in.Observed.StepW).StartNeedW(g)
+}
+
+// StartHeldWords says in plain words which declared protection holds a load that
+// is off from starting on this tick, and until when; empty where none does. It
+// is judged on the tick's own state, never a previous decision's, so a hold on
+// its first tick, or on the first tick after a restart, is already seen
+// (OBL-SAFETY-001.C6, REQ-GIVE-WAY-001.C2).
+func (cfg Config) StartHeldWords(prev State, now time.Time) string {
+	decl := cfg.Load.Protections
+	if prev.Command.W() > 0 || prev.Protect.Running {
+		return ""
+	}
+	if h, ok := decl.StartHold(prev.Protect, now); ok {
+		return HoldWords(h, now)
+	}
+	return ""
 }
 
 // HoldWords says in plain words which declared protection holds the load and

@@ -441,9 +441,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		ld.CannotReduce = !reducible
 		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
-		if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
-			ld.HeldBy = core.HoldWords(*h, now)
-		}
+		ld.HeldBy = p.cfg.StartHeldWords(p.prev, now)
 		loads[i] = ld
 	}
 	surplus, ok := ps[0].cfg.Site.Surplus(ps[0].in.Site, draws, now)

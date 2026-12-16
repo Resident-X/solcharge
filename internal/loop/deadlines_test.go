@@ -628,6 +628,11 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 `
 	fresh := func() *duo {
 		d := newDuoOff(t, t0, demand, "    - {load: heater, demand: water}\n", minOff)
+		// No car is plugged in: with the heater held off, the surplus
+		// passes to it (REQ-SURPLUS-PASSES-ON-001.C2), and the heater would then
+		// wait for the car to give way once its off time has passed, which is
+		// not what this test measures.
+		d.car.Plug(false)
 		d.site.SetHouse(simsite.Constant(500))
 		d.site.SetSolar(func(at time.Time) float64 {
 			if at.Before(t0.Add(150 * time.Minute)) {
@@ -680,7 +685,7 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 //   - Near-miss: once the off time has passed the latest start no longer moves.
 //   - Boundary (either side, with a wide margin because the stop is seen a few
 //     minutes after it is commanded): with the off time ending 30 minutes before
-//     the latest start the demand is not urgent, with it ending 10 minutes after it is, at
+//     the latest start the demand is not urgent, with it ending 5 minutes after it is, at
 //     once after the stop; the exact edge is proven in the deadline package.
 func TestMinimumOffTimeBringsTheLatestStartForwardAtTheDecision(t *testing.T) {
 	const off, by = 10 * time.Minute, "16:30"
@@ -710,7 +715,7 @@ func TestMinimumOffTimeBringsTheLatestStartForwardAtTheDecision(t *testing.T) {
 		minOff time.Duration
 		urgent bool
 	}{
-		{"the off time ends 10 minutes after the latest start", gap + 10*time.Minute, true},
+		{"the off time ends 5 minutes after the latest start", gap + 5*time.Minute, true},
 		{"the off time ends 30 minutes before the latest start", gap - 30*time.Minute, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

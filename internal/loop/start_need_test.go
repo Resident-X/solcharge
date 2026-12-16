@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
@@ -150,4 +151,48 @@ func TestLowerRankedCarGivesWayToAnOffContinuousLoadOnItsStartNeed(t *testing.T)
 	if p.firstOn("van").Before(t0.Add(10 * time.Minute)) {
 		t.Errorf("the van started at %v, before its window opened", p.firstOn("van"))
 	}
+}
+
+// holdsHeaterOff runs the car under a heater ranked above it that cannot start
+// for 19 minutes of 3700 W of surplus, and checks that the car is never
+// reserved against for it: every ceiling it is given, from the first decision,
+// keeps the whole surplus; it is never lowered; and nothing waits on a give-way.
+func holdsHeaterOff(t *testing.T, d *duo) {
+	t.Helper()
+	d.site.SetHouse(simsite.Constant(0))
+	d.site.SetSolar(simsite.Constant(3700))
+	d.loop.Start()
+	t.Cleanup(d.loop.Stop)
+	d.to(19 * time.Minute)
+	seen := 0
+	for _, x := range d.rec["car"].decisions() {
+		if !x.in.Alloc.Set || x.in.Alloc.Grant.CeilW == 0 {
+			continue
+		}
+		seen++
+		if g := x.in.Alloc.Grant; g.CeilW < 3700-115 || g.Wait == allocate.WaitGiveWay {
+			t.Fatalf("at %v the car's ceiling is %v W (%v), want the whole 3700 W: nothing is reserved for a heater that cannot start", x.at.Sub(t0), g.CeilW, g.Wait)
+		}
+	}
+	if seen == 0 || carLowered(d, t0) {
+		t.Errorf("car decisions with a ceiling: %d, lowered: %v, want some and none lowered", seen, carLowered(d, t0))
+	}
+	if d.firstOn("heater").After(time.Time{}) {
+		t.Errorf("the heater started at %v while held", d.firstOn("heater").Sub(t0))
+	}
+}
+
+// REQ-GIVE-WAY-001.C2, OBL-SAFETY-001, OBL-OBJECTIVE-001.C5: a higher-ranked off
+// heater held by its declared minimum off time reserves nothing, on the first
+// tick of the hold and of a fresh loop, and on every tick after.
+func TestHeaterHeldByMinimumOffTimeReservesNothingFromTheFirstTick(t *testing.T) {
+	holdsHeaterOff(t, newDuoOff(t, t0, daytime("water", "heater")+daytime("sun", "car"), heaterFirst, 20*time.Minute))
+}
+
+// REQ-GIVE-WAY-001.C2, OBL-SAFETY-001: a faulted higher-ranked heater cannot
+// start, so it reserves nothing either.
+func TestFaultedHeaterReservesNothing(t *testing.T) {
+	d := newDuo(t, t0, daytime("water", "heater")+daytime("sun", "car"), heaterFirst)
+	d.heater.Fault(true)
+	holdsHeaterOff(t, d)
 }
