@@ -96,6 +96,42 @@ type Allowance string
 const (
 	SurplusOnly  Allowance = "surplus-only"
 	MinimumPower Allowance = "minimum-power"
+	// GridFirst is a demand served from the grid as needed until its energy is
+	// reached; it is generated as a scheduled forced run bounded by its energy
+	// (DEC-DEMAND-ALLOWANCE-MINIMUM-POWER).
+	GridFirst Allowance = "grid-first"
+	// ByDeadline is a demand served from surplus until its latest start and
+	// then from the grid as needed to reach its target by its deadline.
+	ByDeadline Allowance = "by-deadline"
+)
+
+// LoadKind is a load's control shape (DEF-CONTROL-SHAPE).
+type LoadKind string
+
+const (
+	Continuous LoadKind = "continuous"
+	OnOff      LoadKind = "on-off"
+)
+
+// MultiKind names the shape of a multi-load day; empty for the single-load
+// classes.
+type MultiKind string
+
+const (
+	NoMulti MultiKind = ""
+	// MultiDeadlineAchievable: a deadline demand whose target the load can just
+	// reach by the deadline.
+	MultiDeadlineAchievable MultiKind = "deadline-just-achievable"
+	// MultiDeadlineUnachievable: a deadline demand whose target the load cannot
+	// reach, one step short.
+	MultiDeadlineUnachievable MultiKind = "deadline-just-unachievable"
+	// MultiProtections: an on/off load with declared protections beside a
+	// continuous load.
+	MultiProtections MultiKind = "onoff-protections"
+	// MultiShare: two continuous loads whose demands share one rank by weight.
+	MultiShare MultiKind = "share-by-weight"
+	// MultiGridFirst: a grid-first demand beside a surplus-only on/off demand.
+	MultiGridFirst MultiKind = "grid-first"
 )
 
 // Class is a named preset that fixes one value on every axis. The set of
@@ -113,6 +149,8 @@ type Class struct {
 	Allowance   Allowance
 	// BatteryPolicy is what the standing policy says of the battery.
 	BatteryPolicy BatteryPolicy
+	// Multi is the multi-load shape of the class; empty for one load.
+	Multi MultiKind
 }
 
 // Classes is every condition class the generator knows, in a fixed order: the
@@ -152,7 +190,14 @@ func Classes() []Class {
 		Class{Name: "battery-shared-rank", Sky: Clear, Season: Summer, House: Steady, Battery: BatteryFollowing, Allowance: SurplusOnly,
 			BatteryPolicy: SharedRank},
 		Class{Name: "battery-kept-off", Sky: Clear, Season: Equinox, House: Steady, Battery: BatteryFollowing, Allowance: MinimumPower,
-			BatteryPolicy: KeptOff})
+			BatteryPolicy: KeptOff},
+		// multi-load classes (SOL-MULTI-LOAD-BENCH-SCENARIOS): the first load is
+		// the continuous car; the scenario's loads and demands list the rest
+		Class{Name: "multi-deadline-just-achievable", Sky: Clear, Season: Equinox, House: Steady, Allowance: ByDeadline, Multi: MultiDeadlineAchievable},
+		Class{Name: "multi-deadline-just-unachievable", Sky: Clear, Season: Equinox, House: Steady, Allowance: ByDeadline, Multi: MultiDeadlineUnachievable},
+		Class{Name: "multi-onoff-protections", Sky: Broken, Season: Summer, House: Spiking, Allowance: MinimumPower, Multi: MultiProtections},
+		Class{Name: "multi-share-by-weight", Sky: Clear, Season: Summer, House: Steady, Allowance: SurplusOnly, Multi: MultiShare},
+		Class{Name: "multi-grid-first", Sky: Clear, Season: Equinox, House: Steady, Allowance: GridFirst, Multi: MultiGridFirst})
 	return out
 }
 
@@ -213,7 +258,47 @@ type Scenario struct {
 
 	Faults []Fault
 	Visits []Visit
+
+	// Multi is the multi-load shape of the day; for one, Loads are the loads
+	// beside the first (continuous, called car) and Demands every load's
+	// demands, in priority order. All empty for a single-load day.
+	Multi   MultiKind
+	Loads   []LoadSpec
+	Demands []Demand
 }
+
+// LoadSpec is a load beside the car.
+type LoadSpec struct {
+	Name string
+	Kind LoadKind
+	// OnW is an on/off load's draw while on.
+	OnW int
+	// The on/off load's declared protections: minimum on and off times, and at
+	// most MaxStops stops in StopPeriodS.
+	MinOnS, MinOffS, MaxStops, StopPeriodS int
+	Visits                                 []Visit
+}
+
+// Demand is one demand of one load in the standing policy. Its place in
+// Scenario.Demands is its priority; consecutive demands with a Weight are one
+// share group.
+type Demand struct {
+	Load, Name string
+	Allowance  Allowance
+	// MinW is the minimum-power allowance's power.
+	MinW int
+	// TargetWh and DeadlineS (seconds of the day, a whole minute) are a deadline
+	// demand's target and deadline.
+	TargetWh, DeadlineS int
+	// PowerW and EnergyWh are a grid-first run's set power and energy bound.
+	PowerW, EnergyWh int
+	// Weight is the demand's weight in its share group, zero when it is in none.
+	Weight int
+}
+
+// The simulated charger's draw limits, from the installation the runner builds
+// (20 A at 230 V), as the generator sets deadline targets by them.
+const carMaxW = 4600
 
 // Generate is the scenario of an identifier `<class>/<seed>`.
 func Generate(id string) (Scenario, error) {
@@ -316,7 +401,73 @@ func build(c Class, seed uint64) Scenario {
 		// the battery covers the house
 		s.Visits = []Visit{{ArriveS: s.SunriseS, DepartS: 86100}}
 	}
+	if c.Multi != NoMulti {
+		multi(r, c, &s)
+	}
 	return s
+}
+
+// minute rounds seconds down to a whole minute, as a demand's clock times are.
+func minute(s int) int { return s / 60 * 60 }
+
+// multi lays out the loads and demands of a multi-load day. Its draws follow
+// every draw of the single-load day, so those scenarios are unchanged.
+func multi(r *rng, c Class, s *Scenario) {
+	s.Multi = c.Multi
+	heater := func(visits ...Visit) LoadSpec {
+		return LoadSpec{Name: "heater", Kind: OnOff, OnW: 2000, MinOnS: 600, MinOffS: 600, MaxStops: 6, StopPeriodS: 3600, Visits: visits}
+	}
+	switch c.Multi {
+	case MultiDeadlineAchievable, MultiDeadlineUnachievable:
+		// the car comes in the morning and must reach its target by a deadline
+		// four hours on, drawing its most throughout
+		arrive := minute(33000 + r.between(0, 1800))
+		window := 4*3600 + minute(r.between(0, 1800))
+		deadline := arrive + window
+		s.Visits = []Visit{{ArriveS: arrive, DepartS: deadline + 3600}}
+		// just achievable: the most the car draws over the window, less 20 minutes of
+		// slack for its ramp and the configured deadline margin; just
+		// unachievable: a step of 500 Wh above the most it can draw
+		target := carMaxW * (window - 1200) / 3600
+		if c.Multi == MultiDeadlineUnachievable {
+			target = carMaxW*window/3600 + 500
+		}
+		h := heater(Visit{ArriveS: arrive - 1800, DepartS: deadline + 1800})
+		s.Loads = []LoadSpec{h}
+		s.Demands = []Demand{
+			{Load: "heater", Name: "water", Allowance: SurplusOnly},
+			{Load: "car", Name: "by deadline", Allowance: ByDeadline, TargetWh: target, DeadlineS: deadline},
+		}
+	case MultiProtections:
+		// the heater runs on the surplus ahead of a minimum-power car, with
+		// declared protections the cloud edges would otherwise break
+		s.Visits = []Visit{{ArriveS: s.SunriseS, DepartS: s.SunsetS}}
+		s.Loads = []LoadSpec{heater(Visit{ArriveS: s.SunriseS, DepartS: s.SunsetS})}
+		s.Demands = []Demand{
+			{Load: "heater", Name: "water", Allowance: SurplusOnly},
+			{Load: "car", Name: "day", Allowance: MinimumPower, MinW: 1380},
+		}
+	case MultiShare:
+		// two continuous loads there for the whole of the sun, sharing one rank
+		wa := r.between(1, 3)
+		wb := 1
+		s.Visits = []Visit{{ArriveS: s.SunriseS, DepartS: s.SunsetS}}
+		s.Loads = []LoadSpec{{Name: "van", Kind: Continuous, Visits: []Visit{{ArriveS: s.SunriseS, DepartS: s.SunsetS}}}}
+		s.Demands = []Demand{
+			{Load: "car", Name: "day", Allowance: SurplusOnly, Weight: wa},
+			{Load: "van", Name: "day", Allowance: SurplusOnly, Weight: wb},
+		}
+	case MultiGridFirst:
+		// the car runs from the grid as needed until its energy is reached,
+		// ahead of a heater on the surplus
+		arrive := minute(36000 + r.between(0, 3600))
+		s.Visits = []Visit{{ArriveS: arrive, DepartS: arrive + 6*3600}}
+		s.Loads = []LoadSpec{heater(Visit{ArriveS: arrive, DepartS: arrive + 6*3600})}
+		s.Demands = []Demand{
+			{Load: "car", Name: "boost", Allowance: GridFirst, PowerW: 3000, EnergyWh: 1000 * r.between(2, 4)},
+			{Load: "heater", Name: "water", Allowance: SurplusOnly},
+		}
+	}
 }
 
 // events lays n events between lo and hi seconds, in order, each differing
@@ -426,6 +577,20 @@ func (s Scenario) Canonical() []byte {
 	}
 	for _, v := range s.Visits {
 		line("visit", v.ArriveS, v.DepartS)
+	}
+	// Only a multi-load day states its loads and demands, so a scenario of the
+	// earlier classes serialises as it always did.
+	if s.Multi != NoMulti {
+		line("multi", s.Multi)
+		for _, l := range s.Loads {
+			line("load", l.Name, l.Kind, l.OnW, l.MinOnS, l.MinOffS, l.MaxStops, l.StopPeriodS)
+			for _, v := range l.Visits {
+				line("loadvisit", l.Name, v.ArriveS, v.DepartS)
+			}
+		}
+		for _, d := range s.Demands {
+			line("demand", d.Load, d.Name, d.Allowance, d.MinW, d.TargetWh, d.DeadlineS, d.PowerW, d.EnergyWh, d.Weight)
+		}
 	}
 	return []byte(b.String())
 }

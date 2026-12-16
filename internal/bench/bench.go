@@ -101,6 +101,10 @@ type Config struct {
 	// RatioMin, RatioMax and RatioStep give the import-to-export ratios the
 	// ranking is repeated over, both ends included.
 	RatioMin, RatioMax, RatioStep float64
+	// ShareTolerance is the most a share group's measured split of spare
+	// surplus may differ from its configured weights, as a share of the spare
+	// (SOL-MULTI-LOAD-BENCH-SCENARIOS): 0.1 is ten points.
+	ShareTolerance float64
 }
 
 // DefaultConfig is the benchmark's built-in configuration: the reference
@@ -115,7 +119,8 @@ func DefaultConfig() Config {
 	return Config{ImportValue: 0.30, ExportValue: 0.05,
 		Tolerance:        map[string]float64{Unintended: 200, Intended: 200, Solar: 200, Missed: 200, NetCost: 0.05},
 		ReferenceSolarWh: 20000,
-		RatioMin:         2, RatioMax: 12, RatioStep: 2}
+		RatioMin:         2, RatioMax: 12, RatioStep: 2,
+		ShareTolerance: 0.1}
 }
 
 // Validate names every problem with the configuration.
@@ -139,6 +144,9 @@ func (c Config) Validate() error {
 	}
 	if !(c.RatioMin > 0) || c.RatioMax < c.RatioMin || !(c.RatioStep > 0) {
 		p = append(p, "the ratio range needs 0 < min <= max and a step above zero")
+	}
+	if !(c.ShareTolerance > 0) || c.ShareTolerance >= 1 {
+		p = append(p, "the share tolerance must be above zero and below one")
 	}
 	if len(p) > 0 {
 		return fmt.Errorf("benchmark configuration: %s", strings.Join(p, "; "))
@@ -295,6 +303,10 @@ func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
 			total[0].Scores[name] += p[0].Scores[name]
 			total[1].Scores[name] += p[1].Scores[name]
 		}
+		if hasScore(p[0], DeadlinesMet) && hasScore(p[1], DeadlinesMet) {
+			total[0].Scores[DeadlinesMet] += p[0].Scores[DeadlinesMet]
+			total[1].Scores[DeadlinesMet] += p[1].Scores[DeadlinesMet]
+		}
 		rep.Rows = append(rep.Rows, rows(p[0], p[1], p[0].ID, daySpan, c, ratios, ref)...)
 	}
 	if len(pairs) > 0 {
@@ -302,6 +314,8 @@ func CompareTotal(baseline, candidate []Row, c Config, totalID string) Report {
 	}
 	return rep
 }
+
+func hasScore(r Row, name string) bool { _, ok := r.Scores[name]; return ok }
 
 // index keys rows by identifier and names, once each in first-seen order, the
 // identifiers listed more than once.
@@ -444,6 +458,10 @@ func rows(b, k Row, id string, sp span, c Config, ratios []float64, ref float64)
 			}
 		}
 		out = append(out, r)
+		// the deadlines-met score is carried only by days with deadline demands
+		if name == NetCost && hasScore(b, DeadlinesMet) && hasScore(k, DeadlinesMet) {
+			out = append(out, plain(DeadlinesMet, DeadlinesMet))
+		}
 		// each binding's change follows the class it belongs to
 		if contains(BindingClasses(), name) {
 			for _, bn := range BindingNames(name) {

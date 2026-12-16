@@ -109,6 +109,9 @@ type Result struct {
 	// reading it delivered of that kind, and for a silent meter the
 	// deliveries it left out.
 	Delivered map[scenario.FaultKind]int
+	// Multi is what a multi-load day left for its verdicts, nil for a day of
+	// one load.
+	Multi *MultiTrace
 }
 
 // step is the core with the scenario's allowance in force and a count of its
@@ -198,6 +201,9 @@ func RunWindowCommanded(sc scenario.Scenario, from, to time.Duration, tuning map
 }
 
 func runObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string]string, observe func(Observation)) (Result, error) {
+	if sc.Multi != scenario.NoMulti {
+		return runMulti(sc, from, to, tuning, observe)
+	}
 	day := Start(sc)
 	start := day.Add(from)
 	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
@@ -208,32 +214,9 @@ func runObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string
 	c, s, car, lp, n := rg.c, rg.s, rg.car, rg.lp, rg.n
 	batteryDeclared := sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0
 
-	s.SetHouse(house(sc, day))
-	s.SetSolar(solar(sc, day))
-	switch sc.BatteryKind {
-	case scenario.BatteryFixed:
-		s.SetBattery(fixedCharging(sc, day))
-	default:
-		if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
-			s.SetBatteryFollowing(float64(sc.BatteryChargeW), float64(sc.BatteryDischargeW))
-		}
+	if err := conditions(s, sc, day); err != nil {
+		return Result{}, err
 	}
-	kinds := map[scenario.FaultKind]simsite.FaultKind{scenario.Stale: simsite.FaultSilent, scenario.Missing: simsite.FaultMissing,
-		scenario.Repeated: simsite.FaultRepeated, scenario.Implausible: simsite.FaultImplausible, scenario.Late: simsite.FaultLate}
-	var faults []simsite.MeterFault
-	for _, f := range sc.Faults {
-		k, ok := kinds[f.Kind]
-		if !ok {
-			return Result{}, fmt.Errorf("scenario %s: no site fault for kind %q", sc.ID(), f.Kind)
-		}
-		target := simsite.TargetAll
-		if f.Target == scenario.BatteryReading {
-			target = simsite.TargetBattery
-		}
-		faults = append(faults, simsite.MeterFault{Kind: k, From: at(f.StartS), To: at(f.StartS + f.DurS),
-			Lag: time.Duration(f.LagS) * time.Second, Target: target})
-	}
-	s.SetMeterFaults(faults)
 
 	for _, v := range sc.Visits {
 		if !at(v.DepartS).After(start) {
@@ -294,6 +277,40 @@ func runObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string
 		res.Delivered[scenario.Stale] = silent
 	}
 	return res, nil
+}
+
+// conditions sets the day's house load, solar generation, battery and meter
+// faults on the simulated site; the single-load and multi-load runs alike.
+func conditions(s *simsite.Site, sc scenario.Scenario, day time.Time) error {
+	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
+	s.SetHouse(house(sc, day))
+	s.SetSolar(solar(sc, day))
+	switch sc.BatteryKind {
+	case scenario.BatteryFixed:
+		s.SetBattery(fixedCharging(sc, day))
+	default:
+		if sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0 {
+			s.SetBatteryFollowing(float64(sc.BatteryChargeW), float64(sc.BatteryDischargeW))
+		}
+	}
+	kinds := map[scenario.FaultKind]simsite.FaultKind{scenario.Stale: simsite.FaultSilent, scenario.Missing: simsite.FaultMissing,
+		scenario.Repeated: simsite.FaultRepeated, scenario.Implausible: simsite.FaultImplausible, scenario.Late: simsite.FaultLate}
+	var faults []simsite.MeterFault
+	for _, f := range sc.Faults {
+		k, ok := kinds[f.Kind]
+		if !ok {
+			return fmt.Errorf("scenario %s: no site fault for kind %q", sc.ID(), f.Kind)
+		}
+		target := simsite.TargetAll
+		if f.Target == scenario.BatteryReading {
+			target = simsite.TargetBattery
+		}
+		faults = append(faults, simsite.MeterFault{Kind: k, From: at(f.StartS), To: at(f.StartS + f.DurS),
+			Lag: time.Duration(f.LagS) * time.Second, Target: target})
+	}
+	s.SetMeterFaults(faults)
+
+	return nil
 }
 
 // house is the house load: the base, the events' watts while each lasts, and

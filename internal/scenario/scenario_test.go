@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -180,6 +181,27 @@ func TestSetCoversTheStatedConditionClasses(t *testing.T) {
 			t.Errorf("%s: the load never comes", c.Name)
 		}
 		mark("allowance " + string(s.Allowance))
+		// SOL-MULTI-LOAD-BENCH-SCENARIOS.C1: each demand's allowance, each load's
+		// control shape, several loads and share groups
+		if len(s.Loads) > 0 {
+			mark("several loads")
+			mark("load kind continuous")
+		}
+		for _, l := range s.Loads {
+			mark("load kind " + string(l.Kind))
+			if len(l.Visits) == 0 {
+				t.Errorf("%s: the load %s never comes", c.Name, l.Name)
+			}
+		}
+		for _, d := range s.Demands {
+			mark("allowance " + string(d.Allowance))
+			if d.Weight > 0 {
+				mark("share group")
+			}
+		}
+		if (c.Multi != scenario.NoMulti) != (len(s.Demands) > 0) || s.Multi != c.Multi {
+			t.Errorf("%s: multi-load class %q, scenario %q with %d demands", c.Name, c.Multi, s.Multi, len(s.Demands))
+		}
 	}
 	var want []string
 	for _, sk := range []string{"clear", "broken", "overcast"} {
@@ -194,7 +216,8 @@ func TestSetCoversTheStatedConditionClasses(t *testing.T) {
 		want = append(want, "fault "+f)
 	}
 	want = append(want, "battery with", "battery without", "battery following", "battery fixed-charging", "fault target battery",
-		"allowance surplus-only", "allowance minimum-power")
+		"allowance surplus-only", "allowance minimum-power", "allowance grid-first", "allowance by-deadline",
+		"several loads", "load kind continuous", "load kind on-off", "share group")
 	for _, w := range want {
 		if !seen[w] {
 			t.Errorf("no scenario for %q", w)
@@ -291,9 +314,11 @@ func TestClassesHaveEventsToJudge(t *testing.T) {
 // fault leaves the grid reading alone.
 func TestAppendedBatteryClasses(t *testing.T) {
 	cs := scenario.Classes()
-	if n := len(cs); n < 4 || cs[n-4].Name != "battery-no-yield" || cs[n-3].Name != "meter-battery-stale" ||
-		cs[n-2].Name != "battery-shared-rank" || cs[n-1].Name != "battery-kept-off" {
-		t.Fatalf("the last classes are not the appended battery classes, in order: %v", cs)
+	// the battery classes are appended in their stated order, and the multi-load
+	// classes follow them
+	at := slices.IndexFunc(cs, func(c scenario.Class) bool { return c.Name == "battery-no-yield" })
+	if at < 0 || at+4 > len(cs) || cs[at+1].Name != "meter-battery-stale" || cs[at+2].Name != "battery-shared-rank" || cs[at+3].Name != "battery-kept-off" {
+		t.Fatalf("the battery classes are not appended in order: %v", cs)
 	}
 	fixed := gen(t, "battery-no-yield/1")
 	if fixed.BatteryKind != scenario.BatteryFixed || fixed.BatteryChargeW == 0 || fixed.BatteryDischargeW != 0 {
@@ -312,7 +337,7 @@ func TestAppendedBatteryClasses(t *testing.T) {
 		}
 	}
 	// the earlier classes carry no kind or target line, so their text is as it was
-	for _, c := range cs[:len(cs)-4] {
+	for _, c := range cs[:at] {
 		txt := string(gen(t, c.Name+"/1").Canonical())
 		for _, ln := range strings.Split(txt, "\n") {
 			if strings.HasPrefix(ln, "batterykind=") || (strings.HasPrefix(ln, "fault=") && strings.Count(ln, ",") > 3) {
@@ -338,5 +363,71 @@ func TestBatteryPolicyClasses(t *testing.T) {
 	}
 	if gen(t, "battery-kept-off/1").Allowance != scenario.MinimumPower || gen(t, "battery-shared-rank/1").Allowance != scenario.SurplusOnly {
 		t.Error("the kept-off class entitles a minimum power and the shared-rank class draws surplus only")
+	}
+}
+
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C1: the multi-load classes follow the earlier
+// classes, give the same day for the same seed, say their loads and demands in
+// the canonical text only when they have them, and cover both control shapes,
+// every grid allowance and a share group; of the two deadline classes one sets
+// a target the load can just reach by the deadline and one a target a step
+// beyond it.
+func TestMultiLoadClasses(t *testing.T) {
+	var multi []scenario.Class
+	for _, c := range scenario.Classes() {
+		if c.Multi != scenario.NoMulti {
+			multi = append(multi, c)
+		} else if len(multi) > 0 {
+			t.Errorf("class %s follows a multi-load class: they are only ever appended", c.Name)
+		}
+	}
+	if len(multi) != 5 {
+		t.Fatalf("%d multi-load classes, want 5", len(multi))
+	}
+	for _, c := range scenario.Classes() {
+		if c.Multi == scenario.NoMulti {
+			if txt := string(gen(t, c.Name+"/1").Canonical()); strings.Contains(txt, "multi=") || strings.Contains(txt, "demand=") || strings.Contains(txt, "load=") {
+				t.Errorf("%s: an earlier class's canonical text names loads or demands", c.Name)
+			}
+		}
+	}
+	for seed := 1; seed <= 25; seed++ {
+		for _, c := range multi {
+			id := c.Name + "/" + strconv.Itoa(seed)
+			s := gen(t, id)
+			if gen(t, id).Digest() != s.Digest() {
+				t.Errorf("%s is not reproducible", id)
+			}
+			if !strings.Contains(string(s.Canonical()), "multi="+string(c.Multi)+"\n") || len(s.Demands) < 2 || len(s.Loads) == 0 {
+				t.Errorf("%s: loads %d demands %d, canonical text lacks its multi-load shape", id, len(s.Loads), len(s.Demands))
+			}
+			switch c.Multi {
+			case scenario.MultiDeadlineAchievable, scenario.MultiDeadlineUnachievable:
+				d := s.Demands[1]
+				if d.Allowance != scenario.ByDeadline || d.DeadlineS%60 != 0 {
+					t.Fatalf("%s: demand %+v is not a whole-minute deadline demand", id, d)
+				}
+				reach := 4600 * (d.DeadlineS - s.Visits[0].ArriveS) / 3600 // the car's most over the time it is there
+				if c.Multi == scenario.MultiDeadlineAchievable && d.TargetWh >= reach {
+					t.Errorf("%s: target %d Wh is not within the %d Wh the car can draw", id, d.TargetWh, reach)
+				}
+				if c.Multi == scenario.MultiDeadlineUnachievable && d.TargetWh <= reach {
+					t.Errorf("%s: target %d Wh is within the %d Wh the car can draw", id, d.TargetWh, reach)
+				}
+			case scenario.MultiShare:
+				if s.Demands[0].Weight == 0 || s.Demands[1].Weight == 0 || s.Loads[0].Kind != scenario.Continuous {
+					t.Errorf("%s: share group %+v on loads %+v", id, s.Demands, s.Loads)
+				}
+			case scenario.MultiProtections:
+				l := s.Loads[0]
+				if l.Kind != scenario.OnOff || l.MinOnS == 0 || l.MinOffS == 0 || l.MaxStops == 0 || l.StopPeriodS == 0 {
+					t.Errorf("%s: the on/off load %+v declares no protections", id, l)
+				}
+			case scenario.MultiGridFirst:
+				if d := s.Demands[0]; d.Allowance != scenario.GridFirst || d.EnergyWh == 0 || d.PowerW == 0 {
+					t.Errorf("%s: grid-first demand %+v lacks its energy bound", id, d)
+				}
+			}
+		}
 	}
 }

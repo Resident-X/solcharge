@@ -74,7 +74,7 @@ func Decode(b []byte) ([]Row, error) {
 			}
 		}
 		for n := range e.Scores {
-			if _, perBinding := ParentClass(n); !perBinding && !contains(Names(), n) {
+			if _, perBinding := ParentClass(n); !perBinding && !contains(Names(), n) && n != DeadlinesMet {
 				return nil, fmt.Errorf("score file: scenario %s holds score %s, which the benchmark does not know", e.ID, n)
 			}
 		}
@@ -101,6 +101,7 @@ func ReadConfig(path string) (Config, error) {
 		RatioMin         *float64           `json:"ratio_min"`
 		RatioMax         *float64           `json:"ratio_max"`
 		RatioStep        *float64           `json:"ratio_step"`
+		ShareTolerance   *float64           `json:"share_tolerance"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -108,7 +109,7 @@ func ReadConfig(path string) (Config, error) {
 		return c, fmt.Errorf("benchmark configuration %s: %w", path, err)
 	}
 	for p, v := range map[*float64]*float64{&c.ImportValue: in.ImportValue, &c.ExportValue: in.ExportValue, &c.ReferenceSolarWh: in.ReferenceSolarWh,
-		&c.RatioMin: in.RatioMin, &c.RatioMax: in.RatioMax, &c.RatioStep: in.RatioStep} {
+		&c.RatioMin: in.RatioMin, &c.RatioMax: in.RatioMax, &c.RatioStep: in.RatioStep, &c.ShareTolerance: in.ShareTolerance} {
 		if v != nil {
 			*p = *v
 		}
@@ -122,21 +123,37 @@ func ReadConfig(path string) (Config, error) {
 // Play runs each scenario over the window under the tuning values and scores
 // it from its ledger.
 func Play(ids []string, from, to time.Duration, tuning map[string]string, c Config) ([]Row, error) {
+	rows, _, err := PlayJudged(ids, from, to, tuning, c)
+	return rows, err
+}
+
+// PlayJudged is [Play] that also judges each multi-load day it plays and
+// returns its verdict beside the scores. A multi-load day with deadline
+// demands carries the deadlines-met score.
+func PlayJudged(ids []string, from, to time.Duration, tuning map[string]string, c Config) ([]Row, []MultiVerdict, error) {
 	var rows []Row
+	var verdicts []MultiVerdict
 	for _, id := range ids {
 		sc, err := scenario.Generate(id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		res, err := scenariorun.RunWindowTuned(sc, from, to, tuning)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", id, err)
+			return nil, nil, fmt.Errorf("%s: %w", id, err)
 		}
 		r := FromLedger(sc.ID(), sc.Digest(), res.Ledger, c)
 		r.Cond.FromS, r.Cond.ToS = from.Seconds(), to.Seconds()
+		if res.Multi != nil {
+			v := JudgeMulti(*res.Multi, c)
+			verdicts = append(verdicts, v)
+			if v.DeadlinesDue > 0 {
+				r.Scores[DeadlinesMet] = float64(v.DeadlinesMet)
+			}
+		}
 		rows = append(rows, r)
 	}
-	return rows, nil
+	return rows, verdicts, nil
 }
 
 // RecordedPrefix starts the identifier of every recorded day's row, keeping
