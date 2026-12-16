@@ -61,7 +61,8 @@ type Source string
 const (
 	// CompiledDriver: served by a driver compiled into the artefact.
 	CompiledDriver Source = "compiled driver"
-	// DeviceProfile: served through a device profile (not yet supported).
+	// DeviceProfile: served through a device profile file the installation
+	// configuration names.
 	DeviceProfile Source = "device profile"
 )
 
@@ -133,7 +134,17 @@ type Declaration struct {
 	AlwaysAvailable bool
 	// Alternative: it has an alternative means of reducing its draw.
 	Alternative bool
+	// ProgressUnit is the unit of the progress towards a target the device
+	// reports (one of ProgressUnits); empty for a device that reports none.
+	ProgressUnit string
 }
+
+// ProgressUnits are the units a device may report its progress towards a
+// target in.
+var ProgressUnits = []string{"percent", "kWh"}
+
+// ReportsProgress says whether the device reports progress towards a target.
+func (d Declaration) ReportsProgress() bool { return d.ProgressUnit != "" }
 
 // Reports says whether the declaration lists the named state or measurement
 // as reported.
@@ -186,6 +197,13 @@ func (d Declaration) Missing() []string {
 	}
 	for _, s := range ReliedMeasurements {
 		add(listed(d.Measurements, s), "reported measurement "+s)
+	}
+	add(d.ProgressUnit == "" || slices.Contains(ProgressUnits, d.ProgressUnit), "a progress unit the system knows ("+strings.Join(ProgressUnits, ", ")+")")
+	// An appliance served by a profile that can short-cycle has its minimum
+	// on and off times as its only protection, so they must be declared.
+	if d.Source == DeviceProfile && d.Shape == Discrete && d.Protections != nil {
+		add(d.Protections.MinOn > 0, "minimum on time (a device of the on/off shape must declare it)")
+		add(d.Protections.MinOff > 0, "minimum off time (a device of the on/off shape must declare it)")
 	}
 	add(len(d.Variants) > 0, "variants")
 	for i, v := range d.Variants {

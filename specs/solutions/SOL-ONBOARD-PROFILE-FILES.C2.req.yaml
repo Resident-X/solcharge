@@ -2,11 +2,11 @@ id: SOL-ONBOARD-PROFILE-FILES.C2
 type: criterion
 title: A device profile can only locate and label values
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Apart from the device type's declaration, the profile format admits only where each value is found (its topic and the field within the payload), its unit and scale, the meaning of each state value, and how commands and the fail-safe refresh are sent; it contains no expression, template or computation, and any key outside that set is refused as unknown. Verified by inspection of the documented format and its schema, and by a test that a profile carrying an expression-like key is refused. Out of scope: what the adapter does with the located values.
+text: |
+  Apart from the device type's declaration, the profile format admits only where each value is found (its topic relative to the load's base topic and the field within the payload), its unit and scale, the meaning of each state value, and how commands and the fail-safe refresh are sent; it contains no expression, template or computation, and any key outside that set is refused as unknown. Verified by inspection of the documented format and its schema, and by a test that a profile carrying an expression-like key is refused. Out of scope: what the adapter does with the located values.
 links:
   - target: SOL-ONBOARD-PROFILE-FILES
     type: criterion-of

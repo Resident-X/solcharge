@@ -15,6 +15,9 @@ import (
 // Problem is one problem found in a configuration file, named by its place in
 // the file: the line and column, and the dotted path of the item.
 type Problem struct {
+	// File is the profile file the problem is in; empty for the
+	// configuration file itself.
+	File         string
 	Line, Column int
 	Path         string
 	Message      string
@@ -39,6 +42,9 @@ func (r Report) Error() string {
 	lines := make([]string, len(r))
 	for i, p := range r {
 		lines[i] = p.String()
+		if p.File != "" {
+			lines[i] = p.File + ": " + lines[i]
+		}
 	}
 	return strings.Join(lines, "\n")
 }

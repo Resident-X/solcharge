@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Device-profile files the configuration names are read as strictly as the configuration, with each profile's declaration checked complete and a published schema
 status: active
-version: 1
+version: 2
 text: |
-  The installation configuration maps profile names to self-contained profile files and each load selects a profile by name with its own topics; every named file is read with the configuration's strictness, every problem across the configuration and its profiles is named in one report, each profile's declaration passes the same completeness check as a compiled driver's, a load whose device reports progress is refused without its plausible rate of progress, and the release publishes a schema of the configuration and the profile format kept in step by test.
+  The installation configuration maps profile names to self-contained profile files, resolved relative to the configuration's directory and read as data only, and each load selects a profile by name with an optional base topic of its own, so one profile serves every load of its device type and a site that wants one profile per load simply keeps it; every named file is read with the configuration's strictness, every problem across the configuration and its profiles is named in one report with the file it is in, each profile's declaration passes the same completeness check as a compiled driver's, a load whose device reports progress is refused without its plausible range of progress, and the release publishes a schema of the configuration and the profile format kept in step by test, with every shipped example configuration validated and no example profile mistaken for a configuration.
 links:
   - target: TSK-DEVICE-ONBOARDING.C1
     type: derives-from
@@ -33,6 +33,10 @@ links:
     type: uses-term
   - target: DEF-HARD-LIMIT
     type: uses-term
+brief_confirmation:
+  confirmer: reviewer-brief (claude-sonnet-5-5)
+  fingerprint: 856d24eef149d0eae06513dd1355fc3bca81e97202d710010e8c94246365ffa9
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-FILES.C1
     class: whole-set

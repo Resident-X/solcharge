@@ -1,0 +1,18 @@
+id: EVD-SOL-ONBOARD-PROFILE-FILES-C5-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-PROFILE-FILES.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T12:12:58.760665Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/profile_files_test.go::TestProfileFileProblemsRefuseTheWholeConfiguration,TestEveryShippedExampleValidates
+    - cmd/solcharge/profile_files_exact_test.go::TestProgressRateBoundsThroughTheLoad,TestProfileSelectionRefusals
+  artifact_version: cea0771525760065932167bcb026d49952dfc1d3
+attested_by: crun-d15df0178d7c0162
+links:
+  - target: SOL-ONBOARD-PROFILE-FILES.C5
+    type: satisfies
