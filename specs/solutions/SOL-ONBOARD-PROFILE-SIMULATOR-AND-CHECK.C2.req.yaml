@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C2
+type: criterion
+title: The commissioning check proves an on/off load as well as a continuous one, including reported running state and progress
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The check commands a load of either control shape across its range within every limit, and for each command compares the response with what is declared for it; while it commands the load on and off, the running state the load reports agrees with its measured draw or the mismatch is reported; while it runs the load, the progress it reports towards its target moves in the direction the load's draw should drive it at a rate within the load's configured plausible range, a per-load safety value with no default, or the mismatch is reported. Each new finding is kept in the documented result record and shown where the check's other findings are shown, and is cleared by the next passing check. Positive, near-miss and boundary cases against the simulated device. Out of scope: proposing configuration changes for a mismatch, and running the check inside the running system, which other slices cover.
+links:
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
+    type: criterion-of

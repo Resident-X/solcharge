@@ -4,12 +4,12 @@ category: functional
 title: The installer adopts a commissioning proposal in one step
 status: active
 priority: must
-version: 1
+version: 2
 text: |
   The system shall let the installer adopt a change proposed by a commissioning check in one step, recording it in the installation configuration.
 rationale: |
   ## Why
-  The owner ruled that the safeguard is who adopts a measurement, not hand-editing; setup must be quick to iterate and drivable by an assistant (DEC-DEVICE-FACTS-FROM-DECLARATION).
+  The owner ruled that the safeguard is who adopts a measurement, not hand-editing; setup must be quick to iterate and drivable by an assistant (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES). A proposal measured against one configuration may be wrong for another, so adoption is bound to the configuration the proposal was made against (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH).
 links:
   - target: JRN-CONFIGURE-SITE-001.C5
     type: derives-from

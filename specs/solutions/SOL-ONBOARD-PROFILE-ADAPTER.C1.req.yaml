@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-ADAPTER.C1
+type: criterion
+title: A load described only by a profile is read and commanded with no change to the system
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Given a profile and a load's topic binding, the adapter reads every role the profile locates (measured draw, running state, fail-safe state, progress towards a target, cumulative energy) from the device's own topics through the one value-binding mechanism, with replayed messages marked as replayed, and sends commands and the fail-safe refresh as the profile says; it sits behind the one load interface, so every command it delivers has passed the one command gate, for a continuous and for an on/off profile alike. A test drives it with a profile no code names, and two loads sharing one profile at different topics are each read and commanded from their own topics only. Proven against an in-test broker through the load interface, in virtual time. Out of scope: the simulated broker device and the commissioning check against it, which the simulator slice covers.
+links:
+  - target: SOL-ONBOARD-PROFILE-ADAPTER
+    type: criterion-of

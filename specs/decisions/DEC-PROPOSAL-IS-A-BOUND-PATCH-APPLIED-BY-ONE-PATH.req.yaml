@@ -1,0 +1,55 @@
+id: DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH
+type: decision
+category: tactical
+title: A commissioning proposal is a patch bound to the configuration it was made against, applied by one shared local path
+status: active
+version: 1
+decided_by: david
+text: |
+  A commissioning proposal is a structured, machine-readable patch, not prose for the installer to transcribe. Each proposal carries its own identity and the load it is for, and for each value it would change: the value's path in that load's configuration entry, the current value, the proposed value, the measurement that supports it, and whether the value is a limit or protection or a characteristic (DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES). Proposals are kept in the documented state record (DEC-STATE-IN-ONE-ATOMIC-FILE), and each is bound to a fingerprint of the installation configuration, profiles included, that the check ran against.
+
+  Adoption is a request to the running system over the same local, installer-only channel that commissioning uses (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM); the running system alone applies it, so one process writes the configuration and the state record and no second writer races it. The configuration in force is the configuration the running system has loaded. The running system refuses a proposal whose fingerprint no longer matches the configuration in force, or whose configuration file or any profile file it names no longer matches what it loaded, a proposal that would loosen a limit or protection, and a proposal whose result fails the configuration's strict validation, naming the reason in each case and leaving the configuration, the configuration in force and the state record unchanged. Otherwise it writes only that load's entry, keeping the rest of the file and its comments as they were, replacing the file atomically and keeping a backup of the previous one; it then puts the written configuration in force by reading it again with full strictness, ends the pending proposal and records the outcome in the state record. If that strict re-read fails, the running system restores the previous file from the backup, keeps the previous configuration in force, leaves the proposal pending and reports the failure. If restoring the backup fails too, the running system keeps in force the configuration it had loaded, controls nothing on the written file, and reports the fault, naming the backup. The adopted entry is a change to the load's configuration like any other: one that only tightens keeps the load's pass, and any other withdraws it, so the load is commissioned again before it is controlled on the new entry (REQ-COMMISSIONING-VALIDITY-001.C2).
+
+  Every front end is a client of that one request: a command-line adopt command first; a later configuration interface or assistant tool calls the same request and never edits the configuration file itself. A stopped system is not adopted into by editing its files: the installer starts the system and adopts through it, which is safe because a load without a covering pass is not controlled.
+
+  Adoption over that channel is the installer editing the installation configuration, through a tool that can only tighten limits and protections; it is not a run-time control in the sense of OBL-SAFETY-001.C3 and DEF-INSTALLATION-CONFIGURATION, which are the controls the system offers the household while it runs (through the message broker and home automation), and none of those can change a value that bounds safety. Adoption is reachable only through local access at the installer's level, never through the message broker or the home-automation interface (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION leaves who may act there to the home-automation system, which therefore cannot carry installer authority). An assistant may present proposals and ask; the installer approves each adoption.
+rationale: |
+  ## Context
+  The installer adopts each commissioning proposal in one step (JRN-CONFIGURE-SITE-001.C5), and setup is to be drivable by an assistant and, later, a configuration interface. Each of these would otherwise write the configuration in its own way. Tools whose editors rewrite the user's YAML (Home Assistant, Zigbee2MQTT) lose its comments, and tools where an interface and a text file both own one object (openHAB, evcc) suffer conflicting edits. A proposal measured against one configuration can be wrong once that configuration has changed, for example after the installer hand-edits the load's limits.
+  ## Trade-offs
+  A structured patch and a fingerprint cost a small schema in the state record, against adoption that is checkable, repeatable and identical from every front end. Preserving comments needs a YAML editor that keeps them, rather than re-serialising the file. Refusing a stale proposal sends the installer back to commission again, which is the safe answer when what was measured may no longer apply.
+  ## Reversibility
+  Cheap to extend: a new front end only calls the existing path. Changing the patch shape migrates the proposals kept in the state record, which a fresh check regenerates anyway.
+  ## Consequences
+  The adopt command is the first front end, a client of the running system's local channel; a configuration interface and an assistant tool (such as an MCP server) are future work that calls the same request. The only run-time write to the installation configuration is the running system's atomic write with a backup (DEC-STATE-IN-ONE-ATOMIC-FILE). Adoption with the system stopped, by a command acting on the files directly, was weighed and rejected: a second implementation of the apply step would split the one path, and a command cannot tell a stopped system from one starting as it writes. DEC-STATE-IN-ONE-ATOMIC-FILE requires every writer of persistent state to use the one store; it does not ask for more writers, and keeping the running system the only one that applies adoptions avoids adding one. Since commissioning itself runs inside the running system, every proposal already comes from a running system. Adoption withdraws the pass exactly as any other change to the entry does; a stricter rule was not needed, because an adopted value that only tightens is one the check has already measured within. Commissioning results and proposals stay readable by tools as well as people (JRN-CONFIGURE-SITE-001.C6). The owner settled this on 2026-12-16.
+options_considered:
+  - option: A structured patch bound to the configuration's fingerprint, kept in the state record and applied by one shared, local-only adoption path
+    reason_rejected: ""
+  - option: Proposals as text the installer copies into the file by hand
+    reason_rejected: Slow to iterate, error-prone, and gives an assistant nothing to check or apply.
+  - option: Each front end edits the configuration file itself
+    reason_rejected: Every front end re-implements the checks, and editors that re-serialise the file lose the installer's comments.
+  - option: Apply a proposal whatever the configuration now holds
+    reason_rejected: A measurement made against one configuration may be wrong for another, so a stale proposal could adopt a value no check has seen.
+  - option: Adopt through the home-automation interface or the message broker
+    reason_rejected: Those carry household authority, not installer authority (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION).
+  - option: An adopt command that writes the files itself while the system is stopped
+    reason_rejected: A second implementation of the apply step splits the one path, and a command cannot tell a stopped system from one starting as it writes; every proposal comes from a running system anyway.
+chosen: A structured patch bound to the configuration's fingerprint, kept in the state record and applied by one shared, local-only adoption path
+links:
+  - target: REQ-COMMISSIONING-ADOPT-001.C1
+    type: addresses
+  - target: REQ-COMMISSIONING-ADOPT-001.C2
+    type: addresses
+  - target: REQ-COMMISSIONING-ADOPT-001.C3
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C5
+    type: addresses
+  - target: JRN-CONFIGURE-SITE-001.C6
+    type: addresses
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: addresses
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: addresses
+  - target: OBL-SAFETY-001.C3
+    type: addresses

@@ -1,0 +1,66 @@
+id: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
+type: deliverable
+category: solution
+title: The running system commissions one load on the installer's local request while the others stay controlled, and finishes a range the limits held back once headroom allows
+status: active
+version: 1
+text: |-
+  The commissioning command becomes a client of a local, installer-only channel of the running system; while a check runs, only the check commands its load, through the one gate within every limit, and every other load stays controlled; a sweep the limits cut short is finished by the system itself once headroom allows, its result kept like the check's own.
+links:
+  - target: TSK-DEVICE-ONBOARDING.C1
+    type: derives-from
+  - target: REQ-COMMISSIONING-CHECK-001.C6
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: targets
+  - target: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
+    type: justified-by
+  - target: DEC-LIMIT-CUT-SWEEP-STILL-PASSES
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
+    type: justified-by
+  - target: DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION
+    type: justified-by
+  - target: DEF-HARD-LIMIT
+    type: uses-term
+  - target: DEF-INSTALLATION-CONFIGURATION
+    type: uses-term
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
+    type: depends-on
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
+    class: new-condition
+  - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
+    class: whole-set
+  - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C2
+    class: served-statement
+  - answered_by: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
+    class: existing-capability
+  - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
+    class: consumer-intent
+  - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
+    class: consumer-self-sufficiency
+interfaces:
+  - the one command gate and its commissioning handle
+  - commissioning check result record in the state file
+  - control loop
+locus:
+  - marking: created
+    ref: local installer-only control channel of the running system
+  - marking: existing
+    ref: cmd/solcharge commission command and control mode
+  - marking: existing
+    ref: internal/commission check
+  - marking: existing
+    ref: internal/loop control loop
+  - marking: existing
+    ref: docs/SETUP.md
+plan_provenance:
+  approved_plan_id: PLAN-TSK-DEVICE-ONBOARDING-1
+  target: TSK-DEVICE-ONBOARDING

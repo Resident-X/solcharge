@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-ADAPTER.C2
+type: criterion
+title: A value that cannot be read through its profile is treated as missing and reported
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A value the profile locates that is absent, of the wrong type, an unmapped state value or outside its plausible range when it arrives is missing: the load is not started or raised on it, falls to its floor (off for an on/off load) while it stays missing, and the problem is reported naming the load, the role and the topic on the surfaces that report the load's other faults; the condition ends when a fresh value that can be interpreted arrives, and a decision judges the one snapshot of readings taken for it, so a value arriving mid-decision counts from the next. Positive, near-miss (an interpretable value at the edge of its range) and boundary cases. Out of scope: deciding what draw the load should have, which the decision core does.
+links:
+  - target: SOL-ONBOARD-PROFILE-ADAPTER
+    type: criterion-of

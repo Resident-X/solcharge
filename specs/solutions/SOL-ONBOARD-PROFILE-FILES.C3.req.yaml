@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-FILES.C3
+type: criterion
+title: Every declaration is complete, for compiled drivers and for every profile the configuration uses
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  One completeness check runs over every device type served by a compiled driver and every device profile the installation configuration uses, and finds for each its control shape, commandable range and resolution, response time, device protections, device fail-safe and how soon it engages, and the states and measurements it reports; a profile missing any item is refused naming each missing item, and a profile of the on/off shape that declares no minimum on time and minimum off time is refused, since for an appliance that can short-cycle they may be its only protection. A load's hard limit above the most its profile's declaration says the device can draw is refused as for a compiled driver. Positive, near-miss (one item missing) and boundary cases. Out of scope: confirming that a declaration matches the real device, which commissioning does.
+links:
+  - target: SOL-ONBOARD-PROFILE-FILES
+    type: criterion-of

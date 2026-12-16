@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-FILES.C5
+type: criterion
+title: A load whose device reports progress is refused without an explicitly set plausible rate of progress
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load whose device reports progress towards a target (its compiled driver's declaration, or the profile it selects, says the device reports progress) must have its plausible rate of progress set explicitly in its configuration entry, as a value that bounds safety with no built-in default: a configuration in which such a load has none is refused, naming the load and the missing item in the one report, and no load is controlled from it. A load whose device reports no progress needs no plausible rate of progress and is not refused for lacking one. Every example configuration the release ships that has a load reporting progress carries the value, and a test validates every shipped example configuration. Proven through the validate command and the control mode's start: positive (a progress-reporting load with its rate set is accepted, and the same load without it is refused with the item named), near-miss (the rate set at the edge of its allowed range is accepted) and boundary (the rate just outside its allowed range is refused and named; a load whose device reports no progress is accepted without one). Out of scope: judging reported progress against the rate, which the commissioning check does.
+links:
+  - target: SOL-ONBOARD-PROFILE-FILES
+    type: criterion-of

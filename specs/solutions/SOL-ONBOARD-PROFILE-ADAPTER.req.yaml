@@ -1,0 +1,78 @@
+id: SOL-ONBOARD-PROFILE-ADAPTER
+type: deliverable
+category: solution
+title: One built-in adapter reads and commands a broker device through its profile behind the load interface, and confirms it on every link establishment
+status: active
+version: 1
+text: |
+  A load bound to a device profile is read and commanded through one built-in adapter that uses the shared value-binding mechanism for every role and sits behind the one load interface and command gate; a value that is absent or cannot be interpreted is missing and holds the load at its floor, every interruption of the device's link is a new establishment that must confirm the load and its fail-safe again before anything above the floor, and a load's commissioning pass covers the profile it selects, so an edit to the profile that does more than tighten its declaration withdraws the pass.
+links:
+  - target: TSK-DEVICE-ONBOARDING.C1
+    type: derives-from
+  - target: REQ-DEVICE-PROFILE-001.C1
+    type: targets
+  - target: REQ-DEVICE-PROFILE-001.C2
+    type: targets
+  - target: REQ-DEVICE-PROFILE-001.C5
+    type: targets
+  - target: DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES
+    type: justified-by
+  - target: DEC-SITE-MEASUREMENTS-FROM-THE-BROKER
+    type: justified-by
+  - target: DEC-LOAD-INTERFACE-SERVES-EVERY-LOAD-KIND
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR
+    type: justified-by
+  - target: DEC-DEVICES-OWN-THEIR-FAIL-SAFE
+    type: justified-by
+  - target: DEF-DEVICE-PROFILE
+    type: uses-term
+  - target: DEF-DEVICE-FAIL-SAFE
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: REQ-LINK-ESTABLISHMENT-001.C1
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C3
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C4
+    type: targets
+  - target: SOL-ONBOARD-PROFILE-FILES
+    type: depends-on
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+design_question_answers:
+  - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C2
+    class: new-condition
+  - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C1
+    class: whole-set
+  - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C2
+    class: served-statement
+  - answered_by: DEC-SITE-MEASUREMENTS-FROM-THE-BROKER
+    class: existing-capability
+  - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C2
+    class: consumer-intent
+interfaces:
+  - internal/binding value-binding mechanism
+  - load.Driver and load.Refresher
+  - the one command gate
+  - internal/broker client
+  - internal/broker/brokertest
+locus:
+  - marking: created
+    ref: device-profile adapter driver
+  - marking: existing
+    ref: internal/load driver wiring
+  - marking: existing
+    ref: cmd/solcharge driver selection for profile loads
+plan_provenance:
+  approved_plan_id: PLAN-TSK-DEVICE-ONBOARDING-1
+  target: TSK-DEVICE-ONBOARDING
