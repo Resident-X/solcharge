@@ -33,6 +33,11 @@ type Site struct {
 	state   map[string]float64
 	latest  site.Reading // the meter's latest delivered reading
 	peakW   float64
+	// threshold is the battery's entry in the standing policy's priority list.
+	threshold site.Threshold
+	// socPct is the battery's state of charge in percent where socSet.
+	socPct float64
+	socSet bool
 	// follow is set for a battery run by its own controller
 	// ([Site.SetBatteryFollowing]), with the most it charges and discharges
 	// at; batLatest is the battery meter's latest delivered reading.
@@ -405,21 +410,45 @@ func (s *Site) Battery() site.Reading {
 	return s.batLatest
 }
 
-// SoC is the battery's state of charge as the site reads it: none, as the
-// simulated battery has no state of charge.
+// SoC is the battery's state of charge as the site reads it: none until
+// [Site.SetSoC], then the value set, received at each read.
 func (s *Site) SoC() site.Reading {
 	if live := s.liveBase(); live != nil {
 		return live.SoC()
 	}
-	return site.Reading{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.socSet {
+		return site.Reading{}
+	}
+	return site.Reading{Value: s.socPct, Received: s.clock.Now(), SourceAvailable: true}
 }
 
-// BatteryThreshold is the standing policy's battery threshold: none.
+// SetSoC sets the battery's state of charge in percent, reported fresh at
+// every read.
+func (s *Site) SetSoC(pct float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.socPct, s.socSet = pct, true
+}
+
+// BatteryThreshold is the battery's own entry in the standing policy's
+// priority list as set by [Site.SetBatteryThreshold]: none until set.
 func (s *Site) BatteryThreshold() site.Threshold {
 	if live := s.liveBase(); live != nil {
 		return live.BatteryThreshold()
 	}
-	return site.Threshold{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.threshold
+}
+
+// SetBatteryThreshold sets the battery's entry in the standing policy's
+// priority list, as the installation configuration states it.
+func (s *Site) SetBatteryThreshold(th site.Threshold) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.threshold = th
 }
 
 // Draw is a load's draw as the site reads it: never, as each simulated

@@ -64,6 +64,7 @@ func newPairOn(t *testing.T, base, demands, forced, priority string) *pair {
 	}
 	c := simsite.NewVirtual(t0)
 	s := simsite.New(c)
+	s.SetBatteryThreshold(inst.Policy().Battery.Threshold())
 	p := &pair{clock: c, site: s, rec: map[string]*recorder{}}
 	p.car, p.van = loadtest.Following(c.Now, t0.Add(-time.Hour)), loadtest.Following(c.Now, t0.Add(-time.Hour))
 	s.Register(p.car)

@@ -614,6 +614,10 @@ func (s Snapshot) inputs(r Report) core.Inputs {
 	return in
 }
 
+// BatteryThreshold is the battery's own entry in the standing policy's priority
+// list as the snapshot read it.
+func (s Snapshot) BatteryThreshold() site.Threshold { return s.threshold }
+
 // Time is when the snapshot was read, by the interface's clock: the decision's
 // time.
 func (s Snapshot) Time() time.Time { return s.at }

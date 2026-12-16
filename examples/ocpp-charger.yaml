@@ -280,13 +280,19 @@ loads:
 # section and every value in it are optional; a value left out constrains
 # nothing.
 # standing_policy:
-#   # The battery's state of charge, in percent, below which the battery keeps
-#   # the power it is charging from. Loads take that power only once the
-#   # battery is known to be at or above this, though a load's guaranteed
+#   # The priority list is where the battery takes its place, as one entry
+#   # beside the demands (a share group may hold it too, with a weight). Its
+#   # threshold is a list of points; one point, the battery's state of charge
+#   # in percent below which it keeps the power it is charging from, is
+#   # supported. Loads ranked below it take that power only once the battery
+#   # is known to be at or above this, though a load's guaranteed
 #   # draw is served whatever the state of charge. It needs the battery's
 #   # state_of_charge above. Left out, the battery claims no surplus: its
 #   # charging goes to loads whether or not its state of charge is known.
-#   battery_threshold_pct: 80
+#   priority:
+#     - battery:
+#         threshold:
+#           - state_of_charge: 80
 #   # The most energy, in kilowatt-hours, a demand's target_kwh or a forced
 #   # run's energy_kwh may be; a larger one is refused. Left out: 100.
 #   max_target_kwh: 100
@@ -300,6 +306,10 @@ loads:
 #   max_gap: 60s
 #   # Surplus, in watts, left unused below every level.
 #   export_margin_w: 100
+#   # The power, in watts, a site battery must exceed into the site to count as
+#   # discharging; a reading exactly at it does not, so a battery idling at its
+#   # reserve does not hold back or switch loads. Of the order of the export margin.
+#   battery_discharging_w: 100
 #   # How far above a new level, in amps, surplus must be to rise to it.
 #   hysteresis_a: 0.4
 #   # How long surplus must sustain the floor before the load starts.

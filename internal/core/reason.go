@@ -43,6 +43,7 @@ var reasons = map[Binding]string{
 	BindingSharedRank:          "Surplus is shared with the other loads of its rank.",
 	BindingGiveWay:             "A lower-ranked load has to give way first.",
 	BindingOneChange:           "Another load is started or raised this step.",
+	BindingBattery:             "The battery is covering the site's draw and this demand is kept off it, so the load draws only solar surplus until the battery stops discharging.",
 }
 
 // holdWords is how each declared protection a [Hold] names reads in a reason.

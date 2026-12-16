@@ -51,6 +51,10 @@ type Options struct {
 	Simulated bool
 	// Log is where the one notice of dropped lines is written.
 	Log io.Writer
+	// Write, when set, replaces the file write of each batch of lines, so a
+	// test can give the recorder a slow, blocked or failing recording
+	// location; unset is the file write.
+	Write func(f *os.File, b []byte) (int, error)
 
 	// panicOn, when set, is called with each line the writer takes, so a test
 	// can force a panic inside the writer.
@@ -58,9 +62,6 @@ type Options struct {
 	// afterCreate, when set, is called between creating a feed file and
 	// locking it, so a test can remove the file there.
 	afterCreate func(path string)
-	// writeFn, when set, replaces the file write, so a test can force a short or
-	// failed write.
-	writeFn func(f *os.File, b []byte) (int, error)
 }
 
 type entry struct {
@@ -323,8 +324,8 @@ func (w *writer) out(batch []entry) {
 		buf = append(buf, e.line...)
 	}
 	write := func(f *os.File, b []byte) (int, error) { return f.Write(b) }
-	if w.r.o.writeFn != nil {
-		write = w.r.o.writeFn
+	if w.r.o.Write != nil {
+		write = w.r.o.Write
 	}
 	n, err := write(w.f, buf)
 	if err == nil && n != len(buf) {

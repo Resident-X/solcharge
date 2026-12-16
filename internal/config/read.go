@@ -248,6 +248,19 @@ func (s *section) text(key string) (string, bool) {
 	return n.Value, true
 }
 
+// flag reads key as true or false.
+func (s *section) flag(key string) (v, ok bool) {
+	n := s.vals[key]
+	if n == nil {
+		return false, false
+	}
+	if n.Kind != yaml.ScalarNode || n.Tag != "!!bool" {
+		s.r.add(n, join(s.path, key), "must be true or false, not %s", describe(n))
+		return false, false
+	}
+	return strings.EqualFold(n.Value, "true"), true
+}
+
 // oneOf reads key as one of the given words.
 func (s *section) oneOf(key string, words ...string) (string, bool) {
 	v, ok := s.text(key)

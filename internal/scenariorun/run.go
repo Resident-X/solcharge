@@ -74,6 +74,30 @@ const batterySection = `  battery:
       plausible: {min_w: -20000, max_w: 20000}
 `
 
+// socSection is the battery's state of charge binding, which a threshold on
+// the battery's priority-list entry is judged against. The simulated site
+// reports none, so the state of charge is unknown and below any threshold
+// (REQ-BATTERY-PRIORITY-001.C3).
+const socSection = `    state_of_charge:
+      topic: meter/battery_soc
+      unit: percent
+      freshness: 5m
+      plausible: {min_pct: 0, max_pct: 100}
+`
+
+// standingPolicy is the standing policy of a battery scenario: the car's one
+// demand through every day, and where the battery sits beside it.
+func standingPolicy(p scenario.BatteryPolicy) string {
+	const day = "      load: car\n      days: [mon, tue, wed, thu, fri, sat, sun]\n      from: \"00:00\"\n      until: \"00:00\"\n"
+	if p == scenario.KeptOff {
+		return "standing_policy:\n  demands:\n    - name: day\n" + day +
+			"      minimum_power_w: 1380\n      from_battery: false\n  priority:\n    - {load: car, demand: day}\n"
+	}
+	return "standing_policy:\n  demands:\n    - name: day\n" + day +
+		"  priority:\n    - group:\n        - {load: car, demand: day, weight: 1}\n        - battery:\n            weight: 1\n" +
+		"            threshold:\n              - state_of_charge: 80\n"
+}
+
 // Result is what a played day left.
 type Result struct {
 	Start, End time.Time
@@ -177,7 +201,7 @@ func runObserved(sc scenario.Scenario, from, to time.Duration, tuning map[string
 	day := Start(sc)
 	start := day.Add(from)
 	at := func(s int) time.Time { return day.Add(time.Duration(s) * time.Second) }
-	rg, err := newRig(start, tuning, sc.Allowance == scenario.MinimumPower, sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0)
+	rg, err := newRig(start, tuning, sc.Allowance == scenario.MinimumPower, sc.BatteryChargeW > 0 || sc.BatteryDischargeW > 0, sc.BatteryPolicy)
 	if err != nil {
 		return Result{}, err
 	}
@@ -340,11 +364,17 @@ type rig struct {
 // section, the car registered on the site and unavailable, and the loop over
 // them. A key the tuning record does not hold, or a value it refuses, is an
 // error.
-func newRig(start time.Time, tuning map[string]string, minimumPower, battery bool) (*rig, error) {
+func newRig(start time.Time, tuning map[string]string, minimumPower, battery bool, policy scenario.BatteryPolicy) (*rig, error) {
 	text := installation
 	if battery {
 		// The site declares the battery its scenario has, so the ledger reads it.
 		text = strings.Replace(text, "ocpp:\n", batterySection+"ocpp:\n", 1)
+	}
+	if policy == scenario.SharedRank {
+		text = strings.Replace(text, batterySection, batterySection+socSection, 1)
+	}
+	if policy != scenario.NoBatteryPolicy {
+		text = strings.Replace(text, "state_dir:", standingPolicy(policy)+"state_dir:", 1)
 	}
 	if len(tuning) > 0 {
 		keys := make([]string, 0, len(tuning))
@@ -368,6 +398,7 @@ func newRig(start time.Time, tuning map[string]string, minimumPower, battery boo
 	}
 	c := simsite.NewVirtual(start)
 	s := simsite.New(c)
+	s.SetBatteryThreshold(inst.Policy().Battery.Threshold())
 	car := loadtest.Following(c.Now, start.Add(-time.Hour))
 	car.Set(func(r *load.Report) { r.Available = false })
 	s.Register(car)
@@ -395,7 +426,7 @@ func RunRecordedTuned(ms []realdays.Measurement, tuning map[string]string) (Resu
 	if span <= 0 {
 		return Result{}, errors.New("a recorded day that spans no time")
 	}
-	r, err := newRig(ms[0].Received, tuning, false, false)
+	r, err := newRig(ms[0].Received, tuning, false, false, scenario.NoBatteryPolicy)
 	if err != nil {
 		return Result{}, err
 	}

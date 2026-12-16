@@ -74,6 +74,7 @@ const (
 	ruleAllocShared
 	ruleAllocGiveWay
 	ruleOneChange
+	ruleBatteryHold
 	// ruleEnd is one past the last rule: each rule before it has an entry.
 	ruleEnd
 )
@@ -242,6 +243,11 @@ func init() {
 		// A raise or start the loop holds back for the one change a step allows
 		// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 		{rule: ruleOneChange, binding: BindingOneChange, phase: phaseRecord},
+		// A demand the standing policy keeps off a discharging battery draws
+		// only surplus: its guaranteed draw is withheld at its source
+		// ([Config.guaranteedDraw]), and this names it where that is what holds
+		// the load back (REQ-BATTERY-DRAW-001.C4).
+		{rule: ruleBatteryHold, binding: BindingBattery, phase: phaseRecord},
 		// Device protections, then one-off requests, then the standing policy's
 		// scheduled forced runs (a request outranks a scheduled run).
 		{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},

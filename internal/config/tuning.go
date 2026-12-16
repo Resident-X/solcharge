@@ -10,8 +10,12 @@ type Tuning struct {
 	SmoothWindow, MaxGap time.Duration
 
 	ExportMarginW float64
-	HysteresisA   float64
-	StartTime     time.Duration
+	// BatteryDischargingW is the power in watts a site battery must exceed
+	// into the site to count as discharging; a reading exactly at it does
+	// not (DEF-BATTERY-DISCHARGING).
+	BatteryDischargingW float64
+	HysteresisA         float64
+	StartTime           time.Duration
 
 	EvidencePerA, EvidenceMin, EvidenceFull time.Duration
 
@@ -127,6 +131,7 @@ var tuningRecord = []tuningEntry{
 	{"smooth_window", 30 * time.Second, false, func(t *Tuning) any { return &t.SmoothWindow }},
 	{"max_gap", 60 * time.Second, false, func(t *Tuning) any { return &t.MaxGap }},
 	{"export_margin_w", 100.0, true, func(t *Tuning) any { return &t.ExportMarginW }},
+	{"battery_discharging_w", 100.0, true, func(t *Tuning) any { return &t.BatteryDischargingW }},
 	{"hysteresis_a", 0.4, true, func(t *Tuning) any { return &t.HysteresisA }},
 	{"start_time", 2 * time.Minute, false, func(t *Tuning) any { return &t.StartTime }},
 	{"evidence_per_a", 2 * time.Second, false, func(t *Tuning) any { return &t.EvidencePerA }},
