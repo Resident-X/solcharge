@@ -1,0 +1,449 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "solcharge device profile",
+  "description": "A device profile only locates and labels values: where each is found among the device's topics and payloads, its unit and scale, what each state value means, and how commands and the fail-safe refresh are sent. It holds no expression, template or include. The declaration states what every device of the type shares.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shape": {
+          "enum": [
+            "continuous",
+            "discrete"
+          ]
+        },
+        "unit": {
+          "enum": [
+            "A",
+            "W"
+          ]
+        },
+        "min": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "resolution": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "response_time": {
+          "$ref": "#/$defs/duration"
+        },
+        "protections": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min_on": {
+              "$ref": "#/$defs/duration"
+            },
+            "min_off": {
+              "$ref": "#/$defs/duration"
+            },
+            "max_stops": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "stop_period": {
+              "$ref": "#/$defs/duration"
+            }
+          }
+        },
+        "fail_safe": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "$ref": "#/$defs/duration"
+            },
+            "max_level": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "after",
+            "max_level"
+          ]
+        },
+        "reports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run_state": {
+              "type": "boolean"
+            },
+            "availability": {
+              "type": "boolean"
+            },
+            "fault": {
+              "type": "boolean"
+            },
+            "fail_safe_armed": {
+              "type": "boolean"
+            },
+            "draw": {
+              "type": "boolean"
+            },
+            "voltage": {
+              "type": "boolean"
+            },
+            "energy": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "run_state",
+            "availability",
+            "fault",
+            "fail_safe_armed",
+            "draw",
+            "voltage",
+            "energy"
+          ]
+        },
+        "progress_unit": {
+          "enum": [
+            "percent",
+            "kWh"
+          ]
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "nominal_v": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "min_v": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "max_v": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "nominal_v",
+              "min_v",
+              "max_v"
+            ]
+          }
+        },
+        "always_available": {
+          "type": "boolean"
+        },
+        "alternative": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "shape",
+        "unit",
+        "min",
+        "max",
+        "resolution",
+        "response_time",
+        "fail_safe",
+        "reports",
+        "variants"
+      ]
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_state": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "states": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "enum": [
+                  "running",
+                  "stopped"
+                ]
+              }
+            }
+          },
+          "required": [
+            "topic",
+            "states"
+          ]
+        },
+        "availability": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "states": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "enum": [
+                  "available",
+                  "unavailable"
+                ]
+              }
+            }
+          },
+          "required": [
+            "topic",
+            "states"
+          ]
+        },
+        "fault": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "states": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "enum": [
+                  "ok",
+                  "faulted"
+                ]
+              }
+            }
+          },
+          "required": [
+            "topic",
+            "states"
+          ]
+        },
+        "fail_safe_armed": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "states": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "enum": [
+                  "armed",
+                  "not-armed"
+                ]
+              }
+            }
+          },
+          "required": [
+            "topic",
+            "states"
+          ]
+        },
+        "draw": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "enum": [
+                "W",
+                "kW"
+              ]
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "topic",
+            "unit"
+          ]
+        },
+        "voltage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "enum": [
+                "V"
+              ]
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "topic",
+            "unit"
+          ]
+        },
+        "energy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "enum": [
+                "Wh",
+                "kWh"
+              ]
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "topic",
+            "unit"
+          ]
+        },
+        "progress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "topic"
+          ]
+        },
+        "command": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "on_payload": {
+              "type": "string",
+              "minLength": 1
+            },
+            "off_payload": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "topic"
+          ]
+        },
+        "fail_safe_refresh": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "payload": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "topic",
+            "payload"
+          ]
+        }
+      }
+    }
+  },
+  "required": [
+    "declaration",
+    "roles"
+  ],
+  "$defs": {
+    "duration": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "A length of time with its unit, such as 90s or 5m."
+    }
+  }
+}

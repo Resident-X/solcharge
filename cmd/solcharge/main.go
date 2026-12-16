@@ -125,7 +125,11 @@ func read(path string, stdout, stderr io.Writer) (*config.Installation, int) {
 	switch {
 	case errors.As(err, &rep):
 		for _, p := range rep {
-			say(stdout, "%s: %s\n", path, p)
+			file := path
+			if p.File != "" {
+				file = p.File
+			}
+			say(stdout, "%s: %s\n", file, p)
 		}
 		say(stderr, "%s is refused: %d problem(s)\n", path, len(rep))
 		return nil, exitRefused

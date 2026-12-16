@@ -1,0 +1,897 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "solcharge installation configuration",
+  "description": "The installation configuration read by solcharge validate, commission, run and simulate. Items the schema admits are not all sufficient: values that bound safety must be set, and the system's own checks (limits against the declared device, for example) refuse more than a schema can say.",
+  "$defs": {
+    "duration": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "A length of time with its unit, such as 90s or 5m."
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "broker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^(tcp|ssl)://"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1
+        },
+        "password_file": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "zone": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hard_limit_a": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "import_limit_w": {
+          "type": "number",
+          "minimum": 0
+        },
+        "import_limit_time": {
+          "$ref": "#/$defs/duration"
+        },
+        "fallback_grace": {
+          "$ref": "#/$defs/duration"
+        },
+        "import_value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "export_value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "grid": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "enum": [
+                "W",
+                "kW"
+              ]
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sign": {
+              "enum": [
+                "as-is",
+                "inverted"
+              ]
+            },
+            "freshness": {
+              "$ref": "#/$defs/duration"
+            },
+            "plausible": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min_w": {
+                  "type": "number"
+                },
+                "max_w": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "min_w",
+                "max_w"
+              ]
+            }
+          },
+          "required": [
+            "freshness",
+            "plausible",
+            "topic",
+            "unit"
+          ]
+        },
+        "solar": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "unit": {
+              "enum": [
+                "W",
+                "kW"
+              ]
+            },
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sign": {
+              "enum": [
+                "as-is",
+                "inverted"
+              ]
+            },
+            "freshness": {
+              "$ref": "#/$defs/duration"
+            },
+            "plausible": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min_w": {
+                  "type": "number"
+                },
+                "max_w": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "min_w",
+                "max_w"
+              ]
+            }
+          },
+          "required": [
+            "freshness",
+            "plausible",
+            "topic",
+            "unit"
+          ]
+        },
+        "battery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "power": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "topic": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "unit": {
+                  "enum": [
+                    "W",
+                    "kW"
+                  ]
+                },
+                "scale": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "sign": {
+                  "enum": [
+                    "as-is",
+                    "inverted"
+                  ]
+                },
+                "freshness": {
+                  "$ref": "#/$defs/duration"
+                },
+                "plausible": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min_w": {
+                      "type": "number"
+                    },
+                    "max_w": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "min_w",
+                    "max_w"
+                  ]
+                }
+              },
+              "required": [
+                "freshness",
+                "plausible",
+                "topic",
+                "unit"
+              ]
+            },
+            "state_of_charge": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "topic": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "unit": {
+                  "enum": [
+                    "percent"
+                  ]
+                },
+                "scale": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "freshness": {
+                  "$ref": "#/$defs/duration"
+                },
+                "plausible": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min_pct": {
+                      "type": "number"
+                    },
+                    "max_pct": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "min_pct",
+                    "max_pct"
+                  ]
+                }
+              },
+              "required": [
+                "freshness",
+                "plausible",
+                "topic",
+                "unit"
+              ]
+            }
+          },
+          "required": [
+            "power"
+          ]
+        }
+      },
+      "required": [
+        "zone",
+        "hard_limit_a",
+        "import_limit_w",
+        "import_limit_time",
+        "fallback_grace",
+        "import_value",
+        "export_value",
+        "grid"
+      ]
+    },
+    "ocpp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listen": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "state_dir": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profiles": {
+      "type": "object",
+      "description": "Each device profile's name and the path of its file, relative to this file's directory.",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "loads": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile": {
+            "type": "string",
+            "minLength": 1
+          },
+          "base_topic": {
+            "type": "string",
+            "minLength": 1
+          },
+          "variant": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hard_limit_a": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "fail_safe_confirm_time": {
+            "$ref": "#/$defs/duration"
+          },
+          "draw": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "topic": {
+                "type": "string",
+                "minLength": 1
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "unit": {
+                "enum": [
+                  "W",
+                  "kW"
+                ]
+              },
+              "scale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "sign": {
+                "enum": [
+                  "as-is",
+                  "inverted"
+                ]
+              },
+              "freshness": {
+                "$ref": "#/$defs/duration"
+              },
+              "plausible": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min_w": {
+                    "type": "number"
+                  },
+                  "max_w": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min_w",
+                  "max_w"
+                ]
+              }
+            },
+            "required": [
+              "freshness",
+              "plausible"
+            ]
+          },
+          "step_a": {
+            "type": "number",
+            "minimum": 0
+          },
+          "fail_safe_after": {
+            "$ref": "#/$defs/duration"
+          },
+          "protections": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "min_on": {
+                "$ref": "#/$defs/duration"
+              },
+              "min_off": {
+                "$ref": "#/$defs/duration"
+              },
+              "max_stops": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "stop_period": {
+                "$ref": "#/$defs/duration"
+              }
+            }
+          },
+          "charge_point_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pause_method": {
+            "enum": [
+              "zero-limit",
+              "hold-floor"
+            ]
+          },
+          "response_time": {
+            "$ref": "#/$defs/duration"
+          },
+          "resolution_a": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "resolution_w": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "floor_a": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "floor_w": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "on_draw_w": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "capacity_kwh": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "efficiency": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          },
+          "cautious_rate_w": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "progress_rate": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "min_per_hour": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "max_per_hour": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "min_per_hour",
+              "max_per_hour"
+            ],
+            "description": "Required for a load whose device reports progress; the minimum is below the maximum."
+          }
+        },
+        "required": [
+          "name",
+          "hard_limit_a",
+          "fail_safe_confirm_time"
+        ]
+      }
+    },
+    "tuning": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "smooth_window": {
+          "$ref": "#/$defs/duration"
+        },
+        "max_gap": {
+          "$ref": "#/$defs/duration"
+        },
+        "export_margin_w": {
+          "type": "number",
+          "minimum": 0
+        },
+        "battery_discharging_w": {
+          "type": "number",
+          "minimum": 0
+        },
+        "hysteresis_a": {
+          "type": "number",
+          "minimum": 0
+        },
+        "start_time": {
+          "$ref": "#/$defs/duration"
+        },
+        "evidence_per_a": {
+          "$ref": "#/$defs/duration"
+        },
+        "evidence_min": {
+          "$ref": "#/$defs/duration"
+        },
+        "evidence_full": {
+          "$ref": "#/$defs/duration"
+        },
+        "tolerance_a": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "underdraw_time": {
+          "$ref": "#/$defs/duration"
+        },
+        "headroom_a": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cycle_cuts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cycle_interval": {
+          "$ref": "#/$defs/duration"
+        },
+        "cycle_tolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cycle_window": {
+          "$ref": "#/$defs/duration"
+        },
+        "cycle_swing_share": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cap_interval": {
+          "$ref": "#/$defs/duration"
+        },
+        "floor_hold_import_wh": {
+          "type": "number",
+          "minimum": 0
+        },
+        "floor_hold_time": {
+          "$ref": "#/$defs/duration"
+        },
+        "learn_runs": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "learn_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "min_off_hold": {
+          "$ref": "#/$defs/duration"
+        },
+        "loss_bound": {
+          "$ref": "#/$defs/duration"
+        },
+        "retry_interval": {
+          "$ref": "#/$defs/duration"
+        },
+        "retry_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "report_interval": {
+          "$ref": "#/$defs/duration"
+        },
+        "decision_bound": {
+          "$ref": "#/$defs/duration"
+        },
+        "call_timeout": {
+          "$ref": "#/$defs/duration"
+        },
+        "link_timeout": {
+          "$ref": "#/$defs/duration"
+        },
+        "clock_skew_share": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "commission_site_tolerance_w": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "commission_energy_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "state_write_interval": {
+          "$ref": "#/$defs/duration"
+        },
+        "unaccounted_list_len": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "session_history_len": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "session_absence": {
+          "$ref": "#/$defs/duration"
+        },
+        "deadline_margin": {
+          "$ref": "#/$defs/duration"
+        },
+        "deadline_runs": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "deadline_min_run": {
+          "$ref": "#/$defs/duration"
+        },
+        "deadline_record_len": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "broker_keepalive": {
+          "$ref": "#/$defs/duration"
+        }
+      }
+    },
+    "standing_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_target_kwh": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "demands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "days": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "until": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "load": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minimum_power_w": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "from_battery": {
+                "type": "boolean"
+              },
+              "target_kwh": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "deadline": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "forced_runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "days": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                }
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "until": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "load": {
+                "type": "string",
+                "minLength": 1
+              },
+              "power_w": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "bound": {
+                "enum": [
+                  "window",
+                  "duration",
+                  "energy"
+                ]
+              },
+              "duration": {
+                "$ref": "#/$defs/duration"
+              },
+              "energy_kwh": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        },
+        "priority": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "load": {
+                "type": "string",
+                "minLength": 1
+              },
+              "demand": {
+                "type": "string",
+                "minLength": 1
+              },
+              "weight": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "battery": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "threshold": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "state_of_charge": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "weight": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
+              },
+              "group": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "simulation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "meter_interval": {
+          "$ref": "#/$defs/duration"
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "vehicle_kwh": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "vehicle_taper_from_pct": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "vehicle_start_pct": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "home_automation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base_topic": {
+          "type": "string",
+          "minLength": 1
+        },
+        "discovery_prefix": {
+          "type": "string",
+          "minLength": 1
+        },
+        "node_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "recording": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "location": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retention_days": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        }
+      }
+    }
+  },
+  "required": [
+    "broker",
+    "site",
+    "state_dir",
+    "loads"
+  ]
+}

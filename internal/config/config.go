@@ -13,14 +13,13 @@
 package config
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"math"
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,6 +168,16 @@ type Load struct {
 	// demand's load is predicted to need until its own rate is learned; zero
 	// takes its lowest running power (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 	CautiousRateW float64
+	// Profile is the name of the device profile the load selects, empty for a
+	// load of a compiled driver; BaseTopic is the load's base topic, joined
+	// literally in front of each of the profile's topics; Roles holds the
+	// profile's roles with that join done.
+	Profile, BaseTopic string
+	Roles              map[string]Role
+	// ProgressMinPerHour and ProgressMaxPerHour are the plausible rate of
+	// progress, in the progress unit the device declares per hour; set only
+	// for a load whose device reports progress (OBL-SAFETY-001.C3).
+	ProgressMinPerHour, ProgressMaxPerHour float64
 }
 
 // PauseMethod is how a charger load pauses (DEC-CHARGER-ADMISSION-AND-PAUSE).
@@ -367,12 +376,20 @@ func (l Load) clone() Load {
 	d.States = slices.Clone(d.States)
 	d.Measurements = slices.Clone(d.Measurements)
 	d.Variants = slices.Clone(d.Variants)
+	if l.Roles != nil {
+		roles := make(map[string]Role, len(l.Roles))
+		for k, r := range l.Roles {
+			r.States = maps.Clone(r.States)
+			roles[k] = r
+		}
+		l.Roles = roles
+	}
 	return l
 }
 
 // The keys each section knows.
 var (
-	topKeys          = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation", "recording"}
+	topKeys          = []string{"broker", "site", "ocpp", "state_dir", "profiles", "loads", "tuning", "standing_policy", "simulation", "home_automation", "recording"}
 	haKeys           = []string{"base_topic", "discovery_prefix", "node_id"}
 	simKeys          = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
 	ocppKeys         = []string{"listen"}
@@ -390,8 +407,10 @@ var (
 	bindingKeys      = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
 	loadKeys         = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
 		"charge_point_id", "password", "pause_method",
-		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w", "capacity_kwh", "efficiency", "cautious_rate_w"}
-	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
+		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w", "capacity_kwh", "efficiency", "cautious_rate_w",
+		"profile", "base_topic", "progress_rate"}
+	progressRateKeys = []string{"min_per_hour", "max_per_hour"}
+	protectionKeys   = []string{"min_on", "min_off", "max_stops", "stop_period"}
 )
 
 // noDefault is why a safety-bounding value must be set (OBL-SAFETY-001.C3).
@@ -415,7 +434,7 @@ func ReadFileEnv(path string, reg *device.Registry, getenv func(string) (string,
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the configuration file: %w", err)
 	}
-	in, rep := parseEnv(b, reg, getenv)
+	in, rep := parseIn(b, reg, getenv, filepath.Dir(path))
 	if len(rep) > 0 {
 		return nil, rep
 	}
@@ -426,33 +445,23 @@ func ReadFileEnv(path string, reg *device.Registry, getenv func(string) (string,
 // finds every problem in one read and returns them all; a configuration with
 // any problem gives no installation.
 func Parse(b []byte, reg *device.Registry) (*Installation, Report) {
-	return parseEnv(b, reg, nil)
+	return parseIn(b, reg, nil, "")
 }
 
-// parseEnv is [Parse]; with a getenv it also reports an unreadable broker
-// password file as a problem at the key that names it.
-func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)) (*Installation, Report) {
+// parseIn is [Parse]; with a getenv it also reports an unreadable broker
+// password file as a problem at the key that names it, and with the
+// configuration's directory it reads the profile files the configuration
+// names as part of the one configuration, every problem in either file in one
+// report (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+func parseIn(b []byte, reg *device.Registry, getenv func(string) (string, bool), dir string) (*Installation, Report) {
 	r := &reader{}
-	var doc yaml.Node
-	dec := yaml.NewDecoder(bytes.NewReader(b))
-	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		return nil, Report{syntaxProblem(err)}
-	}
-	// Whatever follows the first document is read too: a second document is a
-	// problem, and so is anything there that is not readable as YAML.
-	var extra yaml.Node
-	switch err := dec.Decode(&extra); {
-	case err == nil:
-		r.add(&extra, "", "the file holds more than one document; it must hold exactly one")
-	case !errors.Is(err, io.EOF):
-		r.problems = append(r.problems, syntaxProblem(err))
-	}
-	root := &yaml.Node{Kind: yaml.MappingNode, Line: 1, Column: 1}
-	if len(doc.Content) > 0 {
-		root = doc.Content[0]
+	root := decodeDocument(r, b)
+	if root == nil {
+		return nil, r.problems
 	}
 	top := r.section(root, root, "", topKeys)
 	f := &file{site: top.sub("site", siteKeys), tuning: top.sub("tuning", TuningKeys())}
+	f.readProfiles(top, dir, reg)
 	bs := top.sub("broker", brokerKeys)
 	in := &Installation{broker: readBroker(bs), site: readSite(f.site), tuning: readTuning(f.tuning)}
 	f.in = in
@@ -469,7 +478,7 @@ func parseEnv(b []byte, reg *device.Registry, getenv func(string) (string, bool)
 	in.loads = f.readLoads(top, reg)
 	in.ocpp = readOCPP(top.sub("ocpp", ocppKeys), in.loads)
 	f.readStanding(top, in)
-	if rep := r.sorted(); len(rep) > 0 {
+	if rep := append(r.sorted(), f.profileProblems...); len(rep) > 0 {
 		return nil, rep
 	}
 	// The installation keeps its own copy of each declaration, so a change
@@ -497,6 +506,10 @@ type file struct {
 	site, tuning *section
 	policy       *section // the standing-policy section, nil where the file has none
 	in           *Installation
+	// profiles are the profiles the file names, by name: nil for one that is
+	// refused, whose problems are in profileProblems.
+	profiles        map[string]*profile
+	profileProblems Report
 }
 
 func readSite(s *section) Site {
@@ -768,8 +781,15 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 	if l.FailSafeConfirmTime, ok = s.duration("fail_safe_confirm_time", false); !ok && !s.has("fail_safe_confirm_time") {
 		s.missing("fail_safe_confirm_time", "the time allowed to confirm the load's device fail-safe"+noDefault)
 	}
-	decl, known := readType(s, reg)
+	decl, known, prof := f.readDeclaration(s, reg)
 	l.Declaration = decl
+	if prof != nil {
+		l.Profile = s.vals["profile"].Value
+		l.BaseTopic = readBaseTopic(s)
+		l.Roles = prof.resolve(l.BaseTopic)
+	} else if s.has("base_topic") {
+		s.r.add(s.keys["base_topic"], join(s.path, "base_topic"), "applies only to a load that selects a device profile")
+	}
 	why, other := "", ""
 	switch {
 	case known && !decl.Reports(device.MeasureDraw):
@@ -790,8 +810,10 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 		s.text("charge_point_id")
 		s.text("password")
 		s.oneOf("pause_method", string(PauseZeroLimit), string(PauseHoldFloor))
+		readProgressRate(s, decl, &l, false)
 		return l
 	}
+	readProgressRate(s, decl, &l, true)
 	if v, ok := s.text("variant"); ok {
 		if l.Variant, ok = decl.Variant(v); !ok {
 			s.r.add(s.vals["variant"], join(s.path, "variant"), "%q is not a variant of device type %s; its variants are %s",
@@ -857,6 +879,111 @@ func (f *file) checkLooser(s *section, l Load) {
 	}
 }
 
+// readDeclaration finds the declaration of the load's device type: that of a
+// compiled driver it names by type, or that of the profile it selects by
+// profile name. A profile the configuration names but that is refused is
+// reported where it is read, so the load is not refused again for it.
+func (f *file) readDeclaration(s *section, reg *device.Registry) (device.Declaration, bool, *profile) {
+	if !s.has("profile") {
+		if t, ok := s.text("type"); ok {
+			if _, named := f.profiles[t]; named {
+				s.r.add(s.vals["type"], join(s.path, "type"), "%q is a device profile; select it with profile: %s", t, t)
+				return device.Declaration{}, false, nil
+			}
+		}
+		d, ok := readType(s, reg)
+		return d, ok, nil
+	}
+	if s.has("type") {
+		s.r.add(s.keys["type"], join(s.path, "type"), "a load names a device type or selects a profile, not both")
+	}
+	name, ok := s.text("profile")
+	if !ok {
+		return device.Declaration{}, false, nil
+	}
+	p, named := f.profiles[name]
+	switch {
+	case !named:
+		s.r.add(s.vals["profile"], join(s.path, "profile"), "no profile file is given for %q; the profiles the file names are %s", name, f.profileNames())
+		return device.Declaration{}, false, nil
+	case p == nil:
+		return device.Declaration{}, false, nil
+	}
+	return p.decl, true, p
+}
+
+// profileNames lists the profiles the file names, for a report.
+func (f *file) profileNames() string {
+	names := make([]string, 0, len(f.profiles))
+	for n := range f.profiles {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	if len(names) == 0 {
+		return "none (add a profiles section)"
+	}
+	return strings.Join(names, ", ")
+}
+
+// readBaseTopic reads the load's optional base topic, which is joined
+// literally in front of each topic of its profile.
+func readBaseTopic(s *section) string {
+	b, ok := s.text("base_topic")
+	if ok && strings.ContainsAny(b, "+#") {
+		s.r.add(s.vals["base_topic"], join(s.path, "base_topic"), "%q holds a wildcard (+ or #): name the one topic", b)
+		return ""
+	}
+	return b
+}
+
+// resolve is the profile's roles with a load's base topic joined literally in
+// front of each topic, or as written where the load has none.
+func (p *profile) resolve(base string) map[string]Role {
+	out := make(map[string]Role, len(p.roles))
+	for k, r := range p.roles {
+		r.Topic = base + r.Topic
+		r.States = maps.Clone(r.States)
+		out[k] = r
+	}
+	return out
+}
+
+// readProgressRate reads the plausible rate of progress of a load whose
+// device reports progress: a minimum and a maximum per hour in the progress
+// unit it declares, which bound safety, so they have no default
+// (OBL-SAFETY-001.C3). A load whose device reports none has none and is
+// refused one. Where the device is not known, the entry's items are checked
+// alone.
+func readProgressRate(s *section, decl device.Declaration, l *Load, known bool) {
+	ps := s.sub("progress_rate", progressRateKeys)
+	lo, okLo := ps.atLeast("min_per_hour", 0, true)
+	hi, okHi := ps.atLeast("max_per_hour", 0, true)
+	if !known {
+		return
+	}
+	who := "load " + l.Name
+	if !decl.ReportsProgress() {
+		if s.has("progress_rate") {
+			s.r.add(s.keys["progress_rate"], join(s.path, "progress_rate"), "%s: device type %s reports no progress, so it has no plausible rate of progress; remove this item", who, decl.Type)
+		}
+		return
+	}
+	why := fmt.Sprintf("%s: the plausible %%s rate of progress, in %s per hour (above 0)%s", who, decl.ProgressUnit, noDefault)
+	if !okLo && !ps.has("min_per_hour") {
+		ps.missing("min_per_hour", fmt.Sprintf(why, "minimum"))
+	}
+	if !okHi && !ps.has("max_per_hour") {
+		ps.missing("max_per_hour", fmt.Sprintf(why, "maximum"))
+	}
+	if okLo && okHi && lo >= hi {
+		ps.r.add(ps.vals["max_per_hour"], join(ps.path, "max_per_hour"), "%s: %v is out of range: it must be above min_per_hour (%v)", who, hi, lo)
+		return
+	}
+	if okLo && okHi {
+		l.ProgressMinPerHour, l.ProgressMaxPerHour = lo, hi
+	}
+}
+
 func readType(s *section, reg *device.Registry) (device.Declaration, bool) {
 	t, ok := s.text("type")
 	if !ok {
@@ -872,7 +999,7 @@ func readType(s *section, reg *device.Registry) (device.Declaration, bool) {
 		return device.Declaration{}, false
 	}
 	if d.Source != device.CompiledDriver {
-		s.r.add(s.vals["type"], join(s.path, "type"), "%q is served by a device profile, which this version does not support", t)
+		s.r.add(s.vals["type"], join(s.path, "type"), "%q is served by a device profile: select it with profile", t)
 		return device.Declaration{}, false
 	}
 	return d, true
