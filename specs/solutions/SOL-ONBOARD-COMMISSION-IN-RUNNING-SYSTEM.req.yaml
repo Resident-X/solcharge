@@ -27,6 +27,12 @@ links:
     type: uses-term
   - target: DEF-INSTALLATION-CONFIGURATION
     type: uses-term
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
+    type: depends-on
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
     class: new-condition
