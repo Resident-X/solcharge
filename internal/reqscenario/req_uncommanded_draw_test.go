@@ -104,10 +104,16 @@ func TestASecondLoadsDrawEqualToTheGapLeavesTheFirstAndAWattMoreLowersIt(t *test
 // drawing above or below it, the first, started after, is offered the surplus
 // less the second's measured draw, so it is offered what the difference
 // between measured and commanded draw adds or takes (positive); a draw exactly
-// at its command changes nothing beside the command (near-miss).
+// at its command changes nothing beside the command (near-miss). The surplus
+// leaves the first levels under its maximum for every case, so each is told
+// apart, and the level is read at its first command after it is plugged in,
+// before any give-way.
 func TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus(t *testing.T) {
 	p := rs.New(t, uncommandedSetup).Params()
-	surplus := 2 * p.MaxW
+	// The surplus leaves the first six steps over its floor beside the second
+	// drawing exactly its command, so draws a step or two off the command move
+	// the first's level to distinct values below its maximum.
+	surplus := p.MaxW + p.FloorW + p.ExportMarginW + p.HysteresisW + 6*p.StepW
 	levelWith := func(t *testing.T, offW float64) (first, command float64) {
 		t.Helper()
 		r := rs.New(t, uncommandedSetup)
@@ -125,12 +131,18 @@ func TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus(t *testin
 			r.Second().Cap(command + offW)
 		}
 		r.Run(time.Minute)
+		plugged := r.Elapsed()
 		r.Plug(true)
-		r.Run(10 * time.Minute)
-		if got := r.Second().LevelW(); got != command {
-			t.Fatalf("the second load moved from %v W to %v W, want it left running", command, got)
+		r.Run(time.Minute)
+		// The first's level at its first command after it is plugged in, before
+		// the allocation gives way: what it is offered beside the second's draw.
+		for _, c := range r.Changes() {
+			if c.At.Sub(r.Epoch()) >= plugged {
+				return c.W, command
+			}
 		}
-		return r.LevelW(), command
+		t.Fatalf("the first load was never commanded after it was plugged in")
+		return 0, command
 	}
 	for _, off := range []float64{-2 * p.StepW, -p.StepW, 0, p.StepW, 2 * p.StepW} {
 		name := "positive: drawing off its command"
@@ -140,7 +152,7 @@ func TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus(t *testin
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			first, command := levelWith(t, off)
-			if want := math.Min(quantised(surplus-command-off, p), p.MaxW); first != want {
+			if want := math.Min(quantised(surplus-command-off, p), p.MaxW); first != want || first >= p.MaxW {
 				t.Errorf("with the second commanded %v W and drawing %v W the first was offered %v W, want %v W", command, command+off, first, want)
 			}
 		})
