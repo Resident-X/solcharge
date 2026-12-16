@@ -97,7 +97,10 @@ type DeadlineOutcome struct {
 	UrgentAt     time.Time
 	// EndedAt is when the occurrence closed: a demand late for its deadline
 	// stays urgent until then.
-	EndedAt     time.Time
+	EndedAt time.Time
+	// Open is an occurrence still pending when the run ended: it has no
+	// outcome, only the moment it became urgent, and stays urgent to the end.
+	Open        bool
 	ShortfallWh float64
 	// Words is the record's own account, with the cause of a miss.
 	Words string
@@ -375,6 +378,11 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 		var books map[string]deadline.Book
 		if ok, err := f.Get(loop.DeadlinesSection, &books); ok && err == nil {
 			for _, name := range names {
+				for key, p := range books[name].Pending {
+					if !p.UrgentAt.IsZero() && !p.Done {
+						tr.Deadlines = append(tr.Deadlines, DeadlineOutcome{Load: name, Demand: key, Deadline: p.Deadline, UrgentAt: p.UrgentAt, Open: true})
+					}
+				}
 				for _, r := range books[name].Records {
 					tr.Deadlines = append(tr.Deadlines, DeadlineOutcome{Load: name, Demand: r.Name, Deadline: r.Deadline, Met: r.Met,
 						ReachedAt: r.ReachedAt, UrgentAt: r.UrgentAt, EndedAt: r.EndedAt, ShortfallWh: r.ShortfallWh, Words: r.Words})
@@ -387,8 +395,24 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 			tr.Ticks[i].Loads[j].DrawW = math.Round(tr.Ticks[i].Loads[j].DrawW*10) / 10
 		}
 	}
+	// A stop is excused only by what the run itself injected: a device fault or
+	// the site's import over its configured limit, never a measurement fault.
+	// This run injects neither.
+	excused := ExcusedStops(nil, nil)
+	for i := range tr.Loads {
+		tr.Loads[i].ExcusedStops = excused
+	}
 	res.Multi = tr
 	return res, nil
+}
+
+// ExcusedStops are the moments a stop is required: when a device reported a
+// fault and when the site's import exceeded its configured limit, in order
+// (OBL-SAFETY-001.C13). A fault in the meter's data is never among them.
+func ExcusedStops(deviceFaults, importOverLimit []time.Time) []time.Time {
+	out := append(append([]time.Time(nil), deviceFaults...), importOverLimit...)
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
+	return out
 }
 
 // commandsOf is the commands a simulated load received that set its level or

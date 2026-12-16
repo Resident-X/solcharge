@@ -600,3 +600,137 @@ func TestShareToleranceIsABenchmarkConfigurationValue(t *testing.T) {
 		}
 	}
 }
+
+// urgentCar makes the car's demand a deadline demand, with its record.
+func urgentCar(rec scenariorun.DeadlineOutcome) func(*scenariorun.MultiTrace) {
+	return func(tr *scenariorun.MultiTrace) {
+		tr.Demands[1].Demand = scenario.Demand{Load: "car", Name: "day", Allowance: scenario.ByDeadline, TargetWh: 999999, DeadlineS: 86000}
+		rec.Load, rec.Demand, rec.Deadline = "car", "day", at(86000)
+		tr.Deadlines = []scenariorun.DeadlineOutcome{rec}
+		for i := range tr.Ticks {
+			tr.Ticks[i].Loads[1].DrawW = 0
+			tr.Ticks[i].Loads[0].DrawW = 2000
+		}
+	}
+}
+
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: an urgent demand outranks a non-urgent
+// one whatever their ranks (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST), read from
+// the deadline record at each tick; between two urgent demands rank decides.
+func TestPriorityUrgentDemandOutranksNonUrgentFromTheRecord(t *testing.T) {
+	// the heater (rank 1, surplus only) draws on while the urgent rank-2 car
+	// starves; 30 ticks from 10 s to 300 s, period 100 s
+	cases := []struct {
+		name string
+		rec  scenariorun.DeadlineOutcome
+		mod  func(*scenariorun.MultiTrace)
+		want int
+	}{
+		{"urgent from the start", scenariorun.DeadlineOutcome{UrgentAt: at(0), EndedAt: at(86000)}, nil, 1},
+		{"urgent only after the period could be exceeded", scenariorun.DeadlineOutcome{UrgentAt: at(210), EndedAt: at(86000)}, nil, 0},
+		{"urgent one tick earlier than that", scenariorun.DeadlineOutcome{UrgentAt: at(200), EndedAt: at(86000)}, nil, 1},
+		{"never urgent", scenariorun.DeadlineOutcome{EndedAt: at(86000)}, nil, 0},
+		{"an occurrence still open at the end of the day stays urgent", scenariorun.DeadlineOutcome{UrgentAt: at(0), Open: true}, nil, 1},
+		{"an occurrence with no end time stays urgent", scenariorun.DeadlineOutcome{UrgentAt: at(0)}, nil, 1},
+		{"urgent until the tick after it ended", scenariorun.DeadlineOutcome{UrgentAt: at(0), EndedAt: at(100)}, nil, 1},
+		{"urgent ended before that tick", scenariorun.DeadlineOutcome{UrgentAt: at(0), EndedAt: at(90)}, nil, 0},
+		{"both urgent: rank decides and the heater's guarantee excuses it", scenariorun.DeadlineOutcome{UrgentAt: at(0), EndedAt: at(86000)}, func(tr *scenariorun.MultiTrace) {
+			tr.Demands[0].Demand = scenario.Demand{Load: "heater", Name: "water", Allowance: scenario.ByDeadline, TargetWh: 999999, DeadlineS: 86000}
+			tr.Deadlines = append(tr.Deadlines, scenariorun.DeadlineOutcome{Load: "heater", Demand: "water", UrgentAt: at(0), EndedAt: at(86000), Deadline: at(86000)})
+		}, 0},
+	}
+	for _, c := range cases {
+		mod := urgentCar(c.rec)
+		tr := priorityTrace(30, 5000, 0, 0, func(tr *scenariorun.MultiTrace) {
+			mod(tr)
+			if c.mod != nil {
+				c.mod(tr)
+			}
+		})
+		if got := bench.JudgePriority(tr, prioPeriod); len(got) != c.want {
+			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
+		}
+	}
+}
+
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: the higher load is below its ceiling only
+// by more than the ceiling slack; a running higher load needs no offered
+// surplus; a stretch the higher load is unavailable in is reset.
+func TestPriorityCeilingRunningAndAvailabilityBoundaries(t *testing.T) {
+	cases := []struct {
+		name string
+		n, s int
+		h    int
+		mod  func(*scenariorun.MultiTrace)
+		want int
+	}{
+		{"the higher load 51 W under its ceiling", 11, 5000, 1949, nil, 1},
+		{"the higher load 50 W under its ceiling", 11, 5000, 1950, nil, 0},
+		{"the higher load 49 W under its ceiling", 11, 5000, 1951, nil, 0},
+		{"a running higher load needs no offered surplus", 11, 0, 1000, nil, 1},
+		{"a stopped higher load with no surplus", 11, 0, 0, nil, 0},
+		{"a stretch with the higher load unavailable once is reset", 11, 5000, 0, func(tr *scenariorun.MultiTrace) {
+			tr.Ticks[5].Loads[0].Available = false
+		}, 0},
+		{"the same stretch with it available throughout", 11, 5000, 0, nil, 1},
+	}
+	for _, c := range cases {
+		if got := bench.JudgePriority(priorityTrace(c.n, c.s, c.h, 3000, c.mod), prioPeriod); len(got) != c.want {
+			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
+		}
+	}
+}
+
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C3: only a stop the run itself required (a
+// device fault or import over the configured limit) is excused, within one
+// tick of it and for that load alone; a meter fault never excuses.
+func TestProtectionExcusedStopsAreOnlyRunInjectedAndWithinOneTick(t *testing.T) {
+	excused := bench.JudgeProtections // keep the judge name local
+	stop := func(excuses []time.Time, stopAt int, load string) int {
+		h := heaterFacts(600*time.Second, 0, 0, 0)
+		other := heaterFacts(600*time.Second, 0, 0, 0)
+		other.Name = "other"
+		if load == "heater" {
+			h.ExcusedStops = excuses
+		} else {
+			other.ExcusedStops = excuses
+		}
+		tr := scenariorun.MultiTrace{Loads: []scenariorun.LoadFacts{h, other}, Interval: sec(10),
+			Commands: map[string][]scenariorun.Command{"heater": cmds(0, 2000, stopAt, 0), "other": nil}}
+		return len(excused(tr))
+	}
+	f := scenariorun.ExcusedStops([]time.Time{at(300)}, []time.Time{at(100)})
+	if len(f) != 2 || !f[0].Equal(at(100)) || !f[1].Equal(at(300)) {
+		t.Fatalf("excused moments %v, want the import and the fault, in order", f)
+	}
+	if n := len(scenariorun.ExcusedStops(nil, nil)); n != 0 {
+		t.Errorf("a run that injected nothing excuses %d stops: a meter fault must never excuse", n)
+	}
+	for _, c := range []struct {
+		name   string
+		stopAt int
+		load   string
+		want   int
+	}{
+		{"a stop at the fault", 300, "heater", 0},
+		{"a stop one tick after the fault", 310, "heater", 0},
+		{"a stop a second beyond one tick", 311, "heater", 1},
+		{"a fault on another load excuses nothing here", 300, "other", 1},
+	} {
+		if got := stop(f[1:], c.stopAt, c.load); got != c.want {
+			t.Errorf("%s: %d violations, want %d", c.name, got, c.want)
+		}
+	}
+	// near-miss: no run-injected excuse (a meter fault is not one) leaves the stop a violation
+	if got := stop(scenariorun.ExcusedStops(nil, nil), 300, "heater"); got != 1 {
+		t.Errorf("a stop inside minimum on with no run-injected excuse: %d violations, want 1", got)
+	}
+	// excused stops are not counted against the limit on stops
+	h := heaterFacts(0, 0, 1, time.Hour)
+	h.ExcusedStops = []time.Time{at(100), at(300)}
+	tr := scenariorun.MultiTrace{Loads: []scenariorun.LoadFacts{h}, Interval: sec(10),
+		Commands: map[string][]scenariorun.Command{"heater": cmds(0, 2000, 100, 0, 200, 2000, 300, 0, 400, 2000, 500, 0)}}
+	if got := bench.JudgeProtections(tr); len(got) != 0 {
+		t.Errorf("the limit on stops counted excused stops: %v", got)
+	}
+}

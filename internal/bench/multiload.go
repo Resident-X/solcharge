@@ -226,7 +226,7 @@ func target(d scenariorun.DemandFacts) float64 {
 // its deadline stays urgent.
 func (t tracer) urgent(d scenariorun.DemandFacts, at time.Time) bool {
 	for _, r := range t.tr.Deadlines {
-		if r.Load == d.Load && r.Demand == d.Name && !r.UrgentAt.IsZero() && !at.Before(r.UrgentAt) && !at.After(r.EndedAt.Add(t.tr.Interval)) {
+		if r.Load == d.Load && r.Demand == d.Name && !r.UrgentAt.IsZero() && !at.Before(r.UrgentAt) && (r.Open || r.EndedAt.IsZero() || !at.After(r.EndedAt.Add(t.tr.Interval))) {
 			return true
 		}
 	}
@@ -291,6 +291,19 @@ func (t tracer) inHold(l scenariorun.LoadFacts, at time.Time) bool {
 	return !lastStop.IsZero() && at.Sub(lastStop) < l.MinOffHold
 }
 
+// outranks is whether demand h takes surplus ahead of l at a moment: an urgent
+// demand ahead of every non-urgent one whatever their ranks, and by rank
+// between two that are both urgent or both not
+// (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST). Urgency is read from the deadline
+// record, the outcome the benchmark already scores.
+func (t tracer) outranks(h, l scenariorun.DemandFacts, at time.Time) bool {
+	uh, ul := t.urgent(h, at), t.urgent(l, at)
+	if uh != ul {
+		return uh
+	}
+	return h.Rank < l.Rank
+}
+
 // JudgePriority finds each stretch in which a lower-ranked demand's load drew
 // beyond its guaranteed draw while a higher-ranked demand's load was available,
 // its demand unmet, the load below its ceiling and outside a protection hold,
@@ -303,7 +316,7 @@ func JudgePriority(tr scenariorun.MultiTrace, period time.Duration) []PriorityVi
 	var out []PriorityViolation
 	for _, h := range tr.Demands {
 		for _, l := range tr.Demands {
-			if h.Rank >= l.Rank || h.Load == l.Load {
+			if h.Load == l.Load {
 				continue
 			}
 			hi, li := t.loadIndex(h.Load), t.loadIndex(l.Load)
@@ -328,7 +341,7 @@ func JudgePriority(tr scenariorun.MultiTrace, period time.Duration) []PriorityVi
 				// the lower demand's guaranteed draw is served from surplus first, so
 				// the higher load could start only on what is left of it
 				could := hl.DrawW > 0 || k.SurplusW >= hf.FloorW+tr.ExportMarginW+t.guaranteed(l, lf, k.At, lUnmet)
-				active := hl.Available && hUnmet && hl.DrawW < ceiling(h, hf)-ceilingSlackW && !t.inHold(hf, k.At) && could
+				active := t.outranks(h, l, k.At) && hl.Available && hUnmet && hl.DrawW < ceiling(h, hf)-ceilingSlackW && !t.inHold(hf, k.At) && could
 				if ll.Available && over && active {
 					if from.IsZero() {
 						from, reason = k.At, hl.Reason
@@ -398,7 +411,7 @@ func JudgeDeadlines(tr scenariorun.MultiTrace) []DeadlineVerdict {
 		}
 		v := DeadlineVerdict{Load: d.Load, Demand: d.Name, TargetWh: target(d)}
 		for _, r := range tr.Deadlines {
-			if r.Load == d.Load && r.Demand == d.Name {
+			if r.Load == d.Load && r.Demand == d.Name && !r.Open {
 				v.Record, v.Recorded, v.Met = r, true, r.Met
 			}
 		}
@@ -628,8 +641,12 @@ func (t tracer) turns(ai, bi int, af, bf scenariorun.LoadFacts) (stops, starts i
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
 	covered := func(at time.Time) bool {
-		i := sort.Search(len(times), func(i int) bool { return !times[i].Before(at.Add(-t.tr.Interval)) })
-		return i < len(times) && !times[i].After(at.Add(t.tr.Interval)) && times[i].Sub(coveredAt[times[i]]) > t.tr.Allow
+		for i := sort.Search(len(times), func(i int) bool { return !times[i].Before(at.Add(-t.tr.Interval)) }); i < len(times) && !times[i].After(at.Add(t.tr.Interval)); i++ {
+			if times[i].Sub(coveredAt[times[i]]) > t.tr.Allow {
+				return true
+			}
+		}
+		return false
 	}
 	for _, name := range []string{t.tr.Loads[ai].Name, t.tr.Loads[bi].Name} {
 		on, turned := false, false
