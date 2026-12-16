@@ -1,5 +1,5 @@
 # TEMPORARY (branch only, reverted before review): the repetition bar for the release-rig tests on
-# linux/amd64. Never reaches main.
+# linux/amd64, and a diagnostic run of the pre-fix rig. Never reaches main.
 name: daily
 
 on:
@@ -9,6 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  diag:
+    name: pre-fix whole local day, runner ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c7091abadca05862ab24e0fde0ef9143c99d5149
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run the whole local day, re-publishes logged
+        run: |
+          go test -c -o "$RUNNER_TEMP/sol.test" ./cmd/solcharge
+          cd cmd/solcharge
+          for i in 1 2 3; do for c in 2 4; do
+            if "$RUNNER_TEMP/sol.test" -test.run '^TestAccountedFullLocalDay$' -test.cpu $c -test.count 1 -test.timeout 10m > "$RUNNER_TEMP/d.out" 2>&1; then r=pass; else r=FAIL; fi
+            echo "DIAG run $i cpu $c: $r, re-publishes $(grep -c 'TMPDIAG republish' "$RUNNER_TEMP/d.out")"
+            grep -E 'TMPDIAG republish|accounting_day_test.go:69[0-9]: a command' "$RUNNER_TEMP/d.out" | head -10
+          done; done
   bar:
     name: bar cpu ${{ matrix.cpu }} part ${{ matrix.part }}
     runs-on: ubuntu-24.04
