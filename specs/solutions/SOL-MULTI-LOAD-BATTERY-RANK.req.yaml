@@ -61,6 +61,8 @@ links:
     type: justified-by
   - target: SOL-MULTI-LOAD-DEADLINES
     type: depends-on
+  - target: DEF-BATTERY-DISCHARGING
+    type: uses-term
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
     class: new-condition
