@@ -218,7 +218,9 @@ const runFor = 4 * time.Minute
 
 // ctlOpts are how the simulated devices behave: the serial a device reports
 // where it is not "SN-" and its name, and a device that says nothing ("silent")
-// or only what the broker holds retained ("replayed").
+// or only what the broker holds retained ("replayed"), or one that reads live
+// but gives its identity only as retained ("identity-replayed") or not at all
+// ("identity-silent").
 type ctlOpts struct {
 	serial map[string]string
 	quiet  map[string]string
@@ -283,6 +285,15 @@ func runControl(t *testing.T, s profileSite, o ctlOpts) *ctlRun {
 				deliver := func(topic, payload string) {
 					handle(broker.Message{Topic: topic, Payload: []byte(payload), Replayed: o.quiet[dv.name] == "replayed"})
 				}
+				identityHeard := func(topic, payload string) {
+					switch o.quiet[dv.name] {
+					case "identity-silent":
+					case "identity-replayed":
+						handle(broker.Message{Topic: topic, Payload: []byte(payload), Replayed: true})
+					default:
+						deliver(topic, payload)
+					}
+				}
 				deliver(r["availability"].Topic, dv.payload("availability", "available"))
 				deliver(r["fault"].Topic, dv.payload("fault", "ok"))
 				if dv.armed {
@@ -297,7 +308,7 @@ func runControl(t *testing.T, s profileSite, o ctlOpts) *ctlRun {
 				deliver(r["run_state"].Topic, dv.payload("run_state", run))
 				deliver(r["draw"].Topic, fmt.Sprintf("%g", w))
 				if id, ok := r["identity"]; ok {
-					deliver(id.Topic, dv.serial)
+					identityHeard(id.Topic, dv.serial)
 				}
 			}
 			mu.Unlock()
@@ -559,6 +570,28 @@ func TestAProfileWithoutAnIdentityRoleReportsItsNameWithTheBaseTopic(t *testing.
 				t.Errorf("%s lost its pass to %s's:\n%s", n, last, c.log.String())
 			}
 		}
+	}
+}
+
+// SOL-ONBOARD-PROFILE-ADAPTER.C5, REQ-COMMISSIONING-VALIDITY-001.C2: a load
+// that is read live in every other role but whose identity role is only
+// replayed or never heard is uncovered and never started, without the load being
+// unreadable.
+func TestAnIdentityRoleHeardOnlyAsAReplayLeavesTheLoadUncovered(t *testing.T) {
+	slow(t)
+	for _, quiet := range []string{"identity-silent", "identity-replayed"} {
+		t.Run(quiet, func(t *testing.T) {
+			c := scenario(t, nil, ctlOpts{quiet: map[string]string{"hb": quiet}}, passIdentities())
+			if !c.uncovered("hb", "its device has not reported its identity yet") {
+				t.Errorf("a load whose identity was not heard live is not uncovered:\n%s", c.log.String())
+			}
+			if c.started("hb") {
+				t.Errorf("a load with no live identity was started:\n%s", c.log.String())
+			}
+			if !c.started("hc") || !c.started("ha") {
+				t.Errorf("another load was held:\n%s", c.log.String())
+			}
+		})
 	}
 }
 

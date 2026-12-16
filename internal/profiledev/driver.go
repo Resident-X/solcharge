@@ -173,6 +173,8 @@ func (d *Driver) establish(now time.Time) {
 func (d *Driver) establishLocked(now time.Time) {
 	d.link = d.nextLinkLocked(now)
 	d.armed, d.msgSince, d.wasUnavailable = false, false, false
+	// An identity held from before the establishment is never carried across it.
+	d.identity = ""
 	_, needs := d.l.Roles["fail_safe_refresh"]
 	d.refreshSent = !needs
 	d.want = nil
@@ -286,11 +288,10 @@ func (d *Driver) receiveLocked(m broker.Message, roles []string, now time.Time) 
 		}
 		d.lastMsg, d.msgSince = now, true
 	}
+	var identityHere bool
 	for _, role := range roles {
 		if role == "identity" {
-			if v, ok := binding.Text(d.l.Roles[role].Field, m.Payload); ok {
-				d.identity = v
-			}
+			identityHere = true
 			continue
 		}
 		h := d.vals[role]
@@ -302,6 +303,14 @@ func (d *Driver) receiveLocked(m broker.Message, roles []string, now time.Time) 
 			d.establishLocked(now)
 			began = true
 			d.readLocked(role, h, m, now)
+		}
+	}
+	// Read after the roles that may begin an establishment, and only from a
+	// message that is not a replay, so what is held was reported on the current
+	// establishment (REQ-COMMISSIONING-VALIDITY-001.C2, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+	if identityHere && !m.Replayed {
+		if v, ok := binding.Text(d.l.Roles["identity"].Field, m.Payload); ok {
+			d.identity = v
 		}
 	}
 	return began
@@ -485,14 +494,17 @@ func (d *Driver) unconfirmedWhy() string {
 
 // identityLocked is the identity the device reports of itself: the value of
 // the profile's identity role where it declares one, else the profile's name
-// with the load's base topic once a message that is not a replay has arrived
-// since the establishment began (REQ-COMMISSIONING-VALIDITY-001.C2).
+// with the load's base topic. Either kind is reported only once a message that
+// is not a replay has arrived since the establishment began, so none is carried
+// across an establishment (REQ-COMMISSIONING-VALIDITY-001.C2). The role's value
+// is set only from such a message and cleared at each establishment, so the
+// one check here judges both kinds.
 func (d *Driver) identityLocked() string {
-	if _, ok := d.l.Roles["identity"]; ok {
-		return d.identity
-	}
 	if d.link.IsZero() || !d.msgSince {
 		return ""
+	}
+	if _, ok := d.l.Roles["identity"]; ok {
+		return d.identity
 	}
 	return FallbackIdentity(d.l.Profile, d.l.BaseTopic)
 }
