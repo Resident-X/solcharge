@@ -36,5 +36,3 @@ links:
     type: depends-on
   - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
     type: depends-on
-  - target: REQ-UNCOMMANDED-DRAW-001.C1
-    type: targets

@@ -1,0 +1,23 @@
+id: SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD
+type: deliverable
+category: solution
+title: What a higher-ranked load draws below its command leaves to the next-ranked load, proven or corrected
+status: active
+version: 1
+text: |
+  Settles what a lower-ranked load is offered when a higher-ranked running load draws less than it was commanded, and makes the shipped program match.
+
+  Found while proving REQ-UNCOMMANDED-DRAW-001.C2 from the outside: a load that draws below its command lowers what it takes from the surplus (the underdraw cap then lowers the command on a later step), but the share of surplus a next-ranked load may be offered is computed from the higher-ranked load's offer, not from its measured draw, so the unused part shows up as export rather than reaching the next-ranked load. Whether that holds the second load below what the surplus allows for longer than a bound is not yet shown. The work first probes the shipped program through the requirement-scenario harness (a first load drawing under its command, a second load waiting for surplus, in virtual time) and reads the governing requirements (surplus passes on to the next-ranked demand; a running load's share is its measured draw). If the second load is offered what the first leaves unused within the bound the requirements name, the work records that as the scenario's proof. If it is not, the work either corrects the allocation so it is, or, where the requirements do not call for release, amends the requirement through the graph so the behaviour is stated. Which of the three applies is decided from the probe and the requirements before any code changes.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: targets

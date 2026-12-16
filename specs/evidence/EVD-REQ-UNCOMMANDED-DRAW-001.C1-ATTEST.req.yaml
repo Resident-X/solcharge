@@ -1,0 +1,20 @@
+id: EVD-REQ-UNCOMMANDED-DRAW-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-UNCOMMANDED-DRAW-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-16T11:33:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNCOMMANDED-DRAW-001.C1","synthesised_at":"2026-12-16T11:33:10.127069Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1e878e088a0ce08a7b19aa4eb1038a84e026f55"},{"input_id":"SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS","kind":"solution","state":"satisfied","status":"active","artifact_version":"7f24360f3465307b10bcd1b778b5e1dc19fe203d"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Fresh refute pass (2026-12-16): clause proven through the decision boundary in virtual time by this build's two-load scenarios (positive, near-miss, boundary); the exact freshness tick for REQ-NO-OVERSTATED-SURPLUS-001.C1 is proven by the single-load freshness scenario.
+links:
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

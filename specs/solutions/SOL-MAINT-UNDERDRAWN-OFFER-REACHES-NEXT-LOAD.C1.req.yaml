@@ -1,0 +1,13 @@
+id: SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD.C1
+type: criterion
+title: An underdrawing higher-ranked load's unused offer reaches the next-ranked load, or the requirement states why not
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary in virtual time with two loads: a higher-ranked running load that draws less than its command leaves the next-ranked load offered the surplus the higher-ranked load does not draw, within the bound the requirements name, with a positive case, a near-miss where the higher-ranked load draws its command and nothing is released, and a boundary at the configured underdraw threshold; or the requirement is amended to state the behaviour that holds.
+   Out of scope: the lost-load, unmeasured-load and uncommanded-draw scenarios already proven, and any change to the underdraw cap's own threshold.
+links:
+  - target: SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD
+    type: criterion-of
