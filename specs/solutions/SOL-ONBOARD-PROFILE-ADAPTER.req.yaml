@@ -53,6 +53,10 @@ links:
     type: depends-on
   - target: REQ-COMMISSIONING-VALIDITY-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: c8d1adbde7cd759cc16b8fcc5a60f25a544bcd9b3aa20cdfae4722495c1ef331
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C2
     class: new-condition
