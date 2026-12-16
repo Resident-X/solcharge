@@ -1,7 +1,7 @@
 id: SOL-MAINT-DAILY-RUN-PLATFORM-INDEPENDENT-AND-RIG-QUIET-YIELDS.C1
 type: criterion
 title: The golden day agrees on both platforms and the rig-quiet test settles on a small runner
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
