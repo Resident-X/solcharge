@@ -1,11 +1,15 @@
 id: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN
 type: deliverable
 category: solution
-title: A lower-ranked load never keeps a higher-ranked on/off demand below its start threshold
+title: A lower-ranked load never keeps a higher-ranked off demand below its start threshold
 status: active
-version: 1
+version: 2
 text: |
-  Restores surplus shared in the configured priority order when a higher-ranked demand's load is an on/off load that is off. Generated multi-load days showed a lower-ranked continuous load holding the surplus so that a higher-ranked surplus-only on/off load never started: the allocation reserved the off load only its floor, while its start rule needs the floor plus the configured export margin, so the lower-ranked load kept a ceiling equal to its current command, no give-way followed, and the start test stayed short of the margin for as long as the surplus stayed steady. The allocation now reserves an off, start-pending member its floor plus the configured export margin before passing surplus down, only for a load that is off (a running load already holds its power); the lower-ranked load then gives way after the configured give-way time and the higher-ranked load starts once the surplus covers its floor and the margin. Out of scope: the on/off start rule itself and the pool definition, which are correct.
+  Restores surplus shared in the configured priority order when a higher-ranked demand's load is off. Generated multi-load days showed a lower-ranked continuous load holding the surplus so that a higher-ranked surplus-only on/off load never started: the allocation reserved the off load only its floor, while its start rule needs more (its expected on draw plus the configured export margin, less the demand's grid allowance), so the lower-ranked load kept a ceiling equal to its current command, no give-way followed, and the start test stayed short for as long as the surplus stayed steady.
+
+  The allocation now reserves an off load, before passing surplus down, the surplus its own start rule needs, judged once from the same inputs the start test uses (never restated in the allocation). The rule applies to every kind of load that is off, not only on/off loads, and never to a running load (it already holds its power) or one held off by a protection. The lower-ranked load then gives way after the configured give-way time and the higher-ranked load starts once the surplus covers that need. When the surplus cannot cover the need, nothing is reserved: the whole surplus passes on to lower-ranked loads, so no load is kept idle for a start that cannot happen. The reserved amount lowers other loads' ceilings only; the off load's own grant stays its floor. A load with no start rule of its own (the battery) keeps today's floor reservation.
+
+  Placement: extend the existing allocation seam with a per-load start need that the control loop fills from each load's own start rule. Proven through the control loop's multi-load rig in virtual time, not through allocation unit tests. Out of scope: the start rule itself, the pool definition, single-load days, and a running load inside a share group yielding to an off co-member (a separate item).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -16,4 +20,10 @@ links:
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
   - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: REQ-GIVE-WAY-001.C2
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: targets
+  - target: DEC-LEARNED-ON-DRAW-JUDGES-START-BOTH-WAYS
     type: justified-by
