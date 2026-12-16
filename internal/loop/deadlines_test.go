@@ -9,6 +9,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -36,6 +37,28 @@ const evening = `  demands:
 
 // latestStart is the offset from t0 of that latest start.
 const latestStart = 57*time.Minute + 11*time.Second
+
+// seenFor is the reason of the heater's latest decision, in plain words.
+type seenFor struct {
+	mu     sync.Mutex
+	reason string
+}
+
+func (s *seenFor) set(o loop.Observation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range o.Loads {
+		if l.Name == "heater" {
+			s.reason = l.Reason
+		}
+	}
+}
+
+func (s *seenFor) get() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reason
+}
 
 // seen is what the loop's observer saw of the car's decisions: the reason of
 // the latest, in plain words.
@@ -335,11 +358,20 @@ type duo struct {
 	rec         map[string]*recorder
 	loop        *loop.Loop
 	dir         string
+	heaterWhy   seenFor
 }
 
 func newDuo(t *testing.T, start time.Time, demands, priority string) *duo {
 	t.Helper()
-	reg, err := device.NewRegistry(append(device.Compiled().All(), heater())...)
+	return newDuoOff(t, start, demands, priority, 0)
+}
+
+// newDuoOff is newDuo with the heater declaring a minimum off time of minOff.
+func newDuoOff(t *testing.T, start time.Time, demands, priority string, minOff time.Duration) *duo {
+	t.Helper()
+	hd := heater()
+	hd.Protections = &protect.Declared{MinOff: minOff}
+	reg, err := device.NewRegistry(append(device.Compiled().All(), hd)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +398,7 @@ func newDuo(t *testing.T, start time.Time, demands, priority string) *duo {
 		d.rec[n] = &recorder{check: check, clock: c}
 	}
 	d.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &strings.Builder{}, StateDir: d.dir,
-		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3,
+		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3, Observe: d.heaterWhy.set,
 		Steps:  func(n string) loop.Step { return d.rec[n] },
 		Passes: load.Passes{"car": true, "heater": true}})
 	return d
@@ -565,4 +597,116 @@ func TestUrgentDemandTakesTheSurplusAheadOfAHigherRankedNonUrgentOne(t *testing.
 		t.Errorf("the heater started at %v before the urgent car at %v", d.firstOn("heater"), d.firstOn("car"))
 	}
 	d.loop.Stop()
+}
+
+// offProbe is what the heater's decision and its kept plan said at a probe.
+type offProbe struct {
+	urgent      bool
+	latestStart time.Time
+}
+
+// offTimeRun runs the heater's demand (8 kWh by the given time, window to 20:00) with
+// the declared minimum off time minOff: it runs on surplus until solar ends at
+// 12:30, which stops it, and solar stays at nothing. It gives the stop time
+// and, at each probe offset from the stop (in order), whether the decision
+// then says the demand is urgent and the latest start the kept plan holds,
+// read from the state file the running program writes every minute.
+func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Duration) (stopAt time.Time, got []offProbe) {
+	t.Helper()
+	demand := `    - name: water
+      load: heater
+      days: [mon]
+      from: "09:00"
+      until: "20:00"
+      target_kwh: 8
+      deadline: "` + by + `"
+`
+	d := newDuoOff(t, t0, demand, "    - {load: heater, demand: water}\n", minOff)
+	d.site.SetHouse(simsite.Constant(500))
+	d.site.SetSolar(func(at time.Time) float64 {
+		if at.Before(t0.Add(150 * time.Minute)) {
+			return 3000
+		}
+		return 0
+	})
+	d.loop.Start()
+	d.to(151 * time.Minute)
+	var lastOn time.Time
+	for _, x := range d.rec["heater"].decisions() {
+		if x.sent && x.cmd.W() > 0 {
+			lastOn = x.at
+		}
+	}
+	for _, x := range d.rec["heater"].decisions() {
+		if x.sent && x.at.After(lastOn) {
+			stopAt = x.at // the first command to stop it after it last ran
+			break
+		}
+	}
+	for _, p := range probes {
+		d.to(stopAt.Add(p).Sub(t0))
+		pr := offProbe{urgent: strings.Contains(d.heaterWhy.get(), "urgent, as waiting longer")}
+		if f, err := state.Read(d.dir); err == nil {
+			var books map[string]deadline.Book
+			if ok, _ := f.Get(loop.DeadlinesSection, &books); ok {
+				for _, o := range books["heater"].Pending {
+					pr.latestStart = o.LatestStart
+				}
+			}
+		}
+		got = append(got, pr)
+	}
+	d.loop.Stop()
+	return stopAt, got
+}
+
+// REQ-LATEST-START-001.C3, SOL-MULTI-LOAD-DEADLINES.C4: in the running program
+// the declared minimum off time still to pass of a stopped on/off load brings
+// its demand's latest start forward by that much, and the demand is urgent
+// once the stop plus the off time reaches its latest start.
+//   - Positive: with a short off time the kept latest start is earlier by about
+//     what remains of it, and not urgent.
+//   - Near-miss: once the off time has passed the latest start no longer moves.
+//   - Boundary (either side, with a wide margin because the stop is seen a few
+//     minutes after it is commanded): with the off time ending 30 minutes before
+//     the latest start the demand is not urgent, with it ending 10 minutes after it is, at
+//     once after the stop; the exact edge is proven in the deadline package.
+func TestMinimumOffTimeBringsTheLatestStartForwardAtTheDecision(t *testing.T) {
+	const off, by = 10 * time.Minute, "16:30"
+	stop, got := offTimeRun(t, off, by, []time.Duration{3 * time.Minute, 12 * time.Minute, 20 * time.Minute})
+	during, after, later := got[0], got[1], got[2]
+	if during.latestStart.IsZero() || after.latestStart.IsZero() {
+		t.Fatalf("no kept latest start read: %+v", got)
+	}
+	if d := later.latestStart.Sub(after.latestStart); d < -time.Minute || d > time.Minute {
+		t.Errorf("the off time has passed, yet the latest start moved from %v to %v", after.latestStart, later.latestStart)
+	}
+	// Written within the minute before the 3 minute probe, so 2 to 3 minutes of
+	// the off time had passed (and the stop began up to a minute before it was
+	// commanded), so 7 to 9 minutes remained.
+	if fwd := after.latestStart.Sub(during.latestStart); fwd < 7*time.Minute || fwd > 9*time.Minute {
+		t.Errorf("during the off time the latest start was %v earlier than after it, want the 7 to 9 minutes still to pass", fwd)
+	}
+	if during.urgent || after.urgent {
+		t.Errorf("urgent with the latest start hours away: %+v", got)
+	}
+	gap := after.latestStart.Sub(stop) // the stop to the latest start, off time spent
+	for _, c := range []struct {
+		name   string
+		minOff time.Duration
+		urgent bool
+	}{
+		{"the off time ends 10 minutes after the latest start", gap + 10*time.Minute, true},
+		{"the off time ends 30 minutes before the latest start", gap - 30*time.Minute, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, p := offTimeRun(t, c.minOff, by, []time.Duration{time.Minute})
+			if !s.Equal(stop) {
+				t.Fatalf("the heater stopped at %v, want %v as before", s, stop)
+			}
+			if p[0].urgent != c.urgent {
+				t.Errorf("a minute after the stop with an off time of %v: urgent %v, want %v (latest start %v, stop %v)", c.minOff, p[0].urgent, c.urgent, after.latestStart.UTC(), stop)
+			}
+		})
+	}
 }
