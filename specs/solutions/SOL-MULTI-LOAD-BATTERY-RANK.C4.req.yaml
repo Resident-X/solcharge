@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  The seeded generator adds reproducible battery scenarios with a battery sharing a rank with a load and with a demand kept off a discharging battery, and on the benchmark's battery scenarios a battery sharing a rank keeps its weighted share of spare surplus below its threshold, and a kept-off demand draws only surplus while the battery discharges, except as a forced run. Out of scope: urgent deadline demands, which the deadline model and the multi-load benchmark leaf prove, and the other multi-load condition classes, which the benchmark leaf adds.
+  The seeded generator adds reproducible battery scenarios with a battery sharing a rank with a load and with a demand kept off a discharging battery, and on the benchmark's battery scenarios a battery sharing a rank keeps its weighted share of spare surplus below its threshold, and a kept-off demand draws only surplus while the battery discharges, except as a forced run or once urgent. Out of scope: the other multi-load condition classes, which the benchmark leaf adds.
 links:
   - target: SOL-MULTI-LOAD-BATTERY-RANK
     type: criterion-of
