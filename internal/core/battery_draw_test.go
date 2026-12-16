@@ -25,7 +25,7 @@ func keptOff(t *testing.T, batteryW float64, off bool) *coretest.Loop {
 	return l
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C2, REQ-BATTERY-DRAW-001.C1, REQ-BATTERY-DRAW-001.C2:
+// REQ-BATTERY-DRAW-001.C1, REQ-BATTERY-DRAW-001.C2:
 // while the battery discharges, a demand kept off it draws no more than surplus
 // sustains whatever its grid allowance, and once it no longer discharges it
 // draws its entitlement; the reading exactly at the configured discharging
@@ -54,7 +54,7 @@ func TestKeptOffDemandDrawsOnlySurplusWhileTheBatteryDischarges(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C2, REQ-BATTERY-DRAW-001.C3: a forced run, one-off or
+// REQ-BATTERY-DRAW-001.C3: a forced run, one-off or
 // scheduled, and an urgent deadline demand draw their guaranteed draw while
 // the battery discharges, whatever the demand's battery setting.
 func TestForcedRunAndUrgentDemandMayDrawFromTheBattery(t *testing.T) {
@@ -88,7 +88,7 @@ func TestForcedRunAndUrgentDemandMayDrawFromTheBattery(t *testing.T) {
 	})
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C2, REQ-BATTERY-DRAW-001.C6: while the battery's
+// REQ-BATTERY-DRAW-001.C6: while the battery's
 // measurement is stale a demand kept off it keeps its grid entitlement, the
 // measurement being stale from its freshness bound (60 s), exactly at it
 // included. A load already running on its entitlement keeps running through
@@ -160,7 +160,7 @@ func TestHeldBackLoadNamesTheBattery(t *testing.T) {
 	})
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-PRIORITY-001.C1,
+// REQ-BATTERY-PRIORITY-001.C1,
 // REQ-BATTERY-PRIORITY-001.C2: the battery holds its own place in the priority
 // list. Below its threshold, no surplus-drawn power of a demand ranked below it,
 // or listed nowhere, is raised into the power it charges from, while
@@ -197,7 +197,7 @@ func TestBatteryHoldsItsPlaceInThePriorityList(t *testing.T) {
 	}
 }
 
-// REQ-BATTERY-PRIORITY-001.C3, SOL-MULTI-LOAD-BATTERY-RANK.C1: a state of
+// REQ-BATTERY-PRIORITY-001.C3: a state of
 // charge that is stale or missing is unknown and counts as below the
 // threshold, so a demand ranked below the battery is not raised into its
 // charging; the reading is stale from its freshness bound (2 minutes in the
@@ -238,7 +238,7 @@ func TestUnknownStateOfChargeCountsAsBelowAtTheDecisionBoundary(t *testing.T) {
 	}
 }
 
-// REQ-BATTERY-PRIORITY-001.C4, SOL-MULTI-LOAD-BATTERY-RANK.C1: a demand ranked
+// REQ-BATTERY-PRIORITY-001.C4: a demand ranked
 // below a battery that is below its threshold and charging is still commanded
 // at its guaranteed draw, fed from the battery's charging with no import, and
 // raised no further into the charging; a guaranteed draw that exceeds the
@@ -314,7 +314,7 @@ func TestUrgentDemandBelowTheBatteryIsOfferedItsCharging(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C2, REQ-BATTERY-DRAW-001.C3: a deadline demand kept
+// REQ-BATTERY-DRAW-001.C3: a deadline demand kept
 // off a discharging battery draws only surplus until its latest start, drawing
 // its guaranteed draw from that step, and stays urgent, still drawing, once
 // its deadline has passed unmet; the urgency is the deadline model's, in

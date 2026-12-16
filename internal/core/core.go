@@ -1652,11 +1652,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	if reqRule.on && reqRule.w == w && fresh && !safety {
 		d.Binding = reqRule.binding
 	}
-	// REQ-BATTERY-DRAW-001.C4: a load held below what its demand entitles
-	// because the battery covers the site's draw says so, in place of the
-	// surplus limit that names the same hold.
-	if cfg.batteryHolds(in, now) && !safety && fresh && surplusBound(d.Binding) &&
-		w < math.Min(k.requestLevel(in.AllowanceW), cfg.CeilingW()) {
+	if cfg.batteryHeld(k, in, w, d.Binding, !safety && fresh, now) {
 		d.Binding = bindingOfRule(ruleBatteryHold)
 	}
 
@@ -1666,6 +1662,16 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 		d.Command, d.Binding = commandAt(k, 0, noCeiling), bindingOfRule(ruleMinOffHold)
 	}
 	return d
+}
+
+// batteryHeld reports whether the command is held below what its demand
+// entitles because the battery covers the site's draw
+// (REQ-BATTERY-DRAW-001.C4): that says so, in place of the surplus limit that
+// names the same hold. safeFresh is false when a safety hold names the command
+// or the data is not fresh.
+func (cfg Config) batteryHeld(k controller, in Inputs, w float64, binding Binding, safeFresh bool, now time.Time) bool {
+	return cfg.batteryHolds(in, now) && safeFresh && surplusBound(binding) &&
+		w < math.Min(k.requestLevel(in.AllowanceW), cfg.CeilingW())
 }
 
 // requestRule is the rule an effective request sets: on for any request,

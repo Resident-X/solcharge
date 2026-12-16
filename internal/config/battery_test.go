@@ -116,7 +116,7 @@ func TestBatteryThresholdOnThePriorityEntry(t *testing.T) {
 		[2]string{"standing_policy.priority[0].battery.weight", "a weight is for a member of a share group"})
 }
 
-// DEC-BATTERY-DISCHARGING: the discharging threshold is a tuning value in
+// DEF-BATTERY-DISCHARGING: the discharging threshold is a tuning value in
 // watts with a default of the order of the export margin, read into the core
 // for a site with a battery.
 func TestBatteryDischargingTuning(t *testing.T) {

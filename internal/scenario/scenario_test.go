@@ -322,7 +322,7 @@ func TestAppendedBatteryClasses(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C4: the generator adds reproducible battery
+// REQ-BATTERY-PRIORITY-001.C5, REQ-BATTERY-DRAW-001.C1: the generator adds reproducible battery
 // scenarios, one with the battery sharing a rank with the load's demand and one
 // with the load's minimum-power demand kept off a battery that discharges; the
 // same seed gives the same day.

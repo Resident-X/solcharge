@@ -38,7 +38,7 @@ func newBatteryPair(t *testing.T, demands, forced, priority string) *pair {
 	return p
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-PRIORITY-001.C5: sharing a rank,
+// REQ-BATTERY-PRIORITY-001.C5: sharing a rank,
 // the battery below its threshold keeps its weighted share of the rank's spare
 // surplus: the load takes no more than its share, where with no threshold on
 // the battery's entry (it claims nothing) the same load takes the battery's
@@ -62,7 +62,7 @@ func TestBatterySharingARankKeepsItsWeightedShare(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-PRIORITY-001.C1: a demand ranked
+// REQ-BATTERY-PRIORITY-001.C1: a demand ranked
 // below the battery is not raised into the power the battery is charging from
 // while it is below its threshold, and one ranked above it is.
 func TestBatteryBelowItsThresholdIsNotRaided(t *testing.T) {
@@ -84,7 +84,7 @@ func TestBatteryBelowItsThresholdIsNotRaided(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C2, REQ-BATTERY-DRAW-001.C1, REQ-BATTERY-DRAW-001.C3:
+// REQ-BATTERY-DRAW-001.C1, REQ-BATTERY-DRAW-001.C3:
 // while the battery discharges, a demand kept off it draws only surplus,
 // of which there is none, so its load is not started; the same demand that may
 // draw from the battery is, and a scheduled forced run is whatever the
@@ -135,7 +135,7 @@ func shareRun(t *testing.T, carW, batW int, soc float64) float64 {
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-PRIORITY-001.C5: sharing a rank
+// REQ-BATTERY-PRIORITY-001.C5: sharing a rank
 // below its threshold the battery keeps the share its weight gives it, not an
 // equal one: a battery of weight 2 against the load's 1 leaves the load a
 // third of the spare surplus, and a load of weight 2 against the battery's 1
@@ -159,7 +159,7 @@ func TestBatterySharingARankHonoursUnequalWeights(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-PRIORITY-001.C3, .C5: on the
+// REQ-BATTERY-PRIORITY-001.C3, .C5: on the
 // sharing path the battery keeps its share while its state of charge is below
 // the threshold or unknown, and claims nothing from exactly the threshold.
 func TestBatterySharingARankStopsClaimingAtItsThreshold(t *testing.T) {
@@ -184,7 +184,7 @@ func TestBatterySharingARankStopsClaimingAtItsThreshold(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-SURPLUS-001.C1, OBL-SAFETY-001:
+// REQ-BATTERY-SURPLUS-001.C1, OBL-SAFETY-001:
 // a battery whose power reading goes silent is not counted as charging, and
 // the site's measurements are not fresh without it, so a load is not raised
 // into a charging that cannot be seen: the car is started while the reading

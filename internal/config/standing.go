@@ -69,152 +69,191 @@ func (f *file) readStanding(top *section, in *Installation) {
 // load is listed exactly once; one that is not, is named
 // (DEC-INSTALLATION-CONFIG-STRICT-YAML).
 func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) BatteryEntry {
-	var batteryEntry BatteryEntry
-	type at struct {
-		load string
-		i    int
-	}
-	where := map[string]at{}
+	pr := &priorityReader{f: f, s: s, byLoad: byLoad, where: map[string]priorityAt{}, listed: map[string]bool{}}
 	for l, es := range byLoad {
 		for i, e := range es {
-			where[l+"/"+e.Name] = at{l, i}
+			pr.where[l+"/"+e.Name] = priorityAt{l, i}
 		}
 	}
-	listed := map[string]bool{}
 	n := s.vals["priority"]
 	if n != nil && n.Kind != yaml.SequenceNode {
 		s.r.add(n, join(s.path, "priority"), "must be a list (each entry starting with \"- \"), not %s", describe(n))
-		return batteryEntry
-	}
-	place := func(sec *section, group string, rank int) {
-		load, _ := sec.text("load")
-		name, _ := sec.text("demand")
-		for _, k := range []string{"load", "demand"} {
-			if !sec.has(k) {
-				sec.missing(k, "the "+k+" this place in the list is for")
-			}
-		}
-		if load == "" || name == "" {
-			return
-		}
-		w, has := where[load+"/"+name]
-		switch {
-		case !has:
-			sec.r.add(sec.at, sec.path, "%q has no demand or forced run called %q; list a name from standing_policy.demands or forced_runs", load, name)
-			return
-		case listed[load+"/"+name]:
-			sec.r.add(sec.at, sec.path, "%q of %q is listed twice; each is listed once", name, load)
-			return
-		}
-		listed[load+"/"+name] = true
-		e := &byLoad[w.load][w.i]
-		e.Rank, e.Group = rank, group
-		if sec.has("weight") {
-			if x, ok := sec.atLeast("weight", 0, true); ok {
-				e.Weight = x
-			}
-			if group == "" {
-				sec.r.add(sec.vals["weight"], join(sec.path, "weight"), "a weight is for a member of a share group: put the entry in a group, or remove the weight")
-			}
-		}
-	}
-	batteryListed := false
-	isBattery := func(m *yaml.Node) bool {
-		return m.Kind == yaml.MappingNode && len(m.Content) >= 2 && m.Content[0].Value == "battery"
-	}
-	placeBattery := func(m *yaml.Node, path, group string, rank int) {
-		bs := s.r.section(m, m, path, []string{"battery"})
-		if batteryListed {
-			s.r.add(m, path, "the battery is listed twice; it is listed once")
-			return
-		}
-		batteryListed = true
-		e := BatteryEntry{Listed: true, Rank: rank, Group: group}
-		st := f.in.site
-		if st.Battery.Topic == "" {
-			s.r.add(m, path, "a battery entry needs a battery: declare site.battery with its power and state_of_charge, or remove the entry")
-		}
-		if body := bs.vals["battery"]; body == nil || body.Kind == yaml.ScalarNode && body.Value == "" {
-			// A bare entry: the battery holds its place and claims no surplus.
-		} else {
-			b := bs.sub("battery", batteryEntryKeys)
-			if b.has("weight") {
-				if x, ok := b.atLeast("weight", 0, true); ok {
-					e.Weight = x
-				}
-				if group == "" {
-					s.r.add(b.vals["weight"], join(b.path, "weight"), "a weight is for a member of a share group: put the entry in a group, or remove the weight")
-				}
-			}
-			if t := b.vals["threshold"]; t != nil {
-				switch {
-				case t.Kind != yaml.SequenceNode:
-					s.r.add(t, join(b.path, "threshold"), "must be a list of points (each \"- state_of_charge: 80\"), not %s", describe(t))
-				case len(t.Content) == 0:
-					s.r.add(t, join(b.path, "threshold"), "must hold a point; remove the threshold for a battery that claims no surplus")
-				case len(t.Content) > 1:
-					s.r.add(t.Content[1], fmt.Sprintf("%s[1]", join(b.path, "threshold")), "only one point is supported, a flat threshold: remove the second")
-				default:
-					pt := s.r.section(t.Content[0], t.Content[0], fmt.Sprintf("%s[0]", join(b.path, "threshold")), batteryPointKeys)
-					x, ok := pt.number("state_of_charge")
-					switch {
-					case !ok:
-						if !pt.has("state_of_charge") {
-							pt.missing("state_of_charge", "the state of charge, in percent, below which the battery keeps the power it is charging from")
-						}
-					case x < 0 || x > 100:
-						s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
-					case st.BatterySoC.Topic == "":
-						s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
-					default:
-						e.ThresholdSet, e.ThresholdPct = true, x
-					}
-				}
-			}
-		}
-		batteryEntry = e
+		return pr.battery
 	}
 	if n != nil {
 		for i, item := range n.Content {
-			path := fmt.Sprintf("%s[%d]", join(s.path, "priority"), i)
-			if isBattery(item) {
-				placeBattery(item, path, "", i+1)
-				continue
-			}
-			if item.Kind == yaml.MappingNode && len(item.Content) >= 2 && item.Content[0].Value == "group" {
-				g := s.r.section(item, item, path, []string{"group"})
-				gn := g.vals["group"]
-				if gn == nil || gn.Kind != yaml.SequenceNode || len(gn.Content) < 2 {
-					s.r.add(item, join(path, "group"), "a share group is a list of at least two members, each naming a load and a demand")
-					continue
-				}
-				for j, m := range gn.Content {
-					if isBattery(m) {
-						placeBattery(m, fmt.Sprintf("%s.group[%d]", path, j), fmt.Sprintf("group-%d", i+1), i+1)
-						continue
-					}
-					place(s.r.section(m, m, fmt.Sprintf("%s.group[%d]", path, j), priorityKeys), fmt.Sprintf("group-%d", i+1), i+1)
-				}
-				continue
-			}
-			place(s.r.section(item, item, path, priorityKeys), "", i+1)
+			pr.item(item, fmt.Sprintf("%s[%d]", join(s.path, "priority"), i), i)
 		}
 	}
 	if len(s.r.problems) > 0 {
-		return batteryEntry
+		return pr.battery
 	}
-	keys := make([]string, 0, len(where))
-	for key := range where {
+	pr.reportUnlisted()
+	return pr.battery
+}
+
+// priorityAt is where a demand sits in its load's entries.
+type priorityAt struct {
+	load string
+	i    int
+}
+
+// priorityReader holds one reading of the priority list.
+type priorityReader struct {
+	f             *file
+	s             *section
+	byLoad        map[string][]demand.Entry
+	where         map[string]priorityAt
+	listed        map[string]bool
+	battery       BatteryEntry
+	batteryListed bool
+}
+
+func isBatteryItem(m *yaml.Node) bool {
+	return m.Kind == yaml.MappingNode && len(m.Content) >= 2 && m.Content[0].Value == "battery"
+}
+
+// item reads one entry of the list: the battery, a share group or a place.
+func (pr *priorityReader) item(item *yaml.Node, path string, i int) {
+	s := pr.s
+	switch {
+	case isBatteryItem(item):
+		pr.placeBattery(item, path, "", i+1)
+	case item.Kind == yaml.MappingNode && len(item.Content) >= 2 && item.Content[0].Value == "group":
+		pr.group(item, path, i)
+	default:
+		pr.place(s.r.section(item, item, path, priorityKeys), "", i+1)
+	}
+}
+
+// group reads one share group: its members share one place.
+func (pr *priorityReader) group(item *yaml.Node, path string, i int) {
+	s := pr.s
+	g := s.r.section(item, item, path, []string{"group"})
+	gn := g.vals["group"]
+	if gn == nil || gn.Kind != yaml.SequenceNode || len(gn.Content) < 2 {
+		s.r.add(item, join(path, "group"), "a share group is a list of at least two members, each naming a load and a demand")
+		return
+	}
+	for j, m := range gn.Content {
+		mp, name := fmt.Sprintf("%s.group[%d]", path, j), fmt.Sprintf("group-%d", i+1)
+		if isBatteryItem(m) {
+			pr.placeBattery(m, mp, name, i+1)
+			continue
+		}
+		pr.place(s.r.section(m, m, mp, priorityKeys), name, i+1)
+	}
+}
+
+// place gives one demand or forced run its place.
+func (pr *priorityReader) place(sec *section, group string, rank int) {
+	load, _ := sec.text("load")
+	name, _ := sec.text("demand")
+	for _, k := range []string{"load", "demand"} {
+		if !sec.has(k) {
+			sec.missing(k, "the "+k+" this place in the list is for")
+		}
+	}
+	if load == "" || name == "" {
+		return
+	}
+	w, has := pr.where[load+"/"+name]
+	switch {
+	case !has:
+		sec.r.add(sec.at, sec.path, "%q has no demand or forced run called %q; list a name from standing_policy.demands or forced_runs", load, name)
+		return
+	case pr.listed[load+"/"+name]:
+		sec.r.add(sec.at, sec.path, "%q of %q is listed twice; each is listed once", name, load)
+		return
+	}
+	pr.listed[load+"/"+name] = true
+	e := &pr.byLoad[w.load][w.i]
+	e.Rank, e.Group = rank, group
+	if sec.has("weight") {
+		if x, ok := sec.atLeast("weight", 0, true); ok {
+			e.Weight = x
+		}
+		if group == "" {
+			sec.r.add(sec.vals["weight"], join(sec.path, "weight"), "a weight is for a member of a share group: put the entry in a group, or remove the weight")
+		}
+	}
+}
+
+// placeBattery gives the battery its place, with its optional weight and
+// threshold.
+func (pr *priorityReader) placeBattery(m *yaml.Node, path, group string, rank int) {
+	s := pr.s
+	bs := s.r.section(m, m, path, []string{"battery"})
+	if pr.batteryListed {
+		s.r.add(m, path, "the battery is listed twice; it is listed once")
+		return
+	}
+	pr.batteryListed = true
+	e := BatteryEntry{Listed: true, Rank: rank, Group: group}
+	if pr.f.in.site.Battery.Topic == "" {
+		s.r.add(m, path, "a battery entry needs a battery: declare site.battery with its power and state_of_charge, or remove the entry")
+	}
+	// A bare entry: the battery holds its place and claims no surplus.
+	if body := bs.vals["battery"]; body != nil && !(body.Kind == yaml.ScalarNode && body.Value == "") {
+		b := bs.sub("battery", batteryEntryKeys)
+		if b.has("weight") {
+			if x, ok := b.atLeast("weight", 0, true); ok {
+				e.Weight = x
+			}
+			if group == "" {
+				s.r.add(b.vals["weight"], join(b.path, "weight"), "a weight is for a member of a share group: put the entry in a group, or remove the weight")
+			}
+		}
+		pr.batteryThreshold(b, &e)
+	}
+	pr.battery = e
+}
+
+// batteryThreshold reads the battery entry's flat threshold, if it has one.
+func (pr *priorityReader) batteryThreshold(b *section, e *BatteryEntry) {
+	s := pr.s
+	t := b.vals["threshold"]
+	if t == nil {
+		return
+	}
+	switch {
+	case t.Kind != yaml.SequenceNode:
+		s.r.add(t, join(b.path, "threshold"), "must be a list of points (each \"- state_of_charge: 80\"), not %s", describe(t))
+	case len(t.Content) == 0:
+		s.r.add(t, join(b.path, "threshold"), "must hold a point; remove the threshold for a battery that claims no surplus")
+	case len(t.Content) > 1:
+		s.r.add(t.Content[1], fmt.Sprintf("%s[1]", join(b.path, "threshold")), "only one point is supported, a flat threshold: remove the second")
+	default:
+		pt := s.r.section(t.Content[0], t.Content[0], fmt.Sprintf("%s[0]", join(b.path, "threshold")), batteryPointKeys)
+		x, ok := pt.number("state_of_charge")
+		switch {
+		case !ok:
+			if !pt.has("state_of_charge") {
+				pt.missing("state_of_charge", "the state of charge, in percent, below which the battery keeps the power it is charging from")
+			}
+		case x < 0 || x > 100:
+			s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
+		case pr.f.in.site.BatterySoC.Topic == "":
+			s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
+		default:
+			e.ThresholdSet, e.ThresholdPct = true, x
+		}
+	}
+}
+
+// reportUnlisted names every entry the list leaves out.
+func (pr *priorityReader) reportUnlisted() {
+	keys := make([]string, 0, len(pr.where))
+	for key := range pr.where {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		if w := where[key]; !listed[key] {
-			e := byLoad[w.load][w.i]
-			s.r.add(s.at, join(s.path, "priority"), "%q of %q is not listed: every demand and forced run is listed once, in priority order, highest first", e.Name, w.load)
+		if w := pr.where[key]; !pr.listed[key] {
+			e := pr.byLoad[w.load][w.i]
+			pr.s.r.add(pr.s.at, join(pr.s.path, "priority"), "%q of %q is not listed: every demand and forced run is listed once, in priority order, highest first", e.Name, w.load)
 		}
 	}
-	return batteryEntry
 }
 
 func (f *file) loadIndex(name string) int {

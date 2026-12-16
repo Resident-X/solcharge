@@ -9,7 +9,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/scenariorun"
 )
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C4, REQ-BATTERY-PRIORITY-001.C5: on the
+// REQ-BATTERY-PRIORITY-001.C5: on the
 // benchmark's battery scenario with the battery sharing the load's rank below
 // its threshold, over the hours of sun, the load takes no more of the rank's
 // spare surplus than its weighted (equal) share, where the same day with the
@@ -49,7 +49,7 @@ func TestBenchmarkBatterySharingARankKeepsItsShare(t *testing.T) {
 	}
 }
 
-// SOL-MULTI-LOAD-BATTERY-RANK.C4, REQ-BATTERY-DRAW-001.C1: on the
+// REQ-BATTERY-DRAW-001.C1: on the
 // benchmark's kept-off scenario, once the battery has discharged for longer
 // than a floor hold lasts, the load whose minimum-power demand is kept off it
 // draws nothing, where the same day with no such policy runs it at its floor
