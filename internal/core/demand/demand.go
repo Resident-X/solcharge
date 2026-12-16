@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/calendar"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
 )
 
 // DefaultMaxTargetKWh is the bound on the target of a demand and the energy
@@ -74,6 +75,12 @@ type Entry struct {
 	MinW float64
 	// TargetWh is a demand's target for one occurrence; zero for none.
 	TargetWh float64
+	// HasDeadline says the demand is a deadline demand, and Deadline the
+	// wall-clock time in its window by which its target is to be reached: it
+	// is served from surplus until its latest start and from the grid as
+	// needed after it (DEF-DEMAND, DEF-LATEST-START). It needs a target.
+	HasDeadline bool
+	Deadline    calendar.Clock
 
 	// PowerW is a forced run's set power, Bound what ends it early,
 	// Duration the running time of BoundDuration and EnergyWh the energy of
@@ -170,6 +177,17 @@ func (e Entry) Check(lim Limits) error {
 		}
 		return nil
 	}
+	if e.HasDeadline {
+		switch {
+		case e.Kind != KindDemand:
+			return fmt.Errorf("a deadline is for a demand: a forced run has none")
+		case e.TargetWh == 0:
+			return fmt.Errorf("a deadline needs a target: give the target_kwh it is to be reached by")
+		case !e.deadlineInWindow():
+			return fmt.Errorf("the deadline %s is outside the window: it must be after the window's start %s and no later than its end %s",
+				e.Deadline, e.Schedule.Start, e.Schedule.End)
+		}
+	}
 	if e.Kind == KindDemand {
 		if e.MinW != 0 {
 			if err := inRange("minimum power", e.MinW); err != nil {
@@ -193,6 +211,31 @@ func (e Entry) Check(lim Limits) error {
 		return target("energy", e.EnergyWh)
 	}
 	return nil
+}
+
+// deadlineInWindow reports whether the deadline falls after the window's start
+// and no later than its end, the window running on to the next day where its
+// end is at or before its start.
+func (e Entry) deadlineInWindow() bool {
+	mins := func(c calendar.Clock) int { return c.Hour*60 + c.Minute }
+	const day = 24 * 60
+	length := ((mins(e.Schedule.End)-mins(e.Schedule.Start))%day + day) % day
+	if length == 0 {
+		length = day
+	}
+	off := ((mins(e.Deadline)-mins(e.Schedule.Start))%day + day) % day
+	return off > 0 && off <= length
+}
+
+// deadlineAt is the instant of the deadline in the occurrence that starts at
+// start: the deadline's wall-clock time on the day the window starts, or the
+// next day where it is no later than the window's start.
+func (e Entry) deadlineAt(loc *time.Location, start time.Time) time.Time {
+	y, m, d := start.In(loc).Date()
+	if e.Deadline.Hour*60+e.Deadline.Minute <= e.Schedule.Start.Hour*60+e.Schedule.Start.Minute {
+		d++
+	}
+	return time.Date(y, m, d, e.Deadline.Hour, e.Deadline.Minute, 0, 0, loc)
 }
 
 // CheckSet judges a load's entries: each against the limits, and no name used
@@ -321,6 +364,13 @@ type Outcome struct {
 	// replaced the target of each active standing demand or, with none active,
 	// stood as a demand of its own (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 	OneOff bool
+	// Deadline is the governing demand's deadline, zero for none, and
+	// LatestStart its latest start, as the plan of the deadline model gave
+	// them; Urgent is whether it is urgent (REQ-LATE-DEADLINE-001). An urgent
+	// demand takes surplus ahead of every non-urgent one, and its load draws
+	// the most it may (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST).
+	Deadline, LatestStart time.Time
+	Urgent                bool
 }
 
 // Override is a one-off target in force at an instant: the energy that
@@ -329,6 +379,10 @@ type Outcome struct {
 type Override struct {
 	TargetWh, DeliveredWh float64
 	Text, Ends            string
+	// By is the one-off deadline, zero for none, and Since when the target was
+	// set, the start of its occurrence where it stands as a demand of its own
+	// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+	By, Since time.Time
 }
 
 func (o Override) set() bool { return o.TargetWh > 0 }
@@ -376,13 +430,73 @@ func Resolve(loc *time.Location, entries []Entry, occ map[string]Occurrence, now
 // surplus only, below every standing entry
 // (REQ-ONE-OFF-LIFETIME-001.C4, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 func ResolveWith(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override) Outcome {
+	return ResolveWithPlans(loc, entries, occ, now, ov, nil)
+}
+
+// Deadlines are the deadline demands live at now, for the deadline model: each
+// active demand with a deadline, and the one-off deadline carried by the
+// highest-priority active demand (replacing the deadline it had), or, with no
+// standing demand active, by the one-off target served as a demand of its own.
+// A one-off target replaces the target and the delivered energy of each active
+// standing demand (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION). A demand with no
+// target to reach has no deadline to keep.
+func Deadlines(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override) []deadline.Demand {
+	var out []deadline.Demand
+	ranked := slices.Clone(entries)
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Rank < ranked[j].Rank })
+	top := true // the highest-priority active demand is the first of them
+	covered := false
+	for _, e := range ranked {
+		start, _, ok := e.Schedule.Active(loc, now)
+		if !ok {
+			continue
+		}
+		covered = true
+		o := occ[e.Name]
+		if !o.Start.Equal(start) {
+			o = Occurrence{Start: start}
+		}
+		var by time.Time
+		if e.HasDeadline {
+			by = e.deadlineAt(loc, start)
+		}
+		target, delivered := e.TargetWh, o.EnergyWh
+		if e.Kind == KindDemand && ov.set() {
+			target, delivered = ov.TargetWh, ov.DeliveredWh
+			if top && !ov.By.IsZero() {
+				by = ov.By
+			}
+		}
+		if e.Kind == KindDemand {
+			top = false
+		}
+		if e.Kind == KindDemand && !by.IsZero() && target > 0 {
+			out = append(out, deadline.Demand{Key: e.Name, Start: start, Deadline: by, TargetWh: target, DeliveredWh: delivered})
+		}
+	}
+	if ov.set() && !covered && !ov.By.IsZero() {
+		out = append(out, deadline.Demand{Key: OwnEntry, Start: ov.Since, Deadline: ov.By, TargetWh: ov.TargetWh, DeliveredWh: ov.DeliveredWh})
+	}
+	return out
+}
+
+// ResolveWithPlans is [ResolveWith] with the deadline model's plan for each
+// deadline demand given by its name: an urgent demand governs ahead of every
+// non-urgent one, then by rank, and says in its reason that it is urgent and
+// what ends it (REQ-LATE-DEADLINE-001, DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST).
+func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override, plans map[string]deadline.Plan) Outcome {
 	out := Outcome{Governed: len(entries) > 0 || ov.set(), OneOff: ov.set()}
 	if !out.Governed {
 		return out
 	}
 	replaced := false
 	ranked := slices.Clone(entries)
-	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Rank < ranked[j].Rank })
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ui, uj := plans[ranked[i].Name].Urgent, plans[ranked[j].Name].Urgent; ui != uj {
+			return ui
+		}
+		return ranked[i].Rank < ranked[j].Rank
+	})
 	covered := false
 	for _, e := range ranked {
 		start, end, ok := e.Schedule.Active(loc, now)
@@ -418,6 +532,15 @@ func ResolveWith(loc *time.Location, entries []Entry, occ map[string]Occurrence,
 			out.Reason = fmt.Sprintf("%s: %s until the window ends at %s; %s replaces its target %s",
 				e.Name, minWords(e), end.In(loc).Format("15:04"), ov.Text, ov.Ends)
 		}
+		if p, ok := plans[e.Name]; ok {
+			ends := fmt.Sprintf("the window ends at %s", end.In(loc).Format("15:04"))
+			target := e.TargetWh
+			if over {
+				ends, target = strings.TrimPrefix(ov.Ends, "until "), ov.TargetWh
+			}
+			out.Deadline, out.LatestStart, out.Urgent = p.Deadline, p.LatestStart, p.Urgent
+			out.Reason = deadlineReason(loc, e.Name, target, p, ends, out.Reason)
+		}
 		return out
 	}
 	if ov.set() && !replaced {
@@ -427,6 +550,10 @@ func ResolveWith(loc *time.Location, entries []Entry, occ map[string]Occurrence,
 		}
 		out.Entry, out.Kind = OwnEntry, KindDemand
 		out.Reason = fmt.Sprintf("%s: surplus only, below every standing demand, %s", ov.Text, ov.Ends)
+		if p, ok := plans[OwnEntry]; ok {
+			out.Deadline, out.LatestStart, out.Urgent = p.Deadline, p.LatestStart, p.Urgent
+			out.Reason = deadlineReason(loc, OwnEntry, ov.TargetWh, p, strings.TrimPrefix(ov.Ends, "until "), out.Reason)
+		}
 		return out
 	}
 	if ov.set() && replaced && ov.reached() {
@@ -439,6 +566,25 @@ func ResolveWith(loc *time.Location, entries []Entry, occ map[string]Occurrence,
 		out.Reason = "no standing demand covers this time, so the load is off"
 	}
 	return out
+}
+
+// deadlineReason says in plain words where a deadline demand stands and what
+// ends it: surplus only until its latest start, then the grid as needed to
+// reach the target by the deadline; urgent from the latest start, and still
+// urgent when the deadline has passed, until the target is reached or what
+// ends it does (REQ-LATE-DEADLINE-001, DEF-LATEST-START).
+func deadlineReason(loc *time.Location, name string, targetWh float64, p deadline.Plan, ends, base string) string {
+	at := func(t time.Time) string { return t.In(loc).Format("15:04 on 2 Jan") }
+	target := fmt.Sprintf("its %.2f kWh target", targetWh/1000)
+	switch {
+	case p.Urgent && p.Passed:
+		return fmt.Sprintf("%s: its deadline of %s has passed with %s not reached, so it stays urgent: the load draws as much as it may, from surplus first and then the grid, until the target is reached or %s.",
+			name, at(p.Deadline), target, ends)
+	case p.Urgent:
+		return fmt.Sprintf("%s: urgent, as waiting longer would miss its deadline of %s: the load draws as much as it may, from surplus first and then the grid, until %s is reached or %s.",
+			name, at(p.Deadline), target, ends)
+	}
+	return fmt.Sprintf("%s Its deadline is %s: from surplus only until %s, then from the grid as needed.", base, at(p.Deadline), at(p.LatestStart))
 }
 
 func reason(loc *time.Location, e Entry, o Occurrence, end, now time.Time) string {

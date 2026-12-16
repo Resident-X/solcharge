@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
 	coresite "github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/parity"
@@ -52,9 +53,9 @@ func predecessorDefaultParams() Params {
 // parity harness maps them. A configuration that sets each safety-bounding
 // value to the predecessor's equivalent and leaves every tuning value out
 // gives the core the configuration the harness gives it at the predecessor's
-// defaults, apart from the core's own loss bound (the harness's is a shim
-// value shorter than one tick) and the declared fail-safe time (the harness
-// gives none).
+// defaults, apart from the deadline tuning the predecessor lacks, the core's
+// own loss bound (the harness's is a shim value shorter than one tick) and the
+// declared fail-safe time (the harness gives none).
 func TestTuningDefaultsMatchPredecessor(t *testing.T) {
 	p := predecessorDefaultParams()
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
@@ -130,6 +131,11 @@ loads:
 	// The tariff is the site's own figure, set in the file with no default:
 	// it is no tuning value to compare.
 	got.Site.ImportValue, got.Site.ExportValue = 0, 0
+	// The deadline tuning (margin, runs, minimum run, tolerance, default rate,
+	// records kept) is new in the rebuild: the predecessor plans no latest
+	// start (REQ-LATEST-START-001), so it has no default to match, and the
+	// harness gives the core none.
+	got.Deadline, want.Deadline = deadline.Config{}, deadline.Config{}
 	got.LossBound, want.LossBound = 0, 0
 	got.Load.FailSafeTime, want.Load.FailSafeTime = 0, 0
 	if !reflect.DeepEqual(got, want) {

@@ -1,0 +1,20 @@
+id: EVD-REQ-DEADLINE-OUTCOME-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-DEADLINE-OUTCOME-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-16T00:36:48Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEADLINE-OUTCOME-001.C2","synthesised_at":"2026-12-16T00:36:48.228409Z","entries":[{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"partial","breakdown":[{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C1","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C2","state":"satisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C3","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C4","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C5","state":"unsatisfied"},{"criterion_id":"TSK-MULTI-LOAD-CONTROL.C6","state":"satisfied"}],"status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  The running loop records a miss with its cause in plain words for a load-maximum miss, a near-miss met at 1.9 kWh and a boundary miss about 100 Wh short, and names the import cap when the cap held the load; each cause is checked against the documented binding set. Judged by a blind refute pass against the verification-through-behaviour rule.
+links:
+  - target: REQ-DEADLINE-OUTCOME-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -202,6 +202,10 @@ loads:
     # into the energy to deliver; a request may give its own capacity.
     # capacity_kwh: 60
     # efficiency: 0.9
+    # The rate, in watts of energy delivered, a demand with a deadline is
+    # predicted to need until the load's own rate is learned from its runs.
+    # Left out, it is the load's lowest running power, the most cautious.
+    # cautious_rate_w: 3000
     # The charge point id the charger connects with: the last part of the
     # address it is set to dial. Only a charger connecting with a configured
     # id is accepted; any other is refused and never commanded. Required, no
@@ -374,6 +378,17 @@ loads:
 #   # has ended; a shorter gap keeps the session's one-off target and energy.
 #   # 0s ends it at once.
 #   session_absence: 30s
+#   # How much earlier than the latest moment that still reaches a deadline
+#   # demand's target the grid starts to make up the rest. A larger margin
+#   # means more grid draw; 0s is none.
+#   deadline_margin: 15m
+#   # How many runs a load must complete before the rate it delivers at is
+#   # used in place of its cautious rate.
+#   deadline_runs: 3
+#   # How long a run must last to count.
+#   deadline_min_run: 5m
+#   # How many ended deadline occurrences' records of each load are kept.
+#   deadline_record_len: 20
 #   # How often the system proves its link to the broker alive. The broker
 #   # marks the site and every load unavailable in the home-automation
 #   # system once it has heard nothing for one and a half times this.

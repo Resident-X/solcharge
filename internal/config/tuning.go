@@ -83,6 +83,18 @@ type Tuning struct {
 	// predecessor's.
 	SessionAbsence time.Duration
 
+	// DeadlineMargin brings every deadline demand's latest start forward, so
+	// grid draw begins that long before the latest moment that still reaches
+	// the target (DEF-LATEST-START); zero is no margin. DeadlineRuns is how
+	// many runs of a load must complete before its own rate replaces the
+	// cautious default, DeadlineMinRun how long a run must last to count
+	// (REQ-TIME-TO-TARGET-001.C1), and DeadlineRecordLen how many ended
+	// occurrences' records of each load are kept (REQ-DEADLINE-OUTCOME-001.C1).
+	DeadlineMargin    time.Duration
+	DeadlineRuns      int
+	DeadlineMinRun    time.Duration
+	DeadlineRecordLen int
+
 	// BrokerKeepAlive is how often the broker link proves itself alive to the
 	// broker; the broker publishes the system's last-will, marking the site
 	// and every load unavailable, once it has heard nothing for 1.5 times
@@ -148,6 +160,10 @@ var tuningRecord = []tuningEntry{
 	{"unaccounted_list_len", 20, false, func(t *Tuning) any { return &t.UnaccountedListLen }},
 	{"session_history_len", 20, false, func(t *Tuning) any { return &t.SessionHistoryLen }},
 	{"session_absence", 30 * time.Second, true, func(t *Tuning) any { return &t.SessionAbsence }},
+	{"deadline_margin", 15 * time.Minute, true, func(t *Tuning) any { return &t.DeadlineMargin }},
+	{"deadline_runs", 3, false, func(t *Tuning) any { return &t.DeadlineRuns }},
+	{"deadline_min_run", 5 * time.Minute, false, func(t *Tuning) any { return &t.DeadlineMinRun }},
+	{"deadline_record_len", 20, false, func(t *Tuning) any { return &t.DeadlineRecordLen }},
 	{"broker_keepalive", 30 * time.Second, false, func(t *Tuning) any { return &t.BrokerKeepAlive }},
 }
 

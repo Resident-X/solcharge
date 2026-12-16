@@ -1,0 +1,21 @@
+id: EVD-SOL-MULTI-LOAD-DEADLINES-C2-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-DEADLINES.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T00:33:13.836229Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/deadline/deadline_test.go::TestLateAndMissedDemandsStayUrgent,TestEachOccurrenceIsRecordedAsMetOrMissed,TestAMissNamesWhatHeldTheLoadBelowTheDrawItNeeded,TestBookSurvivesARestart
+    - internal/core/demand/deadline_test.go::TestAStandingDeadlineNeedsATargetAndFallsInsideItsWindow,TestAOneOffDeadlineIsCarriedByTheHighestPriorityActiveDemand
+    - internal/config/standing_test.go::TestStandingDeadlineIsReadAndRefusedOutsideItsWindowOrWithNoTarget
+    - internal/core/deadlines_test.go::TestOneOffDeadlineIsCarriedByTheHighestPriorityActiveDemand,TestOneOffTargetKeepsTheDeadlineTheDemandHad,TestOneOffTargetWithNoStandingDemandIsServedByItsDeadline,TestALateDemandIsUrgentAtOnceAndAMissedDeadlineStaysUrgent
+    - internal/loop/deadlines_test.go::TestDeadlineDemandIsUrgentAtItsLatestStartAndTheGridMakesUpTheRest,TestAMissedDeadlineStaysUrgentAndIsRecordedWithItsCause,TestATargetReachedInTimeIsRecordedAsMet,TestAMissThatTheImportCapCausedNamesTheImportCap
+  artifact_version: 31baa37e8284e2300cfbc653157f5b44fb616c6f
+attested_by: crun-291acf99371ad013
+links:
+  - target: SOL-MULTI-LOAD-DEADLINES.C2
+    type: satisfies
