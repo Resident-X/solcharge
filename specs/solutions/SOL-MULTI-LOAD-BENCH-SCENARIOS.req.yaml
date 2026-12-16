@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: The benchmark generates and scores multi-load days with on/off loads and every grid allowance
 status: active
-version: 2
+version: 6
 text: |-
-  Extend the seeded scenario generator and the benchmark to several loads of both control shapes that come and go, demands of every grid allowance and share groups, and score each multi-load day for priority order, deadlines met, on/off protections and the share split.
+  Extend the seeded scenario generator and the benchmark to several loads of both control shapes that come and go, demands of every grid allowance and share groups, and score each multi-load day for priority order, deadlines met, on/off protections and the share split. Settled: the existing generator and runner are extended, not duplicated: multi-load classes are appended after the existing classes and new draws follow the existing ones, so existing scenario identifiers and digests do not change; new fields serialise only when set. The runner builds an installation of several loads and a generated standing policy through the configuration parser, with every load simulated, and the single-load scoring path is untouched. The grid-first allowance is generated as a scheduled forced run bounded by its energy. A priority-order violation is a lower-ranked demand's load drawing above its guaranteed draw while a higher-ranked or urgent demand is active, its load available, unmet, below its ceiling, outside a declared protection hold or the system's minimum off hold, and either running or offered surplus that covers its start need (its lowest draw plus the configured export margin, after the lower load's guaranteed draw), for longer than the configured priority sustained period. That period is a benchmark configuration value, refused unless it exceeds twice the sum of the configured start, give-way, response and fail-safe confirmation waits, so the core's waits and one reset of each are never judged, while a load held off for tens of minutes is. The verdict is judged from readings, configuration and commands alone; the core's recorded reason is reported beside each violation for diagnosis, never used to excuse one. For the holds, a load not running when the day begins counts as stopped at the start of the day, so its declared minimum off time holds it from the start (unknown state is taken as the most restrictive), while the system's minimum off hold counts only from a stop the core commanded. A deadline is achievable when the load's maximum draw under its hard limits over the time it is available before the deadline reaches the target, less any minimum off time left; a miss's cause is read from the persisted deadline record. The share-split tolerance is a benchmark configuration value, measured over intervals where both members can run and surplus covers both floors, on two continuous loads. The benchmark adds a deadlines-met score, present only on days with deadline demands; its tool keeps exit status 0 whenever a report is produced and prints FAIL with causes, while a run failing means its test fails. A seeded day is open loop, so it gives the positive cases; near-miss and boundary cases test the verdict judge on hand-built traces just inside and just outside each threshold.
 links:
   - target: TSK-MULTI-LOAD-CONTROL.C1
     type: derives-from
@@ -37,6 +37,12 @@ links:
     type: depends-on
   - target: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN
     type: depends-on
+  - target: DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 reviewer
+  fingerprint: bac17a333c3d561ee4974b6351399ffd63912dddc9cbe9d489935a4a636eff3e
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
     class: served-statement

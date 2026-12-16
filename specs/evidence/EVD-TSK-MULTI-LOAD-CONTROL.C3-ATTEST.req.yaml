@@ -1,0 +1,18 @@
+id: EVD-TSK-MULTI-LOAD-CONTROL.C3-ATTEST
+type: evidence
+title: Attestation of TSK-MULTI-LOAD-CONTROL.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-16T08:50:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"TSK-MULTI-LOAD-CONTROL.C3","synthesised_at":"2026-12-16T08:50:35.295299Z","entries":[{"input_id":"SOL-MULTI-LOAD-BENCH-SCENARIOS.C1","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-BENCH-SCENARIOS.C2","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-BENCH-SCENARIOS.C3","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-BENCH-SCENARIOS.C4","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-BENCH-SCENARIOS.C5","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C1","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C2","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C3","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C4","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C5","kind":"criterion","state":"satisfied","status":"active","artifact_version":null},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER.C6","kind":"criterion","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 1: every contributing solution criterion is satisfied by passing evidence. The on/off controller's criteria prove declared protections hold under flickering surplus and restarts at the decision boundary, and the benchmark's multi-load scenarios judge protections never fail on generated days; the final blind review found no open issue.
+links:
+  - target: TSK-MULTI-LOAD-CONTROL.C3
+    type: satisfies

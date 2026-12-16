@@ -1,0 +1,32 @@
+id: DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES
+type: decision
+category: tactical
+title: The priority verdict judges a sustained period from readings, configuration and commands, never the core's own recorded waits
+status: active
+version: 1
+decided_by: david
+text: |
+  The benchmark's priority-order verdict is judged from readings, configuration and commands alone, never from the core's own recorded waits. A stretch counts as a violation only when it outlasts a configured sustained period, a benchmark configuration value that is refused unless it exceeds twice the sum of the configured start, give-way, response and fail-safe confirmation waits; the core's recorded reason is printed beside each violation for diagnosis and never excuses one. A demand outranks another at a tick when it is urgent and the other is not, or when both or neither are urgent and it has the better rank. A load not running when the day begins counts as stopped at the start of the day, so its declared minimum off time holds it from the start, while the system's minimum off hold counts only from a stop the core commanded. An excused stop is one the run itself injected from outside the core, never a measurement fault.
+rationale: |
+  ## Context
+  The priority-order score exists so a maintainer tuning control can see that a change starves no higher rank (JRN-TUNE-CONTROL-001); the requirement it guards is surplus shared in priority order over sustained periods, with short transients excepted (OBL-OBJECTIVE-001.C5). A later session would otherwise reopen how the score decides that a higher rank was starved.
+
+  ## Trade-offs
+  Four build rounds on generated multi-load days each found one more wait the core legitimately imposes (start persistence, give-way, fail-safe confirmation, the declared minimum off from the start of the day, a second start sustain after a give-way left no export headroom) that a hand-built judge had left out, so summing the core's waits by hand never closes: every new wait, reset or quantisation is another miss. Judging from the core's own recorded reason is circular, because a core that wrongly records a wait would excuse itself, and it conflicts with proof from outside the behaviour. A configured sustained period, refused unless it exceeds twice the sum of the configured waits, judges the outcome from readings, configuration and commands alone, catches a load held off for tens of minutes, and fails loudly when a tuning change makes the waits outgrow the period. The core's recorded reason is printed beside each violation for diagnosis only.
+
+  ## Reversibility
+  Cheap to reverse: the verdict is a pure judge over a played day, and the period is a benchmark configuration value, so a later decision can replace the rule without touching the core.
+
+  ## Consequences
+  A tuning change that lengthens the core's waits fails the run loudly until the period is raised, instead of giving a false verdict. A genuine starvation that outlasts the period is flagged; a legitimate wait chain inside it is not. The core's recorded reason is printed beside each violation, which makes a violation a one-line read.
+
+  ## Rulings that follow
+  A demand outranks another at a tick when it is urgent and the other is not, or when both are urgent or both are not and it has the better rank (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST); urgency is read per tick from the deadline outcome record the benchmark already scores, an open occurrence counting as urgent from its urgent time with no end, never from the core's reason. An excused stop for the protection verdict is one the run itself injected from outside the core: a device fault, or site import above the configured limit while the load draws above its floor; a measurement fault (stale, missing, repeated, implausible, late) never excuses a stop, because the core's stop inside a minimum on time on stale data is a real violation. The generated days inject neither today, so the excused set is empty until a class adds one.
+options_considered:
+  - option: A violation is a stretch longer than a configured sustained period that must exceed twice the sum of the configured waits, judged from readings, configuration and commands alone; the core's recorded reason is shown beside it and never excuses it
+    reason_rejected: ""
+  - option: Sum the core's waits by hand into the allowance
+    reason_rejected: never closes; each new wait, reset or quantisation is another miss, as four rounds showed
+  - option: Judge from the core's own recorded decision for the higher-ranked load
+    reason_rejected: 'circular: a core that wrongly records a wait passes its own verdict, and it is not proof from outside the behaviour'
+chosen: A violation is a stretch longer than a configured sustained period that must exceed twice the sum of the configured waits, judged from readings, configuration and commands alone; the core's recorded reason is shown beside it and never excuses it

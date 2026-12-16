@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: Demands across loads are served in priority order and meet their deadlines
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 9
 text: |

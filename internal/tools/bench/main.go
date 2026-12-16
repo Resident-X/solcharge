@@ -14,12 +14,19 @@
 // flags select generated days only), they are compared apart from the
 // generated ones under "recorded total", and one line says whether they rank
 // the change as the generated days do; with it unset the recorded runs are
-// reported as skipped (REQ-RECORDED-DATA-PRIVATE-001.C1). Exit status: 0 whenever a
+// reported as skipped (REQ-RECORDED-DATA-PRIVATE-001.C1). A multi-load
+// scenario (loads of both control shapes, demands of every allowance, share
+// groups) also gets a verdict section after the score table: one line saying
+// PASS or FAIL and one per finding in plain words, with the cause of any
+// miss or breach; a day with deadline demands carries a deadlines-met score.
+// A FAIL verdict never changes the exit status. Exit status: 0 whenever a
 // report is produced, whatever its verdicts; 1 for a bad configuration,
 // unreadable input or a stale baseline; 2 for bad usage.
 //
 // The configuration file (JSON) may set import_value, export_value, tolerance
-// (per score), reference_solar_wh and the ratio range. A total's allowance is a
+// (per score), reference_solar_wh, the ratio range, share_tolerance and priority_sustained_s, the
+// most a share group's measured split of spare surplus may differ from its
+// weights (default 0.1, ten points). A total's allowance is a
 // score's tolerance scaled by the solar the baseline used on the days the
 // candidate changes that score, relative to reference_solar_wh (default 20000)
 // and never below one day's, so a set's verdict is the share of solar it loses
@@ -79,11 +86,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// side is one side's generated rows and, when recorded days are in use,
 	// its recorded rows: run in process, or split from a score file by the
 	// recorded prefix.
-	side := func(set, file string) (gen, rec []bench.Row, err error) {
+	side := func(set, file string) (gen, rec []bench.Row, vs []bench.MultiVerdict, err error) {
 		if file != "" {
 			b, err := os.ReadFile(file)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			rows, err := bench.Decode(b)
 			for _, r := range rows {
@@ -94,26 +101,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 					rec = append(rec, r)
 				}
 			}
-			return gen, rec, err
+			return gen, rec, nil, err
 		}
 		t, err := parseSet(set)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		if gen, err = bench.Play(ids, *from, *to, t, c); err != nil {
-			return nil, nil, err
+		if gen, vs, err = bench.PlayJudged(ids, *from, *to, t, c); err != nil {
+			return nil, nil, nil, err
 		}
 		if dir != "" {
 			rec, err = bench.PlayRecorded(days, t, c)
 		}
-		return gen, rec, err
+		return gen, rec, vs, err
 	}
-	base, baseRec, err := side(*bSet, *bFile)
+	base, baseRec, _, err := side(*bSet, *bFile)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "bench: baseline:", err)
 		return 1
 	}
-	cand, candRec, err := side(*cSet, *cFile)
+	cand, candRec, verdicts, err := side(*cSet, *cFile)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "bench: candidate:", err)
 		return 1
@@ -130,6 +137,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	rep := bench.Compare(base, cand, c)
 	_, _ = fmt.Fprint(stdout, rep.Text())
+	// the multi-load verdicts of the candidate's days: a failing verdict is
+	// printed with its causes and never changes the exit status
+	_, _ = fmt.Fprint(stdout, bench.MultiText(verdicts))
 	stale := len(rep.Stale) > 0
 	if dir == "" {
 		_, _ = fmt.Fprintf(stdout, "recorded days\tskipped\t%s is unset\n", realdays.Env)

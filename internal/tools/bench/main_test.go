@@ -1069,3 +1069,29 @@ func TestAgreementLineBoundaryIsExactlyAtTheAllowanceTowardBetter(t *testing.T) 
 		t.Errorf("just over the allowance: got %q, want %q", got, want)
 	}
 }
+
+// REQ-SCENARIO-GENERATOR-001.C2: the tool prints each multi-load scenario's
+// verdict and its causes in plain words after the score table, with the
+// deadlines-met score on a day that carries a deadline demand, and exits 0
+// whenever a report is produced.
+func TestMultiLoadVerdictIsPrintedInPlainWordsAfterTheScores(t *testing.T) {
+	t.Setenv(realdays.Env, "")
+	var o, e bytes.Buffer
+	code := run([]string{"-scenarios=multi-deadline-just-unachievable/1,clear-summer/2", "-from=9h", "-to=15h", "-candidate-set=export_margin_w=100"}, &o, &e)
+	if code != 0 || e.String() != "" {
+		t.Fatalf("exit %d: %s", code, e.String())
+	}
+	out := o.String()
+	for _, s := range []string{"multi-deadline-just-unachievable/1\tdeadlines-met\t", "multi-load\tmulti-deadline-just-unachievable/1\tPASS\tdeadlines met 0 of 1\n",
+		"deadline missed but not achievable", "Missed: the 19.21 kWh target"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("the report lacks %q:\n%s", s, out)
+		}
+	}
+	if strings.Contains(out, "clear-summer/2\tdeadlines-met") || strings.Contains(out, "multi-load\tclear-summer") {
+		t.Errorf("a single-load day carries a multi-load verdict or the deadlines-met score:\n%s", out)
+	}
+	if strings.Index(out, "multi-load\t") < strings.LastIndex(out, "\tnet-cost\t") {
+		t.Errorf("the verdict does not follow the score table")
+	}
+}

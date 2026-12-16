@@ -1,0 +1,16 @@
+id: EVD-SOL-MULTI-LOAD-BENCH-SCENARIOS-C3-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-BENCH-SCENARIOS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T08:42:32.27286Z"
+artifact:
+  kind: external
+  reference: internal/bench/multiload_test.go::TestProtectionVerdictJudgesEachDeclaredProtectionAtItsBoundary,TestGeneratedOnOffDayKeepsItsDeclaredProtections,TestProtectionExcusedStopsAreOnlyRunInjectedAndWithinOneTick
+  artifact_version: 43a6f59d48ae159e75a10361f9814759f71b4902
+attested_by: crun-861f901ec3ed2c9b
+links:
+  - target: SOL-MULTI-LOAD-BENCH-SCENARIOS.C3
+    type: satisfies
