@@ -59,3 +59,7 @@ links:
     type: targets
   - target: SOL-MULTI-LOAD-ALLOCATOR
     type: depends-on
+  - target: REQ-BATTERY-DRAW-001.C3
+    type: targets
+  - target: SOL-MULTI-LOAD-BATTERY-RANK
+    type: depends-on

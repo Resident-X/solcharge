@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  While the battery discharges, a load serving a demand the standing policy keeps off it draws no more than surplus sustains, whatever its grid allowance (REQ-BATTERY-DRAW-001.C1); once it no longer discharges, the demand draws its grid entitlement as its allowance sets (.C2); a forced run, and a deadline demand from its latest start, draw their guaranteed draw while it discharges whatever the setting (.C3); while the battery's measurement is stale the demand keeps its grid entitlement (.C6). Positive, near-miss and boundary cases on the discharge reading at the configured discharging threshold and on the measurement's freshness bound. Out of scope: import caps, which judge metered grid import as already built.
+  While the battery discharges, a load serving a demand the standing policy keeps off it draws no more than surplus sustains, whatever its grid allowance (REQ-BATTERY-DRAW-001.C1); once it no longer discharges, the demand draws its grid entitlement as its allowance sets (.C2); a forced run draws its guaranteed draw while it discharges whatever the setting (the urgent deadline demand part of .C3 is built with the deadline model); while the battery's measurement is stale the demand keeps its grid entitlement (.C6). Positive, near-miss and boundary cases on the discharge reading at the configured discharging threshold and on the measurement's freshness bound. Out of scope: urgent deadline demands, and import caps, which judge metered grid import as already built.
 links:
   - target: SOL-MULTI-LOAD-BATTERY-RANK
     type: criterion-of

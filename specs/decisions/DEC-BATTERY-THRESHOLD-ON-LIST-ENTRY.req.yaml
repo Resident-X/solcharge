@@ -1,0 +1,45 @@
+id: DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY
+type: decision
+category: tactical
+title: A site battery's threshold is stated on its own priority-list entry as a series of points, and a battery without one claims nothing
+status: active
+version: 1
+text: |
+  A site battery's state-of-charge threshold is part of the battery's own entry in the priority list, stated as an ordered series of points; one point is a flat threshold. A battery with no entry in the list, or an entry with no threshold, makes no claim on surplus, as an unset standing-policy value constrains nothing. The battery stays measured and yielded to, never commanded. The threshold is not a separate standing-policy value. The series of points is the shape the threshold takes from the first release, so a threshold that varies by local time (a step or a straight line between points) needs no change to the configuration shape. The graph assumes at most one site battery.
+rationale: |
+  ## Context
+  Owners with a battery ask for outcomes such as "keep it at about 40% for the night". A threshold stated as a single separate policy value leaves open what a site means that sets a threshold but never places the battery in the priority list, and it cannot later vary by time without a second setting.
+
+  ## Trade-offs
+  Putting the threshold on the battery's list entry keeps one place for both where the battery sits and how much it claims, so a threshold cannot exist without a place. Refusing a threshold with no list entry would have worked for one flat value but left the threshold a separate setting to grow. Ranking an unlisted battery first would let the list stop showing the real order, and a car the owner meant to rank first would quietly yield. A threshold by a target state of charge at a time of day was rejected earlier because it needs a solar forecast.
+
+  ## Reversibility
+  Reading a single point as a flat threshold is the first release; further points are an addition, not a change.
+
+  ## Consequences
+  A site that leaves the battery out of the list, or lists it with no threshold, behaves as a site whose battery claims nothing.
+
+  ## Later direction
+  These are not built and are recorded so the question is not reopened from scratch:
+  - A threshold that varies by local time: a step ("40% from sunset, nothing after 05:00") or a straight line between points ("40% at sunset falling to 20% by midday"). It is a pure function of local time and needs no forecast.
+  - An optional forecast input fed over the message broker by the home-automation system (a day-ahead expected solar figure), used only to move the owner's threshold within bounds the owner sets. A missing or stale forecast falls back to the owner's own series, never to a more generous value. The system fetches no weather itself.
+  - A time-windowed grid allowance for demands (cheap, free or expensive periods of a tariff). It is demand policy, not battery policy, and would be authored as its own requirement.
+  - Charging the battery from the grid or forcing its discharge is command of the battery and stays with the later battery device type of DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED.
+  - Several batteries on one site are not modelled; a list entry per battery would be the natural extension.
+options_considered:
+  - option: The threshold is part of the battery's priority-list entry as a series of points; an unlisted or unthresholded battery claims no surplus
+    reason_rejected: ""
+  - option: A separate standing-policy threshold that refuses a site whose battery is not in the list
+    reason_rejected: Works for one flat value, but leaves the threshold a separate setting that cannot vary by time without a second one.
+  - option: A separate threshold with an unlisted battery ranked first
+    reason_rejected: The list would stop showing the real order, and a demand the owner meant to rank first would quietly yield.
+  - option: A target state of charge by a time of day
+    reason_rejected: Needs a solar forecast the system does not have, so it would promise more than it can keep.
+chosen: The threshold is part of the battery's priority-list entry as a series of points; an unlisted or unthresholded battery claims no surplus
+links:
+  - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
+    type: addresses
+  - target: REQ-BATTERY-PRIORITY-001.C1
+    type: addresses
+  - target: DEF-SITE-BATTERY
+    type: uses-term

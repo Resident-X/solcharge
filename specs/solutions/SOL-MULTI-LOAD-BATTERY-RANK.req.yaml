@@ -57,6 +57,8 @@ links:
     type: targets
   - target: SOL-MULTI-LOAD-ALLOCATOR
     type: depends-on
+  - target: DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BATTERY-RANK.C3
     class: new-condition
