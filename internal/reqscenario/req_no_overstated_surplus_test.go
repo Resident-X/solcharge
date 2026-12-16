@@ -321,9 +321,12 @@ func TestACutGoesAheadWhileASecondLoadsDrawIsUncertain(t *testing.T) {
 // it draws and counting it at that reading would enlarge the second load's
 // raise. The second's level then stays within what the surplus leaves with the
 // first counted as zero (positive); the same raise decided while the reading is
-// still fresh is not held to that (near-miss); and the reading's age is tried
-// at the freshness bound, where it is stale, and one metering cadence beyond it
-// (boundary).
+// still fresh is raised past that bound (near-miss); and the surplus is raised
+// with the reading aged one cadence inside the freshness bound, exactly at it
+// (stale: age < bound is fresh) and one cadence beyond. The second's raise
+// takes longer than the bound, so those cases do not separate by level; the
+// fresh-reading peak over the bound shows the guard, not the slow raise, holds
+// the stale cases back.
 func TestAnUnmeasuredLoadCannotEnlargeAnotherLoadsRaise(t *testing.T) {
 	// The loads settle on a surplus under a site limit clear of both.
 	const clearA = 60
@@ -337,11 +340,11 @@ func TestAnUnmeasuredLoadCannotEnlargeAnotherLoadsRaise(t *testing.T) {
 	stale := probe.MaxW + 8*probe.ToleranceW
 	real := probe.MaxW + 3*probe.ToleranceW
 	// run silences the first load's meter at T0 and moves its real draw down,
-	// and raises the surplus to raised at T0+after (before T0 when negative).
+	// and raises the surplus to raised after the reading has aged by after.
 	// With silent false the meter is left on. It returns the second load's
 	// level before and the highest it reached after, with the first load's real
 	// draw.
-	run := func(t *testing.T, silent bool, after time.Duration, raised float64) (before, peak float64) {
+	run := func(t *testing.T, silent bool, after time.Duration, ticks int, raised float64) (before, peak float64, rise time.Duration) {
 		t.Helper()
 		r := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: strconv.Itoa(clearA), MeterEvery: cadence})
 		r.SetSurplus(settledSurplus)
@@ -356,24 +359,23 @@ func TestAnUnmeasuredLoadCannotEnlargeAnotherLoadsRaise(t *testing.T) {
 		r.Ignore(stale)
 		r.SetSurplus(settledSurplus + stale - first)
 		r.Run(2 * cadence)
-		if after < 0 {
-			r.SetSurplus(raised + stale - real)
-			r.Run(-after)
-		}
 		if silent {
 			r.SilenceLoadMeter()
 		}
 		r.Ignore(real)
-		if after > 0 {
-			r.Run(after)
-		}
+		r.Run(after)
 		r.SetSurplus(raised)
-		peak = before
-		for i := 0; i < 2*int(probe.FailSafeTime/cadence); i++ {
+		peak, rise = before, -1
+		for i := 0; i < ticks; i++ {
 			r.Run(cadence)
-			peak = max(peak, r.Second().LevelW())
+			if lvl := r.Second().LevelW(); lvl > peak {
+				peak = lvl
+				if rise < 0 {
+					rise = time.Duration(i+1) * cadence
+				}
+			}
 		}
-		return before, peak
+		return before, peak, rise
 	}
 	// raised is a surplus that would carry the second a long way if the stale
 	// reading were counted. With the first counted as zero the surplus is what
@@ -381,32 +383,41 @@ func TestAnUnmeasuredLoadCannotEnlargeAnotherLoadsRaise(t *testing.T) {
 	// most, which the second's share leaves to it, less the export margin. The
 	// second is not raised beyond that (it keeps what it held where that is
 	// more).
-	raised := settledSurplus + stale - real + 2*probe.StepW
+	long := 2 * int(probe.FailSafeTime/cadence)
+	raised := settledSurplus + stale - real + 12*probe.StepW
 	zeroBound := raised - real - probe.FloorW - probe.ExportMarginW
 	within := func(before, peak float64) bool { return peak <= max(before, zeroBound) }
 	t.Run("positive", func(t *testing.T) {
-		before, peak := run(t, true, 0, raised)
+		before, peak, _ := run(t, true, 0, long, raised)
 		if !within(before, peak) {
 			t.Errorf("second raised from %v W to %v W with the first's reading stale, over the %v W the surplus allows with it counted as zero", before, peak, zeroBound)
 		}
 	})
 	t.Run("near-miss: a fresh reading", func(t *testing.T) {
-		before, peak := run(t, false, 0, raised)
+		before, peak, _ := run(t, false, 0, long, raised)
+		if peak <= zeroBound {
+			t.Fatalf("with the first measured the second peaked at %v W, not over the %v W bound, so a stale reading held under it would not show the guard", peak, zeroBound)
+		}
 		if peak <= before {
 			t.Errorf("second held at %v W with the first load measured, want it raised on the surplus left beside the first's draw", before)
 		}
 	})
+	// A reading is fresh while its age is under LoadFreshness (core/site
+	// site.go Bounds.Fresh: age < MaxAge), so at exactly the bound it is
+	// stale. The second's raise follows the reading's age at the decision.
 	for _, c := range []struct {
 		name  string
-		after time.Duration // the surplus is raised this long after the silence
+		after time.Duration // the reading's age when the surplus is raised
+		stale bool
 	}{
-		{"boundary: the decision at the reading's age exactly at the freshness bound", 0},
-		{"boundary: the decision one cadence beyond the bound", cadence},
+		{"near-miss: the reading one cadence inside the bound is still counted", probe.LoadFreshness - cadence, false},
+		{"boundary: the reading exactly at the bound is stale", probe.LoadFreshness, true},
+		{"positive: the reading one cadence beyond the bound is stale", probe.LoadFreshness + cadence, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			before, peak := run(t, true, c.after, raised)
-			if !within(before, peak) {
-				t.Errorf("second raised from %v W to %v W with the first's reading at or past the freshness bound, over the %v W the surplus allows with it counted as zero", before, peak, zeroBound)
+			before, peak, _ := run(t, true, c.after, long, raised)
+			if c.stale && !within(before, peak) {
+				t.Errorf("second raised from %v W to %v W with the first's reading aged %v, at or past the freshness bound, over the %v W the surplus allows with it counted as zero", before, peak, c.after, zeroBound)
 			}
 		})
 	}
