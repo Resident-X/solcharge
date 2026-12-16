@@ -197,3 +197,68 @@ func TestALoadStillRespondingIsNotCutAgainForTheSameImport(t *testing.T) {
 		}
 	})
 }
+
+// REQ-IMPORT-CUT-001.C2: the reduction responds to the first site measurement
+// that shows the import, without waiting for later measurements to confirm it.
+// A measurement is judged at the moment it arrives, so the reduction is
+// delivered at that instant, whatever the measurements after it show.
+func TestTheFirstMeasurementShowingImportIsActedOn(t *testing.T) {
+	t.Run("positive", func(t *testing.T) {
+		// A single measurement showing import, the surplus back at the next:
+		// there is nothing later to confirm it, and the load is cut then.
+		r, level, _ := onSurplus(t, rs.Setup{})
+		from := r.Elapsed()
+		r.SetSurplus(level - 500)
+		r.Run(every)
+		shown := r.Elapsed()
+		r.SetSurplus(3000)
+		r.Run(3 * time.Minute)
+		at, ok := firstChange(r, from, func(w float64) bool { return w < level })
+		if !ok || at != shown {
+			t.Errorf("cut at %v (%v), want at the measurement that showed the import, %v", at, ok, shown)
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// A measurement that shows no import is not acted on, and the one after
+		// it that does is, at once.
+		r, level, p := onSurplus(t, rs.Setup{})
+		from := r.Elapsed()
+		r.SetSurplus(level + p.ExportMarginW/2)
+		r.Run(every)
+		if _, cut := firstChange(r, from, func(w float64) bool { return w < level }); cut {
+			t.Fatalf("cut on a measurement showing export within the margin")
+		}
+		r.SetSurplus(level - 1)
+		r.Run(every)
+		shown := r.Elapsed()
+		r.Run(3 * time.Minute)
+		at, ok := firstChange(r, from, func(w float64) bool { return w < level })
+		if !ok || at != shown {
+			t.Errorf("cut at %v (%v), want at the first measurement that showed import, %v", at, ok, shown)
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// New import, shown by the first measurement after an earlier cut's
+		// response time has passed, is acted on at that measurement; the cut
+		// before it was acted on at the measurement that showed its import.
+		const tick = 2500 * time.Millisecond
+		r, level, p := onSurplus(t, rs.Setup{MeterEvery: tick})
+		r.SetSurplus(level - 500)
+		r.Run(tick)
+		first, ok := firstChange(r, 0, func(w float64) bool { return w < level })
+		if !ok || first != r.Elapsed() {
+			t.Fatalf("first cut at %v (%v), want at the measurement that showed the import, %v", first, ok, r.Elapsed())
+		}
+		reduced := r.LevelW()
+		r.SetSurplus(reduced - 500)
+		r.Run(p.ResponseTime + tick)
+		shown := r.Elapsed()
+		if shown <= first+p.ResponseTime {
+			t.Fatalf("the measurement at %v is not past the response time %v after the cut at %v", shown, p.ResponseTime, first)
+		}
+		second, ok := firstChange(r, first+tick, func(w float64) bool { return w < reduced })
+		if !ok || second > shown {
+			t.Errorf("second cut at %v (%v), want no later than the first measurement past the response time, %v", second, ok, shown)
+		}
+	})
+}

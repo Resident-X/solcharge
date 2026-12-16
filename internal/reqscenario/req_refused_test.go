@@ -92,3 +92,83 @@ func TestAStopNotFollowedIsPursuedOnlyAfterTheResponseTime(t *testing.T) {
 		})
 	}
 }
+
+// REQ-REFUSED-REDUCTION-001.C2: once the load follows commands again, the
+// alternative is released and does not hold later commands below what the
+// system decides. The alternative holds the load to the reduction until the
+// system decides a higher draw, so the release is judged where it does: on the
+// decision to run the load again, against the same load whose stop was followed.
+func TestTheAlternativeIsReleasedAfterwards(t *testing.T) {
+	// The system's own hold on a start after a stop is not the subject.
+	setup := rs.Setup{Alternative: true, Tuning: map[string]string{"min_off_hold": "0s"}}
+	// engaged is a rig whose stop of a running load was refused and is
+	// pursued by the alternative, the load then following commands again.
+	engaged := func(t *testing.T) *rs.Rig {
+		t.Helper()
+		r := runningOnSurplus(t, setup)
+		r.Refuse(true)
+		r.RequestStop()
+		r.Run(time.Minute)
+		if r.Binding() != "alternative-reduction" || r.DrawW() != 0 {
+			t.Fatalf("binding %q drawing %v W, want the alternative holding the load off", r.Binding(), r.DrawW())
+		}
+		r.Refuse(false)
+		return r
+	}
+	// followed is the same load, whose stop was followed at once.
+	followed := func(t *testing.T) *rs.Rig {
+		t.Helper()
+		r := runningOnSurplus(t, setup)
+		r.RequestStop()
+		r.Run(time.Minute)
+		r.ClearRequest()
+		r.Run(10 * time.Minute)
+		return r
+	}
+	t.Run("positive", func(t *testing.T) {
+		// The system decides to run the load: it runs at what the same load
+		// is run at when its stop was followed, and the alternative holds it
+		// below that no longer.
+		r := engaged(t)
+		r.ClearRequest()
+		r.Run(10 * time.Minute)
+		want := followed(t)
+		if r.LevelW() <= 0 || r.LevelW() != want.LevelW() || r.DrawW() != want.DrawW() {
+			t.Errorf("level %v W drawing %v W, want %v W drawing %v W as when the stop was followed", r.LevelW(), r.DrawW(), want.LevelW(), want.DrawW())
+		}
+		if r.Binding() == "alternative-reduction" {
+			t.Errorf("the alternative is still named after the load was run again")
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// Until the system decides a higher draw the alternative holds: a load
+		// that follows commands again, with the stop still asked for, stays held.
+		r := engaged(t)
+		r.Run(10 * time.Minute)
+		if r.Binding() != "alternative-reduction" || r.LevelW() != 0 || r.DrawW() != 0 {
+			t.Errorf("binding %q, level %v W, drawing %v W with the stop still asked for, want the alternative still holding the load off", r.Binding(), r.LevelW(), r.DrawW())
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// The decision that runs the load is the release: from the first
+		// command above off, no decision names the alternative, and the draw
+		// has followed the command by its response time.
+		r := engaged(t)
+		p := r.Params()
+		from := r.Elapsed()
+		r.ClearRequest()
+		r.Run(10 * time.Minute)
+		at, ok := firstChange(r, from, isOn)
+		if !ok {
+			t.Fatal("the load was never run again")
+		}
+		for _, d := range r.Decisions() {
+			if when := d.At.Sub(r.Epoch()); when >= at && d.Binding == "alternative-reduction" {
+				t.Errorf("the decision at %v, from the run at %v, names the alternative reduction", when, at)
+			}
+		}
+		if r.DrawW() != r.LevelW() {
+			t.Errorf("drawing %v W of the %v W commanded %v after the run began", r.DrawW(), r.LevelW(), r.Elapsed()-at-p.ResponseTime)
+		}
+	})
+}

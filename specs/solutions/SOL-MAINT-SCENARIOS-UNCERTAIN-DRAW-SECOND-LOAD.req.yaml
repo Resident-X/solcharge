@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: A cut goes ahead while a second load's draw is uncertain or stale, proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
   Proves the part of REQ-NO-OVERSTATED-SURPLUS-001.C3 that needs more than one controlled load: a cut goes ahead while another load's draw is uncertain or stale (the clause says "any load"). The work is black-box scenarios on the shared requirement-scenario harness, extended with a second simulated load, each with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
 
@@ -12,6 +12,8 @@ text: |
   Placement: the harness's synthetic installation and rig gain an opt-in second continuous load on the same simulated site, with a harness-owned per-load handle for the per-load verbs (silence the meter, level received, changes, delivered); the existing verbs keep meaning the first load, and the package vocabulary is updated. Scenarios go in the requirement's own scenario file. A separate multi-load rig and name-suffixed copies of every verb are rejected, and an on/off second load is out of scope.
 
   Judging: the check is made at the site level, never on which load is cut, so it holds when the allocation of cuts across loads changes. Against a twin site where every load is measured and settled under the same import, the first reduction of any load comes no later and the summed level the loads receive ends no higher. A stale load is allowed to fall to its own floor. Near-miss: no import means no cut. Boundary: the smallest import, and the freshness bound from both sides.
+
+  It also proves the second-load half of REQ-LOST-LOAD-001.C4: a second load's raise is judged against the site hard limit with the first load counted at the higher of its command and its measured draw, so a first load drawing below its command is told apart from one counted at its draw alone. The single-load scenarios cannot reach that, because a lone load's own ceiling is already capped at the site limit.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -27,3 +29,5 @@ links:
     type: depends-on
   - target: TSK-MULTI-LOAD-CONTROL
     type: depends-on
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets

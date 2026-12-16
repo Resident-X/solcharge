@@ -1,0 +1,20 @@
+id: EVD-REQ-FRESHNESS-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-FRESHNESS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-16T02:37:09Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-FRESHNESS-001.C2","synthesised_at":"2026-12-16T02:37:09.533795Z","entries":[{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-FRESHNESS-001.C2. Decision side: TestReplayedReadingIsNeverFresh (req_freshness_test.go) through the decision boundary: marked site and battery readings never start or raise, positive, near-miss and boundary at the first unmarked reading. Transport side: retained and redelivered messages are marked replayed (internal/broker TestRetainedMarkedReplayedAndSessionClean, TestIntakeMarksRedelivered). The core has a single replayed flag; no load driver sets it. Delayed readings are bounded by the age clause proven separately. Judged by a fresh independent refute with no scope notes from the builder.
+links:
+  - target: REQ-FRESHNESS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

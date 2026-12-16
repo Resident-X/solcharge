@@ -28,6 +28,9 @@
 //	Rig.Plug(bool)           the load is available or not
 //	Rig.SiteSilent(bool)     the site meter reports itself available and sends nothing
 //	Rig.SourceClockOffset(d) the site meter's own clock is wrong by d
+//	Rig.SiteReplayed(bool)   the site meter's readings arrive marked buffered, retained or replayed
+//	Rig.LoseLink(bool)       the link to the load goes away, so its last report ages
+//	Setup.SiteHardLimitA     the site's hard limit in amps
 //	Rig.Cap/Refuse/StopByItself/Ignore/SilenceLoadMeter  how the closed-loop load misbehaves
 //	Rig.Restart()            the system restarts; its state is lost or persisted as Setup declares
 //	Rig.StateSaved()         a state record has been written to the installation's declared state directory
@@ -49,7 +52,8 @@
 //	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
-//	Rig.SilenceBattery(bool) the site meter delivers the battery's reading no more, the grid's clean
+//	Rig.BatteryReplayed(bool) the battery's reading alone arrives marked buffered, retained or replayed
+//	Rig.SilenceBattery(bool)the site meter delivers the battery's reading no more, the grid's clean
 //	Rig.Fault(bool)          the load reports a fault
 //	Rig.Accounts()           the energy accounts as of the latest decision; Rig.Snapshots() after each Run step
 //	ReportedBindings()       the binding names the program reports
@@ -97,6 +101,9 @@ type Setup struct {
 	// ImportLimitW is the site's import limit in watts, a hard limit set in
 	// the installation; the default is none.
 	ImportLimitW string
+	// SiteHardLimitA, where set, is the site's hard limit in amps, in place
+	// of the template's.
+	SiteHardLimitA string
 	// Alternative makes the load's device type declare an alternative means
 	// of reducing its draw, which draws Load.AlternativeW once engaged;
 	// Sessionless that it declares no sessions. Either is a synthetic device
@@ -320,6 +327,10 @@ type Params struct {
 	// offered; UnderdrawTime how long it must under-draw before that.
 	ToleranceW, HeadroomW float64
 	UnderdrawTime         time.Duration
+	// LossBound is how long after its last report a load is treated as lost;
+	// SiteLimitW is the site's hard limit in watts at the load's voltage.
+	LossBound  time.Duration
+	SiteLimitW float64
 	// MinOn, MinOff, MaxStops and StopPeriod are the load's device
 	// protections as the configuration gives them: it may not be stopped
 	// within MinOn of starting nor started within MinOff of stopping, and

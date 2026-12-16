@@ -208,3 +208,94 @@ func TestRestartInsideTheMinimumOnTimeDoesNotShortenIt(t *testing.T) {
 		})
 	}
 }
+
+// REQ-PROTECTION-STATE-UNKNOWN-001.C1: after the system starts, a load found
+// running is treated as having started then, so repeated restarts cannot cycle
+// it against a minimum on time. The load is held at its floor until the
+// minimum on time has passed from the system's start, and stopped then, however
+// long it had really been running.
+func TestARunningLoadFoundAtStartIsTakenAsJustStarted(t *testing.T) {
+	p := rs.New(t, shortHolds).Params()
+	// restarted is a rig whose forced run has been going for far longer than
+	// the minimum on time when the system restarts with its state lost; it
+	// returns the time of the restart.
+	restarted := func(t *testing.T) (*rs.Rig, time.Duration) {
+		t.Helper()
+		r := rs.New(t, shortHolds)
+		r.RequestForced(2300)
+		r.Run(p.MinOff + 3*p.MinOn)
+		if r.DrawW() == 0 {
+			t.Fatal("the load is not running")
+		}
+		r.Restart()
+		return r, r.Elapsed()
+	}
+	// stoppedAt is when the load was first commanded off at or after from.
+	stoppedAt := func(t *testing.T, r *rs.Rig, from time.Duration) time.Duration {
+		t.Helper()
+		at, ok := firstChange(r, from, isOff)
+		if !ok {
+			t.Fatalf("the load was never stopped after %v", from)
+		}
+		return at
+	}
+	// heldAtItsFloor checks the load is never commanded below its floor in
+	// [from, until).
+	heldAtItsFloor := func(t *testing.T, r *rs.Rig, from, until time.Duration) {
+		t.Helper()
+		for d := from; d < until; d += decisionEvery {
+			if w := levelAt(r, d); w < p.FloorW {
+				t.Errorf("commanded %v W at %v, below its floor %v W inside the minimum on time from the restart at %v", w, d, p.FloorW, from)
+				return
+			}
+		}
+	}
+	t.Run("positive", func(t *testing.T) {
+		// Stopped from the moment the system starts, the load running before
+		// it is stopped a whole minimum on time after.
+		r, at := restarted(t)
+		r.RequestStop()
+		r.Run(p.MinOn + 2*time.Minute)
+		if got := stoppedAt(t, r, at); got != at+p.MinOn {
+			t.Errorf("stopped at %v, want exactly the minimum on time %v after the restart at %v", got, p.MinOn, at)
+		}
+		heldAtItsFloor(t, r, at, at+p.MinOn)
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// Asked to stop a measurement before the minimum on time from the
+		// restart ends, the load is held to the end of it.
+		r, at := restarted(t)
+		r.Run(p.MinOn - every)
+		r.RequestStop()
+		r.Run(2 * time.Minute)
+		if got := stoppedAt(t, r, at); got != at+p.MinOn {
+			t.Errorf("stopped at %v, want at the end of the minimum on time from the restart, %v", got, at+p.MinOn)
+		}
+		heldAtItsFloor(t, r, at, at+p.MinOn)
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// Asked to stop exactly as the minimum on time ends, the load is
+		// stopped at once.
+		r, at := restarted(t)
+		r.Run(p.MinOn)
+		ask := r.Elapsed()
+		r.RequestStop()
+		r.Run(2 * time.Minute)
+		if got := stoppedAt(t, r, at); got < ask || got > ask+decisionEvery {
+			t.Errorf("stopped at %v, want at once after the request at %v", got, ask)
+		}
+	})
+	t.Run("a load already running when the system first starts", func(t *testing.T) {
+		// A load found drawing on its own at the first decision is taken as
+		// started then: held at its floor until the minimum on time has passed.
+		s := shortHolds
+		s.Load = rs.LoadModel{SelfW: 2000}
+		r := rs.New(t, s)
+		r.RequestStop()
+		r.Run(p.MinOn + 2*time.Minute)
+		if got := stoppedAt(t, r, 0); got != p.MinOn {
+			t.Errorf("stopped at %v, want the minimum on time %v after the system started", got, p.MinOn)
+		}
+		heldAtItsFloor(t, r, 0, p.MinOn)
+	})
+}

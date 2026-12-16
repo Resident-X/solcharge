@@ -72,6 +72,9 @@ type body struct {
 	alt bool
 	// fault: the load reports a fault.
 	fault bool
+	// lostAt, when set, is when the link to the load went away: its reports
+	// carry no later last-report time.
+	lostAt time.Time
 	// energyWh is the energy the load has drawn up to energyAt.
 	energyWh float64
 	energyAt time.Time
@@ -168,6 +171,9 @@ func (m *Simulated) Report() load.Report {
 	rep := load.Report{Available: m.avail, Link: m.start.Add(-time.Hour), FailSafeArmed: m.start.Add(-time.Hour),
 		Device: "simulated", LastReport: t, Refused: m.refuse, Satisfied: m.satisfied}
 	rep.Draw = site.Reading{Value: m.drawAt(r), Received: r}
+	if !m.lostAt.IsZero() {
+		rep.LastReport = m.lostAt
+	}
 	rep.Fault = m.fault
 	if m.b.EnergyMeter {
 		m.advanceEnergy(t)
@@ -190,6 +196,18 @@ func (m *Simulated) advanceEnergy(t time.Time) {
 		step := min(time.Second, t.Sub(m.energyAt))
 		m.energyWh += m.drawAt(m.energyAt) * step.Hours()
 		m.energyAt = m.energyAt.Add(step)
+	}
+}
+
+// LoseLink makes the link to the load go away: from now its reports carry the
+// time of its last report before it, so it ages; false restores the link.
+func (m *Simulated) LoseLink(lost bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !lost {
+		m.lostAt = time.Time{}
+	} else if m.lostAt.IsZero() {
+		m.lostAt = m.now()
 	}
 }
 

@@ -481,3 +481,208 @@ func TestALoadReadingAtOrPastItsFreshnessBoundNeverStartsOrRaises(t *testing.T) 
 		})
 	}
 }
+
+// longEvidence is a tuning that makes a raise need a whole minute of
+// sustained surplus, so the time it rests on spans several site measurements.
+var longEvidence = map[string]string{"evidence_min": "60s"}
+
+// riseSurplus is the surplus that supports a raise of one step from base.
+func riseSurplus(base float64, p rs.Params) float64 {
+	return base + p.StepW + p.ExportMarginW + p.HysteresisW
+}
+
+// REQ-RAISE-BOUND-001.C2: no raise rests on surplus that has persisted for
+// less than the configured time. Surplus that supports a step appears at the
+// first site measurement after X and is judged from that measurement to the
+// latest that shows it, so it has persisted for the configured time at the
+// measurement that long after the first.
+func TestNoRaiseOnBriefSurplus(t *testing.T) {
+	setup := rs.Setup{Tuning: longEvidence}
+	p := rs.New(t, setup).Params()
+	need := p.RiseEvidence(p.StepW)
+	if need <= every || need%every != 0 {
+		t.Fatalf("the evidence a step needs is %v, want a whole number of measurements over one", need)
+	}
+	// held is a rig whose load has settled, then sees surplus supporting one
+	// more step for d, and then the surplus it settled on again.
+	held := func(t *testing.T, d time.Duration) (r *rs.Rig, base float64, x time.Duration) {
+		t.Helper()
+		r = settled(t, setup, 2500)
+		base, x = r.LevelW(), r.Elapsed()
+		r.SetSurplus(riseSurplus(base, p))
+		r.Run(d)
+		r.SetSurplus(2500)
+		r.Run(10 * time.Minute)
+		return r, base, x
+	}
+	t.Run("positive", func(t *testing.T) {
+		// Surplus that stays is raised on, and not before it has persisted for
+		// the configured time from the first measurement that showed it.
+		r, base, x := held(t, 5*time.Minute)
+		rs := raises(r)
+		if len(rs) == 0 || rs[0].From != base || rs[0].W != base+p.StepW {
+			t.Fatalf("raises %v, want one step above %v W", rs, base)
+		}
+		if got, want := rs[0].At.Sub(r.Epoch())-x, every+need; got != want {
+			t.Errorf("raised %v after the surplus appeared, want %v: the first measurement showing it and the configured time %v", got, want, need)
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// Surplus that goes again one measurement before it has persisted for
+		// the configured time raises nothing.
+		r, base, _ := held(t, need)
+		if len(raises(r)) != 0 || maxLevel(r) > base {
+			t.Errorf("raised to %v W on surplus that persisted %v, less than %v", maxLevel(r), need-every, need)
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// Surplus whose last measurement is exactly the configured time after
+		// its first has persisted for it, and raises; the same measurement
+		// the surplus then goes with, one later, does not.
+		r, base, x := held(t, need+every)
+		rs := raises(r)
+		if len(rs) != 1 || rs[0].W != base+p.StepW {
+			t.Fatalf("raises %v after surplus persisted exactly %v, want one step above %v W", rs, need, base)
+		}
+		if got, want := rs[0].At.Sub(r.Epoch())-x, every+need; got != want {
+			t.Errorf("raised %v after the surplus appeared, want %v", got, want)
+		}
+		// The same surplus going one measurement sooner has persisted less.
+		if sooner, b, _ := held(t, need); len(raises(sooner)) != 0 || maxLevel(sooner) > b {
+			t.Errorf("raised to %v W on surplus that went one measurement short of %v", maxLevel(sooner), need)
+		}
+	})
+}
+
+// REQ-CHANGE-CONFIRMATION-001.C1: a load measurement taken less than the
+// declared response time after a change never confirms that change. What
+// confirmation gates is the next raise, so it is judged through that: a load
+// that shows the change in a measurement inside the response time, however
+// early, is raised again no sooner than the first measurement past the
+// response time and the evidence the next rise needs, and one that has not
+// shown it by then is raised only once it has. The site meter delivers every
+// 2.5 s so that measurements fall inside the response time.
+func TestMeasurementInsideTheResponseTimeDoesNotConfirm(t *testing.T) {
+	const tick = 2500 * time.Millisecond
+	setup := func(lag time.Duration) rs.Setup {
+		return rs.Setup{MeterEvery: tick, Load: rs.LoadModel{FollowLag: lag}}
+	}
+	p := rs.New(t, setup(0)).Params()
+	if p.ResponseTime%tick != 0 || p.ResponseTime < 2*tick {
+		t.Fatalf("response time %v leaves no measurement inside it at %v", p.ResponseTime, tick)
+	}
+	// ladder raises the load, then offers surplus for another raise, and
+	// gives the gap between the first two raises and the evidence the second
+	// needed, to the tick.
+	ladder := func(t *testing.T, lag time.Duration) (gap, need time.Duration) {
+		t.Helper()
+		r := rs.New(t, setup(lag))
+		r.SetSurplus(3000)
+		r.Run(200 * time.Second)
+		r.SetSurplus(3600)
+		r.Run(15 * time.Second)
+		r.SetSurplus(5000)
+		r.Run(300 * time.Second)
+		rs := raises(r)
+		if len(rs) < 2 {
+			t.Fatalf("%d raises, want two", len(rs))
+		}
+		need = (p.RiseEvidence(rs[1].W-rs[1].From) + tick - 1) / tick * tick
+		return rs[1].At.Sub(rs[0].At), need
+	}
+	// A load that shows its change by the first measurement past the response
+	// time confirms it there, and is raised again once that evidence is in.
+	for _, c := range []struct {
+		name string
+		lag  time.Duration
+	}{
+		{"positive: shows the change at once", 0},
+		{"near-miss: shows it a measurement inside the response time", p.ResponseTime - tick},
+		{"boundary: shows it exactly at the response time", p.ResponseTime},
+		{"boundary: shows it at the first measurement past it", p.ResponseTime + tick},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			gap, need := ladder(t, c.lag)
+			if want := p.ResponseTime + tick + need; gap != want {
+				t.Errorf("raised again %v after the change, want %v: the first measurement past the response time %v and the evidence it needs %v", gap, want, p.ResponseTime, need)
+			}
+		})
+	}
+	t.Run("boundary: not shown by the first measurement past it", func(t *testing.T) {
+		// A load that shows the change a measurement later was not confirmed
+		// by the one before: it is raised again once the evidence is in from
+		// the measurement that showed it.
+		_, need := ladder(t, 0)
+		lag := p.ResponseTime + tick + need + tick
+		gap, _ := ladder(t, lag)
+		if gap != lag {
+			t.Errorf("raised again %v after the change, want %v: the measurement that first showed it, one past the first the next rise could otherwise be judged at (%v)", gap, lag, p.ResponseTime+tick+need)
+		}
+	})
+}
+
+// REQ-CHANGE-CONFIRMATION-001.C1: what confirms a load's change is a
+// measurement of the load's own draw. A site reading that moves while the
+// load's own draw does not, such as one that moves as it would had the load
+// followed, never confirms the change: a load that has not shown the raise in
+// its own draw is not raised again, however the site reading moves and for
+// however long past the response time, and one that has shown it is. A
+// confirmation judged on the site meter would raise the first load again once
+// the reading had moved past the response time.
+func TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	// run raises the load once, by far more than the tolerance, then holds
+	// its draw where it was (or lets it follow) while the surplus the site
+	// meter shows takes further values from the response time on, within the
+	// time the evidence for a further rise takes. The time an under-drawing
+	// load is cut back after is made long: after a cut its draw would
+	// truthfully follow a lower command, which is a different change.
+	setup := rs.Setup{Tuning: map[string]string{"underdraw_time": "1h"}}
+	run := func(t *testing.T, follows bool) (first, later []raise, r *rs.Rig) {
+		t.Helper()
+		r = rs.New(t, setup)
+		r.SetSurplus(3000)
+		r.Run(200 * time.Second)
+		base := r.LevelW()
+		if base < p.FloorW {
+			t.Fatalf("the load did not start")
+		}
+		if !follows {
+			r.Ignore(base) // it keeps drawing what it did whatever it is commanded
+		}
+		r.SetSurplus(3000 + 2*p.ToleranceW)
+		for i := 0; i < 24 && len(raises(r)) == 0; i++ {
+			r.Run(every)
+		}
+		r.Run(p.ResponseTime + every)
+		first = raises(r)
+		if len(first) == 0 || first[0].From != base || first[0].W-base <= p.ToleranceW {
+			t.Fatalf("raises %v, want a first one from %v W by more than the tolerance %v W", first, base, p.ToleranceW)
+		}
+		// The site reading now moves, as it would had the load followed the
+		// raise and then as it would on a further rise in surplus.
+		for _, w := range []float64{3000 + p.ToleranceW, 3000 + 4*p.ToleranceW, 3000 + 6*p.ToleranceW} {
+			r.SetSurplus(w)
+			r.Run(p.UnderdrawTime / 4)
+		}
+		r.Run(300 * time.Second) // far longer than the evidence a further rise needs
+		return first, raises(r)[len(first):], r
+	}
+	t.Run("positive: a load that shows the raise in its draw is raised again", func(t *testing.T) {
+		if _, later, _ := run(t, true); len(later) == 0 {
+			t.Errorf("a load following its raise was never raised again on a rising surplus")
+		}
+	})
+	t.Run("near-miss and boundary: a load whose draw did not move is never raised again", func(t *testing.T) {
+		// The site reading moved at, before and long past the response time
+		// after the raise, by the change the raise would have made and by
+		// more; the load's draw never moved.
+		first, later, r := run(t, false)
+		for _, x := range later {
+			t.Errorf("raised to %v W on a site reading that moved while the load's own draw did not", x.W)
+		}
+		if r.LevelW() != first[0].W {
+			t.Errorf("commanded %v W, want it held at the %v W raised to while the load's draw did not move", r.LevelW(), first[0].W)
+		}
+	})
+}

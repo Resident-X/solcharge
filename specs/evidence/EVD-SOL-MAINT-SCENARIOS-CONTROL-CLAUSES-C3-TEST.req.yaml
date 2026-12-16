@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SCENARIOS-CONTROL-CLAUSES-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-CONTROL-CLAUSES.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-15T23:54:04.089056Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_lost_test.go::TestALoadIsLostWithinTheBoundOfItsLastReport,TestLosingTheLinkDoesNotEndTheSession,TestALoadDrawingAboveItsCommandIsCountedAtItsDraw
+    - internal/reqscenario/req_protections_test.go::TestARunningLoadFoundAtStartIsTakenAsJustStarted
+  artifact_version: 1949dc2a5b63712975b9546d7e913f010866a50b
+attested_by: crun-81a93e9d537c80c6
+links:
+  - target: SOL-MAINT-SCENARIOS-CONTROL-CLAUSES.C3
+    type: satisfies

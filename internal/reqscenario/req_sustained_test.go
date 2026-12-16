@@ -101,3 +101,72 @@ func TestGapEndsTheRun(t *testing.T) {
 		}
 	})
 }
+
+// raiseAfterGap is a rig whose load has settled and sees surplus that
+// supports a raise, which has persisted for three measurements when the site
+// meter goes quiet so that the next measurement arrives g after the last; it
+// then runs on. It returns the rig, the time the first measurement after the
+// gap arrived and the raises after the surplus appeared.
+func raiseAfterGap(t *testing.T, g time.Duration) (r *rs.Rig, resumed time.Duration, after []raise) {
+	t.Helper()
+	setup := rs.Setup{Tuning: longEvidence}
+	r = settled(t, setup, 2500)
+	p := r.Params()
+	base := r.LevelW()
+	r.SetSurplus(riseSurplus(base, p))
+	r.Run(3 * every)
+	gap(r, g)
+	resumed = r.Elapsed() + every
+	r.Run(10 * time.Minute)
+	for _, x := range raises(r) {
+		if x.At.Sub(r.Epoch()) > resumed-g {
+			after = append(after, x)
+		}
+	}
+	return r, resumed, after
+}
+
+// REQ-SUSTAINED-SURPLUS-001.C1: surplus seen before site measurements went
+// stale counts toward no raise after fresh measurements return. The raise
+// needs the surplus for the configured time and had a third of it when the
+// meter went quiet.
+func TestStalenessRestartsTheRunBeforeARaise(t *testing.T) {
+	p := rs.New(t, rs.Setup{Tuning: longEvidence}).Params()
+	need := func(x raise) time.Duration { return p.RiseEvidence(x.W - x.From) }
+	t.Run("positive", func(t *testing.T) {
+		// Silent well past the bound: the first raise comes a whole
+		// configured time after the measurements return, not the remainder.
+		r, resumed, after := raiseAfterGap(t, 2*p.SiteFreshness)
+		if len(after) == 0 {
+			t.Fatal("the load was never raised on the surplus that returned")
+		}
+		if got := after[0].At.Sub(r.Epoch()); got < resumed+need(after[0]) {
+			t.Errorf("raised at %v, before the configured time %v had passed since the measurements returned at %v", got, need(after[0]), resumed)
+		}
+	})
+	t.Run("near-miss", func(t *testing.T) {
+		// A gap one measurement short of staleness bridges the run: the surplus
+		// before it counts, and the raise comes when it would have with no gap.
+		r, resumed, after := raiseAfterGap(t, p.SiteFreshness-every)
+		if len(after) == 0 {
+			t.Fatal("the load was never raised")
+		}
+		if got := after[0].At.Sub(r.Epoch()); got >= resumed+need(after[0]) {
+			t.Errorf("raised at %v, no sooner than a configured time after the gap ended at %v: the surplus before the gap was not counted", got, resumed)
+		}
+		if decidedStale(r) {
+			t.Errorf("a gap short of the freshness bound was judged stale")
+		}
+	})
+	t.Run("boundary", func(t *testing.T) {
+		// The next measurement arriving when the last is as old as the
+		// freshness bound is the first stale: the run restarts.
+		r, resumed, after := raiseAfterGap(t, p.SiteFreshness)
+		if len(after) == 0 {
+			t.Fatal("the load was never raised on the surplus that returned")
+		}
+		if got := after[0].At.Sub(r.Epoch()); got < resumed+need(after[0]) {
+			t.Errorf("raised at %v, before the configured time %v had passed since the measurements returned at %v", got, need(after[0]), resumed)
+		}
+	})
+}
