@@ -190,7 +190,7 @@ func (k continuousController) propose(c proposeCtx) kindProposal {
 	cfg, ctl := k.cfg, k.ctl
 	cs := c.next.Control
 	cin := cfg.inputsFor(c.in, c.next, c.siteFresh, c.drawFresh, lowestCap(cfg.ImportLimitW, c.in.PeakCapW),
-		cfg.guaranteedDraw(c.in), c.now)
+		cfg.guaranteedDraw(c.in, c.now), c.now)
 	var p kindProposal
 	if c.siteFresh && c.drawFresh {
 		var w float64

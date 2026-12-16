@@ -609,8 +609,13 @@ type offProbe struct {
 // the declared minimum off time minOff: it runs on surplus until solar ends at
 // 12:30, which stops it, and solar stays at nothing. It gives the stop time
 // and, at each probe offset from the stop (in order), whether the decision
-// then says the demand is urgent and the latest start the kept plan holds,
-// read from the state file the running program writes every minute.
+// then says the demand is urgent and the latest start the kept plan holds.
+//
+// The program writes its state file from a goroutine of its own, so a file read
+// while it runs may lag the virtual instant by a write. Each probe is therefore
+// a fresh run to its instant that is stopped, which writes whatever is waiting,
+// before the file is read: the run is in virtual time, so every run repeats the
+// same decisions and the file read is exactly what the program kept by then.
 func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Duration) (stopAt time.Time, got []offProbe) {
 	t.Helper()
 	demand := `    - name: water
@@ -621,15 +626,19 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
       target_kwh: 8
       deadline: "` + by + `"
 `
-	d := newDuoOff(t, t0, demand, "    - {load: heater, demand: water}\n", minOff)
-	d.site.SetHouse(simsite.Constant(500))
-	d.site.SetSolar(func(at time.Time) float64 {
-		if at.Before(t0.Add(150 * time.Minute)) {
-			return 3000
-		}
-		return 0
-	})
-	d.loop.Start()
+	fresh := func() *duo {
+		d := newDuoOff(t, t0, demand, "    - {load: heater, demand: water}\n", minOff)
+		d.site.SetHouse(simsite.Constant(500))
+		d.site.SetSolar(func(at time.Time) float64 {
+			if at.Before(t0.Add(150 * time.Minute)) {
+				return 3000
+			}
+			return 0
+		})
+		d.loop.Start()
+		return d
+	}
+	d := fresh()
 	d.to(151 * time.Minute)
 	var lastOn time.Time
 	for _, x := range d.rec["heater"].decisions() {
@@ -643,9 +652,12 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 			break
 		}
 	}
+	d.loop.Stop()
 	for _, p := range probes {
+		d := fresh()
 		d.to(stopAt.Add(p).Sub(t0))
 		pr := offProbe{urgent: strings.Contains(d.heaterWhy.get(), "urgent, as waiting longer")}
+		d.loop.Stop() // writes the kept plan the run holds at this instant
 		if f, err := state.Read(d.dir); err == nil {
 			var books map[string]deadline.Book
 			if ok, _ := f.Get(loop.DeadlinesSection, &books); ok {
@@ -656,7 +668,6 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 		}
 		got = append(got, pr)
 	}
-	d.loop.Stop()
 	return stopAt, got
 }
 

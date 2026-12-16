@@ -77,6 +77,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 	if b := in.site.Battery; b.Topic != "" {
 		soc := in.site.BatterySoC
 		sc.BatteryDeclared = true
+		sc.DischargingW = t.BatteryDischargingW
 		sc.Battery = site.Bounds{MaxAge: b.Freshness, Min: b.MinW, Max: b.MaxW}
 		sc.SoC = site.Bounds{MaxAge: soc.Freshness, Min: soc.MinW, Max: soc.MaxW}
 	}

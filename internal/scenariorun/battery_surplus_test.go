@@ -92,7 +92,9 @@ func slow(t *testing.T) {
 func followingIDs(seeds ...int) []string {
 	var out []string
 	for _, c := range batteryClasses() {
-		if c.Battery != scenario.BatteryFollowing || c.Fault != "" {
+		// A class with a battery policy states its own allowance in the standing
+		// policy, which these tests' allowance override would contradict.
+		if c.Battery != scenario.BatteryFollowing || c.Fault != "" || c.BatteryPolicy != scenario.NoBatteryPolicy {
 			continue
 		}
 		for _, s := range seeds {

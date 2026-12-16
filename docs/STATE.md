@@ -63,6 +63,7 @@ unintended import and missed surplus) are these, and no others:
 - `shared-rank`
 - `waiting-for-give-way`
 - `one-change-per-step`
+- `battery-covering-draw`
 
 ## The demand-windows section
 

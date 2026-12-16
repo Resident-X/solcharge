@@ -270,7 +270,7 @@ func TestExampleShowsBatteryAndThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shipped.Site().Battery.Topic != "" || shipped.Policy().BatteryThresholdSet {
+	if shipped.Site().Battery.Topic != "" || shipped.Policy().Battery.ThresholdSet {
 		t.Error("the example as shipped declares a battery or a threshold")
 	}
 	live := uncomment(t, uncomment(t, ex, "  # battery:"), "# standing_policy:")
@@ -279,7 +279,7 @@ func TestExampleShowsBatteryAndThreshold(t *testing.T) {
 		t.Fatalf("the example's battery and standing-policy blocks, made live, are refused:\n%s", rep.Error())
 	}
 	st, p := in.Site(), in.Policy()
-	if st.Battery.Topic == "" || st.BatterySoC.Topic == "" || st.BatterySoC.Unit != "percent" || !p.BatteryThresholdSet || p.BatteryThresholdPct != 80 {
+	if st.Battery.Topic == "" || st.BatterySoC.Topic == "" || st.BatterySoC.Unit != "percent" || !p.Battery.ThresholdSet || p.Battery.ThresholdPct != 80 {
 		t.Errorf("made live, the example reads as battery %+v, state of charge %+v, policy %+v", st.Battery, st.BatterySoC, p)
 	}
 	if _, rep := Parse([]byte(uncomment(t, ex, "  # battery:")), device.Compiled()); len(rep) > 0 {

@@ -34,6 +34,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 )
 
@@ -278,16 +279,33 @@ func (in *Installation) Simulation() Simulation { return in.sim }
 // Policy is the standing policy the installation starts from.
 func (in *Installation) Policy() Policy { return in.policy }
 
+// BatteryEntry is the battery's entry in the standing policy's priority list
+// (DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY): Listed where there is one, its Rank,
+// share Group and Weight as for a demand's, and the flat threshold, a state of
+// charge in percent below which the battery keeps the power it is charging
+// from, where the entry states one.
+type BatteryEntry struct {
+	Listed       bool
+	Rank         int
+	Group        string
+	Weight       float64
+	ThresholdSet bool
+	ThresholdPct float64
+}
+
+// Threshold is the entry as the site layer reads it.
+func (b BatteryEntry) Threshold() site.Threshold {
+	return site.Threshold{Set: b.ThresholdSet, Percent: b.ThresholdPct, Rank: b.Rank, Group: b.Group, Weight: b.Weight}
+}
+
 // Policy is the standing policy as the installation configuration's optional
 // standing-policy section starts it
 // (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). A value it
 // leaves unset constrains nothing.
 type Policy struct {
-	// BatteryThresholdSet is set where the section sets a battery threshold,
-	// BatteryThresholdPct, a state of charge in percent below which the
-	// battery keeps the power it is charging from.
-	BatteryThresholdSet bool
-	BatteryThresholdPct float64
+	// Battery is the site battery's own entry in the priority list; the zero
+	// value is no entry, and the battery then claims no surplus.
+	Battery BatteryEntry
 	// MaxTargetKWh is the most energy, in kWh, a demand's target or a forced
 	// run's energy bound may be; zero where unset, which takes
 	// demand.DefaultMaxTargetKWh.
@@ -354,21 +372,23 @@ func (l Load) clone() Load {
 
 // The keys each section knows.
 var (
-	topKeys      = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation", "recording"}
-	haKeys       = []string{"base_topic", "discovery_prefix", "node_id"}
-	simKeys      = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
-	ocppKeys     = []string{"listen"}
-	policyKeys   = []string{"battery_threshold_pct", "max_target_kwh", "demands", "forced_runs", "priority"}
-	priorityKeys = []string{"load", "demand", "weight"}
-	demandKeys   = []string{"name", "load", "days", "from", "until", "minimum_power_w", "target_kwh", "deadline"}
-	runKeys      = []string{"name", "load", "days", "from", "until", "power_w", "bound", "duration", "energy_kwh"}
-	batteryKeys  = []string{"power", "state_of_charge"}
-	socKeys      = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
-	brokerKeys   = []string{"url", "username", "password_file"}
-	siteKeys     = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "import_value", "export_value", "grid", "solar", "battery"}
-	sourceKeys   = []string{"topic", "field", "unit", "scale", "sign"}
-	bindingKeys  = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
-	loadKeys     = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
+	topKeys          = []string{"broker", "site", "ocpp", "state_dir", "loads", "tuning", "standing_policy", "simulation", "home_automation", "recording"}
+	haKeys           = []string{"base_topic", "discovery_prefix", "node_id"}
+	simKeys          = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
+	ocppKeys         = []string{"listen"}
+	policyKeys       = []string{"max_target_kwh", "demands", "forced_runs", "priority"}
+	priorityKeys     = []string{"load", "demand", "weight"}
+	batteryEntryKeys = []string{"threshold", "weight"}
+	batteryPointKeys = []string{"state_of_charge"}
+	demandKeys       = []string{"name", "load", "days", "from", "until", "minimum_power_w", "from_battery", "target_kwh", "deadline"}
+	runKeys          = []string{"name", "load", "days", "from", "until", "power_w", "bound", "duration", "energy_kwh"}
+	batteryKeys      = []string{"power", "state_of_charge"}
+	socKeys          = []string{"topic", "field", "unit", "scale", "freshness", "plausible"}
+	brokerKeys       = []string{"url", "username", "password_file"}
+	siteKeys         = []string{"zone", "hard_limit_a", "import_limit_w", "import_limit_time", "fallback_grace", "import_value", "export_value", "grid", "solar", "battery"}
+	sourceKeys       = []string{"topic", "field", "unit", "scale", "sign"}
+	bindingKeys      = []string{"topic", "field", "unit", "scale", "sign", "freshness", "plausible"}
+	loadKeys         = []string{"name", "type", "variant", "hard_limit_a", "fail_safe_confirm_time", "draw", "step_a", "fail_safe_after", "protections",
 		"charge_point_id", "password", "pause_method",
 		"response_time", "resolution_a", "resolution_w", "floor_a", "floor_w", "on_draw_w", "capacity_kwh", "efficiency", "cautious_rate_w"}
 	protectionKeys = []string{"min_on", "min_off", "max_stops", "stop_period"}
@@ -534,27 +554,14 @@ func readBattery(s *section, st *Site) {
 // readPolicy reads the optional standing-policy section the standing policy
 // starts from, checked as strictly as the rest of the file; an unset value
 // constrains nothing (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
-// A battery threshold is judged against the battery's state of charge, so it
-// is refused where the site declares no battery or no state of charge: it
-// would otherwise hold the battery's charging back for good.
+// The battery's threshold is part of its priority-list entry, read with the
+// priority list ([file.readPriority]).
 func readPolicy(top *section, st Site) (Policy, *section) {
 	var p Policy
 	if !top.has("standing_policy") {
 		return p, nil
 	}
 	s := top.sub("standing_policy", policyKeys)
-	x, ok := s.number("battery_threshold_pct")
-	switch {
-	case !ok:
-	case x < 0 || x > 100:
-		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
-	case st.Battery.Topic == "":
-		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "a battery threshold needs a battery: declare site.battery with its power and state_of_charge, or remove the threshold")
-	case st.BatterySoC.Topic == "":
-		s.r.add(s.vals["battery_threshold_pct"], join(s.path, "battery_threshold_pct"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
-	default:
-		p.BatteryThresholdSet, p.BatteryThresholdPct = true, x
-	}
 	if kwh, ok := s.atLeast("max_target_kwh", 0, true); ok {
 		p.MaxTargetKWh = kwh
 	}

@@ -82,6 +82,13 @@ type Entry struct {
 	HasDeadline bool
 	Deadline    calendar.Clock
 
+	// BatterySet says the standing policy states whether the demand may draw
+	// from a site battery, and FromBattery the answer: false keeps it off the
+	// battery while the battery discharges (DEC-BATTERY-DRAW-PER-DEMAND). A
+	// site with a battery needs it stated for each demand that entitles grid
+	// draw.
+	BatterySet, FromBattery bool
+
 	// PowerW is a forced run's set power, Bound what ends it early,
 	// Duration the running time of BoundDuration and EnergyWh the energy of
 	// BoundEnergy.
@@ -90,6 +97,18 @@ type Entry struct {
 	Duration time.Duration
 	EnergyWh float64
 }
+
+// EntitlesGrid reports whether the demand's allowance entitles grid draw: a
+// minimum power, or a deadline, from its latest start. A surplus-only demand
+// and a forced run do not (DEC-BATTERY-DRAW-PER-DEMAND).
+func (e Entry) EntitlesGrid() bool {
+	return e.Kind == KindDemand && (e.MinW > 0 || e.HasDeadline)
+}
+
+// KeptOffBattery reports whether the standing policy keeps the demand off a
+// site battery's discharge: it entitles grid draw and states it may not draw
+// from the battery.
+func (e Entry) KeptOffBattery() bool { return e.EntitlesGrid() && e.BatterySet && !e.FromBattery }
 
 // Limits are what an entry's values are judged against: the load's lowest
 // running power and the most it may be commanded to, and the configured most
@@ -356,6 +375,9 @@ type Outcome struct {
 	Weight float64
 	// RunW is a scheduled forced run's set power, zero when none governs.
 	RunW float64
+	// KeptOffBattery is whether the governing demand is one the standing
+	// policy keeps off a discharging site battery (REQ-BATTERY-DRAW-001.C1).
+	KeptOffBattery bool
 	// EndsAt is when the governing entry's window ends, zero for none.
 	EndsAt time.Time
 	// Reason says in plain words what governs and what ends it.
@@ -526,6 +548,7 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 			out.RunW = e.PowerW
 		} else {
 			out.AllowanceW = e.MinW
+			out.KeptOffBattery = e.KeptOffBattery()
 		}
 		out.Reason = reason(loc, e, o, end, now)
 		if over {

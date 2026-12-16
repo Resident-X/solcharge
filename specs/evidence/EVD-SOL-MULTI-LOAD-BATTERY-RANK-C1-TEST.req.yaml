@@ -1,0 +1,21 @@
+id: EVD-SOL-MULTI-LOAD-BATTERY-RANK-C1-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-BATTERY-RANK.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T02:33:32.857974Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/battery_draw_test.go::TestBatteryHoldsItsPlaceInThePriorityList,TestUnknownStateOfChargeCountsAsBelowAtTheDecisionBoundary,TestGuaranteedDrawBelowTheBatteryIsStillFed,TestUrgentDemandBelowTheBatteryIsOfferedItsCharging
+    - internal/loop/battery_rank_test.go::TestBatterySharingARankKeepsItsWeightedShare,TestBatteryBelowItsThresholdIsNotRaided,TestBatterySharingARankHonoursUnequalWeights,TestBatterySharingARankStopsClaimingAtItsThreshold,TestStaleBatteryPowerReadingStartsNoLoad
+    - internal/config/battery_test.go::TestBatteryThresholdOnThePriorityEntry,TestBatteryEntryInShareGroup
+    - internal/core/battery_test.go::TestBatteryChargingOfferedAsThePolicyAllows,TestGuaranteedDrawTakesBatteryChargingWhateverItsCharge
+    - internal/sitelink/sitelink_test.go::TestBatteryReadAsConfigured
+  artifact_version: 94dfec74ef070e559dc6d097861495fae223d6e8
+attested_by: crun-45991dbfaab8718e
+links:
+  - target: SOL-MULTI-LOAD-BATTERY-RANK.C1
+    type: satisfies

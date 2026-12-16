@@ -1,0 +1,7 @@
+id: DEF-BATTERY-DISCHARGING
+type: definition
+title: battery discharging
+status: active
+version: 1
+text: |
+  A site battery is discharging when its measured power into the site exceeds its configured discharging threshold, a tuning value in watts. A reading exactly at the threshold is not discharging, so a battery idling at its reserve does not hold loads back or let them go on and off. A battery whose measurement is stale is not judged discharging; a demand keeps its grid entitlement then. The value and its reasoning live in the tuning record, not in a requirement.
