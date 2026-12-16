@@ -341,9 +341,7 @@ func (d ProfileDeclaration) loosenedBy(now ProfileDeclaration) string {
 		return "its fail-safe time, removed"
 	case now.FailSafeTime > d.FailSafeTime && d.FailSafeTime != 0:
 		return fmt.Sprintf("its fail-safe time, lengthened from %s to %s", time.Duration(d.FailSafeTime), time.Duration(now.FailSafeTime))
-	case protectionRemoved(d.FailSafeMax, now.FailSafeMax):
-		return "its fail-safe level, removed"
-	case now.FailSafeMax > d.FailSafeMax && d.FailSafeMax != 0:
+	case failSafeLevelRaised(d.FailSafeTime, d.FailSafeMax, now.FailSafeMax):
 		return fmt.Sprintf("its fail-safe level, raised from %g to %g", d.FailSafeMax, now.FailSafeMax)
 	case now.MinOn < d.MinOn:
 		return "its minimum on time, shortened"
@@ -460,9 +458,7 @@ func (d Declared) loosenedBy(now Declared) string {
 		return "what its device type declares: its fail-safe time, removed"
 	case now.FailSafeTime > d.FailSafeTime && d.FailSafeTime != 0:
 		return fmt.Sprintf("what its device type declares: its fail-safe time, lengthened from %s to %s", time.Duration(d.FailSafeTime), time.Duration(now.FailSafeTime))
-	case protectionRemoved(d.FailSafeMax, now.FailSafeMax):
-		return "what its device type declares: its fail-safe level, removed"
-	case now.FailSafeMax > d.FailSafeMax && d.FailSafeMax != 0:
+	case failSafeLevelRaised(d.FailSafeTime, d.FailSafeMax, now.FailSafeMax):
 		return fmt.Sprintf("what its device type declares: its fail-safe level, raised from %g to %g", d.FailSafeMax, now.FailSafeMax)
 	case now.Resolution != d.Resolution:
 		return fmt.Sprintf("what its device type declares: its resolution, changed from %g to %g", d.Resolution, now.Resolution)
@@ -473,10 +469,21 @@ func (d Declared) loosenedBy(now Declared) string {
 }
 
 // protectionRemoved reports whether a protection item the declaration held (a
-// non-zero value: zero is "none declared", never the tightest) is absent in
-// now. Removing a protection is a loosening whichever way the number moves, and
+// non-zero time or stop limit: zero is "none declared", never the tightest) is
+// absent in now. It is not used for the fail-safe level, whose zero is the
+// tightest level. Removing a protection is a loosening whichever way the number moves, and
 // adding one is tightening (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
 func protectionRemoved(was, now float64) bool { return was != 0 && now == 0 }
+
+// failSafeLevelRaised reports whether the fail-safe level rose while the
+// declaration held a fail-safe. The fail-safe's presence is its time, so a level
+// of 0 (the tightest, device off) is a level like any other: any rise loosens,
+// any fall tightens, and with no fail-safe held the level is not judged (adding
+// one is tightening, removing its time is caught as a removed protection;
+// REQ-COMMISSIONING-VALIDITY-001.C2, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+func failSafeLevelRaised(wasTime Duration, was, now float64) bool {
+	return wasTime != 0 && now > was
+}
 
 // stopsTighter reports whether now limits stops at least as tightly as was
 // does: no limit is the loosest, and a limit allows no more stops in no

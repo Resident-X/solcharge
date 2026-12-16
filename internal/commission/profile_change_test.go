@@ -55,7 +55,7 @@ func TestProfileEditsWithdrawAPassUnlessTheyOnlyTightenTheDeclaration(t *testing
 			p.Declaration.MaxStops, p.Declaration.StopPeriod = 4, commission.Duration(time.Hour)
 		}, true},
 		{"a fail-safe time removed", func(p *commission.Profile) { p.Declaration.FailSafeTime = 0 }, false},
-		{"a fail-safe level removed", func(p *commission.Profile) { p.Declaration.FailSafeMax = 0 }, false},
+		{"a fail-safe level lowered to zero, the time kept", func(p *commission.Profile) { p.Declaration.FailSafeMax = 0 }, true},
 		{"a longer response time", func(p *commission.Profile) { p.Declaration.ResponseTime = commission.Duration(11 * time.Second) }, false},
 		{"a shorter response time", func(p *commission.Profile) { p.Declaration.ResponseTime = commission.Duration(9 * time.Second) }, false},
 		{"a coarser resolution", func(p *commission.Profile) { p.Declaration.Resolution = 200 }, false},
@@ -117,7 +117,7 @@ func TestADeclarationChangeKeepsAPassOnlyWhereItTightens(t *testing.T) {
 		{"a longer fail-safe time", func(d *commission.Declared) { d.FailSafeTime = commission.Duration(2 * time.Minute) }, false},
 		{"a lower fail-safe level", func(d *commission.Declared) { d.FailSafeMax = 3 }, true},
 		{"a fail-safe time removed", func(d *commission.Declared) { d.FailSafeTime = 0 }, false},
-		{"a fail-safe level removed", func(d *commission.Declared) { d.FailSafeMax = 0 }, false},
+		{"a fail-safe level lowered to zero, the time kept", func(d *commission.Declared) { d.FailSafeMax = 0 }, true},
 		{"a higher fail-safe level", func(d *commission.Declared) { d.FailSafeMax = 7 }, false},
 		{"a different resolution", func(d *commission.Declared) { d.Resolution = 2 }, false},
 		{"a different response time", func(d *commission.Declared) { d.ResponseTime = commission.Duration(5 * time.Second) }, false},
@@ -160,8 +160,9 @@ func TestAProfilePassSurvivesBeingKept(t *testing.T) {
 }
 
 // REQ-COMMISSIONING-VALIDITY-001.C2: removing a protection the declaration holds
-// (its fail-safe time or level, its limit on stops) is never tightening, whichever
-// way the number moves; adding one is tightening, and a protection still present
+// (its fail-safe time, its limit on stops) is never tightening, whichever
+// way the number moves, while a fail-safe level of zero is the tightest level
+// and judged as a level; adding one is tightening, and a protection still present
 // and shortened keeps the pass: for a profile's declaration, a compiled device
 // type's and the entry's own fail-safe time.
 func TestRemovingAProtectionIsNotTighteningButAddingOneIs(t *testing.T) {
@@ -172,13 +173,18 @@ func TestRemovingAProtectionIsNotTighteningButAddingOneIs(t *testing.T) {
 		keepProfile bool
 	}{
 		{"fail-safe time removed", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeTime = 0 }, false},
-		{"fail-safe level removed", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, false},
+		{"fail-safe level lowered to zero, time kept", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, true},
+		{"fail-safe level raised from zero, time kept", func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 6 }, false},
+		{"fail-safe level zero kept, time kept", func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, true},
+		{"fail-safe time removed, level lowered", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeTime, d.FailSafeMax = 0, 0 }, false},
+		{"fail-safe time removed, level raised", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeTime, d.FailSafeMax = 0, 5000 }, false},
+		{"fail-safe time added, level zero", func(d *commission.ProfileDeclaration) { d.FailSafeTime, d.FailSafeMax = 0, 0 }, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, true},
 		{"limit on stops removed", stops, func(d *commission.ProfileDeclaration) { d.MaxStops, d.StopPeriod = 0, 0 }, false},
 		{"fail-safe time shortened, still present", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeTime = commission.Duration(time.Second) }, true},
 		{"fail-safe level lowered, still present", func(*commission.ProfileDeclaration) {}, func(d *commission.ProfileDeclaration) { d.FailSafeMax = 1 }, true},
 		{"limit on stops tightened, still present", stops, func(d *commission.ProfileDeclaration) { d.MaxStops, d.StopPeriod = 2, commission.Duration(2*time.Hour) }, true},
 		{"fail-safe time added", func(d *commission.ProfileDeclaration) { d.FailSafeTime = 0 }, func(*commission.ProfileDeclaration) {}, true},
-		{"fail-safe level added", func(d *commission.ProfileDeclaration) { d.FailSafeMax = 0 }, func(*commission.ProfileDeclaration) {}, true},
+		{"fail-safe time and level added", func(d *commission.ProfileDeclaration) { d.FailSafeTime, d.FailSafeMax = 0, 0 }, func(*commission.ProfileDeclaration) {}, true},
 		{"limit on stops added", func(*commission.ProfileDeclaration) {}, stops, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -197,11 +203,18 @@ func TestRemovingAProtectionIsNotTighteningButAddingOneIs(t *testing.T) {
 		keep bool
 	}{
 		{"device type fail-safe time removed", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeTime = 0 }, false},
-		{"device type fail-safe level removed", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, false},
+		{"device type fail-safe level lowered to zero, time kept", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, true},
+		{"device type fail-safe level raised from zero, time kept", func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, func(e *commission.Entry) { e.Declared.FailSafeMax = 6 }, false},
+		{"device type fail-safe level zero kept, time kept", func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, true},
+		{"device type fail-safe time removed, level lowered", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeTime, e.Declared.FailSafeMax = 0, 0 }, false},
+		{"device type fail-safe time removed, level raised", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeTime, e.Declared.FailSafeMax = 0, 9 }, false},
 		{"device type fail-safe time shortened", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeTime = commission.Duration(time.Second) }, true},
 		{"device type fail-safe level lowered", func(*commission.Entry) {}, func(e *commission.Entry) { e.Declared.FailSafeMax = 1 }, true},
 		{"device type fail-safe time added", func(e *commission.Entry) { e.Declared.FailSafeTime = 0 }, func(*commission.Entry) {}, true},
-		{"device type fail-safe level added", func(e *commission.Entry) { e.Declared.FailSafeMax = 0 }, func(*commission.Entry) {}, true},
+		{"device type fail-safe time and level added", func(e *commission.Entry) { e.Declared.FailSafeTime, e.Declared.FailSafeMax = 0, 0 }, func(*commission.Entry) {}, true},
+		{"device type fail-safe time added, level zero", func(e *commission.Entry) { e.Declared.FailSafeTime, e.Declared.FailSafeMax = 0, 0 }, func(e *commission.Entry) {
+			e.Declared.FailSafeTime, e.Declared.FailSafeMax = commission.Duration(time.Minute), 0
+		}, true},
 		{"entry fail-safe time removed", func(*commission.Entry) {}, func(e *commission.Entry) { e.FailSafeAfter = 0 }, false},
 		{"entry fail-safe time shortened", func(*commission.Entry) {}, func(e *commission.Entry) { e.FailSafeAfter = commission.Duration(time.Second) }, true},
 		{"entry fail-safe time added", func(e *commission.Entry) { e.FailSafeAfter = 0 }, func(*commission.Entry) {}, true},

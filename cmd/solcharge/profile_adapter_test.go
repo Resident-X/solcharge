@@ -487,6 +487,41 @@ func TestRemovingAProtectionFromAProfileDeclarationWithdrawsThePasses(t *testing
 	}
 }
 
+// REQ-COMMISSIONING-VALIDITY-001.C2: through the control mode, a fail-safe
+// level of zero is the tightest level, not an absent one: lowering the level to
+// zero while the fail-safe time stays keeps the passes (positive), raising it
+// from zero withdraws them (near-miss), and zero kept is no change (boundary).
+func TestAFailSafeLevelOfZeroIsTheTightestNotAbsent(t *testing.T) {
+	slow(t)
+	const zero, six = "    max_level: 0\n", "    max_level: 6\n"
+	for _, e := range []struct {
+		name       string
+		base, edit string
+		keep       bool
+	}{
+		{"the level lowered to zero", six, zero, true},
+		{"the level raised from zero", zero, six, false},
+		{"the level kept at zero", zero, zero, true},
+	} {
+		t.Run(e.name, func(t *testing.T) {
+			s := ctlSite(t, t.TempDir())
+			if e.base != zero {
+				s = s.editing(t, "ctl.yaml", zero, e.base)
+			}
+			passesFor(t, s, passIdentities())
+			c := runControl(t, s.editing(t, "ctl.yaml", e.base, e.edit), ctlOpts{})
+			for _, n := range []string{"ha", "hb"} {
+				switch {
+				case e.keep && !c.started(n):
+					t.Errorf("load %s lost its pass to %s:\n%s", n, e.name, c.log.String())
+				case !e.keep && !c.uncovered(n, profileChanged):
+					t.Errorf("load %s: the pass was not withdrawn for %s:\n%s", n, e.name, c.log.String())
+				}
+			}
+		})
+	}
+}
+
 // REQ-COMMISSIONING-VALIDITY-001.C2: an edit that only tightens the declaration
 // (a shorter fail-safe time, a longer protection), and an edit that leaves the
 // profile's content unchanged (a comment), keep every pass.
