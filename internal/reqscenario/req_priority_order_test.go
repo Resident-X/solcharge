@@ -73,14 +73,17 @@ func TestLowerRankedLoadGivesWaySoAnOffHigherRankedLoadStartsOnItsStartNeed(t *t
 		t.Errorf("the first was started %v after the surplus appeared, before its start time", giveWay-every)
 	}
 
-	r.Run(giveWay + 3*time.Minute)
+	// One tick past the give-way time the second is already lowered; the first
+	// follows within minutes.
+	r.Run(2 * every)
 	at, ok := loweredBetween(r, stepAt, 0)
 	if !ok {
-		t.Fatalf("the second was never lowered for the first (it stayed at %v W)", r.Second().LevelW())
+		t.Fatalf("the second was not lowered by one tick past the give-way time %v (it stayed at %v W)", giveWay, r.Second().LevelW())
 	}
 	if at-stepAt < giveWay {
 		t.Errorf("the second was lowered %v after the surplus appeared, before the give-way time %v", at-stepAt, giveWay)
 	}
+	r.Run(3 * time.Minute)
 	if got := r.Second().LevelW(); got < q.FloorW || got > surplus-startNeedW(p) || got >= before {
 		t.Errorf("the second is at %v W (was %v W), want it lowered to between its floor %v and what the surplus leaves beyond the start need %v", got, before, q.FloorW, surplus-startNeedW(p))
 	}
@@ -120,8 +123,11 @@ func TestSurplusAtTheStartNeedStartsTheHigherRankedLoadAndOneWattShortStartsNoth
 				if r.LevelW() != 0 {
 					t.Errorf("the first is commanded %v W on surplus %v W short of its start need, want it off", r.LevelW(), -c.delta)
 				}
-				if at, ok := loweredBetween(r, stepAt-time.Second, 0); ok && r.Second().LevelW() < before-q.StepW {
-					t.Errorf("the second was lowered at %v to %v W on its account, want it kept near %v W", at-stepAt, r.Second().LevelW(), before)
+				if at, ok := loweredBetween(r, stepAt, 0); ok {
+					t.Errorf("the second was lowered at %v to %v W on its account, want it never lowered", at-stepAt, r.Second().LevelW())
+				}
+				if got := r.Second().LevelW(); got != before {
+					t.Errorf("the second is at %v W, want %v W: the level it settled at on that surplus", got, before)
 				}
 				if got := r.Second().LevelW(); got < q.FloorW {
 					t.Errorf("the second is at %v W, want it still drawing the surplus", got)
@@ -233,18 +239,48 @@ func TestAHigherRankedLoadHeldByAProtectionReservesNothing(t *testing.T) {
 	}
 
 	r.Run(giveWay - every)
-	if at, ok := loweredBetween(r, settled, 0); ok && at-holdEnd < giveWay {
-		t.Errorf("the second was lowered %v after the hold ended, before the give-way time %v", at-holdEnd, giveWay)
+	if at, ok := loweredBetween(r, settled, 0); ok {
+		t.Errorf("the second was lowered at %v, %v after the hold ended, before the give-way time %v", at, at-holdEnd, giveWay)
 	}
 
-	r.Run(giveWay + 3*time.Minute)
+	// One tick past the give-way time after the hold ended the second is
+	// already lowered; the first follows within minutes.
+	r.Run(3 * every)
+	if at, ok := loweredBetween(r, settled, 0); !ok || at-holdEnd < giveWay {
+		t.Errorf("the second was lowered at %v (found %v), want it lowered no sooner than the give-way time %v after the hold ended at %v", at, ok, giveWay, holdEnd)
+	}
+	r.Run(3 * time.Minute)
 	if r.LevelW() != p.DeclaredOnW {
 		t.Errorf("after the hold the first is commanded %v W, want %v: it starts once able", r.LevelW(), p.DeclaredOnW)
 	}
-	if at, ok := loweredBetween(r, settled, 0); !ok || at < holdEnd {
-		t.Errorf("the second was lowered at %v (found %v), want it lowered only after the hold ended at %v", at, ok, holdEnd)
-	}
 	if got := r.Second().LevelW(); got > surplus-startNeedW(p) {
 		t.Errorf("the second is at %v W after the first started, want at most %v", got, surplus-startNeedW(p))
+	}
+}
+
+// OBL-OBJECTIVE-001.C5, REQ-GIVE-WAY-001.C2: a surplus that covers the first's
+// start need but is withdrawn before the give-way time is a transient: the
+// second is never lowered on the first's account, the first does not start and
+// the second names no higher-ranked demand.
+func TestASurplusWithdrawnBeforeTheGiveWayTimeLowersNothing(t *testing.T) {
+	r, p, q := settledBesideNeed(t)
+	before := r.Second().LevelW()
+	stepAt := r.Elapsed()
+	giveWay := giveWayTime(p, q)
+	r.SetSurplus(startNeedW(p) + q.FloorW + 3*q.StepW)
+	r.Run(giveWay - 2*every)
+	r.SetSurplus(startNeedW(p) - 1)
+	r.Run(2*giveWay + p.MinOff + 10*time.Minute)
+	if at, ok := loweredBetween(r, stepAt, 0); ok {
+		t.Errorf("the second was lowered %v after a surplus that was withdrawn before the give-way time %v", at-stepAt, giveWay)
+	}
+	if r.LevelW() != 0 {
+		t.Errorf("the first is commanded %v W after a transient surplus, want it off", r.LevelW())
+	}
+	if got := r.Second().LevelW(); got != before {
+		t.Errorf("the second is at %v W, want %v W: where it was before the transient", got, before)
+	}
+	if strings.Contains(r.Second().Reason(), "higher-ranked") {
+		t.Errorf("the second's reason is %q, want no higher-ranked demand named after the surplus was withdrawn", r.Second().Reason())
 	}
 }
