@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD.C2
+type: criterion
+title: A second load's raise counts the first at the higher of its command and its draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With two loads on one site, a raise of the second load is refused when the first load, counted at the higher of its command and its measured draw, would take the site past its hard limit, and allowed when that count stays within it. Positive: the first load draws above its command and the raise is refused. Near-miss: the first load draws below its command and is counted at the command, so the raise is refused where counting at the draw alone would allow it. Boundary: a total exactly at the hard limit is within it.
+links:
+  - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD
+    type: criterion-of

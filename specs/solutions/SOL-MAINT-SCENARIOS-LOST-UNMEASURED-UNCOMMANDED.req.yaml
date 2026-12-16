@@ -1,0 +1,29 @@
+id: SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED
+type: deliverable
+category: solution
+title: Lost, unmeasured and uncommanded draws are proven by two-load requirement scenarios
+status: active
+version: 1
+text: |
+  Proves, from the outside, the control clauses that rest today only on unit tests and need a second load or an uncommanded draw on the site: REQ-LOST-LOAD-001.C2 (the other loads' commanded draws plus a lost load's possible draw stay within the site hard limit, whether or not measurements are available), REQ-NO-OVERSTATED-SURPLUS-001.C1 (a load without a fresh measurement never enlarges another load's raise), and REQ-UNCOMMANDED-DRAW-001.C1 and .C2 (surplus offered falls by the measured draw of a load the system does not command, counted at its measured draw). The work is black-box scenarios on the shared requirement-scenario harness, using its second simulated load, each clause with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
+
+  Found by the attestation of OBL-SAFETY-001.C5 and .C8 at the close of the second-load harness build: both are held partial by these clauses alone.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-LOST-LOAD-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: targets
+  - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD
+    type: depends-on

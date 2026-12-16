@@ -31,6 +31,7 @@
 //	Rig.SiteReplayed(bool)   the site meter's readings arrive marked buffered, retained or replayed
 //	Rig.LoseLink(bool)       the link to the load goes away, so its last report ages
 //	Setup.SiteHardLimitA     the site's hard limit in amps
+//	Setup.SecondLoad         a second continuous load on the same site; Rig.Second() its handle (SilenceMeter, Cap, Ignore, Delivered, Changes, LevelW, DrawW)
 //	Rig.Cap/Refuse/StopByItself/Ignore/SilenceLoadMeter  how the closed-loop load misbehaves
 //	Rig.Restart()            the system restarts; its state is lost or persisted as Setup declares
 //	Rig.StateSaved()         a state record has been written to the installation's declared state directory
@@ -123,6 +124,11 @@ type Setup struct {
 	// load's on draw in watts, overriding the device type's declared one in
 	// either direction.
 	OnDrawW string
+	// SecondLoad adds a second continuous charger on the same site, declared
+	// through the installation beside the first: surplus-only and ranked after
+	// it, with no standing policy of its own. Rig.Second() is its handle; the
+	// rig's own verbs keep meaning the first load.
+	SecondLoad bool
 	// ImportValue and ExportValue are the installation's value of a
 	// kilowatt-hour imported and exported; the defaults are the template's.
 	ImportValue, ExportValue string

@@ -96,15 +96,78 @@ type Rig struct {
 	text  string // the installation as parsed, kept so a restart can read it with other values
 	snaps []Accounts
 
-	mu      sync.Mutex
-	binding string
-	bound   []Decided
+	mu  sync.Mutex
+	rec record // the first load's decisions
+	// second is the opt-in second load ([Setup.SecondLoad]), nil when none.
+	second *Load
 	// request and observed are what the scenario feeds the decision beside
 	// the load's report; shown and reports what the latest decision gave out.
 	request  core.Request
 	observed core.Observed
-	resumed  []time.Time
 }
+
+// record is what a load's decision step has recorded: the binding of its
+// latest decision, every decision and when it was sent a resume.
+type record struct {
+	binding string
+	bound   []Decided
+	resumed []time.Time
+}
+
+// secondName is the name of the second load in the installation.
+const secondName = "second"
+
+// secondLoad is the installation text of the second load: a continuous
+// charger on its own charge point, surplus-only, listed after the first.
+const secondLoad = `  - name: second
+    type: ocpp-charger
+    variant: single-phase
+    hard_limit_a: 20
+    fail_safe_confirm_time: 90s
+    charge_point_id: cp-2
+    draw:
+      freshness: 25s
+      plausible: {min_w: -40, max_w: 9000}
+`
+
+// Load is the second load of a rig built with [Setup.SecondLoad], the
+// harness's own handle for the per-load verbs; the rig's own verbs keep
+// meaning the first load.
+type Load struct {
+	r   *Rig
+	sim *loadtest.Simulated
+	rec record
+}
+
+// Second is the second load; it fails the test when the rig has none.
+func (r *Rig) Second() *Load {
+	if r.second == nil {
+		r.t.Fatal("the rig has no second load: set Setup.SecondLoad")
+	}
+	return r.second
+}
+
+// SilenceMeter stops the load's own meter reading.
+func (l *Load) SilenceMeter() { l.sim.Silence() }
+
+// Cap makes the load draw no more than w whatever it is offered; zero lifts it.
+func (l *Load) Cap(w float64) { l.sim.Cap(w) }
+
+// Ignore makes the load draw w whatever its command; zero lifts it.
+func (l *Load) Ignore(w float64) { l.sim.Ignore(w) }
+
+// Delivered is every command the load received after the command gate.
+func (l *Load) Delivered() []Delivery { return deliveredBy(l.sim) }
+
+// Changes is the commands the load received that changed what it was
+// commanded at, in order.
+func (l *Load) Changes() []Delivery { return changesOf(l.Delivered()) }
+
+// LevelW is the level the load is commanded at now, zero for off or none yet.
+func (l *Load) LevelW() float64 { return levelOf(l.Delivered()) }
+
+// DrawW is what the load draws now.
+func (l *Load) DrawW() float64 { return l.sim.DrawW(l.r.clk.Now()) }
 
 // scenarioType is the synthetic device type the scenarios register for a load
 // that declares an alternative reduction or no sessions: the compiled charger's
@@ -157,6 +220,7 @@ func (s Setup) registry(t *testing.T) *device.Registry {
 type step struct {
 	r     *Rig
 	check *safetycheck.Check
+	rec   *record
 }
 
 func (s *step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
@@ -167,8 +231,8 @@ func (s *step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time
 		reps = append(reps, Reported{What: x.What, Observed: x.Observed, Configured: x.Configured})
 	}
 	s.r.mu.Lock()
-	s.r.binding = string(d.Binding)
-	s.r.bound = append(s.r.bound, Decided{At: now, Binding: string(d.Binding), Shown: shown(d.Conditions), Reports: reps, Reason: d.Reason})
+	s.rec.binding = string(d.Binding)
+	s.rec.bound = append(s.rec.bound, Decided{At: now, Binding: string(d.Binding), Shown: shown(d.Conditions), Reports: reps, Reason: d.Reason})
 	s.r.mu.Unlock()
 	return d, next
 }
@@ -176,7 +240,7 @@ func (s *step) Decide(cfg core.Config, in core.Inputs, prev core.State, now time
 func (s *step) Passed(cfg core.Config, in core.Inputs, now time.Time, cmd core.Command, resume bool) {
 	if resume {
 		s.r.mu.Lock()
-		s.r.resumed = append(s.r.resumed, now)
+		s.rec.resumed = append(s.rec.resumed, now)
 		s.r.mu.Unlock()
 	}
 	s.check.Passed(cfg, s.r.overlay(in), now, cmd, resume)
@@ -212,8 +276,8 @@ func (s *step) Dropped() { s.check.Dropped() }
 // cadence from the first interval on.
 func New(t *testing.T, s Setup) *Rig { t.Helper(); return newRig(t, t, s) }
 
-// newRig is New with the safety check reporting to tb.
-func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
+// installationText is the installation text the setup describes.
+func installationText(t *testing.T, s Setup) string {
 	t.Helper()
 	text := installation
 	if s.ImportLimitW != "" {
@@ -267,6 +331,12 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 		}
 		text = mustReplace(text, anchor, anchor+block)
 	}
+	if s.SecondLoad {
+		if s.OnOff || s.Alternative || s.Sessionless || len(s.ScheduledRuns)+len(s.StandingDemands) > 0 {
+			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first, with no standing policy of its own")
+		}
+		text += secondLoad
+	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
 		for k := range s.Tuning {
@@ -295,6 +365,13 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	if loc := recordingLocation(t, s.Recording); loc != "" {
 		text += "recording:\n  location: " + strconv.Quote(loc) + "\n"
 	}
+	return text
+}
+
+// newRig is New with the safety check reporting to tb.
+func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
+	t.Helper()
+	text := installationText(t, s)
 	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery, savedCh: make(chan struct{}), start: start}
 	if !s.Start.IsZero() {
 		r.start = s.Start
@@ -311,6 +388,12 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
 		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter})
 	r.sim.Register(r.car)
+	if s.SecondLoad {
+		r.second = &Load{r: r, sim: loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
+			MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
+			EnergyMeter: s.Load.EnergyMeter})}
+		r.sim.Register(r.second.sim)
+	}
 	r.store = newStorage(s.Storage, r.clk, s.StorageDelay)
 	r.view = newView(r.inst, r.clk, s.Link, s.LinkDelay, s.Recording)
 	r.build()
@@ -393,16 +476,27 @@ func standingPolicy(t *testing.T, s Setup) string {
 
 // build makes the load interface and a loop over it and starts both.
 func (r *Rig) build() {
-	ps, err := load.New(r.inst, r.clk, r.sim, map[string]load.Driver{"car": r.car})
+	drivers, passes := map[string]load.Driver{"car": r.car}, load.Passes{"car": true}
+	// Each load has its own step and safety check: one shared across loads
+	// would mix their bindings and history.
+	newStep := func(rec *record) *step {
+		check := safetycheck.New(r.tb)
+		check.Gated()
+		return &step{r: r, check: check, rec: rec}
+	}
+	st := newStep(&r.rec)
+	r.st = st
+	steps := map[string]*step{"car": st}
+	if r.second != nil {
+		drivers[secondName], passes[secondName] = r.second.sim, true
+		steps[secondName] = newStep(&r.second.rec)
+	}
+	ps, err := load.New(r.inst, r.clk, r.sim, drivers)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	check := safetycheck.New(r.tb)
-	check.Gated()
-	st := &step{r: r, check: check}
-	r.st = st
-	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: load.Passes{"car": true},
-		Steps: func(string) loop.Step { return st }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
+	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: passes,
+		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
@@ -649,6 +743,9 @@ func (r *Rig) restartAfter(down time.Duration, text string) {
 		}
 	}
 	r.car = r.car.Restarted()
+	if r.second != nil {
+		r.second.sim = r.second.sim.Restarted()
+	}
 	r.build()
 }
 
@@ -731,9 +828,12 @@ func (r *Rig) EnergyWh() float64 {
 }
 
 // Delivered is every command the load received after the command gate.
-func (r *Rig) Delivered() []Delivery {
+func (r *Rig) Delivered() []Delivery { return deliveredBy(r.car) }
+
+// deliveredBy is every command a simulated load received after the gate.
+func deliveredBy(sim *loadtest.Simulated) []Delivery {
 	var out []Delivery
-	for _, d := range r.car.Sent() {
+	for _, d := range sim.Sent() {
 		out = append(out, Delivery{At: d.At, W: d.Cmd.W, Kept: d.Cmd.Kind == load.Keep})
 	}
 	return out
@@ -741,9 +841,11 @@ func (r *Rig) Delivered() []Delivery {
 
 // LevelW is the level the load is commanded at now: the latest level it
 // received, zero for off or none yet.
-func (r *Rig) LevelW() float64 {
+func (r *Rig) LevelW() float64 { return levelOf(r.Delivered()) }
+
+func levelOf(ds []Delivery) float64 {
 	w := 0.0
-	for _, d := range r.Delivered() {
+	for _, d := range ds {
 		if !d.Kept {
 			w = d.W
 		}
@@ -758,17 +860,17 @@ func (r *Rig) DrawW() float64 { return r.car.DrawW(r.clk.Now()) }
 func (r *Rig) Binding() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.binding
+	return r.rec.binding
 }
 
 // Reason is the plain-words reason of the latest decision.
 func (r *Rig) Reason() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.bound) == 0 {
+	if len(r.rec.bound) == 0 {
 		return ""
 	}
-	return r.bound[len(r.bound)-1].Reason
+	return r.rec.bound[len(r.rec.bound)-1].Reason
 }
 
 // Conditions are the conditions the load reports.
@@ -786,27 +888,27 @@ func (r *Rig) Conditions() []string {
 func (r *Rig) Resumes() []time.Time {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]time.Time(nil), r.resumed...)
+	return append([]time.Time(nil), r.rec.resumed...)
 }
 
 // Shown is the conditions the latest decision shows.
 func (r *Rig) Shown() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.bound) == 0 {
+	if len(r.rec.bound) == 0 {
 		return nil
 	}
-	return r.bound[len(r.bound)-1].Shown
+	return r.rec.bound[len(r.rec.bound)-1].Shown
 }
 
 // Reports is the observations the latest decision reports and does not apply.
 func (r *Rig) Reports() []Reported {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.bound) == 0 {
+	if len(r.rec.bound) == 0 {
 		return nil
 	}
-	return r.bound[len(r.bound)-1].Reports
+	return r.rec.bound[len(r.rec.bound)-1].Reports
 }
 
 // Play applies a seeded sequence: each step after its dwell, the surplus,
@@ -836,15 +938,17 @@ func (r *Rig) Play(seq []Input) {
 func (r *Rig) Decisions() []Decided {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]Decided(nil), r.bound...)
+	return append([]Decided(nil), r.rec.bound...)
 }
 
 // Changes is the commands the load received that changed what it was
 // commanded at, in order: repeats of the level in force are left out.
-func (r *Rig) Changes() []Delivery {
+func (r *Rig) Changes() []Delivery { return changesOf(r.Delivered()) }
+
+func changesOf(ds []Delivery) []Delivery {
 	var out []Delivery
 	w := 0.0
-	for _, d := range r.Delivered() {
+	for _, d := range ds {
 		if d.Kept || d.W == w {
 			continue
 		}

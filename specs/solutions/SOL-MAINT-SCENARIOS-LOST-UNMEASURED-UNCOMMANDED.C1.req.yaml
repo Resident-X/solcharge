@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED.C1
+type: criterion
+title: Lost, unmeasured and uncommanded draws are proven by two-load scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the decision boundary in virtual time: with one load lost at a high last command, another load's raise keeps the commanded draws plus the lost load's possible draw within the site hard limit (positive), is allowed with headroom (near-miss), and is judged at exactly the remaining headroom and one watt over (boundary), including with measurements stale; a load whose measurement is not fresh never enlarges another load's raise, with the freshness bound tried from both sides; and a draw the system did not command lowers the surplus offered by its measured amount, with none, a small and an exact-headroom uncommanded draw.
+links:
+  - target: SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED
+    type: criterion-of

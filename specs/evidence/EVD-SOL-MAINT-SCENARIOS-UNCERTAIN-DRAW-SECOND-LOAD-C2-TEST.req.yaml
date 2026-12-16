@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T09:56:35.173784Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_lost_test.go::TestASecondLoadsRaiseCountsTheFirstAtTheHigherOfItsCommandAndItsDraw
+  artifact_version: ed624dde689458234943154557f8aed8003cd1ed
+attested_by: crun-4607f16c9100e56d
+links:
+  - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD.C2
+    type: satisfies

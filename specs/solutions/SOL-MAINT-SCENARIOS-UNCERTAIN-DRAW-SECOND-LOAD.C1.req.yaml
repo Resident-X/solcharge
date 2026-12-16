@@ -2,11 +2,11 @@ id: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD.C1
 type: criterion
 title: A cut goes ahead while a second load's draw is uncertain or stale
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  With two loads on one site, import prompts a cut while one load's draw is uncertain or its measurement is stale, and the cut goes ahead with positive, near-miss and boundary scenarios judged by what the loads' measured draw does.
+text: |
+  With two loads on one site, import prompts a cut while one load's draw is uncertain or its measurement is stale, and the cut goes ahead: against a twin site where every load is measured and settled under the same import, the first reduction received by any load comes no later, and the loads' summed measured draw and summed received level end no higher. A stale load may fall to its floor, or off once the stale grace passes. Positive, near-miss (no import, no cut) and boundary (smallest import; the freshness bound from both sides) scenarios.
 links:
   - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD
     type: criterion-of

@@ -197,8 +197,9 @@ func TestALoadDrawingAboveItsCommandIsCountedAtItsDraw(t *testing.T) {
 // site's, so a raise is refused on that ceiling before the count of the load at
 // the higher of its command and its draw is reached. These cases therefore do
 // NOT tell counting at the command from counting at the measured draw (a
-// mutation to the measured draw alone passes them). That half of the clause
-// needs a second load, whose raise sees this load's counted current.
+// mutation to the measured draw alone passes them). That half of the clause is
+// proved with two loads, where the second's raise sees the first's counted
+// current (TestASecondLoadsRaiseCountsTheFirstAtTheHigherOfItsCommandAndItsDraw).
 func TestARaiseUnderTheSiteLimitWithALoadDrawingBelowItsCommand(t *testing.T) {
 	// stepped reports whether a settled load is raised one step under a site
 	// hard limit of limitA amps, its measured draw held at drawW below (or at)
@@ -237,6 +238,100 @@ func TestARaiseUnderTheSiteLimitWithALoadDrawingBelowItsCommand(t *testing.T) {
 			got, from, to, draw, limitW := stepped(t, c.limitA, c.below)
 			if got != c.want {
 				t.Errorf("raise from %v W to %v W with the load drawing %v W under a site limit of %v W: raised=%v, want %v", from, to, draw, limitW, got, c.want)
+			}
+		})
+	}
+}
+
+// REQ-LOST-LOAD-001.C4: with two loads on one site, a raise of the second load
+// is judged against the site's hard limit with the first load counted at the
+// higher of its command and its measured draw, the limit inclusive. The first
+// load draws a little over its command (positive: the limit between the
+// command and the draw, so the raise is refused where counting at the command
+// alone would allow it) or a little under it (positive and near-miss: counted
+// at its command, so the raise is refused where counting at its draw alone
+// would allow it); with the limit clear the raise goes ahead; and a total
+// exactly at the limit is within it, a hair over it is not (boundary).
+func TestASecondLoadsRaiseCountsTheFirstAtTheHigherOfItsCommandAndItsDraw(t *testing.T) {
+	const surplus = 7000
+	// Both loads settle on the surplus under a site limit clear of them: the
+	// first at its own maximum, the second at the level the rest carries,
+	// which is the same under every limit the cases below set.
+	const clearA = 35
+	clear := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: strconv.Itoa(clearA)})
+	p := clear.Params()
+	volts := p.SiteLimitW / clearA
+	clear.SetSurplus(surplus)
+	clear.Run(5 * time.Minute)
+	first, second := clear.LevelW(), clear.Second().LevelW()
+	if first != p.MaxW || second < p.FloorW {
+		t.Fatalf("the loads settled at %v W and %v W, want the first at its maximum %v W and the second running", first, second, p.MaxW)
+	}
+	// offBy is how far the first load's draw is from its command: under the
+	// step, so the loads settle within every limit below.
+	offBy := p.StepW / 2
+	// reach is the level the second load ends at once the surplus allows it a
+	// raise, the first load drawing drawW whatever it is commanded, under a
+	// site limit of limitW watts.
+	reach := func(t *testing.T, limitW, drawW float64) float64 {
+		t.Helper()
+		r := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: strconv.FormatFloat(limitW/volts, 'f', -1, 64)})
+		r.SetSurplus(surplus)
+		r.Run(5 * time.Minute)
+		if r.LevelW() != first || r.Second().LevelW() != second {
+			t.Fatalf("under a limit of %v W the loads settled at %v W and %v W, want %v W and %v W", limitW, r.LevelW(), r.Second().LevelW(), first, second)
+		}
+		if drawW > first {
+			r.Ignore(drawW)
+		} else if drawW < first {
+			r.Cap(drawW)
+		}
+		r.SetSurplus(surplus + riseSurplus(0, p))
+		r.Run(5 * time.Minute)
+		return r.Second().LevelW()
+	}
+	// The raise the surplus carries the second load to is worked out under a
+	// clear limit for each draw, so a refusal below is the limit's.
+	over, under := first+offBy, first-offBy
+	target := map[float64]float64{}
+	for _, d := range []float64{over, first, under} {
+		target[d] = reach(t, p.SiteLimitW, d)
+		if target[d] <= second {
+			t.Fatalf("the second load was not raised from %v W with the first drawing %v W under a clear limit", second, d)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		drawW float64 // what the first load draws
+		limit float64 // the site limit in watts
+		want  bool
+	}{
+		// Counted at the higher of its command and its draw, the first load
+		// and the raised second make a total of counted(d) + target[d].
+		{"positive: drawing over its command, the limit between the command and the draw", over, first + target[over] + offBy/2, false},
+		{"near-miss: drawing over its command, the limit clear of the draw", over, over + target[over] + p.StepW, true},
+		{"boundary: drawing over its command, the total exactly the limit", over, over + target[over], true},
+		{"boundary: drawing over its command, the total a hair over the limit", over, over + target[over] - 0.01, false},
+		{"positive: drawing under its command, counted at the command, the limit under it", under, first + target[under] - offBy/2, false},
+		{"near-miss: drawing under its command, the limit clear of the command", under, first + target[under] + p.StepW, true},
+		{"boundary: drawing under its command, the total at the command exactly the limit", under, first + target[under], true},
+		{"boundary: drawing under its command, the total at the command a hair over the limit", under, first + target[under] - 0.01, false},
+		{"boundary: drawing exactly its command, the total exactly the limit", first, first + target[first], true},
+		{"boundary: drawing exactly its command, the total a hair over the limit", first, first + target[first] - 0.01, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			switch got := reach(t, c.limit, c.drawW); {
+			case got == target[c.drawW]:
+				if !c.want {
+					t.Errorf("second load raised to %v W with the first commanded %v W and drawing %v W under a site limit of %v W, want it refused", got, first, c.drawW, c.limit)
+				}
+			case got == second:
+				if c.want {
+					t.Errorf("second load refused a raise to %v W with the first commanded %v W and drawing %v W under a site limit of %v W, want it raised", target[c.drawW], first, c.drawW, c.limit)
+				}
+			default:
+				t.Errorf("under a site limit of %v W the second load ended at %v W, want %v W or the raise to %v W", c.limit, got, second, target[c.drawW])
 			}
 		})
 	}
