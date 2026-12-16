@@ -172,6 +172,20 @@ func TestShareVerdictJudgesSplitAtToleranceAndCountsRotation(t *testing.T) {
 	}
 }
 
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C4: a stop is made in turn when the surplus has
+// covered both floors for longer than the allowance at any tick within one
+// interval of the stop, not only the first: here the tick an interval before the
+// stop has been covered for exactly the allowance, the stop tick for longer.
+func TestShareTurnIsFoundBeyondTheFirstCandidateTick(t *testing.T) {
+	// ticks start at 10s, so at the stop (180s) the tick at 170s has been covered
+	// for 160s (the allowance) and the tick at 180s for 170s
+	tr := shareTrace(60, 5200, 2600, 2600, 1, 1, map[string][]scenariorun.Command{"car": cmds(0, 2600, 180, 0, 200, 2600)})
+	s := bench.JudgeShare(tr, 0.1)[0]
+	if s.StopsInTurn != 1 || s.StartsInTurn != 1 || !s.Failed() {
+		t.Errorf("%d stops in turn, %d starts in turn, failed %v; want 1, 1, true", s.StopsInTurn, s.StartsInTurn, s.Failed())
+	}
+}
+
 // prioPeriod is the priority sustained period the unit traces are judged by.
 const prioPeriod = 100 * time.Second
 
