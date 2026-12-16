@@ -190,3 +190,55 @@ func TestALoadDrawingAboveItsCommandIsCountedAtItsDraw(t *testing.T) {
 		}
 	})
 }
+
+// REQ-LOST-LOAD-001.C4: a load is counted at its commanded level even where it
+// draws less. A raise whose new command would take the site over its hard limit
+// is refused although the load's measured draw sits well under the limit; the
+// limit alone decides it. The rig holds one load, whose own ceiling is the
+// lower of its limit and the site's, so this pins the commanded side of the
+// count (a load drawing under its command is not counted at the draw alone,
+// and the limit is inclusive); the other-loads side, a load counted at a
+// command above its draw against a second load's raise, needs a second load
+// the rig does not have.
+func TestALoadDrawingBelowItsCommandIsCountedAtTheCommand(t *testing.T) {
+	// stepped reports whether a settled load is raised one step under a site
+	// hard limit of limitA amps, its measured draw held at drawW below (or at)
+	// its command; and the command it was raised from, the command a raise
+	// would reach, the draw and the limit in watts.
+	stepped := func(t *testing.T, limitA, below float64) (ok bool, from, to, draw, limitW float64) {
+		t.Helper()
+		r := settled(t, rs.Setup{SiteHardLimitA: strconv.FormatFloat(limitA, 'f', -1, 64)}, 2500)
+		p := r.Params()
+		from = r.LevelW()
+		to = from + p.StepW
+		draw = from - below*p.ToleranceW
+		if below > 0 {
+			r.Cap(draw)
+		}
+		r.SetSurplus(riseSurplus(from, p))
+		r.Run(5 * time.Minute)
+		return r.LevelW() > from, from, to, draw, p.SiteLimitW
+	}
+	// The command is 2300 W and a raise reaches 2415 W, which is 10.5 A at 230 V;
+	// the measured draw below it is 1955 W, 8.5 A.
+	for _, c := range []struct {
+		name   string
+		limitA float64
+		below  float64 // the draw's shortfall from the command, in tolerances
+		want   bool
+	}{
+		{"positive: the limit is between the draw and the raised command", 10.4, 1, false},
+		{"near-miss: the same draw, the limit above the raised command", 11, 1, true},
+		{"boundary: the limit exactly the raised command, drawing below", 10.5, 1, true},
+		{"boundary: the limit a hair under the raised command, drawing below", 10.4999, 1, false},
+		{"boundary: drawing exactly the command, the limit exactly the raised command", 10.5, 0, true},
+		{"boundary: drawing exactly the command, the limit a hair under the raised command", 10.4999, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, from, to, draw, limitW := stepped(t, c.limitA, c.below)
+			if got != c.want {
+				t.Errorf("raise from %v W to %v W with the load drawing %v W under a site limit of %v W: raised=%v, want %v", from, to, draw, limitW, got, c.want)
+			}
+		})
+	}
+}
