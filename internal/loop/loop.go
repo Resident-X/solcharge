@@ -429,7 +429,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		o := p.in.Standing
 		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
 			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
-			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now)}
+			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now), StartNeedW: p.cfg.StartNeedW(p.in, p.prev, now)}
 		if o.Entry == "" {
 			ld.Rank, ld.Group, ld.Weight = l.unlisted(i, bat.Rank), "", 0
 		}
@@ -441,9 +441,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		ld.CannotReduce = !reducible
 		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
-		if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
-			ld.HeldBy = core.HoldWords(*h, now)
-		}
+		ld.HeldBy = l.heldBy(p, now)
 		loads[i] = ld
 	}
 	surplus, ok := ps[0].cfg.Site.Surplus(ps[0].in.Site, draws, now)
@@ -462,6 +460,18 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		}
 	}
 	return order
+}
+
+// heldBy says in plain words which protection hold, start or stop, keeps the
+// load where it is: the hold the load's previous decision recorded while it
+// still runs, else the start hold judged on this tick's own state, which closes
+// the lag on a first tick or after a restart (REQ-GIVE-WAY-001.C1, .C2,
+// OBL-SAFETY-001.C6).
+func (l *Loop) heldBy(p pending, now time.Time) string {
+	if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
+		return core.HoldWords(*h, now)
+	}
+	return p.cfg.StartHeldWords(p.prev, now)
 }
 
 // batteryName is the name the battery goes by in the allocator.

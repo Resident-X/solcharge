@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T07:11:29.315451Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/start_need_test.go::TestLowerRankedCarGivesWaySoAnOffHeaterStartsOnItsStartNeed,TestSurplusOneWattShortOfTheStartNeedLowersNothingAndStartsNothing,TestSurplusExactlyAtTheStartNeedStartsTheHeater,TestRunningHeaterIsReservedOnlyItsFloor,TestLowerRankedCarGivesWayToAnOffContinuousLoadOnItsStartNeed,TestHeaterHeldByMinimumOffTimeReservesNothingFromTheFirstTick,TestFaultedHeaterReservesNothing,TestCarKeepsDrawingWhileTheHeaterIsHeldAndTheHeaterWaitsOutTheGiveWay,TestRunningHeaterInsideMinimumOnTimeIsNotWaitedOnByAReduction
+    - internal/core/continuous/start_need_test.go::TestStartNeedIsTheSurplusTheStartTestAsks
+    - internal/core/onoff/onoff_test.go::TestStartNeedFollowsTheLearnedDrawNotTheDeclaredOne
+    - internal/core/allocate/allocate_test.go::TestOffLoadIsReservedItsStartNeedWholeOrNothing,TestShareGroupKeepsItsFloorShareStartRule,TestProtectionHeldLoadReservesNothingWithNoGiveWayTime,TestUnavailablePoolReservesNothingForAnOffLoad,TestUnavailableOffLoadReservesNothing
+  artifact_version: 99e4664e3032e2915219f0ac81383e3996d00660
+attested_by: crun-f22301183d37ab81
+links:
+  - target: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN.C1
+    type: satisfies

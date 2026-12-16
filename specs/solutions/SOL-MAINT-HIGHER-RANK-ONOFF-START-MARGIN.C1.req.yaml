@@ -1,12 +1,12 @@
 id: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN.C1
 type: criterion
-title: A lower-ranked load gives way so a higher-ranked off on/off demand starts at its floor plus the export margin
+title: A lower-ranked load gives way so a higher-ranked off demand starts once the surplus covers its start need
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  With a higher-ranked on/off demand off and a lower-ranked continuous load drawing surplus, the allocation leaves the higher-ranked load its floor plus the configured export margin. Through the decision boundary in virtual time: with steady surplus covering both loads' floors, the lower-ranked load is reduced after the configured give-way time and the higher-ranked load starts once the surplus has sustained its floor plus the margin. Near-miss: export one watt short of the floor plus the margin starts nothing and withholds nothing further from the lower-ranked load. Boundary: export exactly at the floor plus the margin starts the load. A running on/off load is reserved only its floor. Out of scope: the on/off start rule itself and single-load days.
+text: |
+  With a higher-ranked load off and a lower-ranked continuous load drawing surplus, the allocation reserves the higher-ranked load the surplus its own start rule needs (for a surplus-only on/off load: its expected on draw plus the configured export margin, less its grid allowance). Through the decision boundary in virtual time: with steady surplus covering both loads' floors and that need, the lower-ranked load is reduced after the configured give-way time and the higher-ranked load starts once the surplus has sustained the need. Near-miss: with the surplus one watt short of the need, the higher-ranked load starts nothing and the lower-ranked load is reduced by nothing on its account. Boundary: surplus exactly at the need starts the load. A running load is reserved only its floor. One off continuous load is checked as a regression for the same rule. Out of scope: the start rule itself and single-load days.
 links:
   - target: SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN
     type: criterion-of
