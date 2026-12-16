@@ -86,6 +86,7 @@ var (
 	progressRoleKeys = []string{"topic", "field", "scale"}
 	commandRoleKeys  = []string{"topic", "field", "scale", "on_payload", "off_payload"}
 	refreshRoleKeys  = []string{"topic", "payload"}
+	identityRoleKeys = []string{"topic", "field"}
 )
 
 // reportKeys are the keys of the declaration's reports: one per state and
@@ -93,9 +94,10 @@ var (
 func reportKeys() []string { return append(stateRoleNames(), measureRoleNames()...) }
 
 // profileRoleKeys are the roles of the vocabulary: the declaration's own,
-// the progress, the command and the fail-safe refresh.
+// the progress, the command, the fail-safe refresh and the optional identity
+// the device reports of itself.
 func profileRoleKeys() []string {
-	return append(reportKeys(), "progress", "command", "fail_safe_refresh")
+	return append(reportKeys(), "progress", "command", "fail_safe_refresh", "identity")
 }
 
 func stateRoleNames() (n []string) {
@@ -502,6 +504,12 @@ func readRoles(s *section, d device.Declaration, progressUnitRefused bool) map[s
 			rs.missing("payload", "what is sent to refresh the device's fail-safe")
 		}
 		roles["fail_safe_refresh"] = role
+	}
+	// The identity a device reports of itself is optional: a device is never
+	// required to publish one (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+	if s.has("identity") {
+		rs := s.sub("identity", identityRoleKeys)
+		roles["identity"] = Role{Topic: readRoleTopic(rs), Field: optText(rs, "field")}
 	}
 	return roles
 }
