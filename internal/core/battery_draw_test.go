@@ -196,3 +196,120 @@ func TestBatteryHoldsItsPlaceInThePriorityList(t *testing.T) {
 		})
 	}
 }
+
+// REQ-BATTERY-PRIORITY-001.C3, SOL-MULTI-LOAD-BATTERY-RANK.C1: a state of
+// charge that is stale or missing is unknown and counts as below the
+// threshold, so a demand ranked below the battery is not raised into its
+// charging; the reading is stale from its freshness bound (2 minutes in the
+// fixture), exactly at it included, and fresh just inside it. A reading
+// received after the tick is not fresh either.
+func TestUnknownStateOfChargeCountsAsBelowAtTheDecisionBoundary(t *testing.T) {
+	th := site.Threshold{Set: true, Percent: 80, Rank: 2}
+	for _, c := range []struct {
+		name  string
+		soc   float64
+		age   time.Duration // how long before the tick the reading was received; negative: after
+		never bool
+		wantW float64
+	}{
+		{"fresh at the threshold, just inside the bound", 80, 2*time.Minute - time.Second, false, 2300},
+		{"fresh above the threshold, just inside the bound", 90, 2*time.Minute - time.Second, false, 2300},
+		{"above the threshold, exactly at the bound", 90, 2 * time.Minute, false, 0},
+		{"above the threshold, just past the bound", 90, 2*time.Minute + time.Second, false, 0},
+		{"above the threshold, long stale", 95, 30 * time.Minute, false, 0},
+		{"zero value, long stale", 0, 30 * time.Minute, false, 0},
+		{"above the threshold, received after the tick", 90, -time.Second, false, 0},
+		{"never reported", 0, 0, true, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := charging(t, th, -1)
+			l.In.Standing.Rank = 3
+			for range 48 {
+				if !c.never {
+					// the reading the tick will see, received c.age before it
+					l.In.Site.SoC = coretest.R(c.soc, l.Now.Add(5*time.Second-c.age))
+				}
+				l.Tick()
+			}
+			if l.D.Command.W() != c.wantW {
+				t.Errorf("%+v, want %v W", l.D, c.wantW)
+			}
+		})
+	}
+}
+
+// REQ-BATTERY-PRIORITY-001.C4, SOL-MULTI-LOAD-BATTERY-RANK.C1: a demand ranked
+// below a battery that is below its threshold and charging is still commanded
+// at its guaranteed draw, fed from the battery's charging with no import, and
+// raised no further into the charging; a guaranteed draw that exceeds the
+// charging is commanded in full, the grid making up the rest.
+func TestGuaranteedDrawBelowTheBatteryIsStillFed(t *testing.T) {
+	th := site.Threshold{Set: true, Percent: 80, Rank: 2}
+	for _, c := range []struct {
+		name                 string
+		allowanceW, surplusW float64
+		wantW                float64
+	}{
+		{"guaranteed draw within the charging", 2000, 2500, 2000},
+		{"guaranteed draw at the charging", 3000, 2500, 3000},
+		{"guaranteed draw above the charging", 3500, 2500, 3500},
+		{"no guaranteed draw", 0, 2500, 0},
+		{"charging beyond the guaranteed draw", 2000, 4000, 2000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := charging(t, th, 20)
+			l.In.Standing.Rank = 3
+			l.AllowanceW, l.SurplusW = c.allowanceW, c.surplusW
+			for range 48 {
+				l.Tick()
+			}
+			if l.D.Command.W() != c.wantW {
+				t.Errorf("%+v, want %v W", l.D, c.wantW)
+			}
+		})
+	}
+}
+
+// REQ-BATTERY-PRIORITY-001.C1, DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST,
+// DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY: an urgent deadline demand ranked below a
+// battery that is below its threshold is still offered the battery's charging;
+// the same demand one tick before it is urgent, a non-urgent demand, and an
+// urgent one with the state of charge exactly at the threshold make no
+// difference to a battery that claims nothing then.
+func TestUrgentDemandBelowTheBatteryIsOfferedItsCharging(t *testing.T) {
+	th := site.Threshold{Set: true, Percent: 80, Rank: 2}
+	run := func(soc float64, urgentFrom, urgentUntil int) float64 {
+		l := charging(t, th, soc)
+		l.In.Standing.Rank = 3
+		for i := range 48 {
+			l.In.Standing.Urgent = i >= urgentFrom && i < urgentUntil
+			l.Tick()
+		}
+		return l.D.Command.W()
+	}
+	if w := run(79.9, 0, 48); w != 2300 {
+		t.Errorf("urgent below a battery under its threshold: %v W, want the charging offered, 2300 W", w)
+	}
+	if w := run(79.9, 100, 100); w != 0 {
+		t.Errorf("not urgent below a battery under its threshold: %v W, want it held off the charging", w)
+	}
+	if w := run(79.9, 47, 48); w != 0 {
+		t.Errorf("urgent only on the last tick: %v W, want it not yet raised into the charging", w)
+	}
+	if w := run(80, 0, 48); w != 2300 {
+		t.Errorf("urgent with the state of charge at the threshold: %v W, want 2300 W as without it", w)
+	}
+	if w := run(80, 100, 100); w != 2300 {
+		t.Errorf("not urgent with the state of charge at the threshold: %v W, want 2300 W", w)
+	}
+	// the tick the target is reached the demand is no longer urgent
+	l := charging(t, th, 79.9)
+	l.In.Standing.Rank = 3
+	l.In.Standing.Urgent = true
+	l.Run(4 * time.Minute)
+	l.In.Standing.Urgent = false
+	d := l.Tick()
+	if d.Command.W() > 2300 {
+		t.Errorf("%+v on the tick urgency ends, want no more than before", d)
+	}
+}

@@ -1073,6 +1073,9 @@ func (t *tick) advanceWindow(commanded func(time.Time) site.Commands, keep time.
 		}
 		return c
 	}
+	// An urgent deadline demand is offered the battery's charging even below
+	// its threshold; no other demand ranked below it is
+	// (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST, REQ-BATTERY-PRIORITY-001.C1).
 	sin.Offer = site.Offer{Charging: cfg.Site.Offered(in.BatteryThreshold, in.Site.SoC, now, in.Standing.Rank, in.Standing.Urgent), GuaranteedW: cfg.guaranteedDraw(in, now)}
 	t.next.Window = site.NextWindow(cfg.Site, t.prev.Window, t.next.Run, sin, in.LoadDraw, cfg.Load.Draw, commanded, keep, now)
 	return t.next.Window

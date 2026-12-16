@@ -1,6 +1,7 @@
 package loop_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -112,5 +113,96 @@ func TestKeptOffDemandIsNotStartedWhileTheBatteryDischarges(t *testing.T) {
 	forced := "  forced_runs:\n    - name: free power\n      load: van\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      power_w: 3000\n"
 	if p := run(min("false"), forced); p.firstOn("van").IsZero() {
 		t.Error("a scheduled forced run was held off by the discharging battery")
+	}
+}
+
+// shareRun runs the car sharing a rank with the battery (weights carW and
+// batW, the battery's threshold at 80 %, its state of charge soc where
+// positive) over 8000 W of spare surplus, 3000 W of it charging the battery,
+// and gives what the car draws.
+func shareRun(t *testing.T, carW, batW int, soc float64) float64 {
+	t.Helper()
+	p := newBatteryPair(t, daytime("car solar", "car"), "",
+		"    - group:\n        - {load: car, demand: car solar, weight: "+itoa(carW)+"}\n        - battery:\n            weight: "+itoa(batW)+"\n"+groupThreshold)
+	if soc > 0 {
+		p.site.SetSoC(soc)
+	}
+	p.site.SetHouse(simsite.Constant(500))
+	p.site.SetSolar(simsite.Constant(8500))
+	p.run(30 * time.Minute)
+	return p.car.Report().Draw.Value
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-PRIORITY-001.C5: sharing a rank
+// below its threshold the battery keeps the share its weight gives it, not an
+// equal one: a battery of weight 2 against the load's 1 leaves the load a
+// third of the spare surplus, and a load of weight 2 against the battery's 1
+// two thirds, so the unequal weights change what the load takes.
+func TestBatterySharingARankHonoursUnequalWeights(t *testing.T) {
+	const spare, step = 8000, 230
+	heavyBattery := shareRun(t, 1, 2, 0) // the load's share: a third
+	equal := shareRun(t, 1, 1, 0)        // half
+	heavyLoad := shareRun(t, 2, 1, 0)    // two thirds
+	if heavyBattery < 1380 || heavyBattery > spare/3+step {
+		t.Errorf("battery of weight 2: the car draws %v W, want it running and no more than its third, %v W", heavyBattery, spare/3)
+	}
+	if equal > spare/2+step {
+		t.Errorf("equal weights: the car draws %v W, want no more than half, %v W", equal, spare/2)
+	}
+	if heavyLoad > spare*2/3+step {
+		t.Errorf("load of weight 2: the car draws %v W, want no more than two thirds, %v W", heavyLoad, spare*2/3)
+	}
+	if !(heavyBattery < equal && equal < heavyLoad) {
+		t.Errorf("the car draws %v, %v and %v W for the battery's weight 2, equal and the load's weight 2, want it rising with its weight", heavyBattery, equal, heavyLoad)
+	}
+}
+
+// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-PRIORITY-001.C3, .C5: on the
+// sharing path the battery keeps its share while its state of charge is below
+// the threshold or unknown, and claims nothing from exactly the threshold.
+func TestBatterySharingARankStopsClaimingAtItsThreshold(t *testing.T) {
+	const share, step = 4000, 230
+	for _, c := range []struct {
+		name string
+		soc  float64 // zero: never reported
+		keep bool    // the battery keeps its share
+	}{
+		{"just below the threshold", 79.9, true},
+		{"state of charge unknown", 0, true},
+		{"exactly at the threshold", 80, false},
+		{"above the threshold", 90, false},
+	} {
+		w := shareRun(t, 1, 1, c.soc)
+		if c.keep && w > share+step {
+			t.Errorf("%s: the car draws %v W, want no more than its %v W share", c.name, w, share)
+		}
+		if !c.keep && w <= share+step {
+			t.Errorf("%s: the car draws %v W, want more than its share, the battery claiming nothing", c.name, w)
+		}
+	}
+}
+
+// SOL-MULTI-LOAD-BATTERY-RANK.C1, REQ-BATTERY-SURPLUS-001.C1, OBL-SAFETY-001:
+// a battery whose power reading goes silent is not counted as charging, and
+// the site's measurements are not fresh without it, so a load is not raised
+// into a charging that cannot be seen: the car is started while the reading
+// arrives and not while it is silent.
+func TestStaleBatteryPowerReadingStartsNoLoad(t *testing.T) {
+	run := func(faults []simsite.MeterFault) *pair {
+		p := newBatteryPair(t, daytime("car solar", "car"), "", "    - {load: car, demand: car solar}\n    - battery:\n"+threshold)
+		p.site.SetHouse(simsite.Constant(500))
+		p.site.SetSolar(simsite.Constant(5500))
+		p.site.SetMeterFaults(faults)
+		p.run(15 * time.Minute)
+		return p
+	}
+	if p := run(nil); p.firstOn("car").IsZero() {
+		t.Fatal("setup: with the battery's reading fresh the car was never started")
+	}
+	silent := []simsite.MeterFault{{Kind: simsite.FaultSilent, From: t0.Add(-time.Hour), To: t0.Add(time.Hour), Target: simsite.TargetBattery}}
+	if p := run(silent); !p.firstOn("car").IsZero() {
+		t.Errorf("the car was started at %s while the battery's power reading was silent", p.firstOn("car"))
 	}
 }

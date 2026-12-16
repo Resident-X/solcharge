@@ -486,6 +486,12 @@ func (l *Loop) batteryClaim(snap load.Snapshot, ps []pending, now time.Time) (si
 // raised into it; in a share group it also claims its weighted share of the
 // rank's spare surplus, leaving it at least its own
 // (REQ-BATTERY-PRIORITY-001.C5, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+//
+// The charging is read from the battery's power reading without its own
+// freshness test, and need not have one: a declared battery whose reading is
+// stale makes the site's measurements stale (site.Config.Fresh), so no surplus
+// is offered and no load is raised or started whatever this claims
+// (REQ-BATTERY-SURPLUS-001.C1, OBL-SAFETY-001).
 func (l *Loop) batteryLoad(th site.Threshold, bat site.Reading, pool float64) allocate.Load {
 	charging := math.Max(-bat.Value, 0)
 	most := charging
