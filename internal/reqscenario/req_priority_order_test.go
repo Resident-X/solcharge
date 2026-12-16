@@ -73,12 +73,15 @@ func TestLowerRankedLoadGivesWaySoAnOffHigherRankedLoadStartsOnItsStartNeed(t *t
 		t.Errorf("the first was started %v after the surplus appeared, before its start time", giveWay-every)
 	}
 
-	// One tick past the give-way time the second is already lowered; the first
+	// The decision at the give-way time itself still sees less than the give-way
+	// time of persistence; the first tick after it lowers the second (observed:
+	// the rig's persistence is counted from the tick after the step). The first
 	// follows within minutes.
-	r.Run(2 * every)
+	r.Run(every)
+	r.Run(every)
 	at, ok := loweredBetween(r, stepAt, 0)
 	if !ok {
-		t.Fatalf("the second was not lowered by one tick past the give-way time %v (it stayed at %v W)", giveWay, r.Second().LevelW())
+		t.Fatalf("the second was not lowered by the give-way time %v (it stayed at %v W)", giveWay, r.Second().LevelW())
 	}
 	if at-stepAt < giveWay {
 		t.Errorf("the second was lowered %v after the surplus appeared, before the give-way time %v", at-stepAt, giveWay)
@@ -238,15 +241,16 @@ func TestAHigherRankedLoadHeldByAProtectionReservesNothing(t *testing.T) {
 		t.Errorf("the first is commanded %v W inside its minimum off time", r.LevelW())
 	}
 
-	r.Run(giveWay - every)
+	r.Run(giveWay)
 	if at, ok := loweredBetween(r, settled, 0); ok {
 		t.Errorf("the second was lowered at %v, %v after the hold ended, before the give-way time %v", at, at-holdEnd, giveWay)
 	}
 
-	// One tick past the give-way time after the hold ended the second is
-	// already lowered; the first follows within minutes.
-	r.Run(3 * every)
-	if at, ok := loweredBetween(r, settled, 0); !ok || at-holdEnd < giveWay {
+	// The tick at the give-way time after the hold ended lowers the second; the
+	// first follows within minutes.
+	r.Run(every)
+	at, ok := loweredBetween(r, settled, 0)
+	if !ok || at-holdEnd < giveWay {
 		t.Errorf("the second was lowered at %v (found %v), want it lowered no sooner than the give-way time %v after the hold ended at %v", at, ok, giveWay, holdEnd)
 	}
 	r.Run(3 * time.Minute)
