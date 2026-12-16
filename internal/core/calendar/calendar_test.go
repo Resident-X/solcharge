@@ -130,7 +130,8 @@ func TestWeeklyWindowBelongsToTheDayItStartsOn(t *testing.T) {
 
 // REQ-LOCAL-TIME-001.C1 (DEC-WINDOW-EDGE-IN-CHANGED-HOUR): the resolver gives a
 // repeated time its first occurrence for a start and its last for an end, and a
-// skipped time the first instant after the gap, in both directions in two zones.
+// skipped time the first instant after the gap, in both directions, for hour and
+// half-hour changes, a change at midnight and a zone with no change.
 func TestAtResolvesChangedHourTimes(t *testing.T) {
 	utc := func(y int, m time.Month, d, h, min int) time.Time { return time.Date(y, m, d, h, min, 0, 0, time.UTC) }
 	cases := []struct {
@@ -146,6 +147,15 @@ func TestAtResolvesChangedHourTimes(t *testing.T) {
 		{"London plain", "Europe/London", 2027, 31, 10, calendar.Clock{Hour: 3, Minute: 0}, utc(2027, 10, 31, 3, 0), utc(2027, 10, 31, 3, 0)},
 		{"Sydney repeated", "Australia/Sydney", 2027, 4, 4, calendar.Clock{Hour: 2, Minute: 30}, utc(2027, 4, 3, 15, 30), utc(2027, 4, 3, 16, 30)},
 		{"Sydney skipped", "Australia/Sydney", 2027, 3, 10, calendar.Clock{Hour: 2, Minute: 30}, utc(2027, 10, 2, 16, 0), utc(2027, 10, 2, 16, 0)},
+		// A 30-minute change: Lord Howe goes 02:00 -> 02:30 (+10:30 to +11) on 2027-10-03
+		// and 02:00 +11 -> 01:30 +10:30 on 2027-04-04.
+		{"Lord Howe skipped", "Australia/Lord_Howe", 2027, 3, 10, calendar.Clock{Hour: 2, Minute: 15}, utc(2027, 10, 2, 15, 30), utc(2027, 10, 2, 15, 30)},
+		{"Lord Howe repeated", "Australia/Lord_Howe", 2027, 4, 4, calendar.Clock{Hour: 1, Minute: 45}, utc(2027, 4, 3, 14, 45), utc(2027, 4, 3, 15, 15)},
+		// A change at midnight: Havana repeats 00:00-01:00 on 2027-11-07 and skips it on 2028-03-12.
+		{"Havana midnight repeated", "America/Havana", 2027, 7, 11, calendar.Clock{Hour: 0, Minute: 30}, utc(2027, 11, 7, 4, 30), utc(2027, 11, 7, 5, 30)},
+		{"Havana midnight skipped", "America/Havana", 2028, 12, 3, calendar.Clock{Hour: 0, Minute: 30}, utc(2028, 3, 12, 5, 0), utc(2028, 3, 12, 5, 0)},
+		// No change: one instant for both edges.
+		{"Kolkata no change", "Asia/Kolkata", 2027, 31, 10, calendar.Clock{Hour: 1, Minute: 30}, utc(2027, 10, 30, 20, 0), utc(2027, 10, 30, 20, 0)},
 	}
 	for _, c := range cases {
 		loc := zone(t, c.zone)

@@ -322,11 +322,61 @@ func TestAWindowWhollyInTheSkippedHourDoesNotRunThatNight(t *testing.T) {
 		})
 }
 
-// deadlineLead is how long before the deadline a standing demand of 3 kWh on
-// the rig's simulated charger becomes urgent: the margin and the time to
-// target, the instant grid draw begins with no surplus. The probes sit half a
-// minute either side of it, a tick's clearance.
-const deadlineLead = 2*time.Hour + 25*time.Minute + 25*time.Second
+// REQ-LOCAL-TIME-001.C1 (DEC-WINDOW-EDGE-IN-CHANGED-HOUR): a window wholly
+// inside the repeated hour (01:15 to 01:45 on 2027-10-31) starts at its first
+// occurrence, 01:15 BST = 00:15 UTC, and ends at its last, 01:45 GMT = 01:45
+// UTC, so it runs 00:15 to 01:45 UTC, an hour and a half. Positive: on from
+// 00:15 to 01:45 UTC. Near-miss: on at 00:45:00 UTC, where an end taken at the
+// first occurrence would have stopped it, and at 01:15:00 UTC, where a start
+// taken at the second occurrence would have left it off. Boundary: off at
+// 00:14:59 UTC, on at 00:15:00; on at 01:44:59, off at 01:45:00.
+func TestAWindowWhollyInTheRepeatedHourRunsFromItsFirstStartToItsLastEnd(t *testing.T) {
+	proveChangedHourEdge(t, rs.Window{Days: []string{"sun"}, From: "01:15", Until: "01:45"},
+		utc(2027, 10, 30, 20, 0, 0), []edgeProbe{
+			{"before the edge", utc(2027, 10, 31, 0, 14, 59), false},
+			{"at the edge", utc(2027, 10, 31, 0, 15, 0), true},
+			{"where an end at the first occurrence would stop it, one second before", utc(2027, 10, 31, 0, 44, 59), true},
+			{"where an end at the first occurrence would stop it", utc(2027, 10, 31, 0, 45, 0), true},
+			{"the repeat of the hour begins", utc(2027, 10, 31, 1, 0, 0), true},
+			{"where a start at the second occurrence would begin, one second before", utc(2027, 10, 31, 1, 14, 59), true},
+			{"where a start at the second occurrence would begin", utc(2027, 10, 31, 1, 15, 0), true},
+			{"the window's last second", utc(2027, 10, 31, 1, 44, 59), true},
+			{"the window's end", utc(2027, 10, 31, 1, 45, 0), false},
+			{"after the hour", utc(2027, 10, 31, 2, 0, 0), false},
+		})
+}
+
+// deadlineDemand is the standing demand the deadline test runs: sat 22:00 to
+// 06:00, 3 kWh, deadline 01:30 (stated at a changed-hour time on the change nights).
+var deadlineDemand = rs.Window{Days: []string{"sat"}, From: "22:00", Until: "06:00", TargetKWh: 3, Deadline: "01:30"}
+
+// deadlineMeter is the meter interval, the tick the decision is taken on.
+const deadlineMeter = 30 * time.Second
+
+// deadlineLead derives how long before its deadline the standing demand on the
+// rig's simulated charger first draws with no surplus (the margin and the time
+// to target), from a control run on a night with no clock change (2027-06-12,
+// London, deadline 01:30 BST = 00:30 UTC), on the same rig and tuning. It
+// returns the lead to the tick.
+func deadlineLead(t *testing.T) time.Duration {
+	t.Helper()
+	start := utc(2027, 6, 12, 20, 0, 0)
+	deadline := utc(2027, 6, 13, 0, 30, 0)
+	r := rs.New(t, rs.Setup{Zone: "Europe/London", Start: start, MeterEvery: deadlineMeter,
+		StandingDemands: []rs.Window{deadlineDemand}})
+	r.SetSurplus(0)
+	for now := start; now.Before(deadline); now = now.Add(deadlineMeter) {
+		r.Run(now.Sub(start) - r.Elapsed())
+		if r.LevelW() > 0 {
+			if now.Equal(start) {
+				t.Fatalf("the control run draws from its start; no lead to derive")
+			}
+			return deadline.Sub(now)
+		}
+	}
+	t.Fatalf("the control run never draws before its deadline")
+	return 0
+}
 
 // REQ-LOCAL-TIME-001.C1 (DEC-WINDOW-EDGE-IN-CHANGED-HOUR): a standing demand's
 // deadline stated at a local time the clock skips or repeats (01:30 on the
@@ -334,13 +384,15 @@ const deadlineLead = 2*time.Hour + 25*time.Minute + 25*time.Second
 // gap in spring (01:00 UTC) and the last occurrence in autumn (01:30 UTC). With
 // no surplus the load first draws from the grid at its latest start, the
 // deadline less the lead. Positive: off just before and on just after that
-// instant. Near-miss: off, in autumn, at the instant the first occurrence would
+// instant. The lead is derived from a control run with a deadline clear of any
+// change. Near-miss: off, in autumn, at the instant the first occurrence would
 // give and, in spring, on at the platform's reading's instant, which is later.
-// Boundary: half a minute either side of the latest start.
+// Boundary: the tick before the latest start is off and the tick at it is on.
 func TestADeadlineInTheChangedHourMeansTheEndOfThatHour(t *testing.T) {
 	if _, err := time.LoadLocation("Europe/London"); err != nil {
 		t.Skip("no zone database")
 	}
+	lead := deadlineLead(t)
 	cases := []struct {
 		name     string
 		start    time.Time
@@ -349,26 +401,25 @@ func TestADeadlineInTheChangedHourMeansTheEndOfThatHour(t *testing.T) {
 	}{
 		{"spring: skipped", utc(2027, 3, 27, 20, 0, 0), utc(2027, 3, 28, 1, 0, 0), func(l time.Time) []edgeProbe {
 			return []edgeProbe{
-				{"just before the latest start", l.Add(-30 * time.Second), false},
-				{"just after the latest start", l.Add(30 * time.Second), true},
+				{"the tick before the latest start", l.Add(-deadlineMeter), false},
+				{"the latest start", l, true},
 				{"before the platform's reading of the latest start", l.Add(15 * time.Minute), true},
 			}
 		}},
 		{"autumn: repeated", utc(2027, 10, 30, 20, 0, 0), utc(2027, 10, 31, 1, 30, 0), func(l time.Time) []edgeProbe {
 			return []edgeProbe{
 				{"before the first occurrence's latest start is reached", l.Add(-30 * time.Minute), false},
-				{"just before the latest start", l.Add(-30 * time.Second), false},
-				{"just after the latest start", l.Add(30 * time.Second), true},
+				{"the tick before the latest start", l.Add(-deadlineMeter), false},
+				{"the latest start", l, true},
 			}
 		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			latest := c.deadline.Add(-deadlineLead)
-			r := rs.New(t, rs.Setup{Zone: "Europe/London", Start: c.start, MeterEvery: 30 * time.Second,
-				StandingDemands: []rs.Window{{Days: []string{"sat"}, From: "22:00", Until: "06:00", TargetKWh: 3, Deadline: "01:30"}}})
+			latest := c.deadline.Add(-lead)
+			r := rs.New(t, rs.Setup{Zone: "Europe/London", Start: c.start, MeterEvery: deadlineMeter,
+				StandingDemands: []rs.Window{deadlineDemand}})
 			r.SetSurplus(0)
-			// The full draw of the demand's 3 kWh on the simulated charger.
 			var probes = c.probes(latest)
 			sort.SliceStable(probes, func(i, j int) bool { return probes[i].at.Before(probes[j].at) })
 			for _, p := range probes {
