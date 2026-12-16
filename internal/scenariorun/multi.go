@@ -46,8 +46,11 @@ type LoadFacts struct {
 	// The load's declared protections: MaxStops stops in StopPeriod, and the
 	// minimum on and off times.
 	MinOn, MinOff time.Duration
-	MaxStops      int
-	StopPeriod    time.Duration
+	// MinOffHold is the system's own hold on an automatic start after a stop,
+	// and FailSafeConfirm how long it allows to confirm the load's fail-safe.
+	MinOffHold, FailSafeConfirm time.Duration
+	MaxStops                    int
+	StopPeriod                  time.Duration
 	// ExcusedStops are the moments a hard limit or a fault required a stop.
 	ExcusedStops []time.Time
 }
@@ -109,8 +112,10 @@ type MultiTrace struct {
 	Start, End time.Time
 	// Interval is the spacing of the ticks. Allow is how long a lower-ranked
 	// load may draw beyond its guaranteed draw while a higher-ranked demand is
-	// unmet and could be served: the configured give-way time and one change
-	// per step (the load's response time and one tick).
+	// unmet and could be served, before the higher-ranked load's own fail-safe
+	// confirmation time (LoadFacts.FailSafeConfirm) is added: the configured
+	// start time twice (REQ-GIVE-WAY-001, REQ-START-SUSTAINED-001) and one
+	// change per step (the load's response time and one tick).
 	Interval, Allow time.Duration
 }
 
@@ -293,7 +298,17 @@ func runMulti(sc scenario.Scenario, from, to time.Duration, tuning map[string]st
 	cfg := inst.CoreConfig(0, site.Reading{}, start)
 	decisionBound := inst.Tuning().DecisionBound
 	tr := &MultiTrace{ID: sc.ID(), Loads: facts, Start: start, Interval: MeterEvery, Commands: map[string][]Command{},
-		Allow: inst.Tuning().StartTime + 2*(cfg.Control.ResponseTime+MeterEvery)}
+		// REQ-GIVE-WAY-001 and REQ-START-SUSTAINED-001: the lower load gives way
+		// after the start time, and the higher load then starts after its own.
+		Allow: 2*inst.Tuning().StartTime + 2*(cfg.Control.ResponseTime+MeterEvery)}
+	for i := range tr.Loads {
+		tr.Loads[i].MinOffHold = inst.Tuning().MinOffHold
+		for _, il := range inst.Loads() {
+			if il.Name == tr.Loads[i].Name {
+				tr.Loads[i].FailSafeConfirm = il.FailSafeConfirmTime
+			}
+		}
+	}
 	rank := 0
 	for i, d := range sc.Demands {
 		if i == 0 || d.Weight == 0 || sc.Demands[i-1].Weight == 0 {

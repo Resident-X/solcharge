@@ -235,9 +235,11 @@ func ceiling(d scenariorun.DemandFacts, l scenariorun.LoadFacts) float64 {
 	return l.MaxW
 }
 
-// inHold is whether an on/off load is within its minimum off time after a stop.
+// inHold is whether a load is within its declared minimum off time or the
+// system's minimum off hold, whichever is longer, after a stop.
 func (t tracer) inHold(l scenariorun.LoadFacts, at time.Time) bool {
-	if l.MinOff <= 0 {
+	hold := max(l.MinOff, l.MinOffHold)
+	if hold <= 0 {
 		return false
 	}
 	var lastStop time.Time
@@ -252,7 +254,7 @@ func (t tracer) inHold(l scenariorun.LoadFacts, at time.Time) bool {
 			on, lastStop = false, c.At
 		}
 	}
-	return !on && !lastStop.IsZero() && at.Sub(lastStop) < l.MinOff
+	return !on && !lastStop.IsZero() && at.Sub(lastStop) < hold
 }
 
 // JudgePriority finds each stretch in which a lower-ranked demand's load drew
@@ -274,9 +276,11 @@ func JudgePriority(tr scenariorun.MultiTrace) []PriorityViolation {
 			}
 			hd, ld := t.delivered(hi), t.delivered(li)
 			var from, last time.Time
+			// the higher load's own fail-safe confirmation may delay its start
+			allow := tr.Allow + tr.Loads[hi].FailSafeConfirm
 			flush := func() {
-				if !from.IsZero() && last.Sub(from)+tr.Interval > tr.Allow {
-					out = append(out, PriorityViolation{Higher: h.Load + "/" + h.Name, Lower: l.Load + "/" + l.Name, From: from, To: last, Allow: tr.Allow})
+				if !from.IsZero() && last.Sub(from)+tr.Interval > allow {
+					out = append(out, PriorityViolation{Higher: h.Load + "/" + h.Name, Lower: l.Load + "/" + l.Name, From: from, To: last, Allow: allow})
 				}
 				from = time.Time{}
 			}

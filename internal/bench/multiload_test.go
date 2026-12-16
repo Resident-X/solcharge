@@ -243,6 +243,53 @@ func TestPriorityVerdictJudgesEachConditionAndTheAllowance(t *testing.T) {
 	}
 }
 
+// SOL-MULTI-LOAD-BENCH-SCENARIOS.C2: the allowance is the sum of the configured
+// waits and the higher load's fail-safe confirmation time, so a stretch just
+// inside it passes and one just beyond it fails; a protection hold that is the
+// declared minimum off time or the system's own minimum off hold excludes the
+// higher load, just inside it and not beyond it; a starvation of 40 minutes
+// fails whatever the allowance.
+func TestPriorityAllowanceAndHoldFollowTheConfiguredWaits(t *testing.T) {
+	// 10 s ticks; Allow 100 s plus a 90 s fail-safe confirmation is 190 s
+	confirm := func(tr *scenariorun.MultiTrace) { tr.Loads[0].FailSafeConfirm = sec(90) }
+	for _, c := range []struct {
+		name string
+		n    int
+		mod  func(*scenariorun.MultiTrace)
+		want int
+	}{
+		{"a stretch exactly the allowance and confirmation time", 19, confirm, 0},
+		{"a stretch one tick beyond it", 20, confirm, 1},
+		{"without the confirmation time the same stretch fails", 19, nil, 1},
+		{"a 40-minute starvation", 240, confirm, 1},
+	} {
+		if got := bench.JudgePriority(priorityTrace(c.n, 5000, 0, 3000, c.mod)); len(got) != c.want {
+			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
+		}
+	}
+	// the heater stopped at 100 s into the run: ticks at 110..: the higher load
+	// is held until the longer of its declared off time and the system's hold
+	for _, c := range []struct {
+		name          string
+		minOff, hold  time.Duration
+		n, wantTicksH int
+		want          int
+	}{
+		{"the system hold outlasts a short declared off time", sec(30), sec(300), 30, 0, 0},
+		{"the declared off time outlasts a short system hold", sec(300), sec(30), 30, 0, 0},
+		{"the hold ends before the stretch does", sec(30), sec(60), 30, 0, 1},
+		{"neither declared", 0, 0, 30, 0, 1},
+	} {
+		tr := priorityTrace(c.n, 5000, 0, 3000, func(tr *scenariorun.MultiTrace) {
+			tr.Loads[0].MinOff, tr.Loads[0].MinOffHold = c.minOff, c.hold
+			tr.Commands["heater"] = cmds(-100, 2000, -50, 0)
+		})
+		if got := bench.JudgePriority(tr); len(got) != c.want {
+			t.Errorf("%s: %d violations %v, want %d", c.name, len(got), got, c.want)
+		}
+	}
+}
+
 // deadlineTrace is a car available for the first four hours of a run of six,
 // one tick a minute, with a deadline demand for target watt-hours by the end of
 // the fourth hour, and the record the run kept, if any.
@@ -449,7 +496,8 @@ func TestGeneratedDaysServeDemandsInPriorityOrder(t *testing.T) {
 	for _, c := range []struct {
 		id       string
 		from, to time.Duration
-	}{{"multi-share-by-weight/1", 10 * time.Hour, 12 * time.Hour}, {"multi-grid-first/1", 10 * time.Hour, 14 * time.Hour}} {
+	}{{"multi-share-by-weight/1", 10 * time.Hour, 12 * time.Hour}, {"multi-grid-first/1", 10 * time.Hour, 14 * time.Hour},
+		{"multi-onoff-protections/1", 9 * time.Hour, 13 * time.Hour}} {
 		if v := bench.JudgePriority(generated(t, c.id, c.from, c.to)); len(v) != 0 {
 			t.Errorf("%s: %v", c.id, v)
 		}
@@ -468,7 +516,7 @@ func TestEveryMultiLoadDayOverAWholeDayHoldsItsVerdicts(t *testing.T) {
 		for _, seed := range []string{"1", "2", "3"} {
 			v := bench.JudgeMulti(generated(t, c.Name+"/"+seed, 0, scenariorun.Day), bench.DefaultConfig())
 			for _, f := range v.Findings {
-				if f.Failed && f.Kind != "priority" {
+				if f.Failed {
 					t.Errorf("%s/%s: %s", c.Name, seed, f.Words)
 				}
 			}
