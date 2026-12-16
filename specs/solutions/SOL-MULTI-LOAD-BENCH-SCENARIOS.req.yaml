@@ -40,8 +40,8 @@ links:
   - target: DEC-BENCHMARK-PRIORITY-VERDICT-JUDGES-SUSTAINED-OUTCOMES
     type: justified-by
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 1b7ceba7106d761c6d46b116e924a6f6e9a43653f537645bf27034b1447fc751
+  confirmer: claude-sonnet-5-5 reviewer
+  fingerprint: bac17a333c3d561ee4974b6351399ffd63912dddc9cbe9d489935a4a636eff3e
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-BENCH-SCENARIOS.C2
