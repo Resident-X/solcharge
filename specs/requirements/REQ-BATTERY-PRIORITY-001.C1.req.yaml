@@ -2,11 +2,11 @@ id: REQ-BATTERY-PRIORITY-001.C1
 type: criterion
 title: Below its threshold the battery is not raided
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  While the battery is below its threshold, no surplus-drawn power of a demand ranked below it is raised into the power the battery is charging from.
+  While the battery is below its threshold, no surplus-drawn power of a demand ranked below it, other than an urgent deadline demand, is raised into the power the battery is charging from.
 links:
   - target: REQ-BATTERY-PRIORITY-001
     type: criterion-of

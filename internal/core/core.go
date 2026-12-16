@@ -308,6 +308,10 @@ const (
 	BindingSharedRank     Binding = "shared-rank"
 	BindingGiveWay        Binding = "waiting-for-give-way"
 	BindingOneChange      Binding = "one-change-per-step"
+	// BindingBattery: the site battery is covering the site's draw and the
+	// standing policy keeps the demand off it, so the load draws only surplus
+	// (REQ-BATTERY-DRAW-001.C4).
+	BindingBattery Binding = "battery-covering-draw"
 )
 
 // Bindings returns the documented binding-constraint set.
@@ -315,7 +319,7 @@ func Bindings() []Binding {
 	return []Binding{BindingStale, BindingUnavailable, BindingNoSustainedSurplus, BindingLatest, BindingHysteresis,
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
 		BindingImportCut, BindingCycling, BindingRequest, BindingScheduledRun, BindingNoDemand, BindingProtection, BindingAlternative, BindingLost,
-		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange}
+		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange, BindingBattery}
 }
 
 // instruction is which kind of instruction a [Command] is.
@@ -1069,7 +1073,10 @@ func (t *tick) advanceWindow(commanded func(time.Time) site.Commands, keep time.
 		}
 		return c
 	}
-	sin.Offer = site.Offer{Charging: cfg.Site.Offered(in.BatteryThreshold, in.Site.SoC, now), GuaranteedW: cfg.guaranteedDraw(in)}
+	// An urgent deadline demand is offered the battery's charging even below
+	// its threshold; no other demand ranked below it is
+	// (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST, REQ-BATTERY-PRIORITY-001.C1).
+	sin.Offer = site.Offer{Charging: cfg.Site.Offered(in.BatteryThreshold, in.Site.SoC, now, in.Standing.Rank, in.Standing.Urgent), GuaranteedW: cfg.guaranteedDraw(in, now)}
 	t.next.Window = site.NextWindow(cfg.Site, t.prev.Window, t.next.Run, sin, in.LoadDraw, cfg.Load.Draw, commanded, keep, now)
 	return t.next.Window
 }
@@ -1548,7 +1555,7 @@ type rule struct {
 func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs, cmdW float64, foundRunning bool, next *State,
 	siteFresh, drawFresh bool, now time.Time) Decision {
 	req, scheduled := effectiveRequest(in)
-	allowanceW := cfg.guaranteedDraw(in)
+	allowanceW := cfg.guaranteedDraw(in, now)
 	fresh := siteFresh && drawFresh
 	kp := k.propose(proposeCtx{in: in, cmdW: cmdW, next: next, siteFresh: siteFresh, drawFresh: drawFresh, now: now})
 	base := kp.base
@@ -1645,6 +1652,9 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	if reqRule.on && reqRule.w == w && fresh && !safety {
 		d.Binding = reqRule.binding
 	}
+	if cfg.batteryHeld(k, in, w, d.Binding, !safety && fresh, now) {
+		d.Binding = bindingOfRule(ruleBatteryHold)
+	}
 
 	// The system's own minimum off hold holds only an automatic start from
 	// surplus alone.
@@ -1652,6 +1662,16 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 		d.Command, d.Binding = commandAt(k, 0, noCeiling), bindingOfRule(ruleMinOffHold)
 	}
 	return d
+}
+
+// batteryHeld reports whether the command is held below what its demand
+// entitles because the battery covers the site's draw
+// (REQ-BATTERY-DRAW-001.C4): that says so, in place of the surplus limit that
+// names the same hold. safeFresh is false when a safety hold names the command
+// or the data is not fresh.
+func (cfg Config) batteryHeld(k controller, in Inputs, w float64, binding Binding, safeFresh bool, now time.Time) bool {
+	return cfg.batteryHolds(in, now) && safeFresh && surplusBound(binding) &&
+		w < math.Min(k.requestLevel(in.AllowanceW), cfg.CeilingW())
 }
 
 // requestRule is the rule an effective request sets: on for any request,
@@ -1679,8 +1699,12 @@ func (cfg Config) holdsMinOff(req Request, cmdW, w, allowanceW float64, next *St
 
 // guaranteedDraw is the load's guaranteed draw on the tick's inputs
 // (DEF-GUARANTEED-DRAW): a forced run's set power, none under a stop request,
-// and otherwise what its demand entitles.
-func (cfg Config) guaranteedDraw(in Inputs) float64 {
+// and otherwise what its demand entitles, except that a demand the standing
+// policy keeps off the battery entitles none while the battery discharges
+// (REQ-BATTERY-DRAW-001.C1): a forced run and an urgent demand are not kept off
+// it (.C3), and a battery whose measurement is stale does not discharge, so the
+// entitlement stays (.C6).
+func (cfg Config) guaranteedDraw(in Inputs, now time.Time) float64 {
 	req, _ := effectiveRequest(in)
 	switch req.Kind {
 	case RequestForced: // DEF-GUARANTEED-DRAW: a forced run's set power
@@ -1688,7 +1712,21 @@ func (cfg Config) guaranteedDraw(in Inputs) float64 {
 	case RequestStop:
 		return 0
 	}
+	if cfg.batteryHolds(in, now) {
+		return 0
+	}
 	return in.AllowanceW
+}
+
+// batteryHolds reports whether the load's demand is kept off a discharging
+// battery on the tick: it entitles grid draw, the policy keeps it off the
+// battery, it is not urgent, and the battery discharges
+// (DEF-BATTERY-DISCHARGING). A forced run, one-off or scheduled, is never held.
+func (cfg Config) batteryHolds(in Inputs, now time.Time) bool {
+	if req, _ := effectiveRequest(in); req.Kind != RequestNone {
+		return false
+	}
+	return in.Standing.KeptOffBattery && !in.Standing.Urgent && in.AllowanceW > 0 && cfg.Site.Discharging(in.Site, now)
 }
 
 // effectiveRequest is the instruction that sets the load's command in place
@@ -1823,8 +1861,8 @@ func (cfg Config) OffLeft(prev State, now time.Time) time.Duration {
 // runs it at on the inputs: the level its kind gives a forced run of it, never
 // above the most it may be commanded to, and none where the guaranteed draw is
 // below its floor. It is what the allocator feeds from surplus first.
-func (cfg Config) GuaranteedLevelW(in Inputs, prev State) float64 {
-	g := cfg.guaranteedDraw(in)
+func (cfg Config) GuaranteedLevelW(in Inputs, prev State, now time.Time) float64 {
+	g := cfg.guaranteedDraw(in, now)
 	if !(g >= cfg.Load.FloorW) || !(g > 0) {
 		return 0
 	}
@@ -1855,4 +1893,11 @@ func HeldForOneChange(cfg Config, d Decision, prev State, by string) Decision {
 	d.Reason = "Another load is changed this step, so this one waits: " + by + " is started or raised first."
 	d.Resume = false
 	return d
+}
+
+// surplusBound reports whether the binding is a limit of the surplus itself,
+// or the cut of import the battery's discharge counts as, the only kinds a
+// battery hold is named in place of.
+func surplusBound(b Binding) bool {
+	return b == BindingNoSustainedSurplus || b == BindingLatest || b == BindingHysteresis || b == BindingImportCut
 }

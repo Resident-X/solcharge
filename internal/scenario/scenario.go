@@ -66,6 +66,22 @@ const (
 	BatteryFixed     BatteryKind = "fixed-charging" // charges at its rate in daylight whatever the site draws, so it never yields
 )
 
+// BatteryPolicy is how the standing policy treats the site battery in a
+// scenario; the empty one states nothing of it.
+type BatteryPolicy string
+
+const (
+	// NoBatteryPolicy: the policy leaves the battery out of the priority list.
+	NoBatteryPolicy BatteryPolicy = ""
+	// SharedRank: the battery shares a rank with the load's demand, equal
+	// weights, below a threshold its state of charge never reaches
+	// (DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY).
+	SharedRank BatteryPolicy = "shared-rank"
+	// KeptOff: the load's minimum-power demand is kept off the battery's
+	// discharge (DEC-BATTERY-DRAW-PER-DEMAND).
+	KeptOff BatteryPolicy = "kept-off"
+)
+
 // FaultTarget is which of the site meter's readings a fault touches.
 type FaultTarget string
 
@@ -95,6 +111,8 @@ type Class struct {
 	FaultTarget FaultTarget
 	Battery     BatteryKind
 	Allowance   Allowance
+	// BatteryPolicy is what the standing policy says of the battery.
+	BatteryPolicy BatteryPolicy
 }
 
 // Classes is every condition class the generator knows, in a fixed order: the
@@ -130,7 +148,11 @@ func Classes() []Class {
 	out = append(out,
 		Class{Name: "battery-no-yield", Sky: Broken, Season: Summer, House: Steady, Battery: BatteryFixed, Allowance: SurplusOnly},
 		Class{Name: "meter-battery-stale", Sky: Clear, Season: Equinox, House: Spiking, Fault: Stale, FaultTarget: BatteryReading,
-			Battery: BatteryFollowing, Allowance: MinimumPower})
+			Battery: BatteryFollowing, Allowance: MinimumPower},
+		Class{Name: "battery-shared-rank", Sky: Clear, Season: Summer, House: Steady, Battery: BatteryFollowing, Allowance: SurplusOnly,
+			BatteryPolicy: SharedRank},
+		Class{Name: "battery-kept-off", Sky: Clear, Season: Equinox, House: Steady, Battery: BatteryFollowing, Allowance: MinimumPower,
+			BatteryPolicy: KeptOff})
 	return out
 }
 
@@ -166,6 +188,8 @@ type Scenario struct {
 	Sky       Sky
 	House     House
 	Allowance Allowance
+	// BatteryPolicy is what the standing policy says of the battery.
+	BatteryPolicy BatteryPolicy
 
 	DayOfYear int
 	SunriseS  int // seconds from the start of the day
@@ -219,7 +243,7 @@ func build(c Class, seed uint64) Scenario {
 		r.s = r.s*31 + uint64(b)
 	}
 	r.next()
-	s := Scenario{Class: c.Name, Seed: seed, Sky: c.Sky, House: c.House, Allowance: c.Allowance}
+	s := Scenario{Class: c.Name, Seed: seed, Sky: c.Sky, House: c.House, Allowance: c.Allowance, BatteryPolicy: c.BatteryPolicy}
 
 	base := map[Season]int{Winter: 355, Equinox: 80, Summer: 172}[c.Season]
 	s.DayOfYear = base + r.between(-7, 7)
@@ -283,6 +307,15 @@ func build(c Class, seed uint64) Scenario {
 		}
 	}
 	s.Visits = visits(r)
+	switch c.BatteryPolicy {
+	case SharedRank:
+		// the load is there for the whole of the sun, so the rank is shared in it
+		s.Visits = []Visit{{ArriveS: s.SunriseS, DepartS: s.SunsetS}}
+	case KeptOff:
+		// the load is there from the sun's first hours through the evening, when
+		// the battery covers the house
+		s.Visits = []Visit{{ArriveS: s.SunriseS, DepartS: 86100}}
+	}
 	return s
 }
 
@@ -380,6 +413,9 @@ func (s Scenario) Canonical() []byte {
 	// of the earlier classes serialises as it always did.
 	if s.BatteryKind == BatteryFixed {
 		line("batterykind", s.BatteryKind)
+	}
+	if s.BatteryPolicy != NoBatteryPolicy {
+		line("batterypolicy", s.BatteryPolicy)
 	}
 	for _, f := range s.Faults {
 		if f.Target != AllReadings {
