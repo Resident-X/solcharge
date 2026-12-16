@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Through the decision boundary in virtual time: with one load lost at a high last command, another load's raise keeps the commanded draws plus the lost load's possible draw within the site hard limit (positive), is allowed with headroom (near-miss), and is judged at exactly the remaining headroom and one watt over (boundary), including with measurements stale; a load whose measurement is not fresh never enlarges another load's raise, with the freshness bound tried from both sides; and a draw the system did not command lowers the surplus offered by its measured amount, with none, a small and an exact-headroom uncommanded draw.
+text: |
+  Through the decision boundary in virtual time, with two loads: (1) with the first load lost at a high last command and inside its fail-safe window, the second load's raise keeps the commanded draws plus the lost load's possible draw within the site hard limit and is refused when the limit lies between the counted and the raised total (positive), is allowed with headroom (near-miss), and is raised at exactly the remaining headroom and refused one watt over (boundary), including with the lost load's measurements stale; (2) a load whose measurement is not fresh never enlarges another load's raise, with a stale reading that overstates its draw, a fresh reading as near-miss, and the freshness bound tried at the bound and one cadence beyond; (3) a draw the system did not command lowers the surplus offered by its measured amount, for a load commanded off and a load under a stop request, with none and a small draw as near-misses and the exact-headroom draw and one watt more as the boundary; and a commanded load drawing above or below its command is counted at its measured draw, with a draw equal to its command as near-miss. Out of scope: counting a lost load after its fail-safe time.
 links:
   - target: SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED
     type: criterion-of

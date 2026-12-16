@@ -3,11 +3,19 @@ type: deliverable
 category: solution
 title: Lost, unmeasured and uncommanded draws are proven by two-load requirement scenarios
 status: active
-version: 1
+version: 2
 text: |
   Proves, from the outside, the control clauses that rest today only on unit tests and need a second load or an uncommanded draw on the site: REQ-LOST-LOAD-001.C2 (the other loads' commanded draws plus a lost load's possible draw stay within the site hard limit, whether or not measurements are available), REQ-NO-OVERSTATED-SURPLUS-001.C1 (a load without a fresh measurement never enlarges another load's raise), and REQ-UNCOMMANDED-DRAW-001.C1 and .C2 (surplus offered falls by the measured draw of a load the system does not command, counted at its measured draw). The work is black-box scenarios on the shared requirement-scenario harness, using its second simulated load, each clause with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
 
   Found by the attestation of OBL-SAFETY-001.C5 and .C8 at the close of the second-load harness build: both are held partial by these clauses alone.
+
+  Settled before the build (readiness):
+  - Placement: reuse the harness; one scenario file per requirement. The lost-load case goes in the existing lost-load scenario file (following its second-load higher-of-command-and-draw case), the unmeasured case in the existing no-overstated-surplus file, and the uncommanded-draw cases in a new file for that requirement. The one harness addition is the lost load's fail-safe time as a scenario parameter, read from the site configuration in the adapter, so a scenario can keep its raise inside the window where a lost load still counts at its last command without a literal.
+  - Lost load: lose the first load at a high level and raise the second; assert the second load's level. Every case is judged inside the lost load's fail-safe window, because the simulated load does not perform its own fail-safe; counting after the fail-safe time is another clause and is not asserted here. Cases: refused when the limit lies between the counted total and the raised total (positive), raised with headroom (near-miss), the counted draws plus the raised level exactly at the limit raised and one watt over refused (boundary). The "measurements stale" variant silences the lost load's meter after its real draw has been pushed above its command, so the stale draw outranks the command.
+  - Unmeasured load: the case must discriminate, so the first load's meter is silenced at a high draw and its real draw then capped lower, making the stale reading overstate the draw; the second load's level must stay within the surplus with the stale load counted at zero. Near-miss: the reading is fresh and the raise uses its draw. Boundary: the reading's age exactly at the configured freshness bound and one metering cadence beyond it.
+  - Uncommanded draw (C1): the drawer is a load that takes no spare surplus. Two positive cases: the second load commanded off draws by itself and the first load's level is asserted; the first load under a stop request draws by itself and the second load's level is asserted. Near-miss: no uncommanded draw, no change; a small draw lowers the offer by that draw to the step resolution. Boundary: a draw equal to the gap between the surplus offered and the other load's current level less the export margin leaves it where it is; one watt more lowers it.
+  - Uncommanded draw (C2): the second load runs at a level and draws above it, or below it; what the first load is offered changes by the difference between measured and commanded draw. Near-miss: a draw exactly at its command changes nothing. No threshold, so no boundary case.
+  - Left to implementation: the case tables and rounding to the step; whether the rise-evidence time fits the fail-safe window at the template values (if not, shorten the window through the scenario's tuning); and a defect the uncommanded-draw case may expose in the offer to the higher-ranked load, fixed in the same change.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
