@@ -40,13 +40,17 @@ func (c *Coverage) Covers(name string, rep load.Report) (bool, string) {
 		return false, "its latest commissioning check did not pass"
 	case r.DeviceType != c.types[name]:
 		return false, "its device type changed since it was commissioned"
+	}
+	// A change to the configuration, or to the profile the load selects, is
+	// known before the device reports its identity, so it is named first.
+	if what := r.Entry.ChangedFrom(c.entries[name]); what != "" {
+		return false, fmt.Sprintf("its configuration changed since it was commissioned: %s", what)
+	}
+	switch {
 	case rep.Identity == "":
 		return false, "its device has not reported its identity yet"
 	case rep.Identity != r.Identity:
 		return false, "its device is not the one that was commissioned"
-	}
-	if what := r.Entry.ChangedFrom(c.entries[name]); what != "" {
-		return false, fmt.Sprintf("its configuration changed since it was commissioned: %s", what)
 	}
 	return true, ""
 }

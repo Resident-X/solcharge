@@ -13,11 +13,14 @@
 package commission
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/device"
 )
 
 // SectionName is the name of the commissioning section of the state file.
@@ -189,6 +192,167 @@ type Entry struct {
 	// Declared is what the device type declares of the load's range and
 	// response.
 	Declared Declared `json:"declared"`
+	// Profile is the content of the device profile the load selects, nil for
+	// a load of a compiled driver. A pass covers what the profile says, so an
+	// edit to it is a change to every load that selects it
+	// (REQ-COMMISSIONING-VALIDITY-001.C2, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+	Profile *Profile `json:"profile,omitempty"`
+}
+
+// Profile is the parsed content of a device profile as one load selects it: its
+// declaration's items, where each value is found, its unit and scale, what each
+// state means, and how the device is commanded and its fail-safe refreshed. It
+// is the content as parsed, so an edit that leaves it unchanged, such as to a
+// comment, does not change it.
+type Profile struct {
+	Name      string `json:"name"`
+	BaseTopic string `json:"base_topic,omitempty"`
+	// Declaration is what the profile's declaration says that an edit may only
+	// tighten; the rest of the declaration and the roles are compared whole.
+	Declaration     ProfileDeclaration `json:"declaration"`
+	Shape           string             `json:"shape"`
+	Unit            string             `json:"unit"`
+	Reports         []string           `json:"reports,omitempty"`
+	ProgressUnit    string             `json:"progress_unit,omitempty"`
+	AlwaysAvailable bool               `json:"always_available,omitempty"`
+	Alternative     bool               `json:"alternative,omitempty"`
+	Variants        []ProfileVariant   `json:"variants,omitempty"`
+	Roles           []ProfileRole      `json:"roles,omitempty"`
+}
+
+// ProfileDeclaration is the part of a profile's declaration whose items may
+// change in the tightening direction without withdrawing a pass: a lower
+// maximum, a higher minimum, a shorter fail-safe time, a lower fail-safe level
+// and longer protections (REQ-COMMISSIONING-VALIDITY-001.C2). A response time
+// or resolution changed in either direction is a change.
+type ProfileDeclaration struct {
+	Min          float64  `json:"min"`
+	Max          float64  `json:"max"`
+	Resolution   float64  `json:"resolution"`
+	ResponseTime Duration `json:"response_time"`
+	FailSafeTime Duration `json:"fail_safe_time"`
+	FailSafeMax  float64  `json:"fail_safe_max"`
+	MinOn        Duration `json:"min_on"`
+	MinOff       Duration `json:"min_off"`
+	MaxStops     int      `json:"max_stops"`
+	StopPeriod   Duration `json:"stop_period"`
+}
+
+// ProfileVariant is one variant of a profile's declaration.
+type ProfileVariant struct {
+	Name     string  `json:"name"`
+	NominalV float64 `json:"nominal_v"`
+	MinV     float64 `json:"min_v"`
+	MaxV     float64 `json:"max_v"`
+}
+
+// ProfileRole is where one value of a profile is found and how it is read or
+// sent.
+type ProfileRole struct {
+	Role       string         `json:"role"`
+	Topic      string         `json:"topic"`
+	Field      string         `json:"field,omitempty"`
+	Unit       string         `json:"unit,omitempty"`
+	Scale      float64        `json:"scale,omitempty"`
+	States     []ProfileState `json:"states,omitempty"`
+	OnPayload  string         `json:"on_payload,omitempty"`
+	OffPayload string         `json:"off_payload,omitempty"`
+	Payload    string         `json:"payload,omitempty"`
+}
+
+// ProfileState is what one payload value of a state role means.
+type ProfileState struct {
+	Value   string `json:"value"`
+	Meaning string `json:"meaning"`
+}
+
+// profileOf is the content of the profile load l selects, nil for a load that
+// selects none.
+func profileOf(l config.Load) *Profile {
+	if l.Profile == "" {
+		return nil
+	}
+	d := l.Declaration
+	p := &Profile{Name: l.Profile, BaseTopic: l.BaseTopic, Shape: string(d.Shape), Unit: string(d.Unit),
+		ProgressUnit: d.ProgressUnit, AlwaysAvailable: d.AlwaysAvailable, Alternative: d.Alternative,
+		Declaration: ProfileDeclaration{Min: d.Min, Max: d.Max, Resolution: d.Resolution, ResponseTime: Duration(d.ResponseTime)}}
+	if f := d.FailSafe; f != nil {
+		p.Declaration.FailSafeTime, p.Declaration.FailSafeMax = Duration(f.After), f.MaxLevel
+	}
+	if pr := d.Protections; pr != nil {
+		p.Declaration.MinOn, p.Declaration.MinOff = Duration(pr.MinOn), Duration(pr.MinOff)
+		p.Declaration.MaxStops, p.Declaration.StopPeriod = pr.MaxStops, Duration(pr.StopPeriod)
+	}
+	for _, rs := range [][]device.Report{d.States, d.Measurements} {
+		for _, r := range rs {
+			p.Reports = append(p.Reports, fmt.Sprintf("%s=%t", r.Name, r.Reported))
+		}
+	}
+	sort.Strings(p.Reports)
+	for _, v := range d.Variants {
+		p.Variants = append(p.Variants, ProfileVariant{Name: v.Name, NominalV: v.NominalV, MinV: v.MinV, MaxV: v.MaxV})
+	}
+	for role, r := range l.Roles {
+		pr := ProfileRole{Role: role, Topic: r.Topic, Field: r.Field, Unit: r.Unit, Scale: r.Scale,
+			OnPayload: r.OnPayload, OffPayload: r.OffPayload, Payload: r.Payload}
+		for v, m := range r.States {
+			pr.States = append(pr.States, ProfileState{Value: v, Meaning: m})
+		}
+		sort.Slice(pr.States, func(i, j int) bool { return pr.States[i].Value < pr.States[j].Value })
+		p.Roles = append(p.Roles, pr)
+	}
+	sort.Slice(p.Roles, func(i, j int) bool { return p.Roles[i].Role < p.Roles[j].Role })
+	return p
+}
+
+// changedTo says, in plain words, what in now is a change from p other than
+// tightening the declaration, or "" where the content is the same, or differs
+// only in the declaration's tightening direction. A profile and none, or one
+// profile and another, is a change.
+func (p *Profile) changedTo(now *Profile) string {
+	const lead = "the device profile it selects changed"
+	switch {
+	case p == nil && now == nil:
+		return ""
+	case p == nil || now == nil:
+		return lead
+	}
+	if what := p.Declaration.loosenedBy(now.Declaration); what != "" {
+		return lead + ": " + what
+	}
+	a, b := *p, *now
+	a.Declaration, b.Declaration = ProfileDeclaration{}, ProfileDeclaration{}
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	if errX != nil || errY != nil || !bytes.Equal(x, y) {
+		return lead
+	}
+	return ""
+}
+
+// loosenedBy says what in now is a change from d other than tightening.
+func (d ProfileDeclaration) loosenedBy(now ProfileDeclaration) string {
+	switch {
+	case now.Max > d.Max:
+		return fmt.Sprintf("its maximum, raised from %g to %g", d.Max, now.Max)
+	case now.Min < d.Min:
+		return fmt.Sprintf("its minimum, lowered from %g to %g", d.Min, now.Min)
+	case now.FailSafeTime > d.FailSafeTime:
+		return fmt.Sprintf("its fail-safe time, lengthened from %s to %s", time.Duration(d.FailSafeTime), time.Duration(now.FailSafeTime))
+	case now.FailSafeMax > d.FailSafeMax:
+		return fmt.Sprintf("its fail-safe level, raised from %g to %g", d.FailSafeMax, now.FailSafeMax)
+	case now.MinOn < d.MinOn:
+		return "its minimum on time, shortened"
+	case now.MinOff < d.MinOff:
+		return "its minimum off time, shortened"
+	case !stopsTighter(Entry{MaxStops: d.MaxStops, StopPeriod: d.StopPeriod}, Entry{MaxStops: now.MaxStops, StopPeriod: now.StopPeriod}):
+		return "its limit on stops, loosened"
+	case now.Resolution != d.Resolution:
+		return fmt.Sprintf("its resolution, changed from %g to %g", d.Resolution, now.Resolution)
+	case now.ResponseTime != d.ResponseTime:
+		return fmt.Sprintf("its response time, changed from %s to %s", time.Duration(d.ResponseTime), time.Duration(now.ResponseTime))
+	}
+	return ""
 }
 
 // Declared is what a device type declares that a check compares against.
@@ -214,6 +378,7 @@ func EntryOf(l config.Load) Entry {
 		ChargePointID: l.ChargePointID, PauseMethod: string(l.PauseMethod),
 		Declared: Declared{Min: l.Declaration.Min, Max: l.Declaration.Max, Resolution: l.Declaration.Resolution,
 			ResponseTime: Duration(l.Declaration.ResponseTime)},
+		Profile: profileOf(l),
 	}
 	if f := l.Declaration.FailSafe; f != nil {
 		e.Declared.FailSafeTime, e.Declared.FailSafeMax = Duration(f.After), f.MaxLevel
@@ -224,10 +389,19 @@ func EntryOf(l config.Load) Entry {
 // ChangedFrom says, in plain words, what in now is a change from e other than
 // tightening, or "" where every field of e is equal in now or changed only in
 // the tightening direction: a lower hard limit, a shorter fail-safe time, a
-// raised floor, and tighter protections. A response time or resolution changed
-// in either direction is a change: it is what the pass saw the device follow. The comparison is always against e, the values at pass
-// time (REQ-COMMISSIONING-VALIDITY-001.C2).
+// raised floor, and tighter protections, and, of what its device type declares,
+// a lower maximum, a higher minimum, a shorter fail-safe time and a lower
+// fail-safe level. A response time or resolution changed in either direction
+// is a change: it is what the pass saw the device follow. So is any change to
+// the content of the device profile the load selects, other than those of its
+// declaration that only tighten it. The comparison is always against e, the
+// values at pass time (REQ-COMMISSIONING-VALIDITY-001.C2).
 func (e Entry) ChangedFrom(now Entry) string {
+	// An edit to the device profile the load selects is a change to the load
+	// whichever item of its entry it moves, so it is named first.
+	if what := e.Profile.changedTo(now.Profile); what != "" {
+		return what
+	}
 	switch {
 	case now.Variant != e.Variant:
 		return "its variant"
@@ -257,8 +431,33 @@ func (e Entry) ChangedFrom(now Entry) string {
 		return "the charge point id it admits"
 	case now.PauseMethod != e.PauseMethod:
 		return "its pause method"
-	case now.Declared != e.Declared:
-		return "what its device type declares"
+	}
+	if what := e.Declared.loosenedBy(now.Declared); what != "" {
+		return what
+	}
+	return ""
+}
+
+// loosenedBy says in plain words what in now is a change from d other than
+// tightening, or "" where every item is equal or changed only in the
+// tightening direction: a lower maximum, a higher minimum, a shorter fail-safe
+// time and a lower fail-safe level tighten. A response time or resolution
+// changed in either direction is a change, as it is what the pass saw the
+// device follow (REQ-COMMISSIONING-VALIDITY-001.C2).
+func (d Declared) loosenedBy(now Declared) string {
+	switch {
+	case now.Max > d.Max:
+		return fmt.Sprintf("what its device type declares: its maximum, raised from %g to %g", d.Max, now.Max)
+	case now.Min < d.Min:
+		return fmt.Sprintf("what its device type declares: its minimum, lowered from %g to %g", d.Min, now.Min)
+	case now.FailSafeTime > d.FailSafeTime:
+		return fmt.Sprintf("what its device type declares: its fail-safe time, lengthened from %s to %s", time.Duration(d.FailSafeTime), time.Duration(now.FailSafeTime))
+	case now.FailSafeMax > d.FailSafeMax:
+		return fmt.Sprintf("what its device type declares: its fail-safe level, raised from %g to %g", d.FailSafeMax, now.FailSafeMax)
+	case now.Resolution != d.Resolution:
+		return fmt.Sprintf("what its device type declares: its resolution, changed from %g to %g", d.Resolution, now.Resolution)
+	case now.ResponseTime != d.ResponseTime:
+		return fmt.Sprintf("what its device type declares: its response time, changed from %s to %s", time.Duration(d.ResponseTime), time.Duration(now.ResponseTime))
 	}
 	return ""
 }

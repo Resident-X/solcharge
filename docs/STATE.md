@@ -145,6 +145,43 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.entry.declared.response_time` | How long after a change its draw may take to follow. |
 | `sections.commissioning.loads.<load>.entry.declared.fail_safe_time` | How soon its fail-safe engages once refreshing stops. |
 | `sections.commissioning.loads.<load>.entry.declared.fail_safe_max` | The most it draws under its fail-safe. |
+| `sections.commissioning.loads.<load>.entry.profile` | The device profile the load selects, as parsed; absent for a load of a compiled driver. A pass covers what the profile says, so an edit to it other than one that only tightens its declaration withdraws the pass of every load that selects it. |
+| `sections.commissioning.loads.<load>.entry.profile.name` | The profile's name. |
+| `sections.commissioning.loads.<load>.entry.profile.base_topic` | The load's base topic, joined in front of each topic the profile gives. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration` | What the profile's declaration says that an edit may only tighten. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.min` | The lowest level it is commanded at. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.max` | The highest level it is commanded at. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.resolution` | The step it resolves a command to. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.response_time` | How long after a change its draw may take to follow. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.fail_safe_time` | How soon its fail-safe engages once refreshing stops. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.fail_safe_max` | The most it draws under its fail-safe. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.min_on` | Its declared minimum on time. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.min_off` | Its declared minimum off time. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.max_stops` | Its declared most stops within `stop_period`; 0 for no limit. |
+| `sections.commissioning.loads.<load>.entry.profile.declaration.stop_period` | The period `max_stops` is counted in. |
+| `sections.commissioning.loads.<load>.entry.profile.shape` | Its control shape. |
+| `sections.commissioning.loads.<load>.entry.profile.unit` | The unit it is commanded in. |
+| `sections.commissioning.loads.<load>.entry.profile.reports` | Each state and measurement its declaration lists, as reported or not. |
+| `sections.commissioning.loads.<load>.entry.profile.progress_unit` | The unit of the progress towards a target it reports, if any. |
+| `sections.commissioning.loads.<load>.entry.profile.always_available` | Whether the load has no sessions. |
+| `sections.commissioning.loads.<load>.entry.profile.alternative` | Whether it has an alternative means of reducing its draw. |
+| `sections.commissioning.loads.<load>.entry.profile.variants` | Its variants. |
+| `sections.commissioning.loads.<load>.entry.profile.variants[].name` | A variant's name. |
+| `sections.commissioning.loads.<load>.entry.profile.variants[].nominal_v` | Its nominal voltage. |
+| `sections.commissioning.loads.<load>.entry.profile.variants[].min_v` | The lowest plausible voltage. |
+| `sections.commissioning.loads.<load>.entry.profile.variants[].max_v` | The highest plausible voltage. |
+| `sections.commissioning.loads.<load>.entry.profile.roles` | Where each value is found and how it is sent, one entry per role. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].role` | The role's name. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].topic` | Its topic, with the base topic in front. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].field` | The field of the payload that holds the value. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].unit` | The unit a measurement is reported in. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].scale` | What a measurement is multiplied by, and a command's level divided by. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].states` | What each payload value of a state role means. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].states[].value` | A payload value. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].states[].meaning` | What it means. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].on_payload` | What commands an on/off device on. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].off_payload` | What commands it off. |
+| `sections.commissioning.loads.<load>.entry.profile.roles[].payload` | What refreshes its fail-safe. |
 | `sections.commissioning.loads.<load>.checked_at` | When the check ended. |
 | `sections.commissioning.loads.<load>.passed` | Whether it passed. Only a passed check covers the load. |
 | `sections.commissioning.loads.<load>.steps` | The steps the check commanded, in order. |
