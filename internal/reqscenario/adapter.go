@@ -104,7 +104,6 @@ type Rig struct {
 	// the load's report; shown and reports what the latest decision gave out.
 	request  core.Request
 	observed core.Observed
-	resumed  []time.Time
 }
 
 // record is what a load's decision step has recorded: the binding of its
@@ -277,8 +276,8 @@ func (s *step) Dropped() { s.check.Dropped() }
 // cadence from the first interval on.
 func New(t *testing.T, s Setup) *Rig { t.Helper(); return newRig(t, t, s) }
 
-// newRig is New with the safety check reporting to tb.
-func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
+// installationText is the installation text the setup describes.
+func installationText(t *testing.T, s Setup) string {
 	t.Helper()
 	text := installation
 	if s.ImportLimitW != "" {
@@ -366,6 +365,13 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	if loc := recordingLocation(t, s.Recording); loc != "" {
 		text += "recording:\n  location: " + strconv.Quote(loc) + "\n"
 	}
+	return text
+}
+
+// newRig is New with the safety check reporting to tb.
+func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
+	t.Helper()
+	text := installationText(t, s)
 	r := &Rig{t: t, tb: tb, setup: s, every: s.MeterEvery, savedCh: make(chan struct{}), start: start}
 	if !s.Start.IsZero() {
 		r.start = s.Start
