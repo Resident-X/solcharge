@@ -169,6 +169,11 @@ func chargers(inst *config.Installation, clk clock.Clock, listen string, log io.
 // nothing in the daemon.
 var publisherMade = func(*ha.Publisher) {}
 
+// loopMade is told the control mode's control loop once it exists, for a test
+// that waits on its writes of the state file (PER-MAINTAINER-001.C2). It does
+// nothing in the daemon.
+var loopMade = func(*loop.Loop) {}
+
 // stopped waits until the control mode is told to stop.
 var stopped = func() {
 	ch := make(chan os.Signal, 1)
@@ -278,6 +283,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	defer stopRecording()
 	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: keptPasses(path, inst, stderr), ConfigFile: path,
 		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen})
+	loopMade(l)
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
 	src.OnArrival(l.Measured)

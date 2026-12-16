@@ -258,12 +258,9 @@ func walkSiteStale(t *testing.T, resumeAfter time.Duration) *staleWalk {
 		r.advance(5 * time.Second)
 		w.last = r.last
 		r.pubOn = false
-		// the ledger as persisted when the stretch begins
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-			if w.before = readLedgerIfAny(r.dir); !w.before.At.Before(w.last.Add(-3 * time.Second)) {
-				break
-			}
-		}
+		// the ledger as persisted when the stretch begins: the rig has held the
+		// clock until every write handed to the state file is on it
+		w.before = readLedgerIfAny(r.dir)
 		r.advance(w.last.Add(resumeAfter).Sub(r.vclk.Now()) - r.step)
 		r.pubOn, r.last = true, time.Time{}
 		r.advance(8 * time.Second)

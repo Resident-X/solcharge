@@ -171,6 +171,30 @@ type relRig struct {
 	drv    *tapped
 	// pub is the artefact's home-automation publisher, once it exists.
 	pub *atomic.Pointer[ha.Publisher]
+	// lp is the artefact's control loop, once it exists.
+	lp *atomic.Pointer[loop.Loop]
+	// links are the broker links the artefact made.
+	links *relLinks
+}
+
+// relLinks are the broker links the artefact made, shared by every copy of
+// one rig.
+type relLinks struct {
+	mu  sync.Mutex
+	all []*relLink
+}
+
+// relLink is one broker link the artefact made: whether a connection of it
+// has been established and handed off to the artefact (its OnConnect has
+// returned), and whether the artefact has closed it.
+type relLink struct {
+	closer
+	up, closed atomic.Bool
+}
+
+func (l *relLink) Close() {
+	l.closed.Store(true)
+	l.closer.Close()
 }
 
 const relHouseW = 400
@@ -190,7 +214,7 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
 	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
@@ -260,15 +284,34 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	wasMade := publisherMade
 	t.Cleanup(func() { publisherMade = wasMade })
 	publisherMade = func(p *ha.Publisher) { r.pub.Store(p) }
+	wasLoop := loopMade
+	t.Cleanup(func() { loopMade = wasLoop })
+	loopMade = func(l *loop.Loop) { r.lp.Store(l) }
 	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
 		tap := r.tap
-		return wasConnect(o, func(m broker.Message) {
+		l := &relLink{}
+		on := o.OnConnect
+		o.OnConnect = func() {
+			if on != nil {
+				on()
+			}
+			l.up.Store(true)
+		}
+		c, err := wasConnect(o, func(m broker.Message) {
 			tap.add(relEvent{kind: "msg", at: r.vclk.Now(), msg: m})
 			handle(m)
 			tap.mu.Lock()
 			tap.handled++
 			tap.mu.Unlock()
 		})
+		if err != nil {
+			return c, err
+		}
+		l.closer = c
+		r.links.mu.Lock()
+		r.links.all = append(r.links.all, l)
+		r.links.mu.Unlock()
+		return l, nil
 	}
 	drivers["ocpp-charger"] = func(inst *config.Installation, clk clock.Clock, listen string, log io.Writer) (map[string]load.Driver, func(), error) {
 		ds, stop, err := wasDrv(inst, clk, listen, log)
@@ -321,15 +364,60 @@ func (r *relRig) framesLanded() bool {
 	return !pending && sent == got
 }
 
+// linkEnding reports whether the charge point's link has ended at the charge
+// point and not yet at the artefact's driver: the artefact has still to see the
+// link go, and a decision taken now would read a link that is already gone
+// (PER-MAINTAINER-001.C2).
+func (r *relRig) linkEnding() bool {
+	if r.drv == nil {
+		return false
+	}
+	t, ok := r.drv.in.(interface {
+		LinkSent() (sent int, pending, up bool)
+	})
+	if !ok {
+		return false // framesLanded names the driver that cannot say
+	}
+	_, _, up := t.LinkSent()
+	_, cpUp := r.cp.LinkReceived()
+	return up && !cpUp
+}
+
+// brokerConnecting reports whether a broker link the artefact made and has not
+// closed has yet to have a connection established and handed off to the
+// artefact: until then nothing the artefact publishes reaches the broker, and
+// the publisher publishes its view again only once it is told of the
+// connection (PER-MAINTAINER-001.C2).
+func (r *relRig) brokerConnecting() bool {
+	r.links.mu.Lock()
+	defer r.links.mu.Unlock()
+	for _, l := range r.links.all {
+		if !l.up.Load() && !l.closed.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+// writePending reports whether the artefact's control loop has handed the
+// state file content that is not yet written to it, so the file may not hold
+// the newest state (PER-MAINTAINER-001.C2).
+func (r *relRig) writePending() bool {
+	l := r.lp.Load()
+	return l != nil && l.WritePending()
+}
+
 // quiet is one look at whether nothing is still on its way or being handled:
 // every count of [relRig.unquiet] is quiet (PER-MAINTAINER-001.C2).
 func (r *relRig) quiet() bool { return len(r.unquiet()) == 0 }
 
 // unquiet is one look at each count the rig waits on, naming every one that
 // is not quiet: the charge point has answered every call it sent, the driver
-// holds no command, every frame the driver wrote has landed, and the
-// publisher has no round pending. Each is a count that moves on an event,
-// never on elapsed time (PER-MAINTAINER-001.C2).
+// holds no command, every frame the driver wrote has landed, a link the charge
+// point dropped has ended at the driver too, the publisher has no round
+// pending, every broker link the artefact made is connected, and nothing handed
+// to the state file is still to be written. Each is a count that moves on an
+// event, never on elapsed time (PER-MAINTAINER-001.C2).
 func (r *relRig) unquiet() []string {
 	var not []string
 	if n := r.cp.Awaiting(); n != 0 {
@@ -341,8 +429,17 @@ func (r *relRig) unquiet() []string {
 	if !r.framesLanded() {
 		not = append(not, "a frame the driver wrote has not landed at the charge point")
 	}
+	if r.linkEnding() {
+		not = append(not, "the link the charge point dropped has not yet ended at the driver")
+	}
 	if !r.viewCaughtUp() {
 		not = append(not, "the home-automation publisher has a round pending")
+	}
+	if r.brokerConnecting() {
+		not = append(not, "a broker link of the artefact's is not yet connected")
+	}
+	if r.writePending() {
+		not = append(not, "the state file has a write pending")
 	}
 	return not
 }
@@ -359,8 +456,11 @@ func (r *relRig) viewCaughtUp() bool {
 // sent is a call the artefact has not yet answered (Awaiting) until the artefact
 // has handled it and written its reply; a frame the artefact sent is counted on
 // the link against what the charge point has handled (framesLanded) and by the
-// driver's calls under way (driverIdle); the publisher's round is counted too
-// (viewCaughtUp). With the charge point not connected the same counts hold for
+// driver's calls under way (driverIdle); a link the charge point dropped is
+// counted until the driver has seen it end (linkEnding); the publisher's round
+// is counted too (viewCaughtUp), as are a broker link still connecting
+// (brokerConnecting) and a write of the state file still pending
+// (writePending). With the charge point not connected the same counts hold for
 // the parties still present. Each count moves on an event, never on elapsed
 // time: success never depends on a time having passed. The yield only gives the
 // goroutines that must move the counts a turn, and the short sleep after many
@@ -607,10 +707,8 @@ func linkDown(down bool) func(*relRig) {
 		r.dial = !down
 		if down {
 			r.cp.DropLink()
-			// the artefact has noticed the link is gone before time moves on
-			for end := time.Now().Add(5 * time.Second); r.drv.in.Report().Available && time.Now().Before(end); {
-				time.Sleep(50 * time.Microsecond)
-			}
+			// the artefact has seen the link go before time moves on
+			r.settle()
 		}
 	}
 }

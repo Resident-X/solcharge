@@ -167,6 +167,9 @@ type Writer struct {
 	wake     chan struct{}
 	done     chan struct{}
 	closed   bool
+	// writing is a write taken from pending and not yet finished, its outcome
+	// told; under mu.
+	writing bool
 }
 
 // NewWriter is a writer of the state file in dir.
@@ -273,6 +276,7 @@ func (w *Writer) run() {
 		w.mu.Lock()
 		f, closed, secs := w.pending, w.closed, w.sections
 		w.pending, w.sections = nil, nil
+		w.writing = f != nil || secs != nil
 		w.mu.Unlock()
 		if f != nil || secs != nil {
 			var err error
@@ -298,6 +302,9 @@ func (w *Writer) run() {
 			if w.onWrite != nil {
 				w.onWrite(err)
 			}
+			w.mu.Lock()
+			w.writing = false
+			w.mu.Unlock()
 			continue
 		}
 		if closed {
@@ -305,6 +312,17 @@ func (w *Writer) run() {
 		}
 		<-w.wake
 	}
+}
+
+// Pending reports whether content has been handed to the writer and is not yet
+// written, its outcome told: the file may not hold the newest content yet. It
+// is a count-only view for a test that moves a virtual clock and must hold it
+// until what the system handed to storage is on it (PER-MAINTAINER-001.C2); it
+// changes nothing the writer does.
+func (w *Writer) Pending() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.pending != nil || w.sections != nil || w.writing
 }
 
 // Close writes whatever is pending, stops the writer, and gives the last

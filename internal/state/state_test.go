@@ -286,3 +286,42 @@ func TestPutSectionByReadFailure(t *testing.T) {
 		})
 	}
 }
+
+// PER-MAINTAINER-001.C2: the writer's pending view counts content from the
+// moment it is handed over until its write has finished and been told, so a
+// test that moves a virtual clock can hold it until the file holds what was
+// handed over; a write that fails is finished too.
+func TestWriterPendingCountsContentUntilItsWriteIsTold(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		entered, release := make(chan struct{}), make(chan struct{})
+		w := newWriter(t.TempDir(), func(dir string, f File) error {
+			close(entered)
+			<-release
+			if fail {
+				return errors.New("storage refused")
+			}
+			return Write(dir, f)
+		})
+		if w.Pending() {
+			t.Fatal("a writer handed nothing has a write pending")
+		}
+		if err := w.PutSection("n", 1); err != nil {
+			t.Fatal(err)
+		}
+		if !w.Pending() {
+			t.Errorf("failing %v: content handed over and not yet written is not pending", fail)
+		}
+		<-entered
+		if !w.Pending() {
+			t.Errorf("failing %v: a write under way is not pending", fail)
+		}
+		close(release)
+		err := w.Close()
+		if w.Pending() {
+			t.Errorf("failing %v: a write that has finished is still pending", fail)
+		}
+		if fail != (err != nil) {
+			t.Errorf("failing %v: the writer gave %v", fail, err)
+		}
+	}
+}

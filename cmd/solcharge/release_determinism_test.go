@@ -216,6 +216,31 @@ func TestReleaseRigAdvancesAtOnceWithNoFrameInTransit(t *testing.T) {
 	}
 }
 
+// PER-MAINTAINER-001.C2: a broker link the artefact made counts as in transit
+// until a connection of it is established and handed off, and the rig's
+// report names that count; a link the artefact closed is not waited for.
+func TestReleaseRigCountsABrokerLinkUntilItIsConnected(t *testing.T) {
+	r := newRelRig(t, shortDay().tuning, shortDay().start)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Fatalf("a rig with nothing made is not quiet: %v", got)
+	}
+	l := &relLink{}
+	r.links.all = append(r.links.all, l)
+	if got := r.unquiet(); len(got) != 1 || !strings.Contains(got[0], "broker link") {
+		t.Errorf("a broker link not yet connected is named %v, want the broker link alone", got)
+	}
+	l.up.Store(true)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Errorf("a connected broker link is still counted: %v", got)
+	}
+	never := &relLink{}
+	never.closed.Store(true)
+	r.links.all = append(r.links.all, never)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Errorf("a broker link the artefact closed before it connected is still counted: %v", got)
+	}
+}
+
 // PER-MAINTAINER-001.C2: a link dropped with a frame held in transit leaves
 // nothing that can still land, so the rig counts as quiet and the clock is
 // not held for ever.
