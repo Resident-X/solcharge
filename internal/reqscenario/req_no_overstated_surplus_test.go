@@ -404,20 +404,21 @@ func TestAnUnmeasuredLoadCannotEnlargeAnotherLoadsRaise(t *testing.T) {
 	})
 	// A reading is fresh while its age is under LoadFreshness (core/site
 	// site.go Bounds.Fresh: age < MaxAge), so at exactly the bound it is
-	// stale. The second's raise follows the reading's age at the decision.
+	// stale. A silenced first load holds the second's raise back on both sides of
+	// the bound, so these cases try the ages and the exact tick is proven by the
+	// single-load freshness scenario (REQ-NO-OVERSTATED-SURPLUS-001.C1).
 	for _, c := range []struct {
 		name  string
 		after time.Duration // the reading's age when the surplus is raised
-		stale bool
 	}{
-		{"near-miss: the reading one cadence inside the bound is still counted", probe.LoadFreshness - cadence, false},
-		{"boundary: the reading exactly at the bound is stale", probe.LoadFreshness, true},
-		{"positive: the reading one cadence beyond the bound is stale", probe.LoadFreshness + cadence, true},
+		{"before the bound: the reading one cadence inside it", probe.LoadFreshness - cadence},
+		{"at the bound: the reading exactly at it is stale", probe.LoadFreshness},
+		{"after the bound: the reading one cadence beyond it", probe.LoadFreshness + cadence},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			before, peak, _ := run(t, true, c.after, long, raised)
-			if c.stale && !within(before, peak) {
-				t.Errorf("second raised from %v W to %v W with the first's reading aged %v, at or past the freshness bound, over the %v W the surplus allows with it counted as zero", before, peak, c.after, zeroBound)
+			if !within(before, peak) {
+				t.Errorf("second raised from %v W to %v W with the first's reading aged %v, over the %v W the surplus allows with it counted as zero", before, peak, c.after, zeroBound)
 			}
 		})
 	}
