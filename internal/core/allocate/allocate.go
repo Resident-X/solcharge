@@ -398,47 +398,63 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 		} else {
 			s = fill(loads, active, lo, hi, rem)
 		}
-		worst, deficit := -1, 0.0
-		for _, i := range active {
-			l := loads[i]
-			if sole && l.starting() {
-				// Reserved whole or not at all, never rounded to a step.
-				if s[i] > 0 && s[i] < l.StartNeedW-1e-9 {
-					if d := l.StartNeedW - s[i]; d > deficit {
-						worst, deficit = i, d
-					}
-				}
-				continue
-			}
-			s[i] = roundDown(s[i], l.StepW)
-			if !l.running() && l.GuaranteedW < l.FloorW && s[i] > 0 && l.GuaranteedW+s[i] < l.FloorW {
-				if d := l.FloorW - l.GuaranteedW - s[i]; d > deficit {
-					worst, deficit = i, d
-				}
-			}
-		}
+		worst := largestStartDeficit(loads, active, s, sole)
 		if worst >= 0 {
 			// This member cannot start on its share: it is left out and the
 			// others share what it would have had.
 			active = removeIdx(active, worst)
 			continue
 		}
-		for _, i := range active {
-			l := loads[i]
-			if sole && l.starting() {
-				if s[i] < l.StartNeedW-1e-9 {
-					s[i] = 0
-				} else {
-					s[i] = l.StartNeedW
-				}
-			} else if !l.running() && l.GuaranteedW < l.FloorW && l.GuaranteedW+s[i] < l.FloorW {
-				s[i] = 0
-			}
-			out[i] = s[i]
-		}
+		settleShares(loads, active, s, sole, out)
 		return out
 	}
 	return out
+}
+
+// largestStartDeficit rounds each member's share in s down to its step and
+// returns the member whose share falls furthest short of what its start needs
+// (the reserved start need for a sole starting load, otherwise its floor), or -1
+// when every member that is to start can (REQ-START-SUSTAINED-001.C3).
+func largestStartDeficit(loads []Load, active []int, s map[int]float64, sole bool) int {
+	worst, deficit := -1, 0.0
+	for _, i := range active {
+		l := loads[i]
+		if sole && l.starting() {
+			// Reserved whole or not at all, never rounded to a step.
+			if s[i] > 0 && s[i] < l.StartNeedW-1e-9 {
+				if d := l.StartNeedW - s[i]; d > deficit {
+					worst, deficit = i, d
+				}
+			}
+			continue
+		}
+		s[i] = roundDown(s[i], l.StepW)
+		if !l.running() && l.GuaranteedW < l.FloorW && s[i] > 0 && l.GuaranteedW+s[i] < l.FloorW {
+			if d := l.FloorW - l.GuaranteedW - s[i]; d > deficit {
+				worst, deficit = i, d
+			}
+		}
+	}
+	return worst
+}
+
+// settleShares writes into out each member's final share: a sole starting load
+// gets its whole start need or nothing, and an off member whose share does not
+// reach its floor gets nothing (OBL-OBJECTIVE-001.C5, REQ-START-SUSTAINED-001.C3).
+func settleShares(loads []Load, active []int, s map[int]float64, sole bool, out map[int]float64) {
+	for _, i := range active {
+		l := loads[i]
+		if sole && l.starting() {
+			if s[i] < l.StartNeedW-1e-9 {
+				s[i] = 0
+			} else {
+				s[i] = l.StartNeedW
+			}
+		} else if !l.running() && l.GuaranteedW < l.FloorW && l.GuaranteedW+s[i] < l.FloorW {
+			s[i] = 0
+		}
+		out[i] = s[i]
+	}
 }
 
 // fill is the weighted split of rem within [lo, hi] per member: the share of
