@@ -4,13 +4,15 @@ category: task
 title: A message-broker device is configured and commissioned without a code change
 status: active
 level: task
-version: 3
+version: 4
 text: |
   Let a site connect a device through the device's own interface as it comes, without a code change, while keeping the guarantee that nothing is controlled until it is proven to behave as described. A device profile maps what the device publishes onto the system's roles, and commissioning checks every mapped value and proposes corrections the installer adopts in one step.
 rationale: |
   A device profile carries its device type's declaration, including its device protections (REQ-DEVICE-DECLARATION-001). This task brings the first profile-described devices, so it targets REQ-DEVICE-DECLARATION-001.C1 beside TSK-RUNNING-SYSTEM, which proves it for compiled drivers: the declaration check is not attested until it also holds for profiles.
 
-  Intent for profile-described appliances that can short-cycle (the release's water heater is the example): when the appliance's own controller does not protect it, the minimum on and off times its profile declares are its only protection against solar-driven cycling, and a profile without them is refused (REQ-DEVICE-PROFILE-001.C3). Whether the water heater's factory controller holds its own compressor restart delay is not documented; it is confirmed on the real unit before the site trial relies on the profile alone, and a missing delay is no reason to omit the declared times.
+  The task proves both control shapes through profiles, against the release's synthetic example profile and the simulated device it drives (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES); no real device's profile is part of it.
+
+  Intent for profile-described appliances that can short-cycle (a heat pump water heater is the example): when the appliance's own controller does not protect it, the minimum on and off times its profile declares are its only protection against solar-driven cycling, and a profile without them is refused (REQ-DEVICE-PROFILE-001.C3). Whether an appliance's own controller holds a restart delay is often undocumented; it is confirmed on the real unit before a site relies on the profile alone, and a missing delay is no reason to omit the declared times.
 links:
   - target: DEL-MULTI-LOAD.C2
     type: derives-from
@@ -59,4 +61,6 @@ links:
   - target: REQ-LINK-ESTABLISHMENT-001.C4
     type: targets
   - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: targets
+  - target: REQ-COMMISSIONING-ADOPT-001.C3
     type: targets

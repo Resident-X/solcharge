@@ -1,0 +1,12 @@
+id: REQ-COMMISSIONING-ADOPT-001.C3
+type: criterion
+title: A proposal made against an earlier configuration is refused
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A proposal made against a version of the installation configuration other than the one in force when its adoption is asked for is refused, with the reason naming that the configuration has changed since the proposal was made, and the configuration is left unchanged.
+links:
+  - target: REQ-COMMISSIONING-ADOPT-001
+    type: criterion-of

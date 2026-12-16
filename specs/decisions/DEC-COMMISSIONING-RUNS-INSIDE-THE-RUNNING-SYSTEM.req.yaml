@@ -1,0 +1,39 @@
+id: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
+type: decision
+category: tactical
+title: Commissioning one load runs inside the running system through a local installer-only channel while the other loads stay controlled
+status: active
+version: 1
+decided_by: david
+text: |
+  Commissioning a load runs inside the running system, not as a separate program that needs control stopped. The installer starts a check for one load through a local control channel of the running system; while it runs, that load is commanded only by the check, through the one command gate and within its hard limits and the site's limits, and every other load stays under control with the checked load's draw counted like any other. A check whose sweep the limits cut short passes as DEC-LIMIT-CUT-SWEEP-STILL-PASSES says, and the system finishes the unreached part of the range later, when headroom allows, without the installer starting it again.
+
+  The channel is local to the host and admits only a caller with the installer's access to the installation, for example a socket whose permissions admit only that user; the commissioning command-line command is a client of it. It is never reachable through the message broker or the home-automation interface, for the same reason adoption is not (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION). Results and proposals are written to the state record as before.
+rationale: |
+  ## Context
+  Commissioning first shipped as a standalone command run while control was stopped, which suited one load. With several loads, stopping control to check one disturbs the others, against JRN-CONFIGURE-SITE-001.C7, and a check cut short by headroom needs a later window that a one-off command cannot wait for. The owner settled this on 2026-12-16, before device onboarding.
+  ## Trade-offs
+  Running inside the system needs a local channel and a way to hand one load to the check while the others continue; against that, the check sees the site as it really runs, the other loads are not disturbed, and the unreached range is finished without the installer returning. A separate program would need its own copy of the site's limits and would race the running system for the same device.
+  ## Reversibility
+  Moderate: the check logic is the same either way; only how it is started and where it runs changes.
+  ## Consequences
+  The control channel is installer-only and local; the exact transport is a design choice within that bound. This does not conflict with DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE: simulation mode still commissions each simulated device itself at start, and the commission command still never starts a simulator; it checks whatever device the load's configuration binds. A load's plausible rate of progress, which the check judges reported progress against (REQ-COMMISSIONING-CHECK-001.C9), is a per-load safety value with no default (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+options_considered:
+  - option: Commission one load inside the running system through a local, installer-only control channel, the other loads staying controlled
+    reason_rejected: ""
+  - option: A standalone commission command run while control is stopped
+    reason_rejected: Stops every load to check one, and cannot finish a range cut short by headroom later.
+  - option: A standalone command run beside the running system
+    reason_rejected: Two programs would command the same device and each need the site's limits.
+  - option: Start a check through the home-automation interface
+    reason_rejected: That interface carries household authority, not installer authority.
+chosen: Commission one load inside the running system through a local, installer-only control channel, the other loads staying controlled
+links:
+  - target: JRN-CONFIGURE-SITE-001.C7
+    type: addresses
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: addresses
+  - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: addresses
+  - target: DEC-LIMIT-CUT-SWEEP-STILL-PASSES
+    type: addresses

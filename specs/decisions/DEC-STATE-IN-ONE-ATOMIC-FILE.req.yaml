@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Persistent state lives in one atomically written state file, apart from the configuration
 status: active
-version: 2
+version: 3
 decided_by: david
 text: |
   What the system keeps across restarts (commissioning passes, energy totals and records, what it has learned about each load) lives in one state file in a configured state directory, separate from the installation configuration. Writes replace the file atomically and run off the decision path, so deciding never waits on storage. A missing or unreadable state file starts the system from empty state: every load is unconfirmed and neither started nor raised until commissioned again, and the fault is reported.
@@ -21,7 +21,7 @@ rationale: |
   Moderate: the file carries a schema version, so a later move to another store is a one-off migration.
 
   ## Consequences
-  Configuration is never written at run time except by an adopted commissioning proposal. Every writer of persistent state uses the one store.
+  Configuration is never written at run time except by an adopted commissioning proposal, through the one adoption path (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH); that write also replaces the file atomically and keeps a backup of the previous configuration. Commissioning proposals awaiting adoption are kept in the state file. Every writer of persistent state uses the one store.
 options_considered:
   - option: One atomically written state file
     reason_rejected: ""
