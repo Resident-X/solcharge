@@ -1,0 +1,18 @@
+id: EVD-SOL-MULTI-LOAD-BENCH-SCENARIOS-C5-TEST
+type: evidence
+title: test evidence for SOL-MULTI-LOAD-BENCH-SCENARIOS.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-16T08:42:32.443069Z"
+artifact:
+  kind: external
+  references:
+    - internal/bench/multiload_test.go::TestMultiLoadReportStatesVerdictAndCauses,TestEveryMultiLoadDayOverAWholeDayHoldsItsVerdicts
+    - internal/tools/bench/main_test.go::TestMultiLoadVerdictIsPrintedInPlainWordsAfterTheScores
+  artifact_version: 43a6f59d48ae159e75a10361f9814759f71b4902
+attested_by: crun-861f901ec3ed2c9b
+links:
+  - target: SOL-MULTI-LOAD-BENCH-SCENARIOS.C5
+    type: satisfies
