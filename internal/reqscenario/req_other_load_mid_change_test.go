@@ -47,6 +47,9 @@ func (p pair) after(s side, t0 time.Duration) []time.Duration {
 // control is the span between control steps in these runs.
 const control = 10 * time.Second
 
+// raiseW is the rise in surplus raiseRun steps by.
+const raiseW = 1500
+
 // startRun holds other at its level by its own cap, steps the surplus to leave
 // obs room to start once it has persisted, and lifts other's cap after lift so
 // its command rises at a moment the case chooses (never when lift is
@@ -96,7 +99,7 @@ func raiseRun(t *testing.T, mirrored bool, lift time.Duration) (otherChange, obs
 	r, p, q := pr.r, pr.obs.Params(), pr.other.Params()
 	r.SetSurplus(q.MaxW + p.FloorW + 400)
 	r.Run(10 * time.Minute)
-	r.SetSurplus(q.MaxW + p.FloorW + 400 + 1500)
+	r.SetSurplus(q.MaxW + p.FloorW + 400 + raiseW)
 	t0 := r.Elapsed()
 	if lift >= 0 {
 		r.Run(lift)
@@ -111,6 +114,13 @@ func raiseRun(t *testing.T, mirrored bool, lift time.Duration) (otherChange, obs
 		t.Fatalf("the load behind was never commanded after the surplus step")
 	}
 	return otherChange, cs[len(cs)-1]
+}
+
+// measured is d rounded up to the next measurement: the program acts on
+// evidence only at a control step, so evidence that takes d completes at the
+// first step at or after d.
+func measured(d time.Duration) time.Duration {
+	return (d + control - 1) / control * control
 }
 
 // clearAfter is the first measurement strictly after the other's response time
@@ -131,7 +141,13 @@ func clearAfter(change, resp time.Duration) time.Duration {
 func TestASiteReadingAnotherLoadWasMidChangeAtStartsNoLoad(t *testing.T) {
 	for _, mirrored := range []bool{false, true} {
 		who := map[bool]string{false: "the second changing, the first starting", true: "the first changing, the second starting"}[mirrored]
-		startTime := newPair(t, mirrored).obs.Params().StartTime
+		obsP := newPair(t, mirrored).obs.Params()
+		startTime := obsP.StartTime
+		// With nothing mid-change the load behind starts one control step to
+		// the first measurement of the run, the start time after it, and the
+		// evidence a rise of its floor plus the start margin needs, met at a
+		// measurement (the run settles the load ahead first).
+		nearMissStart := control + startTime + measured(obsP.RiseEvidence(obsP.FloorW+400))
 		resp := newPair(t, mirrored).other.Params().ResponseTime
 		for _, c := range []struct {
 			name string
@@ -156,7 +172,7 @@ func TestASiteReadingAnotherLoadWasMidChangeAtStartsNoLoad(t *testing.T) {
 			if change != 0 {
 				t.Fatalf("the other changed at %v, want it held", change)
 			}
-			if want := 150 * time.Second; start != want {
+			if want := nearMissStart; start != want {
 				t.Errorf("the load behind started at %v, want %v: the time it starts with the check removed, as nothing is mid-change to wait for", start, want)
 			}
 		})
@@ -172,10 +188,13 @@ func TestASiteReadingAnotherLoadWasMidChangeAtStartsNoLoad(t *testing.T) {
 // the raise where it was without the check (near-miss). Each load is shown
 // observing the other.
 func TestASiteReadingAnotherLoadWasMidChangeAtRaisesNoLoad(t *testing.T) {
-	const evidence = 20 * time.Second // what the raise here waits on after the reading that opens it
 	for _, mirrored := range []bool{false, true} {
 		who := map[bool]string{false: "the second changing, the first raised", true: "the first changing, the second raised"}[mirrored]
 		resp := newPair(t, mirrored).other.Params().ResponseTime
+		// What the raise here waits on after the reading that opens it: the evidence
+		// a rise of raiseW needs (the tuning's evidence per watt, bounded by its
+		// minimum and full evidence, as Params gives it), met at a measurement.
+		evidence := measured(newPair(t, mirrored).obs.Params().RiseEvidence(raiseW))
 		for _, c := range []struct {
 			name string
 			lift time.Duration
@@ -197,7 +216,7 @@ func TestASiteReadingAnotherLoadWasMidChangeAtRaisesNoLoad(t *testing.T) {
 			if change != 0 {
 				t.Fatalf("the other changed at %v, want it held", change)
 			}
-			if want := 30 * time.Second; raise != want {
+			if want := control + evidence; raise != want {
 				t.Errorf("the load behind was raised at %v, want %v: nothing mid-change to wait for", raise, want)
 			}
 		})
