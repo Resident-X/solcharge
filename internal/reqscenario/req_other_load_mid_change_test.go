@@ -19,6 +19,8 @@ type side interface {
 	Changes() []rs.Delivery
 	Params() rs.Params
 	claimer
+	DrawW() float64
+	Ignore(float64)
 }
 
 // pair is the two-load rig with one load ranked ahead (other) and the other
@@ -62,6 +64,14 @@ const raiseW = 1500
 // and obs started.
 func startRun(t *testing.T, mirrored bool, lift time.Duration) (otherChange, obsStart time.Duration) {
 	t.Helper()
+	return startRunWith(t, mirrored, lift, 0)
+}
+
+// startRunWith is startRun with the load ahead following late when lateFor is
+// positive: until lateFor after the lift its draw stays at what it was before,
+// whatever its command, and only then follows.
+func startRunWith(t *testing.T, mirrored bool, lift, lateFor time.Duration) (otherChange, obsStart time.Duration) {
+	t.Helper()
 	pr := newPair(t, mirrored)
 	r, p, q := pr.r, pr.obs.Params(), pr.other.Params()
 	if lift < 0 {
@@ -78,7 +88,25 @@ func startRun(t *testing.T, mirrored bool, lift time.Duration) (otherChange, obs
 	t0 := r.Elapsed()
 	if lift >= 0 {
 		r.Run(lift)
+		if lateFor > 0 {
+			pr.other.Ignore(pr.other.LevelW())
+		}
 		pr.other.Cap(100000)
+		if lateFor > 0 {
+			r.Run(lateFor)
+			if pr.other.DrawW() >= pr.other.LevelW() {
+				t.Fatalf("the load ahead draws %v W at a command of %v W after %v: it was meant to be late following", pr.other.DrawW(), pr.other.LevelW(), lateFor)
+			}
+			// Late means past its response time yet still short of being
+			// offered less: its command has not been lowered since the lift.
+			if lateFor <= q.ResponseTime {
+				t.Fatalf("the late following lasts %v, not past the response time %v", lateFor, q.ResponseTime)
+			}
+			if at, cut := reductionAfter(r, pr.other, t0+lift); cut {
+				t.Fatalf("the load ahead was offered less %v after its lift, within the %v it was meant to follow late", at, lateFor)
+			}
+			pr.other.Ignore(0)
+		}
 	}
 	r.Run(5 * time.Minute)
 	if cs := pr.after(pr.other, t0); len(cs) > 0 {
@@ -399,4 +427,216 @@ func TestAReadingALoadUnderCheckWasMidChangeAtRaisesNoLoad(t *testing.T) {
 			}
 		})
 	}
+}
+
+// cutSetup settles obs at its maximum beside other held down by its own cap,
+// then lifts the cap so other climbs to its maximum. It returns the pair and
+// when, after the lift, other's last change falls (the cap is lifted at the
+// returned run's start, t0).
+func cutSetup(t *testing.T, mirrored bool) (pr pair, t0 time.Duration) {
+	t.Helper()
+	pr = newPair(t, mirrored)
+	r, p, q := pr.r, pr.obs.Params(), pr.other.Params()
+	r.SetSurplus(q.MaxW + p.MaxW + 500)
+	pr.other.Cap(2500)
+	r.Run(10 * time.Minute)
+	t0 = r.Elapsed()
+	pr.other.Cap(100000)
+	return pr, t0
+}
+
+// otherLastChange is when, after t0, other last changed in a run of cutSetup
+// with nothing else done.
+func otherLastChange(t *testing.T, mirrored bool) time.Duration {
+	t.Helper()
+	pr, t0 := cutSetup(t, mirrored)
+	pr.r.Run(3 * time.Minute)
+	cs := pr.after(pr.other, t0)
+	if len(cs) == 0 {
+		t.Fatalf("the load ahead never changed after its cap was lifted")
+	}
+	return cs[len(cs)-1]
+}
+
+// reductionAfter is when, after from (a time since the rig's epoch), s was
+// first commanded below the level it held, and whether it was.
+func reductionAfter(r *rs.Rig, s side, from time.Duration) (time.Duration, bool) {
+	cs := s.Changes()
+	for i := 1; i < len(cs); i++ {
+		if at := cs[i].At.Sub(r.Epoch()); at >= from && cs[i].W < cs[i-1].W {
+			return at - from, true
+		}
+	}
+	return 0, false
+}
+
+// cutRun has import of importW arrive at the site measurement `at` after the
+// lift (the measurement grid is the control step) and returns how long after
+// that arrival the load behind (obs) was first commanded lower. settle waits
+// that long after the load ahead's last change before anything arrives, so the
+// load ahead is settled; zero runs to `at` as given.
+func cutRun(t *testing.T, mirrored bool, at time.Duration, importW float64, settle bool) (time.Duration, bool) {
+	d, ok, _ := cutRunMid(t, mirrored, at, importW, settle)
+	return d, ok
+}
+
+// cutRunMid is cutRun that also reports whether the load ahead was mid-change
+// at the measurement the import arrives at: its last change before the import
+// arrived is within its response time of that measurement (the end included,
+// as the program counts it).
+func cutRunMid(t *testing.T, mirrored bool, at time.Duration, importW float64, settle bool) (time.Duration, bool, bool) {
+	t.Helper()
+	pr, t0 := cutSetup(t, mirrored)
+	r := pr.r
+	if settle {
+		r.Run(at)
+		at = 3 * time.Minute
+	}
+	arrive := t0 + at - time.Second
+	r.Run(arrive - r.Elapsed())
+	mid := false
+	if cs := pr.after(pr.other, t0); len(cs) > 0 {
+		last := cs[len(cs)-1]
+		mid = last <= arrive-t0 && at-last <= pr.other.Params().ResponseTime
+	}
+	r.SetSurplus(pr.obs.DrawW() + pr.other.DrawW() - importW)
+	r.Run(time.Minute)
+	d, ok := reductionAfter(r, pr.obs, arrive)
+	return d, ok, mid
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C2: through the running program on two loads
+// in virtual time, a site import measured while another load is mid-change
+// still lets the load behind be cut, as it is with that load settled: the cut
+// comes no later than the twin's and the twin's cut is real (positive); with no
+// import nothing is cut (near-miss); one watt of import is cut, and so is
+// import arriving at the measurement exactly at the end of the other load's
+// response time (still mid-change as the program counts it) and one control
+// step after it (boundary). A cut is judged on import alone, so the window
+// does not change it. Each load is shown observing the other.
+func TestACutGoesAheadWhileAnotherLoadIsMidChange(t *testing.T) {
+	for _, mirrored := range []bool{false, true} {
+		who := map[bool]string{false: "the second changing, the first cut", true: "the first changing, the second cut"}[mirrored]
+		resp := newPair(t, mirrored).other.Params().ResponseTime
+		change := otherLastChange(t, mirrored)
+		end := change + resp
+		for _, c := range []struct {
+			name    string
+			at      time.Duration // the measurement the import arrives at, after the lift
+			importW float64
+		}{
+			{"positive: import at the measurement exactly at the end of the response time", end, 345},
+			{"boundary: one watt at the end of the response time", end, 1},
+			{"boundary: import one control step after the end of the response time", end + control, 345},
+			{"boundary: one watt one control step after the end of the response time", end + control, 1},
+		} {
+			t.Run(who+"/"+c.name, func(t *testing.T) {
+				twin, ok := cutRun(t, mirrored, c.at, c.importW, true)
+				if !ok {
+					t.Fatalf("import over a settled load was not cut")
+				}
+				got, ok, mid := cutRunMid(t, mirrored, c.at, c.importW, false)
+				if c.at == end && !mid {
+					t.Fatalf("the load ahead was not mid-change at the import's measurement (its last change at %v, response time %v): the case does not show the cut going ahead while mid-change", change, resp)
+				}
+				if !ok || got > twin {
+					t.Errorf("first cut %v after the import (%v) with the other mid-change, want one no later than the settled twin's %v", got, ok, twin)
+				}
+			})
+		}
+		for _, c := range []struct {
+			name string
+			at   time.Duration
+		}{
+			{"at the end of the response time", end},
+			{"one control step after the end of the response time", end + control},
+		} {
+			t.Run(who+"/near-miss: no import "+c.name, func(t *testing.T) {
+				if got, ok := cutRun(t, mirrored, c.at, 0, false); ok {
+					t.Errorf("the load behind was cut %v after the measurement with no import", got)
+				}
+			})
+		}
+	}
+}
+
+// lateFor is how long after its cap is lifted a load that follows late goes on
+// drawing what it drew before: well past its response time, short of the time
+// it can draw under its command before it is offered less.
+const lateFor = 30 * time.Second
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C2: through the running program, the window in
+// which a site measurement justifies no start of another load ends at the
+// first measurement strictly after the changing load's response time whether
+// that load follows its change early (its draw reaches its command inside the
+// response time) or late (it has not by then, and is treated as not
+// following): the start waits through the measurements inside the window
+// (refused) and is taken on the first measurement after (positive); a
+// measurement exactly at the end of the response time is still inside it and
+// one a control step later is not (boundary); another load that never changes
+// leaves the start where it is without the check (near-miss). Each load is
+// shown observing the other.
+func TestTheWindowOfAnotherLoadsChangeEndsAtItsResponseTimeEarlyOrLate(t *testing.T) {
+	for _, mirrored := range []bool{false, true} {
+		pr := newPair(t, mirrored)
+		resp, startTime := pr.other.Params().ResponseTime, pr.obs.Params().StartTime
+		for _, mode := range []struct {
+			name string
+			late time.Duration // zero: follows early, at once
+		}{{"early", 0}, {"late", lateFor}} {
+			who := map[bool]string{false: "the second changing, the first starting", true: "the first changing, the second starting"}[mirrored] + "/" + mode.name
+			for _, c := range []struct {
+				name   string
+				lift   time.Duration
+				exact  bool // a measurement falls exactly at the end of the response time
+				inside bool // a measurement falls inside the window, the end included
+			}{
+				{"positive: the reading is the first after the response time", 135 * time.Second, false, false},
+				{"boundary: the reading is exactly at the end of the response time", 137500 * time.Millisecond, true, true},
+				{"boundary: a control step after the end of the response time", 145 * time.Second, false, false},
+				{"refused: the reading is inside the response time", 140 * time.Second, false, true},
+			} {
+				t.Run(who+"/"+c.name, func(t *testing.T) {
+					change, start := startRunWith(t, mirrored, c.lift, mode.late)
+					end := change + resp
+					first := clearAfter(change, resp)
+					if c.exact && end%control != 0 {
+						t.Fatalf("the response time ends at %v, off the measurement grid: no measurement falls exactly at its end", end)
+					}
+					if c.exact && first != end+control {
+						t.Errorf("the first measurement after the window is %v, want one control step after its end %v", first, end)
+					}
+					if c.inside {
+						// A measurement at or before the end, after the change,
+						// is still inside the window and must not open a start.
+						in := (change/control + 1) * control
+						if in > end {
+							t.Fatalf("no measurement falls inside the window (%v, %v]", change, end)
+						}
+						if start-startTime < first {
+							t.Errorf("the load behind started at %v, before the first measurement after the window (%v) plus the start time", start, first)
+						}
+					}
+					want := first + startTime
+					if start != want {
+						t.Errorf("the load behind started at %v, want %v: on the first reading after the other's response time (changed at %v, ending %v) plus the start time %v", start, want, change, change+resp, startTime)
+					}
+				})
+			}
+		}
+		t.Run(who(mirrored)+"/near-miss: the other changed long before", func(t *testing.T) {
+			change, start := startRun(t, mirrored, -1)
+			if change != 0 {
+				t.Fatalf("the other changed at %v, want it held", change)
+			}
+			want := control + startTime + measured(pr.obs.Params().RiseEvidence(pr.obs.Params().FloorW+400))
+			if start != want {
+				t.Errorf("the load behind started at %v, want %v: nothing mid-change to wait for", start, want)
+			}
+		})
+	}
+}
+
+func who(mirrored bool) string {
+	return map[bool]string{false: "the second changing, the first starting", true: "the first changing, the second starting"}[mirrored]
 }
