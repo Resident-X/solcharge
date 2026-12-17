@@ -1,0 +1,25 @@
+id: SOL-MAINT-WALK-FAULTED-LOAD-ALERT
+type: deliverable
+category: solution
+title: A faulted load's alert shows on its home-automation device while the fault holds and clears with it, shown by a whole-program walk
+status: active
+version: 1
+text: |
+  Proves the "reported" clause of JRN-CONFIGURE-SITE-001.C3 for a load that fails, by walking it: the whole program runs with two configured loads against simulated devices over a test broker, one load reports a fault while its link stays up, and the walk shows the fault presented as an alert on that load's home-automation device while the fault holds and gone once it clears, with the load not shown as unavailable and the other load's device unaffected. Near-miss: a fault reading that is clear raises no alert. Boundary: the alert is present at the decision at which the fault is reported and absent once the fault has cleared. No new behaviour beyond what the home-automation alerts are delivered with; a walk that exposes a defect is fixed in the same change.
+
+  Split from the walk of a faulted load that is stopped and left, because the shipped program publishes a load's fault on no surface yet and the alert is delivered under the home-automation task.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: JRN-CONFIGURE-SITE-001.C3
+    type: targets
+  - target: TSK-HOME-AUTOMATION
+    type: depends-on
