@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T08:30:09.847868Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/profile_household_test.go::TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart,TestOnlyAnOnOffProfileLoadThatReportsSatisfiedIsOfferedTheControl
+  artifact_version: f967ad208ff03da429d9af7303dccf14d957ead6
+attested_by: crun-73ff503709e8c9bf
+links:
+  - target: SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS.C1
+    type: satisfies
