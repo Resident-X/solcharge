@@ -92,6 +92,14 @@ func startRunWith(t *testing.T, mirrored bool, lift, lateFor time.Duration) (oth
 			if pr.other.DrawW() >= pr.other.LevelW() {
 				t.Fatalf("the load ahead draws %v W at a command of %v W after %v: it was meant to be late following", pr.other.DrawW(), pr.other.LevelW(), lateFor)
 			}
+			// Late means past its response time yet still short of being
+			// offered less: its command has not been lowered since the lift.
+			if lateFor <= q.ResponseTime {
+				t.Fatalf("the late following lasts %v, not past the response time %v", lateFor, q.ResponseTime)
+			}
+			if at, cut := reductionAfter(r, pr.other, t0+lift); cut {
+				t.Fatalf("the load ahead was offered less %v after its lift, within the %v it was meant to follow late", at, lateFor)
+			}
 			pr.other.Ignore(0)
 		}
 	}
@@ -310,6 +318,15 @@ func reductionAfter(r *rs.Rig, s side, from time.Duration) (time.Duration, bool)
 // that long after the load ahead's last change before anything arrives, so the
 // load ahead is settled; zero runs to `at` as given.
 func cutRun(t *testing.T, mirrored bool, at time.Duration, importW float64, settle bool) (time.Duration, bool) {
+	d, ok, _ := cutRunMid(t, mirrored, at, importW, settle)
+	return d, ok
+}
+
+// cutRunMid is cutRun that also reports whether the load ahead was mid-change
+// at the measurement the import arrives at: its last change before the import
+// arrived is within its response time of that measurement (the end included,
+// as the program counts it).
+func cutRunMid(t *testing.T, mirrored bool, at time.Duration, importW float64, settle bool) (time.Duration, bool, bool) {
 	t.Helper()
 	pr, t0 := cutSetup(t, mirrored)
 	r := pr.r
@@ -319,9 +336,15 @@ func cutRun(t *testing.T, mirrored bool, at time.Duration, importW float64, sett
 	}
 	arrive := t0 + at - time.Second
 	r.Run(arrive - r.Elapsed())
+	mid := false
+	if cs := pr.after(pr.other, t0); len(cs) > 0 {
+		last := cs[len(cs)-1]
+		mid = last <= arrive-t0 && at-last <= pr.other.Params().ResponseTime
+	}
 	r.SetSurplus(pr.obs.DrawW() + pr.other.DrawW() - importW)
 	r.Run(time.Minute)
-	return reductionAfter(r, pr.obs, arrive)
+	d, ok := reductionAfter(r, pr.obs, arrive)
+	return d, ok, mid
 }
 
 // REQ-NO-OVERSTATED-SURPLUS-001.C2: through the running program on two loads
@@ -354,17 +377,28 @@ func TestACutGoesAheadWhileAnotherLoadIsMidChange(t *testing.T) {
 				if !ok {
 					t.Fatalf("import over a settled load was not cut")
 				}
-				got, ok := cutRun(t, mirrored, c.at, c.importW, false)
+				got, ok, mid := cutRunMid(t, mirrored, c.at, c.importW, false)
+				if c.at == end && !mid {
+					t.Fatalf("the load ahead was not mid-change at the import's measurement (its last change at %v, response time %v): the case does not show the cut going ahead while mid-change", change, resp)
+				}
 				if !ok || got > twin {
 					t.Errorf("first cut %v after the import (%v) with the other mid-change, want one no later than the settled twin's %v", got, ok, twin)
 				}
 			})
 		}
-		t.Run(who+"/near-miss: no import at the end of the response time", func(t *testing.T) {
-			if got, ok := cutRun(t, mirrored, end, 0, false); ok {
-				t.Errorf("the load behind was cut %v after the measurement with no import", got)
-			}
-		})
+		for _, c := range []struct {
+			name string
+			at   time.Duration
+		}{
+			{"at the end of the response time", end},
+			{"one control step after the end of the response time", end + control},
+		} {
+			t.Run(who+"/near-miss: no import "+c.name, func(t *testing.T) {
+				if got, ok := cutRun(t, mirrored, c.at, 0, false); ok {
+					t.Errorf("the load behind was cut %v after the measurement with no import", got)
+				}
+			})
+		}
 	}
 }
 
@@ -394,17 +428,38 @@ func TestTheWindowOfAnotherLoadsChangeEndsAtItsResponseTimeEarlyOrLate(t *testin
 		}{{"early", 0}, {"late", lateFor}} {
 			who := map[bool]string{false: "the second changing, the first starting", true: "the first changing, the second starting"}[mirrored] + "/" + mode.name
 			for _, c := range []struct {
-				name string
-				lift time.Duration
+				name   string
+				lift   time.Duration
+				exact  bool // a measurement falls exactly at the end of the response time
+				inside bool // a measurement falls inside the window, the end included
 			}{
-				{"positive: the reading is the first after the response time", 135 * time.Second},
-				{"boundary: the reading is exactly at the end of the response time", 137500 * time.Millisecond},
-				{"boundary: a control step after the end of the response time", 145 * time.Second},
-				{"refused: the reading is inside the response time", 140 * time.Second},
+				{"positive: the reading is the first after the response time", 135 * time.Second, false, false},
+				{"boundary: the reading is exactly at the end of the response time", 137500 * time.Millisecond, true, true},
+				{"boundary: a control step after the end of the response time", 145 * time.Second, false, false},
+				{"refused: the reading is inside the response time", 140 * time.Second, false, true},
 			} {
 				t.Run(who+"/"+c.name, func(t *testing.T) {
 					change, start := startRunWith(t, mirrored, c.lift, mode.late)
-					want := clearAfter(change, resp) + startTime
+					end := change + resp
+					first := clearAfter(change, resp)
+					if c.exact && end%control != 0 {
+						t.Fatalf("the response time ends at %v, off the measurement grid: no measurement falls exactly at its end", end)
+					}
+					if c.exact && first != end+control {
+						t.Errorf("the first measurement after the window is %v, want one control step after its end %v", first, end)
+					}
+					if c.inside {
+						// A measurement at or before the end, after the change,
+						// is still inside the window and must not open a start.
+						in := (change/control + 1) * control
+						if in > end {
+							t.Fatalf("no measurement falls inside the window (%v, %v]", change, end)
+						}
+						if start-startTime < first {
+							t.Errorf("the load behind started at %v, before the first measurement after the window (%v) plus the start time", start, first)
+						}
+					}
+					want := first + startTime
 					if start != want {
 						t.Errorf("the load behind started at %v, want %v: on the first reading after the other's response time (changed at %v, ending %v) plus the start time %v", start, want, change, change+resp, startTime)
 					}
