@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: A range the limits held back is finished by the running system once headroom allows, judged as the check judges a step
 status: active
-version: 1
+version: 2
 text: |
-  Where a check's sweep was cut short, the running system itself measures the unreached part once control would command the load that far in any case, judging each observed step exactly as the check judges a step, and keeps the result like the check's own; the load is never run for a calibration.
+  Where a check's sweep was cut short, the running system itself measures the unreached part once control would command the load that far in any case, judging each observed step exactly as the check judges a step, and keeps the result like the check's own; the load is never run for a calibration. Placement: the check's one-step judgement is extracted into a judge that the check and the running system's finisher both use, so a step is judged by one comparison; the finisher is fed each load's passed command, its report and the grid reading after each decision through a loop hook that runs after the command gate, and its results are kept through the same keep path the running system's check uses, never blocking a decision. A protected state file is never overwritten.
 links:
   - target: TSK-DEVICE-ONBOARDING.C1
     type: derives-from
