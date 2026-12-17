@@ -51,6 +51,10 @@ links:
     type: depends-on
   - target: DEC-PROFILE-SIMULATOR-REACHED-IN-PROCESS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: fe0f462dccd318118101964bf8b2f1c56f38d74a28489d6e239461148a8c2fc3
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C2
     class: new-condition
