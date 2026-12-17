@@ -42,6 +42,7 @@ type pair struct {
 	car, van *loadtest.Memory
 	rec      map[string]*recorder
 	loop     *loop.Loop
+	paths    load.Paths
 }
 
 // newPair reads the installation of the car and the van with the given
@@ -73,6 +74,7 @@ func newPairOn(t *testing.T, base, demands, forced, priority string) *pair {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.paths = loads
 	for _, n := range []string{"car", "van"} {
 		check := safetycheck.New(t)
 		check.Gated()

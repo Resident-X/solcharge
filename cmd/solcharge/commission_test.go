@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,8 +24,21 @@ import (
 // directory, and gives the file and the directory.
 func stateSite(t *testing.T) (path, dir string) {
 	t.Helper()
-	dir = t.TempDir()
+	dir = shortDir(t)
 	return writeEdited(t, "state_dir: /var/lib/solcharge", "state_dir: "+dir), dir
+}
+
+// shortDir is a new directory whose path leaves room for the control channel's
+// socket under it, which a test's own long temporary directory does not on
+// every host.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "sc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	return d
 }
 
 func passed(ok bool) func(context.Context, commission.Env) commission.Record {
@@ -43,9 +57,39 @@ func commissionRig(t *testing.T, check func(context.Context, commission.Env) com
 	checkLoad = check
 }
 
+// inSystem is what a test of the commission command gets back from a system it
+// started, asked for a check, and stopped.
+type inSystem struct {
+	code        int    // the commission command's exit code
+	out, errOut string // what it printed
+	runCode     int    // the system's own exit code
+	runLog      string // the system's log
+}
+
+// commissionRunning starts the system as run does and, once it serves its
+// control channel, runs the commission command with args as a client of it,
+// then stops the system; the system keeps the result as it stops
+// (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM).
+func commissionRunning(t *testing.T, path string, args ...string) inSystem {
+	t.Helper()
+	var r inSystem
+	var out, errOut safeBuf
+	was := stopped
+	t.Cleanup(func() { stopped = was })
+	stopped = func() {
+		r.code = run(append([]string{"commission", path}, args...), &out, &errOut)
+	}
+	var sysOut bytes.Buffer
+	log := &safeBuf{}
+	r.runCode = run([]string{"run", path}, &sysOut, log)
+	r.out, r.errOut, r.runLog = out.String(), errOut.String(), log.String()
+	return r
+}
+
 // REQ-COMMISSIONING-CHECK-001.C5, REQ-COMMISSIONING-VALIDITY-001.C1: the
-// commission command prints a human report, keeps the structured result in the
-// one state file in the configured state directory, and exits 0 on a pass and 1
+// commission command, a client of the running system, prints a human report,
+// the running system keeps the structured result in the one state file in the
+// configured state directory, and the command exits 0 on a pass and 1
 // otherwise; the kept pass is read back as the system starts.
 func TestCommissionCommandReportsKeepsAndExits(t *testing.T) {
 	for _, c := range []struct {
@@ -55,12 +99,15 @@ func TestCommissionCommandReportsKeepsAndExits(t *testing.T) {
 	}{{true, exitOK, "PASSED"}, {false, exitRefused, "FAILED"}} {
 		commissionRig(t, passed(c.ok))
 		path, dir := stateSite(t)
-		var out, errOut bytes.Buffer
-		if code := run([]string{"commission", path}, &out, &errOut); code != c.code {
-			t.Fatalf("exit %d, want %d: %s", code, c.code, errOut.String())
+		r := commissionRunning(t, path)
+		if r.code != c.code || r.runCode != exitOK {
+			t.Fatalf("exit %d (system %d), want %d: %s%s", r.code, r.runCode, c.code, r.errOut, r.runLog)
 		}
-		if !strings.Contains(out.String(), "load charger: commissioning check "+c.word) {
-			t.Errorf("the report does not give the verdict %s:\n%s", c.word, out.String())
+		if !strings.Contains(r.out, "load charger is under commissioning") {
+			t.Errorf("the output does not say the load is under commissioning:\n%s", r.out)
+		}
+		if !strings.Contains(r.out, "load charger: commissioning check "+c.word) {
+			t.Errorf("the report does not give the verdict %s:\n%s", c.word, r.out)
 		}
 		sec, _, err := commission.Read(dir)
 		if err != nil || sec.Loads["charger"].Passed != c.ok || sec.Loads["charger"].Identity != "X" {
@@ -69,6 +116,184 @@ func TestCommissionCommandReportsKeepsAndExits(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, state.FileName)); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// JRN-CONFIGURE-SITE-001.C7, DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM:
+// the commission command is only a client: with no system running on the
+// installation it checks nothing, writes nothing, and says how to start one.
+func TestCommissionCommandNeedsTheRunningSystem(t *testing.T) {
+	commissionRig(t, func(context.Context, commission.Env) commission.Record {
+		t.Error("a check ran with no system running")
+		return commission.Record{}
+	})
+	path, dir := stateSite(t)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"commission", path}, &out, &errOut); code != exitRefused {
+		t.Fatalf("exit %d, want refused", code)
+	}
+	if !strings.Contains(errOut.String(), "not running") || !strings.Contains(errOut.String(), "solcharge run "+path) {
+		t.Errorf("the refusal does not say how to start the system: %s", errOut.String())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("the command wrote to the state directory: %v", entries)
+	}
+}
+
+// Near-miss, DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: a caller that
+// cannot read the channel's proof of the installer's access is refused and no
+// check runs; the same request from the installer is served.
+func TestCommissionCommandRefusesACallerWithoutTheInstallersAccess(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("a superuser reads every file")
+	}
+	ran := 0
+	commissionRig(t, func(ctx context.Context, e commission.Env) commission.Record {
+		ran++
+		return passed(true)(ctx, e)
+	})
+	path, dir := stateSite(t)
+	was := stopped
+	t.Cleanup(func() { stopped = was })
+	var denied, allowed int
+	var errOut safeBuf
+	stopped = func() {
+		tok := filepath.Join(dir, "control", "token")
+		if err := os.Chmod(tok, 0); err != nil {
+			t.Error(err)
+		}
+		denied = run([]string{"commission", path}, io.Discard, &errOut)
+		if err := os.Chmod(tok, 0o600); err != nil {
+			t.Error(err)
+		}
+		allowed = run([]string{"commission", path}, io.Discard, &errOut)
+	}
+	if code := run([]string{"run", path}, io.Discard, &safeBuf{}); code != exitOK {
+		t.Fatal(code)
+	}
+	if denied != exitRefused || !strings.Contains(errOut.String(), "installer's access") {
+		t.Errorf("a caller without access: exit %d, %q", denied, errOut.String())
+	}
+	if allowed != exitOK || ran != 1 {
+		t.Errorf("the installer: exit %d, %d checks ran, want 1", allowed, ran)
+	}
+}
+
+// blocking is a check that runs until it is ended, as one of several steps in
+// a sweep does, and then gives the record of a check ended early.
+func blocking(started chan<- struct{}) func(context.Context, commission.Env) commission.Record {
+	return func(ctx context.Context, e commission.Env) commission.Record {
+		started <- struct{}{}
+		<-ctx.Done()
+		return commission.Record{Passed: false, DeviceType: "ocpp-charger", Identity: "X", Steps: []commission.Step{},
+			Findings: []commission.Finding{{Kind: commission.KindInterrupted, Message: "the check was ended before it finished"}}}
+	}
+}
+
+// Boundary, REQ-COMMISSIONING-CHECK-001.C3, JRN-CONFIGURE-SITE-001.C7: a client
+// that disconnects mid-check, or is told to stop, ends the check as a failed
+// one; the running system keeps the failure and its reason in the state record
+// and no pass comes of it.
+func TestCommissionCheckEndsAsFailedWhenItsClientGoes(t *testing.T) {
+	started := make(chan struct{}, 1)
+	commissionRig(t, blocking(started))
+	path, dir := stateSite(t)
+	wasInt, wasStop := interrupted, stopped
+	t.Cleanup(func() { interrupted, stopped = wasInt, wasStop })
+	ctx, cancel := context.WithCancel(context.Background())
+	interrupted = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	var code int
+	var out, errOut safeBuf
+	stopped = func() {
+		go func() { <-started; cancel() }()
+		code = run([]string{"commission", path}, &out, &errOut)
+		// the check ends and is kept as the system goes on running
+		until(t, "the failure is kept", func() bool {
+			sec, _, err := commission.Read(dir)
+			return err == nil && len(sec.Loads["charger"].Findings) == 1
+		})
+	}
+	log := &safeBuf{}
+	if r := run([]string{"run", path}, io.Discard, log); r != exitOK {
+		t.Fatalf("the system exited %d: %s", r, log.String())
+	}
+	if code != exitRefused {
+		t.Errorf("the client exited %d, want refused", code)
+	}
+	sec, _, err := commission.Read(dir)
+	rec := sec.Loads["charger"]
+	if err != nil || rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindInterrupted {
+		t.Errorf("the failed check is not in the state record: %+v, %v", rec, err)
+	}
+}
+
+// Boundary, REQ-COMMISSIONING-CHECK-001.C3: the system stopping mid-check ends
+// the check as a failed one before the system's links and writer close; the
+// failure is in the state record and the client is told it ended.
+func TestCommissionCheckEndsAsFailedWhenTheSystemStops(t *testing.T) {
+	started := make(chan struct{}, 1)
+	commissionRig(t, blocking(started))
+	path, dir := stateSite(t)
+	was := stopped
+	t.Cleanup(func() { stopped = was })
+	var code int
+	var out, errOut safeBuf
+	done := make(chan struct{})
+	stopped = func() {
+		go func() {
+			code = run([]string{"commission", path}, &out, &errOut)
+			close(done)
+		}()
+		<-started // the check is under way; the system is told to stop
+	}
+	log := &safeBuf{}
+	if r := run([]string{"run", path}, io.Discard, log); r != exitOK {
+		t.Fatalf("the system exited %d: %s", r, log.String())
+	}
+	<-done
+	if code != exitRefused || !strings.Contains(out.String(), "commissioning check FAILED") {
+		t.Errorf("the client: exit %d, %q %q", code, out.String(), errOut.String())
+	}
+	sec, _, err := commission.Read(dir)
+	if rec := sec.Loads["charger"]; err != nil || rec.Passed || len(rec.Findings) != 1 {
+		t.Errorf("the failure is not in the state record: %+v, %v", rec, err)
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C6: a request for a load already under a check is
+// refused with the reason, and the check under way is not disturbed.
+func TestCommissionRefusesALoadAlreadyUnderACheck(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	commissionRig(t, func(ctx context.Context, e commission.Env) commission.Record {
+		started <- struct{}{}
+		<-release
+		return passed(true)(ctx, e)
+	})
+	path, _ := stateSite(t)
+	was := stopped
+	t.Cleanup(func() { stopped = was })
+	var first, second int
+	var out2, err2 safeBuf
+	stopped = func() {
+		done := make(chan struct{})
+		go func() { first = run([]string{"commission", path, "charger"}, io.Discard, io.Discard); close(done) }()
+		<-started
+		second = run([]string{"commission", path, "charger"}, &out2, &err2)
+		close(release)
+		<-done
+	}
+	if r := run([]string{"run", path}, io.Discard, &safeBuf{}); r != exitOK {
+		t.Fatal(r)
+	}
+	if second != exitRefused || !strings.Contains(err2.String(), "already under a commissioning check") {
+		t.Errorf("the second request: exit %d, %q", second, err2.String())
+	}
+	if first != exitOK {
+		t.Errorf("the check under way was disturbed: exit %d", first)
+	}
+	if len(started) != 0 {
+		t.Error("a second check started")
 	}
 }
 
@@ -105,9 +330,8 @@ func TestCommissionCommandKeepsANewerStateFile(t *testing.T) {
 	if err := os.WriteFile(state.Path(dir), []byte(newer), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var out, errOut bytes.Buffer
-	if code := run([]string{"commission", path}, &out, &errOut); code != exitRefused {
-		t.Fatalf("exit %d: %s", code, errOut.String())
+	if r := commissionRunning(t, path); r.code != exitRefused {
+		t.Fatalf("exit %d: %s", r.code, r.errOut)
 	}
 	if b, _ := os.ReadFile(state.Path(dir)); string(b) != newer {
 		t.Errorf("the newer state file was overwritten: %s", b)
@@ -123,15 +347,15 @@ func TestCommissionCommandKeepsAnUnreadableStateFile(t *testing.T) {
 	if err := os.Mkdir(state.Path(dir), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	var out, errOut bytes.Buffer
-	if code := run([]string{"commission", path}, &out, &errOut); code != exitRefused {
-		t.Fatalf("exit %d: %s", code, errOut.String())
+	r := commissionRunning(t, path)
+	if r.code != exitRefused {
+		t.Fatalf("exit %d: %s", r.code, r.errOut)
 	}
 	if fi, err := os.Stat(state.Path(dir)); err != nil || !fi.IsDir() {
 		t.Errorf("the unreadable state file was replaced: %v", err)
 	}
-	if !strings.Contains(errOut.String(), "not overwritten") {
-		t.Errorf("the refusal does not say the file is kept: %s", errOut.String())
+	if !strings.Contains(r.errOut, "not overwritten") {
+		t.Errorf("the refusal does not say the file is kept: %s", r.errOut)
 	}
 }
 
@@ -249,3 +473,15 @@ func TestSimulateCommissionsEachSimulatedCharger(t *testing.T) {
 }
 
 var _ = config.PasswordEnv
+
+// keep writes the commissioning section into the state file in dir, as a test
+// does to give the system passes an earlier run earned.
+func keep(dir string, file state.File, sec commission.Section) error {
+	f, err := file.With(commission.SectionName, sec)
+	if err != nil {
+		return err
+	}
+	w := state.NewWriter(dir)
+	w.Put(f)
+	return w.Close()
+}

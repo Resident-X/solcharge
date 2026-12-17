@@ -776,12 +776,13 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
-// The commission command reads a profile load through the same adapter: its
-// topics join the link's, the connection starts the establishment, and what the
-// adapter publishes goes out on the link.
-func TestCommissionServesProfileLoadsOnItsBrokerLink(t *testing.T) {
+// The running system serves a profile load's check through the same adapter
+// as it controls it: its topics are on the system's one link, the connection
+// starts the establishment, and what the adapter publishes goes out on that
+// link while the check runs.
+func TestCommissionServesProfileLoadsOnTheSystemsBrokerLink(t *testing.T) {
 	passwordSet(t)
-	s := ctlSite(t, t.TempDir())
+	s := ctlSite(t, shortDir(t))
 	path := s.write(t)
 	link := &devLink{}
 	var opts broker.Options
@@ -793,7 +794,7 @@ func TestCommissionServesProfileLoadsOnItsBrokerLink(t *testing.T) {
 	}
 	checkLoad = func(_ context.Context, e commission.Env) commission.Record {
 		if opts.OnConnect == nil {
-			t.Error("the commissioning link is not told of its connection")
+			t.Error("the system's link is not told of its connection")
 		} else {
 			opts.OnConnect()
 			until(t, "the fail-safe is refreshed for the check", func() bool {
@@ -807,12 +808,11 @@ func TestCommissionServesProfileLoadsOnItsBrokerLink(t *testing.T) {
 		}
 		return commission.Record{Passed: true, DeviceType: "ctl", Steps: []commission.Step{}, Findings: []commission.Finding{}}
 	}
-	var out bytes.Buffer
-	log := &safeBuf{}
-	if code := run([]string{"commission", path, "ha"}, &out, log); code != exitOK {
-		t.Fatalf("exit %d: %s%s", code, out.String(), log.String())
+	r := commissionRunning(t, path, "ha")
+	if r.code != exitOK {
+		t.Fatalf("exit %d: %s%s%s", r.code, r.out, r.errOut, r.runLog)
 	}
 	if !contains(opts.Topics, "home/a/power") || !contains(opts.Topics, "meter/grid") {
-		t.Errorf("the commissioning link subscribes %v", opts.Topics)
+		t.Errorf("the system's link subscribes %v", opts.Topics)
 	}
 }

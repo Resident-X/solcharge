@@ -29,6 +29,10 @@ const (
 	ReasonForeign       Reason = "not-this-gates-snapshot"
 	ReasonUnknownLoad   Reason = "unknown-load"
 	ReasonLost          Reason = "load-lost"
+	// ReasonUnderCommissioning: the load is held for a commissioning check, so
+	// the control path is passed nothing for it
+	// (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM).
+	ReasonUnderCommissioning Reason = "under-commissioning"
 	// ReasonHeldAtFloor: a pause the core issued for want of sustained
 	// surplus was applied by holding the load at its floor, as its pause
 	// method is configured (DEC-CHARGER-ADMISSION-AND-PAUSE).
@@ -238,6 +242,15 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 		covered := false
 		if passes != nil {
 			covered, _ = passes.Covers(is.Load, p.loads[i].rep)
+		}
+		// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM,
+		// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: while a check holds the
+		// load, only the checking handle commands it; a path is known by the
+		// handle it was given, so the hold is the gate's, not the caller's.
+		if f.claimed[i] && !h.commissioning {
+			out = append(out, Passed{load: is.Load, issued: is.Command, command: Command{Kind: None}, binding: is.Binding,
+				reason: ReasonUnderCommissioning, by: f})
+			continue
 		}
 		cmd, reason, running := p.judge(i, is.Command, h.commissioning, covered)
 		pd := Passed{load: is.Load, issued: is.Command, command: cmd, binding: is.Binding, reason: reason, by: f,
