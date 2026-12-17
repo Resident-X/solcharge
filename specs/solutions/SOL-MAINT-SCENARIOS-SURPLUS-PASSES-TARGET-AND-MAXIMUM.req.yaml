@@ -30,3 +30,7 @@ links:
     type: justified-by
   - target: REQ-SURPLUS-PASSES-ON-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: bf944cbdbbc7c50cffa871fcabe81e7eebafd487e9fec14e0dd4a3a7188c3e41
+  gating_profile: ""
