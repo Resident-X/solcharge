@@ -1,0 +1,16 @@
+id: EVD-SOL-RELEASE-ON-DEMAND-C2-TEST
+type: evidence
+title: test evidence for SOL-RELEASE-ON-DEMAND.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T13:46:56.40561Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/release_test.go::TestReleaseVersionSteps,TestReleaseRefusals,TestReleasePlanAgainstARealRepository
+  artifact_version: 330b5dc3b597d164f73d6f7d7757f9377251cc27
+attested_by: crun-c876597df56a4c8b
+links:
+  - target: SOL-RELEASE-ON-DEMAND.C2
+    type: satisfies
