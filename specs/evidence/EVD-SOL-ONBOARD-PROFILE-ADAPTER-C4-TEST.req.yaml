@@ -1,0 +1,18 @@
+id: EVD-SOL-ONBOARD-PROFILE-ADAPTER-C4-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-PROFILE-ADAPTER.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T00:07:53.479928Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/profile_adapter_test.go::TestEditToWhereAValueIsFoundWithdrawsEveryPassOfTheLoadsThatSelectTheProfile,TestEditToWhatAProfileSaysOtherThanTighteningItsDeclarationWithdrawsThePasses,TestEditThatOnlyTightensTheDeclarationOrLeavesItsContentKeepsThePasses,TestRemovingAProtectionFromAProfileDeclarationWithdrawsThePasses,TestAFailSafeLevelOfZeroIsTheTightestNotAbsent
+    - internal/commission/profile_change_test.go::TestProfileEditsWithdrawAPassUnlessTheyOnlyTightenTheDeclaration,TestADeclarationChangeKeepsAPassOnlyWhereItTightens,TestAProfilePassSurvivesBeingKept,TestRemovingAProtectionIsNotTighteningButAddingOneIs
+  artifact_version: 9669373c29c99509ecbdcc31b6865951acba4f98
+attested_by: crun-f3c37d3d423bc882
+links:
+  - target: SOL-ONBOARD-PROFILE-ADAPTER.C4
+    type: satisfies

@@ -1,0 +1,19 @@
+id: EVD-SOL-ONBOARD-PROFILE-ADAPTER-C2-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-PROFILE-ADAPTER.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T00:07:53.064921Z"
+artifact:
+  kind: external
+  references:
+    - internal/profiledev/missing_test.go::TestAValueThatCannotBeReadThroughItsProfileIsMissingAndReported,TestARetainedValueDoesNotEndAMissingCondition,TestAMissingValueHoldsALoadAtItsFloor,TestAValueArrivingMidDecisionCountsFromTheNext
+    - internal/profiledev/establish_test.go::TestACommandPassedBeforeAValueWentMissingIsNotSentAboveTheFloor
+    - internal/profiledev/report_only_test.go::TestAMissingReportedOnlyValueIsReportedAndDoesNotHoldTheLoad,TestOnlyTheRolesControlReliesOnHoldALoadAtItsFloor
+  artifact_version: 9669373c29c99509ecbdcc31b6865951acba4f98
+attested_by: crun-f3c37d3d423bc882
+links:
+  - target: SOL-ONBOARD-PROFILE-ADAPTER.C2
+    type: satisfies
