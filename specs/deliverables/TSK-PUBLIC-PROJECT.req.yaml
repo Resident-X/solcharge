@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: The project is public, takes reports from its users and releases on demand
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 1
 text: |
