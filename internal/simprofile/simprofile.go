@@ -164,6 +164,7 @@ type deviation struct {
 	siteShare   float64 // the share of its draw the site meter sees (1 where unset)
 	energyShare float64 // the share of its energy it counts (1 where unset)
 	stateFlip   bool    // the run state reported is the opposite of the draw's
+	satisfied   bool    // it has all it needs: it draws nothing, ignores commands and reports so
 	garble      map[string]bool
 	implausible map[string]bool
 	progress    float64 // factor on the rate of progress (1 where unset)
@@ -180,6 +181,9 @@ type Device struct {
 
 	mu sync.Mutex
 	dv deviation
+	// commands are the payloads of the commands the device was given, taken
+	// or not.
+	commands []string
 	// targetW is the draw the device is commanded to in watts, prevW the draw
 	// it had before, and at when the command takes effect.
 	targetW, prevW float64
@@ -315,7 +319,8 @@ func (d *Device) take(role string, payload []byte) {
 			out = append(out, d.stateLocked("fail_safe_armed")...)
 		}
 	case "command":
-		if d.dv.refuse {
+		d.commands = append(d.commands, string(payload))
+		if d.dv.refuse || d.dv.satisfied {
 			d.mu.Unlock()
 			return
 		}
@@ -429,7 +434,7 @@ func (d *Device) reportLocked() []broker.Message {
 		return nil
 	}
 	var out []broker.Message
-	for _, role := range []string{"availability", "fault", "fail_safe_armed", "run_state"} {
+	for _, role := range []string{"availability", "fault", "fail_safe_armed", "run_state", "satisfied"} {
 		out = append(out, d.stateLocked(role)...)
 	}
 	for _, role := range []string{"draw", "voltage", "energy", "progress", "identity"} {
@@ -452,6 +457,11 @@ func (d *Device) meaningLocked(role string) string {
 			return "faulted"
 		}
 		return "ok"
+	case "satisfied":
+		if d.dv.satisfied {
+			return "satisfied"
+		}
+		return "in-need"
 	case "fail_safe_armed":
 		_, needs := d.l.Roles["fail_safe_refresh"]
 		if d.dv.neverArmed || needs && !d.refreshed {
@@ -639,6 +649,30 @@ func (d *Device) ChangeByItself(on bool) {
 	if on {
 		d.targetW = d.toW(d.l.Declaration.Max)
 	}
+	d.mu.Unlock()
+}
+
+// Commands are the payloads of the commands the device has been given, in
+// order, including those it took no notice of.
+func (d *Device) Commands() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.commands...)
+}
+
+// Satisfy makes the device stop by itself and report that it has all it needs
+// (on), taking no command while it does, or report that it is in need again
+// (off), when it draws as it is next commanded (DEC-SIMULATION-EXERCISES-SYSTEM-NOT-DEVICE-MODEL).
+func (d *Device) Satisfy(on bool) {
+	now := d.clk.Now()
+	d.mu.Lock()
+	d.settleLocked(now)
+	d.accrueLocked(now)
+	if on && !d.dv.satisfied {
+		d.prevW = d.drawAt(now)
+		d.targetW, d.at = 0, now
+	}
+	d.dv.satisfied = on
 	d.mu.Unlock()
 }
 

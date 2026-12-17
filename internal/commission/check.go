@@ -388,6 +388,12 @@ func notReady(rep load.Report, decl device.Declaration, cfg core.Config, in core
 	if !rep.Available {
 		why = append(why, "nothing is connected to draw from it")
 	}
+	// A device that has all it needs draws nothing however it is commanded, so
+	// it is waited on, as a vehicle is, until it is in need
+	// (REQ-SELF-STOPPED-LOAD-001.C1, REQ-COMMISSIONING-CHECK-001).
+	if rep.Satisfied {
+		why = append(why, "its device reports it has all it needs")
+	}
 	if !cfg.DrawFresh(rep.Draw, now) {
 		why = append(why, "its own draw reading is stale or missing")
 	}

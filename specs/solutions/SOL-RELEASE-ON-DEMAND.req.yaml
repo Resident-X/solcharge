@@ -1,0 +1,31 @@
+id: SOL-RELEASE-ON-DEMAND
+type: deliverable
+category: solution
+title: A release is started by hand from main and publishes the last fully verified commit with its notes
+status: active
+version: 1
+text: |
+  A release workflow the maintainer starts by hand from main, choosing the version step (patch, minor or major; below 1.0 until the first site trial), as DEC-RELEASE-ON-DEMAND-FROM-MAIN settles.
+
+  - It finds the latest full verification run of main (the daily run, scheduled or started by hand, the same verdict `task check:daily` reads) and releases the commit that run verified; when that run is not green, or there is none, it refuses and says why. It re-runs no tests.
+  - The next version is the latest release tag stepped by the requested step; the tag goes on the verified commit.
+  - The notes list each pull request merged since the previous release tag, from the main branch's first-parent history (one merge commit per pull request), grouped by the conventional type in its title (features, fixes, everything else), each with its number.
+  - It builds the release directory with `task release` (which gains the licence file), archives it, and publishes the archive and its checksums as the release, with a build provenance attestation.
+  - The choice of commit, the version step and the notes are computed by a small tool with fast tests in virtual data (a fixture history and fixture run verdicts), so the logic is proven without a platform run; the workflow only wires it to the platform.
+
+  Nothing is released on a merge. Starting a release is the owner's act.
+links:
+  - target: TSK-PUBLIC-PROJECT.C2
+    type: derives-from
+  - target: REQ-RELEASE-001.C1
+    type: targets
+  - target: REQ-RELEASE-001.C2
+    type: targets
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
+    type: targets
+  - target: DEC-RELEASE-ON-DEMAND-FROM-MAIN
+    type: justified-by
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: justified-by
+  - target: SOL-PUBLIC-REPO-SETTINGS
+    type: depends-on

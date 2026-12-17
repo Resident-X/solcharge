@@ -1,0 +1,13 @@
+id: TSK-PUBLIC-PROJECT.C2
+type: criterion
+title: A release is published on demand from verified main
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: direct_evidence
+text: |
+  A release started by hand from the main branch publishes a numbered release of the last fully verified commit, with its notes and contents, and a start when the latest full verification is not green is refused.
+links:
+  - target: TSK-PUBLIC-PROJECT
+    type: criterion-of

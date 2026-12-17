@@ -1,0 +1,12 @@
+id: SOL-PUBLIC-READINESS.C3
+type: criterion
+title: Security problems have a private route, and review routing names the maintainer
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  SECURITY.md names private vulnerability reporting as the route and the report forms link to it; CODEOWNERS names the maintainer for every path. Out of scope: enabling the private reporting setting on the platform, which belongs to the repository settings.
+links:
+  - target: SOL-PUBLIC-READINESS
+    type: criterion-of

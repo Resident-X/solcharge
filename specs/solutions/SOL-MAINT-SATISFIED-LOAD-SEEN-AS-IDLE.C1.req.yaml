@@ -1,0 +1,12 @@
+id: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE.C1
+type: criterion
+title: A satisfied report from a profile-driven device is not retried as a load that stopped
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |-
+  A load driven through a device profile whose device reports that it has all it needs is reported to the decision core as satisfied: commanded on and not drawing, it is not commanded again to resume, and when it stops reporting itself satisfied it is commanded and draws again. A device that stops without reporting itself satisfied is commanded again, no more than the configured number of times. A satisfied report that is stale, from before a new establishment, replayed or missing is not taken as satisfied. Proven by a run of the program against the simulated message-broker device over the test broker, through the commands the load receives, with the positive, near-miss and boundary cases stated. A profile whose device publishes no such value is accepted unchanged. Out of scope: the charger driver, judging a load's need from a reported level, and showing the load as idle or the absence of an alert, which wait on the home-automation surface.
+links:
+  - target: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE
+    type: criterion-of

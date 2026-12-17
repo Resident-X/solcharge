@@ -1,13 +1,13 @@
 id: SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS
 type: deliverable
 category: solution
-title: A profile-driven simulated device's household-driven state is set from home automation and survives a restart
+title: A simulated on/off profile load is set satisfied or in need from home automation, and the state survives a restart
 status: active
 version: 1
 text: |
-  Restores the household control the live-simulation requirement promises (REQ-LIVE-SIMULATION-001.C3) for the profile-driven simulated device, which the charger-only household controls do not cover: what a household changes in use on a simulated broker device, such as hot water being drawn, cannot be set from the home-automation system.
+  Restores the household control the live-simulation requirement promises (REQ-LIVE-SIMULATION-001.C3) for the profile-driven simulated device, which the charger-only household controls do not cover. A simulated device presents only the conditions that exercise the system, so for an on/off load the one household-driven state is whether it has all it needs: satisfied, when it stops drawing by itself and reports so, or in need, when it draws as commanded. A household acting out use, such as hot water being used, sets the load from satisfied to in need. No level is set: no control behaviour reads an on/off load's reported level.
 
-  Placement: the profile-driven simulated-device package and the home-automation publisher's command dispatcher that the simulated charger's household controls already use. Each household-driven state a profile's declaration lists as set by use is offered as a control in the home-automation system, setting it changes the simulated device, and the state set survives a restart of the run; a retained or replayed command is not acted on, and a device that declares no such state offers no control. Not applicable to real devices.
+  Placement: the profile-driven simulated-device package, the simulated-state record that already keeps the simulated vehicle's state across a restart, and the home-automation publisher's command dispatcher that the simulated charger's household controls already use, unchanged. The control is offered for each simulated on/off load driven by a profile whose device reports itself satisfied; the simulated device reports that state through the profile's own mapping, so it depends on the work that lets a profile device report itself satisfied. The state set survives a restart of the run; a retained or replayed command is not acted on; a simulated profile load that is continuous, or whose profile reports no satisfied state, offers no control. A simulated load restored as satisfied is commissioned as a simulated charger with no vehicle connected is: the check waits for it to be in need. The home-automation contract document gains the control. Not applicable to real devices.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -21,3 +21,7 @@ links:
     type: depends-on
   - target: SOL-TRIAL-LIVE-SIMULATION
     type: depends-on
+  - target: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE
+    type: depends-on
+  - target: DEC-SIMULATION-EXERCISES-SYSTEM-NOT-DEVICE-MODEL
+    type: justified-by

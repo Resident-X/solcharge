@@ -1,0 +1,12 @@
+id: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE.C2
+type: criterion
+title: Commissioning waits for a satisfied device to be in need
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Commissioning a profile-driven load whose device reports itself satisfied waits until the device is in need before it measures the load's draw, and does not fail the load for drawing nothing while satisfied; a load that never leaves satisfied within the commissioning time is reported as not tested, not as faulty.
+links:
+  - target: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE
+    type: criterion-of

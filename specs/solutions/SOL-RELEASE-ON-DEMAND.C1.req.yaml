@@ -1,0 +1,12 @@
+id: SOL-RELEASE-ON-DEMAND.C1
+type: criterion
+title: A release takes the commit the latest green full run verified
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Given run verdicts where the latest full run of main is green, the release targets the commit that run verified even when newer commits exist; given a latest run that failed, or no run, it refuses with the reason; shown by tests over fixture verdicts, including a green run that is not the newest commit and a failed run newer than a green one. Out of scope: running the full verification, which the daily run already does.
+links:
+  - target: SOL-RELEASE-ON-DEMAND
+    type: criterion-of
