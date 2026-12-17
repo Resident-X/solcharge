@@ -512,6 +512,7 @@ func (c *check) step(w float64) (held bool, err error) {
 	c.reached = max(c.reached, c.cur)
 	st.ExpectedW = wholeStep(st.CommandedW, c.cfg.StepW())
 	tol := c.tolW()
+	j := stepJudge{n: n, expectedW: st.ExpectedW, tolW: tol, siteTolW: c.siteTolW, resp: resp, resolution: c.key("resolution"), report: c.report}
 	after := t0.Add(resp)
 	// The first reading taken once the response time has passed.
 	got, err := c.await(t0, after, after.Add(2*c.report))
@@ -521,28 +522,25 @@ func (c *check) step(w float64) (held bool, err error) {
 	settled := got
 	switch {
 	case got.Received.IsZero():
-		c.find(KindNoReading, n, 0, "step %d: no reading of the load's draw arrived after the response time of %s", n, resp)
-	case math.Abs(got.Value-st.ExpectedW) <= tol+eps:
+		c.rec.Findings = append(c.rec.Findings, j.noDraw())
+	case j.follows(got.Value):
 		st.Followed, st.MeasuredW = true, got.Value
 	default:
 		st.MeasuredW = got.Value
-		later, err := c.awaitLevel(t0, st.ExpectedW, tol, t0.Add(3*resp+2*c.report))
+		later, err := c.awaitLevel(t0, st.ExpectedW, tol, t0.Add(j.settleBound()))
 		if err != nil {
 			return false, err
 		}
 		if later.Received.IsZero() {
 			last := c.rep.Draw
-			c.find(KindCoarseResolution, n, last.Value, "step %d: the load settled at %.0f W, not the commanded %.0f W within the resolution of %.0f W (at the response time it drew %.0f W); if the device cannot be commanded this finely, state its resolution with %s in the load's entry of the installation configuration",
-				n, last.Value, st.ExpectedW, tol, got.Value, c.key("resolution"))
+			c.rec.Findings = append(c.rec.Findings, j.coarse(got.Value, last.Value))
 			settled = last
 		} else {
 			settled = later
-			took := (later.Received.Sub(t0) + time.Second - 1).Truncate(time.Second)
-			c.find(KindSlowResponse, n, got.Value, "step %d: the load drew %.0f W when the response time of %s had passed, not the commanded %.0f W; it reached it only after %s; if the device responds this slowly, state a response time of at least %s with response_time in the load's entry of the installation configuration",
-				n, got.Value, resp, st.ExpectedW, took, took)
+			c.rec.Findings = append(c.rec.Findings, j.slow(got.Value, t0, later.Received))
 		}
 	}
-	if err := c.siteAgrees(n, &st, settled, before, gridBefore); err != nil {
+	if err := c.siteAgrees(j, &st, settled, before, gridBefore); err != nil {
 		return false, err
 	}
 	if err := c.checkRunState(n); err != nil {
@@ -626,19 +624,14 @@ func (c *check) checkRunState(step int) error {
 	limit := c.clk.Now().Add(2 * c.report)
 	for {
 		rs, d := c.rep.RunState, c.rep.Draw
-		tol := c.tolW()
-		running, stopped := drawSays(d, c.cfg.Load.FloorW, tol)
 		// observe has ended the check on an unknown run state, so rs is
 		// Running or Stopped here.
-		switch {
-		case !running && !stopped,
-			running && rs == protect.Running, stopped && rs == protect.Stopped:
+		agrees, running := runStateAgrees(rs, d, c.cfg.Load.FloorW, c.tolW())
+		if agrees {
 			return nil
 		}
 		if c.clk.Now().After(limit) {
-			c.find(KindRunState, step, d.Value, "the load reports itself %s but its measured draw is %.0f W, which is %s",
-				map[protect.Found]string{protect.Running: "running", protect.Stopped: "stopped"}[rs], d.Value,
-				map[bool]string{true: "running", false: "stopped"}[running])
+			c.rec.Findings = append(c.rec.Findings, runStateFinding(step, rs, d, running))
 			return nil
 		}
 		if err := c.tick(); err != nil {
@@ -709,7 +702,7 @@ func (c *check) checkProgress(top float64) error {
 // siteAgrees compares the change in the load's reported draw across a step
 // with the change at the site's grid measurement, and records both in the step
 // (REQ-COMMISSIONING-CHECK-001.C7).
-func (c *check) siteAgrees(n int, st *Step, settled, before, gridBefore site.Reading) error {
+func (c *check) siteAgrees(j stepJudge, st *Step, settled, before, gridBefore site.Reading) error {
 	if settled.Received.IsZero() {
 		return nil
 	}
@@ -718,15 +711,11 @@ func (c *check) siteAgrees(n int, st *Step, settled, before, gridBefore site.Rea
 		return err
 	}
 	if grid.Received.IsZero() {
-		c.find(KindNoReading, n, 0, "step %d: no grid measurement arrived after the change", n)
+		c.rec.Findings = append(c.rec.Findings, j.noGrid())
 		return nil
 	}
-	st.LoadChangeW, st.SiteChangeW = settled.Value-before.Value, grid.Value-gridBefore.Value
-	st.SiteCompared = true
-	st.SiteAgrees = math.Abs(st.SiteChangeW-st.LoadChangeW) <= c.siteTolW
-	if !st.SiteAgrees {
-		c.find(KindSiteDisagrees, n, st.LoadChangeW, "step %d: the load's reported draw changed by %.0f W but the site's grid measurement changed by %.0f W, further apart than the configured %.0f W",
-			n, st.LoadChangeW, st.SiteChangeW, c.siteTolW)
+	if f, bad := j.site(st, settled.Value-before.Value, grid.Value-gridBefore.Value); bad {
+		c.rec.Findings = append(c.rec.Findings, f)
 	}
 	return nil
 }
