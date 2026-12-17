@@ -158,7 +158,9 @@ func TestUnconfirmedFailSafeIsReportedAtTheConfiguredTimeAndTheRefreshRepeats(t 
 	if err := r.paths.Control.StopRefresh("wa", true); err == nil {
 		t.Error("the control path stopped a refresh")
 	}
-	r.paths.Commissioning.StopRefresh("wa", false)
+	if err := r.paths.Commissioning.StopRefresh("wa", false); err != nil {
+		t.Fatal(err)
+	}
 	r.a.Quiesce()
 	if n := len(r.refreshes("dev/a/")); n != 5 {
 		t.Errorf("%d refreshes once resumed, want one at once", n)

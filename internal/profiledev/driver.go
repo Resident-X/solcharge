@@ -419,6 +419,23 @@ func (d *Driver) Report() load.Report {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	r := load.Report{Device: d.device, LastReport: d.lastMsg, RunState: protect.Unknown, Link: d.link, Available: true}
+	d.fillReadings(&r)
+	if d.armed && !d.link.IsZero() {
+		r.FailSafeArmed = d.link
+	}
+	r.Identity = d.identityLocked()
+	if d.link.IsZero() {
+		r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable, Cause: fmt.Sprintf("load %s: the broker link has not been connected", d.name)})
+		return r
+	}
+	r.Conditions = d.conditions(now)
+	return r
+}
+
+// fillReadings sets the report's readings, its run, availability and fault
+// state from the latest values; a state that cannot be read leaves the run
+// state unknown.
+func (d *Driver) fillReadings(r *load.Report) {
 	if h := d.vals["draw"]; h != nil {
 		r.Draw = h.r
 	}
@@ -449,22 +466,19 @@ func (d *Driver) Report() load.Report {
 			r.RunState = protect.Running
 		}
 	}
-	if d.armed && !d.link.IsZero() {
-		r.FailSafeArmed = d.link
-	}
-	r.Identity = d.identityLocked()
-	if d.link.IsZero() {
-		r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable, Cause: fmt.Sprintf("load %s: the broker link has not been connected", d.name)})
-		return r
-	}
+}
+
+// conditions is the report's conditions on the current establishment.
+func (d *Driver) conditions(now time.Time) []load.Condition {
+	var cs []load.Condition
 	for _, role := range d.required() {
 		if h := d.vals[role]; !h.ok {
-			r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable, Cause: d.cause(role, h.why)})
+			cs = append(cs, load.Condition{Kind: load.Unreadable, Cause: d.cause(role, h.why)})
 		}
 	}
 	for _, role := range []string{"voltage", "energy", "progress"} {
 		if h := d.vals[role]; h != nil && h.arrived && !h.ok && h.why != "" && !strings.HasPrefix(h.why, "no value has arrived") {
-			r.Conditions = append(r.Conditions, load.Condition{Kind: load.MissingValue, Cause: d.cause(role, h.why)})
+			cs = append(cs, load.Condition{Kind: load.MissingValue, Cause: d.cause(role, h.why)})
 		}
 	}
 	// REQ-LINK-ESTABLISHMENT-001.C2: reported once the configured time to
@@ -474,13 +488,13 @@ func (d *Driver) Report() load.Report {
 		h := d.vals["fail_safe_armed"]
 		switch {
 		case h != nil && h.arrived && !h.ok && !strings.HasPrefix(h.why, "no value has arrived"):
-			r.Conditions = append(r.Conditions, load.Condition{Kind: load.FailSafeUnconfirmed, Cause: d.cause("fail_safe_armed", h.why)})
+			cs = append(cs, load.Condition{Kind: load.FailSafeUnconfirmed, Cause: d.cause("fail_safe_armed", h.why)})
 		case now.Sub(d.link) >= d.l.FailSafeConfirmTime:
-			r.Conditions = append(r.Conditions, load.Condition{Kind: load.FailSafeUnconfirmed, Cause: fmt.Sprintf("%s after the link was established at %s: %s",
+			cs = append(cs, load.Condition{Kind: load.FailSafeUnconfirmed, Cause: fmt.Sprintf("%s after the link was established at %s: %s",
 				d.l.FailSafeConfirmTime, d.link.Format(time.RFC3339), d.unconfirmedWhy())})
 		}
 	}
-	return r
+	return cs
 }
 
 func (d *Driver) unconfirmedWhy() string {

@@ -408,38 +408,80 @@ func readProfileVariants(s *section) []device.Variant {
 // declaration says the device reports, the progress where it reports any, and
 // the fail-safe refresh where the declared fail-safe has a lapse.
 func readRoles(s *section, d device.Declaration, progressUnitRefused bool) map[string]Role {
+	rr := roleReader{s: s, d: d}
 	roles := map[string]Role{}
-	need := func(role, why string, needed bool) bool {
-		if s.has(role) {
-			return true
-		}
-		if needed {
-			s.missing(role, why)
-		}
-		return false
+	rr.readReported(roles)
+	// A refused progress unit leaves unknown whether the device reports
+	// progress, so the role is neither required nor refused then.
+	switch {
+	case progressUnitRefused:
+	case d.ReportsProgress():
+		rr.need("progress", "the declaration says the device reports progress, so the profile must say where it is found", true)
+	case s.has("progress"):
+		s.r.add(s.vals["progress"], join(s.path, "progress"), "the declaration states no progress unit, so the device reports no progress and this role has no place")
 	}
-	listedAs := func(name string) (reported, listed bool) {
-		for _, rs := range [][]device.Report{d.States, d.Measurements} {
-			for _, r := range rs {
-				if r.Name == name {
-					return r.Reported, true
-				}
+	if s.has("progress") {
+		rs := s.sub("progress", progressRoleKeys)
+		roles["progress"] = Role{Topic: readRoleTopic(rs), Field: optText(rs, "field"), Scale: readScale(rs), Unit: d.ProgressUnit}
+	}
+	rr.readCommand(roles)
+	rr.readRefresh(roles)
+	// The identity a device reports of itself is optional: a device is never
+	// required to publish one (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+	if s.has("identity") {
+		rs := s.sub("identity", identityRoleKeys)
+		roles["identity"] = Role{Topic: readRoleTopic(rs), Field: optText(rs, "field")}
+	}
+	return roles
+}
+
+// roleReader reads the roles of one profile against its declaration.
+type roleReader struct {
+	s *section
+	d device.Declaration
+}
+
+// need reports whether the role is bound, refusing its absence when needed.
+func (rr roleReader) need(role, why string, needed bool) bool {
+	if rr.s.has(role) {
+		return true
+	}
+	if needed {
+		rr.s.missing(role, why)
+	}
+	return false
+}
+
+// listedAs reports whether the declaration lists the named state or
+// measurement, and whether the device reports it.
+func (rr roleReader) listedAs(name string) (reported, listed bool) {
+	for _, rs := range [][]device.Report{rr.d.States, rr.d.Measurements} {
+		for _, r := range rs {
+			if r.Name == name {
+				return r.Reported, true
 			}
 		}
-		return false, false
 	}
-	// refuseUnreported refuses a role for a value the declaration says the
-	// device cannot report.
-	refuse := func(role, report string) bool {
-		if reported, listed := listedAs(report); listed && !reported && s.has(role) {
-			s.r.add(s.vals[role], join(s.path, role), "the declaration says the device does not report its %s, so it has no role here", report)
-			return true
-		}
-		return false
+	return false, false
+}
+
+// refuse refuses a role for a value the declaration says the device cannot
+// report.
+func (rr roleReader) refuse(role, report string) bool {
+	if reported, listed := rr.listedAs(report); listed && !reported && rr.s.has(role) {
+		rr.s.r.add(rr.s.vals[role], join(rr.s.path, role), "the declaration says the device does not report its %s, so it has no role here", report)
+		return true
 	}
+	return false
+}
+
+// readReported reads the roles of the states and measurements the device
+// reports.
+func (rr roleReader) readReported(roles map[string]Role) {
+	s := rr.s
 	for _, sr := range stateRoles {
-		reported, _ := listedAs(sr.report)
-		if refuse(sr.role, sr.report) || !need(sr.role, "the declaration says the device reports its "+sr.report+", so the profile must say where it is found", reported) {
+		reported, _ := rr.listedAs(sr.report)
+		if rr.refuse(sr.role, sr.report) || !rr.need(sr.role, "the declaration says the device reports its "+sr.report+", so the profile must say where it is found", reported) {
 			continue
 		}
 		rs := s.sub(sr.role, stateRoleKeys)
@@ -449,8 +491,8 @@ func readRoles(s *section, d device.Declaration, progressUnitRefused bool) map[s
 		roles[sr.role] = role
 	}
 	for _, mr := range measureRoles {
-		reported, _ := listedAs(mr.report)
-		if refuse(mr.role, mr.report) || !need(mr.role, "the declaration says the device reports its "+mr.report+", so the profile must say where it is found", reported) {
+		reported, _ := rr.listedAs(mr.report)
+		if rr.refuse(mr.role, mr.report) || !rr.need(mr.role, "the declaration says the device reports its "+mr.report+", so the profile must say where it is found", reported) {
 			continue
 		}
 		rs := s.sub(mr.role, measureRoleKeys)
@@ -462,56 +504,47 @@ func readRoles(s *section, d device.Declaration, progressUnitRefused bool) map[s
 		role.Scale = readScale(rs)
 		roles[mr.role] = role
 	}
-	// A refused progress unit leaves unknown whether the device reports
-	// progress, so the role is neither required nor refused then.
-	switch {
-	case progressUnitRefused:
-	case d.ReportsProgress():
-		need("progress", "the declaration says the device reports progress, so the profile must say where it is found", true)
-	case s.has("progress"):
-		s.r.add(s.vals["progress"], join(s.path, "progress"), "the declaration states no progress unit, so the device reports no progress and this role has no place")
+}
+
+// readCommand reads the command role, with the payloads of an on/off device.
+func (rr roleReader) readCommand(roles map[string]Role) {
+	if !rr.need("command", "the profile must say how the device is commanded", true) {
+		return
 	}
-	if s.has("progress") {
-		rs := s.sub("progress", progressRoleKeys)
-		roles["progress"] = Role{Topic: readRoleTopic(rs), Field: optText(rs, "field"), Scale: readScale(rs), Unit: d.ProgressUnit}
-	}
-	if need("command", "the profile must say how the device is commanded", true) {
-		rs := s.sub("command", commandRoleKeys)
-		role := Role{Topic: readRoleTopic(rs), Field: optText(rs, "field"), Scale: readScale(rs)}
-		if d.Shape == device.Discrete {
-			for _, k := range []struct {
-				key string
-				to  *string
-			}{{"on_payload", &role.OnPayload}, {"off_payload", &role.OffPayload}} {
-				if *k.to, _ = rs.text(k.key); !rs.has(k.key) {
-					rs.missing(k.key, "what is sent to command a device of the on/off shape "+strings.TrimSuffix(k.key, "_payload"))
-				}
-			}
-		} else if d.Shape == device.Continuous {
-			for _, k := range []string{"on_payload", "off_payload"} {
-				if rs.has(k) {
-					rs.r.add(rs.vals[k], join(rs.path, k), "applies only to a device of the on/off shape; this one is commanded at a level")
-				}
+	rs := rr.s.sub("command", commandRoleKeys)
+	role := Role{Topic: readRoleTopic(rs), Field: optText(rs, "field"), Scale: readScale(rs)}
+	if rr.d.Shape == device.Discrete {
+		for _, k := range []struct {
+			key string
+			to  *string
+		}{{"on_payload", &role.OnPayload}, {"off_payload", &role.OffPayload}} {
+			if *k.to, _ = rs.text(k.key); !rs.has(k.key) {
+				rs.missing(k.key, "what is sent to command a device of the on/off shape "+strings.TrimSuffix(k.key, "_payload"))
 			}
 		}
-		roles["command"] = role
-	}
-	lapse := d.FailSafe != nil && d.FailSafe.After > 0
-	if need("fail_safe_refresh", "the declared fail-safe lapses, so the profile must say how the device's fail-safe is refreshed", lapse) {
-		rs := s.sub("fail_safe_refresh", refreshRoleKeys)
-		role := Role{Topic: readRoleTopic(rs)}
-		if role.Payload, _ = rs.text("payload"); !rs.has("payload") {
-			rs.missing("payload", "what is sent to refresh the device's fail-safe")
+	} else if rr.d.Shape == device.Continuous {
+		for _, k := range []string{"on_payload", "off_payload"} {
+			if rs.has(k) {
+				rs.r.add(rs.vals[k], join(rs.path, k), "applies only to a device of the on/off shape; this one is commanded at a level")
+			}
 		}
-		roles["fail_safe_refresh"] = role
 	}
-	// The identity a device reports of itself is optional: a device is never
-	// required to publish one (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
-	if s.has("identity") {
-		rs := s.sub("identity", identityRoleKeys)
-		roles["identity"] = Role{Topic: readRoleTopic(rs), Field: optText(rs, "field")}
+	roles["command"] = role
+}
+
+// readRefresh reads the fail-safe refresh role, required where the declared
+// fail-safe has a lapse.
+func (rr roleReader) readRefresh(roles map[string]Role) {
+	lapse := rr.d.FailSafe != nil && rr.d.FailSafe.After > 0
+	if !rr.need("fail_safe_refresh", "the declared fail-safe lapses, so the profile must say how the device's fail-safe is refreshed", lapse) {
+		return
 	}
-	return roles
+	rs := rr.s.sub("fail_safe_refresh", refreshRoleKeys)
+	role := Role{Topic: readRoleTopic(rs)}
+	if role.Payload, _ = rs.text("payload"); !rs.has("payload") {
+		rs.missing("payload", "what is sent to refresh the device's fail-safe")
+	}
+	roles["fail_safe_refresh"] = role
 }
 
 // optText reads an optional piece of text.
