@@ -491,3 +491,56 @@ func slowPkg(cached bool, secs float64) *strings.Reader {
 	}
 	return jsonl(append(ev, `{"Action":"pass","Package":"example.com/m/p","Elapsed":0.1}`)...)
 }
+
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: given a go test JSON stream in which
+// some packages report their results from the test cache and others ran, the
+// round names, in one explanatory line, each package that ran (a failing one
+// included) and none that were cached or have no test files; a stream where
+// every package is cached names none; and the line carries neither the failure
+// marker nor the final pass or fail wording.
+// SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C2
+func TestRoundNamesThePackagesThatRanNotCached(t *testing.T) {
+	res, err := ParseResults(jsonl(
+		`{"Action":"output","Package":"example.com/m/internal/a","Output":"ok  \texample.com/m/internal/a\t(cached)\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/a","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/internal/b","Output":"ok  \texample.com/m/internal/b\t0.012s\n"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/b","Elapsed":0.012}`,
+		`{"Action":"output","Package":"example.com/m/internal/c","Output":"FAIL\texample.com/m/internal/c\t0.004s\n"}`,
+		`{"Action":"fail","Package":"example.com/m/internal/c","Elapsed":0.004}`,
+		`{"Action":"output","Package":"example.com/m/internal/d","Output":"?   \texample.com/m/internal/d\t[no test files]\n"}`,
+		`{"Action":"skip","Package":"example.com/m/internal/d","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/e","Output":"ok  \texample.com/m/e\t(cached) [no tests to run]\n"}`,
+		`{"Action":"pass","Package":"example.com/m/e","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/f","Output":"ok  \texample.com/m/f\t0.1s\n"}`,
+		`{"Action":"skip","Package":"example.com/m/f","Elapsed":0}`,
+	), mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"internal/b", "internal/c", "f"}; !slices.Equal(res.Ran, want) {
+		t.Fatalf("ran %q, want %q", res.Ran, want)
+	}
+	var w bytes.Buffer
+	ranReport(&w, res)
+	if got, want := w.String(), "ran, not from the test cache: internal/b, internal/c, f\n"; got != want {
+		t.Errorf("report %q, want %q", got, want)
+	}
+	if strings.Contains(w.String(), marker) || strings.Contains(w.String(), "Build checks:") {
+		t.Errorf("the line carries the failure marker or the final line's form: %q", w.String())
+	}
+
+	allCached, err := ParseResults(jsonl(
+		`{"Action":"output","Package":"example.com/m/a","Output":"ok  \texample.com/m/a\t(cached)\n"}`,
+		`{"Action":"pass","Package":"example.com/m/a","Elapsed":0}`,
+		`{"Action":"output","Package":"example.com/m/b","Output":"ok  \texample.com/m/b\t(cached)\n"}`,
+		`{"Action":"pass","Package":"example.com/m/b","Elapsed":0}`,
+	), mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Reset()
+	ranReport(&w, allCached)
+	if w.Len() != 0 {
+		t.Errorf("every package cached, yet the round named packages: %q", w.String())
+	}
+}
