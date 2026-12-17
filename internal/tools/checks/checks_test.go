@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -319,17 +320,33 @@ func TestFailuresAreNamedByPlatform(t *testing.T) {
 	}
 }
 
-// fakeGh answers gh with canned output and records what it was asked.
+// fakeGh answers gh with canned output and records what it was asked, with
+// the body of each call that passes one in a file (--input). With a platform,
+// the platform answers instead.
 type fakeGh struct {
-	list    string
-	listErr error
-	log     string
-	logErr  error
-	asked   [][]string
+	list     string
+	listErr  error
+	log      string
+	logErr   error
+	asked    [][]string
+	bodies   []string
+	platform *fakePlatform
 }
 
 func (f *fakeGh) run(args ...string) (string, error) {
 	f.asked = append(f.asked, args)
+	body := ""
+	if i := slices.Index(args, "--input"); i >= 0 && i+1 < len(args) {
+		b, err := os.ReadFile(args[i+1])
+		if err != nil {
+			return "", err
+		}
+		body = string(b)
+	}
+	f.bodies = append(f.bodies, body)
+	if f.platform != nil {
+		return f.platform.answer(args, body)
+	}
 	if args[0] == "run" && args[1] == "list" {
 		return f.list, f.listErr
 	}

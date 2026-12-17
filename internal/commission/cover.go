@@ -2,7 +2,9 @@ package commission
 
 import (
 	"fmt"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -16,6 +18,9 @@ import (
 // tightening direction. Until the device reports its identity the load is
 // uncovered (REQ-COMMISSIONING-VALIDITY-001.C2).
 type Coverage struct {
+	// amu serialises an adoption with every other replacement of a load's kept
+	// check, held for the whole adoption; it is taken before mu, never after.
+	amu     sync.Mutex
 	mu      sync.RWMutex
 	sec     Section
 	entries map[string]Entry
@@ -93,6 +98,8 @@ func (c *Coverage) Get(name string) (Record, bool) {
 // gives the whole section as it now stands, for the state record, and whether
 // the record was replaced.
 func (c *Coverage) Update(name string, change func(Record) (Record, bool)) (Section, bool) {
+	c.amu.Lock()
+	defer c.amu.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r, ok := c.sec.Loads[name]
@@ -131,4 +138,59 @@ func Read(dir string) (Section, state.File, error) {
 		s.Loads = map[string]Record{}
 	}
 	return s, f, nil
+}
+
+// BeginAdopt starts an adoption: until the returned end is called no result of
+// a check or measurement replaces a load's kept check, so the proposal an
+// adoption judged is the one it ends. It never holds the lock a decision
+// reads coverage under.
+func (c *Coverage) BeginAdopt() (end func()) {
+	c.amu.Lock()
+	return c.amu.Unlock
+}
+
+// Replace takes the entries and device types of the loads of inst as the
+// configuration in force, so a load whose entry changed other than by
+// tightening is no longer covered by its pass
+// (REQ-COMMISSIONING-VALIDITY-001.C2).
+func (c *Coverage) Replace(inst *config.Installation) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries, c.types = map[string]Entry{}, map[string]string{}
+	for _, l := range inst.Loads() {
+		c.entries[l.Name], c.types[l.Name] = EntryOf(l), l.Declaration.Type
+	}
+}
+
+// Pending is the loads' pending proposals, by load, as kept now.
+func (c *Coverage) Pending() map[string]Proposal {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := map[string]Proposal{}
+	for n, r := range c.sec.Loads {
+		if r.Proposal != nil {
+			out[n] = *r.Proposal
+		}
+	}
+	return out
+}
+
+// EndProposal ends the named load's pending proposal id as adopted, recording
+// the outcome, and gives the whole section as it now stands, for the state
+// record. It is for an adoption begun with [Coverage.BeginAdopt].
+func (c *Coverage) EndProposal(name, id string, at time.Time) (Section, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.sec.Loads[name]
+	if !ok || r.Proposal == nil || r.Proposal.ID != id {
+		return Section{}, false
+	}
+	r.Adopted = &Adopted{Proposal: id, At: at, Changes: slices.Clone(r.Proposal.Changes)}
+	r.Proposal = nil
+	c.sec.Loads[name] = r
+	out := Section{Loads: make(map[string]Record, len(c.sec.Loads))}
+	for k, v := range c.sec.Loads {
+		out.Loads[k] = v
+	}
+	return out, true
 }

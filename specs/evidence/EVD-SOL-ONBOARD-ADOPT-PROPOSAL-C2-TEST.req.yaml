@@ -1,0 +1,16 @@
+id: EVD-SOL-ONBOARD-ADOPT-PROPOSAL-C2-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-ADOPT-PROPOSAL.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T11:05:50.861294Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/adopt_test.go::TestNoBrokerOrHomeAutomationSurfaceAdoptsAProposal
+  artifact_version: 0e8fb2d92cab1b57cf7da864db9e815d325bccd5
+attested_by: crun-1d4de7058109919e
+links:
+  - target: SOL-ONBOARD-ADOPT-PROPOSAL.C2
+    type: satisfies

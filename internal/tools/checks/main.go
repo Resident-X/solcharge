@@ -6,6 +6,8 @@
 //	checks round -build-target <duration> -suite-target <duration> -test-target <duration> -test-timeout <duration>
 //	checks full
 //	checks daily -workflow <workflow file>
+//	checks repo-settings apply -confirm <owner/name> -recency <duration>
+//	checks repo-settings check
 //
 // round and full run from the module root. The static-analysis gate's inputs
 // (the linter, its configuration, the exceptions list and the main branch's
@@ -34,6 +36,10 @@
 // full runs the same compile checks and static-analysis gate, and every test, slow ones included, with
 // the cache's results never reused (-count=1), so anything the cache would
 // hide is caught there.
+//
+// repo-settings applies the public repository's declared settings, once the
+// owner confirms by naming the repository and the required check's latest
+// hosted run has executed, or reads them back (reposettings.go).
 //
 // Both name each failing test with its platform on a marker line in the log
 // and in the CI run summary (GITHUB_STEP_SUMMARY), where daily reads them.
@@ -75,7 +81,7 @@ type Targets struct {
 // with exit code 2 before any check starts.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		sayln(stderr, "usage: checks round|full|daily|lint-pin|pin-times|publicclean [flags]")
+		sayln(stderr, "usage: checks round|full|daily|repo-settings|lint-pin|pin-times|publicclean [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -102,6 +108,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			sayln(stdout, l)
 		}
 		return 0
+	case "repo-settings":
+		return repoSettings(args[1:], gh, time.Now(), stdout, stderr)
 	case "publicclean":
 		return publicClean(args[1:], os.Stdin, stdout, stderr, os.Getenv)
 	case "pin-times":

@@ -1,0 +1,18 @@
+id: EVD-SOL-PUBLIC-REPO-SETTINGS-C1-DEMO
+type: evidence
+title: A failing pull request is held BLOCKED by the merge gate (SOL-PUBLIC-REPO-SETTINGS.C1)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T12:32:34Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/50053069556
+  artifact_version: 697fc8164ec91bf0e15419d979e00765b8c1081d
+text: |-
+  A deliberately failing pull request (#163, a change that does not compile; closed unmerged, branch deleted) read mergeStateStatus BLOCKED while its required check 'check-round / check:round (linux/amd64)' was in progress, and BLOCKED again after that check ended in FAILURE (the run above). The platform's rules API for main lists deletion, non_fast_forward, pull_request and required_status_checks; the ruleset is active with no bypass actors. Positive case: pull request #162 (the build that applied the settings) read CLEAN once its required check passed. Limits, stated plainly: no merge command was run against the failing pull request, because the owner declined a live merge attempt as too risky. The refusal is therefore shown by the platform's BLOCKED merge state and the ruleset read back, not by a refused merge; the administrator refusal and the direct-push refusal rest on the ruleset having no bypass actors and refusing non-fast-forward updates, and were not attempted.
+links:
+  - target: SOL-PUBLIC-REPO-SETTINGS.C1
+    type: satisfies

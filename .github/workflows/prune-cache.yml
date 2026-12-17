@@ -1,0 +1,46 @@
+# Keeps the Actions cache under its per-repository cap (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY): once a push to
+# main's check round (the ci workflow) completes, deletes the toolchain entries created before the one that
+# run saved. It lives in its own workflow, triggered by the ci run's completion, because the workflow that
+# produces the required check holds that one job only. Only this job holds write access to Actions; the
+# workflow default stays read-only. It checks out nothing, uses the run's own token with the runner's gh, runs
+# even when the round failed (the round still saves) but not when it was cancelled, and a failed deletion
+# never turns it red. Pull requests never start it, so none waits on it.
+name: prune-cache
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  prune-cache:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SAVED_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Delete the toolchain cache entries older than the completed run's
+        run: |
+          set -euo pipefail
+          prefix="gocache-Linux-X64-"
+          entries=$(gh cache list --key "$prefix" --limit 100 --json key,createdAt --jq '.[] | [.key, .createdAt] | @tsv')
+          mine=$(printf '%s\n' "$entries" | awk -F'\t' -v k="${prefix}${SAVED_SHA}" '$1 == k { print $2 }')
+          if [ -z "$mine" ]; then
+            echo "the completed run saved no entry; deleting nothing"
+            exit 0
+          fi
+          printf '%s\n' "$entries" | awk -F'\t' -v k="${prefix}${SAVED_SHA}" -v t="$mine" '$1 != k && $2 < t { print $1 }' |
+            while read -r key; do
+              echo "deleting $key"
+              gh cache delete "$key" || echo "could not delete $key"
+            done

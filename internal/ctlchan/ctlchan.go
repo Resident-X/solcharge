@@ -46,9 +46,11 @@ const maxRequest = 64 << 10
 // Request is one request: its kind, the load it is for where it names one, and
 // the proof of the caller's access.
 type Request struct {
-	Kind  string `json:"kind"`
-	Load  string `json:"load,omitempty"`
-	Token string `json:"token"`
+	Kind string `json:"kind"`
+	Load string `json:"load,omitempty"`
+	// Proposal is the identity of the proposal an adoption names.
+	Proposal string `json:"proposal,omitempty"`
+	Token    string `json:"token"`
 }
 
 // Message types of a reply.
