@@ -31,3 +31,7 @@ links:
     type: targets
   - target: REQ-SURPLUS-PASSES-ON-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-review-executor (claude-sonnet-5-5)
+  fingerprint: 697a0efba13c3a16644aa08fe3af080d8a68b6953180e9eba2f44f57002feaab
+  gating_profile: ""
