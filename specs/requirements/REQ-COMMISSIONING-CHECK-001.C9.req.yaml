@@ -2,11 +2,11 @@ id: REQ-COMMISSIONING-CHECK-001.C9
 type: criterion
 title: Reported progress moves plausibly while the load runs
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  While the check runs the load, the progress it reports towards its target moves in the direction the load's draw should drive it, at a rate within the configured plausible range, or the mismatch is reported.
+  While the check runs the load, the progress it reports towards its target moves in the direction the load's draw should drive it, at a rate within the configured plausible range, or the mismatch is reported. A load whose progress is working but slow is not reported as a mismatch for the time it takes to show movement, and a load whose reported progress does not move within the time the configured minimum rate needs is reported as having not moved.
 links:
   - target: REQ-COMMISSIONING-CHECK-001
     type: criterion-of

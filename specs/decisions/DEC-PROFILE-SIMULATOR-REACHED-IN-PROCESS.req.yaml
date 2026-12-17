@@ -1,0 +1,31 @@
+id: DEC-PROFILE-SIMULATOR-REACHED-IN-PROCESS
+type: decision
+category: tactical
+title: A simulated broker device is reached in-process over its profile's topics and payloads, never on the site's broker
+status: active
+version: 1
+decided_by: david
+text: |
+  In simulation mode a simulated broker device is reached in-process, through the profile adapter's own receive, attach and connected seam, over the profile's own topics and payloads. Simulation mode never subscribes or publishes a profile topic on the site's broker, so it cannot command a real device by construction, as the simulated charge point listens on the loopback interface only. The simulation-clash check therefore needs no rule for profile topics. Link loss is simulated by cutting the in-process exchange and calling the adapter's connected entry again, which starts a new establishment as a real broker reconnection does.
+rationale: |
+  ## Context
+  A profile-driven simulated device must be driven by the same adapter code that drives a real one, over the profile's topics, so the profile is proven by the run. Where the exchange between adapter and simulated device travels decides whether a trial can ever reach a real device.
+  ## Trade-offs
+  An in-process exchange exercises the adapter's parsing, establishment and fail-safe handling but not the broker transport itself, which the broker link's own tests cover. Cutting the exchange and calling the connected entry again reproduces an establishment faithfully, but not broker-side timing such as delayed delivery.
+  ## Reversibility
+  The exchange sits behind the adapter's receive and attach seam, so a later broker-backed variant could replace it without touching the adapter or the profile.
+  ## Consequences
+  A configuration copied from a real site and run in simulation mode publishes nothing onto the real device topics, and the live-simulation clash check has no profile rule to carry (REQ-LIVE-SIMULATION-001.C2).
+options_considered:
+  - option: In-process exchange through the adapter's receive, attach and connected seam
+    reason_rejected: ""
+  - option: Run on the site's configured broker under the load's topics
+    reason_rejected: a configuration copied from a real site would publish onto real device topics, breaching the rule that live simulation never commands a real device (REQ-LIVE-SIMULATION-001.C2)
+  - option: An embedded broker in the artefact
+    reason_rejected: adds a dependency the standard library does not need, against DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+chosen: In-process exchange through the adapter's receive, attach and connected seam
+links:
+  - target: REQ-LIVE-SIMULATION-001.C2
+    type: addresses
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C1
+    type: addresses

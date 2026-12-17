@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS.C1
+type: criterion
+title: A profile device's household-driven state is set from home automation and kept across a restart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every household-driven state a profile-driven simulated device declares (for a hot water system, hot water being drawn) is offered as a control in the home-automation system, setting it changes the simulated device's draw and reported values, and the state set survives a restart of the run. A retained or replayed command is not acted on, and a device declaring no such state offers no control. Positive, near-miss and boundary cases over the test broker, including a restart. Out of scope: real devices, whose state the system never sets.
+links:
+  - target: SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS
+    type: criterion-of

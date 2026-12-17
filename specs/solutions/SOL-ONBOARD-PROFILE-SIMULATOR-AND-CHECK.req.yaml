@@ -3,9 +3,13 @@ type: deliverable
 category: solution
 title: Any profile drives a simulated broker device that the commissioning check proves for both control shapes, and the release ships a synthetic example profile
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   A simulated broker device driven by any valid profile joins the one simulated site with every guarded deviation; the commissioning check proves on/off as well as continuous loads, including that reported running state agrees with measured draw and reported progress moves plausibly; simulation mode starts and commissions a profile device for each profile load; and the release ships a synthetic example profile, demonstrated end to end for both control shapes.
+
+  Placement: a new profile-driven simulated-device package alongside the simulated charge point package, registering with the simulated site through its register entry (internal/simsite/site.go). The commissioning check (internal/commission/check.go) gains an on/off sweep (off, then on, with the fail-safe level taken as zero) and run-state and progress comparisons gated on what the declaration says the device reports: a role the declaration says is not reported is not compared and is never a failure, and a profile without cumulative energy never fails with no reading. Simulation mode (cmd/solcharge/main.go) keeps the profile adapter and starts a profile device for each profile load. The release ships a synthetic example profile in an examples subfolder, copied separately by the release because the files directly under examples are validated as configurations, an example configuration that binds it, and the profile-format documentation; the new finding kinds are added to the finding list in docs/STATE.md.
+
+  Settled for the build. The simulated device is reached in-process through the adapter's receive, attach and connected seam over the profile's own topics and payloads; simulation mode never subscribes or publishes a profile topic on the site's broker, so it cannot command a real device and the simulation-clash check needs no profile rule. Link loss is simulated by cutting the exchange and calling the connected entry again. The progress comparison for a progress-reporting load holds the load at its top level until the reported progress has changed at least twice, or until the time the configured minimum progress rate needs has passed. It reports a mismatch only when the observed change, allowing one reported step either way, rules out the configured range; if nothing moves within that bound it reports a new finding, progress did not move. No new setting is added. Confirmed by the operator on 2026-12-17.
 links:
   - target: TSK-DEVICE-ONBOARDING.C1
     type: derives-from
@@ -45,6 +49,8 @@ links:
     type: targets
   - target: SOL-ONBOARD-PROFILE-ADAPTER
     type: depends-on
+  - target: DEC-PROFILE-SIMULATOR-REACHED-IN-PROCESS
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C2
     class: new-condition
