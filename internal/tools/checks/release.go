@@ -83,7 +83,10 @@ func PlanRelease(gh Gh, git gitRunner, workflow, step string) (Plan, error) {
 		if m == nil {
 			continue
 		}
-		v := semver{atoi(m[1]), atoi(m[2]), atoi(m[3])}
+		v, ok := parseVersion(m)
+		if !ok {
+			continue // a number out of range is not a release version
+		}
 		if !havePrev || prev.less(v) {
 			prev, havePrev = v, true
 		}
@@ -159,9 +162,18 @@ func ReleaseNotes(log string) string {
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
-func atoi(s string) int {
-	n, _ := strconv.Atoi(s)
-	return n
+// parseVersion reads the three numbers of a release tag match; a number that
+// does not fit an int means the tag is not a release version.
+func parseVersion(m []string) (semver, bool) {
+	var n [3]int
+	for i := range n {
+		v, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			return semver{}, false
+		}
+		n[i] = v
+	}
+	return semver{n[0], n[1], n[2]}, true
 }
 
 func short(sha string) string {

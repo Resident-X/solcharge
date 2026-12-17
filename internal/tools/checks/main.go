@@ -110,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "release":
-		return releaseCmd(args[1:], gh, func(a ...string) (string, error) { return output("git", a...) }, stdout, stderr)
+		return releaseCmd(args[1:], gh, runGit, stdout, stderr)
 	case "repo-settings":
 		return repoSettings(args[1:], gh, time.Now(), stdout, stderr)
 	case "publicclean":
@@ -240,6 +240,10 @@ func gh(args ...string) (string, error) {
 	}
 	return stdout.String(), nil
 }
+
+// runGit is the production git runner: it runs git and returns its
+// standard output.
+func runGit(args ...string) (string, error) { return output("git", args...) }
 
 // output runs a command and returns its standard output.
 func output(name string, args ...string) (string, error) {

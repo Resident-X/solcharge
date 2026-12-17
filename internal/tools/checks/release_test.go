@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -118,7 +119,8 @@ func TestReleaseVersionSteps(t *testing.T) {
 	}
 	// Tags that are not release versions are ignored; v0.10.0 is above v0.9.0.
 	g := afterV123()
-	g.tags = "v0.9.0\nv0.10.0\nv1.0\nv2.0.0-rc1\nlatest\n1.5.0\nv1.2.3.4\nv9.9.9x\n"
+	// REQ-RELEASE-001.C1: a number out of int range is not a release version.
+	g.tags = "v0.9.0\nv0.10.0\nv1.0\nv2.0.0-rc1\nlatest\n1.5.0\nv1.2.3.4\nv9.9.9x\nv99999999999999999999.0.0\nv1.99999999999999999999.0\n"
 	g.tagCommit = map[string]string{"v0.10.0": "c3"}
 	p, err := PlanRelease(green.run, g.run, "daily.yml", "patch")
 	if err != nil || p.Version != "v0.10.1" {
@@ -157,8 +159,13 @@ func TestReleaseRefusals(t *testing.T) {
 		{"previous release tag names no commit", func(g *releaseGit) { delete(g.tagCommit, "v1.2.3") }, "cannot read the previous release"},
 		{"one merge after the previous release releases", func(g *releaseGit) {
 			g.tagCommit["v1.2.3"] = "c4"
+			g.ancestors = map[string]bool{"c4": true, "c3": true} // c5 is not in c4's history
 			g.log = "fix: one (#9)\n"
 		}, ""},
+		{"verified commit is an ancestor of the previous release", func(g *releaseGit) {
+			g.tagCommit["v1.2.3"] = "c4"
+			g.ancestors = map[string]bool{"c5": true}
+		}, "nothing has merged"},
 	}
 	for _, c := range cases {
 		g := afterV123()
@@ -291,7 +298,7 @@ func TestReleaseWorkflowShape(t *testing.T) {
 	for _, want := range []string{
 		"workflow_dispatch:", "step:", "options: [patch, minor, major]",
 		"contents: write", "attestations: write", "id-token: write",
-		"actions/attest-build-provenance@", "task release", "--target \"$COMMIT\"", "--notes-file",
+		"actions/attest-build-provenance@", "concurrency:\n  group: release\n  cancel-in-progress: false\n", "task release", "--target \"$COMMIT\"", "--notes-file",
 	} {
 		if !strings.Contains(w, want) {
 			t.Errorf("release.yml lacks %q", want)
@@ -304,5 +311,59 @@ func TestReleaseWorkflowShape(t *testing.T) {
 	}
 	if strings.Contains(w, "--generate-notes") || strings.Contains(w, "on:\n  push") {
 		t.Error("release.yml generates platform notes or releases on a push")
+	}
+}
+
+// REQ-RELEASE-001.C1: against a real repository, the production git runner
+// answers the planning as the fixtures assume: the notes list the pull requests
+// merged by first-parent, not the commits inside their branches, bounded by the
+// previous release tag; and a verified commit that is the tag is refused.
+func TestReleasePlanAgainstARealRepository(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	dir := t.TempDir()
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := runGit(append([]string{"-C", dir}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	// merge lands a branch of two commits on main with a merge commit titled as a pull request.
+	merge := func(n, title string) {
+		git("checkout", "-q", "-b", "b"+n)
+		git("commit", "-q", "--allow-empty", "-m", "wip one (#"+n+"0)")
+		git("commit", "-q", "--allow-empty", "-m", "wip two (#"+n+"1)")
+		git("checkout", "-q", "main")
+		git("merge", "-q", "--no-ff", "-m", title+" (#"+n+")", "b"+n)
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "Placeholder")
+	merge("1", "feat: first")
+	git("tag", "v0.1.0")
+	merge("2", "fix: second")
+	merge("3", "feat: third")
+	head := git("rev-parse", "HEAD")
+	run := runs(runJSON("7", "success", "schedule", "main", head))
+	p, err := PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "minor")
+	if err != nil || p.Version != "v0.2.0" || p.Commit != head {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	want := "## Features\n\n- feat: third (#3)\n\n## Fixes\n\n- fix: second (#2)\n"
+	if p.Notes != want {
+		t.Errorf("notes %q, want %q", p.Notes, want)
+	}
+	// The verified commit being the tagged one: nothing has merged since.
+	same := runs(runJSON("8", "success", "schedule", "main", git("rev-parse", "v0.1.0")))
+	if _, err := PlanRelease(same.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "nothing has merged") {
+		t.Errorf("verified commit equal to the release: %v", err)
 	}
 }
