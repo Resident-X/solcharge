@@ -124,12 +124,12 @@ func TestChannelNobodyServing(t *testing.T) {
 // progress and waits for its handler to return.
 func TestChannelEndsARequestWhenItsCallerOrTheServerGoes(t *testing.T) {
 	dir := shortDir(t)
-	started, ended := make(chan struct{}), make(chan error, 2)
+	started, ended := make(chan struct{}), make(chan struct{}, 2)
 	s, err := ctlchan.Serve(dir, map[string]ctlchan.Handler{"commission": func(ctx context.Context, _ ctlchan.Request, send func(ctlchan.Message)) ctlchan.Message {
 		send(ctlchan.Message{Type: ctlchan.Progress, Text: "begun"})
 		started <- struct{}{}
 		<-ctx.Done()
-		ended <- ctx.Err()
+		ended <- struct{}{}
 		return ctlchan.Message{Type: ctlchan.Done}
 	}})
 	if err != nil {
