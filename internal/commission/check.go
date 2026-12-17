@@ -220,11 +220,16 @@ func (c *check) reportsEnergy() bool { return c.decl.Reports(device.MeasureEnerg
 // tolW is how far, in watts, a draw is taken to agree with a level: the
 // resolution of a continuous load, the tolerance of an on/off one, whose one
 // step is its whole on draw.
-func (c *check) tolW() float64 {
-	if c.onOff() {
-		return c.cfg.ToleranceW()
+func (c *check) tolW() float64 { return stepTolW(c.cfg) }
+
+// stepTolW is how far a draw is taken to agree with a level, for the check and
+// for the finisher alike, so they cannot judge a step differently
+// (REQ-COMMISSIONING-CHECK-001.C11).
+func stepTolW(cfg core.Config) float64 {
+	if cfg.Kind == core.KindOnOff {
+		return cfg.ToleranceW()
 	}
-	return c.cfg.StepW()
+	return cfg.StepW()
 }
 
 // levels are the levels the sweep steps through above the floor, in watts: its

@@ -31,6 +31,9 @@ type Finisher struct {
 	o  FinisherOptions
 	mu sync.Mutex
 	by map[string]*watch
+	// protected is whether the state file at creation must not be replaced;
+	// read once there, never on the decision path (OBL-SAFETY-001.C11).
+	protected bool
 }
 
 // FinisherOptions are what a finisher runs on.
@@ -41,7 +44,8 @@ type FinisherOptions struct {
 	// tuning.
 	Path *load.Path
 	// Dir is the state directory: a state file there that must not be
-	// replaced stops a result being kept.
+	// replaced, as found when the finisher is created, stops a result being
+	// kept. It is read once, at creation, so no decision waits on the disk.
 	Dir string
 	// Keep hands the state file's writer the whole commissioning section,
 	// off the decision path; nil keeps nothing.
@@ -49,7 +53,16 @@ type FinisherOptions struct {
 }
 
 // NewFinisher is a finisher on the given options.
-func NewFinisher(o FinisherOptions) *Finisher { return &Finisher{o: o, by: map[string]*watch{}} }
+func NewFinisher(o FinisherOptions) *Finisher {
+	f := &Finisher{o: o, by: map[string]*watch{}}
+	if o.Dir != "" {
+		// DEC-STATE-IN-ONE-ATOMIC-FILE: a state file that must not be
+		// replaced is never written over, nor is the load's pass changed.
+		_, _, err := Read(o.Dir)
+		f.protected = state.Protected(err)
+	}
+	return f
+}
 
 // watchKeep bounds how many readings of each kind a load's watch holds.
 const watchKeep = 64
@@ -248,7 +261,7 @@ func begin(w *watch, cfg core.Config, rep load.Report, rec Record, decl device.D
 	return &pending{checkedAt: rec.CheckedAt, link: rep.Link, cmdW: cmdW, top: cmdW >= topLevel-eps, t0: now,
 		before: before, gridBefore: gridBefore, phaseAt: now,
 		st: Step{RequestedW: cmdW, CommandedW: cmdW, ExpectedW: expected},
-		j: stepJudge{n: n, expectedW: expected, tolW: cfg.StepW(), siteTolW: t.CommissionSiteToleranceW,
+		j: stepJudge{n: n, expectedW: expected, tolW: stepTolW(cfg), siteTolW: t.CommissionSiteToleranceW,
 			resp: cfg.ResponseTime(), resolution: resolutionKey(decl), report: t.ReportInterval}}
 }
 
@@ -272,7 +285,10 @@ func (f *Finisher) advance(name string, w *watch, cfg core.Config, rep load.Repo
 		switch pd.phase {
 		case phaseRespond:
 			after := pd.t0.Add(j.resp)
-			got, ok := firstSample(w.samples, func(s sample) bool { return s.at.After(pd.t0) && !s.at.Before(after) })
+			// The check's own window: a reading after the response time and no
+			// later than the bound it waits to (REQ-COMMISSIONING-CHECK-001.C11).
+			limit := after.Add(2 * j.report)
+			got, ok := firstSample(w.samples, func(s sample) bool { return s.at.After(pd.t0) && !s.at.Before(after) && !s.at.After(limit) })
 			if !ok {
 				if !now.After(after.Add(2 * j.report)) {
 					return
@@ -289,15 +305,23 @@ func (f *Finisher) advance(name string, w *watch, cfg core.Config, rep load.Repo
 				pd.phase = phaseLater
 			}
 		case phaseLater:
-			later, ok := firstSample(w.samples, func(s sample) bool { return s.at.After(pd.got.Received) && math.Abs(s.drawW-j.expectedW) <= j.tolW+eps })
+			bound := pd.t0.Add(j.settleBound())
+			later, ok := firstSample(w.samples, func(s sample) bool {
+				return s.at.After(pd.got.Received) && !s.at.After(bound) && math.Abs(s.drawW-j.expectedW) <= j.tolW+eps
+			})
 			switch {
 			case ok:
 				pd.settled = site.Reading{Value: later.drawW, Received: later.at}
 				pd.findings = append(pd.findings, j.slow(pd.got.Value, pd.t0, later.at))
-			case now.After(pd.t0.Add(j.settleBound())):
-				last := w.samples[len(w.samples)-1]
-				pd.settled = site.Reading{Value: last.drawW, Received: last.at}
-				pd.findings = append(pd.findings, j.coarse(pd.got.Value, last.drawW))
+			case now.After(bound):
+				last := pd.got
+				for _, s := range w.samples {
+					if !s.at.After(bound) && s.at.After(last.Received) {
+						last = site.Reading{Value: s.drawW, Received: s.at}
+					}
+				}
+				pd.settled = last
+				pd.findings = append(pd.findings, j.coarse(pd.got.Value, last.Value))
 			default:
 				return
 			}
@@ -359,12 +383,8 @@ func firstSample(ss []sample, match func(sample) bool) (sample, bool) {
 // checked time and its other results stand
 // (REQ-COMMISSIONING-CHECK-001.C11).
 func (f *Finisher) finish(name string, pd *pending) {
-	if f.o.Dir != "" {
-		// DEC-STATE-IN-ONE-ATOMIC-FILE: a state file that must not be
-		// replaced is never written over, nor is the load's pass changed.
-		if _, _, err := Read(f.o.Dir); state.Protected(err) {
-			return
-		}
+	if f.protected {
+		return
 	}
 	sec, ok := f.o.Passes.Update(name, func(r Record) (Record, bool) {
 		if !r.CheckedAt.Equal(pd.checkedAt) || !r.Passed || r.Unreached == nil {
