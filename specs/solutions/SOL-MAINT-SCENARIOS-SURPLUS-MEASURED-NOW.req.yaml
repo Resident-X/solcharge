@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: A load uses the surplus measured now and holds no headroom beyond the export margin, proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
-  Proves, from the outside, the clauses of OBL-OBJECTIVE-001.C3 that no requirement scenario yet cites: a load uses the surplus measured now, holds no headroom for house load that has not occurred beyond the configured export margin, and reacts when house load changes. The behaviour is built and proven at the loop level; this leaf lifts that proof to the requirement-scenario decision boundary (readings and requests in, commands and reasons out, in virtual time), reading the load's received command, never an allocation internal.
+  Proves, from the outside, the clauses of OBL-OBJECTIVE-001.C3 that no requirement scenario yet proves: a persisting surplus is taken up whole rather than held one step short, and no headroom is held for house load that has not occurred, the one sanctioned exception being a house load recognised as cycling. The behaviour is built and proven at the loop and core level; this leaf lifts that proof to the requirement-scenario decision boundary (readings and requests in, commands and reasons out, in virtual time), reading the load's received command, never an allocation internal.
 
-  Scenarios on the existing single-load harness: a settled load is raised to the surplus less the configured export margin and not held one step short of it (positive, near-miss and boundary at the margin, thresholds read from the configured parameters); a surplus that persists holds no further reserve for house load that has not occurred; and a house-load change in each direction is acted on (house load falls so surplus rises and the load is raised; house load rises so the load is cut back to the margin). No new behaviour; a scenario that exposes a defect is fixed in the same change.
+  Already proven by requirement scenarios, and cited rather than rebuilt: no raise exceeds the latest measurement less the configured export margin (positive, near-miss and boundary); export inside the margin causes no cut; a rise in house load cuts the load back to the margin and no further; and a surplus must persist before a rise. The attestation of the obligation clause composes that evidence with the scenarios added here.
+
+  Scenarios added, in one new topic-named file in the requirement-scenario package on the existing single-load harness, with every threshold read from the configured parameters: (1) a step up in surplus that persists for the full evidence period is taken up in one change to the highest supported level, where a level is supported when the surplus covers it plus the configured export margin plus the configured hysteresis (the hysteresis is the settled anti-flap deadband, not headroom for house load): positive, near-miss one watt below that sum settling one step lower, and boundary exactly at the sum settling at the level; (2) after a single import-prompted cut, a fall in house load is followed back up to the full supported level under the normal rise rule, with no headroom held; the same holds after one fewer similar cuts at short intervals than the configured count that recognises a cycling house load (near-miss); and at exactly that configured count the load is held below the level before the step during the off phase (boundary, the sanctioned exception).
+
+  Placement: extend the existing harness seam so its parameters expose the configured cycling-recognition thresholds (count, interval, and tolerance if a scenario varies cut size), filled through the real configuration path as the other parameters are; reuse the harness's existing settled-load and surplus helpers. Rejected: loop-level or core tests (they assert internals, not the received command); a second harness; rebuilding the margin-bound and cut-to-margin cases already proven. No new behaviour; a scenario that exposes a defect is fixed in the same change.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -19,3 +23,7 @@ links:
     type: justified-by
   - target: OBL-OBJECTIVE-001.C3
     type: targets
+  - target: DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE
+    type: justified-by
+  - target: DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
+    type: justified-by
