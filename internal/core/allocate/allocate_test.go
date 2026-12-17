@@ -544,3 +544,42 @@ func TestUnavailableOffLoadReservesNothing(t *testing.T) {
 		t.Errorf("the car may draw %v W, want the whole 3700 W passed on", got)
 	}
 }
+
+// REQ-UNCOMMANDED-DRAW-001.C2, REQ-SURPLUS-PASSES-ON-001.C2: a running load
+// with a reserve bound is reserved no more than it, the rest of the surplus
+// passing to the next rank; the bound never takes it under its floor or its
+// guaranteed draw, and an unbounded load keeps the room up to its maximum.
+func TestARunningLoadsReserveBoundsItsShareOfSurplus(t *testing.T) {
+	first := ev("car", 1)
+	first.CmdW, first.DrawW = 5000, 2000
+	second := ev("heater", 2)
+	// The bound comes with the load's command already capped to it, as the
+	// control loop gives it.
+	// Unbounded: the car keeps the whole 5000 W pool and the heater is held.
+	r := alloc(5000, first, second)
+	ceil(t, r, 0, 5000)
+	ceil(t, r, 1, 0)
+	// Bounded to 2100 W: the car is reserved that, the heater is offered the rest.
+	first.ReserveW, first.CmdW = 2100, 2100
+	r = alloc(5000, first, second)
+	ceil(t, r, 0, 2100)
+	ceil(t, r, 1, 2900)
+	// Boundary: the rest only just under the heater's floor leaves it held.
+	r = alloc(3499, first, second)
+	ceil(t, r, 1, 0)
+	r = alloc(3500, first, second)
+	ceil(t, r, 1, 1400)
+	// A bound under the floor keeps the floor.
+	first.ReserveW, first.CmdW = 1000, 1400
+	r = alloc(5000, first, second)
+	ceil(t, r, 0, 1400)
+	// A guaranteed draw above the bound is kept.
+	first.ReserveW, first.GuaranteedW, first.CmdW = 1500, 2000, 2000
+	r = alloc(5000, first, second)
+	ceil(t, r, 0, 2000)
+	// The bound is for a running load only: an off load keeps its room.
+	off := ev("car", 1)
+	off.ReserveW = 1500
+	r = alloc(5000, off, second)
+	ceil(t, r, 0, 5000)
+}

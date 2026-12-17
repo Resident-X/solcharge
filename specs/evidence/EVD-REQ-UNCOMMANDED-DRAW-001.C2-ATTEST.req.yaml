@@ -1,0 +1,20 @@
+id: EVD-REQ-UNCOMMANDED-DRAW-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-UNCOMMANDED-DRAW-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-17T05:44:18Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNCOMMANDED-DRAW-001.C2","synthesised_at":"2026-12-17T05:44:18.926073Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1e878e088a0ce08a7b19aa4eb1038a84e026f55"},{"input_id":"SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5ef137bb8c36928913e253d108fb17ae68e0c98"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS","kind":"solution","state":"satisfied","status":"active","artifact_version":"7f24360f3465307b10bcd1b778b5e1dc19fe203d"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  A running load's share of surplus is its measured draw, proven through the requirement-scenario harness in virtual time. Draw above and below command moves what the other load is offered: TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus (±1 and ±2 steps positive, exactly at command near-miss), TestASecondLoadsDrawEqualToTheGapLeavesTheFirstAndAWattMoreLowersIt (boundary). A higher-ranked load drawing below its command releases the rest once its command is capped: TestAnUnderdrawingFirstLoadPassesItsUnusedSurplusToTheSecond, TestAFirstLoadDrawingNearItsCommandReleasesNothing (within tolerance, at it, a watt beyond), TestTheReleaseWaitsForTheUnderdrawTime (one step under and at the threshold, pinned by mutation), TestAFirstLoadsStaleDrawReleasesNothing; the hard limit still counts the higher of command and draw: TestTheHardLimitStillCountsTheFirstAtTheHigherOfCommandAndDraw. All pass; judged with a blind refute pass.
+links:
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

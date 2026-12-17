@@ -550,8 +550,7 @@ func (s State) following(cfg Config, cmdW float64, draw site.Reading) bool {
 // named: the cycling hold where both hold it equally.
 func Command(cfg Config, in Inputs, cmdW float64, s State) (float64, Limit, State) {
 	if s.Capped && cmdW > 0 {
-		capW := cfg.step(in.Draw.Value + cfg.HeadroomW)
-		return math.Min(cmdW, math.Max(cfg.FloorW, math.Min(cfg.MaxW, capW))), Headroom, s
+		return math.Min(cmdW, cfg.CapW(in.Draw.Value)), Headroom, s
 	}
 	if !s.following(cfg, math.Max(cmdW, 0), in.Draw) {
 		return cmdW, Unconfirmed, s
@@ -1182,6 +1181,16 @@ func (cfg Config) floorJudge(w site.Window, covers func(surplusW float64) bool) 
 	starts = !covers(startSum / float64(n))
 	ends = paired > 0 && waitingCover && covers(endSum/float64(paired))
 	return starts, ends, true
+}
+
+// CapW is the most a load that has drawn less than its command, beyond the
+// tolerance, for the underdraw time may be offered: the higher of its floor and
+// its measured draw plus the configured headroom, in whole steps rounded down
+// and never above its maximum (REQ-UNDERDRAW-HEADROOM-001.C1). The allocator
+// reserves it no more than this in the surplus shares once the cap is in force
+// (REQ-UNCOMMANDED-DRAW-001.C2, REQ-SURPLUS-PASSES-ON-001.C2).
+func (cfg Config) CapW(drawW float64) float64 {
+	return math.Max(cfg.FloorW, math.Min(cfg.MaxW, cfg.step(drawW+cfg.HeadroomW)))
 }
 
 // step rounds w down to a whole number of steps, of the coarser of StepW
