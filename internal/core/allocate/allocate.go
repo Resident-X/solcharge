@@ -314,7 +314,9 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			// the pool is understated for a lowering: each load keeps its level
 			// until a clean measurement arrives
 			// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY,
-			// REQ-GIVE-WAY-001.C2).
+			// REQ-GIVE-WAY-001.C2). The hold ends with each load's own change plus its
+			// response time; the allocator never changes a held load, so it cannot
+			// starve itself.
 			g.CeilW, g.Wait = l.CmdW, WaitAwaiting
 			g.Why = "waiting for a site measurement that no load was mid-change at"
 		} else if now.Sub(since) < cfg.GiveWay {

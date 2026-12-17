@@ -242,3 +242,25 @@ func TestStartNeedFollowsTheLearnedDrawNotTheDeclaredOne(t *testing.T) {
 		}
 	}
 }
+
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY, REQ-NO-OVERSTATED-SURPLUS-001.C2: a site
+// measurement received at the on/off load's last change predates it; one a
+// nanosecond later does not.
+func TestChangedSinceHoldsAtTheChangeInstantOnly(t *testing.T) {
+	cfg := testConfig()
+	changed := State{}.Changed(cfg, t0, 0, cfg.OnW)
+	for _, c := range []struct {
+		name string
+		s    State
+		at   time.Duration
+		want bool
+	}{
+		{"never commanded", State{}, 0, false},
+		{"at the change", changed, 0, true},
+		{"1ns after the change", changed, time.Nanosecond, false},
+	} {
+		if got := c.s.ChangedSince(t0.Add(c.at)); got != c.want {
+			t.Errorf("%s: changed since %v, want %v", c.name, got, c.want)
+		}
+	}
+}
