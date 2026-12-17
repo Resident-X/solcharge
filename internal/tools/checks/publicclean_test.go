@@ -524,17 +524,22 @@ func TestHistoryRefusesAShallowRepositoryAndScansMergePatches(t *testing.T) {
 				t.Skipf("git unavailable: %v %s", err, out)
 			}
 		}
+		write := func(s string) {
+			if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte(s), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 		// both sides change a.txt; the resolution alone carries the name.
 		g("checkout", "-q", "-b", "left", "main")
-		os.WriteFile(filepath.Join(repo, "a.txt"), []byte("left\n"), 0o644)
+		write("left\n")
 		g("commit", "-q", "-am", "left")
 		g("checkout", "-q", "-b", "right", "main")
-		os.WriteFile(filepath.Join(repo, "a.txt"), []byte("right\n"), 0o644)
+		write("right\n")
 		g("commit", "-q", "-am", "right")
 		cmd := exec.Command("git", "-C", repo, "merge", "-q", "left")
 		cmd.Env = os.Environ()
 		_ = cmd.Run() // conflicts
-		os.WriteFile(filepath.Join(repo, "a.txt"), []byte("resolved "+name+"\n"), 0o644)
+		write("resolved " + name + "\n")
 		g("add", "a.txt")
 		g("commit", "-q", "-m", "merge left")
 		t.Chdir(repo)
