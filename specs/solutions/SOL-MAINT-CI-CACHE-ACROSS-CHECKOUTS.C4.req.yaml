@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C4
+type: criterion
+title: One cache entry carries the toolchain, module and linter caches, and the round pins times first
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Inspection of the shared checks workflow shows the toolchain cache's restore and save steps carrying the same path list, the toolchain cache, the module download cache and the linter's analysis cache (placed by GOLANGCI_LINT_CACHE under the runner's home), under the unchanged key rule (pull requests restore, only main's check round saves); and, for the check round only, the linter installed and pin-times run before the task, with GIT_OPTIONAL_LOCKS=0 set on the task's step. Out of scope: the run that shows it working (the post-merge solution).
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: criterion-of

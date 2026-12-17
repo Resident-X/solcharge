@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C3
+type: criterion
+title: A hosted pull request restores the module and linter caches and downloads no module
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  A hosted pull-request run that changes no dependency (go.mod and go.sum unchanged from main), after main has saved a cache of the new shape, restores the module download cache and the linter's analysis cache with the toolchain cache, and its log shows no module downloaded. Out of scope: the linter's findings and its time; a pull request that changes a dependency.
+links:
+  - target: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS
+    type: criterion-of

@@ -34,6 +34,10 @@ type Results struct {
 	// read from go test's own per-package marker, the package's output line
 	// "ok  \t<pkg>\t(cached)" (PER-MAINTAINER-001.C5).
 	Cached int
+	// Ran names, in the order reported, each package that ran its tests rather
+	// than took its results from the test cache, relative to the module. A
+	// package with no test files ran nothing and is not named.
+	Ran []string
 	// Suite is the sum of the times the top-level tests reported, passing,
 	// failing or skipped; a subtest's time is already in its parent's. A
 	// cached result replays its test's original time, so the sum is the same
@@ -86,6 +90,16 @@ func ParseResults(r io.Reader, module string) (Results, error) {
 	timesOf := map[string][]int{}
 	unfinished := map[string][]string{}
 	cachedPkg := map[string]bool{}
+	noTests := map[string]bool{}
+	ran := func(imp string) {
+		if !cachedPkg[imp] && !noTests[imp] {
+			name := strings.TrimPrefix(strings.TrimPrefix(imp, module), "/")
+			if name == "" {
+				name = "." // the module's root package
+			}
+			res.Ran = append(res.Ran, name)
+		}
+	}
 	settle := func(imp string) {
 		for _, i := range timesOf[imp] {
 			res.Times[i].Cached = cachedPkg[imp]
@@ -130,10 +144,14 @@ func ParseResults(r io.Reader, module string) (Results, error) {
 				res.Cached++
 				cachedPkg[e.Package] = true
 			}
+			if e.Test == "" && strings.Contains(e.Output, "[no test files]") {
+				noTests[e.Package] = true
+			}
 		case "fail":
 			if e.Test == "" {
 				settle(e.Package)
 				res.Packages++
+				ran(e.Package)
 				for _, t := range unfinished[e.Package] {
 					hung := pkg + "." + t
 					res.Failed = append(res.Failed, hung)
@@ -153,12 +171,14 @@ func ParseResults(r io.Reader, module string) (Results, error) {
 			if e.Test == "" {
 				settle(e.Package)
 				res.Packages++
+				ran(e.Package)
 				continue
 			}
 		case "skip":
 			if e.Test == "" {
 				settle(e.Package)
 				res.Packages++
+				ran(e.Package)
 			}
 		}
 	}

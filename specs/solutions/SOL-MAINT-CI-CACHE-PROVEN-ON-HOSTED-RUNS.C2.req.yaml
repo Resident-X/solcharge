@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C2
+type: criterion
+title: Main's save leaves no older toolchain cache entry for its platform
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  After a push to main whose check round saves its toolchain cache, the run's prune job leaves the repository's Actions cache with no toolchain cache entry for that platform created before the one that push saved, shown from the prune job's log and the cache listing after it. Out of scope: entries saved by a later push that lands while the prune runs; entries other workflows or branches save.
+links:
+  - target: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS
+    type: criterion-of

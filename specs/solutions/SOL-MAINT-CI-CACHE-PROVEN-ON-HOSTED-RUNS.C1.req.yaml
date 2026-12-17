@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C1
+type: criterion
+title: A hosted pull request re-runs only the packages its change affects
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  On the first hosted pull-request check round after a push to main has saved a toolchain cache of the new shape, every package the round re-runs rather than takes from the test cache is one whose tests read a file that pull request changed, list a directory holding one, or depend on a changed Go package. This is shown from the round's line naming each re-run package, checked against the pull request's diff, with the round's reported cached count and build and suite times recorded beside the 2026-12-17 baseline (9 of 47 packages cached, build 2m10s, suite 4m46s). An unexplained re-run is found and fixed in this solution before it passes. Out of scope: whether the times meet their targets; the daily full run, which re-runs every test by design.
+links:
+  - target: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS
+    type: criterion-of
