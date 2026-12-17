@@ -318,7 +318,9 @@ func fullLimitRefusal(taskfile, workflow []byte) string {
 	var tf struct {
 		Vars  map[string]string `yaml:"vars"`
 		Tasks map[string]struct {
-			Cmds []any `yaml:"cmds"`
+			Cmds []any          `yaml:"cmds"`
+			Vars map[string]any `yaml:"vars"`
+			Env  map[string]any `yaml:"env"`
 		} `yaml:"tasks"`
 	}
 	if err := yaml.Unmarshal(taskfile, &tf); err != nil {
@@ -328,14 +330,19 @@ func fullLimitRefusal(taskfile, workflow []byte) string {
 	if err != nil || limit <= 0 {
 		return "FULL_TEST_TIMEOUT " + strconv.Quote(tf.Vars["FULL_TEST_TIMEOUT"]) + " is not a positive duration"
 	}
-	passes := false
-	for _, c := range tf.Tasks["check:full"].Cmds {
-		if cmd, ok := c.(string); ok && strings.Contains(cmd, "-test-timeout {{.FULL_TEST_TIMEOUT}}") {
-			passes = true
-		}
+	full := tf.Tasks["check:full"]
+	if _, shadowed := full.Vars["FULL_TEST_TIMEOUT"]; shadowed {
+		return "check:full overrides FULL_TEST_TIMEOUT in its own vars"
 	}
-	if !passes {
-		return "the check:full command does not pass {{.FULL_TEST_TIMEOUT}} as its -test-timeout"
+	if _, shadowed := full.Env["FULL_TEST_TIMEOUT"]; shadowed {
+		return "check:full overrides FULL_TEST_TIMEOUT in its own env"
+	}
+	const want = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}}"
+	if len(full.Cmds) != 1 {
+		return "the check:full command does not pass {{.FULL_TEST_TIMEOUT}} as its -test-timeout: it must be exactly one command"
+	}
+	if cmd, ok := full.Cmds[0].(string); !ok || strings.TrimSpace(cmd) != want {
+		return "the check:full command does not pass {{.FULL_TEST_TIMEOUT}} as its -test-timeout: it must be exactly " + strconv.Quote(want)
 	}
 	var d struct {
 		Jobs map[string]struct {
@@ -404,6 +411,19 @@ func TestFullLimitGuardBoundaryAndBypass(t *testing.T) {
 		tf, wf := fullLimitFiles(c.limit, c.task, 30)
 		got := fullLimitRefusal(tf, wf)
 		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
+		}
+	}
+	// The command in force is judged, not any command that mentions the variable.
+	base, wf := fullLimitFiles("29m", viaVar, 30)
+	for _, c := range []struct{ name, old, new, want string }{
+		{"second hardcoded command", "      - " + viaVar + "\n", "      - " + viaVar + "\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
+		{"leading echo naming the variable", "      - " + viaVar + "\n", "      - echo \"-test-timeout {{.FULL_TEST_TIMEOUT}}\"\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
+		{"task-level var override", "    cmds:\n", "    vars:\n      FULL_TEST_TIMEOUT: 45m\n    cmds:\n", "overrides FULL_TEST_TIMEOUT"},
+		{"task-level env override", "    cmds:\n", "    env:\n      FULL_TEST_TIMEOUT: 45m\n    cmds:\n", "overrides FULL_TEST_TIMEOUT"},
+	} {
+		tf := bytes.Replace(base, []byte(c.old), []byte(c.new), 1)
+		if got := fullLimitRefusal(tf, wf); !strings.Contains(got, c.want) {
 			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
 		}
 	}
