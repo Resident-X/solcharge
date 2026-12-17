@@ -22,3 +22,7 @@ links:
     type: justified-by
   - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 156f7a56596917f897cca08f29d4c5a21aca33a6defa60200f6752dbbbb65da1
+  gating_profile: ""
