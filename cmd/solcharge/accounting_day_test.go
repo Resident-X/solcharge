@@ -297,24 +297,37 @@ func held(l core.Ledger) (sum float64, c core.Classes) {
 
 func classesClose(t *testing.T, what string, c core.Classes, l core.Losses) {
 	t.Helper()
+	for _, e := range closureErrors(what, c, l) {
+		t.Error(e)
+	}
+}
+
+// closureErrors is what is wrong with a load's or the site's losses against its
+// class totals: a negative total, a per-constraint sum that is not the class
+// total (or the missed-surplus total) within the rounding tolerance, and a
+// constraint named that is not from the documented set, for the unintended
+// import and for the missed surplus alike (REQ-IMPORT-CONSERVATION-001.C3,
+// DEC-LOSSES-BY-BINDING-CONSTRAINT).
+func closureErrors(what string, c core.Classes, l core.Losses) []string {
+	var errs []string
 	var unintended, missed float64
 	for b, w := range l.UnintendedByBinding {
 		if w < -1e-9 {
-			t.Errorf("%s: unintended import under %q is %v", what, b, w)
+			errs = append(errs, fmt.Sprintf("%s: unintended import under %q is %v", what, b, w))
 		}
 		unintended += w
 	}
 	for b, w := range l.MissedByBinding {
 		if w < -1e-9 {
-			t.Errorf("%s: missed surplus under %q is %v", what, b, w)
+			errs = append(errs, fmt.Sprintf("%s: missed surplus under %q is %v", what, b, w))
 		}
 		missed += w
 	}
 	if math.Abs(unintended-c.UnintendedWh) > 1e-6 {
-		t.Errorf("%s: unintended import by constraint adds to %v, its class total is %v", what, unintended, c.UnintendedWh)
+		errs = append(errs, fmt.Sprintf("%s: unintended import by constraint adds to %v, its class total is %v", what, unintended, c.UnintendedWh))
 	}
 	if math.Abs(missed-l.MissedWh) > 1e-6 {
-		t.Errorf("%s: missed surplus by constraint adds to %v, its total is %v", what, missed, l.MissedWh)
+		errs = append(errs, fmt.Sprintf("%s: missed surplus by constraint adds to %v, its total is %v", what, missed, l.MissedWh))
 	}
 	documented := map[core.Binding]bool{}
 	for _, b := range core.Bindings() {
@@ -322,9 +335,15 @@ func classesClose(t *testing.T, what string, c core.Classes, l core.Losses) {
 	}
 	for b := range l.UnintendedByBinding {
 		if !documented[b] {
-			t.Errorf("%s: unintended import is filed under %q, which is no documented constraint", what, b)
+			errs = append(errs, fmt.Sprintf("%s: unintended import is filed under %q, which is no documented constraint", what, b))
 		}
 	}
+	for b := range l.MissedByBinding {
+		if !documented[b] {
+			errs = append(errs, fmt.Sprintf("%s: missed surplus is filed under %q, which is no documented constraint", what, b))
+		}
+	}
+	return errs
 }
 
 // sumLoads is the sum over a ledger's loads of each class and loss total.
