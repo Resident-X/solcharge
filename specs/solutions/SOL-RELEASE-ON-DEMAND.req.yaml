@@ -31,3 +31,7 @@ links:
     type: justified-by
   - target: SOL-PUBLIC-REPO-SETTINGS
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 1c06b2a2bab0679d79fdb6616896b1917fc4e9827c7060eb0eee504a3f6f9c19
+  gating_profile: ""
