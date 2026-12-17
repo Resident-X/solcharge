@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: One unreachable load does not stop control of the other, shown by a whole-program walk
 status: active
-version: 1
+version: 2
 text: |
   Proves JRN-CONFIGURE-SITE-001.C3 by walking it: the whole program runs with two configured loads against simulated devices, one load becomes unreachable, and the walk shows that load reported as unreachable through the home-automation surface and left uncontrolled, while the other load keeps receiving and following commands. Near-miss: the load comes back within the detection bound and no loss is reported. Boundary: the load is lost exactly at the detection bound, and the other load's control is unaffected on both sides of it. No new behaviour; a walk that exposes a defect is fixed in the same change.
 
   Found by the attestation of JRN-CONFIGURE-SITE-001.C3 at the close of the second-load harness build: its control side is proven only per load, and its view side only in isolation, with no walk joining them.
+
+  How the walk runs (settled): it runs the simulation mode of the whole program over a real test broker against the one simulated site, with two profile loads; "unreachable" is a device that stops reporting while its link stays up (the system sees reports stop, not a modelled fault), started after both loads have been commissioned. "Reported" means the lost load's availability reads offline in the home-automation view while the site, the status and the other load stay online. "Left uncontrolled" means the lost load receives no command after the loss is reported. "The other load follows" means a later surplus change that needs a new command is followed by the other device's draw. Loss is judged at the configured detection bound, inclusive: lost at the bound, not at the decision before it. The walk is a slow test, skipped under the short flag, in the program's own test package, reusing the existing two-profile-load simulated site.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +19,9 @@ links:
     type: justified-by
   - target: JRN-CONFIGURE-SITE-001.C3
     type: targets
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-SIMULATION-EXERCISES-SYSTEM-NOT-DEVICE-MODEL
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
