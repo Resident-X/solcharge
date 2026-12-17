@@ -441,7 +441,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		}
 		if fresh {
 			ld.DrawW = max(r.Draw.Value, 0)
-			ld.ReserveW = p.cfg.ReserveW(p.prev, ld.DrawW)
+			ld.ReserveW = p.cfg.ReserveW(p.prev, p.in.Observed.StepW, ld.DrawW)
 		}
 		in := p.in
 		reducible := p.cfg.Reducible(in, now)

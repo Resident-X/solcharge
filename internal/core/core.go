@@ -1888,12 +1888,14 @@ func (cfg Config) StartNeedW(in Inputs, prev State, now time.Time) float64 {
 // (REQ-UNCOMMANDED-DRAW-001.C2, REQ-SURPLUS-PASSES-ON-001.C2). Zero means no
 // bound: the cap is not in force, or the load is not a continuous one. It
 // bounds the share only, never the load's ceiling or its count against a hard
-// limit.
-func (cfg Config) ReserveW(prev State, drawW float64) float64 {
+// limit. The step is the one the load was observed applying, as the command
+// path rounds with, so the reservation and the cap agree
+// (REQ-UNDERDRAW-HEADROOM-001.C1).
+func (cfg Config) ReserveW(prev State, observedStepW, drawW float64) float64 {
 	if cfg.Kind != KindContinuous || !prev.Control.Capped || !(prev.Command.W() > 0) {
 		return 0
 	}
-	return cfg.controlFor(prev, 0).CapW(drawW)
+	return cfg.controlFor(prev, observedStepW).CapW(drawW)
 }
 
 // StartHeldWords says in plain words which declared protection holds a load that

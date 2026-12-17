@@ -105,8 +105,8 @@ func TestTheReleaseWaitsForTheUnderdrawTime(t *testing.T) {
 		held    func(p rs.Params) time.Duration
 		release bool
 	}{
-		{"boundary: a shortfall just under the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime - 2*every }, false},
-		{"boundary: a shortfall reaching the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime + 2*every }, true},
+		{"boundary: a shortfall one control step short of the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime - every }, false},
+		{"boundary: a shortfall lasting exactly the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime }, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -189,32 +189,38 @@ func TestTheSecondGivesWayWhenTheFirstsDrawRecovers(t *testing.T) {
 
 // REQ-UNCOMMANDED-DRAW-001.C2, REQ-LOST-LOAD-001.C4: the release bounds the
 // first's share of surplus only; against the site's hard limit the first still
-// counts at the higher of its command and its draw. Under a clear limit the
-// second reaches the released level; under a limit equal to the first's command
-// plus that level it is held below it, which counting the first at its lower
-// draw would not do.
+// counts at the higher of its command and its draw. The surplus is the same
+// under every limit, so the second is offered the same released level each
+// time; the first draws well under its capped command, so under a limit one
+// step short of the command plus that level the second is refused (counting
+// the first at its draw would admit it), and at the limit it runs.
 func TestTheHardLimitStillCountsTheFirstAtTheHigherOfCommandAndDraw(t *testing.T) {
-	const clearA = 60
+	var surplusW float64
 	reach := func(t *testing.T, limitW, volts float64) (first, second float64) {
 		t.Helper()
 		r := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: strconv.FormatFloat(limitW/volts, 'f', -1, 64)})
 		p, q := r.Params(), r.Second().Params()
-		r.SetSurplus(p.MaxW - 3*p.StepW)
+		r.SetSurplus(surplusW)
 		r.Run(8 * time.Minute)
 		r.Cap(underdrawW(p))
-		r.Run(2*p.UnderdrawTime + p.ResponseTime + q.StartTime + 2*time.Minute)
+		r.Run(2*p.UnderdrawTime + p.ResponseTime + q.StartTime + 4*time.Minute)
 		return r.LevelW(), r.Second().LevelW()
 	}
 	clear := rs.New(t, passOnSetup).Params()
-	volts := clear.SiteLimitW / clearA
-	first, second := reach(t, clear.SiteLimitW, volts)
-	if second < clear.FloorW || first != cappedLevel(clear, underdrawW(clear)) {
-		t.Fatalf("under a clear limit the loads are at %v W and %v W, want the first capped and the second started", first, second)
+	surplusW = clear.MaxW - 3*clear.StepW
+	volts := clear.SiteLimitW / 60
+	draw := underdrawW(clear)
+	first, second := reach(t, surplusW, volts)
+	if second < clear.FloorW || first != cappedLevel(clear, draw) || !(draw < first) {
+		t.Fatalf("under a limit at the surplus the loads are at %v W and %v W (first drawing %v W), want the first capped above its draw and the second started", first, second, draw)
 	}
-	if draw := underdrawW(clear); !(draw+second < first+second) {
-		t.Fatalf("the draw %v W is not under the command %v W: the case cannot tell the counts apart", draw, first)
+	// The limit one step short of the command plus the released level: counting
+	// the first at its draw would admit the second, at its command it does not.
+	shortW := first + second - clear.StepW
+	if draw+second > shortW || first+second <= shortW {
+		t.Fatalf("the limit %v W cannot tell the counts apart (first %v W, draw %v W, second %v W)", shortW, first, draw, second)
 	}
-	if _, s := reach(t, first+second, volts); s >= second {
-		t.Errorf("with the limit at the first's command plus the second's released level the second is at %v W, want it held under %v W: the first counts at its command", s, second)
+	if f, s := reach(t, shortW, volts); s != 0 {
+		t.Errorf("under a limit %v W short of the first's command %v W and the second's %v W the second is at %v W (first %v W), want it refused: the first counts at its command, not its draw %v W", clear.StepW, first, second, s, f, draw)
 	}
 }
