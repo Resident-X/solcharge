@@ -60,15 +60,24 @@ func TestPersistingSurplusIsTakenUpWhole(t *testing.T) {
 }
 
 // cycles puts the rig through n import-prompted cuts of one size, each
-// followed by a fall in house load back to the surplus it was at; it returns
-// the level before the first cut. The last fall is not run past its first
+// followed by a fall in house load back to the surplus it was at, and each
+// within the configured cycling interval of the one before; it returns the
+// level before the first cut. The last fall is not run past its first
 // measurement, so the caller observes the return.
 func cycles(t *testing.T, r *rs.Rig, n int, cutW float64) float64 {
 	t.Helper()
 	p := r.Params()
 	pre := r.LevelW()
 	surplus := pre + p.ExportMarginW + p.HysteresisW
+	var last time.Duration
 	for i := 0; i < n; i++ {
+		// The cuts are "at short intervals" by the configured interval, so a
+		// count short of the configured one is the only reason no hold follows.
+		if at := r.Elapsed(); i > 0 && at-last >= p.CycleInterval {
+			t.Fatalf("cut %d comes %v after the one before, want it within the configured %v", i+1, at-last, p.CycleInterval)
+		} else {
+			last = at
+		}
 		r.SetSurplus(surplus - cutW)
 		r.Run(40 * time.Second)
 		if r.LevelW() >= pre-cutW/2 {
