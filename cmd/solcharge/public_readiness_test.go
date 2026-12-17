@@ -43,7 +43,7 @@ func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T)
 	allowed := []string{"goal", "happened", "reproduce", "blocked", "question", "impact", "area", "version", "device", "suggestion", "excerpt"}
 	areas := []string{"Sharing solar between loads", "EV charging", "Hot water", "Setup and commissioning",
 		"Home-automation and broker", "Configuration", "Installing and releases", "Something else"}
-	graphWords := regexp.MustCompile(`(?i)\b(requirement|criterion|criteria|obligation|decision|roadmap|epic|graph|[A-Z]{2,4}-[A-Z0-9-]+)\b`)
+	graphWords := regexp.MustCompile(`(?i:\b(requirement|criterion|criteria|obligation|decision|roadmap|epic|graph)\b)|\b[A-Z]{2,4}-[A-Z0-9-]+\b`)
 	for _, f := range []struct {
 		file, kind string
 		mustAsk    []string
@@ -59,9 +59,11 @@ func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T)
 				Type       string `yaml:"type"`
 				ID         string `yaml:"id"`
 				Attributes struct {
-					Label   string   `yaml:"label"`
-					Value   string   `yaml:"value"`
-					Options []string `yaml:"options"`
+					Label       string   `yaml:"label"`
+					Description string   `yaml:"description"`
+					Placeholder string   `yaml:"placeholder"`
+					Value       string   `yaml:"value"`
+					Options     []string `yaml:"options"`
 				} `yaml:"attributes"`
 				Validations struct {
 					Required bool `yaml:"required"`
@@ -87,6 +89,11 @@ func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T)
 			}
 			if graphWords.MatchString(b.Attributes.Label) {
 				t.Errorf("%s: label %q uses the graph's terms", f.file, b.Attributes.Label)
+			}
+			for _, text := range append([]string{b.Attributes.Description, b.Attributes.Placeholder}, b.Attributes.Options...) {
+				if graphWords.MatchString(text) {
+					t.Errorf("%s: field %q text %q uses the graph's terms", f.file, b.ID, text)
+				}
 			}
 			asked = append(asked, b.ID)
 			if b.Validations.Required {
@@ -177,5 +184,52 @@ func TestTriageSkillCarriesTheOutcomesAndTheJudgement(t *testing.T) {
 	agents := readRepoFile(t, "AGENTS.md")
 	if !strings.Contains(agents, "/repo-report-triage") || strings.Contains(agents, "/usage-issue-triage") {
 		t.Error("AGENTS.md must name repo-report-triage in place of usage-issue-triage")
+	}
+}
+
+// REQ-USER-REPORT-001.C2: the skill states its routing once, as one outcome table in
+// which every outcome has a row, the owner row is checked before decline, and a
+// reframed need authors like an accepted one; the maintainer's answer is awaited.
+func TestTriageSkillRoutesEveryOutcomeThroughOneTable(t *testing.T) {
+	skill := readRepoFile(t, ".claude", "skills", "repo-report-triage", "SKILL.md")
+	rows := map[string]string{}
+	for _, line := range strings.Split(skill, "\n") {
+		if !strings.HasPrefix(line, "| ") {
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "| "), " | ")
+		if len(cells) == 6 {
+			rows[strings.Trim(cells[0], "` ")] = line
+		}
+	}
+	for _, o := range append([]string{"owner"}, outcomeLabels...) {
+		if rows[o] == "" {
+			t.Errorf("the outcome table has no row for %q", o)
+		}
+	}
+	if r := rows["reframed"]; !strings.Contains(r, "Yes") {
+		t.Errorf("the reframed row must author: %s", r)
+	}
+	if r := rows["owner"]; !strings.Contains(r, "No.") || !strings.Contains(r, "Open") {
+		t.Errorf("the owner row must author nothing and stay open: %s", r)
+	}
+	for _, o := range []string{"needs information"} {
+		if !strings.Contains(rows[o], "| Open |") {
+			t.Errorf("%q must stay open", o)
+		}
+	}
+	owner := strings.Index(skill, "7a. Owner first")
+	decline := strings.Index(skill, "7b.")
+	if owner < 0 || decline < 0 || owner > decline {
+		t.Error("the owner route must be checked before any decline")
+	}
+	if !strings.Contains(skill, "stop and wait for the maintainer's answer") {
+		t.Error("the skill must wait for the maintainer before authoring or closing")
+	}
+	if !strings.Contains(skill, "continue at step 9 exactly as an accepted need does") {
+		t.Error("a reframed need must continue to authoring")
+	}
+	if !strings.Contains(skill, "the outcome is `already covered` and the answer is the closing comment") {
+		t.Error("an answered question must map to already covered")
 	}
 }
