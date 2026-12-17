@@ -38,7 +38,7 @@ const (
 const maxPath = 100
 
 // requestWait is how long a caller has to send its request line.
-const requestWait = 10 * time.Second
+var requestWait = 10 * time.Second
 
 // maxRequest bounds one request line.
 const maxRequest = 64 << 10
@@ -182,7 +182,9 @@ func (s *Server) accept() {
 // away.
 func (s *Server) serve(c net.Conn) {
 	defer func() { _ = c.Close() }()
-	r := bufio.NewReaderSize(c, maxRequest)
+	// A request line is read up to its bound and no further, so a caller that
+	// sends without end holds no more than the bound.
+	r := bufio.NewReader(io.LimitReader(c, maxRequest+1))
 	// A caller that never finishes its request line is dropped after a bound.
 	rctx, rcancel := context.WithTimeout(s.ctx, requestWait)
 	stop := context.AfterFunc(rctx, func() { _ = c.Close() })
@@ -211,7 +213,7 @@ func (s *Server) serve(c net.Conn) {
 	defer cancel()
 	// A caller that disconnects, or says anything more, ends the request.
 	go func() {
-		_, _ = io.Copy(io.Discard, r)
+		_, _ = io.Copy(io.Discard, c)
 		cancel()
 	}()
 	var mu sync.Mutex

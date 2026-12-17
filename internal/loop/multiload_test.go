@@ -43,6 +43,7 @@ type pair struct {
 	rec      map[string]*recorder
 	loop     *loop.Loop
 	paths    load.Paths
+	obs      []loop.Observation // every decision's observation, in order
 }
 
 // newPair reads the installation of the car and the van with the given
@@ -81,7 +82,8 @@ func newPairOn(t *testing.T, base, demands, forced, priority string) *pair {
 		p.rec[n] = &recorder{check: check, clock: c}
 	}
 	p.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &strings.Builder{},
-		Steps: func(n string) loop.Step { return p.rec[n] }, Passes: load.Passes{"car": true, "van": true}})
+		Observe: func(o loop.Observation) { p.obs = append(p.obs, o) },
+		Steps:   func(n string) loop.Step { return p.rec[n] }, Passes: load.Passes{"car": true, "van": true}})
 	return p
 }
 
@@ -268,4 +270,14 @@ func TestLedgerIsHandedTheAllocatorsRankAndGroup(t *testing.T) {
 	if a, b := solar(p, "car"), solar(p, "van"); a == 0 || a < b*0.9 || b < a*0.9 {
 		t.Errorf("a share group's solar car %v van %v, want about equal", a, b)
 	}
+}
+
+// reasonOf is the reason the latest observation gives for the named load.
+func (p *pair) reasonOf(n string) string {
+	for _, v := range p.obs[len(p.obs)-1].Loads {
+		if v.Name == n {
+			return v.Reason
+		}
+	}
+	return "<no such load>"
 }

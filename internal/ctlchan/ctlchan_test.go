@@ -1,11 +1,14 @@
 package ctlchan_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,4 +187,100 @@ func TestChannelRefusesASecondServer(t *testing.T) {
 	if _, err := ctlchan.Serve(dir, nil); err == nil {
 		t.Error("a second server was started")
 	}
+}
+
+// paddedRequest is a valid request line of exactly n bytes with its newline.
+func paddedRequest(t *testing.T, dir string, n int) string {
+	t.Helper()
+	tok, err := os.ReadFile(filepath.Join(dir, "control", "token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := `{"kind":"commission","load":"car","token":"` + string(tok) + `"}`
+	if n < len(head)+1 {
+		t.Fatalf("a %d-byte line cannot hold the request", n)
+	}
+	return head + strings.Repeat(" ", n-len(head)-1)
+}
+
+// Boundary, DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: a request line
+// of the bound is served; one byte over it is dropped with nothing run, and a
+// caller that sends without end holds no more than the bound.
+func TestChannelBoundsTheRequestLine(t *testing.T) {
+	dir := shortDir(t)
+	var ran atomic.Int32
+	s, err := ctlchan.Serve(dir, map[string]ctlchan.Handler{"commission": func(context.Context, ctlchan.Request, func(ctlchan.Message)) ctlchan.Message {
+		ran.Add(1)
+		return ctlchan.Message{Type: ctlchan.Done, Passed: true}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sock := filepath.Join(dir, "control", "s.sock")
+	// RawCall adds the newline, so n-1 padded bytes make a line of n.
+	for _, c := range []struct {
+		n      int
+		served bool
+	}{{ctlchan.MaxRequest - 1, true}, {ctlchan.MaxRequest, true}, {ctlchan.MaxRequest + 1, false}, {ctlchan.MaxRequest * 4, false}} {
+		before := ran.Load()
+		raw := sendLine(t, sock, paddedRequest(t, dir, c.n))
+		if got := strings.Contains(raw, `"done"`); got != c.served || (ran.Load() > before) != c.served {
+			t.Errorf("a line of %d bytes (bound %d): reply %q, served=%v, want served=%v", c.n, ctlchan.MaxRequest, raw, ran.Load() > before, c.served)
+		}
+	}
+}
+
+// Boundary: a caller that sends part of a line and stalls is dropped after the
+// wait, with nothing run; a caller that finishes within the wait is served.
+func TestChannelDropsACallerThatStallsMidLine(t *testing.T) {
+	defer ctlchan.SetRequestWait(200 * time.Millisecond)()
+	dir := shortDir(t)
+	var ran atomic.Int32
+	s, err := ctlchan.Serve(dir, map[string]ctlchan.Handler{"commission": func(context.Context, ctlchan.Request, func(ctlchan.Message)) ctlchan.Message {
+		ran.Add(1)
+		return ctlchan.Message{Type: ctlchan.Done, Passed: true}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sock := filepath.Join(dir, "control", "s.sock")
+	line := paddedRequest(t, dir, 200)
+	stalled, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stalled.Close() }()
+	if _, err := stalled.Write([]byte(line[:50])); err != nil {
+		t.Fatal(err)
+	}
+	_ = stalled.SetReadDeadline(time.Now().Add(5 * time.Second))
+	start := time.Now()
+	if n, err := stalled.Read(make([]byte, 1)); n != 0 || err == nil || time.Since(start) > 4*time.Second {
+		t.Errorf("the stalled caller was not dropped: %d bytes, %v after %v", n, err, time.Since(start))
+	}
+	if ran.Load() != 0 {
+		t.Error("a request never finished was run")
+	}
+	// Near-miss: the same line sent whole in time is served.
+	if raw := ctlchan.RawCall(t, sock, line); !strings.Contains(raw, `"done"`) {
+		t.Errorf("a whole line in time: %q", raw)
+	}
+}
+
+// sendLine writes the line and its newline and gives the first line of the
+// reply, "" where the server dropped the caller; a write the server cut short
+// is not an error here.
+func sendLine(t *testing.T, sock, line string) string {
+	t.Helper()
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_, _ = c.Write([]byte(line + "\n"))
+	s, _ := bufio.NewReader(c).ReadString('\n')
+	return s
 }

@@ -157,9 +157,12 @@ type Loop struct {
 	uncomm map[string]bool                          // the loads last reported uncommissioned
 	// checking is the loads last reported under a commissioning check.
 	checking map[string]bool
-	steps    map[string]Step
-	alloc    allocate.State           // the allocator's memory between decisions
-	lastD    map[string]core.Decision // each load's latest decision, for what holds it
+	// failedCheck is, for each load whose latest check did not pass, what it
+	// found, carried in the load's report until the next check ends.
+	failedCheck map[string]string
+	steps       map[string]Step
+	alloc       allocate.State           // the allocator's memory between decisions
+	lastD       map[string]core.Decision // each load's latest decision, for what holds it
 	// requests is each load's accepted one-off request, in force until cleared.
 	requests map[string]core.Request
 	tick     clock.Timer
@@ -199,7 +202,7 @@ type Loop struct {
 // New is a loop on the given options; it decides nothing until started.
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
-		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, checking: map[string]bool{}, log: newReporter(o.Log),
+		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:      map[string]core.Decision{},
 		requests:   map[string]core.Request{},
 		learnedNow: map[string]onoff.Saved{}}
@@ -306,6 +309,23 @@ func (l *Loop) Keep(section string, v any) error {
 		l.written(err)
 	}
 	return err
+}
+
+// ReasonUnderCommissioning is the reason a load's report gives for as long as
+// a commissioning check holds it (REQ-COMMISSIONING-CHECK-001.C6).
+const ReasonUnderCommissioning = "under commissioning: only the check commands it until the check ends"
+
+// CheckEnded tells the loop how a load's latest commissioning check ended: the
+// failure it found, empty for a pass. The load's report carries a failure until
+// the next check ends (REQ-COMMISSIONING-CHECK-001.C3).
+func (l *Loop) CheckEnded(name, failure string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if failure == "" {
+		delete(l.failedCheck, name)
+		return
+	}
+	l.failedCheck[name] = failure
 }
 
 var errNoStateFile = errors.New("the loop keeps no state file")
@@ -684,8 +704,16 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 	o := Observation{At: now, Cfg: ps[0].cfg.Site, Real: snap.Site(), Control: ps[0].in.Site}
 	for _, p := range ps {
 		r, _ := snap.Report(p.name)
+		why := p.d.Reason
+		switch fail := l.failedCheck[p.name]; {
+		case p.claimed:
+			// The check commands it, so the core's own decision is not what governs it.
+			why = ReasonUnderCommissioning
+		case fail != "":
+			why = "its latest commissioning check failed: " + fail
+		}
 		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: p.d.Reason})
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why})
 	}
 	l.o.Observe(o)
 }

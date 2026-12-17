@@ -13,8 +13,11 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/ctlchan"
+	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
+	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simcp"
 	"github.com/Resident-X/solcharge/internal/simsite"
 	"github.com/Resident-X/solcharge/internal/state"
@@ -484,4 +487,78 @@ func keep(dir string, file state.File, sec commission.Section) error {
 	w := state.NewWriter(dir)
 	w.Put(f)
 	return w.Close()
+}
+
+// secondLoad is a second charger entry for the example's loads list.
+const secondLoad = `  - name: van
+    type: ocpp-charger
+    variant: single-phase
+    hard_limit_a: 32
+    fail_safe_confirm_time: 2m
+    charge_point_id: cp-van
+    pause_method: zero-limit
+    draw:
+      freshness: 30s
+      plausible:
+        min_w: -50
+        max_w: 10800
+`
+
+// Boundary, REQ-COMMISSIONING-CHECK-001.C3: a caller that goes away while one
+// load of several is checked ends only that load's check as failed; the loads
+// not reached are not checked and keep the passes they had.
+func TestCommissionAbandonedBatchRevokesOnlyTheLoadBeingChecked(t *testing.T) {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(b), "        max_w: 10800\n", "        max_w: 10800\n"+secondLoad, 1)
+	inst, rep := config.Parse([]byte(text), device.Compiled())
+	if len(rep) > 0 {
+		t.Fatal(rep.Error())
+	}
+	if n := len(inst.Loads()); n != 2 {
+		t.Fatalf("the installation has %d loads, want 2", n)
+	}
+	clk := simsite.NewVirtual(time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC))
+	site := simsite.New(clk)
+	loads, err := load.New(inst, clk, site, map[string]load.Driver{"charger": loadtest.New(load.Report{}), "van": loadtest.New(load.Report{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier := map[string]commission.Record{}
+	for _, l := range inst.Loads() {
+		earlier[l.Name] = commission.Record{Passed: true, DeviceType: "ocpp-charger", Identity: "X", Entry: commission.EntryOf(l)}
+	}
+	passes := commission.NewCoverage(inst, commission.Section{Loads: earlier})
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: io.Discard})
+	was := checkLoad
+	t.Cleanup(func() { checkLoad = was })
+	ctx, cancel := context.WithCancel(context.Background())
+	var checked []string
+	checkLoad = func(ctx context.Context, e commission.Env) commission.Record {
+		checked = append(checked, e.Load)
+		cancel() // the caller goes away during the first load's check
+		<-ctx.Done()
+		return commission.Record{Passed: false, DeviceType: "ocpp-charger", Identity: "X",
+			Findings: []commission.Finding{{Kind: commission.KindInterrupted, Message: "the check was ended before it finished"}}}
+	}
+	c := &commissioner{inst: inst, loads: loads, passes: passes, loop: l, sleep: func(time.Duration) {}}
+	end := c.commission(ctx, ctlchan.Request{Kind: commissionKind}, func(ctlchan.Message) {})
+	if end.Passed || len(checked) != 1 {
+		t.Fatalf("passed %v, checked %v: want one load checked and no pass", end.Passed, checked)
+	}
+	first, other := checked[0], "van"
+	if first == "van" {
+		other = "charger"
+	}
+	if ok, _ := passes.Covers(first, load.Report{Identity: "X"}); ok {
+		t.Errorf("the load being checked, %s, is still covered after its check was interrupted", first)
+	}
+	if ok, why := passes.Covers(other, load.Report{Identity: "X"}); !ok {
+		t.Errorf("the load %s, never reached, lost its earlier pass: %s", other, why)
+	}
+	if _, err := loads.Commissioning.Claim(other); err != nil {
+		t.Errorf("the load never reached is still held: %v", err)
+	}
 }

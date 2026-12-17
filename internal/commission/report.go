@@ -59,3 +59,19 @@ func yes(ok bool, y, n string) string {
 	}
 	return n
 }
+
+// Failure is, for a check that did not pass, what it found in plain words: the
+// load's report carries it until the next check ends; empty for a pass.
+func (r Record) Failure() string {
+	if r.Passed {
+		return ""
+	}
+	var parts []string
+	for _, f := range r.Findings {
+		parts = append(parts, f.Kind+": "+f.Message)
+	}
+	if len(parts) == 0 {
+		return "the check did not pass"
+	}
+	return strings.Join(parts, "; ")
+}

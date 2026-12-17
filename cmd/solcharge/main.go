@@ -916,6 +916,12 @@ func (c *commissioner) commission(ctx context.Context, req ctlchan.Request, send
 	}
 	all := true
 	for _, name := range names {
+		if ctx.Err() != nil {
+			// The caller is gone: the load being checked was recorded as
+			// failed, and the loads not reached keep the passes they had.
+			all = false
+			break
+		}
 		release, err := c.loads.Commissioning.Claim(name)
 		if err != nil {
 			if req.Load != "" {
@@ -936,6 +942,7 @@ func (c *commissioner) commission(ctx context.Context, req ctlchan.Request, send
 			send(ctlchan.Message{Type: ctlchan.Report, Text: fmt.Sprintf("load %s: the result could not be kept: %v\n", name, err)})
 		}
 		release()
+		c.loop.CheckEnded(name, rec.Failure())
 		c.loop.Measured()
 		send(ctlchan.Message{Type: ctlchan.Report, Text: commission.Report(name, rec)})
 		if !rec.Passed {
