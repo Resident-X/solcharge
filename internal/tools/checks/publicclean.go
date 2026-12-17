@@ -293,13 +293,15 @@ func dedupe(f []Leak) []Leak {
 }
 
 // exemptPaths are tracked files that hold no site data by their nature: the
-// engine's own event log of graph changes. They skip the address, host and
-// recording patterns only; the private-name scan still covers them.
-var exemptPaths = []string{"specs/.events/"}
+// engine's own event log of graph changes, and the licence text, whose
+// standard wording names the licence's public web address. They skip the
+// address, host and recording patterns only; the private-name scan still covers
+// them. A directory ends in a slash; any other entry is one file.
+var exemptPaths = []string{"specs/.events/", "LICENSE"}
 
 func exempt(p string) bool {
 	for _, e := range exemptPaths {
-		if strings.HasPrefix(p, e) {
+		if strings.HasSuffix(e, "/") && strings.HasPrefix(p, e) || p == e {
 			return true
 		}
 	}
@@ -538,21 +540,53 @@ func ScanMessage(file string, names []string) ([]Leak, error) {
 	return append(ScanText("commit message", text), ScanPrivate("commit message", text, names)...), nil
 }
 
-// publicClean runs "checks publicclean repo|staged|message <file>", printing
-// each finding and reporting the private-list part skipped, with its reason,
-// when it was.
-func publicClean(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+// ScanHistory scans every commit reachable from any ref of the repository at
+// dir (each commit's author and committer name and email, message and patch)
+// against the private list. A commit is named by its hash, a match by the
+// entry's number, never by the text matched. It also returns the number of
+// commits scanned.
+func ScanHistory(dir string, names []string) ([]Leak, int, error) {
+	out, err := git(dir, nil, "log", "--all", "-p", "--no-color", "--format=%x00%H%n%an%n%ae%n%cn%n%ce%n%B")
+	if err != nil {
+		return nil, 0, err
+	}
+	var leaks []Leak
+	n := 0
+	for _, c := range strings.Split(string(out), "\x00") {
+		if c == "" {
+			continue
+		}
+		n++
+		hash, body, _ := strings.Cut(c, "\n")
+		leaks = append(leaks, ScanPrivate("commit "+hash, body, names)...)
+	}
+	return leaks, n, nil
+}
+
+// publicClean runs "checks publicclean repo|staged|history|text -|message <file>",
+// printing each finding and reporting the private-list part skipped, with its
+// reason, when it was. The history and text modes judge the private list only
+// and, with no list, fail instead of skipping, since a count nothing produced
+// is not evidence.
+func publicClean(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("publicclean", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	rest := fs.Args()
-	if len(rest) == 0 || !(rest[0] == "repo" || rest[0] == "staged" || rest[0] == "message" && len(rest) == 2) || rest[0] != "message" && len(rest) != 1 {
-		sayln(stderr, "usage: checks publicclean repo|staged|message <file>")
+	valid := len(rest) > 0 && (rest[0] == "repo" || rest[0] == "staged" || rest[0] == "history") && len(rest) == 1 ||
+		len(rest) == 2 && (rest[0] == "message" || rest[0] == "text" && rest[1] == "-")
+	if !valid {
+		sayln(stderr, "usage: checks publicclean repo|staged|history|text -|message <file>")
 		return 2
 	}
 	names, skipped := Private(getenv)
+	if skipped != "" && (rest[0] == "history" || rest[0] == "text") {
+		sayln(stderr, "publicclean: not run:", skipped)
+		return 1
+	}
+	scanned := ""
 	var f []Leak
 	var err error
 	switch rest[0] {
@@ -562,6 +596,16 @@ func publicClean(args []string, stdout, stderr io.Writer, getenv func(string) st
 		f, err = ScanStaged(".", names)
 	case "message":
 		f, err = ScanMessage(rest[1], names)
+	case "history":
+		var n int
+		f, n, err = ScanHistory(".", names)
+		scanned = fmt.Sprintf("%d commits", n)
+	case "text":
+		var b []byte
+		if b, err = io.ReadAll(stdin); err == nil {
+			f = ScanPrivate("text", string(b), names)
+			scanned = fmt.Sprintf("%d bytes", len(b))
+		}
 	}
 	if err != nil {
 		sayln(stderr, "checks publicclean:", err)
@@ -569,6 +613,9 @@ func publicClean(args []string, stdout, stderr io.Writer, getenv func(string) st
 	}
 	if skipped != "" {
 		sayln(stdout, "publicclean: private-name check skipped:", skipped)
+	}
+	if scanned != "" {
+		sayln(stdout, fmt.Sprintf("publicclean: %s: %s scanned, %d matches", rest[0], scanned, len(f)))
 	}
 	for _, x := range f {
 		sayln(stderr, "publicclean:", x)

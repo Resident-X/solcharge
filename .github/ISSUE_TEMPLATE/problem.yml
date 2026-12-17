@@ -1,0 +1,75 @@
+name: Problem
+description: Something does not work, or works differently from what you expected
+labels: ["problem"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem?** Do not report it here, issues are public. [Report it privately](https://github.com/Resident-X/solcharge/security/advisories/new).
+
+        **Leave out anything that identifies your site**: addresses, hostnames, serial numbers, credentials. Replace each with a placeholder such as `<charger-host>`.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to achieve?
+      description: The outcome you wanted, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can it be made to happen again?
+      description: The steps, or the situation (what was running, what the solar and loads were doing) when it happened.
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: How much does it matter?
+      options:
+        - Safety (a load drew more than it should, or did not stop)
+        - Cost (it imports grid power or wastes solar)
+        - Blocked (I cannot use or set up the system)
+        - Convenience
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area of use
+      options:
+        - Sharing solar between loads
+        - EV charging
+        - Hot water
+        - Setup and commissioning
+        - Home-automation and broker
+        - Configuration
+        - Installing and releases
+        - Something else
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release you downloaded, or the commit. The program does not report a version of its own.
+  - type: input
+    id: device
+    attributes:
+      label: Device type
+      description: For example the kind of charger or hot water system, not its serial number.
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Do you have a suggestion?
+      description: Optional.
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Configuration or log excerpt
+      description: Optional. Redact site identifiers first.
+      render: text

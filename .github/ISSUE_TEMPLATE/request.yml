@@ -1,0 +1,57 @@
+name: Request
+description: Something the system does not do that you need
+labels: ["request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem?** Do not report it here, issues are public. [Report it privately](https://github.com/Resident-X/solcharge/security/advisories/new).
+
+        **Leave out anything that identifies your site**: addresses, hostnames, serial numbers, credentials. Replace each with a placeholder such as `<charger-host>`.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to achieve?
+      description: The outcome you want, in your own words, rather than the feature you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: blocked
+    attributes:
+      label: What gets in your way today?
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: How much does it matter?
+      options:
+        - Safety
+        - Cost
+        - Blocked (I cannot do what I need)
+        - Convenience
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area of use
+      options:
+        - Sharing solar between loads
+        - EV charging
+        - Hot water
+        - Setup and commissioning
+        - Home-automation and broker
+        - Configuration
+        - Installing and releases
+        - Something else
+  - type: input
+    id: device
+    attributes:
+      label: Device type
+      description: For example the kind of charger or hot water system, not its serial number.
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Do you have a suggestion?
+      description: Optional.
