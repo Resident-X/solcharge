@@ -803,7 +803,10 @@ func TestUnattendedDayImportIsSharedWithoutDoubleCounting(t *testing.T) {
 	}
 	// at every moment: no decision blames a load for more than it drew over the
 	// decision and the report interval its measurement may lag it by, once the
-	// host has resumed for a report interval and each load has reported
+	// host has resumed for a report interval: the program holds each load's
+	// first reading from the start, while the sampled draw reads zero until
+	// the first report interval has passed, so the bound starts once that
+	// first reading has aged out
 	for _, n := range []string{"charger", "heater"} {
 		f := chargerW
 		if n == "heater" {
