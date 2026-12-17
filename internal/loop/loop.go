@@ -93,6 +93,13 @@ type Options struct {
 	// seam by which a scenario gives the writer slow, blocked or failing
 	// storage. Nil writes the file as the program does.
 	Write func(dir string, f state.File) error
+	// Passed, where set, is handed each decision's commands as the gate
+	// passed them, with the snapshot they were judged on, after the gate and
+	// before the next decision: the running system's finisher of a check the
+	// limits cut short watches them and commands nothing
+	// (REQ-COMMISSIONING-CHECK-001.C11). It runs inside the decision, so it
+	// must not block (OBL-SAFETY-001.C11).
+	Passed func(snap load.Snapshot, issued []load.Issued, passed []load.Passed)
 	// ConfigFile is the installation configuration file the system runs on,
 	// named in the report of an uncommissioned load.
 	ConfigFile string
@@ -432,6 +439,9 @@ func (l *Loop) decide() {
 	// sending is covered too; a command it held back was not sent, so the
 	// load's state is left as it was.
 	passed := l.o.Loads.Pass(issued, snap, l.o.Passes)
+	if l.o.Passed != nil {
+		l.o.Passed(snap, issued, passed)
+	}
 	late := false
 	for k, i := range sent {
 		p := ps[i]

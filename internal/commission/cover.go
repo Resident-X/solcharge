@@ -77,6 +77,40 @@ func (c *Coverage) Record(name string, r Record) Section {
 	return out
 }
 
+// Get is the latest check of the named load, with its own copy of the steps
+// and findings.
+func (c *Coverage) Get(name string) (Record, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	r, ok := c.sec.Loads[name]
+	r.Steps, r.Findings = append([]Step{}, r.Steps...), append([]Finding{}, r.Findings...)
+	return r, ok
+}
+
+// Update replaces the named load's latest check with what change makes of it,
+// in one step, so a check that ended meanwhile is never overwritten: change
+// is given the record as it stands and says whether to keep its result. It
+// gives the whole section as it now stands, for the state record, and whether
+// the record was replaced.
+func (c *Coverage) Update(name string, change func(Record) (Record, bool)) (Section, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.sec.Loads[name]
+	if !ok {
+		return Section{}, false
+	}
+	r, ok = change(r)
+	if !ok {
+		return Section{}, false
+	}
+	c.sec.Loads[name] = r
+	out := Section{Loads: make(map[string]Record, len(c.sec.Loads))}
+	for k, v := range c.sec.Loads {
+		out.Loads[k] = v
+	}
+	return out, true
+}
+
 // Read reads the commissioning section from the state file in dir. A missing,
 // unreadable or newer-versioned file, or an unreadable section, gives an
 // empty section and the reason as the error, which the caller reports once.

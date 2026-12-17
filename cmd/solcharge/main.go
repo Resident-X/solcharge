@@ -361,7 +361,13 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
 	defer stopRecording()
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path,
+	// REQ-COMMISSIONING-CHECK-001.C11: the finisher of a range the limits held
+	// back watches what the gate passes and keeps its results through the
+	// loop, as the check's are kept.
+	var l *loop.Loop
+	fin := commission.NewFinisher(commission.FinisherOptions{Passes: passes, Path: loads.Control, Dir: inst.StateDir(),
+		Keep: func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) }})
+	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path, Passed: fin.Passed,
 		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, Write: stateWrite})
 	loopMade(l)
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
