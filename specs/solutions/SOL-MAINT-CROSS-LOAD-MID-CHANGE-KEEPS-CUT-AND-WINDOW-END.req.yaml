@@ -24,6 +24,6 @@ links:
   - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 brief reviewer
-  fingerprint: 66f6ad6fbd0cc40ca1910e6574bb84a63127d4dccf2b536fd2015f46d833602f
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 343e6d5c04156ae165d2af61a8410c664303dfd448a2715d030d46717dd6e0b0
   gating_profile: ""
