@@ -1,0 +1,36 @@
+id: DEC-SIMULATION-EXERCISES-SYSTEM-NOT-DEVICE-MODEL
+type: decision
+category: tactical
+title: A simulated device presents the conditions that exercise the system and is not a model of a real device
+status: active
+version: 1
+decided_by: david
+text: |
+  A simulated device exists to present the system with the conditions that exercise the system's own behaviour: what the system would observe from a device, and what a household's use of it changes in what the system must do. It is not a model of any real device. A condition is simulated only when a system behaviour depends on it, and in the form the system observes it; device physics that the system never sees (how a tank stratifies, how a reading drifts between changes) is not simulated.
+
+  For an on/off load the condition a household's use changes is whether the load has all it needs: satisfied, when it stops by itself and reports so, or in need, when it draws as commanded. That one state, set from home automation, is the household-driven state of a simulated on/off load; it is what a household's use of the load, such as hot water being drawn, changes. A reported level is not such a state while no control behaviour reads it. A simulated load that stores energy and is controlled continuously (a vehicle) keeps its level, fill and taper, because the system's estimate, target and taper handling depend on them.
+rationale: |
+  ## Context
+  Owner ruling, 2026-12-17, given for on/off devices while scoping household controls for a simulated water heater: no simulator can represent every device, so the simulation builds only the parts needed to stress the system in the right way. The owner's own heater shows why a device model would mislead: its level is estimated at one temperature probe in a stratified tank, so the reading holds still while hot water is used and then drops suddenly. Homework the same day found that the decision core reads no load's reported level (only the commissioning check does), so a settable level on a simulated on/off load would exercise no control behaviour, whether it stepped or drained. What use does change, as the system sees it, is the load going from satisfied to in need.
+
+  ## Trade-offs
+  A trial shows the system's behaviour, not how a particular device will feel in use; a behaviour that depends on a device quirk is found at commissioning on the real device. In return the simulator stays small, generic across device types, and every control it offers has a system behaviour it exercises.
+
+  ## Reversibility
+  Cheap. A further condition is added to a simulated device when a system behaviour comes to depend on it.
+
+  ## Consequences
+  Whether the system should ever judge a load's need from a reported level is not settled here; if a requirement comes to say so, the level becomes a simulated household state by this rule. The owner's ruling covers on/off loads; continuous loads keep what REQ-LIVE-SIMULATION-001.C8 states.
+options_considered:
+  - option: Simulate only the conditions a system behaviour depends on, as the system observes them
+    reason_rejected: ""
+  - option: Model each device type's physical behaviour
+    reason_rejected: No model fits every device, and behaviour the system never observes exercises nothing
+  - option: Offer every value a device reports as a settable household state
+    reason_rejected: A value no control behaviour reads, such as an on/off load's level, gives a control that changes nothing the system does
+chosen: Simulate only the conditions a system behaviour depends on, as the system observes them
+links:
+  - target: REQ-LIVE-SIMULATION-001.C3
+    type: addresses
+  - target: REQ-LIVE-SIMULATION-001.C8
+    type: addresses

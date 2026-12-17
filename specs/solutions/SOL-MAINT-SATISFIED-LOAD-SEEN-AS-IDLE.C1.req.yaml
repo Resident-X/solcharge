@@ -1,0 +1,12 @@
+id: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE.C1
+type: criterion
+title: A profile device reporting itself satisfied is idle, not unresponsive
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load driven through a device profile whose device reports that it has all it needs is reported to the decision core as satisfied: commanded on and not drawing, it is shown as idle, raises no alert and is not commanded again to resume, and when it stops reporting itself satisfied it is commanded and draws again. Proven by a run of the program against the simulated message-broker device over the test broker, with a positive case, a near-miss (the device stops without reporting itself satisfied, and is retried and alerted as not responding) and a boundary case (the satisfied report is stale or missing, and is not taken as satisfied). A profile whose device publishes no such value is accepted unchanged. Out of scope: the charger driver, and judging a load's need from a reported level.
+links:
+  - target: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE
+    type: criterion-of
