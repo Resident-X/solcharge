@@ -368,18 +368,6 @@ func TestCyclingHoldEndsOnlyWhenTheSwingHasSubsided(t *testing.T) {
 	}
 }
 
-// raisedAfter is the time of the first change that took the load above the
-// level it was at when the call began, counted from the rig's epoch, and
-// whether there was one.
-func raisedAfter(r *rs.Rig, since time.Duration) (time.Duration, bool) {
-	for _, x := range raises(r) {
-		if at := x.At.Sub(r.Epoch()); at > since {
-			return at, true
-		}
-	}
-	return 0, false
-}
-
 // OBL-OBJECTIVE-001.C3: a hold through a cycling house load whose swing has
 // subsided does not end before the configured cycle window has passed
 // (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD). The window is counted over the
