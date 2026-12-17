@@ -49,7 +49,7 @@ func changeOf(p *commission.Proposal, path string) (commission.Change, bool) {
 // time the device does not meet is proposed at the most demanding measurement,
 // carrying the load, the fingerprint it is bound to and its own identity; a
 // load within its declared response time gets none, and a value at the declared
-// one (the boundary) or below it is never proposed.
+// one (the boundary) or below it is never proposed but a fault.
 func TestSlowResponseIsProposedAtTheMostDemandingMeasurement(t *testing.T) {
 	p, faults := commission.Propose("heater", wattsRecord(slow(1, 12*time.Second), slow(3, 30*time.Second), slow(2, 21*time.Second)), wattsBasis)
 	if p == nil || len(faults) != 0 {
@@ -70,7 +70,7 @@ func TestSlowResponseIsProposedAtTheMostDemandingMeasurement(t *testing.T) {
 		{"near-miss: a measurement under the declared value", 9 * time.Second},
 		{"no measurement of how long it took", 0},
 	} {
-		if p, faults := commission.Propose("heater", wattsRecord(slow(1, c.after)), wattsBasis); p != nil || len(faults) != 0 {
+		if p, faults := commission.Propose("heater", wattsRecord(slow(1, c.after)), wattsBasis); p != nil || len(faults) != 1 {
 			t.Errorf("%s: proposal %+v faults %v", c.name, p, faults)
 		}
 	}
@@ -569,5 +569,48 @@ func TestResponseTimeIsJudgedByTheConfigurationsOwnValidation(t *testing.T) {
 	}
 	if p, faults := commission.Propose("charger", rec(limit), b); p != nil || len(faults) != 1 || faults[0].Kind != commission.KindSlowResponse {
 		t.Errorf("exactly at the bound: %+v %v", p, faults)
+	}
+}
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, REQ-COMMISSIONING-CHECK-001.C4:
+// a slow-response finding no longer than the entry's response time (or with no
+// time recorded) has no change that resolves it, so it is a fault, never
+// silence; one just over it (near-miss) is proposed.
+func TestASlowResponseNotAboveTheEntrysResponseTimeIsAFault(t *testing.T) {
+	rec := wattsRecord(slow(2, 0))
+	for name, after := range map[string]time.Duration{"no time recorded": 0, "at the entry's": time.Duration(rec.Entry.ResponseTime), "below": time.Duration(rec.Entry.ResponseTime) / 2} {
+		r := wattsRecord(slow(2, after))
+		if p, faults := commission.Propose("heater", r, wattsBasis); p != nil || len(faults) != 1 || faults[0].Kind != commission.KindSlowResponse {
+			t.Errorf("%s: proposal %+v faults %v", name, p, faults)
+		}
+	}
+	if p, faults := commission.Propose("heater", wattsRecord(slow(2, time.Duration(rec.Entry.ResponseTime)+time.Second)), wattsBasis); p == nil || len(faults) != 0 {
+		t.Errorf("just over the entry's response time: %+v %v", p, faults)
+	}
+}
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, REQ-COMMISSIONING-CHECK-001.C4:
+// values that pass the judge one at a time but are refused together are
+// faults carrying the reason, with no proposal; either alone is proposed.
+func TestValuesRefusedOnlyTogetherAreFaultsNotAProposal(t *testing.T) {
+	b := wattsBasis
+	b.Refusal = func(c commission.Candidate) string {
+		if c.ResponseTime > 0 && c.Floor > 0 {
+			return "the response time and the floor may not both change"
+		}
+		return ""
+	}
+	rec := wattsRecord(slow(2, time.Hour), coarse(2, 2150))
+	p, faults := commission.Propose("heater", rec, b)
+	if p != nil || len(faults) != 2 {
+		t.Fatalf("proposal %+v faults %v", p, faults)
+	}
+	for _, f := range faults {
+		if !strings.Contains(f.Statement, "may not both change") {
+			t.Errorf("fault without the refusal reason: %+v", f)
+		}
+	}
+	if p, faults := commission.Propose("heater", wattsRecord(slow(2, time.Hour)), b); p == nil || len(faults) != 0 {
+		t.Errorf("the response time alone: %+v %v", p, faults)
 	}
 }

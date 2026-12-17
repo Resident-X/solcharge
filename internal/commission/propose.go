@@ -164,10 +164,14 @@ func Propose(name string, rec Record, b Basis) (*Proposal, []Fault) {
 		onDrawW  float64
 		coarse   []Finding
 		slowStep int
+		slowSeen bool
 	)
 	for _, f := range rec.Findings {
 		switch f.Kind {
 		case KindSlowResponse:
+			if !slowSeen {
+				slowSeen, slowStep = true, f.Step
+			}
 			if f.ReachedAfter > Duration(slowest) {
 				slowest, slowStep = time.Duration(f.ReachedAfter), f.Step
 			}
@@ -183,16 +187,35 @@ func Propose(name string, rec Record, b Basis) (*Proposal, []Fault) {
 		}
 	}
 	var changes []Change
-	if slowest > time.Duration(rec.Entry.ResponseTime) {
+	slowChanged := false
+	if slowSeen && !(slowest > time.Duration(rec.Entry.ResponseTime)) {
+		// No slow finding exceeds the response time the entry states, so none
+		// has a change that resolves it: a mismatch left without proposal is a
+		// fault (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH).
+		faults = append(faults, Fault{Kind: KindSlowResponse, Step: slowStep, Statement: "the response time measured is no longer than the entry's, so the finding has no change that resolves it; " + noConfigChange})
+	} else if slowSeen {
 		if why := b.refused(Candidate{ResponseTime: slowest}); why != "" {
 			faults = append(faults, Fault{Kind: KindSlowResponse, Step: slowStep, Statement: "a response time of " + slowest.String() + " would be refused by validation: " + why + "; " + noConfigChange})
 		} else {
+			slowChanged = true
 			changes = append(changes, Change{Path: "response_time", Current: time.Duration(rec.Entry.ResponseTime).String(), Proposed: slowest.String(),
 				Class: ClassCharacteristic, Measurement: fmt.Sprintf("step %d: the load reached the commanded level only %s after the command", slowStep, slowest)})
 		}
 	}
 	if len(coarse) > 0 {
-		cs, fs := resolutionChanges(rec, b, coarse, gap, onDrawW)
+		cs, fs, cand := resolutionChanges(rec, b, coarse, gap, onDrawW)
+		if slowChanged && len(cs) > 0 {
+			// Each value passed alone; the entry they make together is judged
+			// too, so a rule coupling them cannot let a proposal through that
+			// adoption would refuse (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH).
+			cand.ResponseTime = slowest
+			if why := b.refused(cand); why != "" {
+				st := "the response time and the resolution or on draw proposed together would be refused by validation: " + why + "; " + noConfigChange
+				faults = append(faults, Fault{Kind: KindSlowResponse, Step: slowStep, Statement: st},
+					Fault{Kind: coarse[0].Kind, Step: coarse[0].Step, Statement: st})
+				changes, cs = nil, nil
+			}
+		}
 		changes, faults = append(changes, cs...), append(faults, fs...)
 	}
 	if len(changes) == 0 {
@@ -211,11 +234,11 @@ func expectedAt(rec Record, n int) (float64, bool) {
 
 // resolutionChanges is what the coarse findings resolve, or the faults they
 // are where no valid configuration can hold the value measured.
-func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float64) ([]Change, []Fault) {
-	fail := func(why string) ([]Change, []Fault) {
+func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float64) ([]Change, []Fault, Candidate) {
+	fail := func(why string) ([]Change, []Fault, Candidate) {
 		// One fault says it for every coarse finding: they are one mismatch of
 		// the device.
-		return nil, []Fault{{Kind: coarse[0].Kind, Step: coarse[0].Step, Statement: why + "; " + noConfigChange}}
+		return nil, []Fault{{Kind: coarse[0].Kind, Step: coarse[0].Step, Statement: why + "; " + noConfigChange}}, Candidate{}
 	}
 	if b.OnOff {
 		w := math.Ceil(onDrawW - eps)
@@ -229,7 +252,7 @@ func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float
 			return fail(fmt.Sprintf("an on draw of %s W would be refused by validation: %s", num(w), why))
 		}
 		return []Change{{Path: "on_draw_w", Current: num(rec.Entry.Floor), Proposed: num(w), Class: ClassCharacteristic,
-			Measurement: fmt.Sprintf("the load drew %s W when commanded on", num(onDrawW))}}, nil
+			Measurement: fmt.Sprintf("the load drew %s W when commanded on", num(onDrawW))}}, nil, Candidate{Floor: w}
 	}
 	suffix, grain := "_a", 0.01
 	if b.Watts {
@@ -269,7 +292,7 @@ func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float
 	if newFloor != floor {
 		cs = append(cs, Change{Path: "floor" + suffix, Current: num(floor), Proposed: num(newFloor), Class: ClassTightens, Measurement: "the floor raised to the next multiple: " + why})
 	}
-	return cs, nil
+	return cs, nil, Candidate{Resolution: res, StepA: newStep, Floor: newFloor}
 }
 
 func unitOf(b Basis) string {
