@@ -1,0 +1,18 @@
+id: EVD-SOL-PUBLIC-REPO-SETTINGS-C1-DEMO-2
+type: evidence
+title: The merge button is disabled for the owner while the required check is pending (SOL-PUBLIC-REPO-SETTINGS.C1)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T13:12:44Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/pull/164
+  artifact_version: 294b8a09b0accd3d5894c1fd2b9e187f434f3318
+text: |-
+  An empty-change pull request (#164, closed unmerged, branch deleted) was opened with the ruleset in force. While its required check 'check-round / check:round (linux/amd64)' was in progress, the owner, who is the repository's administrator, viewed it on the platform: the merge button was disabled, the status read 'Some checks haven't completed yet', and the checks panel read '1 required pending'. The command-line state read BLOCKED at the same time. This adds the pending case, as the owner saw it, to the earlier demonstration of a failed check reading BLOCKED. Limits, stated plainly: the owner's merge attempts were not run as commands (the permission to run them was declined twice), so the refusal is the platform's disabled button and BLOCKED state as seen by the administrator, not a refused merge command; no administrator override option was seen in the panel shown, and the ruleset has no bypass actors. A direct push to main was not attempted. The screenshot is not stored in the repository.
+links:
+  - target: SOL-PUBLIC-REPO-SETTINGS.C1
+    type: satisfies
