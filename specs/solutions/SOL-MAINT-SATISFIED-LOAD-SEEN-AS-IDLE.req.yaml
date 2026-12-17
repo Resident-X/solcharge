@@ -3,11 +3,14 @@ type: deliverable
 category: solution
 title: A load that reports it has all it needs is seen as idle through a shipped device path, not as not responding
 status: active
-version: 1
+version: 2
 text: |
   Restores the idle handling of a satisfied load (REQ-SELF-STOPPED-LOAD-001.C1) for the loads the shipped program actually drives. The decision core treats a load that reports itself satisfied as idle, and that is proven at the decision boundary, but no shipped device path can tell it so: found 2026-12-17, the message-broker device adapter and the charger driver never report a load as satisfied (only the test double does), and a device profile's run state can mean only running or stopped. A load that stops by itself because it has all it needs, such as a water heater at temperature, is therefore retried and alerted as not responding.
 
   Placement: the message-broker device adapter and the device profile's reportable vocabulary, which gains a way for a profile to say which of the device's own reported values means it is satisfied; a device that publishes no such value maps none and is handled as before. This extends the vocabulary the device-profile decision lists, which is amended in the same change; a profile still only labels what the device publishes. The charger driver is out of scope and is not changed here. The simulated message-broker device reports itself satisfied through the same profile mapping, so the path is proven by a run.
+
+
+  Settled details (readiness, 2026-12-17). The satisfied value is an optional state role in a device profile, kept out of the declaration's reported states, so no existing profile or the charger becomes incomplete; its meanings are satisfied and in need, and a profile may map either or both. A device that publishes no such value is never taken as satisfied. A satisfied report held from before a new establishment, a replayed or retained message, and a silent device are not taken as satisfied; an uninterpretable value counts as missing, is reported, and does not hold the load at its floor. Commissioning a load whose device is satisfied waits until it is in need before it measures the load's draw, as it waits for a vehicle to be present. The shipped example profile is unchanged; the on/off test profile carries the role. What is shown to the household (idle, no alert) waits on the home-automation surface that publishes them and is not proven here; the program run proves what the outside of the program shows today, the commands the load receives. Rejected: a third run-state meaning (breaks the two-value run state and commissioning's run-state check), a declared reported state, and working satisfied out from a level or progress.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
