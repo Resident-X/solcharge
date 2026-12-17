@@ -10,6 +10,7 @@ text: |
   - Positive: the higher-ranked load draws below its command by more than the configured tolerance; once that has lasted the configured underdraw time, the next-ranked load is offered the surplus beyond the higher of the first load's floor and its measured draw plus the configured headroom, and starts or rises on it under its own start and raise rules, instead of being held as serving higher-ranked demand.
   - Near-miss: the higher-ranked load draws within the configured tolerance of its command; nothing is released and the next-ranked load stays held.
   - Boundary at the configured underdraw time: a shortfall lasting just under it releases nothing; one reaching it releases the surplus.
+  - Stale draw: when the higher-ranked load's draw is stale or missing, nothing is released and the next-ranked load is not raised on it.
   - Recovery: when the higher-ranked load's draw returns to its command and its cap clears, the next-ranked load gives way under the configured give-way time, not at once.
   - The higher-ranked load's draw still counts at the higher of its command and its draw against a hard limit.
    Out of scope: on/off higher-ranked loads, the lost-load, unmeasured-load and uncommanded-draw scenarios already proven, and any change to the underdraw cap's own threshold or headroom.
