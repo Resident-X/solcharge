@@ -1,0 +1,69 @@
+id: SOL-MULTI-LOAD-UNATTENDED-DAY
+type: deliverable
+category: solution
+title: An unattended two-load day through the released program meets every achievable need and accounts every unit of load-caused import
+status: active
+version: 1
+text: |
+  Extends the release rig to a charger and a profile-driven on/off heater and plays an unattended synthetic day through the released program, proving that every achievable deadline is met and that all load-caused import is intended or attributed to its binding constraint, short day in builds and full day slow.
+
+  Beyond the rig, the day needs two pieces of new test support: an adapter that builds the benchmark's multi-load trace (each load's availability, limits, minimum off time and deadline records) from what the rig observes, so the benchmark's achievability verdict is shared rather than copied, and an extension of the single-load accounting day's closing check to cover missed surplus as well as unintended import.
+links:
+  - target: DEL-MULTI-LOAD.C3
+    type: derives-from
+  - target: DEL-MULTI-LOAD.C4
+    type: derives-from
+  - target: JRN-UNATTENDED-DAY-001.C1
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C2
+    type: targets
+  - target: DEC-MULTI-LOAD-DAY-RUNS-IN-CONTROL-MODE-ON-THE-RELEASE-RIG
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-LOAD-CAUSED-IMPORT
+    type: uses-term
+  - target: DEF-BINDING-CONSTRAINT
+    type: uses-term
+  - target: DEF-MISSED-SURPLUS
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term
+  - target: REQ-INTENDED-IMPORT-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C3
+    type: targets
+design_question_answers:
+  - answered_by: SOL-MULTI-LOAD-UNATTENDED-DAY.C1
+    class: whole-set
+  - answered_by: SOL-MULTI-LOAD-UNATTENDED-DAY.C1
+    class: existing-capability
+interfaces:
+  - the released program's control mode and its configuration file's standing policy
+  - the persisted state file's energy ledger and deadline records
+  - the simulated charge point and the profile-driven simulated heater's profile topics and payloads
+  - the test broker and the virtual clock of the one simulated site
+locus:
+  - marking: existing
+    ref: cmd/solcharge/release_test.go (release rig, extended to a second, profile-driven on/off load bridged on the test broker)
+  - marking: created
+    ref: cmd/solcharge/unattended_day_test.go (the two-load unattended day, short and full)
+  - marking: existing
+    ref: cmd/solcharge/accounting_day_test.go classesClose (shared closing check)
+  - marking: existing
+    ref: internal/bench/multiload.go JudgeDeadlines (shared achievability verdict)
+plan_provenance:
+  approved_plan_id: PLAN-DEL-MULTI-LOAD-UNATTENDED-DAY-1
+  target: DEL-MULTI-LOAD

@@ -3,22 +3,19 @@ type: deliverable
 category: solution
 title: The unattended day withdrawn from attestation is walked end to end
 status: active
-version: 2
+version: 3
 text: |
-  Restores 2 requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (JRN-UNATTENDED-DAY-001.C2, REQ-UNOBSERVED-ENERGY-001.C2). An unattended day is walked end to end through the program a user runs, so the criteria can be attested again. The same walk loses a load's link while a guaranteed draw is set, so energy drawn unobserved is shown to be import, intended only up to a guarantee in force through every decision of the gap. No new behaviour: a walk that exposes a defect in delivered behaviour is fixed in the same change.
+  Restores the requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (JRN-UNATTENDED-DAY-001.C2, REQ-UNOBSERVED-ENERGY-001.C2). The same played unattended day that proves every unit of load-caused import intended or attributed also loses a load's link while a guaranteed draw is in force, so energy drawn unobserved is shown to be import, intended only up to a guarantee in force through every decision of the gap. No new behaviour: a walk that exposes a defect in delivered behaviour is fixed in the same change.
 
-  It waits on the home-automation task, because that is where standing policy and requests first reach the running program; until then nothing the program is given sets a guaranteed draw, and the split between intended and attributed import can only be shown inside the benchmark runner, which is the proof that was withdrawn. It reuses the end-to-end walks the journey-proof work adds on the release rig rather than a new harness.
-
-  The never-solar cases join this walk because they need the same thing: a guarantee that reaches the program's accounting, which only the request entry the home-automation task builds can supply.
+  The standing policy in the configuration already sets a guaranteed draw that reaches the program's accounting, so this walk does not wait on the home-automation task. It reuses the unattended-day rig and day the multi-load epic's proof builds on the release rig rather than a new harness, and so follows that proof. The intended-or-attributed split over the whole day belongs to that proof; this walk adds only the lost-link case.
 
   Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task.
 rationale: |
   ## Why
-  The 2026-12-15 re-judge withdrew this attestation: the intended/attributed split at the guaranteed draw and attribution under a changing binding are proven only by core package tests, and the played day covers only the restart-gap case. Split from the journey-proof work on 2026-12-15 because its walk needs a guaranteed draw the program cannot yet be given.
+  The 2026-12-15 re-judge withdrew this attestation: the intended/attributed split at the guaranteed draw and attribution under a changing binding are proven only by core package tests, and the played day covers only the restart-gap case. Split from the journey-proof work on 2026-12-15.
 
-
-  ## Never-solar cases joined (2026-12-15)
-  The whole-program and persistence proof work found, when building, that a guarantee never reaches the program's accounting: the program has no request entry, and a test wrapper that sets a request changes only the command, never the ledger. The never-solar guarantee cases therefore moved here, where the walk already waits on a guaranteed draw the program can be given.
+  ## Finding (2026-12-17)
+  The standing policy's minimum-power allowance does reach the program's accounting, since the configuration feeds it into the guaranteed draw the ledger judges. The earlier belief that a guarantee never reaches the accounting, which held this walk behind the home-automation task, no longer holds. The intended-or-attributed proof over the whole day moved to the multi-load epic's unattended-day solution; this walk follows that solution, reuses its rig and day, and keeps only the lost-link case. Guarantees set by requests need the home-automation task and are out of this walk.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -30,9 +27,9 @@ links:
     type: justified-by
   - target: JRN-UNATTENDED-DAY-001.C2
     type: targets
-  - target: TSK-HOME-AUTOMATION
-    type: depends-on
   - target: REQ-UNOBSERVED-ENERGY-001.C2
     type: targets
   - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
     type: justified-by
+  - target: SOL-MULTI-LOAD-UNATTENDED-DAY
+    type: depends-on

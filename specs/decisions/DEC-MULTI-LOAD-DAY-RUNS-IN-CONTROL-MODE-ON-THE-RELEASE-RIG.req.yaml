@@ -1,0 +1,29 @@
+id: DEC-MULTI-LOAD-DAY-RUNS-IN-CONTROL-MODE-ON-THE-RELEASE-RIG
+type: decision
+category: tactical
+title: A several-load day is proved in control mode on the release rig, with the profile heater bridged on the test broker
+status: active
+version: 1
+decided_by: david
+text: |
+  The whole-program proof of an unattended day for several loads runs the released program in control mode on the release rig that proved the single-load day: the site's readings arrive through the real site-reading intake over a test broker, the charger is the simulated charge point, and a profile-driven on/off simulated heater is bridged onto the same test broker over its profile's own topics and payloads. The clock is virtual and every reading is scripted per stretch of the day. The same rig serves any later whole-program walk that needs more than one load, so those walks share one harness and one day.
+rationale: |
+  ## Context
+  Two rigs can run the released program for a whole day. Control mode takes readings through the real intake and a virtual clock. Simulation mode runs the profile simulator in-process with the scripted site.
+  ## Trade-offs
+  Control mode is deterministic and exercises the real intake, at the cost of a test-side bridge from the test broker to the simulated profile device, and of keeping the virtual-time hold correct with a second device. Simulation mode already reaches the heater but settles by sleeping, runs only as a slow test and skips the real intake, so a day proved there says less about the program an owner runs.
+  ## Reversibility
+  The bridge sits in test support only. A later simulation-mode walk can reuse the same scripted day.
+  ## Consequences
+  Both the two-load day verdicts and the later multi-load walks drive one rig, and a defect in the virtual-time hold shows once, not per walk.
+options_considered:
+  - option: Control mode on the release rig with the profile device bridged on the test broker
+    reason_rejected: ""
+  - option: Simulation mode with the in-process profile simulator and a scripted site
+    reason_rejected: settles by sleeping, runs only as a slow test and skips the real site-reading intake, so a day proved there says less about the program an owner runs
+chosen: Control mode on the release rig with the profile device bridged on the test broker
+links:
+  - target: DEL-MULTI-LOAD.C3
+    type: addresses
+  - target: DEL-MULTI-LOAD.C4
+    type: addresses
