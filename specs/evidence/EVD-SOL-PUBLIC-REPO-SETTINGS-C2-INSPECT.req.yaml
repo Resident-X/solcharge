@@ -1,0 +1,18 @@
+id: EVD-SOL-PUBLIC-REPO-SETTINGS-C2-INSPECT
+type: evidence
+title: The live repository settings read back as matching the declared set (SOL-PUBLIC-REPO-SETTINGS.C2)
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-17T12:32:34Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: internal/tools/checks/reposettings.go::RepoSettings
+  artifact_version: 697fc8164ec91bf0e15419d979e00765b8c1081d
+text: |-
+  After the apply, task repo:settings:check printed 'match' against the live repository on 2026-12-17T12:32:34Z: merge commits the only merge method; one ruleset on main (active, no bypass actors) requiring a pull request and the one build check, refusing force-push and deletion, requiring no approving review; secret scanning with push protection, dependency alerts and private vulnerability reporting on; approval required for every outside contributor's workflows; a read-only default workflow token that cannot approve pull requests; wiki and projects off; description and topics set. A second apply updated the same ruleset by name; one ruleset exists. The first read-back differed on a platform default the declared set did not name (extra approval for unattributed changes); the set now declares it off.
+links:
+  - target: SOL-PUBLIC-REPO-SETTINGS.C2
+    type: satisfies

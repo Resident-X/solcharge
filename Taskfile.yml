@@ -24,6 +24,10 @@ vars:
   TEST_TARGET: 1s
   TEST_TIMEOUT: 3m
   DAILY_WORKFLOW: daily.yml
+  # The repository settings' apply sets the ruleset only when the required check's latest hosted run started within
+  # this long and executed (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC): a required check that cannot run holds every pull
+  # request.
+  REPO_SETTINGS_RUN_RECENCY: 72h
   # The static-analysis gate (DEC-STATIC-ANALYSIS-GATE): the pinned golangci-lint release and the SHA-256 of
   # its prebuilt archive for each supported platform (DEC-SUPPORTED-PLATFORMS), copied from the release's
   # published checksums file. lint:install puts it in LINT_BIN, checked against the extracted binary's SHA-256
@@ -119,6 +123,19 @@ tasks:
     desc: Arm the tracked git hooks (pre-push refuses a direct push to main)
     cmds:
       - git config core.hooksPath .githooks
+
+  repo:settings:
+    desc: Apply the public repository's declared settings, the owner's act (task repo:settings CONFIRM=<owner/name> naming the repository) — refused unless the required check's latest hosted run executed within REPO_SETTINGS_RUN_RECENCY; reads them back after
+    requires:
+      vars: [CONFIRM]
+    cmds:
+      - go run ./internal/tools/checks repo-settings apply -confirm "{{.CONFIRM}}" -recency {{.REPO_SETTINGS_RUN_RECENCY}}
+
+  repo:settings:check:
+    desc: Read the public repository's settings back — first line match, differs or unknown, then each setting that differs with its expected and actual value; fails unless they match
+    silent: true
+    cmds:
+      - go run ./internal/tools/checks repo-settings check
 
   lint:install:
     desc: Install the pinned golangci-lint release into LINT_BIN (repo-local, git-ignored), checked against its pinned checksums; nothing when the file there already has the pinned binary's SHA-256

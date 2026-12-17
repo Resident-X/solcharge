@@ -2,11 +2,11 @@ id: SOL-PUBLIC-REPO-SETTINGS.C2
 type: criterion
 title: The main branch and the repository's secrets are protected
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: inspection
 text: |
-  The repository's settings, read back from the platform, show merge commits as the only merge method, force-push and deletion of main refused, secret scanning with push protection, dependency alerts and private vulnerability reporting on, approval required for outside contributors' workflows, and a read-only default workflow token. Out of scope: making the repository public, which is the owner's act before this solution starts.
+  The repository's settings, read back from the platform, show: merge commits as the only merge method; on main an enforced ruleset on main with no bypass actors that requires a pull request and the one build check, satisfiable only by the platform's own workflow runner, refuses force-push and deletion, and requires no approving review; secret scanning with push protection, dependency alerts and private vulnerability reporting on; approval required for every outside contributor's workflows; a read-only default workflow token that cannot approve pull requests; the wiki and projects off; and a description and topics that carry no site detail. The read-back reports any other ruleset or branch protection on main that adds a requirement. It opens with one verdict line (match, differs or unknown), then names each setting that differs, in plain terms, with its expected and actual value; an answer it cannot read is reported as unknown, never as a pass, and only a not-found answer is read as off. Applying the settings changes only the repository the declared set names, after the owner confirms, and applying them twice leaves the same result. The ruleset is applied only when the latest hosted run of the required check, started within the configured recency, executed its steps and ended in success or failure (an older run does not count, and a run whose job was refused or never ran a step, however the platform reports its conclusion, a cancelled run and a timed-out run do not count); without one, the apply refuses and says why, since a required check that cannot run leaves main unmergeable for everyone. Out of scope: making the repository public, which is the owner's act before this solution starts.
 links:
   - target: SOL-PUBLIC-REPO-SETTINGS
     type: criterion-of
