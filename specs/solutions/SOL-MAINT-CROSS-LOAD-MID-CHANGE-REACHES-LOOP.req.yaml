@@ -3,13 +3,20 @@ type: deliverable
 category: solution
 title: A raise in the running program rests on no site reading another load was mid-change at
 status: active
-version: 1
+version: 2
 text: |
   Restores, in the running program, the rule that a site measurement taken while any other controlled load is mid-change justifies no raise. The decision core carries it (each load's decision takes the other loads' commands in force and response times, and a site sample taken while any of them was mid-change is marked so that no start or rise rests on it), and its scenarios at the decision boundary pass; but the program's control loop never supplies the other loads to the core, so in the running program only a load's own change marks a sample mid-change. The finished multi-load work expected the loop to wire this.
 
   Found 2026-12-17 while building the priority-order scenarios: a give-way judged from a site reading paired across a load's large step down stopped a load it should have lowered. That build made the pooled surplus wait for a site measurement no load was mid-change at before any give-way; this leaf covers the start and rise of each load's own decision.
 
   The work: the loop supplies each load's decision with the other controlled loads' commands in force and response times, through the core's existing input for them; no new rule. Proof through the whole program on the two-load rig in virtual time: positive, near-miss and boundary at the other load's response time, as the requirement states. If the pooled-surplus mark added for the give-way already carries part of this, the leaf reuses it rather than adding a second judgement of the same thing.
+
+  Settled before building:
+  - Placement: extend the existing seam. The core gains one helper on its configuration that turns a load's held state into the other-load entry, with its mid-change mark taken from the same predicate the pooled-surplus mark uses (a reading inside the load's response span, or taken before its latest change), so the same thing is judged once. The loop builds each load's other-load list from the other loads' states held from earlier ticks and passes it through the core's existing input. The loop does not judge the rule itself.
+  - A reading taken before another load's latest change counts as mid-change, as well as one inside its response span. The first reading after the response time clears it, so a load is never held back longer than that response time.
+  - One controlled load: the other-load list stays empty and behaviour is unchanged.
+  - A load under a commissioning check is out of scope: its check commands never reach the loop's held state, which is a separate finding.
+  - Proof: the positive case must fail before the wiring; the second load's schedule and the meter cadence put readings inside the response span, exactly at its end and just past it.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
