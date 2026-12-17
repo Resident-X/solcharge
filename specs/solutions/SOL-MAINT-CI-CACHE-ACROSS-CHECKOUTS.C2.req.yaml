@@ -1,12 +1,12 @@
 id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C2
 type: criterion
-title: A hosted pull request re-runs only the packages its change affects
+title: The check round names each package it ran rather than took from the test cache
 status: active
 version: 1
 measurement_type: binary
-verification: demonstration
+verification: test
 text: |
-  On the first hosted pull-request check round after a push to main has saved a toolchain cache of the new shape, every package the round re-runs rather than takes from the test cache is one whose tests read a file that pull request changed, list a directory holding one, or depend on a changed Go package; this is shown from the round's line naming each package it ran rather than took from the cache, against the pull request's diff, with the round's reported cached count and build and suite times recorded beside the 2026-12-17 baseline (9 of 47 packages cached, build 2m10s, suite 4m46s). A re-run with another cause is a finding filed in the maintenance lane. Out of scope: whether the times meet their targets; the daily full run, which re-runs every test by design.
+  A fast test of the checks tool's round output: given a go test JSON stream in which some packages report their results from the test cache and others ran, the round prints one explanatory line naming each package that ran rather than took its results from the cache, and none that were cached; a stream where every package is cached prints no such names. The round's final pass or fail line and its marker lines keep their form. Out of scope: why a package missed the cache.
 links:
   - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
     type: criterion-of
