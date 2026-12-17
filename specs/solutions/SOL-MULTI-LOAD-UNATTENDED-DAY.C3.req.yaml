@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-UNATTENDED-DAY.C3
+type: criterion
+title: Only guaranteed draw that surplus did not cover is intended import, and only once it is urgent or allowed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Over the day, read from the persisted energy ledger and what each device drew, each load's load-caused import is classed as intended only where it is the part of that load's guaranteed draw that surplus did not cover after guaranteed draws claimed surplus first, and as unintended otherwise. A guaranteed draw comes from a deadline demand that has become urgent or from a minimum-power allowance in the standing policy, and a deadline demand's urgent guaranteed draw is intended only at or after the moment its persisted record says it became urgent. The day carries a stretch where a minimum-power allowance is not covered by surplus and a stretch where an urgent deadline load's guaranteed draw is not covered by surplus. Positive: draw within the guaranteed draw that surplus did not cover is intended import. Near-miss: draw just above that guaranteed draw is unintended, and the stretch just before a deadline load became urgent yields no intended import for its deadline. Boundary: draw exactly at the guaranteed draw that surplus did not cover is intended, and a stretch where surplus exactly covers the guaranteed draw yields no intended import. Out of scope: loads sharing one rank and requested or forced guarantees.
+links:
+  - target: SOL-MULTI-LOAD-UNATTENDED-DAY
+    type: criterion-of
