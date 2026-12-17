@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: One faulted load does not stop control of the other, shown by a whole-program walk
 status: active
-version: 1
+version: 2
 text: |
-  Proves the "or fails" clause of JRN-CONFIGURE-SITE-001.C3 by walking it: the whole program runs with two configured loads against simulated devices over a test broker, one load reports a fault while its link stays up, and the walk shows that fault reported through the home-automation surface and the faulted load stopped and left uncontrolled, while the other load keeps receiving and following commands. Near-miss: a fault reading that is clear reports nothing and stops nothing. Boundary: the load is stopped at the decision after the fault is reported, not the one before, and once the fault clears the load restarts at no more than its floor. No new behaviour; a walk that exposes a defect is fixed in the same change.
+  Walks the "or fails" clause of JRN-CONFIGURE-SITE-001.C3 for the part of it that needs no new behaviour: the whole program runs with two configured loads against simulated devices over a test broker, one load reports a fault while its link stays up, and the walk shows the faulted load receiving no command other than off and left uncontrolled while the other load keeps receiving and following commands. Near-miss: a fault reading that is clear stops nothing. Boundary: the load is stopped at the decision after the fault is reported, not the one before, and once the fault clears the load restarts at no more than its floor. Placement: extend the harness of the unreachable-load walk in cmd/solcharge (share it, do not copy it) and add the faulted-load walk beside it; slow, skipped under -short. No new behaviour: no new home-automation entity and no new log line; a walk that exposes a defect is fixed in the same change.
 
-  Found by the attestation refute of JRN-CONFIGURE-SITE-001.C3 at the build of the walk for an unreachable load: the clause for a load that cannot be reached is walked, the clause for a load that fails is not, so the journey criterion stays open until this walk passes.
+  The clause that the fault is reported to the site owner through the home-automation surface is not walked here: the shipped program publishes a load's fault on no surface yet, and that report is the alert requirement's to deliver. A separate maintenance solution walks it once the home-automation task has delivered it, so the journey criterion stays open until both have passed.
+
+  Found by the attestation refute of JRN-CONFIGURE-SITE-001.C3 at the build of the walk for an unreachable load: the clause for a load that cannot be reached is walked, the clause for a load that fails is not.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -21,3 +23,7 @@ links:
     type: justified-by
   - target: JRN-CONFIGURE-SITE-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 reviewer executor
+  fingerprint: c5aba3b6c9ff0198c2a1aef5895d2ba0038de43a1ab9844116e3b7052adc3394
+  gating_profile: ""

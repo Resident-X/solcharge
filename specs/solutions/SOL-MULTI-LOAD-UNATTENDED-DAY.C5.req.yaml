@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-UNATTENDED-DAY.C5
+type: criterion
+title: Load-caused import is shared between the loads without double counting
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Over the day, at every moment with fresh site measurements, the import attributed to all controlled loads together equals the lesser of the site's import and their total measured draw; over any interval the import attributed to a load never exceeds that load's measured energy; and each site-level class total equals the sum of that class over the loads, today and in total. Positive: while site import is below the loads' total draw, the attributed import equals the site's import. Near-miss: while house load drives site import above the loads' total draw, the attributed import equals their draw, not the site's import. Boundary: where site import equals the loads' total draw, both bounds give the same attributed import. Out of scope: a site battery's discharge counted as import, which needs a simulated battery this day does not carry.
+links:
+  - target: SOL-MULTI-LOAD-UNATTENDED-DAY
+    type: criterion-of

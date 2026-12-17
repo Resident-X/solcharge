@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-UNATTENDED-DAY.C6
+type: criterion
+title: Import in cross-load, entitlement-end and stale-measurement stretches is classed as stated
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The day carries each of these stretches, and each conditioned clause has its own cases. Cross-load surplus: surplus-drawn power one load takes while the other load's guaranteed draw imports is unintended import attributed to the load drawing on surplus. Entitlement end: import measured after an entitlement ends but drawn while it was in force is classed under that entitlement. Stale measurements: while site measurements are stale, a load's guaranteed draw is intended import and the rest of its draw is unintended, never solar. Positive: in each stretch the energy is classed as stated. Near-miss: surplus-drawn power one load takes while surplus fully covers the other load's guaranteed draw is solar, not unintended; import drawn just after the entitlement ended is not classed under it; and a stretch with fresh measurements is not treated as stale. Boundary: when surplus exactly covers the other load's guaranteed draw no import is attributed to the load drawing on surplus; import metered in the first decision after the entitlement ends but drawn in the last decision it was in force is classed under it, and the first reading that is no longer stale returns the load to ordinary classing. Out of scope: loads sharing one rank and requested or forced guarantees.
+links:
+  - target: SOL-MULTI-LOAD-UNATTENDED-DAY
+    type: criterion-of

@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS-C3-DEMO
+type: evidence
+title: A hosted pull request restored the module and linter caches and downloaded no module (SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C3)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T13:40:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/50063321534
+  artifact_version: 0215a7b101d024f810b25524e271ec74c49d299a
+  verifier: operator session read of the hosted run logs (gh), claude-sonnet-5-5
+text: |
+  The same hosted pull request (run 50063321534) restored the entry in 'Cache restored successfully' ("Cache hit for restore-key: gocache-Linux-X64-7d456528...", about 114 MB, 1.5 s) whose path list is the build cache, the module cache (/home/runner/go/pkg/mod) and the linter cache (/home/runner/.cache/golangci-lint). Its log has no "go: downloading" line (the first push to main, 50061468096, which had no entry to restore, shows nine), and the linter's analysis pass over the whole repository ran in under a second ("lint: 5 findings, 5 listed exceptions, 0 failing", 13:27:08.38 to 13:27:08.86). Limit: the linter binary itself is still downloaded and checked against its pinned hash each run (task lint:install), which is not a module download.
+links:
+  - target: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C3
+    type: satisfies
