@@ -1,0 +1,13 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C2
+type: criterion
+title: A hosted pull request that changes no Go code takes most fast-suite packages from the test cache
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  On a hosted pull-request run after this merges, a pull request that changes no Go code takes most fast-suite packages from the test cache, and the run's reported build and suite times against their targets are recorded beside the 2026-12-17 baseline (9 of 47 packages cached, build 2m10s, suite 4m46s).
+   Out of scope: a pull request that changes Go code, whose affected packages re-run by design; whether the times meet their targets.
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: criterion-of

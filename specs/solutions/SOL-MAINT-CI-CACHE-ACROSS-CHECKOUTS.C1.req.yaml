@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1
+type: criterion
+title: A fresh checkout at the same commit reuses every unchanged test result, and a changed file re-runs its readers
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A test of the checks workflow's time-setting step, run on two fresh clones of a throwaway module at one path with a shared warm cache, shows every fast-suite package whose inputs are unchanged served from the test cache, including a test that reads a repository file by path and a test that walks the tree. Near-miss: a same-size content change to a file a test reads makes that test re-run. Boundary: a file added to a directory a test walks makes that test re-run. Out of scope: how CI keeps the cache between runs (C3, C4).
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: criterion-of

@@ -1,0 +1,31 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+type: deliverable
+category: solution
+title: CI reuses main's test results across fresh checkouts and keeps one toolchain cache per platform
+status: active
+version: 1
+text: |
+  Restores fast build checks (PER-MAINTAINER-001.C5) under the selection rule DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY states: a build re-runs only the fast tests a change affects. A hosted pull-request run on 2026-12-17 restored main's 757 MB toolchain cache in 24 s yet took only 9 of 47 test packages from the test cache; its build checks took 2m10s against a 60 s target and its fast suite 4m46s against a 30 s target. SOL-MAINT-CACHED-BUILD-CHECKS accepted that a fresh checkout makes file-reading tests re-run in CI (safe: more runs, never fewer); this removes that cost without giving up the safety.
+
+  Cause, shown locally on two fresh clones at one path: the toolchain's test cache judges each file a test opens by its size and modification time, and each directory a test lists by its entries' names and times. A checkout gives every file and directory a new time, including .git and the git-ignored .tools, which tests that walk the tree see in the root listing. Tests of pure code hit the cache across clones; tests that read repository files never did.
+
+  Placement. One step in the shared checks workflow (.github/workflows/checks.yml), after the pinned linter is installed and before the task runs, sets each tracked file's modification time to a value derived from its git content hash (git ls-files -s) and pins every directory's time, .git and .tools included. Equal content gives an equal time and changed content a different one; a directory's listing is still told apart by the entry names the cache hashes. No full-history read is needed for it. The checks tool and the Taskfile are unchanged, so a developer's working tree is never rewritten.
+
+  Cache storage. The repository's Actions cache held 15 toolchain entries, 11.25 GB, over the 10 GB per-repository cap, though only the newest per platform is ever restored. After the check round of a push to main saves its entry, the older toolchain entries for that platform are deleted. The Go module download cache and golangci-lint's analysis cache, which every run currently rebuilds, are restored and saved with the toolchain cache under the same key rule (pull requests restore, only main's check round saves).
+
+  Rejected: last-commit times per file (a clean merge of newer main changes into a pull request can give merged content main's time and an equal size, a stale cache hit); one fixed time for every file (a same-size edit would be a stale hit); changing times inside the checks tool (it would rewrite a developer's working tree); leaving eviction to GitHub (the cache sits over the cap and each restore competes with entries nothing reads).
+
+  Out of scope: which platforms run on pull requests (DEC-CI-GITHUB-HOSTED-RUNNERS); the time targets and which tests are marked slow.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: depends-on

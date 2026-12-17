@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C3
+type: criterion
+title: Main's save leaves one toolchain cache entry per platform
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  After a push to main whose check round saves its toolchain cache, the repository's Actions cache holds exactly one toolchain cache entry per platform, the one that push saved. Out of scope: entries other workflows or branches save.
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: criterion-of
