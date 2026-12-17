@@ -147,6 +147,7 @@ func read(path string, stdout, stderr io.Writer) (*config.Installation, int) {
 		return nil, exitRefused
 	}
 	say(stdout, "%s is valid\n", path)
+	say(stdout, "%s: tuning.recording_reorder_window is %s\n", path, inst.Tuning().RecordingReorderWindow)
 	return inst, exitOK
 }
 
@@ -753,7 +754,7 @@ func startRecording(inst *config.Installation, clk clock.Clock, simulating bool,
 	}
 	now := clk.Now()
 	r := recorder.New(recorder.Options{Dir: rec.Location, Retention: rec.RetentionDays, Zone: inst.Site().Zone, Clock: clk,
-		RunID: fmt.Sprintf("%s-%d", now.UTC().Format("20060102T150405Z"), os.Getpid()), Simulated: simulating, Log: stderr})
+		RunID: fmt.Sprintf("%s-%d", now.UTC().Format("20060102T150405Z"), os.Getpid()), Simulated: simulating, Log: stderr, ReorderWindow: inst.Tuning().RecordingReorderWindow})
 	return r.Observe, r.Close
 }
 

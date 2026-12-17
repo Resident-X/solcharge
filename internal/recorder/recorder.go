@@ -5,6 +5,9 @@
 // The writer never delays a decision (OBL-SAFETY-001.C11): lines pass through
 // a bounded queue to a goroutine that does the file work, and a line that
 // cannot be queued or written is dropped and counted, the run saying so once.
+// Lines are held for a short reorder window and queued sorted by receive time,
+// so a reading that reaches the recorder slightly out of receipt order is
+// recorded in its place (REQ-SITE-RECORDER-001.C2).
 package recorder
 
 import (
@@ -49,6 +52,9 @@ type Options struct {
 	RunID string
 	// Simulated marks each load's draw as a simulated device's, not real.
 	Simulated bool
+	// ReorderWindow is how far behind the newest receive time seen a reading
+	// may be and still be recorded in its place; zero is strict receipt order.
+	ReorderWindow time.Duration
 	// Log is where the one notice of dropped lines is written.
 	Log io.Writer
 	// Write, when set, replaces the file write of each batch of lines, so a
@@ -78,6 +84,8 @@ type Recorder struct {
 	closed bool
 	last   map[string]time.Time // latest received time written per measurement
 	lastW  time.Time            // receive time of the latest line queued
+	newest time.Time            // latest receive time seen
+	held   []entry              // lines held for the reorder window, sorted by receive time
 
 	dropped atomic.Int64
 	noted   sync.Once
@@ -106,14 +114,18 @@ func (r *Recorder) Close() {
 		return
 	}
 	r.closed = true
+	r.release(true)
 	close(r.ch)
 	r.mu.Unlock()
 	<-r.done
 }
 
-// Observe queues each reading the observation holds that is newer than the
-// last one written for that measurement, in order of receipt. It never
-// blocks.
+// Observe takes each reading the observation holds that is newer than the
+// last one taken for that measurement and holds it for the reorder window,
+// queuing lines sorted by receive time once they are older than the window
+// behind the newest seen. A reading later than the window is dropped and
+// counted; one late by exactly the window is kept (REQ-SITE-RECORDER-001.C2).
+// It never blocks.
 func (r *Recorder) Observe(o loop.Observation) {
 	var ms []realdays.Measurement
 	r.mu.Lock()
@@ -143,7 +155,10 @@ func (r *Recorder) Observe(o loop.Observation) {
 	}
 	sort.SliceStable(ms, func(i, j int) bool { return ms[i].Received.Before(ms[j].Received) })
 	for _, m := range ms {
-		if m.Received.Before(r.lastW) {
+		if m.Received.After(r.newest) {
+			r.newest = m.Received
+		}
+		if r.newest.Sub(m.Received) > r.o.ReorderWindow || m.Received.Before(r.lastW) {
 			r.drop("a reading arrived out of order of receipt")
 			continue
 		}
@@ -155,13 +170,31 @@ func (r *Recorder) Observe(o loop.Observation) {
 			r.drop(err.Error())
 			continue
 		}
+		i := sort.Search(len(r.held), func(i int) bool { return r.held[i].m.Received.After(m.Received) })
+		r.held = append(r.held, entry{})
+		copy(r.held[i+1:], r.held[i:])
+		r.held[i] = entry{m, b}
+	}
+	r.release(false)
+}
+
+// release queues the held lines older than the reorder window behind the
+// newest receive time seen, all of them when all is set, and the oldest ones
+// early when more are held than the queue holds; none is dropped for being
+// held. A zero window holds nothing.
+func (r *Recorder) release(all bool) {
+	n := 0
+	for n < len(r.held) && (all || r.o.ReorderWindow == 0 || r.newest.Sub(r.held[n].m.Received) > r.o.ReorderWindow || len(r.held)-n > QueueLen) {
+		e := r.held[n]
 		select {
-		case r.ch <- entry{m, b}:
-			r.lastW = m.Received
+		case r.ch <- e:
+			r.lastW = e.m.Received
 		default:
 			r.drop("the queue to the writer is full")
 		}
+		n++
 	}
+	r.held = append(r.held[:0], r.held[n:]...)
 }
 
 // drop counts a dropped line and says so once.

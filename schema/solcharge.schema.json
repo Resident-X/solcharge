@@ -704,6 +704,9 @@
         },
         "broker_keepalive": {
           "$ref": "#/$defs/duration"
+        },
+        "recording_reorder_window": {
+          "$ref": "#/$defs/duration"
         }
       }
     },

@@ -1093,7 +1093,7 @@ func newView(inst *config.Installation, clk *simsite.Virtual, l Link, delay time
 	if k != RecordingNone {
 		rec := inst.Recording()
 		v.rec = siterecorder.New(siterecorder.Options{Dir: rec.Location, Retention: rec.RetentionDays, Zone: inst.Site().Zone, Clock: clk,
-			RunID: "scenario-run", Log: io.Discard, Write: v.write()})
+			RunID: "scenario-run", Log: io.Discard, ReorderWindow: inst.Tuning().RecordingReorderWindow, Write: v.write()})
 	}
 	return v
 }
