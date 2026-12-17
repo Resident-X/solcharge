@@ -1,0 +1,18 @@
+id: REQ-RELEASE-001
+type: requirement
+category: functional
+title: Releases are numbered, say what changed, and come only from fully verified code
+status: active
+priority: must
+version: 1
+text: |
+  The system shall be released as numbered versions, each stating what changed since the previous one, and only from a state of the code whose full verification passed.
+rationale: |
+  An installer needs to know which version they run, whether a newer one fixes what they met, and that what they install was proven. Changes land many times a day and most do not warrant a release, so a release is a deliberate act; and since the full verification is the strongest proof a state of the code has, nothing less qualifies it.
+links:
+  - target: PER-INSTALLER-001.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C6
+    type: derives-from
+  - target: DEC-RELEASE-ON-DEMAND-FROM-MAIN
+    type: justified-by

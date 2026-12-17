@@ -1,0 +1,12 @@
+id: SOL-PUBLIC-REPO-SETTINGS.C2
+type: criterion
+title: The main branch and the repository's secrets are protected
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  The repository's settings, read back from the platform, show merge commits as the only merge method, force-push and deletion of main refused, secret scanning with push protection, dependency alerts and private vulnerability reporting on, approval required for outside contributors' workflows, and a read-only default workflow token. Out of scope: making the repository public, which is the owner's act before this solution starts.
+links:
+  - target: SOL-PUBLIC-REPO-SETTINGS
+    type: criterion-of

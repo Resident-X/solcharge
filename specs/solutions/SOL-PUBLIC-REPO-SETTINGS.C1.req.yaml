@@ -1,0 +1,12 @@
+id: SOL-PUBLIC-REPO-SETTINGS.C1
+type: criterion
+title: A failing check blocks a merge to the main branch
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  With the ruleset on the main branch, a pull request whose build checks fail cannot be merged, shown by a deliberately failing pull request being refused a merge. Out of scope: the checks themselves, which already run on every pull request.
+links:
+  - target: SOL-PUBLIC-REPO-SETTINGS
+    type: criterion-of

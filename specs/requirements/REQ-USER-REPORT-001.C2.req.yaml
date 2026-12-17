@@ -1,0 +1,12 @@
+id: REQ-USER-REPORT-001.C2
+type: criterion
+title: Every report is closed with an outcome and its reason
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Every report is closed with one outcome from a published set (accepted, accepted in part, reframed as the underlying need, declined, already covered, or more information needed) and the reason for it; an accepted report names the requirement or work it became.
+links:
+  - target: REQ-USER-REPORT-001
+    type: criterion-of
