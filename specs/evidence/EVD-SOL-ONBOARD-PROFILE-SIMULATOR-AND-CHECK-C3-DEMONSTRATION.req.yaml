@@ -1,0 +1,44 @@
+id: EVD-SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK-C3-DEMONSTRATION
+type: evidence
+title: 'Demonstration with the released artefact: both control shapes commissioned and controlled (SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C3)'
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T02:41:11Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: cmd/solcharge (released static binary, solcharge simulate, three real-time runs in the local Lima VM)
+  artifact_version: c7cc411550b6d3b2a6c8752af235981c2cb3e829
+text: |
+  Demonstration with the released artefact, run three times. The binary was built as the release builds it (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath ./cmd/solcharge`) from the commit named as the artifact version, and ran in the local Lima VM `solcharge-ci` (Ubuntu 24.04 under Rosetta, 2 CPUs, 2 GiB), not on a hosted runner. The configuration is a synthetic site naming two loads, each described only by a device profile: a continuous load (500-3000 W, any level) and an on/off load (2000 W, discrete). Neither entry nor either profile names a device type. Timings were shortened (fail_safe_after 20s, response_time 5s, report_interval 2s, meter_interval 3s) and the on/off load's progress rate set to 30-120 kWh per hour so its check's progress hold ends in minutes.
+
+  Commands (SOLCHARGE_MQTT_PASSWORD=unused, a fresh state_dir for each run, in real time, detached with output to a file):
+    solcharge validate site.yaml            -> "site.yaml is valid"
+    solcharge simulate run1.yaml            (then run2.yaml, run3.yaml)
+
+  Each run was held for 20 seconds after the control line appeared (above fail_safe_after plus the report interval) and then stopped. All three runs gave the same verdict.
+
+  Condensed verbatim log of run 1 (the other two differ only in the energy figures, 94.3/94.1 Wh and 90.5/90.4 Wh, and the on/off fail-safe time, 22s in run 3):
+    commissioning the simulated device of load device before controlling it
+    load device: commissioning check PASSED
+      device: SIM-DEVICE (generic)
+      step 1: commanded 500 W; drew 500 W (expected 500 W, followed); its draw changed +500 W, the site's grid +500 W (agree)
+      step 3: commanded 1300 W; drew 1300 W (expected 1300 W, followed); its draw changed +800 W, the site's grid +800 W (agree)
+      step 5: commanded 3000 W; drew 3000 W (expected 3000 W, followed); its draw changed +900 W, the site's grid +900 W (agree)
+      fail-safe: engaged 22s after refreshing stopped, the load falling to 500 W
+      energy: reported 94.9 Wh, measured draw integrates to 94.6 Wh (agree)
+    commissioning the simulated device of load onoff-device before controlling it
+    load onoff-device: commissioning check PASSED
+      device: onoff at home/onoff/ (onoff)
+      step 1: commanded 0 W; drew 0 W (expected 0 W, followed)
+      step 2: commanded 2000 W; drew 2000 W (expected 2000 W, followed); its draw changed +2000 W, the site's grid +2000 W (agree)
+      fail-safe: engaged 21s after refreshing stopped, the load falling to 0 W
+      energy: not compared
+    controlling the simulated devices from the simulated site
+
+  In every run both loads printed "commissioning check PASSED" and the line "controlling the simulated devices from the simulated site" followed. Across the whole of each log there was no "stalled", "uncommissioned", "cannot be read", "do not agree" or "went stale"; the intermittent site-measurement stale abort did not recur in three runs. The only other noise was the expected retry of the optional home-automation broker connection (the simulation needs no broker). The on/off load's energy line reads "not compared" because its profile reports no energy; nothing is claimed agreed there.
+links:
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C3
+    type: satisfies
