@@ -121,7 +121,13 @@ func PlanRelease(gh Gh, git gitRunner, workflow, step string) (Plan, error) {
 	if err != nil {
 		return Plan{}, fmt.Errorf("cannot read the merged pull requests: %v", err)
 	}
-	return Plan{Commit: sha, Version: next.String(), Notes: ReleaseNotes(log)}, nil
+	notes, listed, unnumbered := ReleaseNotes(log)
+	if listed == 0 {
+		// Under DEC-MERGE-COMMITS-ONLY the number comes only from the merge-commit title the
+		// repository setting writes, so a range listing nothing is not published as empty notes.
+		return Plan{}, fmt.Errorf("the range %s lists no pull request: %d first-parent commits in it carry no pull request number at the end of their titles; the repository's merge-commit title setting is the likely cause (expected the pull request title)", rng, unnumbered)
+	}
+	return Plan{Commit: sha, Version: next.String(), Notes: notes}, nil
 }
 
 var prNumber = regexp.MustCompile(`\(#(\d+)\)\s*$`)
@@ -130,18 +136,25 @@ var conventionalType = regexp.MustCompile(`^([A-Za-z]+)(\([^)]*\))?!?:`)
 // ReleaseNotes lists the pull requests in a first-parent log (one subject per
 // line, newest first), grouped as features, fixes and other, each with its
 // number. A subject with no pull request number is left out, and one with no
-// conventional type is listed under other (REQ-RELEASE-001.C1).
-func ReleaseNotes(log string) string {
+// conventional type is listed under other (REQ-RELEASE-001.C1). It also returns
+// how many pull requests it listed and how many non-blank subjects it left out
+// for carrying no number, so a caller can refuse an empty result.
+func ReleaseNotes(log string) (notes string, listed, unnumbered int) {
 	groups := []struct {
 		heading string
 		items   []string
 	}{{"Features", nil}, {"Fixes", nil}, {"Other changes", nil}}
 	for _, line := range strings.Split(log, "\n") {
 		line = strings.TrimSpace(line)
-		m := prNumber.FindStringSubmatch(line)
-		if m == nil {
+		if line == "" {
 			continue
 		}
+		m := prNumber.FindStringSubmatch(line)
+		if m == nil {
+			unnumbered++
+			continue
+		}
+		listed++
 		title := strings.TrimSpace(strings.TrimSuffix(line, m[0]))
 		g := 2
 		if t := conventionalType.FindStringSubmatch(title); t != nil {
@@ -161,7 +174,7 @@ func ReleaseNotes(log string) string {
 		}
 		b.WriteString("## " + g.heading + "\n\n" + strings.Join(g.items, "\n") + "\n\n")
 	}
-	return strings.TrimRight(b.String(), "\n") + "\n"
+	return strings.TrimRight(b.String(), "\n") + "\n", listed, unnumbered
 }
 
 // parseVersion reads the three numbers of a release tag match; a number that

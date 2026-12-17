@@ -127,7 +127,7 @@ func TestReleaseVersionSteps(t *testing.T) {
 		t.Errorf("tags that are not releases: %q, %v; want v0.10.1", p.Version, err)
 	}
 	// Only non-release tags: the first release.
-	g = &releaseGit{tags: "latest\nv1.0\n", log: ""}
+	g = &releaseGit{tags: "latest\nv1.0\n", log: "fix: a (#1)\n"}
 	if p, err := PlanRelease(green.run, g.run, "daily.yml", "major"); err != nil || p.Version != "v0.1.0" {
 		t.Errorf("only non-release tags: %q, %v; want v0.1.0", p.Version, err)
 	}
@@ -234,7 +234,7 @@ func TestReleaseNotes(t *testing.T) {
 		t.Errorf("first release history read as %q", last)
 	}
 	// A title that merely mentions a number inside, or a type word, is not mis-grouped.
-	if n := ReleaseNotes("prefix: mentions (#3) mid title\nfeature flags (#4)\n"); strings.Contains(n, "#3") || strings.Contains(n, "Features") {
+	if n, _, _ := ReleaseNotes("prefix: mentions (#3) mid title\nfeature flags (#4)\n"); strings.Contains(n, "#3") || strings.Contains(n, "Features") {
 		t.Errorf("mis-grouped notes %q", n)
 	}
 }
@@ -382,5 +382,70 @@ func TestReleasePlanAgainstARealRepository(t *testing.T) {
 	same := runs(runJSON("8", "success", "schedule", "main", git("rev-parse", "v0.1.0")))
 	if _, err := PlanRelease(same.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "nothing has merged") {
 		t.Errorf("verified commit equal to the release: %v", err)
+	}
+}
+
+// REQ-RELEASE-001.C1, DEC-MERGE-COMMITS-ONLY, DEC-RELEASE-ON-DEMAND-FROM-MAIN: against a
+// real repository, a range whose first-parent merges carry no number at the end of their
+// titles (including the platform's other title form) is refused with that reason instead
+// of publishing empty notes; one numbered merge among them releases and lists only it.
+func TestReleaseRefusesARangeListingNoPullRequest(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	dir := t.TempDir()
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := runGit(append([]string{"-C", dir}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	merge := func(branch, title string) {
+		git("checkout", "-q", "-b", branch)
+		git("commit", "-q", "--allow-empty", "-m", "wip on "+branch)
+		git("checkout", "-q", "main")
+		git("merge", "-q", "--no-ff", "-m", title, branch)
+	}
+	plan := func() (Plan, error) {
+		head := git("rev-parse", "HEAD")
+		run := runs(runJSON("7", "success", "schedule", "main", head))
+		return PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "minor")
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "Placeholder")
+	merge("b0", "feat: first (#1)")
+	git("tag", "v0.1.0")
+	// Positive: every merge in the range is titled the platform's other way.
+	merge("b1", "Merge pull request #2 from example/branch")
+	merge("b2", "Merge pull request #3 from example/other")
+	if _, err := plan(); err == nil || !strings.Contains(err.Error(), "lists no pull request") || !strings.Contains(err.Error(), "2 first-parent commits") || !strings.Contains(err.Error(), "merge-commit title setting") {
+		t.Errorf("all unnumbered: %v", err)
+	}
+	// Near-miss: one numbered merge among them releases and lists it.
+	merge("b3", "fix: third (#4)")
+	p, err := plan()
+	if err != nil || p.Notes != "## Fixes\n\n- fix: third (#4)\n" {
+		t.Errorf("one numbered: %q, %v", p.Notes, err)
+	}
+	// Boundary: exactly one numbered and one unnumbered merge releases, listing only the numbered one.
+	git("tag", "v0.2.0")
+	merge("b4", "Merge pull request #5 from example/branch")
+	merge("b5", "feat: fifth (#6)")
+	p, err = plan()
+	if err != nil || p.Notes != "## Features\n\n- feat: fifth (#6)\n" {
+		t.Errorf("one numbered, one unnumbered: %q, %v", p.Notes, err)
+	}
+	// The first release over a history whose only first-parent commit is unnumbered has nothing to list.
+	fresh := &releaseGit{tags: "", log: "Placeholder\n"}
+	if _, err := PlanRelease(runs(runJSON("7", "success", "schedule", "main", "c5")).run, fresh.run, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "1 first-parent commits") {
+		t.Errorf("first commit only: %v", err)
 	}
 }
