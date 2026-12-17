@@ -4,11 +4,11 @@ category: roadmap
 title: 'First release: solar shared between an EV charger and a water heater, run from home automation'
 status: active
 level: roadmap
-version: 1
+version: 2
 text: |
   Get the most from a site's solar for the loads it has, without the owner tending it: the first release replaces the single-load predecessor and shares spare solar between an EV charger and a water heater by priority, meeting their deadlines with as little grid import as possible, and is run day to day from the home-automation system.
 
-  Phases: the rebuild proven against the predecessor and running at the site; a benchmark so every later control change is judged on evidence; several loads of both control shapes, each connected through its own device interface; and the home-automation screens for every role.
+  Phases: the rebuild proven against the predecessor and running at the site; a benchmark so every later control change is judged on evidence; several loads of both control shapes, each connected through its own device interface; and the home-automation screens for every role. Alongside them, independent of their order, the project goes public, takes reports from its users and releases on demand.
 
   Out of this release: solar forecast, time-of-use tariffs, further protocol drivers, and control of a site battery.
 rationale: |

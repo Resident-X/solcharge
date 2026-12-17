@@ -1,0 +1,12 @@
+id: REQ-USER-REPORT-001.C1
+type: criterion
+title: A report captures the need in the reporter's own terms
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  A report asks, in the terms of someone using the system, for what they were trying to achieve, what happened or what got in the way, how much it matters, which area of use it concerns, and what is needed to reproduce it; a suggested remedy is optional. Nothing in it asks the reporter for knowledge of how the system is specified, and it warns the reporter not to include anything that identifies their site.
+links:
+  - target: REQ-USER-REPORT-001
+    type: criterion-of

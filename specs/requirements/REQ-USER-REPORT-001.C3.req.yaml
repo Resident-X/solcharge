@@ -1,0 +1,12 @@
+id: REQ-USER-REPORT-001.C3
+type: criterion
+title: A security problem is reported privately
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  A security problem can be reported to the maintainer without being disclosed publicly, and the route for doing so is stated where reports are made.
+links:
+  - target: REQ-USER-REPORT-001
+    type: criterion-of

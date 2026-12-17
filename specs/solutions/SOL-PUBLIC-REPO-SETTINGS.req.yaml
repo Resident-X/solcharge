@@ -1,0 +1,29 @@
+id: SOL-PUBLIC-REPO-SETTINGS
+type: deliverable
+category: solution
+title: The public repository's settings make the build checks a merge gate and protect main
+status: active
+version: 1
+text: |
+  Once the owner has made the repository public, sets its settings so the build checks gate every merge to main and the public repository is safe to run (PER-MAINTAINER-001.C6), as DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC settles. It replaces the maintenance item that waited for this, which was new capability rather than upkeep.
+
+  - A ruleset on main: the pull-request checks workflow is a required check; merge commits are the only merge method; force-pushes and deletion are refused. No required approving review, since the only maintainer cannot approve their own pull request.
+  - Secret scanning with push protection, dependency alerts and private vulnerability reporting are on.
+  - Workflows from outside contributors wait for approval; the default workflow token is read-only.
+  - Wiki and projects off; description and topics set.
+  - The settings are written down as a script or document of the commands used, so they can be checked and re-applied.
+
+  Shown by a deliberately failing pull request refused a merge, then closed. Every settings change is the owner's: confirm with them before applying.
+links:
+  - target: TSK-PUBLIC-PROJECT.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C6
+    type: targets
+  - target: DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC
+    type: justified-by
+  - target: SOL-PUBLIC-READINESS
+    type: depends-on
+  - target: SOL-MAINT-STATIC-ANALYSIS-GATE
+    type: depends-on
+  - target: SOL-MAINT-BRANCH-PROTECTION-REQUIRES-CHECKS
+    type: supersedes
