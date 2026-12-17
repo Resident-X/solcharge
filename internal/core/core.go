@@ -878,6 +878,16 @@ func (cfg Config) MidChange(s State, at time.Time) bool {
 	return s.Control.MidChange(cfg.Control, at) || s.Control.ChangedSince(at)
 }
 
+// OtherOf is the load's held state as another load's decision reads it: at a
+// site measurement received at the given time, whether it was mid-change, by
+// the one judgement the pooled surplus uses (Config.MidChange), so a reading
+// taken before the load's last change counts as well as one inside its
+// response time (REQ-NO-OVERSTATED-SURPLUS-001.C2,
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+func (cfg Config) OtherOf(s State) OtherLoad {
+	return func(at time.Time) site.Commands { return site.Commands{MidChange: cfg.MidChange(s, at)} }
+}
+
 // tick is one connected decision in progress: what [tick.observe] brought up
 // to date and every later phase of the decision reads.
 type tick struct {
