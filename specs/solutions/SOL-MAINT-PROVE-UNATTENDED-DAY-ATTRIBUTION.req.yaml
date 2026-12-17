@@ -1,13 +1,15 @@
 id: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION
 type: deliverable
 category: solution
-title: The unattended day withdrawn from attestation is walked end to end
+title: 'A lost link in the unattended day is walked end to end: gap import is intended or attributed, never solar'
 status: active
-version: 3
+version: 4
 text: |
-  Restores the requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (JRN-UNATTENDED-DAY-001.C2, REQ-UNOBSERVED-ENERGY-001.C2). The same played unattended day that proves every unit of load-caused import intended or attributed also loses a load's link while a guaranteed draw is in force, so energy drawn unobserved is shown to be import, intended only up to a guarantee in force through every decision of the gap. No new behaviour: a walk that exposes a defect in delivered behaviour is fixed in the same change.
+  Restores the requirement-chain criteria whose attestation was withdrawn because their proof was not at the outside of the behaviour they state (JRN-UNATTENDED-DAY-001.C2, REQ-UNOBSERVED-ENERGY-001.C2). A played day on the released program loses a load's link while a guaranteed draw is in force, so energy drawn unobserved is shown to be import, intended only up to the guarantee while it was in force, and every unit of the gap's load-caused import is intended or attributed. No new behaviour: a walk that exposes a defect in delivered behaviour is fixed in the same change.
 
-  The standing policy in the configuration already sets a guaranteed draw that reaches the program's accounting, so this walk does not wait on the home-automation task. It reuses the unattended-day rig and day the multi-load epic's proof builds on the release rig rather than a new harness, and so follows that proof. The intended-or-attributed split over the whole day belongs to that proof; this walk adds only the lost-link case.
+  The standing policy in the configuration already sets a guaranteed draw that reaches the program's accounting, so this walk does not wait on the home-automation task. The guarantee is carried by the charger, because an on/off load cannot yet carry a minimum-power allowance. The intended-or-attributed split over the whole two-load day and attribution under a changing binding belong to the multi-load unattended-day proof; this walk adds only the lost-link case.
+
+  Placement: the walk extends the unattended-day rig on the release rig, making the day's script and standing policy parameters of the rig and adding a stretch that drops the load's link, and plays a short single-load lost-link script on it. It is judged through the rig's existing window and ledger readers and the charger's meter samples. The shared two-load day is left unchanged, so lost-link decisions do not couple into its verdicts; the accounting day is not extended, since it has no policy injection and its predecessor-agreement check would be disturbed by a guarantee. No production code is expected.
 
   Scope boundary: the proof only; control-behaviour criteria are covered by the requirement-scenarios task.
 rationale: |
