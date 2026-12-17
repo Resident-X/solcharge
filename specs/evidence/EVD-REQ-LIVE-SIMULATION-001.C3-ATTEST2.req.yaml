@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C3-ATTEST2
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-17T08:32:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C3","synthesised_at":"2026-12-17T08:32:08.827025Z","entries":[{"input_id":"SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f967ad208ff03da429d9af7303dccf14d957ead6"},{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 re-attestation of REQ-LIVE-SIMULATION-001.C3: the unbuilt hot-water-draw gap named by the first attestation is closed. An on/off simulated profile load is set satisfied or in need from home automation, proven through the program over the test broker in virtual time by cmd/solcharge/profile_household_test.go TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart (positive ON/OFF with draw 2000 W to 0 W and back; near-miss payloads maybe and on change nothing; boundary: the continuous load and an on/off load whose profile has no satisfied role are offered no control; a retained opposite command is ignored across a restart in each state). The vehicle states stay proven by internal/ha TestControlsSetTheSimulatedDevice and cmd/solcharge TestLiveSimulationLoopback. Tests run without -short. Refute pass by a fresh reviewer: attest; the predicate-level test TestOnlyAnOnOffProfileLoadThatReportsSatisfiedIsOfferedTheControl is supporting only. Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
