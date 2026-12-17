@@ -676,6 +676,13 @@ func (d *Device) Satisfy(on bool) {
 	d.mu.Unlock()
 }
 
+// Satisfied is whether the device has been made satisfied.
+func (d *Device) Satisfied() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.dv.satisfied
+}
+
 // Report is the device's reports now, delivered to the adapter at once: what a
 // device that reports on a change does.
 func (d *Device) Report() {

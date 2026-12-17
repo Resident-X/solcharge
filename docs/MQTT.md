@@ -114,12 +114,18 @@ A run of `solcharge simulate` adds to the view, so a trial is never taken for a 
 | --- | --- | --- |
 | `run_mode` (Run mode), diagnostic, on the site device | `<base>/site/run_mode` | `simulated devices on scripted site measurements` or `simulated devices on real site measurements`, retained. Absent from a run with no simulated device. |
 
-Each simulated load's device is named `<load> (simulated)` and carries two controls that set the simulated vehicle:
+Each simulated load's device is named `<load> (simulated)` and carries the controls that set what a household sets on it. A simulated charger carries two, which set its vehicle:
 
 | Entity | Command topic | State topic | Payload |
 | --- | --- | --- | --- |
 | `vehicle_connected` (switch) | `<base>/load/<load>/vehicle_connected/set` | `<base>/load/<load>/vehicle_connected` | `ON` or `OFF` |
 | `state_of_charge` (number, %) | `<base>/load/<load>/state_of_charge/set` | `<base>/load/<load>/state_of_charge` | a number from 0 to 100 |
+
+A simulated on/off load driven by a device profile that reports the device satisfied carries one control instead; a continuous load, or a load whose profile reports no satisfied state, carries none:
+
+| Entity | Command topic | State topic | Payload |
+| --- | --- | --- | --- |
+| `satisfied` (switch, "Has all it needs") | `<base>/load/<load>/satisfied/set` | `<base>/load/<load>/satisfied` | `ON` (it has all it needs: it draws nothing whatever it is commanded and reports itself satisfied) or `OFF` (in need: it draws as commanded; the state a load starts in when nothing is kept) |
 
 A command is acted on only if it is published while the system runs: a retained or redelivered one is ignored, as
 is a payload that is not one of the above or is out of range. The state topics are retained and show the device's

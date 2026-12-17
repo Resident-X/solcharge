@@ -443,6 +443,10 @@ type fleet struct {
 	saved simstate.Devices
 	cps   map[string]*simcp.ChargePoint
 	order []string
+	// prof is the simulated profile devices and sat the names of those offered
+	// the satisfied control, in configuration order.
+	prof *simprofile.Fleet
+	sat  []string
 }
 
 // snapshot is the household-set state of every simulated device now.
@@ -451,6 +455,9 @@ func (f *fleet) snapshot() simstate.Devices {
 	for n, cp := range f.cps {
 		pct, _ := cp.SoC()
 		out[n] = simstate.Device{Plugged: cp.Plugged(), SoCPct: pct}
+	}
+	for _, n := range f.sat {
+		out[n] = simstate.Device{Satisfied: f.prof.Device(n).Satisfied()}
 	}
 	return out
 }
@@ -519,6 +526,37 @@ func simControls(f *fleet, keep func()) []ha.Control {
 					pct, ok := cp.SoC()
 					return strconv.FormatFloat(pct, 'f', 1, 64), ok
 				}})
+	}
+	return cs
+}
+
+// satisfiable is whether a simulated load is offered the household control of
+// whether it has all it needs: an on/off load driven by a profile whose device
+// reports itself satisfied (REQ-LIVE-SIMULATION-001.C3,
+// DEC-SIMULATION-EXERCISES-SYSTEM-NOT-DEVICE-MODEL).
+func satisfiable(l config.Load) bool {
+	if l.Profile == "" || l.Declaration.Shape != device.Discrete {
+		return false
+	}
+	_, ok := l.Roles["satisfied"]
+	return ok
+}
+
+// satisfiedControls are the controls home automation sets each simulated on/off
+// profile load by: whether it has all it needs. A command changes the simulated
+// device and keeps the state (REQ-LIVE-SIMULATION-001.C3, .C9).
+func satisfiedControls(f *fleet, keep func()) []ha.Control {
+	var cs []ha.Control
+	for _, n := range f.sat {
+		dv := f.prof.Device(n)
+		cs = append(cs, ha.Control{Load: n, Key: "satisfied", Name: "Has all it needs", Kind: ha.Switch,
+			SetOn: func(on bool) { dv.Satisfy(on); dv.Report(); keep() },
+			Get: func() (string, bool) {
+				if dv.Satisfied() {
+					return "ON", true
+				}
+				return "OFF", true
+			}})
 	}
 	return cs
 }
@@ -593,7 +631,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stopSims()
-	defer startProfileDevices(inst, clk, s, profiles)()
+	defer startProfileDevices(inst, clk, s, profiles, fl)()
 	keep, finish := keepSimulatedState(clk, inst, simDir, fl)
 	defer finish()
 	var pub *ha.Publisher
@@ -659,11 +697,22 @@ var simulatedProfiles = func(*profiledev.Adapter, *simprofile.Fleet) {}
 // attach and connected seam over the profile's topics, never on the site's
 // broker (DEC-PROFILE-SIMULATOR-REACHED-IN-PROCESS). It gives what stops them.
 // Only the simulation mode calls it.
-func startProfileDevices(inst *config.Installation, clk clock.Clock, s *simsite.Site, a *profiledev.Adapter) func() {
+func startProfileDevices(inst *config.Installation, clk clock.Clock, s *simsite.Site, a *profiledev.Adapter, fl *fleet) func() {
 	if a == nil {
 		return func() {}
 	}
 	f := simprofile.Start(inst, clk, s, a)
+	fl.prof = f
+	for _, l := range inst.Loads() {
+		if !satisfiable(l) {
+			continue
+		}
+		fl.sat = append(fl.sat, l.Name)
+		// as the household left it, before the first report
+		if fl.saved[l.Name].Satisfied {
+			f.Device(l.Name).Satisfy(true)
+		}
+	}
 	simulatedProfiles(a, f)
 	a.Attach(f)
 	f.Connect()
@@ -686,7 +735,7 @@ func sayControlled(stderr io.Writer, allPassed bool) {
 func keepSimulatedState(clk clock.Clock, inst *config.Installation, simDir string, fl *fleet) (keep, finish func()) {
 	keeper := simstate.NewWriter(simDir)
 	keep = func() {
-		if len(fl.cps) > 0 {
+		if len(fl.cps)+len(fl.sat) > 0 {
 			keeper.Put(fl.snapshot())
 		}
 	}
@@ -779,7 +828,7 @@ func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, 
 	st, sim := inst.Site(), inst.Simulation()
 	return ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
-		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: simControls(fl, keep)})
+		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)})
 }
 
 // commissionSimulated runs the real commissioning check on each simulated
