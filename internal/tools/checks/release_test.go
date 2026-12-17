@@ -426,7 +426,7 @@ func TestReleaseRefusesARangeListingNoPullRequest(t *testing.T) {
 	// Positive: every merge in the range is titled the platform's other way.
 	merge("b1", "Merge pull request #2 from example/branch")
 	merge("b2", "Merge pull request #3 from example/other")
-	if _, err := plan(); err == nil || !strings.Contains(err.Error(), "lists no pull request") || !strings.Contains(err.Error(), "2 first-parent commits") || !strings.Contains(err.Error(), "merge-commit title setting") {
+	if _, err := plan(); err == nil || !strings.Contains(err.Error(), "lists no pull request") || !strings.Contains(err.Error(), "2 of its first-parent commits") || !strings.Contains(err.Error(), "merge-commit title setting") {
 		t.Errorf("all unnumbered: %v", err)
 	}
 	// Near-miss: one numbered merge among them releases and lists it.
@@ -445,7 +445,7 @@ func TestReleaseRefusesARangeListingNoPullRequest(t *testing.T) {
 	}
 	// The first release over a history whose only first-parent commit is unnumbered has nothing to list.
 	fresh := &releaseGit{tags: "", log: "Placeholder\n"}
-	if _, err := PlanRelease(runs(runJSON("7", "success", "schedule", "main", "c5")).run, fresh.run, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "1 first-parent commits") {
+	if _, err := PlanRelease(runs(runJSON("7", "success", "schedule", "main", "c5")).run, fresh.run, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "1 of its first-parent commits") {
 		t.Errorf("first commit only: %v", err)
 	}
 }

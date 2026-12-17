@@ -125,7 +125,7 @@ func PlanRelease(gh Gh, git gitRunner, workflow, step string) (Plan, error) {
 	if listed == 0 {
 		// Under DEC-MERGE-COMMITS-ONLY the number comes only from the merge-commit title the
 		// repository setting writes, so a range listing nothing is not published as empty notes.
-		return Plan{}, fmt.Errorf("the range %s lists no pull request: %d first-parent commits in it carry no pull request number at the end of their titles; the repository's merge-commit title setting is the likely cause (expected the pull request title)", rng, unnumbered)
+		return Plan{}, fmt.Errorf("the range %s lists no pull request: %d of its first-parent commits carry no pull request number at the end of their titles; the repository's merge-commit title setting is the likely cause (expected the pull request title)", rng, unnumbered)
 	}
 	return Plan{Commit: sha, Version: next.String(), Notes: notes}, nil
 }
