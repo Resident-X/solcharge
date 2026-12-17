@@ -311,6 +311,11 @@ func classesClose(t *testing.T, what string, c core.Classes, l core.Losses) {
 func closureErrors(what string, c core.Classes, l core.Losses) []string {
 	var errs []string
 	var unintended, missed float64
+	for what2, w := range map[string]float64{"solar": c.SolarWh, "intended": c.IntendedWh, "unintended": c.UnintendedWh, "missed surplus": l.MissedWh} {
+		if w < -1e-9 {
+			errs = append(errs, fmt.Sprintf("%s: the %s total is %v", what, what2, w))
+		}
+	}
 	for b, w := range l.UnintendedByBinding {
 		if w < -1e-9 {
 			errs = append(errs, fmt.Sprintf("%s: unintended import under %q is %v", what, b, w))
