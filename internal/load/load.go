@@ -583,12 +583,14 @@ type Snapshot struct {
 }
 
 // Snapshot reads every load's report and the site's measurements once, at the
-// time of the interface's clock, taken before them so the snapshot is never
-// younger than what it holds. A state a load's declaration says it cannot
+// time of the interface's clock, taken after them so the snapshot is never
+// older than what it holds: a measurement that arrives while it is read is
+// fresh at its time, never stale for having been received after it
+// (REQ-FRESHNESS-001). A state a load's declaration says it cannot
 // report is taken as unconfirmed, whatever its driver gives
 // (REQ-DEVICE-DECLARATION-001.C2).
 func (f *Interface) Snapshot() Snapshot {
-	s := Snapshot{by: f, at: f.clock.Now(), reps: make([]Report, len(f.drv))}
+	s := Snapshot{by: f, reps: make([]Report, len(f.drv))}
 	for i, d := range f.drv {
 		s.reps[i] = f.unreported[i].confirmed(d.Report())
 	}
@@ -605,6 +607,7 @@ func (f *Interface) Snapshot() Snapshot {
 			s.reps[i].Draw = r
 		}
 	}
+	s.at = f.clock.Now()
 	return s
 }
 

@@ -24,9 +24,13 @@ func Report(load string, r Record) string {
 		if s.HeldBackBy != "" {
 			held = fmt.Sprintf(", held back from %.0f W by %s", s.RequestedW, s.HeldBackBy)
 		}
-		fmt.Fprintf(&b, "  step %d: commanded %.0f W%s; drew %.0f W (expected %.0f W, %s); its draw changed %+.0f W, the site's grid %+.0f W (%s)\n",
-			i+1, s.CommandedW, held, s.MeasuredW, s.ExpectedW, yes(s.Followed, "followed", "did not follow"),
-			s.LoadChangeW, s.SiteChangeW, yes(s.SiteAgrees, "agree", "do not agree"))
+		site := ""
+		if s.SiteCompared {
+			site = fmt.Sprintf("; its draw changed %+.0f W, the site's grid %+.0f W (%s)",
+				s.LoadChangeW, s.SiteChangeW, yes(s.SiteAgrees, "agree", "do not agree"))
+		}
+		fmt.Fprintf(&b, "  step %d: commanded %.0f W%s; drew %.0f W (expected %.0f W, %s)%s\n",
+			i+1, s.CommandedW, held, s.MeasuredW, s.ExpectedW, yes(s.Followed, "followed", "did not follow"), site)
 	}
 	if r.FailSafe.Observed {
 		fmt.Fprintf(&b, "  fail-safe: engaged %s after refreshing stopped, the load falling to %.0f W\n",
@@ -34,8 +38,12 @@ func Report(load string, r Record) string {
 	} else {
 		fmt.Fprintf(&b, "  fail-safe: not observed to engage\n")
 	}
-	fmt.Fprintf(&b, "  energy: reported %.1f Wh, measured draw integrates to %.1f Wh (%s)\n",
-		r.Energy.ReportedWh, r.Energy.IntegratedWh, yes(r.Energy.Agrees, "agree", "do not agree"))
+	if r.Energy.Compared {
+		fmt.Fprintf(&b, "  energy: reported %.1f Wh, measured draw integrates to %.1f Wh (%s)\n",
+			r.Energy.ReportedWh, r.Energy.IntegratedWh, yes(r.Energy.Agrees, "agree", "do not agree"))
+	} else {
+		fmt.Fprintf(&b, "  energy: not compared\n")
+	}
 	if u := r.Unreached; u != nil {
 		fmt.Fprintf(&b, "  range not reached: %.0f W to %.0f W, held back by %s; it is not yet commissioned\n", u.FromW, u.ToW, u.Limit)
 	}

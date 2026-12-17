@@ -81,7 +81,8 @@ func TestStateDocumentationMatchesTheCode(t *testing.T) {
 		}
 	}
 	for _, k := range []string{commission.KindNotReady, commission.KindInterrupted, commission.KindSlowResponse, commission.KindCoarseResolution,
-		commission.KindNoReading, commission.KindSiteDisagrees, commission.KindEnergyDisagrees, commission.KindFailSafe, commission.KindNoStep} {
+		commission.KindNoReading, commission.KindSiteDisagrees, commission.KindEnergyDisagrees, commission.KindFailSafe, commission.KindNoStep,
+		commission.KindNotStopped, commission.KindRunState, commission.KindProgress, commission.KindProgressStuck} {
 		if !strings.Contains(string(b), "`"+k+"`") {
 			t.Errorf("the documentation does not list the finding kind %s", k)
 		}

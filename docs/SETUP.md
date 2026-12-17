@@ -89,6 +89,14 @@ and refuses all of it on any one. A device that reports progress towards a targe
 stated in the load's entry as `progress_rate` (a `min_per_hour` and a `max_per_hour`, above 0 and the first below the
 second, in the progress unit the profile declares); it has no default.
 
+The release carries one synthetic example profile, `examples/profiles/generic-device-profile.yaml`, and an example
+configuration that binds it, `examples/profiles/generic-device.yaml`, in a subfolder the release copies separately
+(the files directly under `examples` are configurations, each validated as one). Copy both beside each other, change the
+topics and values to what your device publishes and accepts, and check them with `validate`. The example profile is the
+one the simulation mode runs a simulated device by. A device must publish its fail-safe state to be controlled above its
+floor: the profile names the topic of its `fail_safe_armed` role, and until an armed report follows each fail-safe
+refresh the load is held at no more than its floor.
+
 A profile may also give an `identity` role: the topic (and field) where the device reports its own serial or
 identifier. A commissioning pass is for the device that earned it, so a different value there withdraws the pass. A
 device is never required to publish one: without the role, the load's identity is the profile's name with its base
@@ -154,6 +162,13 @@ measurements, proves the device's own fail-safe engages, and prints a report of 
 connected and the broker delivering the site's measurements; it listens for chargers as `run` does, so stop `run`
 first. It takes several minutes, because it waits for the device's fail-safe to engage.
 
+A load of the on/off shape is commanded off and then on, and its fail-safe is a stop. Where the device's declaration
+says it reports its run state, the check compares it with the load's measured draw while it commands the load on and
+off, and where it reports progress towards a target, the check holds the load at the top of its range until the
+reported progress has changed twice, or the time the load's `progress_rate` minimum needs has passed, and compares it
+with the plausible rate; it says so when the progress did not move. A value the declaration says the device does not
+report (cumulative energy, for one) is not compared and is not a failure.
+
 It exits 0 when every load it checked passed and 1 otherwise, and keeps the result in the state file. A pass is
 for the device and the configuration it was earned on: a different device, or a changed load entry in the file,
 needs the check again. Changing `response_time` or `resolution_a` in either direction, or lowering `floor_a`, needs
@@ -191,6 +206,10 @@ only (127.0.0.1, at the port of `ocpp.listen`), and each simulated charger dials
 is not supported. It commissions each simulated charger before controlling it, in real time, so expect the check to
 take minutes, and it keeps those passes for that run only: it never writes the site's state file. Use it to see the
 system work before a charger is installed, or to try a configuration safely.
+
+A load that selects a device profile is simulated too: the simulation mode starts a simulated device driven only by
+the profile, which publishes and takes commands on the profile's own topics, reached inside the process and never on
+your broker, so it cannot command a real device; it is commissioned with the real check before it is controlled.
 
 A trial's load entry is the real device's entry, unchanged: it differs only in where the device is reached (the
 simulation mode dials the loopback address), and nothing in the entry says it is simulated.

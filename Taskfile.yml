@@ -175,6 +175,8 @@ tasks:
       - mkdir -p dist/release/examples
       - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/release/solcharge ./cmd/solcharge
       - cp examples/*.yaml dist/release/examples/
+      - mkdir -p dist/release/examples/profiles
+      - cp examples/profiles/*.yaml dist/release/examples/profiles/
       - mkdir -p dist/release/schema
       - cp schema/*.json dist/release/schema/
       - cp docs/SETUP.md docs/STATE.md docs/MQTT.md dist/release/

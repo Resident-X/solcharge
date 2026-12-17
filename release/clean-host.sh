@@ -90,7 +90,7 @@ say "the simulated charger passed its commissioning check after about ${waited}s
 # Controlled from the simulated site: the control loop starts on the pass (a line the log must carry, with the
 # simulated charger's connection), and nothing reports it stalled, lost or uncommissioned over a watch of one
 # full fail-safe time plus one report interval (never under 15s).
-grep -q "controlling the simulated chargers from the simulated site" "$log" || fail "the control loop never started on the pass (it starts only when every simulated charger passed)"
+grep -q "controlling the simulated devices from the simulated site" "$log" || fail "the control loop never started on the pass (it starts only when every simulated device passed)"
 grep -q "charger .* connected from " "$log" || fail "no simulated charger was seen connecting"
 watch=$(( $(printf %s "$fail_safe_after" | tr -d 's') + $(printf %s "$report_interval" | tr -d 's') ))
 [ "$watch" -ge 15 ] || watch=15

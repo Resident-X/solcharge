@@ -2,11 +2,11 @@ id: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C3
 type: criterion
 title: A load of either control shape described only by a profile is commissioned and then controlled by the released artefact
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
-text: |-
-  Simulation mode starts a profile-driven simulated device for each profile-bound load in its configuration and commissions each with the real check before controlling it; a demonstration with the released artefact shows a continuous load and an on/off load, each described only by a device profile and bound in the installation configuration, passing commissioning against its simulated device and then being controlled, with no code naming either device type. Out of scope: a real site or a real device's profile.
+text: |
+  Simulation mode keeps the profile adapter and starts a profile-driven simulated device for each profile-bound load in its configuration, then commissions each with the real check before controlling it. A demonstration with the released artefact shows a continuous load and an on/off load, each described only by a device profile and bound in the installation configuration, passing commissioning against its simulated device and then being controlled, with no code naming either device type. Out of scope: a real site or a real device's profile.
 links:
   - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
     type: criterion-of

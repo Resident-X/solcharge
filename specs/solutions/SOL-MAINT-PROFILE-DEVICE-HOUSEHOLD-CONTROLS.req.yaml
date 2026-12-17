@@ -1,0 +1,23 @@
+id: SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS
+type: deliverable
+category: solution
+title: A profile-driven simulated device's household-driven state is set from home automation and survives a restart
+status: active
+version: 1
+text: |
+  Restores the household control the live-simulation requirement promises (REQ-LIVE-SIMULATION-001.C3) for the profile-driven simulated device, which the charger-only household controls do not cover: what a household changes in use on a simulated broker device, such as hot water being drawn, cannot be set from the home-automation system.
+
+  Placement: the profile-driven simulated-device package and the home-automation publisher's command dispatcher that the simulated charger's household controls already use. Each household-driven state a profile's declaration lists as set by use is offered as a control in the home-automation system, setting it changes the simulated device, and the state set survives a restart of the run; a retained or replayed command is not acted on, and a device that declares no such state offers no control. Not applicable to real devices.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-LIVE-SIMULATION-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-SIMULATED-STATE-SURVIVES-RESTART
+    type: justified-by
+  - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
+    type: depends-on
+  - target: SOL-TRIAL-LIVE-SIMULATION
+    type: depends-on

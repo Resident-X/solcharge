@@ -193,7 +193,8 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.steps[].followed` | Whether that draw was within the declared resolution of `expected_w`. |
 | `sections.commissioning.loads.<load>.steps[].load_change_w` | The change in its reported draw across the step. |
 | `sections.commissioning.loads.<load>.steps[].site_change_w` | The change at the site's grid measurement across the step. |
-| `sections.commissioning.loads.<load>.steps[].site_agrees` | Whether the two changes agree within `commission_site_tolerance_w`. |
+| `sections.commissioning.loads.<load>.steps[].site_compared` | Whether the two changes were compared; not where the step changed nothing to compare. |
+| `sections.commissioning.loads.<load>.steps[].site_agrees` | Whether the two changes agree within `commission_site_tolerance_w`; meaningful only where `site_compared`. |
 | `sections.commissioning.loads.<load>.fail_safe` | What the check saw of the device's own fail-safe. |
 | `sections.commissioning.loads.<load>.fail_safe.observed` | Whether it engaged within the declared time after refreshing stopped. |
 | `sections.commissioning.loads.<load>.fail_safe.after` | How long after refreshing stopped it was seen to have engaged. |
@@ -201,8 +202,9 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.energy` | Its reported energy against its measured draw integrated. |
 | `sections.commissioning.loads.<load>.energy.reported_wh` | The increase in its reported cumulative energy over the check. |
 | `sections.commissioning.loads.<load>.energy.integrated_wh` | Its measured draw integrated over the same time. |
-| `sections.commissioning.loads.<load>.energy.agrees` | Whether they agree within `commission_energy_tolerance`. |
-| `sections.commissioning.loads.<load>.unreached` | Present when a limit stopped the sweep short of the top of the range. |
+| `sections.commissioning.loads.<load>.energy.compared` | Whether they were compared; not where the declaration says the load reports no energy. |
+| `sections.commissioning.loads.<load>.energy.agrees` | Whether they agree within `commission_energy_tolerance`; meaningful only where `compared`. |
+| `sections.commissioning.loads.<load>.unreached` | Present when a limit stopped the sweep short of the top of the range; progress is not compared where the sweep is held short. |
 | `sections.commissioning.loads.<load>.unreached.from_w` | The level the sweep reached. |
 | `sections.commissioning.loads.<load>.unreached.to_w` | The top of the configured range. |
 | `sections.commissioning.loads.<load>.unreached.limit` | The limit that held it back. |
@@ -216,7 +218,8 @@ stands for a load's name.
 
 `not-ready`, `interrupted`, `slow-response`, `coarse-resolution`, `no-reading`,
 `site-draw-disagrees`, `energy-disagrees`, `fail-safe-not-engaged`,
-`no-step-above-floor`.
+`no-step-above-floor`, `not-stopped`, `run-state-disagrees`, `progress-disagrees`,
+`progress-did-not-move`.
 
 ## What a pass covers
 

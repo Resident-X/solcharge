@@ -2,11 +2,11 @@ id: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK.C2
 type: criterion
 title: The commissioning check proves an on/off load as well as a continuous one, including reported running state and progress
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The check commands a load of either control shape across its range within every limit, and for each command compares the response with what is declared for it; while it commands the load on and off, the running state the load reports agrees with its measured draw or the mismatch is reported; while it runs the load, the progress it reports towards its target moves in the direction the load's draw should drive it at a rate within the load's configured plausible range, a per-load safety value with no default, or the mismatch is reported. Each new finding is kept in the documented result record and shown where the check's other findings are shown, and is cleared by the next passing check. Positive, near-miss and boundary cases against the simulated device. Out of scope: proposing configuration changes for a mismatch, and running the check inside the running system, which other slices cover.
+text: |
+  The check commands a load of either control shape across its range within every limit and compares each response with what is declared for it. For an on/off load it sweeps off, then on, with the fail-safe level taken as zero. Run state, progress and energy are compared only where the declaration says the load reports them: a role not reported is not compared and is not a failure, and a profile without energy never fails with no reading. While the load is commanded on and off, the reported running state agrees with its measured draw or the mismatch is reported. For a progress-reporting load the check holds the load at its top level until the reported progress has changed at least twice, or until the time the configured minimum progress rate needs has passed; it reports a mismatch only when the observed change, allowing one reported step either way, rules out the configured range, and reports a new finding, progress did not move, when nothing moves within that bound. No new setting is added; the plausible range stays a per-load safety value with no default. Each new finding is kept in the documented result record, listed in the finding list of docs/STATE.md and shown where the check's other findings are shown, and is cleared by the next passing check. Positive, near-miss and boundary cases against the simulated device. Out of scope: proposing configuration changes for a mismatch, and running the check inside the running system, which other slices cover.
 links:
   - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
     type: criterion-of
