@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const mod = "example.com/m"
@@ -239,8 +241,10 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 		{with("-lint-main-ref", "HEAD"), "flag provided but not defined: -lint-main-ref"},
 		{with("-lint", "/bin/true"), "flag provided but not defined: -lint"},
 		{with("extra"), `unexpected argument "extra"`},
-		{[]string{"full", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
-		{[]string{"full", "extra"}, `unexpected argument "extra"`},
+		{[]string{"full"}, "missing required flag -test-timeout"},
+		{[]string{"full", "-test-timeout", "0s"}, "-test-timeout must be above zero"},
+		{[]string{"full", "-test-timeout", "20m", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
+		{[]string{"full", "-test-timeout", "20m", "extra"}, `unexpected argument "extra"`},
 		{[]string{"daily"}, "missing required flag -workflow"},
 		{[]string{"daily", "-workflow", ""}, "-workflow must name a workflow file"},
 	}
@@ -254,8 +258,8 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 	if b, err := roundFlags(targets[1:], &bytes.Buffer{}); err != nil || b != (Targets{time.Minute, 30 * time.Second, time.Second, 3 * time.Minute}) {
 		t.Errorf("%q: %+v, %v", targets, b, err)
 	}
-	if err := fullFlags(nil, &bytes.Buffer{}); err != nil {
-		t.Errorf("full: %v", err)
+	if l, err := fullFlags([]string{"-test-timeout", "20m"}, &bytes.Buffer{}); err != nil || l != 20*time.Minute {
+		t.Errorf("full -test-timeout 20m: %v, %v", l, err)
 	}
 	if w, err := dailyFlags([]string{"-workflow", "daily.yml"}, &bytes.Buffer{}); err != nil || w != "daily.yml" {
 		t.Errorf("daily -workflow daily.yml: %q, %v", w, err)
@@ -271,8 +275,9 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 // a selection of packages.
 // PER-MAINTAINER-001.C5
 func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
-	if !slices.Contains(fullTestArgs, "-count=1") || slices.Contains(fullTestArgs, "-short") || fullTestArgs[len(fullTestArgs)-1] != "./..." {
-		t.Errorf("full run: go %v, want every test with -count=1", fullTestArgs)
+	full := fullTestArgs(20 * time.Minute)
+	if !slices.Contains(full, "-count=1") || slices.Contains(full, "-short") || full[len(full)-1] != "./..." {
+		t.Errorf("full run: go %v, want every test with -count=1", full)
 	}
 	round := roundTestArgs(3 * time.Minute)
 	for _, a := range round {
@@ -293,6 +298,75 @@ func TestRoundRunsTestsUnderTheHardLimit(t *testing.T) {
 		t.Errorf("check round: go %v, want -timeout 3m0s", got)
 	}
 }
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: the full run runs every
+// test under the configured hard time limit.
+// PER-MAINTAINER-001.C5
+func TestFullRunRunsTestsUnderTheHardLimit(t *testing.T) {
+	got := fullTestArgs(20 * time.Minute)
+	if i := slices.Index(got, "-timeout"); i < 0 || got[i+1] != "20m0s" {
+		t.Errorf("full run: go %v, want -timeout 20m0s", got)
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: the full run's hard time
+// limit in the Taskfile sits strictly below the daily workflow's job limit, so
+// a hung test is stopped and named before the job is cut off.
+// PER-MAINTAINER-001.C5
+func TestFullHardLimitIsBelowTheJobLimit(t *testing.T) {
+	task, err := os.ReadFile("../../../Taskfile.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tf struct {
+		Vars map[string]string `yaml:"vars"`
+	}
+	if err := yaml.Unmarshal(task, &tf); err != nil {
+		t.Fatal(err)
+	}
+	limit, err := time.ParseDuration(tf.Vars["FULL_TEST_TIMEOUT"])
+	if err != nil || limit <= 0 {
+		t.Fatalf("FULL_TEST_TIMEOUT %q: %v", tf.Vars["FULL_TEST_TIMEOUT"], err)
+	}
+	wf, err := os.ReadFile("../../../.github/workflows/daily.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Jobs map[string]struct {
+			With struct {
+				Minutes int `yaml:"timeout-minutes"`
+			} `yaml:"with"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(wf, &d); err != nil {
+		t.Fatal(err)
+	}
+	job := time.Duration(d.Jobs["check-full"].With.Minutes) * time.Minute
+	if job <= 0 {
+		t.Fatalf("daily.yml check-full timeout-minutes missing")
+	}
+	if !belowJobLimit(limit, job) {
+		t.Errorf("hard time limit %s is not below the job limit %s", limit, job)
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED: a limit one minute under the job limit
+// passes the guard; one equal to it, or above, does not.
+// PER-MAINTAINER-001.C5
+func TestBelowJobLimitBoundary(t *testing.T) {
+	job := 30 * time.Minute
+	for _, c := range []struct {
+		limit time.Duration
+		want  bool
+	}{{20 * time.Minute, true}, {29 * time.Minute, true}, {job, false}, {31 * time.Minute, false}} {
+		if got := belowJobLimit(c.limit, job); got != c.want {
+			t.Errorf("limit %s against job %s: %v, want %v", c.limit, job, got, c.want)
+		}
+	}
+}
+
+func belowJobLimit(limit, job time.Duration) bool { return limit < job }
 
 // DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: each failure is named with its platform on a
 // marker line and in the run summary, and the daily verdict reads exactly

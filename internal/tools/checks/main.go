@@ -93,11 +93,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return round(stdout, t)
 	case "full":
-		if err := fullFlags(args[1:], stderr); err != nil {
+		limit, err := fullFlags(args[1:], stderr)
+		if err != nil {
 			sayln(stderr, "checks full:", err)
 			return 2
 		}
-		return full(stdout)
+		return full(stdout, limit)
 	case "daily":
 		workflow, err := dailyFlags(args[1:], stderr)
 		if err != nil {
@@ -169,14 +170,26 @@ func roundFlags(args []string, stderr io.Writer) (Targets, error) {
 	return t, nil
 }
 
-// fullFlags refuses any flag or argument: the full run takes none.
-func fullFlags(args []string, stderr io.Writer) error {
+// fullFlags reads the full run's hard time limit, required and above zero;
+// any other flag or argument is refused.
+func fullFlags(args []string, stderr io.Writer) (time.Duration, error) {
 	fs := flag.NewFlagSet("full", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	var limit time.Duration
+	fs.DurationVar(&limit, "test-timeout", 0, "the hard time limit a test binary may run before it is stopped and the full run fails (required)")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return 0, err
 	}
-	return noArgs(fs)
+	if err := noArgs(fs); err != nil {
+		return 0, err
+	}
+	if err := required(fs, "test-timeout"); err != nil {
+		return 0, err
+	}
+	if limit <= 0 {
+		return 0, fmt.Errorf("-test-timeout must be above zero, got %s", limit)
+	}
+	return limit, nil
 }
 
 // noArgs refuses arguments left after the flags.
@@ -288,8 +301,11 @@ func roundTestArgs(limit time.Duration) []string {
 
 // fullTestArgs is the full run's test invocation: every test, slow ones
 // included, with -count=1, so no cached result is reused even where a cache
-// was restored.
-var fullTestArgs = []string{"test", "-json", "-count=1", "./..."}
+// was restored, under the hard time limit: go stops a test binary that runs
+// past it and names the test.
+func fullTestArgs(limit time.Duration) []string {
+	return []string{"test", "-json", "-count=1", "-timeout", limit.String(), "./..."}
+}
 
 // goTest runs go with args (a go test -json invocation) and reports its
 // results.
@@ -379,14 +395,14 @@ func timeReport(w io.Writer, res Results, took time.Duration, t Targets) {
 // slowestNamed is how many of the slowest tests every round names.
 const slowestNamed = 5
 
-func full(w io.Writer) int {
+func full(w io.Writer, limit time.Duration) int {
 	module, err := modulePath()
 	if err != nil {
 		sayln(w, err)
 		return 1
 	}
 	failed := compileChecks(w)
-	res, err := goTest(w, module, fullTestArgs)
+	res, err := goTest(w, module, fullTestArgs(limit))
 	if err != nil {
 		sayln(w, err)
 		return 1

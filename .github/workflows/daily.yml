@@ -2,7 +2,8 @@
 # reuses no cached test result; it saves no cache. It runs on Linux amd64 and macOS arm64; pull requests
 # run Linux only, so this is where the darwin/arm64 tests run (DEC-CI-GITHUB-HOSTED-RUNNERS). Each failing
 # test is named by platform, package and test in the run summary and the log, where `task check:daily`
-# reads it. It runs on the schedule and can be started by hand; either counts for the verdict. The
+# reads it. A test still running at the configured hard time limit is stopped and named. It runs on the
+# schedule and can be started by hand; either counts for the verdict. The
 # schedule is a tuning value, set by the cron below, off the top of the hour, where GitHub often
 # delays or drops scheduled runs. The tool versions and cache are in the shared checks.yml.
 name: daily
