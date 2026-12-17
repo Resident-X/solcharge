@@ -2,16 +2,15 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/clock"
-	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/profiledev"
@@ -48,7 +47,19 @@ func TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart(t *testing.T) 
 			v := watchBroker(t, b)
 			path := profileTrial(t)
 			body, _ := os.ReadFile(path)
-			if err := os.WriteFile(path, []byte(strings.Replace(string(body), "tcp://broker.example:1883", b.URL, 1)), 0o600); err != nil {
+			text := strings.Replace(string(body), "tcp://broker.example:1883", b.URL, 1)
+			// an on/off load whose profile reports no satisfied state
+			text = strings.Replace(text, "  onoff: onoff.yaml\n", "  onoff: onoff.yaml\n  plain: plain.yaml\n", 1)
+			i := strings.Index(text, "  - name: onoff-device")
+			text += strings.Replace(strings.Replace(text[i:], "onoff-device", "plain-device", 1), "profile: onoff\n    base_topic: home/onoff/", "profile: plain\n    base_topic: home/plain/", 1)
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			noSat := strings.Replace(onOffExampleProfile, "  satisfied:\n    topic: need\n    states: {\"1\": satisfied, \"0\": in-need}\n", "", 1)
+			if noSat == onOffExampleProfile {
+				t.Fatal("the on/off profile has no satisfied role to remove")
+			}
+			if err := os.WriteFile(filepath.Join(filepath.Dir(path), "plain.yaml"), []byte(noSat), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			passwordSet(t)
@@ -87,12 +98,20 @@ func TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart(t *testing.T) 
 				dev := fleet.Device("onoff-device")
 				fleet.Device("device").SetUnavailable(true)
 				fleet.Device("device").Report()
+				fleet.Device("plain-device").SetUnavailable(true) // keep it from taking the spare solar
+				fleet.Device("plain-device").Report()
 				if !waitFor("the control is shown in need", func() bool { return v.get(hhSat) == "OFF" }) {
 					return
 				}
 				for k := range v.seen {
 					if strings.Contains(k, "/load/device/satisfied") {
 						fail("the continuous load is offered a control: %s", k)
+					}
+				}
+				waitFor("the load with no satisfied role is published, so the absence of a control means something", func() bool { return v.get("solcharge/load/plain-device/draw_w") != "" })
+				for k := range v.seen {
+					if strings.Contains(k, "/load/plain-device/satisfied") {
+						fail("a load whose profile reports no satisfied state is offered a control: %s", k)
 					}
 				}
 				advance(20 * time.Minute)
@@ -104,6 +123,11 @@ func TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart(t *testing.T) 
 				advance(time.Minute)
 				if dev.Satisfied() || v.get(hhSat) != "OFF" {
 					fail("a payload that is no state changed the load")
+				}
+				v.publish(t, hhSat+"/set", "on") // wrong case: the switch accepts only ON and OFF
+				advance(time.Minute)
+				if dev.Satisfied() || v.get(hhSat) != "OFF" {
+					fail("a payload in the wrong case changed the load")
 				}
 				v.publish(t, hhSat+"/set", "ON")
 				waitFor("the load is set satisfied", dev.Satisfied)
@@ -156,12 +180,38 @@ func TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart(t *testing.T) 
 				opposite = "OFF"
 			}
 			b.Publish(t, hhSat+"/set", []byte(opposite), true)
-			checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }
-			runClock = func() (clock.Clock, func(time.Duration)) { return vclk, func(time.Duration) {} }
-			stopped = func() { time.Sleep(200 * time.Millisecond) }
+			runClock = func() (clock.Clock, func(time.Duration)) { return vclk, advance }
+			v.get(hhSat) // drain, then forget the first run's view so only the restarted run's shows
+			delete(v.seen, hhSat)
+			delete(v.seen, hhDraw)
+			atStart, fleet = !c.satisfied, nil
+			restartFired := false
+			stopped = func() {
+				restartFired = true
+				for _, n := range []string{"device", "plain-device"} {
+					fleet.Device(n).SetUnavailable(true) // as in the first run, so only this load can draw
+					fleet.Device(n).Report()
+				}
+				advance(20 * time.Minute)
+				wantSat, idle := "OFF", false
+				if c.satisfied {
+					wantSat, idle = "ON", true
+				}
+				waitFor("the restarted run shows the load as the household left it", func() bool { return v.get(hhSat) == wantSat })
+				waitFor("the restarted run shows the draw", func() bool {
+					d := v.get(hhDraw)
+					return d != "" && (d == "0.0") == idle
+				})
+			}
 			errOut2 := &safeBuf{}
 			if code := run([]string{"simulate", path}, &out, errOut2); code != exitOK {
 				t.Fatalf("restart: exit %d: %s", code, errOut2.String())
+			}
+			for _, f := range failures {
+				t.Errorf("%s", f)
+			}
+			if !restartFired || fleet == nil {
+				t.Fatal("the restarted run did not start the simulated fleet")
 			}
 			if atStart != c.satisfied {
 				t.Errorf("after a restart the load starts satisfied=%v, want %v", atStart, c.satisfied)
