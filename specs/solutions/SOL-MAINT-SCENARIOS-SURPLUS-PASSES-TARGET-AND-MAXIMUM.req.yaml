@@ -3,13 +3,22 @@ type: deliverable
 category: solution
 title: Surplus passes on when a higher-ranked demand's target is reached or its load is at its maximum, proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
   Proves, from the outside, the two causes in "surplus a higher-ranked demand cannot take goes to the next-ranked demand" that no scenario yet carries: the higher-ranked demand's target is reached, and its load is at its maximum. The other causes (idle or off, held by a device protection, drawing below its command) are already proven by two-load scenarios.
 
   Found when the attestation of that criterion was judged at the close of the underdrawn-offer fix: the two causes rest only on allocator unit tests and incidental scenario setups, so the criterion cannot be attested yet.
 
-  Placement: extend the existing requirement-scenario harness and its two-load rig; no new seam. A cause the harness cannot yet drive from its inputs (for example a target reached, if requests or targets are not yet a harness input) is a premise question for this leaf's readiness pass, not a reason to set state past the decision boundary. If proving a cause shows the shipped program does not pass the surplus on, that defect is fixed here as in the underdrawn-offer fix.
+  Placement: extend the existing requirement-scenario harness and its two-load rig; no new seam. The scenarios join the existing surplus-passes-on scenario file and reuse its two-load rig (first load listed and running high, second unlisted and ranked below it).
+
+  Settled before building:
+  - Target reached means a standing demand's energy target, counted by the system from the energy delivered in the current occurrence. A device reporting that it has all it needs is the idle cause, already proven, and is not this cause.
+  - The target is driven by giving the first load a standing demand with an energy target in the scenario's setup, as the single-load missed-surplus scenario already does. The harness today refuses a standing demand whenever a second load is configured; this leaf relaxes that refusal so the first load may carry a standing demand while the second load stays without one. No exported harness type changes. Rejected: a new rig verb that sets a one-off target (the harness has no target request, and changing how a target is set is out of scope); setting the allocator's inputs past the decision boundary (the harness decision forbids it).
+  - Near-miss and boundary of the target are judged as the program counts the interval, not by a hand-computed energy figure: the near-miss is the last decision at which the counted energy is below the target, the boundary the first decision at which the program counts it reached.
+  - At its maximum is driven by surplus alone, which the harness can already do. Its threshold is the surplus at which the second load starts: what the first load's maximum takes plus the second load's start need. Every threshold is read from the harness's parameters, never restated as a literal.
+  - The predecessor has a single load, so there is no predecessor behaviour to compare and no divergence.
+
+  Left to implementation: the target size and surplus that keep the first load running high long enough, whether the scenario needs the load's energy meter or the integrated draw suffices, and how the export margin and hysteresis enter what the first load's maximum takes (confirmed by observation). If proving a cause shows the shipped program does not pass the surplus on, that defect is fixed here as in the underdrawn-offer fix.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
