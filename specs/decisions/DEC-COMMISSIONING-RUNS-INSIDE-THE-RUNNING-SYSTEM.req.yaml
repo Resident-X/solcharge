@@ -3,12 +3,14 @@ type: decision
 category: tactical
 title: Commissioning one load runs inside the running system through a local installer-only channel while the other loads stay controlled
 status: active
-version: 1
+version: 2
 decided_by: david
-text: |
+text: |-
   Commissioning a load runs inside the running system, not as a separate program that needs control stopped. The installer starts a check for one load through a local control channel of the running system; while it runs, that load is commanded only by the check, through the one command gate and within its hard limits and the site's limits, and every other load stays under control with the checked load's draw counted like any other. A check whose sweep the limits cut short passes as DEC-LIMIT-CUT-SWEEP-STILL-PASSES says, and the system finishes the unreached part of the range later, when headroom allows, without the installer starting it again.
 
   The channel is local to the host and admits only a caller with the installer's access to the installation, for example a socket whose permissions admit only that user; the commissioning command-line command is a client of it. It is never reachable through the message broker or the home-automation interface, for the same reason adoption is not (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION). Results and proposals are written to the state record as before.
+
+  The checked load's commands, delivered in the check, reach the control loop's held state for that load in the order and at the send time they were sent, through the same write-back a control command gets, so the other loads' decisions judge them mid-change by the one existing predicate (REQ-NO-OVERSTATED-SURPLUS-001.C2). A command is taken as sent after the load's latest report only if it was; the load's latest report is never read as later than the command folded, so the command is not judged as sent before a report it could not have followed.
 rationale: |
   ## Context
   Commissioning first shipped as a standalone command run while control was stopped, which suited one load. With several loads, stopping control to check one disturbs the others, against JRN-CONFIGURE-SITE-001.C7, and a check cut short by headroom needs a later window that a one-off command cannot wait for. The owner settled this on 2026-12-16, before device onboarding.
