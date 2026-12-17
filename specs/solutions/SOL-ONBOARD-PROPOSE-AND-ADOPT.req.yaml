@@ -1,19 +1,15 @@
 id: SOL-ONBOARD-PROPOSE-AND-ADOPT
 type: deliverable
 category: solution
-title: Each commissioning mismatch carries a bound, non-loosening proposal that the installer adopts in one local step
+title: A characteristic mismatch carries one bound, non-loosening proposal and any other mismatch is reported as a fault
 status: active
-version: 1
+version: 2
 text: |
-  Every mismatch the commissioning check or a later measurement of a held-back range reports carries a structured proposal bound to the configuration it was measured against and kept in the state record; adoption is one request to the running system over its local installer-only channel, reached first by an adopt command and never through the broker or home automation, which writes only that load's entry with the rest of the file and its comments unchanged, puts the result in force and keeps or withdraws the load's pass as any change does, and refuses a stale, loosening or invalid proposal leaving the configuration as it was.
+  Every mismatch the commissioning check or a later measurement of a held-back range reports is either resolved by a structured proposal, for a response time or resolution the device does not meet, or reported as a fault of the device or its wiring that no configuration change resolves. A proposal is bound to the configuration it was measured against, never loosens a limit or protection, is kept in the state record, documented for tools and people, and shown by the commission command with the adopt command to run. Applying a proposal is the adoption solution's work.
 links:
   - target: TSK-DEVICE-ONBOARDING.C1
     type: derives-from
   - target: REQ-COMMISSIONING-CHECK-001.C4
-    type: targets
-  - target: REQ-COMMISSIONING-ADOPT-001.C1
-    type: targets
-  - target: REQ-COMMISSIONING-ADOPT-001.C3
     type: targets
   - target: DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH
     type: justified-by
@@ -21,35 +17,21 @@ links:
     type: justified-by
   - target: DEC-STATE-IN-ONE-ATOMIC-FILE
     type: justified-by
-  - target: DEC-INSTALLATION-CONFIG-STRICT-YAML
-    type: justified-by
-  - target: DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION
-    type: justified-by
   - target: DEF-INSTALLATION-CONFIGURATION
     type: uses-term
   - target: DEF-HARD-LIMIT
     type: uses-term
   - target: DEF-DEVICE-PROTECTION
     type: uses-term
-  - target: REQ-COMMISSIONING-ADOPT-001.C2
-    type: targets
   - target: REQ-COMMISSIONING-CHECK-001.C5
     type: targets
   - target: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK
     type: depends-on
   - target: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
     type: depends-on
-  - target: REQ-COMMISSIONING-VALIDITY-001.C2
-    type: targets
-  - target: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
-    type: justified-by
   - target: SOL-ONBOARD-HELD-BACK-RANGE-FINISHED
     type: depends-on
 design_question_answers:
-  - answered_by: SOL-ONBOARD-PROPOSE-AND-ADOPT.C2
-    class: new-condition
-  - answered_by: SOL-ONBOARD-PROPOSE-AND-ADOPT.C3
-    class: whole-set
   - answered_by: SOL-ONBOARD-PROPOSE-AND-ADOPT.C1
     class: served-statement
   - answered_by: DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH
@@ -60,17 +42,12 @@ design_question_answers:
     class: consumer-self-sufficiency
 interfaces:
   - commissioning check result record in the state file
-  - installation configuration reader
-  - home-automation integration over MQTT
+  - commission command report
 locus:
   - marking: existing
     ref: internal/commission proposals
-  - marking: created
-    ref: configuration entry writer that keeps comments
-  - marking: created
-    ref: cmd/solcharge adopt command
   - marking: existing
-    ref: docs/STATE.md and docs/SETUP.md
+    ref: docs/STATE.md
 plan_provenance:
   approved_plan_id: PLAN-TSK-DEVICE-ONBOARDING-1
   target: TSK-DEVICE-ONBOARDING
