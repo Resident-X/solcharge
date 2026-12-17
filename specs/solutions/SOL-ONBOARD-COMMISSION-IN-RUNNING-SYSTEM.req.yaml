@@ -1,17 +1,15 @@
 id: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
 type: deliverable
 category: solution
-title: The running system commissions one load on the installer's local request while the others stay controlled, and finishes a range the limits held back once headroom allows
+title: The running system commissions one load on the installer's local request while the others stay controlled
 status: active
-version: 1
-text: |-
-  The commissioning command becomes a client of a local, installer-only channel of the running system; while a check runs, only the check commands its load, through the one gate within every limit, and every other load stays controlled; a sweep the limits cut short is finished by the system itself once headroom allows, its result kept like the check's own.
+version: 2
+text: |
+  The commissioning command becomes a client of a local, installer-only channel of the running system; while a check runs, only the check commands its load, through the one gate within every limit, and every other load stays controlled. The gate holds the load for the check (a path is known by the handle it was given, so no path guards itself), the control loop leaves it out of its own commands, and the running system, not the command, writes the check's result to the state record. The channel's requests are framed so a second request kind (adoption) can travel over it. The reported state of the load is "under commissioning" for as long as the check runs.
 links:
   - target: TSK-DEVICE-ONBOARDING.C1
     type: derives-from
   - target: REQ-COMMISSIONING-CHECK-001.C6
-    type: targets
-  - target: REQ-COMMISSIONING-CHECK-001.C11
     type: targets
   - target: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
     type: justified-by
@@ -33,12 +31,14 @@ links:
     type: targets
   - target: DEC-STATE-IN-ONE-ATOMIC-FILE
     type: justified-by
+  - target: JRN-CONFIGURE-SITE-001.C7
+    type: targets
 design_question_answers:
   - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
     class: new-condition
   - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
     class: whole-set
-  - answered_by: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C2
+  - answered_by: SOL-ONBOARD-HELD-BACK-RANGE-FINISHED.C1
     class: served-statement
   - answered_by: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
     class: existing-capability
