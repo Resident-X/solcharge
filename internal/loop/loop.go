@@ -390,7 +390,7 @@ func (l *Loop) decide() {
 	}()
 	var ps []pending
 	for _, n := range l.o.Loads.Names() {
-		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.stateOf(n, snap.Config(n)), claimed: l.o.Loads.Claimed(n)}
+		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.foldChecked(n, snap), claimed: l.o.Loads.Claimed(n)}
 		// The inputs carry the load's standing demands and its accepted one-off
 		// request, if any.
 		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now)
@@ -475,6 +475,35 @@ func (l *Loop) decide() {
 		return
 	}
 	l.current(now)
+}
+
+// foldChecked is the named load's held state with each command the commissioning
+// check delivered to it since the last decision written back, in order and at
+// its send time, as the command in force, through the one write-back a passed
+// command gets; the other loads' decisions then judge the check's changes
+// mid-change by the same predicate as any other change
+// (REQ-NO-OVERSTATED-SURPLUS-001.C2). The caller holds mu.
+func (l *Loop) foldChecked(name string, snap load.Snapshot) core.State {
+	cfg := snap.Config(name)
+	prev := l.stateOf(name, cfg)
+	cs := snap.Checked(name)
+	if len(cs) == 0 {
+		return prev
+	}
+	in := snap.Inputs(name)
+	for _, c := range cs {
+		// The load had reported by the time the command was sent: its latest
+		// report, stamped after that, would read as one not yet received.
+		at := in
+		if !at.LastReport.IsZero() && at.LastReport.After(c.At) {
+			at.LastReport = c.At
+		}
+		next := core.Received(cfg, at, prev, c.At, c.Command.Core(cfg.Levels()))
+		l.keepLearned(name, prev.OnOff, next.OnOff)
+		prev = next
+	}
+	l.states[name] = prev
+	return prev
 }
 
 // unlisted is the rank of a load that serves no listed demand: below every

@@ -258,7 +258,15 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 		f.gate[i].seq++
 		pd.seq = f.gate[i].seq
 		p.holdAtFloor(i, &pd, running)
-		out = append(out, f.deliver(i, pd, running, now, p.loads[i]))
+		got := f.deliver(i, pd, running, now, p.loads[i])
+		// The commissioning check's delivered command is kept, with its send
+		// time, until the control path reads it, so the loop holds it as the
+		// command in force the other loads' decisions judge mid-change by
+		// (REQ-NO-OVERSTATED-SURPLUS-001.C2).
+		if h.commissioning && f.draining && !got.Held() && got.reason != ReasonNotDelivered && got.command.Kind != None {
+			f.checked[i] = append(f.checked[i], Checked{Command: got.command, At: f.clock.Now()})
+		}
+		out = append(out, got)
 	}
 	return out
 }

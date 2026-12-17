@@ -84,6 +84,7 @@ type Rig struct {
 	sim       *simsite.Site
 	car       *loadtest.Simulated
 	lp        *loop.Loop
+	cpath     *load.Path // the commissioning check's handle on the load interface
 	every     time.Duration
 	start     time.Time // the virtual time the rig began at
 	store     *storage
@@ -137,6 +138,8 @@ type Load struct {
 	r   *Rig
 	sim *loadtest.Simulated
 	rec record
+	// check is the independent safety check over the load's commands.
+	check *safetycheck.Check
 }
 
 // Second is the second load; it fails the test when the rig has none.
@@ -146,6 +149,42 @@ func (r *Rig) Second() *Load {
 	}
 	return r.second
 }
+
+// Check is the second load held by a commissioning check, commanded only
+// through the commissioning handle, as the check commands it.
+type Check struct {
+	l       *Load
+	release func()
+}
+
+// Claim holds the load for a commissioning check, as the installer's check does
+// before it commands it: from then only [Check.Command] commands it, until
+// [Check.Release]. The check's own sweep timing is not part of it: the
+// scenario chooses each command and when.
+func (l *Load) Claim() *Check {
+	release, err := l.r.cpath.Claim(secondName)
+	if err != nil {
+		l.r.t.Fatal(err)
+	}
+	return &Check{l: l, release: release}
+}
+
+// Command passes a level of w watts to the held load through the commissioning
+// handle and the command gate, at the time now.
+func (c *Check) Command(w float64) {
+	r := c.l.r
+	snap := r.cpath.Snapshot()
+	p := r.cpath.Pass([]load.Issued{{Load: secondName, Command: load.Command{Kind: load.Level, W: w}}}, snap, nil)[0]
+	if p.Held() {
+		r.t.Fatalf("the gate held the check's command of %v W back (%s)", w, p.Reason())
+	}
+	// The independent safety check is told of the command, as the load now
+	// follows it, so the decisions after it are judged from the right record.
+	c.l.check.Follow(p.Command().Core(snap.Config(secondName).Levels()), r.clk.Now())
+}
+
+// Release ends the check, handing the load back to control.
+func (c *Check) Release() { c.release() }
 
 // SilenceMeter stops the load's own meter reading.
 func (l *Load) SilenceMeter() { l.sim.Silence() }
@@ -522,11 +561,13 @@ func (r *Rig) build() {
 	if r.second != nil {
 		drivers[secondName], passes[secondName] = r.second.sim, true
 		steps[secondName] = newStep(&r.second.rec)
+		r.second.check = steps[secondName].check
 	}
 	ps, err := load.New(r.inst, r.clk, r.sim, drivers)
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	r.cpath = ps.Commissioning
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: passes,
 		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
 		OnWrite: func(err error) {
