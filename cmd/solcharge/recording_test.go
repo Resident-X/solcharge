@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +145,9 @@ func TestScriptedSimulationRecordsNothingAndSaysSo(t *testing.T) {
 func TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw(t *testing.T) {
 	b := brokertest.Start(t)
 	loc := filepath.Join(t.TempDir(), "recordings")
-	path, _ := liveSite(t, b, "\n  meter_interval: 20ms\nrecording:\n  location: "+loc)
+	// With no site reading yet, the loop decides every half decision bound, so
+	// a short bound shows the first simulated draw soon.
+	path, _ := liveSite(t, b, "\n  meter_interval: 20ms\ntuning:\n  decision_bound: 500ms\nrecording:\n  location: "+loc)
 	passwordSet(t)
 	getenvWas := getenv
 	getenv = func(k string) (string, bool) { return "pw", k == config.PasswordEnv }
@@ -152,7 +155,20 @@ func TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw(t *testing.T) {
 	checkWas, stopWas := checkLoad, stopped
 	t.Cleanup(func() { checkLoad, stopped = checkWas, stopWas })
 	checkLoad = func(context.Context, commission.Env) commission.Record { return commission.Record{} }
+	v := watchBroker(t, b)
 	stopped = func() {
+		// No grid reading is published until the view shows the simulated draw.
+		// The view shows a draw only from an observation the loop hands the
+		// recorder too, before any later observation, so every grid reading is
+		// received, observed and queued after the draw. A grid reading received
+		// while a draw reading was on its way to an observation would put that
+		// draw out of receipt order, and the recording drops it, since the
+		// reader refuses receive times that go backwards; the charger's next
+		// draw reading is then a report interval away.
+		until(t, "the view shows the simulated draw", func() bool {
+			w, err := strconv.ParseFloat(v.get("solcharge/load/charger/draw_w"), 64)
+			return err == nil && w > 0
+		})
 		until(t, "the live run records the real reading and the simulated draw", func() bool {
 			b.Publish(t, "site/grid", []byte(`{"power": -3000}`), false)
 			days, err := realdays.Days(loc)
