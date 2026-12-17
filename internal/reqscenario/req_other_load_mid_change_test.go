@@ -406,9 +406,11 @@ func checkedRaiseWith(t *testing.T, mirrored bool, lift, lateFor time.Duration) 
 		if lateFor > 0 {
 			r.Run(lateFor)
 			// Late means past its response time with its draw still short of
-			// following: its command has fallen and its draw has not.
-			if lateFor <= q.ResponseTime {
-				t.Fatalf("the late following lasts %v, not past the response time %v", lateFor, q.ResponseTime)
+			// following at every reading the window is judged at, the first
+			// clear one included (a control step after the end of its response
+			// time at the latest): its command has fallen and its draw has not.
+			if lateFor < q.ResponseTime+2*control {
+				t.Fatalf("the late following lasts %v, short of the first clear reading after the response time %v", lateFor, q.ResponseTime)
 			}
 			if pr.other.DrawW() <= checkW {
 				t.Fatalf("the load ahead draws %v W at a command of %v W after %v: it was meant to be late following", pr.other.DrawW(), float64(checkW), lateFor)
@@ -472,9 +474,9 @@ func TestTheWindowOfALoadsChangeEndsAtItsResponseTimeForARaiseEarlyOrLate(t *tes
 		for _, mode := range []struct {
 			name string
 			late time.Duration // zero: follows early, at once
-		}{{"early", 0}, {"late", 2 * resp}} {
+		}{{"early", 0}, {"late", 3 * resp}} {
 			for _, c := range checkCases(30*time.Second, false) {
-				t.Run(who(mirrored)+"/"+mode.name+"/"+c.name, func(t *testing.T) {
+				t.Run(whoRaised(mirrored)+"/"+mode.name+"/"+c.name, func(t *testing.T) {
 					change, raise := checkedRaiseWith(t, mirrored, c.end-resp, mode.late)
 					if got := clearAfter(change, resp); got != c.clear {
 						t.Fatalf("the case is mis-set: the first reading after the end of the response time is %v, want %v", got, c.clear)
@@ -485,8 +487,8 @@ func TestTheWindowOfALoadsChangeEndsAtItsResponseTimeForARaiseEarlyOrLate(t *tes
 				})
 			}
 		}
-		t.Run(who(mirrored)+"/near-miss: the check changed nothing", func(t *testing.T) {
-			_, raise := checkedRaiseWith(t, mirrored, -1, 2*resp)
+		t.Run(whoRaised(mirrored)+"/near-miss: the check changed nothing", func(t *testing.T) {
+			_, raise := checkedRaiseWith(t, mirrored, -1, 3*resp)
 			if want := control + evidence; raise != want {
 				t.Errorf("the load behind was raised at %v, want %v: nothing mid-change to wait for", raise, want)
 			}
@@ -700,6 +702,10 @@ func TestTheWindowOfAnotherLoadsChangeEndsAtItsResponseTimeEarlyOrLate(t *testin
 			}
 		})
 	}
+}
+
+func whoRaised(mirrored bool) string {
+	return map[bool]string{false: "the second changing, the first raised", true: "the first changing, the second raised"}[mirrored]
 }
 
 func who(mirrored bool) string {
