@@ -13,9 +13,9 @@ import (
 // The lost-link walk: a short single-load script on the unattended-day rig in
 // which the charger's link is lost three times while a standing policy's
 // minimum-power allowance is its guaranteed draw. It differs between the three
-// gaps only in the minute the allowance's window ends, one control step apart
-// (the policy's times are to the minute): after the gap's settling decision,
-// one minute before it, and none in the gap.
+// gaps only in the minute the allowance's window ends (the policy's times are to
+// the minute): after the gap has settled, one minute before the link returns,
+// and the minute the link returns.
 
 // lostLinkGuaranteeW is the allowance the walk's policy sets, in watts.
 const lostLinkGuaranteeW = 1380.0
@@ -153,9 +153,11 @@ func (p *unattendedPlay) checkLostGapIsImport(t *testing.T, name string, g lostG
 func guaranteeWh(a, b time.Time) float64 { return lostLinkGuaranteeW * b.Sub(a).Hours() }
 
 // lostSlackWh is how far the credit may differ from the guarantee over the time
-// in force: one decision (the program decides about every three and a half
-// seconds, and credits the stretch that ends at the first decision past the end
-// of the guarantee) and the ledger's persisted instants, in watt-hours.
+// in force, in watt-hours. The program decides about every three and a half
+// seconds and credits the stretch that ends at the first decision past the end
+// of the guarantee, so the differences observed on this deterministic virtual
+// day are under 0.4 Wh; the slack relies on that alignment, and one decision's
+// full credit (about 1.3 Wh) would exceed it.
 const lostSlackWh = 0.5
 
 // REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: with the guarantee
