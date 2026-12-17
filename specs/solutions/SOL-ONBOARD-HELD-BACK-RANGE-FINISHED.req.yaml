@@ -21,3 +21,7 @@ links:
     type: depends-on
   - target: DEF-HARD-LIMIT
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 0f1b957d8b1f1c4f10968e946c5236fb0287cf8e6b0af34b1ff82c1c4ad7e4de
+  gating_profile: ""
