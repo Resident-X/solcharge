@@ -12,6 +12,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/simprofile"
+	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
 // quiet is a driver whose run state, once silenced, is unknown with no
@@ -285,5 +286,122 @@ func TestRunStateLagBoundaryIsTwoReportIntervals(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// scripted is a driver whose reported progress is a count of scripted changes:
+// it reads its base value until the load first draws at the top of its range,
+// then goes up by one at each offset from that moment, as received. The check
+// holds the load at the top of its range from that moment, so the offsets are
+// the progress's own times within the hold.
+type scripted struct {
+	load.Driver
+	offs    []time.Duration
+	trigger time.Time
+}
+
+func (s *scripted) SetRefreshing(on bool) {
+	if r, ok := s.Driver.(load.Refresher); ok {
+		r.SetRefreshing(on)
+	}
+}
+
+func (s *scripted) Report() load.Report {
+	r := s.Driver.Report()
+	if r.Draw.Received.IsZero() {
+		return r
+	}
+	if s.trigger.IsZero() && r.Draw.Value >= 4000 {
+		s.trigger = r.Draw.Received
+	}
+	v := 10.0
+	if !s.trigger.IsZero() {
+		for _, o := range s.offs {
+			if !r.Draw.Received.Before(s.trigger.Add(o)) {
+				v++
+			}
+		}
+	}
+	r.Progress.Value, r.Progress.Received = v, r.Draw.Received
+	return r
+}
+
+// checkScripted is the check of the continuous load with its progress changing
+// at the offsets given from the start of its hold at the top of its range.
+func checkScripted(t *testing.T, offs ...time.Duration) commission.Record {
+	t.Helper()
+	r := newRigWrapping(t, func(n string, d load.Driver) load.Driver {
+		if n != "wa" {
+			return d
+		}
+		return &scripted{Driver: d, offs: offs}
+	})
+	return r.check("wa")
+}
+
+// REQ-COMMISSIONING-CHECK-001.C9: a progress that moves exactly once within
+// the bound is not "did not move": it is judged by the rate it moved at, which
+// over the whole hold is below the configured minimum, and reported as such.
+func TestProgressThatMovesOnceWithinTheBoundIsJudgedByItsRate(t *testing.T) {
+	rec := checkScripted(t, 10*time.Second)
+	rep := commission.Report("wa", rec)
+	if rec.Passed || has(rec, commission.KindProgressStuck) || !has(rec, commission.KindProgress) ||
+		!strings.Contains(rep, "moved by 1") || !strings.Contains(rep, "below the configured minimum of 20") {
+		t.Errorf("want a %s finding that the one change is below the minimum rate: passed %v, %v\n%s", commission.KindProgress, rec.Passed, kinds(rec), rep)
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C9: the time the configured minimum rate needs to
+// move the progress two steps, with two report intervals, is the bound (here
+// 6 min and 2 x 10 s from the start of the hold): a second change received just
+// inside it and exactly at it are counted and the load passes; one received at
+// the first moment after it is not counted, and is reported.
+func TestASecondProgressChangeIsCountedUpToTheBoundAndNotAfter(t *testing.T) {
+	const bound = 380 * time.Second
+	for _, c := range []struct {
+		name   string
+		second time.Duration
+		pass   bool
+	}{
+		{"near-miss: a second inside the bound", bound - time.Second, true},
+		{"boundary: a second exactly at the bound", bound, true},
+		{"boundary: a second at the first moment after it", bound + time.Second, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := checkScripted(t, 10*time.Second, c.second)
+			rep := commission.Report("wa", rec)
+			if c.pass && !rec.Passed {
+				t.Fatalf("a second change inside the bound was not counted: %v\n%s", kinds(rec), rep)
+			}
+			if !c.pass && (rec.Passed || !has(rec, commission.KindProgress) || !strings.Contains(rep, "moved by 1")) {
+				t.Errorf("a second change after the bound was counted: passed %v, %v\n%s", rec.Passed, kinds(rec), rep)
+			}
+		})
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C9, REQ-COMMISSIONING-CHECK-001.C10: where a limit
+// holds the sweep short of the top of the load's range, the progress is not
+// compared, which the record says by the range not reached and the limit that
+// held it: the load passes with no progress finding, even where its progress
+// does not move. The same load with no limit holding it is reported as stuck.
+func TestALimitHeldSweepRecordsTheRangeNotReachedAndMakesNoProgressFinding(t *testing.T) {
+	held := newRig(t, [3]string{"site.yaml", "  import_limit_w: 0", "  import_limit_w: 500"})
+	// Solar that lets the load draw 2300 W within the import limit of 500 W: it holds the
+	// sweep short of the top of the load's range.
+	held.site.SetSolar(simsite.Constant(2300))
+	held.fleet.Device("wa").SetProgressRate(0)
+	rec := held.check("wa")
+	if !rec.Passed || len(rec.Findings) != 0 {
+		t.Fatalf("a limit-held sweep did not pass without a finding: %v\n%s", kinds(rec), commission.Report("wa", rec))
+	}
+	if rec.Unreached == nil || rec.Unreached.Limit != "the site's import limit" || !(rec.Unreached.FromW < rec.Unreached.ToW) {
+		t.Errorf("the range not reached and its limit were not recorded: %+v", rec.Unreached)
+	}
+
+	free := newRig(t)
+	free.fleet.Device("wa").SetProgressRate(0)
+	if rec := free.check("wa"); !has(rec, commission.KindProgressStuck) || rec.Unreached != nil {
+		t.Errorf("the same load with no limit holding it was not reported stuck: %v, unreached %+v", kinds(rec), rec.Unreached)
 	}
 }
