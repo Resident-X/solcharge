@@ -198,6 +198,7 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.steps[].site_change_w` | The change at the site's grid measurement across the step. |
 | `sections.commissioning.loads.<load>.steps[].site_compared` | Whether the two changes were compared; not where the step changed nothing to compare. |
 | `sections.commissioning.loads.<load>.steps[].site_agrees` | Whether the two changes agree within `commission_site_tolerance_w`; meaningful only where `site_compared`. |
+| `sections.commissioning.loads.<load>.steps[].measured_at` | When the reading `measured_w` is was taken; present only on a step the running system observed after the check ended (see below). |
 | `sections.commissioning.loads.<load>.fail_safe` | What the check saw of the device's own fail-safe. |
 | `sections.commissioning.loads.<load>.fail_safe.observed` | Whether it engaged within the declared time after refreshing stopped. |
 | `sections.commissioning.loads.<load>.fail_safe.after` | How long after refreshing stopped it was seen to have engaged. |
@@ -234,6 +235,40 @@ check is run again, a `response_time` or `resolution` changed in either
 direction and a lowered `floor` included.
 A sweep a limit stopped short of the top of the range still passes; `unreached`
 and each step's `held_back_by` say what was not checked.
+
+### Finishing a range the limits held back
+
+The running system measures an `unreached` part itself, with no one running a
+check. It never runs the load for the purpose: it only watches the commands
+control gives a continuous load anyway, through the one command gate within
+every limit, so a load that is off, or whose need is met, is not measured, and
+the unreached part waits for a time the load would draw that much in any case.
+
+- **When a step is observed.** Control passes a command above the level reached
+  so far (`unreached.from_w`) and within the top, after a baseline like the
+  check's (a grid measurement, taken once the level before had had its response
+  time, between two reports of the load that agree), and holds it unchanged for
+  as long as the check would hold a step. A step control changes before it is
+  judged, or that a lost link, a condition on the load or stale data interrupts,
+  is dropped unjudged: no finding, and the pass is unchanged.
+- **How it is judged.** By the check's own comparison, in the same code: the
+  draw at the first reading once the response time has passed against the
+  commanded level, the change in the load's draw against the change at the
+  grid, the run state it reports against its draw. A mismatch is a finding
+  (kinds below) with the step number continuing from the check's. A load that
+  passed keeps its pass unless the check's own rule would fail it, a finding
+  now; a load whose check failed is not finished.
+- **What is kept.** The step is appended to `steps` with `measured_at` set, and
+  any findings to `findings`; `checked_at`, `fail_safe` and `energy` stand,
+  progress and energy are not judged again. `unreached.from_w` moves up to the
+  level judged, and `unreached` is removed once a step at the top of the load's
+  current range (the lower of `unreached.to_w` and the entry's top) is judged.
+  It is kept as the check's own is, by the running system, and a state file that
+  must not be overwritten is left as it is.
+- A new check, or a changed entry the kept pass no longer covers, drops a step
+  being observed. Only a continuous load has an unreached range.
+- The proposals a mismatch carries for the installer to adopt are made
+  elsewhere.
 
 Passes are read once as `run` starts: a pass earned while `run` is running takes
 effect when `run` next starts.

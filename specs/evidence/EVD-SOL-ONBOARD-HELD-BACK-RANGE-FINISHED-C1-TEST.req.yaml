@@ -1,0 +1,22 @@
+id: EVD-SOL-ONBOARD-HELD-BACK-RANGE-FINISHED-C1-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-HELD-BACK-RANGE-FINISHED.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T07:39:31.519503Z"
+artifact:
+  kind: external
+  references:
+    - internal/commission/finish_edges_test.go::TestObservedStepDrawExactlyAtTheToleranceFollowsAndJustOverDoesNot,TestObservedStepSiteChangeAtTheConfiguredToleranceAgreesAndOverDoesNot,TestNewCheckOrUncoveredEntryDropsTheStepBeingObserved,TestProtectedStateFileStopsAResultBeingKept,TestAStepTheCheckTookKeepsNoMeasuredTime
+    - internal/commission/finish_gate_test.go::TestOnlyWhatTheGatePassesIsMeasured
+    - internal/commission/finish_internal_test.go::TestObservedStepReadsTheDrawWithinTheChecksBound,TestObservedStepGivesTheLoadTheChecksSettleBound,TestObservedStepWithNoDrawIsAFinding
+    - internal/commission/finish_test.go::TestHeldBackRangeIsMeasuredWhenControlCommandsIt,TestStepAtTheTopRemovesTheUnreachedRange,TestOnlyACommandAboveTheLevelReachedIsMeasured,TestStepControlChangesBeforeItIsJudgedIsDropped,TestMismatchFoundLaterIsAFindingAndFailsThePass,TestFailedCheckAndProtectedStateAreLeftAlone
+    - internal/commission/judge_internal_test.go::TestStepJudgeBoundaries
+    - internal/loop/passed_hook_test.go::TestPassedHookSeesGatePassedCommandsOfCommandedLoadsOnly
+  artifact_version: a6dd58c5f8aae2e1efb62dd17e9978b9449c7d81
+attested_by: crun-ea1d1b06dfefc68c
+links:
+  - target: SOL-ONBOARD-HELD-BACK-RANGE-FINISHED.C1
+    type: satisfies
