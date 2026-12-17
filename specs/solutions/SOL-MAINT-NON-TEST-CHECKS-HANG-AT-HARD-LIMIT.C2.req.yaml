@@ -1,0 +1,12 @@
+id: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT.C2
+type: criterion
+title: The non-test checks' limit is held below every job limit that runs them
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The configured limit for the non-test checks is held strictly below the job limit of each workflow that runs the round or the full run, by a fast check that fails the round otherwise. Positive: one minute below passes. Near-miss: above fails. Boundary: equal fails, since the job would cut the run off before the check could be named. Out of scope: the value chosen and the job limits.
+links:
+  - target: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT
+    type: criterion-of
