@@ -186,7 +186,7 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	rem := unclaimedSurplus(loads, pool)
 	covered := claimGuaranteed(loads, order, &rem)
 	grantSpare(loads, order, covered, &rem, res.Grants)
-	giveWay(cfg, st, now, loads, order, res.Grants, next)
+	giveWay(cfg, st, now, pool, loads, order, res.Grants, next)
 	return res, next
 }
 
@@ -284,7 +284,7 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 
 // giveWay holds a load above its ceiling to it only for a higher-ranked demand
 // that wants more, and only once that has persisted; next carries the times.
-func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, grants []Grant, next State) {
+func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
 	for i, l := range loads {
 		g := &grants[i]
 		if !(g.CeilW < l.CmdW) || l.CannotReduce {
@@ -312,7 +312,16 @@ func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, gra
 		}
 		next.Since[l.Name] = since
 		if now.Sub(since) < cfg.GiveWay {
-			g.CeilW = l.CmdW // the surplus has not persisted: no give-way yet
+			// The surplus has not persisted: no give-way yet. The load takes
+			// what its own control would get were the waiting higher-ranked
+			// demands not taking spare, which may be a rise, and is not held for
+			// them (DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS, REQ-GIVE-WAY-001.C2).
+			// Those demands' own draw still counts as house load, so the load
+			// never takes more than the surplus that is spare; since, the
+			// waiting demands' grants and their start-need judgement are as
+			// they were.
+			alt := absorbed(loads, order, grants, l, pool)
+			g.CeilW, g.Wait, g.Why = math.Max(alt.CeilW, l.CmdW), alt.Wait, alt.Why
 		}
 		why := "waiting for " + l.Name + " to give way"
 		if now.Sub(since) < cfg.GiveWay {
@@ -326,6 +335,32 @@ func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, gra
 			}
 		}
 	}
+}
+
+// absorbed is load l's grant were the higher-ranked demands that wait to start
+// from off (they draw nothing, so nothing is counted twice; a higher-ranked load
+// that runs keeps its raise ahead of l) not taking spare: they are counted at their measured draw, as house
+// load is, so nothing beyond the spare surplus is given.
+func absorbed(loads []Load, order []int, grants []Grant, l Load, pool Pool) Grant {
+	alt := slicesCloneLoads(loads)
+	for j, o := range loads {
+		if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW && !o.running() {
+			alt[j].TakesSpare = false
+		}
+	}
+	ag := make([]Grant, len(alt))
+	for i, a := range alt {
+		ag[i] = Grant{CeilW: math.Max(a.GuaranteedW, 0), Rank: a.Rank, Group: a.Group}
+	}
+	rem := unclaimedSurplus(alt, pool)
+	covered := claimGuaranteed(alt, order, &rem)
+	grantSpare(alt, order, covered, &rem, ag)
+	for i := range loads {
+		if loads[i].Name == l.Name {
+			return ag[i]
+		}
+	}
+	return Grant{}
 }
 
 // waitFor names what holds load i below its maximum: another load's

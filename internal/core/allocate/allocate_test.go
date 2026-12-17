@@ -224,16 +224,18 @@ func TestGiveWayNeedsTheSurplusToPersist(t *testing.T) {
 		r, st = allocate.Allocate(cfg, st, at, allocate.Pool{W: poolW, OK: true}, []allocate.Load{hi, lo})
 		return r
 	}
+	// Until it persists the lower load absorbs the rise (it may take the whole 2000 W
+	// spare, not be frozen at its 1400 W): DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS.
 	r := step(t0, 2000) // the higher demand now has its floor covered by the lower load's surplus
-	ceil(t, r, 1, 1400)
+	ceil(t, r, 1, 2000)
 	if r.Grants[0].Wait != allocate.WaitGiveWay || !strings.Contains(r.Grants[0].Why, "lo") {
 		t.Errorf("the higher demand says %v %q, want it to name the load that gives way", r.Grants[0].Wait, r.Grants[0].Why)
 	}
-	ceil(t, step(t0.Add(giveWay-time.Second), 2000), 1, 1400) // near-miss: just under the time
+	ceil(t, step(t0.Add(giveWay-time.Second), 2000), 1, 2000) // near-miss: just under the time
 	ceil(t, step(t0.Add(giveWay), 2000), 1, 0)                // boundary: exactly the time
 	// A dip below the higher floor ends the pending give-way: the timer starts again.
 	step(t0.Add(giveWay+time.Second), 1000)
-	ceil(t, step(t0.Add(giveWay+2*time.Second), 2000), 1, 1400)
+	ceil(t, step(t0.Add(giveWay+2*time.Second), 2000), 1, 2000)
 	ceil(t, step(t0.Add(2*giveWay+2*time.Second), 2000), 1, 0)
 }
 
@@ -582,4 +584,79 @@ func TestARunningLoadsReserveBoundsItsShareOfSurplus(t *testing.T) {
 	off.ReserveW = 1500
 	r = alloc(5000, off, second)
 	ceil(t, r, 0, 5000)
+}
+
+// DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS, REQ-GIVE-WAY-001.C2: while a higher-ranked
+// demand waits and the rise has not persisted, the lower-ranked continuous load
+// takes the rise and is not held for the higher-ranked demand.
+func TestLowerRankedLoadAbsorbsARiseThatHasNotPersisted(t *testing.T) {
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	lo.CmdW, lo.DrawW = 1400, 1400
+	cfg := allocate.Config{GiveWay: giveWay}
+	pool := allocate.Pool{W: 3000, OK: true}
+	loads := []allocate.Load{hi, lo}
+	r, st := allocate.Allocate(cfg, allocate.State{}, t0, pool, loads)
+	ceil(t, r, 1, 3000) // positive: it rises above its 1400 W
+	if g := r.Grants[1]; strings.Contains(g.Why, "hi") || g.Wait == allocate.WaitPriority {
+		t.Errorf("the absorbing load says %v %q, want it not held for the higher-ranked demand", g.Wait, g.Why)
+	}
+	if g := r.Grants[0]; g.Wait != allocate.WaitGiveWay || !strings.Contains(g.Why, "once the surplus has lasted") {
+		t.Errorf("the waiting demand says %v %q, want its give-way wait kept", g.Wait, g.Why)
+	}
+	// Invariant 1: never above the surplus spare for it, whatever the rise.
+	for _, w := range []float64{1500, 2000, 2500, 3000, 6000, 9000} {
+		r, _ = allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: w, OK: true}, loads)
+		if got := r.Grants[1].CeilW; got > w+1e-6 {
+			t.Errorf("pool %v W: absorbing load may draw %v W, above the spare surplus", w, got)
+		}
+	}
+	// A higher-ranked load that already draws is house load to the absorber: no import.
+	run := hi
+	run.CmdW, run.DrawW = 2000, 2000
+	r, _ = allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 3400, OK: true}, []allocate.Load{run, lo})
+	if got := r.Grants[1].CeilW; got > 3400-2000+1e-6 {
+		t.Errorf("absorbing load may draw %v W with 2000 W of it already drawn above", got)
+	}
+	// Boundary and near-miss at the give-way time; the clock is not reset by absorbing.
+	r, _ = allocate.Allocate(cfg, st, t0.Add(giveWay-time.Second), pool, loads)
+	ceil(t, r, 1, 3000)
+	r, _ = allocate.Allocate(cfg, st, t0.Add(giveWay), pool, loads)
+	if got := r.Grants[1].CeilW; got >= 1400 {
+		t.Errorf("at the give-way time the load may draw %v W, want it lowered below its 1400 W", got)
+	}
+}
+
+// Invariant 3: on unchanged readings the absorbing load's grant does not flip.
+func TestAbsorbingLoadIsAFixedPointOnUnchangedReadings(t *testing.T) {
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	lo.CmdW, lo.DrawW = 1400, 1400
+	cfg := allocate.Config{GiveWay: giveWay}
+	var st allocate.State
+	var first float64
+	for k := 0; k < 5; k++ {
+		var r allocate.Result
+		r, st = allocate.Allocate(cfg, st, t0.Add(time.Duration(k)*time.Second), allocate.Pool{W: 3000, OK: true}, []allocate.Load{hi, lo})
+		if k == 0 {
+			first = r.Grants[1].CeilW
+		} else if r.Grants[1].CeilW != first {
+			t.Fatalf("decision %d: ceiling %v W, was %v W on the same readings", k, r.Grants[1].CeilW, first)
+		}
+	}
+}
+
+// Invariant 4: a load that cannot be lowered, or no higher-ranked demand to wait
+// for, is as before.
+func TestAbsorbingDoesNotChangeALoadWithNothingWaitingOrThatCannotReduce(t *testing.T) {
+	cfg := allocate.Config{GiveWay: giveWay}
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	lo.CmdW, lo.DrawW = 3000, 3000
+	hi.TakesSpare = false // no unmet demand: nothing waits
+	r, _ := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 3000, OK: true}, []allocate.Load{hi, lo})
+	ceil(t, r, 1, 3000)
+	hi.TakesSpare = true
+	lo.CmdW, lo.DrawW, lo.CannotReduce = 1400, 1400, true
+	r, _ = allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 3000, OK: true}, []allocate.Load{hi, lo})
+	if r.Grants[1].Wait == allocate.WaitGiveWay {
+		t.Errorf("a load that cannot be lowered is waited for: %q", r.Grants[1].Why)
+	}
 }
