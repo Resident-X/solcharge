@@ -2,14 +2,15 @@ id: SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM.C1
 type: criterion
 title: Surplus passes on when the higher-ranked demand's target is reached or its load is at its maximum, proven by two-load scenarios
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
   Through the decision boundary in virtual time with two loads, the higher-ranked first and the next-ranked waiting for surplus:
-  - Target reached: once the higher-ranked demand's target is reached, the surplus it no longer takes is offered to the next-ranked demand (positive); one unit short of its target the next-ranked load is still held (near-miss); exactly at the target it is released (boundary).
-  - At its maximum: with the higher-ranked load at its maximum, surplus beyond that maximum is offered to the next-ranked demand (positive); with the surplus one step under what the higher-ranked load's maximum takes, nothing passes on (near-miss); with the surplus exactly at it, nothing beyond it is withheld (boundary).
-   Out of scope: the causes already proven (idle or off, held by a protection, drawing below its command), and any change to how a target is set.
+  - Target reached (a standing demand's energy target, counted by the system): once the higher-ranked demand's target is reached, the surplus it no longer takes is offered to the next-ranked demand, which starts once its own start conditions are met (positive); at the last decision at which the counted energy is below the target, the next-ranked load is still held, with a reason naming the higher-ranked demand (near-miss); at the first decision at which the program counts the target reached, it is no longer held for that demand (boundary).
+  - At its maximum: with the higher-ranked load at its maximum, the next-ranked load runs on the surplus beyond what that maximum takes, to within one step (positive); with the surplus one step under what the higher-ranked load's maximum takes plus the next-ranked load's start need, the next-ranked load is not started and stays held for the higher-ranked demand (near-miss); with the surplus exactly at that sum, the next-ranked load starts (boundary).
+  Thresholds are read from the harness's parameters, never restated. The harness lets the higher-ranked load carry a standing demand while a second load is configured.
+  Out of scope: the causes already proven (idle or off, held by a protection, drawing below its command), and any change to how a target is set.
 links:
   - target: SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM
     type: criterion-of

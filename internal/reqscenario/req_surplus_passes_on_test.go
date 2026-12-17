@@ -233,3 +233,119 @@ func TestTheHardLimitStillCountsTheFirstAtTheHigherOfCommandAndDraw(t *testing.T
 		t.Errorf("under a limit %v W short of the first's command %v W and the second's %v W the second is at %v W (first %v W), want it refused: the first counts at its command, not its draw %v W", clear.StepW, first, second, s, f, draw)
 	}
 }
+
+// heldForFirst reports whether the second is held as serving the first's
+// higher-ranked demand.
+func heldForFirst(r *rs.Rig) bool {
+	return r.Second().LevelW() == 0 && strings.Contains(r.Second().Reason(), "higher-ranked demand")
+}
+
+// countedWh is the energy the system has counted for the first load so far.
+func countedWh(r *rs.Rig) float64 {
+	s := r.Snapshots()
+	return s[len(s)-1].Load.Total.Sum()
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C2: the first load carries a standing demand with
+// an energy target and the second waits for surplus. Decision by decision, at
+// the last one at which the counted energy is below the target the second is
+// still held as serving the first's demand (near-miss); at the first at which
+// the program counts the target reached the first is no longer served and the
+// second is no longer held for it (boundary); and the surplus the first no
+// longer takes goes to the second, which starts under its own start time
+// (positive).
+func TestSurplusPassesOnWhenTheHigherRankedTargetIsReached(t *testing.T) {
+	const targetKWh = 1
+	r := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: "60", StandingDemands: []rs.Window{allowanceAllDay(0, targetKWh)}, Load: rs.LoadModel{EnergyMeter: true}})
+	p, q := r.Params(), r.Second().Params()
+	surplus := p.MaxW - 3*p.StepW
+	r.SetSurplus(surplus)
+	r.Run(8 * time.Minute) // the first settles at a high level, the second held for it
+	if r.LevelW() < p.FloorW+4*p.StepW || !heldForFirst(r) {
+		t.Fatalf("the loads settled at %v W and %v W (%q), want the first running high and the second held for it", r.LevelW(), r.Second().LevelW(), r.Second().Reason())
+	}
+	targetWh := targetKWh * 1000.0
+	var beforeWh float64 // counted energy at the last decision before the target is counted reached
+	var beforeHeld bool
+	reachedAt := time.Duration(-1)
+	for r.Elapsed() < 45*time.Minute {
+		beforeWh, beforeHeld = countedWh(r), heldForFirst(r)
+		r.Run(every)
+		if r.Binding() == "no-demand" {
+			reachedAt = r.Elapsed()
+			break
+		}
+	}
+	if reachedAt < 0 {
+		t.Fatalf("the target of %v Wh was never counted reached (counted %v Wh, first at %v W)", targetWh, countedWh(r), r.LevelW())
+	}
+	// Near-miss: the last decision before it, the counted energy is below the
+	// target and the second is held for the higher-ranked demand.
+	if beforeWh >= targetWh || !beforeHeld {
+		t.Errorf("at the decision before the target is counted reached the counted energy is %v Wh of %v Wh and the second held for the first %v, want below the target and held", beforeWh, targetWh, beforeHeld)
+	}
+	// Boundary: at the first decision that counts the target reached the
+	// counted energy has reached it, the first is off and the second is not
+	// held for it.
+	if countedWh(r) < targetWh || r.LevelW() != 0 {
+		t.Errorf("at the decision that counts the target reached the counted energy is %v Wh of %v Wh and the first is at %v W, want the target reached and the first off", countedWh(r), targetWh, r.LevelW())
+	}
+	if strings.Contains(r.Second().Reason(), "higher-ranked demand") {
+		t.Errorf("at the decision that counts the target reached the second is still held for the higher-ranked demand (%q)", r.Second().Reason())
+	}
+	// Positive: the second starts on the surplus once its own start time has
+	// passed, and no earlier than it.
+	r.Run(q.StartTime - 2*every)
+	if got := r.Second().LevelW(); got != 0 {
+		t.Errorf("the second is at %v W before its start time has passed since the target was reached", got)
+	}
+	r.Run(q.StartTime + 3*time.Minute)
+	if got := r.Second().LevelW(); got < q.FloorW || got > surplus {
+		t.Errorf("the second is at %v W (%q), want it started on the surplus %v W the first no longer takes", got, r.Second().Reason(), surplus)
+	}
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C2: with the first at its maximum, the second runs
+// on the surplus beyond what that maximum takes, to within one step
+// (positive); with the surplus one step under what the first's maximum takes
+// plus the second's start need it is not started and stays held for the
+// first's demand (near-miss); with the surplus exactly at that sum it starts
+// (boundary).
+func TestSurplusPassesOnBeyondTheHigherRankedLoadsMaximum(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		extra func(p, q rs.Params) float64 // surplus beyond first's maximum take plus the second's start need
+		start bool
+	}{
+		{"near-miss: one step under the maximum plus the start need", func(p, q rs.Params) float64 { return -p.StepW }, false},
+		{"boundary: exactly the maximum plus the start need", func(p, q rs.Params) float64 { return 0 }, true},
+		{"positive: well beyond it", func(p, q rs.Params) float64 { return 5 * p.StepW }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, passOnSetup)
+			p, q := r.Params(), r.Second().Params()
+			surplus := p.MaxW + q.FloorW + c.extra(p, q)
+			r.SetSurplus(surplus)
+			r.Run(15 * time.Minute)
+			got := r.Second().LevelW()
+			if !c.start {
+				if !heldForFirst(r) || r.LevelW() != p.MaxW {
+					t.Errorf("with %v W the first is at %v W and the second at %v W (%q), want the first at its maximum and the second held for it", surplus, r.LevelW(), got, r.Second().Reason())
+				}
+				return
+			}
+			if got < q.FloorW {
+				t.Fatalf("with %v W the second is at %v W (%q), want it started", surplus, got, r.Second().Reason())
+			}
+			if c.extra(p, q) > 0 {
+				// It runs on what lies beyond the first's maximum, less the
+				// export margin, to within one step.
+				beyond := surplus - p.MaxW - p.ExportMarginW
+				if r.LevelW() != p.MaxW || got > beyond || got <= beyond-q.StepW {
+					t.Errorf("with %v W the first is at %v W and the second at %v W, want the first at its maximum %v W and the second within a step of the %v W beyond it", surplus, r.LevelW(), got, p.MaxW, beyond)
+				}
+			}
+		})
+	}
+}
