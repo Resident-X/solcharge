@@ -127,6 +127,7 @@ func (s RepoSettings) rules() []rule {
 			{"dismiss_stale_reviews_on_push", "dismissing stale reviews on push", false},
 			{"require_code_owner_review", "code-owner review required", false},
 			{"require_last_push_approval", "approval of the last push required", false},
+			{"require_extra_approval_for_unattributed_changes", "extra approval for unattributed changes required", false},
 			{"required_review_thread_resolution", "review threads resolved before merging", false},
 			{"allowed_merge_methods", "merge methods allowed", []string{"merge"}},
 		}},
