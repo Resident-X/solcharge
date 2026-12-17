@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Given the existing release tags and a requested step, the new version is the highest earlier version stepped by it, starting from the first version when there is none; tests cover each step, the first release, and tags that are not release versions being ignored. Out of scope: deriving the step from commit types; the maintainer chooses it.
+  Given the existing tags and a requested step, the new version is the highest earlier release version (vMAJOR.MINOR.PATCH) stepped by it, and the first release is v0.1.0 whatever the step; given nothing merged since the previous release, or a previous release tag outside main's first-parent history, it refuses with the reason; tests cover each step, the first release with each step, tags that are not release versions being ignored, and the refusals. Out of scope: deriving the step from commit types; the maintainer chooses it.
 links:
   - target: SOL-RELEASE-ON-DEMAND
     type: criterion-of

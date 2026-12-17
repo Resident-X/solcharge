@@ -1,0 +1,96 @@
+# A release, started by hand from main (DEC-RELEASE-ON-DEMAND-FROM-MAIN, REQ-RELEASE-001). It re-runs no
+# tests: the release tool (`checks release`) picks the commit the latest green daily full run verified,
+# numbers it by the chosen step and writes the notes, and this workflow builds that commit with `task
+# release`, archives and checksums the release directory, attests its provenance and publishes it. It
+# refuses first, before anything else, from any ref but main. The same plan is read locally with
+# `task release:plan`.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: The version step from the previous release
+        required: true
+        type: choice
+        options: [patch, minor, major]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  attestations: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Refuse unless started from main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "a release starts only from main, not $REF; nothing was published" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Plan the release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STEP: ${{ inputs.step }}
+        run: |
+          set -uo pipefail
+          go run ./internal/tools/checks release -workflow daily.yml -step "$STEP" -notes "$RUNNER_TEMP/notes.md" | tee "$RUNNER_TEMP/plan.txt"
+          [ "$(head -n 1 "$RUNNER_TEMP/plan.txt")" = ok ] || exit 1
+          grep -E '^(commit|version)=' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+      - name: Check out the verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.plan.outputs.commit }}
+          persist-credentials: false
+      - name: Install task
+        run: |
+          set -euo pipefail
+          asset=task_linux_amd64.tar.gz
+          sum=4e7d24f1bf38218aec8f244eb7ba671f898830f9f87b3c9b30ff1c09e3135576
+          curl -fsSL -o "$RUNNER_TEMP/$asset" "https://github.com/go-task/task/releases/download/v3.49.1/$asset"
+          echo "$sum  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/task-bin"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/task-bin" task
+          echo "$RUNNER_TEMP/task-bin" >> "$GITHUB_PATH"
+      - name: Build the release directory
+        run: task release
+      - name: Archive and checksum
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          archive="solcharge-$VERSION-linux-amd64.tar.gz"
+          tar -czf "$RUNNER_TEMP/out/$archive" -C dist release
+          (cd "$RUNNER_TEMP/out" && sha256sum "$archive" > SHA256SUMS)
+      - name: Attest the archive's provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/out/solcharge-*.tar.gz
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+        run: |
+          gh release create "$VERSION" "$RUNNER_TEMP"/out/solcharge-*.tar.gz "$RUNNER_TEMP/out/SHA256SUMS" \
+            --target "$COMMIT" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

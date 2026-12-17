@@ -1,0 +1,21 @@
+id: SOL-MAINT-RELEASE-NOTES-MERGE-TITLE-PINNED
+type: deliverable
+category: solution
+title: A release's notes are never silently emptied by the repository's merge-title setting
+status: active
+version: 1
+text: |
+  Restores, for the release notes, the guarantee that every change merged since the previous release is listed. The notes read each pull request's number from the end of its merge commit's title on the main branch's first-parent history; the repository's merge-commit title is set to the pull request title with its number, but the declared repository settings do not state it, so a settings change would drop every pull request from the notes without a word.
+
+  The work: the declared repository settings carry the merge-commit title (the pull request title) and message, applied and read back by the same code as the rest; and a release whose range holds merge commits but lists no pull request is refused with the reason, so the notes are never emptied silently. No new rule beyond those two.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-RELEASE-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-RELEASE-ON-DEMAND-FROM-MAIN
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

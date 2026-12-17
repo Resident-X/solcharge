@@ -185,6 +185,13 @@ tasks:
     cmds:
       - go run ./internal/tools/checks daily -workflow {{.DAILY_WORKFLOW}}
 
+  release:plan:
+    desc: What a release would publish now (REQ-RELEASE-001) — the commit the latest green full run verified, the next version for STEP (patch, minor or major; default patch) and its notes in dist/release-notes.md, or the reason it refuses; releases nothing
+    silent: true
+    cmds:
+      - mkdir -p dist
+      - go run ./internal/tools/checks release -workflow {{.DAILY_WORKFLOW}} -step {{.STEP | default "patch"}} -notes dist/release-notes.md
+
   release:
     desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the schemas of the configuration and the profile format, the setup documentation, the state file's documentation and the licence, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)
     cmds:
