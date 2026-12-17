@@ -2,11 +2,11 @@ id: SOL-PUBLIC-REPO-SETTINGS.C1
 type: criterion
 title: A failing check blocks a merge to the main branch
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
 text: |
-  With the ruleset on the main branch, a pull request whose build checks fail cannot be merged, shown by a deliberately failing pull request being refused a merge. Out of scope: the checks themselves, which already run on every pull request.
+  No change reaches the main branch except through a pull request whose required build check has passed, and this holds for administrators too. A pull request whose build checks are still pending, or have failed, cannot be merged, shown by a deliberately failing pull request being refused a merge in both states, the refusal also applying to an administrator's merge. A direct push to main, force-push and deletion are refused. A mismatch between the required check's declared name and the name the workflow files produce fails a build, so a rename cannot leave every pull request waiting. Out of scope: the checks themselves, which already run on every pull request.
 links:
   - target: SOL-PUBLIC-REPO-SETTINGS
     type: criterion-of
