@@ -1,0 +1,23 @@
+id: SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM
+type: deliverable
+category: solution
+title: Surplus passes on when a higher-ranked demand's target is reached or its load is at its maximum, proven by scenarios
+status: active
+version: 1
+text: |
+  Proves, from the outside, the two causes in "surplus a higher-ranked demand cannot take goes to the next-ranked demand" that no scenario yet carries: the higher-ranked demand's target is reached, and its load is at its maximum. The other causes (idle or off, held by a device protection, drawing below its command) are already proven by two-load scenarios.
+
+  Found when the attestation of that criterion was judged at the close of the underdrawn-offer fix: the two causes rest only on allocator unit tests and incidental scenario setups, so the criterion cannot be attested yet.
+
+  Placement: extend the existing requirement-scenario harness and its two-load rig; no new seam. A cause the harness cannot yet drive from its inputs (for example a target reached, if requests or targets are not yet a harness input) is a premise question for this leaf's readiness pass, not a reason to set state past the decision boundary. If proving a cause shows the shipped program does not pass the surplus on, that defect is fixed here as in the underdrawn-offer fix.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: targets
