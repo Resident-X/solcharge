@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 )
@@ -62,5 +63,22 @@ func TestClaimRefusals(t *testing.T) {
 	}
 	if _, err := f.Commissioning.Claim("car"); !errors.Is(err, load.ErrUnderCommissioning) {
 		t.Errorf("a load already under a check was claimed again: %v", err)
+	}
+}
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH,
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE: only the commissioning handle
+// puts a configuration in force, and only one the validate command accepted.
+func TestReplaceRefusals(t *testing.T) {
+	inst := installation(t, "ocpp-charger", "40", "5000")
+	f := gate(t, inst, loadtest.New(report(0, t0)))
+	if err := f.Control.Replace(inst); !errors.Is(err, load.ErrNotCommissioning) {
+		t.Errorf("the control path replaced the configuration: %v", err)
+	}
+	if err := f.Commissioning.Replace(new(config.Installation)); err == nil {
+		t.Error("a configuration the validate command did not accept was put in force")
+	}
+	if err := f.Commissioning.Replace(inst); err != nil {
+		t.Errorf("the same configuration is refused: %v", err)
 	}
 }

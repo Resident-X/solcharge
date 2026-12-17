@@ -7,11 +7,12 @@ them with `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS`) before yo
 `solcharge` is one static program for Linux on amd64. It needs nothing installed beside it: no runtime, no
 library, no service of its own. It reads one installation configuration file, and keeps what it must not lose
 across a restart in one state file (see `STATE.md`), and publishes its site and loads to home automation over the
-broker (see `MQTT.md`). It has four commands, in the order you use them:
+broker (see `MQTT.md`). It has five commands, in the order you use them:
 
 ```
 solcharge validate <configuration file>
 solcharge commission <configuration file> [load]
+solcharge adopt <configuration file> <proposal>
 solcharge run <configuration file>
 solcharge simulate <configuration file>
 ```
@@ -199,6 +200,37 @@ it again; raising `floor_a` does not. When a charger follows a step more slowly 
 report names the value measured and the key to set. After upgrading from a version that declared a charger's most as
 32 A, every existing pass is withdrawn once: run `commission` again. A load without a covering pass is neither started nor raised, and the control mode says
 so, naming this command.
+
+
+## 3a. Adopt a proposal: `adopt`
+
+When a check finds that the device follows a command more slowly or more coarsely than the entry states, the report
+prints a proposal and the command that adopts it:
+
+```
+solcharge adopt site.yaml p-0123456789
+```
+
+`adopt` is, like `commission`, a client of the running system's local channel, and needs the same access. The system,
+not the command, writes the file: it changes only that load's entry (the lines of the changed values, or one added
+line), keeps every other byte of the file and its comments, replaces the file atomically and keeps the previous file
+beside it as `<configuration file>.previous`, overwritten by the next adoption. That backup holds the file's
+credentials, so it is never placed in the state directory. The system's user therefore needs write access to the
+configuration file's directory; without it the adoption is refused before anything changes. The system then reads
+the written file again with full strictness and puts it in force while it keeps controlling the other loads; the
+adopted load is held until it is commissioned again, because adopting a characteristic withdraws its pass.
+
+It is refused, and the file, the configuration in force and the state file stay as they were, when the proposal is
+not the load's pending one (the refusal names the pending ones), when a check of the load is under way, when the
+configuration file or a profile file it names was edited after the system loaded it or the proposal was made against
+another configuration (restart the system on the file, commission the load again and adopt the new proposal), when it
+would loosen a limit or protection, when the result fails the configuration's strict validation, or when the entry is
+written in a form that cannot be rewritten line by line (flow style, an anchor, a quoted or multi-line value). If the
+written file fails the re-read the system restores the previous file from the backup, keeps the previous
+configuration in force and leaves the proposal pending; if the restore fails too it keeps the configuration it had
+loaded, controls nothing on the written file and reports the fault, naming the backup to restore by hand. With no
+system running the command refuses, saying so. Nothing offered through the broker or home automation adopts a
+proposal.
 
 ## 4. Run it: `run`
 

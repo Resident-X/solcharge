@@ -90,7 +90,7 @@ func TestARunStateTheDeclarationSaysIsReportedButIsMissingIsNotPassed(t *testing
 					}
 				}})
 				if rec.Passed {
-					t.Fatalf("the check passed with no run state reported\n%s", commission.Report(name, rec))
+					t.Fatalf("the check passed with no run state reported\n%s", commission.Report(name, rec, "site.yaml"))
 				}
 				want := commission.KindNotReady
 				if when == "during the check" {
@@ -128,7 +128,7 @@ func TestRunStateIsGivenTwoReportIntervalsToCatchUp(t *testing.T) {
 				_ = l
 				rec := r.check(name)
 				if got := has(rec, commission.KindRunState); got != c.want {
-					t.Errorf("a run state lagging %s: run-state finding %v, want %v: %v\n%s", c.lag, got, c.want, kinds(rec), commission.Report(name, rec))
+					t.Errorf("a run state lagging %s: run-state finding %v, want %v: %v\n%s", c.lag, got, c.want, kinds(rec), commission.Report(name, rec, "site.yaml"))
 				}
 			})
 		}
@@ -162,12 +162,12 @@ func TestProgressNearMissesAndTheAllowedStep(t *testing.T) {
 			rec := r.check("wa")
 			if c.want == "" {
 				if !rec.Passed {
-					t.Fatalf("a progress inside the allowed step failed: %v\n%s", kinds(rec), commission.Report("wa", rec))
+					t.Fatalf("a progress inside the allowed step failed: %v\n%s", kinds(rec), commission.Report("wa", rec, "site.yaml"))
 				}
 				return
 			}
-			if rec.Passed || !has(rec, c.want) || !strings.Contains(commission.Report("wa", rec), c.says) {
-				t.Errorf("want a %s finding saying %q: passed %v, %v\n%s", c.want, c.says, rec.Passed, kinds(rec), commission.Report("wa", rec))
+			if rec.Passed || !has(rec, c.want) || !strings.Contains(commission.Report("wa", rec, "site.yaml"), c.says) {
+				t.Errorf("want a %s finding saying %q: passed %v, %v\n%s", c.want, c.says, rec.Passed, kinds(rec), commission.Report("wa", rec, "site.yaml"))
 			}
 		})
 	}
@@ -196,17 +196,17 @@ func TestEveryGuardedDeviationOfAnOnOffLoadIsReported(t *testing.T) {
 			r.sleep(12 * time.Second)
 			rec := r.check("sw")
 			if rec.Passed {
-				t.Fatalf("the deviation was not reported: the check passed\n%s", commission.Report("sw", rec))
+				t.Fatalf("the deviation was not reported: the check passed\n%s", commission.Report("sw", rec, "site.yaml"))
 			}
 			for _, w := range c.want {
 				if has(rec, w) {
-					if c.says != "" && !strings.Contains(commission.Report("sw", rec), c.says) {
-						t.Errorf("the %s finding does not say %q\n%s", w, c.says, commission.Report("sw", rec))
+					if c.says != "" && !strings.Contains(commission.Report("sw", rec, "site.yaml"), c.says) {
+						t.Errorf("the %s finding does not say %q\n%s", w, c.says, commission.Report("sw", rec, "site.yaml"))
 					}
 					return
 				}
 			}
-			t.Errorf("want one of %v, got %v\n%s", c.want, kinds(rec), commission.Report("sw", rec))
+			t.Errorf("want one of %v, got %v\n%s", c.want, kinds(rec), commission.Report("sw", rec, "site.yaml"))
 		})
 	}
 }
@@ -254,8 +254,8 @@ func TestAReadingTheDeclarationSaysIsReportedButNeverArrivesIsReported(t *testin
 				return &mute{Driver: d, progress: c.role == "progress", energy: c.role == "energy"}
 			})
 			rec := r.check("wa")
-			if rec.Passed || !has(rec, commission.KindNoReading) || !strings.Contains(commission.Report("wa", rec), c.says) {
-				t.Errorf("want a %s finding saying %q: passed %v, %v\n%s", commission.KindNoReading, c.says, rec.Passed, kinds(rec), commission.Report("wa", rec))
+			if rec.Passed || !has(rec, commission.KindNoReading) || !strings.Contains(commission.Report("wa", rec, "site.yaml"), c.says) {
+				t.Errorf("want a %s finding saying %q: passed %v, %v\n%s", commission.KindNoReading, c.says, rec.Passed, kinds(rec), commission.Report("wa", rec, "site.yaml"))
 			}
 		})
 	}
@@ -281,7 +281,7 @@ func TestRunStateLagBoundaryIsTwoReportIntervals(t *testing.T) {
 				})
 				rec := r.check(name)
 				if got := has(rec, commission.KindRunState); got != c.want {
-					t.Errorf("a run state lagging %s: run-state finding %v, want %v: %v\n%s", c.lag, got, c.want, kinds(rec), commission.Report(name, rec))
+					t.Errorf("a run state lagging %s: run-state finding %v, want %v: %v\n%s", c.lag, got, c.want, kinds(rec), commission.Report(name, rec, "site.yaml"))
 				}
 			})
 		}
@@ -343,7 +343,7 @@ func checkScripted(t *testing.T, offs ...time.Duration) commission.Record {
 // over the whole hold is below the configured minimum, and reported as such.
 func TestProgressThatMovesOnceWithinTheBoundIsJudgedByItsRate(t *testing.T) {
 	rec := checkScripted(t, 10*time.Second)
-	rep := commission.Report("wa", rec)
+	rep := commission.Report("wa", rec, "site.yaml")
 	if rec.Passed || has(rec, commission.KindProgressStuck) || !has(rec, commission.KindProgress) ||
 		!strings.Contains(rep, "moved by 1") || !strings.Contains(rep, "below the configured minimum of 20") {
 		t.Errorf("want a %s finding that the one change is below the minimum rate: passed %v, %v\n%s", commission.KindProgress, rec.Passed, kinds(rec), rep)
@@ -368,7 +368,7 @@ func TestASecondProgressChangeIsCountedUpToTheBoundAndNotAfter(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rec := checkScripted(t, 10*time.Second, c.second)
-			rep := commission.Report("wa", rec)
+			rep := commission.Report("wa", rec, "site.yaml")
 			if c.pass && !rec.Passed {
 				t.Fatalf("a second change inside the bound was not counted: %v\n%s", kinds(rec), rep)
 			}
@@ -392,7 +392,7 @@ func TestALimitHeldSweepRecordsTheRangeNotReachedAndMakesNoProgressFinding(t *te
 	held.fleet.Device("wa").SetProgressRate(0)
 	rec := held.check("wa")
 	if !rec.Passed || len(rec.Findings) != 0 {
-		t.Fatalf("a limit-held sweep did not pass without a finding: %v\n%s", kinds(rec), commission.Report("wa", rec))
+		t.Fatalf("a limit-held sweep did not pass without a finding: %v\n%s", kinds(rec), commission.Report("wa", rec, "site.yaml"))
 	}
 	if rec.Unreached == nil || rec.Unreached.Limit != "the site's import limit" || !(rec.Unreached.FromW < rec.Unreached.ToW) {
 		t.Errorf("the range not reached and its limit were not recorded: %+v", rec.Unreached)

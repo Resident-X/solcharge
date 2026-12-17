@@ -308,7 +308,7 @@ func TestADeviceBehavingAsDeclaredPassesItsCheck(t *testing.T) {
 			r := newRig(t)
 			rec := r.check(name)
 			if !rec.Passed {
-				t.Fatalf("the declared device failed: %v\n%s", kinds(rec), commission.Report(name, rec))
+				t.Fatalf("the declared device failed: %v\n%s", kinds(rec), commission.Report(name, rec, "site.yaml"))
 			}
 			if !rec.FailSafe.Observed {
 				t.Error("the device's fail-safe was not observed to engage")
@@ -332,7 +332,7 @@ func TestAnOnOffLoadIsSweptOffThenOn(t *testing.T) {
 	r := newRig(t)
 	rec := r.check("sw")
 	if !rec.Passed {
-		t.Fatalf("%v\n%s", kinds(rec), commission.Report("sw", rec))
+		t.Fatalf("%v\n%s", kinds(rec), commission.Report("sw", rec, "site.yaml"))
 	}
 	var got []float64
 	for _, s := range rec.Steps {
@@ -368,7 +368,7 @@ func TestARoleNotReportedIsNeitherComparedNorAFailure(t *testing.T) {
 	r.fleet.Device("wa").FlipRunState(true)
 	rec := r.check("wa")
 	if !rec.Passed {
-		t.Errorf("a role the declaration says is not reported failed the check: %v\n%s", kinds(rec), commission.Report("wa", rec))
+		t.Errorf("a role the declaration says is not reported failed the check: %v\n%s", kinds(rec), commission.Report("wa", rec, "site.yaml"))
 	}
 }
 
@@ -384,7 +384,7 @@ func TestRunStateThatDisagreesWithDrawIsReported(t *testing.T) {
 			if rec.Passed || !has(rec, commission.KindRunState) {
 				t.Errorf("a run state opposite to the draw was not reported: passed %v, %v", rec.Passed, kinds(rec))
 			}
-			if !strings.Contains(commission.Report(name, rec), "[run-state-disagrees]") {
+			if !strings.Contains(commission.Report(name, rec, "site.yaml"), "[run-state-disagrees]") {
 				t.Error("the finding is not shown with the check's other findings")
 			}
 		})
@@ -417,7 +417,7 @@ func TestProgressIsComparedWithThePlausibleRate(t *testing.T) {
 			rec := r.check("wa")
 			switch {
 			case c.want == "" && !rec.Passed:
-				t.Errorf("a plausible progress failed the check: %v\n%s", kinds(rec), commission.Report("wa", rec))
+				t.Errorf("a plausible progress failed the check: %v\n%s", kinds(rec), commission.Report("wa", rec, "site.yaml"))
 			case c.want != "" && (rec.Passed || !has(rec, c.want)):
 				t.Errorf("want a %s finding: passed %v, %v", c.want, rec.Passed, kinds(rec))
 			}
@@ -479,14 +479,14 @@ func TestEveryGuardedDeviationIsReported(t *testing.T) {
 			r.sleep(12 * time.Second) // a report interval, so the device's next report carries it
 			rec := r.check("wa")
 			if rec.Passed {
-				t.Fatalf("the deviation was not reported: the check passed\n%s", commission.Report("wa", rec))
+				t.Fatalf("the deviation was not reported: the check passed\n%s", commission.Report("wa", rec, "site.yaml"))
 			}
 			for _, w := range c.want {
 				if has(rec, w) {
 					return
 				}
 			}
-			t.Errorf("want one of %v, got %v\n%s", c.want, kinds(rec), commission.Report("wa", rec))
+			t.Errorf("want one of %v, got %v\n%s", c.want, kinds(rec), commission.Report("wa", rec, "site.yaml"))
 		})
 	}
 }
@@ -600,7 +600,7 @@ func TestCommissioningWaitsForASatisfiedDeviceToBeInNeed(t *testing.T) {
 			r := newRig(t)
 			rec := r.satisfiedCheck(tc.leave)
 			if rec.Passed != tc.pass {
-				t.Fatalf("passed = %v, want %v after the device was in need at %s: %v\n%s", rec.Passed, tc.pass, tc.leave, kinds(rec), commission.Report("sw", rec))
+				t.Fatalf("passed = %v, want %v after the device was in need at %s: %v\n%s", rec.Passed, tc.pass, tc.leave, kinds(rec), commission.Report("sw", rec, "site.yaml"))
 			}
 			if !tc.pass {
 				if len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindNotReady || len(rec.Steps) != 0 {

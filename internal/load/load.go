@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/clock"
@@ -359,7 +360,9 @@ func (b *Binding) unbind() {
 // driver, and the gate every command to them passes. It reads the loads; it
 // passes commands only through a path's handle ([Path]).
 type Interface struct {
-	inst *config.Installation
+	// cur is the configuration the gate judges by: its own copy, replaced only
+	// by [Path.Replace] under the pass lock.
+	cur atomic.Pointer[config.Installation]
 	// shaped, set only by tests, turns each load's configuration into one of
 	// another kind, until the configuration can describe one.
 	shaped func(core.Config) core.Config
@@ -394,7 +397,7 @@ func (f *Interface) OnOffConfig(name string) onoff.Config {
 	if !ok {
 		return onoff.Config{}
 	}
-	return f.inst.CoreConfig(i, site.Reading{}, f.clock.Now()).OnOff
+	return f.in().CoreConfig(i, site.Reading{}, f.clock.Now()).OnOff
 }
 
 // SetLearned tells the interface the on draw learned for the named on/off
@@ -416,7 +419,7 @@ func (f *Interface) SetLearned(name string, w float64) {
 // coreConfig is the decision core's configuration for load i at now, with the
 // on draw learned for it.
 func (f *Interface) coreConfig(i int, reported site.Reading, now time.Time) core.Config {
-	cfg := f.inst.CoreConfig(i, reported, now)
+	cfg := f.in().CoreConfig(i, reported, now)
 	f.lmu.Lock()
 	defer f.lmu.Unlock()
 	if i < len(f.learned) {
@@ -487,7 +490,8 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 	// holds afterwards changes what it judges by
 	// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 	inst = inst.Clone()
-	f := &Interface{inst: inst, clock: clk, site: src, byKey: map[string]int{}}
+	f := &Interface{clock: clk, site: src, byKey: map[string]int{}}
+	f.cur.Store(inst)
 	for i, l := range inst.Loads() {
 		d, ok := drivers[l.Name]
 		if !ok || d == nil {
@@ -552,11 +556,35 @@ func (f *Interface) Entry(name string) (config.Load, bool) {
 	if !ok {
 		return config.Load{}, false
 	}
-	return f.inst.Load(i), true
+	return f.in().Load(i), true
+}
+
+// Fingerprint is the digest of the configuration, and the profiles it names,
+// the interface was built on, credentials blanked.
+func (f *Interface) Fingerprint() string { return f.in().Fingerprint() }
+
+// CommandCeiling is the most the named load can be commanded, in the unit it is
+// commanded in, before rounding down to a whole step.
+func (f *Interface) CommandCeiling(name string) (float64, bool) {
+	i, ok := f.byKey[name]
+	if !ok {
+		return 0, false
+	}
+	return f.in().CommandCeiling(i), true
+}
+
+// RefusalOf is why the configuration's strict validation would refuse the
+// named load's entry were edit applied to it, or "" where it would pass.
+func (f *Interface) RefusalOf(name string, edit func(*config.Load)) string {
+	i, ok := f.byKey[name]
+	if !ok {
+		return "the load is not in the configuration"
+	}
+	return f.in().RefusalOf(i, edit)
 }
 
 // Tuning is the configured control tuning the gate judges by.
-func (f *Interface) Tuning() config.Tuning { return f.inst.Tuning() }
+func (f *Interface) Tuning() config.Tuning { return f.in().Tuning() }
 
 // Clock is the clock the interface judges by.
 func (f *Interface) Clock() clock.Clock { return f.clock }
@@ -668,17 +696,17 @@ func (s Snapshot) Config(name string) core.Config {
 // runs from the standing policy the installation starts from; none for a load
 // with none (REQ-DEMAND-WINDOWS-001).
 func (f *Interface) StandingDemands(load string) []demand.Entry {
-	return f.inst.Policy().DemandsOf(load)
+	return f.in().Policy().DemandsOf(load)
 }
 
 // Zone is the site's local time zone.
-func (f *Interface) Zone() *time.Location { return f.inst.Site().Zone }
+func (f *Interface) Zone() *time.Location { return f.in().Site().Zone }
 
 // DecisionBound is the configured decision bound the gate's deadlines are
 // reckoned by; the control loop takes it from here, so its age check, its
 // stall and its timers use the same value (REQ-DECISION-TIMING-001,
 // DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
-func (f *Interface) DecisionBound() time.Duration { return f.inst.Tuning().DecisionBound }
+func (f *Interface) DecisionBound() time.Duration { return f.in().Tuning().DecisionBound }
 
 // ErrUnderCommissioning is the error for a claim of a load a check already
 // holds.
@@ -721,4 +749,52 @@ func (f *Interface) Claimed(name string) bool {
 	defer f.mu.Unlock()
 	i, ok := f.byKey[name]
 	return ok && f.claimed[i]
+}
+
+// in is the configuration the gate judges by now.
+func (f *Interface) in() *config.Installation { return f.cur.Load() }
+
+// ErrNotSameLoads is the error for a replacement configuration that does not
+// describe the same loads, in the same order, as the one in force.
+var ErrNotSameLoads = errors.New("the replacement configuration does not describe the same set of loads")
+
+// Reconfigurer is a driver that copied a value of its load's entry which an
+// adopted proposal can change; it is told the new entry.
+type Reconfigurer interface {
+	Reconfigure(config.Load)
+}
+
+// Replace puts a configuration in force: the gate takes its own copy and
+// judges every later pass by it, and each driver that copied a value of its
+// entry is told the new entry. It is reachable only through the
+// commissioning handle and only for the same set of loads, and it waits for a
+// pass in progress, so no pass is judged by half of each
+// (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH,
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+func (h *Path) Replace(inst *config.Installation) error {
+	if !h.commissioning {
+		return ErrNotCommissioning
+	}
+	if !inst.Accepted() {
+		return errors.New("no installation configuration the validate command accepted")
+	}
+	f := h.Interface
+	ls := inst.Loads()
+	if len(ls) != len(f.names) {
+		return ErrNotSameLoads
+	}
+	for i, l := range ls {
+		if l.Name != f.names[i] {
+			return ErrNotSameLoads
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cur.Store(inst.Clone())
+	for i, d := range f.drv {
+		if r, ok := d.(Reconfigurer); ok {
+			r.Reconfigure(ls[i])
+		}
+	}
+	return nil
 }

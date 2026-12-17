@@ -1,0 +1,76 @@
+id: SOL-ONBOARD-ADOPT-PROPOSAL
+type: deliverable
+category: solution
+title: The installer adopts a proposal in one local step that writes only its load's entry and refuses a stale or loosening one
+status: active
+version: 2
+text: |
+  The installer adopts a commissioning proposal in one local step: an adopt command asks the running system, over its local installer-only channel, to write only that load's entry with the rest of the file and its comments unchanged, put the result in force and withdraw the load's pass as any characteristic change does. A stale, loosening, superseded or invalid proposal is refused, leaving the configuration as it was, and nothing the system offers through the broker or home automation can adopt one.
+links:
+  - target: TSK-DEVICE-ONBOARDING.C1
+    type: derives-from
+  - target: REQ-COMMISSIONING-ADOPT-001.C1
+    type: targets
+  - target: REQ-COMMISSIONING-ADOPT-001.C2
+    type: targets
+  - target: REQ-COMMISSIONING-ADOPT-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH
+    type: justified-by
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+  - target: DEC-INSTALLATION-CONFIG-STRICT-YAML
+    type: justified-by
+  - target: DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION
+    type: justified-by
+  - target: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
+    type: justified-by
+  - target: DEF-INSTALLATION-CONFIGURATION
+    type: uses-term
+  - target: DEF-HARD-LIMIT
+    type: uses-term
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+  - target: SOL-ONBOARD-PROPOSE-AND-ADOPT
+    type: depends-on
+  - target: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
+    type: depends-on
+  - target: DEC-STATE-HOLDS-NO-CREDENTIALS
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: f944d2bbf6c614c8cf62228ff749ad7ba842fd65358618499d7f98726fb5245b
+  gating_profile: ""
+design_question_answers:
+  - answered_by: SOL-ONBOARD-ADOPT-PROPOSAL.C1
+    class: new-condition
+  - answered_by: SOL-ONBOARD-ADOPT-PROPOSAL.C2
+    class: whole-set
+  - answered_by: DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH
+    class: existing-capability
+  - answered_by: SOL-ONBOARD-ADOPT-PROPOSAL.C1
+    class: consumer-intent
+  - answered_by: SOL-ONBOARD-ADOPT-PROPOSAL.C1
+    class: consumer-self-sufficiency
+interfaces:
+  - commissioning check result record in the state file
+  - installation configuration reader
+  - home-automation integration over MQTT
+locus:
+  - marking: created
+    ref: configuration entry writer that keeps comments
+  - marking: created
+    ref: cmd/solcharge adopt command
+  - marking: existing
+    ref: docs/SETUP.md
+plan_provenance:
+  approved_plan_id: PLAN-TSK-DEVICE-ONBOARDING-1
+  target: TSK-DEVICE-ONBOARDING

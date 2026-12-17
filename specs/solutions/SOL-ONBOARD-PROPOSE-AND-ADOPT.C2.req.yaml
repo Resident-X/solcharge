@@ -1,7 +1,7 @@
 id: SOL-ONBOARD-PROPOSE-AND-ADOPT.C2
 type: criterion
 title: Adoption is a request to the running system that writes only that load's entry, refuses a stale, loosening or invalid proposal, and leaves the load controlled on the new entry only once a pass covers it
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

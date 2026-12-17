@@ -213,7 +213,7 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.clock.Now()
-	deadline := snap.at.Add(f.inst.Tuning().DecisionBound)
+	deadline := snap.at.Add(f.in().Tuning().DecisionBound)
 	held := Reason("")
 	switch {
 	case snap.by != f || snap.at.After(now):
@@ -319,7 +319,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 			countedW = v.cfg.LostCount(math.Max(st.inForce.draw(), st.lostW), st.known, st.anchor, v.rep.Draw, now)
 		}
 		st.countedW = countedW
-		v.countedA = f.inst.AmpsAt(i, countedW, v.rep.Voltage, now)
+		v.countedA = f.in().AmpsAt(i, countedW, v.rep.Voltage, now)
 		p.totalA += v.countedA
 		p.loads[i] = v
 	}
@@ -429,12 +429,12 @@ func (p *pass) holdAtFloor(i int, pd *Passed, running bool) {
 	v, st := p.loads[i], p.f.gate[i]
 	floorW := v.cfg.Load.FloorW
 	c := pd.command
-	if p.f.inst.Load(i).PauseMethod != config.PauseHoldFloor || pd.binding != core.BindingNoSustainedSurplus ||
+	if p.f.in().Load(i).PauseMethod != config.PauseHoldFloor || pd.binding != core.BindingNoSustainedSurplus ||
 		pd.reason != "" || c.Kind != Level || c.W != 0 || pd.issued != c || !running || st.inForce.draw() < floorW ||
 		!v.rep.FailSafeConfirmed() || !v.drawFresh || p.siteBreach(i, floorW) {
 		return
 	}
-	pd.hold, pd.floor = true, p.f.inst.DeviceLevel(i, floorW, v.rep.Voltage, p.now)
+	pd.hold, pd.floor = true, p.f.in().DeviceLevel(i, floorW, v.rep.Voltage, p.now)
 	p.count(i, floorW)
 }
 
@@ -470,7 +470,7 @@ func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 func (p *pass) siteBreach(i int, w float64) bool {
 	const epsA = 1e-9
 	v := p.loads[i]
-	return p.totalA-v.countedA+p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.inst.Site().HardLimitA+epsA
+	return p.totalA-v.countedA+p.f.in().AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.in().Site().HardLimitA+epsA
 }
 
 // take deducts a passed raise of load i to w from the shared headroom and the
@@ -486,7 +486,7 @@ func (p *pass) take(i int, w float64) {
 // only a raise, so a later load in the pass sees it.
 func (p *pass) count(i int, w float64) {
 	v := &p.loads[i]
-	if a := p.f.inst.AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now); a > v.countedA {
+	if a := p.f.in().AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now); a > v.countedA {
 		p.totalA += a - v.countedA
 		v.countedA = a
 	}
@@ -505,7 +505,7 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 		p.command, p.reason, p.hold = st.inForce, ReasonLate, false
 		return p
 	}
-	p.level = f.inst.DeviceLevel(i, p.command.draw(), v.rep.Voltage, now)
+	p.level = f.in().DeviceLevel(i, p.command.draw(), v.rep.Voltage, now)
 	if err := f.drv[i].Send(p); err != nil {
 		// A driver that refused the command as past its deadline, time spent
 		// inside the send included, sent nothing: held back as too late.
@@ -527,7 +527,7 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 		// protection record stay as they are (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
 		return p
 	}
-	decl := f.inst.Load(i).Protections
+	decl := f.in().Load(i).Protections
 	pr := &st.rec.Protect
 	switch {
 	case cmd.Kind == None, cmd.Kind == Keep:

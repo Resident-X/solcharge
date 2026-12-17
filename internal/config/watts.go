@@ -58,10 +58,10 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 	case d.Unit == device.Watts:
 		stepW = l.Resolution
 		floorW = l.Floor
-		maxW = stepDown(math.Min(d.Max, limitA*l.Variant.MinV), stepW)
+		maxW = stepDown(in.CommandCeiling(i), stepW)
 		failSafeW = d.FailSafe.MaxLevel
 	default:
-		maxA := stepDown(math.Min(d.Max, limitA), l.StepA)
+		maxA := stepDown(in.CommandCeiling(i), l.StepA)
 		floorW, maxW, stepW = l.Floor*v, maxA*v, l.StepA*v
 		failSafeW = d.FailSafe.MaxLevel * v
 	}

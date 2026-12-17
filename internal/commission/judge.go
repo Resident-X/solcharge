@@ -23,7 +23,8 @@ type stepJudge struct {
 	tolW       float64 // how far a draw is taken to agree with a level
 	siteTolW   float64 // how far the load's and the grid's changes may differ
 	resp       time.Duration
-	resolution string // the key of the load's entry that states its resolution
+	resolution string // the key of the load's entry that states its resolution, or its on draw
+	onOff      bool   // whether the load has one level, its on draw
 	report     time.Duration
 }
 
@@ -43,7 +44,7 @@ func (j stepJudge) noDraw() Finding {
 // passed and reached the level only at laterAt, the step commanded at t0.
 func (j stepJudge) slow(gotW float64, t0, laterAt time.Time) Finding {
 	took := (laterAt.Sub(t0) + time.Second - 1).Truncate(time.Second)
-	return Finding{Kind: KindSlowResponse, Step: j.n, MeasuredW: gotW,
+	return Finding{Kind: KindSlowResponse, Step: j.n, MeasuredW: gotW, ReachedAfter: Duration(took),
 		Message: fmt.Sprintf("step %d: the load drew %.0f W when the response time of %s had passed, not the commanded %.0f W; it reached it only after %s; if the device responds this slowly, state a response time of at least %s with response_time in the load's entry of the installation configuration",
 			j.n, gotW, j.resp, j.expectedW, took, took)}
 }
@@ -51,6 +52,11 @@ func (j stepJudge) slow(gotW float64, t0, laterAt time.Time) Finding {
 // coarse is the finding for a load that drew gotW at the response time and
 // settled at settledW, never at the level.
 func (j stepJudge) coarse(gotW, settledW float64) Finding {
+	if j.onOff {
+		return Finding{Kind: KindCoarseResolution, Step: j.n, MeasuredW: settledW,
+			Message: fmt.Sprintf("step %d: the load settled at %.0f W, not its on draw of %.0f W within %.0f W (at the response time it drew %.0f W); if it draws this much when on, state its on draw with %s in the load's entry of the installation configuration",
+				j.n, settledW, j.expectedW, j.tolW, gotW, j.resolution)}
+	}
 	return Finding{Kind: KindCoarseResolution, Step: j.n, MeasuredW: settledW,
 		Message: fmt.Sprintf("step %d: the load settled at %.0f W, not the commanded %.0f W within the resolution of %.0f W (at the response time it drew %.0f W); if the device cannot be commanded this finely, state its resolution with %s in the load's entry of the installation configuration",
 			j.n, settledW, j.expectedW, j.tolW, gotW, j.resolution)}
