@@ -167,9 +167,12 @@ type Loop struct {
 	// failedCheck is, for each load whose latest check did not pass, what it
 	// found, carried in the load's report until the next check ends.
 	failedCheck map[string]string
-	steps       map[string]Step
-	alloc       allocate.State           // the allocator's memory between decisions
-	lastD       map[string]core.Decision // each load's latest decision, for what holds it
+	// fmu guards failedCheck alone, so the finisher, called inside a decision,
+	// can tell the loop how a check now stands without waiting on mu.
+	fmu   sync.Mutex
+	steps map[string]Step
+	alloc allocate.State           // the allocator's memory between decisions
+	lastD map[string]core.Decision // each load's latest decision, for what holds it
 	// requests is each load's accepted one-off request, in force until cleared.
 	requests map[string]core.Request
 	tick     clock.Timer
@@ -326,8 +329,8 @@ const ReasonUnderCommissioning = "under commissioning: only the check commands i
 // failure it found, empty for a pass. The load's report carries a failure until
 // the next check ends (REQ-COMMISSIONING-CHECK-001.C3).
 func (l *Loop) CheckEnded(name, failure string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.fmu.Lock()
+	defer l.fmu.Unlock()
 	if failure == "" {
 		delete(l.failedCheck, name)
 		return
@@ -719,7 +722,10 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 	for _, p := range ps {
 		r, _ := snap.Report(p.name)
 		why := p.d.Reason
-		switch fail := l.failedCheck[p.name]; {
+		l.fmu.Lock()
+		fail := l.failedCheck[p.name]
+		l.fmu.Unlock()
+		switch {
 		case p.claimed:
 			// The check commands it, so the core's own decision is not what governs it.
 			why = ReasonUnderCommissioning

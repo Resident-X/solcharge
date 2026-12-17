@@ -9,7 +9,7 @@ import (
 // Report is the human report of one load's check: what each step commanded
 // and the load's response, the fail-safe, the energy, the part of the range
 // not reached, and every finding, with the verdict first.
-func Report(load string, r Record) string {
+func Report(load string, r Record, configPath string) string {
 	var b strings.Builder
 	verdict := "PASSED"
 	if !r.Passed {
@@ -50,6 +50,16 @@ func Report(load string, r Record) string {
 	for _, f := range r.Findings {
 		fmt.Fprintf(&b, "  finding [%s]: %s\n", f.Kind, f.Message)
 	}
+	if p := r.Proposal; p != nil {
+		fmt.Fprintf(&b, "  proposal %s for load %s, bound to the configuration as it stands:\n", p.ID, p.Load)
+		for _, c := range p.Changes {
+			fmt.Fprintf(&b, "    %s: %s -> %s (%s; %s)\n", c.Path, c.Current, c.Proposed, c.Class, c.Measurement)
+		}
+		fmt.Fprintf(&b, "  to adopt it run: %s\n", AdoptCommand(configPath, p.ID))
+	}
+	for _, f := range r.Faults {
+		fmt.Fprintf(&b, "  fault [%s]: %s\n", f.Kind, f.Statement)
+	}
 	return b.String()
 }
 
@@ -58,6 +68,17 @@ func yes(ok bool, y, n string) string {
 		return y
 	}
 	return n
+}
+
+// FailureWith is [Record.Failure] with the proposal the record carries named,
+// by its identity and the command that adopts it on the configuration file at
+// path.
+func (r Record) FailureWith(path string) string {
+	f := r.Failure()
+	if f == "" || r.Proposal == nil {
+		return f
+	}
+	return f + "; " + r.Proposal.Notice(path)
 }
 
 // Failure is, for a check that did not pass, what it found in plain words: the

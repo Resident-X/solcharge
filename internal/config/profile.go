@@ -174,6 +174,10 @@ func (f *file) readProfileFile(r *reader, name string, v *yaml.Node, path, dir s
 		r.add(v, path, "cannot read the profile file %s: %v", v.Value, errors.Unwrap(err))
 		return
 	}
+	if f.profileBytes == nil {
+		f.profileBytes = map[string][]byte{}
+	}
+	f.profileBytes[name] = b
 	pr := &reader{}
 	p := readProfile(pr, b, name)
 	if len(pr.problems) > 0 {

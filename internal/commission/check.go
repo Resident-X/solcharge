@@ -115,6 +115,9 @@ func Run(ctx context.Context, e Env) Record {
 	c.finish()
 	c.rec.CheckedAt = c.clk.Now()
 	c.rec.Passed = err == nil && len(c.rec.Findings) == 0 && c.rec.FailSafe.Observed
+	if l, ok := e.Path.Entry(e.Load); ok && len(c.rec.Findings) > 0 {
+		c.rec.Proposal, c.rec.Faults = Propose(e.Load, c.rec, basisOf(e.Path, e.Load, l, c.cfg))
+	}
 	return c.rec
 }
 
@@ -523,7 +526,7 @@ func (c *check) step(w float64) (held bool, err error) {
 	c.reached = max(c.reached, c.cur)
 	st.ExpectedW = wholeStep(st.CommandedW, c.cfg.StepW())
 	tol := c.tolW()
-	j := stepJudge{n: n, expectedW: st.ExpectedW, tolW: tol, siteTolW: c.siteTolW, resp: resp, resolution: c.key("resolution"), report: c.report}
+	j := stepJudge{n: n, expectedW: st.ExpectedW, tolW: tol, siteTolW: c.siteTolW, resp: resp, resolution: c.resolutionKey(), onOff: c.onOff(), report: c.report}
 	after := t0.Add(resp)
 	// The first reading taken once the response time has passed.
 	got, err := c.await(t0, after, after.Add(2*c.report))
@@ -778,6 +781,15 @@ func (c *check) awaitBaseline(since time.Time) (site.Reading, site.Reading, erro
 			return site.Reading{}, site.Reading{}, err
 		}
 	}
+}
+
+// resolutionKey is the key of the load's entry that states how finely it is
+// commanded: its resolution, or for a load with one level its on draw.
+func (c *check) resolutionKey() string {
+	if c.onOff() {
+		return "on_draw_w"
+	}
+	return c.key("resolution")
 }
 
 // key is the key of the load's entry that states name in the unit the load is

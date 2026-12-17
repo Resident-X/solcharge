@@ -78,6 +78,14 @@ type Record struct {
 	// Findings are every mismatch or fault the check found, none for a clean
 	// pass.
 	Findings []Finding `json:"findings"`
+	// Proposal is the one change to the load's entry that the findings a
+	// device characteristic resolves call for, bound to the configuration the
+	// check ran against; absent where there is none, and replaced by each later
+	// check or deferred measurement of the load.
+	Proposal *Proposal `json:"proposal,omitempty"`
+	// Faults are the findings no configuration change resolves, each with a
+	// statement saying so; none for an incomplete check.
+	Faults []Fault `json:"faults,omitempty"`
 }
 
 // Step is one step the check commanded.
@@ -169,6 +177,9 @@ type Finding struct {
 	// MeasuredW is the measured value the finding names, in watts, where it
 	// is about a draw.
 	MeasuredW float64 `json:"measured_w,omitempty"`
+	// ReachedAfter, for a slow response, is how long after the command the
+	// load reached the commanded level, rounded up to the second.
+	ReachedAfter Duration `json:"reached_after,omitempty"`
 	// Message says it in plain words.
 	Message string `json:"message"`
 }

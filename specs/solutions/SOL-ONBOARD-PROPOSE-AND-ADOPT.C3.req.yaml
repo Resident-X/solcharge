@@ -1,7 +1,7 @@
 id: SOL-ONBOARD-PROPOSE-AND-ADOPT.C3
 type: criterion
 title: No surface the system offers through the broker or home automation adopts a proposal
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

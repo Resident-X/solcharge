@@ -50,6 +50,14 @@ type FinisherOptions struct {
 	// Keep hands the state file's writer the whole commissioning section,
 	// off the decision path; nil keeps nothing.
 	Keep func(Section) error
+	// ConfigPath is the installation configuration file, named in the adopt
+	// command a proposal is reported with.
+	ConfigPath string
+	// Ended, where set, is told how a load's kept check now stands once a
+	// measurement changed it: what it failed on in plain words, with the
+	// proposal it carries named, empty for a pass. It is called on the
+	// decision path and must not block.
+	Ended func(load, failure string)
 }
 
 // NewFinisher is a finisher on the given options.
@@ -103,6 +111,7 @@ type pending struct {
 	findings   []Finding
 	phase      int
 	phaseAt    time.Time
+	basis      Basis
 }
 
 // Passed is told, after each decision's commands were passed, what each load
@@ -207,6 +216,7 @@ func (f *Finisher) observe(snap load.Snapshot, name string, p load.Passed) {
 			return
 		}
 	}
+	w.pend.basis = basisOf(f.o.Path, name, entry, cfg)
 	f.advance(name, w, cfg, rep, entry.Declaration, now)
 }
 
@@ -400,6 +410,7 @@ func (f *Finisher) finish(name string, pd *pending) {
 	if f.protected {
 		return
 	}
+	var kept Record
 	sec, ok := f.o.Passes.Update(name, func(r Record) (Record, bool) {
 		if !r.CheckedAt.Equal(pd.checkedAt) || !r.Passed || r.Unreached == nil {
 			return r, false
@@ -415,9 +426,17 @@ func (f *Finisher) finish(name string, pd *pending) {
 			r.Unreached = nil
 		}
 		r.Passed = r.FailSafe.Observed && len(r.Findings) == 0
+		// The proposal is built again from every finding the load's record
+		// holds, so a response time the check measured is not lost
+		// (REQ-COMMISSIONING-CHECK-001.C4).
+		r.Proposal, r.Faults = Propose(name, r, pd.basis)
+		kept = r
 		return r, true
 	})
 	if ok && f.o.Keep != nil {
 		_ = f.o.Keep(sec) // the loop reports a failure to write as it happens
+	}
+	if ok && f.o.Ended != nil {
+		f.o.Ended(name, kept.FailureWith(f.o.ConfigPath))
 	}
 }

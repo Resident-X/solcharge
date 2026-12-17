@@ -1,12 +1,12 @@
 id: REQ-COMMISSIONING-CHECK-001.C4
 type: criterion
-title: Each mismatch comes with a proposed configuration change
+title: A mismatch a device characteristic resolves comes with a proposed change, and any other is reported as a fault
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  Each mismatch the check reports comes with a proposed change to the load's entry in the installation configuration that loosens no limit or device protection, whether its device type declares it or the installer set it.
+  Each mismatch the check reports that a device characteristic can resolve (a response time or a resolution the device does not meet) comes with a proposed change to the load's entry in the installation configuration that loosens no limit or device protection, whether its device type declares it or the installer set it, and states the value the measurement supports without a margin. Each other mismatch is a fault of the device or its wiring that no configuration change resolves without loosening a limit or protection; the report names it as such and offers no proposed change.
 links:
   - target: REQ-COMMISSIONING-CHECK-001
     type: criterion-of

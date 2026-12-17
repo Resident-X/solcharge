@@ -366,7 +366,8 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	// loop, as the check's are kept.
 	var l *loop.Loop
 	fin := commission.NewFinisher(commission.FinisherOptions{Passes: passes, Path: loads.Control, Dir: inst.StateDir(),
-		Keep: func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) }})
+		Keep:       func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) },
+		ConfigPath: path, Ended: func(name, failure string) { l.CheckEnded(name, failure) }})
 	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path, Passed: fin.Passed,
 		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, Write: stateWrite})
 	loopMade(l)
@@ -401,7 +402,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	prof.Attach(link)
 	// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: the installer's local
 	// channel, served for as long as the system runs.
-	svc := &commissioner{inst: inst, loads: loads, passes: passes, loop: l, sleep: sleep}
+	svc := &commissioner{inst: inst, path: path, loads: loads, passes: passes, loop: l, sleep: sleep}
 	srv, err := ctlchan.Serve(inst.StateDir(), map[string]ctlchan.Handler{commissionKind: svc.commission})
 	if err != nil {
 		say(stderr, "%s: the control channel cannot be served, so no load can be commissioned while the system runs: %v\n", path, err)
@@ -680,7 +681,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	ctx, cancel := interrupted()
 	defer cancel()
-	allPassed := commissionSimulated(ctx, inst, loads, sleep, sec, stderr)
+	allPassed := commissionSimulated(ctx, path, inst, loads, sleep, sec, stderr)
 	if ctx.Err() != nil {
 		return exitOK
 	}
@@ -840,7 +841,7 @@ func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, 
 // commissionSimulated runs the real commissioning check on each simulated
 // device, records the passes for this run, and reports whether all passed
 // (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
-func commissionSimulated(ctx context.Context, inst *config.Installation, loads load.Paths, sleep func(time.Duration), sec commission.Section, stderr io.Writer) bool {
+func commissionSimulated(ctx context.Context, path string, inst *config.Installation, loads load.Paths, sleep func(time.Duration), sec commission.Section, stderr io.Writer) bool {
 	allPassed := true
 	for _, ld := range inst.Loads() {
 		if ld.Declaration.Protocol != device.OCPP16 && ld.Profile == "" {
@@ -849,7 +850,7 @@ func commissionSimulated(ctx context.Context, inst *config.Installation, loads l
 		say(stderr, "commissioning the simulated device of load %s before controlling it\n", ld.Name)
 		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep,
 			Notify: func(l string) { say(stderr, "%s\n", l) }})
-		say(stderr, "%s", commission.Report(ld.Name, rec))
+		say(stderr, "%s", commission.Report(ld.Name, rec, path))
 		sec.Loads[ld.Name] = rec
 		if !rec.Passed {
 			allPassed = false
@@ -943,6 +944,7 @@ const commissionKind = "commission"
 // (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM, DEC-STATE-IN-ONE-ATOMIC-FILE).
 type commissioner struct {
 	inst   *config.Installation
+	path   string // the configuration file, named in the adopt command
 	loads  load.Paths
 	passes *commission.Coverage
 	loop   *loop.Loop
@@ -998,9 +1000,9 @@ func (c *commissioner) commission(ctx context.Context, req ctlchan.Request, send
 			send(ctlchan.Message{Type: ctlchan.Report, Text: fmt.Sprintf("load %s: the result could not be kept: %v\n", name, err)})
 		}
 		release()
-		c.loop.CheckEnded(name, rec.Failure())
+		c.loop.CheckEnded(name, rec.FailureWith(c.path))
 		c.loop.Measured()
-		send(ctlchan.Message{Type: ctlchan.Report, Text: commission.Report(name, rec)})
+		send(ctlchan.Message{Type: ctlchan.Report, Text: commission.Report(name, rec, c.path)})
 		if !rec.Passed {
 			all = false
 		}

@@ -259,6 +259,8 @@ type Installation struct {
 	// an installation built by hand is never taken for one the validate
 	// command accepted (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 	accepted bool
+	// fingerprint is the digest of the file's content, credentials blanked.
+	fingerprint string
 }
 
 // Accepted reports whether the validate command's own reading accepted this
@@ -485,6 +487,7 @@ func parseIn(b []byte, reg *device.Registry, getenv func(string) (string, bool),
 	// to the registry it was read from never reaches it.
 	in.loads = in.Loads()
 	in.accepted = true
+	in.fingerprint = fingerprintOf(b, f.profileBytes)
 	return in, nil
 }
 
@@ -510,6 +513,8 @@ type file struct {
 	// refused, whose problems are in profileProblems.
 	profiles        map[string]*profile
 	profileProblems Report
+	// profileBytes are the bytes of each profile file read, by name.
+	profileBytes map[string][]byte
 }
 
 func readSite(s *section) Site {
@@ -1197,16 +1202,52 @@ func readProtections(s *section, decl *protect.Declared) protect.Declared {
 // are reported where they are read; this judges only values that each read
 // well but cannot work together.
 func (f *file) checkRunnable(s *section, l Load) {
-	d, v, in := l.Declaration, l.Variant, f.in
 	who := "the load"
 	if l.Name != "" {
 		who += " " + l.Name
 	}
-	neverAt := func(sec *section, key string, at *yaml.Node, format string, a ...any) {
+	for _, r := range runnableRefusals(l, f.in.site.HardLimitA, f.in.tuning) {
+		sec := s
+		switch r.in {
+		case inSite:
+			sec = f.site
+		case inTuning:
+			sec = f.tuning
+		}
+		at := sec.vals[r.valKey]
 		if at == nil {
 			at = s.at // a value left at its default: named at the load it stops
 		}
-		s.r.add(at, join(sec.path, key), "can never run "+who+": "+format, a...)
+		s.r.add(at, join(sec.path, r.key), "can never run %s: %s", who, r.msg)
+	}
+	f.checkCore(s, l, who)
+}
+
+type refusalPlace int
+
+const (
+	inLoad refusalPlace = iota
+	inSite
+	inTuning
+)
+
+// refusal is one value of a load's entry, or of the site or tuning it is
+// judged against, that makes the load unable to run, with the reason.
+type refusal struct {
+	in               refusalPlace
+	key, valKey, msg string
+}
+
+// runnableRefusals is every refusal of the values that each read well but
+// cannot work together (REQ-CONFIG-REFUSED-001.C4): the one judgement both the
+// file's strict validation and a proposed change to a load's entry are held
+// to, so neither can accept what the other refuses
+// (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH).
+func runnableRefusals(l Load, siteHardLimitA float64, t Tuning) []refusal {
+	d, v := l.Declaration, l.Variant
+	var out []refusal
+	add := func(in refusalPlace, key, valKey, format string, a ...any) {
+		out = append(out, refusal{in: in, key: key, valKey: valKey, msg: fmt.Sprintf(format, a...)})
 	}
 	// The floor in amps; for a load known only in watts, at the lowest
 	// plausible voltage, the most current it can draw at its floor.
@@ -1218,14 +1259,14 @@ func (f *file) checkRunnable(s *section, l Load) {
 		}
 	}
 	if l.HardLimitA > 0 && l.HardLimitA < floorA {
-		neverAt(s, "hard_limit_a", s.vals["hard_limit_a"], "%v A is below the device type's lowest running current, %.4g A", l.HardLimitA, floorA)
+		add(inLoad, "hard_limit_a", "hard_limit_a", "%v A is below the device type's lowest running current, %.4g A", l.HardLimitA, floorA)
 	}
-	if a := in.site.HardLimitA; a > 0 && a < floorA {
-		neverAt(f.site, "hard_limit_a", f.site.vals["hard_limit_a"], "%v A is below the device type's lowest running current, %.4g A", a, floorA)
+	if a := siteHardLimitA; a > 0 && a < floorA {
+		add(inSite, "hard_limit_a", "hard_limit_a", "%v A is below the device type's lowest running current, %.4g A", a, floorA)
 	}
 	if b := l.Draw; b.MinW < b.MaxW {
 		if b.MinW > 0 {
-			neverAt(s, "draw.plausible.min_w", s.vals["draw"], "%v W is above zero, so a stopped load's reading is never plausible and it can never be started", b.MinW)
+			add(inLoad, "draw.plausible.min_w", "draw", "%v W is above zero, so a stopped load's reading is never plausible and it can never be started", b.MinW)
 		}
 		// The floor draw must be plausible at every voltage the variant
 		// allows, so it is judged where it is greatest: the highest voltage
@@ -1236,15 +1277,14 @@ func (f *file) checkRunnable(s *section, l Load) {
 			floorW = l.Floor * v.MaxV
 		}
 		if v.MaxV > 0 && b.MaxW < floorW {
-			neverAt(s, "draw.plausible.max_w", s.vals["draw"], "%v W is below the load's draw at its floor at the variant's highest voltage (%.4g W), so a reading of it running is not plausible at every voltage", b.MaxW, floorW)
+			add(inLoad, "draw.plausible.max_w", "draw", "%v W is below the load's draw at its floor at the variant's highest voltage (%.4g W), so a reading of it running is not plausible at every voltage", b.MaxW, floorW)
 		}
 	}
-	t := in.tuning
 	if t.LossBound <= t.ReportInterval {
-		neverAt(f.tuning, "loss_bound", f.tuning.vals["loss_bound"], "%s is not longer than the load's reporting interval (tuning.report_interval, %s), so the load would count as lost between its reports", t.LossBound, t.ReportInterval)
+		add(inTuning, "loss_bound", "loss_bound", "%s is not longer than the load's reporting interval (tuning.report_interval, %s), so the load would count as lost between its reports", t.LossBound, t.ReportInterval)
 	}
 	if see := l.ResponseTime + t.ReportInterval; l.FailSafeAfter > 0 && l.FailSafeAfter <= see {
-		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "the device fail-safe would engage after %s, before the load can be seen to follow a command (its response time %s plus its reporting interval, tuning.report_interval, %s), so it could never be seen to leave its fail-safe", l.FailSafeAfter, l.ResponseTime, t.ReportInterval)
+		add(inLoad, "fail_safe_after", "fail_safe_after", "the device fail-safe would engage after %s, before the load can be seen to follow a command (its response time %s plus its reporting interval, tuning.report_interval, %s), so it could never be seen to leave its fail-safe", l.FailSafeAfter, l.ResponseTime, t.ReportInterval)
 	}
 	// A charger's command lapses to its fail-safe the fail-safe time less the
 	// tolerated clock skew after it is sent, given to the charger in whole
@@ -1252,9 +1292,27 @@ func (f *file) checkRunnable(s *section, l Load) {
 	// (DEC-CHARGER-ADMISSION-AND-PAUSE).
 	if lapse := l.FailSafeAfter - time.Duration(float64(l.FailSafeAfter)*t.ClockSkewShare); d.Protocol == device.OCPP16 &&
 		l.FailSafeAfter > 0 && lapse < time.Second {
-		neverAt(s, "fail_safe_after", s.vals["fail_safe_after"], "a command would lapse to the device fail-safe %s after it is sent (the fail-safe time %s less the tolerated clock skew, tuning.clock_skew_share %v of it), under the one second a charger can be given, so every command would lapse as it is sent", lapse, l.FailSafeAfter, t.ClockSkewShare)
+		add(inLoad, "fail_safe_after", "fail_safe_after", "a command would lapse to the device fail-safe %s after it is sent (the fail-safe time %s less the tolerated clock skew, tuning.clock_skew_share %v of it), under the one second a charger can be given, so every command would lapse as it is sent", lapse, l.FailSafeAfter, t.ClockSkewShare)
 	}
-	f.checkCore(s, l, who)
+	return out
+}
+
+// RefusalOf is why strict validation would refuse load i's entry were edit
+// applied to it, or "" where it would pass: the value checks every entry is
+// held to and the guard against a load that could never run. It is the one
+// judge of a proposed change to an entry, so a proposal never restates a rule
+// (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH).
+func (in *Installation) RefusalOf(i int, edit func(*Load)) string {
+	l := in.loads[i]
+	edit(&l)
+	if l.floorAboveHardLimit(l.Floor) {
+		return fmt.Sprintf("a floor of %v is above the load's hard limit, %v A; the load could never run", l.Floor, l.HardLimitA)
+	}
+	if rs := runnableRefusals(l, in.site.HardLimitA, in.tuning); len(rs) > 0 {
+		return rs[0].msg
+	}
+	_, why := coreRefusal(&Installation{site: in.site, tuning: in.tuning, loads: []Load{l}}, l)
+	return why
 }
 
 // checkCore is the guard against a load that could never run: it judges the
@@ -1277,32 +1335,41 @@ func (f *file) checkCore(s *section, l Load, who string) {
 		return // a limit left out: named where it is read
 	}
 	one := &Installation{site: f.in.site, tuning: f.in.tuning, loads: []Load{l}}
+	v, why := coreRefusal(one, l)
+	if why == "" {
+		return
+	}
+	// Named at the hard limit that binds: the load's own, which is never
+	// above what its device can draw (checkLooser), or the site's.
+	at, path := s.vals["hard_limit_a"], join(s.path, "hard_limit_a")
+	if f.in.site.HardLimitA < l.HardLimitA {
+		at, path = f.site.vals["hard_limit_a"], "site.hard_limit_a"
+	}
+	s.r.add(at, path, "can never run %s at %g V: with %s, %s and %s, %s",
+		who, v, f.stepPlace(s, l), place(s, "hard_limit_a", "the load's hard limit", l.HardLimitA),
+		place(f.site, "hard_limit_a", "the site's hard limit", f.in.site.HardLimitA), why)
+}
+
+// coreRefusal is the voltage at which the one-load installation leaves the load
+// no level to run at, and why, or "" where it has one at every voltage.
+func coreRefusal(one *Installation, l Load) (float64, string) {
+	if l.HardLimitA <= 0 || one.site.HardLimitA <= 0 {
+		return 0, "" // a limit left out: named where it is read
+	}
 	vr := l.Variant
 	for _, v := range []float64{vr.NominalV, vr.MinV, vr.MaxV} {
 		c := one.coreAt(0, v)
 		maxW, stepW, tolW := c.MaxW(), c.StepW(), c.ToleranceW()
-		var why string
 		switch {
 		case !(stepW > 0):
-			why = "its step is zero, so it could never be commanded to any level"
+			return v, "its step is zero, so it could never be commanded to any level"
 		case !(maxW >= c.Load.FloorW) || !(maxW > 0):
-			why = fmt.Sprintf("the most it may be commanded to, in whole steps under those limits, is %.4g W, below its lowest running level, %.4g W", maxW, c.Load.FloorW)
+			return v, fmt.Sprintf("the most it may be commanded to, in whole steps under those limits, is %.4g W, below its lowest running level, %.4g W", maxW, c.Load.FloorW)
 		case !(tolW > 0):
-			why = "it has no tolerance, so it could never be seen to follow its command"
-		default:
-			continue
+			return v, "it has no tolerance, so it could never be seen to follow its command"
 		}
-		// Named at the hard limit that binds: the load's own, which is never
-		// above what its device can draw (checkLooser), or the site's.
-		at, path := s.vals["hard_limit_a"], join(s.path, "hard_limit_a")
-		if f.in.site.HardLimitA < l.HardLimitA {
-			at, path = f.site.vals["hard_limit_a"], "site.hard_limit_a"
-		}
-		s.r.add(at, path, "can never run %s at %g V: with %s, %s and %s, %s",
-			who, v, f.stepPlace(s, l), place(s, "hard_limit_a", "the load's hard limit", l.HardLimitA),
-			place(f.site, "hard_limit_a", "the site's hard limit", f.in.site.HardLimitA), why)
-		return
 	}
+	return 0, ""
 }
 
 // place names a value the file sets by its value and its place in the file.

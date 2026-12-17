@@ -133,3 +133,35 @@ func TestLearningTuningReachesTheOnOffConfiguration(t *testing.T) {
 		t.Errorf("a learn count of zero was not refused:\n%s", rep.Error())
 	}
 }
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, REQ-CONFIG-REFUSED-001.C4:
+// the judge of a proposed change to an entry is the strict validation's own: an
+// on draw above the site's hard limit (below the load's) is refused just over
+// it and accepted at it, and one above the load's plausible draw ceiling is
+// refused just over it and accepted at it.
+func TestRefusalOfJudgesAnEntryPatchByStrictValidation(t *testing.T) {
+	base := onOffFile(t, "    on_draw_w: 1000\n")
+	siteLimited := strings.Replace(base, "  hard_limit_a: 40", "  hard_limit_a: 6", 1)
+	drawLimited := strings.Replace(base, "max_w: 9000", "max_w: 1500", 1)
+	minV := 0.0
+	for _, c := range []struct {
+		name, file string
+		w          float64
+		refused    bool
+	}{
+		{"site limit: well under", siteLimited, 1000, false},
+		{"site limit: at it", siteLimited, 1200, false}, // 6 A at the lowest plausible 200 V
+		{"site limit: just over it", siteLimited, 1201, true},
+		{"draw ceiling: at it", drawLimited, 1500, false},
+		{"draw ceiling: just over it", drawLimited, 1501, true},
+	} {
+		in, rep := parseOnOff(t, c.file)
+		if len(rep) > 0 {
+			t.Fatalf("%s: refused:\n%s", c.name, rep.Error())
+		}
+		minV = in.Loads()[0].Variant.MinV
+		if why := in.RefusalOf(0, func(l *Load) { l.Floor = c.w }); (why != "") != c.refused {
+			t.Errorf("%s: an on draw of %v W (lowest voltage %v): refusal %q, want refused=%v", c.name, c.w, minV, why, c.refused)
+		}
+	}
+}
