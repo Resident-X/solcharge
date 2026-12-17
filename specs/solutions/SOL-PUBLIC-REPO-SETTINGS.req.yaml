@@ -15,7 +15,9 @@ text: |
 
   Shown by a deliberately failing pull request refused a merge, both while its check is pending and once it has failed, and refused to an administrator too; then the pull request is closed and its branch deleted. The settings are shown by the read-back output with its date and commit. Every settings change is the owner's; the owner authorised this build's changes.
 
-  The read-back's output names each differing setting in plain terms with its expected and actual value and opens with one verdict line, as the daily check's does, so a maintainer who is a person or an agent can act on it without the producer's context. The ruleset is applied only once a hosted run of the required check is confirmed working on the public repository: a required check that cannot run leaves every pull request pending, and nothing merges.
+  The read-back's output names each differing setting in plain terms with its expected and actual value and opens with one verdict line, as the daily check's does, so a maintainer who is a person or an agent can act on it without the producer's context. The ruleset is applied only after a hosted run of the required check has completed on the public repository, and the apply refuses otherwise: a required check that cannot run leaves every pull request pending, and nothing merges.
+
+  Placement: the apply and the read-back reuse the checks tool's existing seam to the platform's command-line client, so the unknown-never-pass clause is tested through a stubbed client as the daily check's is; a ruleset body goes in through a file argument, and the read-back tells a status-only answer (alerts on or off) from an unreadable one.
 links:
   - target: TSK-PUBLIC-PROJECT.C1
     type: derives-from
