@@ -251,6 +251,10 @@ roles:
   identity:
     topic: serial
     field: id
+  satisfied:
+    topic: need
+    field: n
+    states: {"1": satisfied, "0": in-need}
 `
 
 // walkMeasuredProfile reports no draw of its own, so its load's draw is read

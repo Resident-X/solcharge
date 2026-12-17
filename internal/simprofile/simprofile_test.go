@@ -126,6 +126,9 @@ roles:
   fault:
     topic: fault
     states: {"0": ok, "1": faulted}
+  satisfied:
+    topic: need
+    states: {"1": satisfied, "0": in-need}
   fail_safe_armed:
     topic: armed
     states: {"1": armed, "0": not-armed}
@@ -552,5 +555,76 @@ func TestTheDeviceIsReachedOnlyThroughTheSeam(t *testing.T) {
 	r.sleep(30 * time.Second)
 	if after := r.fleet.Device("wa").DrawW(r.clk.Now()); after != before {
 		t.Errorf("the device's draw changed from %.0f W to %.0f W with the exchange cut", before, after)
+	}
+}
+
+// satisfiedCheck runs the real commissioning check on the on/off load while
+// its simulated device reports it has all it needs, until the device is in need
+// again after leaveAfter of virtual time (never, for zero).
+func (r *rig) satisfiedCheck(leaveAfter time.Duration) commission.Record {
+	r.t.Helper()
+	dev := r.fleet.Device("sw")
+	dev.Satisfy(true)
+	dev.Report()
+	start := r.clk.Now()
+	left := leaveAfter == 0
+	return commission.Run(context.Background(), commission.Env{Path: r.paths.Commissioning, Load: "sw", Sleep: func(d time.Duration) {
+		r.sleep(d)
+		if !left && r.clk.Now().Sub(start) >= leaveAfter {
+			left = true
+			dev.Satisfy(false)
+			dev.Report()
+		}
+	}})
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1, REQ-COMMISSIONING-CHECK-001: commissioning a
+// load whose device reports it has all it needs waits until the device is in
+// need before it measures the load's draw, and does not fail it for drawing
+// nothing while satisfied; the wait is the time the load is given to be ready
+// (its fail-safe confirm time and two report intervals), counted as the check
+// counts it, one poll past it still ready and the next not.
+func TestCommissioningWaitsForASatisfiedDeviceToBeInNeed(t *testing.T) {
+	r := newRig(t)
+	limit := 90*time.Second + 2*r.inst.Tuning().ReportInterval
+	for _, tc := range []struct {
+		name  string
+		leave time.Duration
+		pass  bool
+	}{
+		{"leaves at once", time.Second, true},
+		{"leaves a poll past the time given", limit + time.Second, true},
+		{"leaves two polls past the time given", limit + 2*time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			rec := r.satisfiedCheck(tc.leave)
+			if rec.Passed != tc.pass {
+				t.Fatalf("passed = %v, want %v after the device was in need at %s: %v\n%s", rec.Passed, tc.pass, tc.leave, kinds(rec), commission.Report("sw", rec))
+			}
+			if !tc.pass {
+				if len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindNotReady || len(rec.Steps) != 0 {
+					t.Errorf("a load that stays satisfied is not reported as not ready without a measured step: %v, %d steps", kinds(rec), len(rec.Steps))
+				}
+			}
+		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1: a device that never leaves satisfied is
+// reported as not ready, naming why, and never as a load that draws nothing.
+func TestALoadThatNeverLeavesSatisfiedIsNotTestedNotFaulty(t *testing.T) {
+	r := newRig(t)
+	rec := r.satisfiedCheck(0)
+	if rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindNotReady {
+		t.Fatalf("a load that never leaves satisfied: passed %v, findings %v", rec.Passed, kinds(rec))
+	}
+	if !strings.Contains(rec.Findings[0].Message, "has all it needs") {
+		t.Errorf("the finding does not say the device is satisfied: %s", rec.Findings[0].Message)
+	}
+	for _, k := range []string{commission.KindNoReading} {
+		if has(rec, k) {
+			t.Errorf("the load was failed for %s while satisfied", k)
+		}
 	}
 }

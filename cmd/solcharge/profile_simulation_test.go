@@ -57,6 +57,9 @@ roles:
   fault:
     topic: fault
     states: {"0": ok, "1": faulted}
+  satisfied:
+    topic: need
+    states: {"1": satisfied, "0": in-need}
   fail_safe_armed:
     topic: armed
     states: {"1": armed, "0": not-armed}

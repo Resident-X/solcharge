@@ -68,7 +68,11 @@ var (
 		{"fault", "fault", []string{"ok", "faulted"}},
 		{"fail_safe_armed", "fail-safe armed", []string{"armed", "not-armed"}},
 	}
-	measureRoles = []measureRole{
+	// satisfiedRole is the optional state role of a device that reports it has
+	// all it needs. It is not a state of the declaration, so no profile or
+	// device is incomplete for lacking it (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+	satisfiedRole = stateRole{"satisfied", "", []string{"satisfied", "in-need"}}
+	measureRoles  = []measureRole{
 		{"draw", device.MeasureDraw, []string{"W", "kW"}},
 		{"voltage", device.MeasureVoltage, []string{"V"}},
 		{"energy", device.MeasureEnergy, []string{"Wh", "kWh"}},
@@ -94,10 +98,10 @@ var (
 func reportKeys() []string { return append(stateRoleNames(), measureRoleNames()...) }
 
 // profileRoleKeys are the roles of the vocabulary: the declaration's own,
-// the progress, the command, the fail-safe refresh and the optional identity
-// the device reports of itself.
+// the progress, the command, the fail-safe refresh, the optional identity
+// the device reports of itself and the optional satisfied state.
 func profileRoleKeys() []string {
-	return append(reportKeys(), "progress", "command", "fail_safe_refresh", "identity")
+	return append(reportKeys(), "progress", "command", "fail_safe_refresh", "identity", "satisfied")
 }
 
 func stateRoleNames() (n []string) {
@@ -431,6 +435,12 @@ func readRoles(s *section, d device.Declaration, progressUnitRefused bool) map[s
 	if s.has("identity") {
 		rs := s.sub("identity", identityRoleKeys)
 		roles["identity"] = Role{Topic: readRoleTopic(rs), Field: optText(rs, "field")}
+	}
+	// So is the device's report that it has all it needs: a device that
+	// publishes none is never taken as satisfied.
+	if s.has("satisfied") {
+		rs := s.sub("satisfied", stateRoleKeys)
+		roles["satisfied"] = Role{Topic: readRoleTopic(rs), Field: optText(rs, "field"), States: readStates(rs, satisfiedRole)}
 	}
 	return roles
 }

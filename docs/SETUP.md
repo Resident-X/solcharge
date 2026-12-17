@@ -97,6 +97,15 @@ one the simulation mode runs a simulated device by. A device must publish its fa
 floor: the profile names the topic of its `fail_safe_armed` role, and until an armed report follows each fail-safe
 refresh the load is held at no more than its floor.
 
+A profile may also give a `satisfied` role: the topic (and field) where the device reports that it has all it needs,
+with the payload values that mean `satisfied` and `in-need` (either or both may be mapped). A load that stops by itself
+while its device reports `satisfied` is idle, not a load that stopped responding: it is not commanded again to
+resume, and it is commanded and draws again once the device reports `in-need` or stops reporting `satisfied`. A device
+that publishes no such value is never taken as satisfied, and a report that is stale, replayed, from before the link
+was established afresh or cannot be read is not taken as satisfied. Commissioning waits until the device is in need
+before it measures the load's draw, and a load that stays satisfied for as long as the check waits is reported as not
+tested.
+
 A profile may also give an `identity` role: the topic (and field) where the device reports its own serial or
 identifier. A commissioning pass is for the device that earned it, so a different value there withdraws the pass. A
 device is never required to publish one: without the role, the load's identity is the profile's name with its base

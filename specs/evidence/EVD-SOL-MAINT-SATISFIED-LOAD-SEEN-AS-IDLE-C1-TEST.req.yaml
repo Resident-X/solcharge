@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T08:01:13.175363Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/profile_satisfied_test.go::TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs
+    - internal/profiledev/satisfied_test.go::TestASatisfiedReportIsReadAsSatisfiedOnlyWhileTheDeviceSaysSo,TestAnUnreadableSatisfiedReportDoesNotHoldTheLoad,TestAReplayedOrPreEstablishmentSatisfiedReportIsNotTaken,TestASatisfiedReportIsNotCarriedAcrossASilenceLongerThanTheLossBound
+    - internal/config/satisfied_role_test.go::TestTheSatisfiedRoleIsOptionalAndMapsItsTwoMeanings
+  artifact_version: 05713e5948a193f1eea23bef42e7c79781964bc8
+attested_by: crun-1c60672caa747318
+links:
+  - target: SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE.C1
+    type: satisfies
