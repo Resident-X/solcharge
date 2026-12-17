@@ -155,10 +155,16 @@ func (w *unreachableWalk) followed(what string, span time.Duration) {
 func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *testing.T) {
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		other, lost := w.fleet.Device("device"), w.fleet.Device("onoff-device")
+		atStart := len(lost.Commands())
 		w.advance(20 * time.Minute)
 		w.waitFor("both loads are shown available while reporting", func() bool {
 			return w.v.seen[walkLost] == "online" && w.v.seen[walkOther] == "online"
 		})
+		// the on/off load is under control while it reports, so that "given no further
+		// command" after its loss is not true of a load that was never commanded
+		if len(lost.Commands()) <= atStart {
+			t.Fatalf("the on/off load was given no command before its loss: leaving it uncontrolled would prove nothing")
+		}
 		if other.DrawW(w.vclk.Now()) != 3000 {
 			t.Fatalf("the other load draws %.0f W before the loss, want 3000 W", other.DrawW(w.vclk.Now()))
 		}
@@ -181,10 +187,17 @@ func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *tes
 		if got := w.v.seen[walkStatus]; got != "online" {
 			t.Errorf("the system is shown %q when one load is lost, want online", got)
 		}
-		w.followed("after the bound", 10*time.Second)
+		// counted at the moment the loss is reported, before any further step, so that
+		// a command sent to the lost load straight after it is caught
 		sent := len(lost.Commands())
+		w.followed("after the bound", 10*time.Second)
 
-		// left uncontrolled, and the other follows a command that needs a change
+		// left uncontrolled, and the other follows a command that needs a change.
+		// The simulated site's house load and solar are constants of the run
+		// (simHouseW, simSolarW) and the walk reaches only the adapter and the
+		// simulated devices, so the surplus cannot be changed from here; the new
+		// command the other load must follow is made needed by its own report of
+		// unavailability and of return to service.
 		w.advance(5 * time.Minute)
 		if got := len(lost.Commands()); got != sent {
 			t.Errorf("the lost load was given %d command(s) after its loss was reported", got-sent)
