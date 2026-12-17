@@ -1,0 +1,117 @@
+package main
+
+import (
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+
+	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/profiledev"
+	"github.com/Resident-X/solcharge/internal/simprofile"
+)
+
+// relBridge carries the simulated devices of the loads that select a device
+// profile onto the release rig's broker, so the released program meets them as
+// it meets the real ones: what a device publishes goes to the broker on the
+// profile's own topics and in its own payloads, and what the program publishes
+// to a device on the profile's command and refresh topics is read off the
+// broker and handed to it. It exists only in test support, on the test broker
+// (DEC-MULTI-LOAD-DAY-RUNS-IN-CONTROL-MODE-ON-THE-RELEASE-RIG,
+// DEC-PROFILE-SIMULATOR-REACHED-IN-PROCESS).
+type relBridge struct {
+	r     *relRig
+	fleet *simprofile.Fleet
+	c     mqtt.Client
+	// fromDevice and toDevice are the topics the devices publish and take.
+	fromDevice, toDevice map[string]bool
+	// on is set while the program runs: a message a device publishes while it
+	// is down is not carried, as a broker with no subscriber would drop it.
+	on atomic.Bool
+	// sent counts what the devices published and handled what the program
+	// handled of it; cmdOut counts what the program published to a device and
+	// cmdIn what the devices took of it. The rig is quiet when each pair is.
+	sent, handled, cmdOut, cmdIn atomic.Int64
+}
+
+func newRelBridge(r *relRig) *relBridge {
+	b := &relBridge{r: r, fromDevice: map[string]bool{}, toDevice: map[string]bool{}}
+	var refused safeBuf
+	inst, code := read(r.path, &refused, &refused)
+	if inst == nil {
+		r.t.Fatalf("the rig's file is refused: %d\n%s", code, refused.String())
+	}
+	for _, l := range inst.Loads() {
+		if l.Profile == "" {
+			continue
+		}
+		for role, rl := range l.Roles {
+			if role == "command" || role == "fail_safe_refresh" {
+				b.toDevice[rl.Topic] = true
+			} else {
+				b.fromDevice[rl.Topic] = true
+			}
+		}
+	}
+	b.fleet = simprofile.Start(inst, r.vclk, r.site, b)
+	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(r.b.URL).SetClientID("device-bridge").SetCleanSession(true))
+	if tok := c.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
+		r.t.Fatal("the device bridge cannot connect")
+	}
+	r.t.Cleanup(func() { c.Disconnect(100); b.fleet.Close() })
+	for topic := range b.toDevice {
+		tok := c.Subscribe(topic, 1, func(_ mqtt.Client, m mqtt.Message) {
+			_ = b.fleet.Publish(m.Topic(), m.Payload(), false, 0)
+			b.cmdIn.Add(1)
+		})
+		if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
+			r.t.Fatalf("the device bridge cannot subscribe to %s", topic)
+		}
+	}
+	b.c = c
+	return b
+}
+
+// Receive takes what a device published and puts it on the broker.
+func (b *relBridge) Receive(m broker.Message) {
+	if !b.on.Load() {
+		return
+	}
+	b.sent.Add(1)
+	b.r.b.Publish(b.r.t, m.Topic, m.Payload, false)
+}
+
+// Connected is the adapter's seam; the program's own broker link is the one
+// connection, so there is nothing to tell here.
+func (b *relBridge) Connected() {}
+
+// up has the devices report, as devices do once the program is on the broker.
+func (b *relBridge) up(r *relRig) {
+	r.settle()
+	b.sent.Store(0)
+	b.handled.Store(0)
+	b.on.Store(true)
+	b.fleet.Connect()
+	for _, n := range b.fleet.Names() {
+		b.fleet.Device(n).Report()
+	}
+	r.settle()
+}
+
+// unquiet names each count of the bridge that is not quiet.
+func (b *relBridge) unquiet(a *profiledev.Adapter) []string {
+	var not []string
+	if b.on.Load() {
+		if a != nil {
+			a.Quiesce()
+		}
+		if s, h := b.sent.Load(), b.handled.Load(); s != h {
+			not = append(not, fmt.Sprintf("the program has handled %d of the %d messages the devices published", h, s))
+		}
+	}
+	if o, i := b.cmdOut.Load(), b.cmdIn.Load(); o != i {
+		not = append(not, fmt.Sprintf("the devices have taken %d of the %d messages the program published to them", i, o))
+	}
+	return not
+}

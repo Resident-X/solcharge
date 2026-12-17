@@ -1,0 +1,21 @@
+id: SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE
+type: deliverable
+category: solution
+title: A minimum-power allowance on an on/off load is accepted at its on draw
+status: active
+version: 1
+text: |
+  Restores the standing policy's acceptance of a valid minimum-power allowance on an on/off load. Found while building the unattended two-load day: configuration validation takes a load's allowable range from its continuous maximum, which is zero for an on/off load, so every positive minimum-power allowance on such a load is refused as out of range although the policy says an allowance is per demand with no carve-out for the load's control shape.
+
+  For an on/off load the range a policy entry is checked against is its floor to its on draw, which for such a load is the on draw alone. A minimum-power allowance is therefore accepted at the on draw and refused, with the entry named, at any other value. The same range applies to a grid-first allowance and to a forced run's set power on that load. A continuous load's range is unchanged.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-DEMAND-ALLOWANCE-MINIMUM-POWER
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

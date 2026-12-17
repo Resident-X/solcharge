@@ -3,6 +3,8 @@ type: deliverable
 category: epic
 title: Continuous and on/off loads share surplus by priority and meet their deadlines
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: epic
 version: 1
 text: |
