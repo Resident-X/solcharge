@@ -13,17 +13,19 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// requiredCheckProblems judges the pull-request workflow (ci) and the reusable workflow
-// it calls (checks), which together compose the required check's name: it reports when
-// the declared name is not one they produce, when either filters the pull-request run,
-// when either puts a condition or a needs on the producing job, when the matrix can drop a platform, when the pull-request workflow does
-// not run on every pull request, and when the producing job runs anywhere but the
-// platform's own hosted runner labels. A skipped job can satisfy a required check as well as
-// leave it pending, so each of these would let a merge through or hold every pull request.
+// requiredCheckProblems judges the pull-request workflow (ci) and the reusable workflow it
+// calls (checks), which together compose the required check's name, against an allowlist of
+// their whole shape (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC): the triggers, every caller job
+// of the reusable workflow and every job of the reusable workflow may hold only the keys, the
+// runner labels and the matrix source known to produce the check on every pull request, and
+// anything else is a problem without having to be named first. The names are composed only
+// from that structure, and the declared name must be one of them. A skipped, rerouted or
+// renamed job can satisfy a required check as well as leave it pending, so each departure
+// would let a merge through or hold every pull request.
 func requiredCheckProblems(ci, checks []byte, reusable, want string) []string {
 	var cw, kw struct {
-		On   any                       `yaml:"on"`
-		Jobs map[string]map[string]any `yaml:"jobs"`
+		On   any            `yaml:"on"`
+		Jobs map[string]any `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(ci, &cw); err != nil {
 		return []string{"the pull-request workflow: " + err.Error()}
@@ -31,83 +33,106 @@ func requiredCheckProblems(ci, checks []byte, reusable, want string) []string {
 	if err := yaml.Unmarshal(checks, &kw); err != nil {
 		return []string{"the reusable workflow: " + err.Error()}
 	}
-	problems := pullRequestTriggerProblems(cw.On)
-	problems = append(problems, filterProblems("the reusable workflow", kw.On)...)
+	problems := triggerProblems("the pull-request workflow", cw.On, pullRequestEvents, "pull_request")
+	problems = append(problems, triggerProblems("the reusable workflow", kw.On, reusableEvents, "workflow_call")...)
+	for _, id := range sortedKeys(kw.Jobs) {
+		problems = append(problems, reusableJobProblems(id, kw.Jobs[id])...)
+	}
 	produced := map[string]bool{}
-	for id, job := range cw.Jobs {
+	for _, id := range sortedKeys(cw.Jobs) {
+		job, _ := cw.Jobs[id].(map[string]any)
 		if job["uses"] != reusable {
 			continue
 		}
+		with, entries, ps := callerJobProblems(id, job)
+		problems = append(problems, ps...)
 		prefix := id
 		if n, ok := job["name"].(string); ok {
 			prefix = n
 		}
-		names, ps := composedNames(prefix, job, kw.Jobs)
-		for _, n := range names {
-			produced[n] = true
-		}
-		if names = slices.DeleteFunc(names, func(n string) bool { return n != want }); len(names) > 0 {
-			for _, k := range []string{"if", "needs"} {
-				if _, ok := job[k]; ok {
-					problems = append(problems, "the pull-request workflow's job "+id+" has "+k)
-				}
-			}
+		for _, jid := range sortedKeys(kw.Jobs) {
+			job, _ := kw.Jobs[jid].(map[string]any)
+			names, ps := composedNames(prefix, jid, job, with, entries)
 			problems = append(problems, ps...)
+			for _, n := range names {
+				produced[n] = true
+			}
 		}
 	}
 	if !produced[want] {
-		problems = append(problems, fmt.Sprintf("the declared required check %q is not a name the workflows produce: %q", want, slices.Sorted(func(yield func(string) bool) {
-			for n := range produced {
-				if !yield(n) {
-					return
-				}
-			}
-		})))
+		problems = append(problems, fmt.Sprintf("the declared required check %q is not a name the workflows produce: %q", want, sortedKeys(produced)))
 	}
 	return problems
 }
 
-// pullRequestTriggerProblems reports a pull-request workflow that does not run on every
-// pull request: no pull_request trigger, a path or branch filter, or activity types that
-// leave out a push to the pull request.
-func pullRequestTriggerProblems(on any) []string {
-	problems := filterProblems("the pull-request workflow", on)
-	switch v := on.(type) {
-	case string:
-		if v == "pull_request" {
-			return problems
+// keyProblems reports every key of m that the allowlist does not hold.
+func keyProblems(which string, m map[string]any, allowed ...string) []string {
+	var problems []string
+	for _, k := range sortedKeys(m) {
+		if !slices.Contains(allowed, k) {
+			problems = append(problems, which+" has "+k+", which the required-check allowlist does not hold")
 		}
-	case []any:
-		if slices.Contains(v, any("pull_request")) {
-			return problems
-		}
-	case map[string]any:
-		pr, ok := v["pull_request"]
-		if !ok {
-			break
-		}
-		m, _ := pr.(map[string]any)
-		if types, ok := m["types"].([]any); ok {
-			for _, t := range []string{"opened", "synchronize", "reopened"} {
-				if !slices.Contains(types, any(t)) {
-					problems = append(problems, "the pull-request workflow does not run on a pull request's "+t+" activity")
-				}
-			}
-		}
-		return problems
 	}
-	return append(problems, "the pull-request workflow does not run on pull requests")
+	return problems
 }
 
-// filterProblems reports every path or branch filter on any trigger of a workflow.
-func filterProblems(which string, on any) []string {
-	m, _ := on.(map[string]any)
+// pullRequestEvents are the events the pull-request workflow may run on, each with the keys
+// its trigger may hold. The pull_request trigger may hold only its activity types, so no path
+// or branch filter can skip it; a push or a manual run never produces the pull request's
+// check, so their filters cannot strand it. Any other event (pull_request_target among them,
+// which would run the check from the base branch's code) is refused.
+var pullRequestEvents = map[string][]string{
+	"pull_request":      {"types"},
+	"push":              {"branches", "branches-ignore", "tags", "tags-ignore", "paths", "paths-ignore"},
+	"workflow_dispatch": {"inputs"},
+}
+
+// reusableEvents: the reusable workflow runs only when called, so its jobs' names are always
+// composed with the caller's.
+var reusableEvents = map[string][]string{
+	"workflow_call": {"inputs", "outputs", "secrets"},
+}
+
+// triggerProblems judges a workflow's triggers against the events allowed for it, and that
+// it holds the event it must run on. A pull_request trigger that lists activity types must
+// keep every one that a new or updated pull request raises.
+func triggerProblems(which string, on any, allowed map[string][]string, must string) []string {
+	events := map[string]any{}
+	switch v := on.(type) {
+	case string:
+		events[v] = nil
+	case []any:
+		for _, e := range v {
+			events[fmt.Sprint(e)] = nil
+		}
+	case map[string]any:
+		events = v
+	}
 	var problems []string
-	for _, event := range sortedKeys(m) {
-		f, _ := m[event].(map[string]any)
-		for _, k := range []string{"paths", "paths-ignore", "branches", "branches-ignore"} {
-			if _, ok := f[k]; ok && event != "push" {
-				problems = append(problems, which+" filters its "+event+" trigger by "+k)
+	if _, ok := events[must]; !ok {
+		problems = append(problems, which+" does not run on "+must)
+	}
+	for _, event := range sortedKeys(events) {
+		keys, ok := allowed[event]
+		if !ok {
+			problems = append(problems, which+" runs on "+event+", which the required-check allowlist does not hold")
+			continue
+		}
+		if events[event] == nil {
+			continue
+		}
+		trigger, ok := events[event].(map[string]any)
+		if !ok {
+			problems = append(problems, which+"'s "+event+" trigger is not a map")
+			continue
+		}
+		problems = append(problems, keyProblems(which+"'s "+event+" trigger", trigger, keys...)...)
+		if types, ok := trigger["types"]; ok && event == "pull_request" {
+			list, _ := types.([]any)
+			for _, t := range []string{"opened", "synchronize", "reopened"} {
+				if !slices.Contains(list, any(t)) {
+					problems = append(problems, which+" does not run on a pull request's "+t+" activity")
+				}
 			}
 		}
 	}
@@ -115,67 +140,134 @@ func filterProblems(which string, on any) []string {
 }
 
 // hostedRunner allows only the labels of the platform's own hosted runners; any other label
-// or a runner group can reach a machine the project does not control.
+// or a runner group can reach a machine the project does not control
+// (DEC-CI-GITHUB-HOSTED-RUNNERS).
 var hostedRunner = regexp.MustCompile(`^(ubuntu|macos|windows)-[\w.-]+$`)
 
-// matrixProblems reports a job strategy that can drop a platform: the matrix may hold only
-// include, so an exclude or any other key refuses.
-func matrixProblems(id string, job map[string]any) []string {
-	strategy, _ := job["strategy"].(map[string]any)
-	matrix, _ := strategy["matrix"].(map[string]any)
-	var problems []string
-	for _, k := range sortedKeys(matrix) {
-		if k != "include" {
-			problems = append(problems, "the reusable workflow's job "+id+" matrix has "+k)
+// callerJobKeys are the keys a job calling the reusable workflow may hold: no condition, no
+// needs, no matrix and no concurrency group, any of which could skip, multiply or cancel it.
+var callerJobKeys = []string{"name", "uses", "with", "secrets", "permissions"}
+
+// callerInputs are the inputs the caller may pass. A ref is not among them: the check must
+// run on the pull request's own code, never on a branch the caller names.
+var callerInputs = []string{"task", "platforms", "cross-vet", "timeout-minutes"}
+
+// platformKeys are the keys each platform entry may hold.
+var platformKeys = []string{"platform", "runner"}
+
+// callerJobProblems judges a caller job's keys and inputs, and returns its inputs and the
+// platform entries its literal platforms list gives. No input may be an expression, so the
+// names composed from them are the names the platform composes.
+func callerJobProblems(id string, job map[string]any) (map[string]any, []map[string]any, []string) {
+	which := "the pull-request workflow's job " + id
+	problems := keyProblems(which, job, callerJobKeys...)
+	with, _ := job["with"].(map[string]any)
+	problems = append(problems, keyProblems(which+"'s inputs", with, callerInputs...)...)
+	for _, k := range sortedKeys(with) {
+		if s, ok := with[k].(string); ok && strings.Contains(s, "${{") {
+			problems = append(problems, which+"'s input "+k+" is an expression")
 		}
+	}
+	s, _ := with["platforms"].(string)
+	var raw []map[string]any
+	if err := json.Unmarshal([]byte(s), &raw); err != nil {
+		return with, nil, append(problems, which+"'s platforms is not a literal JSON list of platforms: "+fmt.Sprint(err))
+	}
+	for i, entry := range raw {
+		problems = append(problems, keyProblems(fmt.Sprintf("%s's platform %d", which, i), entry, platformKeys...)...)
+		if r, _ := entry["runner"].(string); !hostedRunner.MatchString(r) {
+			problems = append(problems, fmt.Sprintf("%s's platform %d runs on %q, not a GitHub-hosted runner label", which, i, fmt.Sprint(entry["runner"])))
+		}
+	}
+	return with, raw, problems
+}
+
+// reusableJobKeys are the keys a job of the reusable workflow may hold. Anything else is
+// refused: a condition or needs can skip it, continue-on-error can pass it on a failure, an
+// environment can hold it waiting, a container, services or a nested call can change where
+// and what runs.
+var reusableJobKeys = []string{"name", "strategy", "runs-on", "timeout-minutes", "steps", "permissions"}
+
+// strategyKeys are the strategy keys allowed beside the matrix: fail-fast only cancels the
+// other platforms' jobs once one has failed, and a cancelled job does not satisfy a required
+// check; max-parallel only limits how many run at once, and every one still runs.
+var strategyKeys = []string{"matrix", "fail-fast", "max-parallel"}
+
+// platformsMatrix is the one matrix source allowed: the caller's platforms, entry for entry.
+const platformsMatrix = "${{ fromJSON(inputs.platforms) }}"
+
+// matrixRunner is the one runs-on expression allowed: the runner of the caller's platform entry.
+const matrixRunner = "${{ matrix.runner }}"
+
+// reusableJobProblems judges a reusable job's keys, its strategy, whose matrix must be exactly
+// the caller's platforms list, and its runner, which must be the platform entry's runner or a
+// hosted label.
+func reusableJobProblems(id string, v any) []string {
+	which := "the reusable workflow's job " + id
+	job, ok := v.(map[string]any)
+	if !ok {
+		return []string{which + " is not a map"}
+	}
+	problems := keyProblems(which, job, reusableJobKeys...)
+	if s, ok := job["strategy"]; ok {
+		strategy, ok := s.(map[string]any)
+		if !ok {
+			return append(problems, which+"'s strategy is not a map")
+		}
+		problems = append(problems, keyProblems(which+"'s strategy", strategy, strategyKeys...)...)
+		matrix, ok := strategy["matrix"].(map[string]any)
+		switch {
+		case !ok:
+			problems = append(problems, which+"'s matrix is not the map {include: "+platformsMatrix+"}")
+		default:
+			problems = append(problems, keyProblems(which+"'s matrix", matrix, "include")...)
+			if matrix["include"] != platformsMatrix {
+				problems = append(problems, fmt.Sprintf("%s's matrix includes %v, not %s", which, matrix["include"], platformsMatrix))
+			}
+		}
+	}
+	runner, ok := job["runs-on"].(string)
+	_, hasStrategy := job["strategy"]
+	switch {
+	case !ok:
+		problems = append(problems, fmt.Sprintf("%s runs on %v, not a GitHub-hosted runner label", which, job["runs-on"]))
+	case runner == matrixRunner && !hasStrategy:
+		problems = append(problems, which+" runs on "+matrixRunner+" with no matrix")
+	case runner != matrixRunner && !hostedRunner.MatchString(runner):
+		problems = append(problems, which+" runs on "+runner+", not a GitHub-hosted runner label")
 	}
 	return problems
 }
 
 var expression = regexp.MustCompile(`\$\{\{\s*(inputs|matrix)\.([\w-]+)\s*\}\}`)
 
-// composedNames gives each check name the caller job produces through the reusable
-// workflow's jobs, "<caller> / <job name>" with the job name's inputs and matrix values
-// filled in, and the problems of the jobs that produce them.
-func composedNames(prefix string, caller map[string]any, jobs map[string]map[string]any) ([]string, []string) {
-	with, _ := caller["with"].(map[string]any)
-	var platforms []map[string]any
-	if s, ok := with["platforms"].(string); ok {
-		_ = json.Unmarshal([]byte(s), &platforms)
+// composedNames gives each check name a caller job produces through one reusable job,
+// "<caller> / <job name>", the job name's inputs and matrix values filled in from the
+// caller's inputs and platform entries (one run when the job has no matrix). A name that
+// reads anything else, or an input or matrix value the caller does not give, is a problem.
+func composedNames(prefix, id string, job, with map[string]any, entries []map[string]any) ([]string, []string) {
+	tmpl, ok := job["name"].(string)
+	if !ok {
+		tmpl = id
+	}
+	if _, ok := job["strategy"]; !ok {
+		entries = []map[string]any{{}}
 	}
 	var names, problems []string
-	for _, id := range sortedKeys(jobs) {
-		job := jobs[id]
-		tmpl, ok := job["name"].(string)
-		if !ok {
-			tmpl = id
+	for _, entry := range entries {
+		name := expression.ReplaceAllStringFunc(tmpl, func(e string) string {
+			m := expression.FindStringSubmatch(e)
+			source := map[string]map[string]any{"inputs": with, "matrix": entry}[m[1]]
+			v, ok := source[m[2]]
+			if !ok {
+				problems = append(problems, "the reusable workflow's job "+id+" name reads "+m[1]+"."+m[2]+", which the caller does not give")
+			}
+			return fmt.Sprint(v)
+		})
+		if strings.Contains(name, "${{") {
+			problems = append(problems, "the reusable workflow's job "+id+" name reads an expression other than the caller's inputs and platforms")
 		}
-		for _, entry := range platforms {
-			fill := func(kind, key string) string {
-				if kind == "inputs" {
-					return fmt.Sprint(with[key])
-				}
-				return fmt.Sprint(entry[key])
-			}
-			name := expression.ReplaceAllStringFunc(tmpl, func(e string) string {
-				m := expression.FindStringSubmatch(e)
-				return fill(m[1], m[2])
-			})
-			names = append(names, prefix+" / "+name)
-			runner := fmt.Sprint(job["runs-on"])
-			if runner == "${{ matrix.runner }}" {
-				runner = fmt.Sprint(entry["runner"])
-			}
-			if !hostedRunner.MatchString(runner) {
-				problems = append(problems, "the reusable workflow's job "+id+" runs on "+runner+", not a GitHub-hosted runner label")
-			}
-		}
-		for _, k := range []string{"if", "needs"} {
-			if _, ok := job[k]; ok {
-				problems = append(problems, "the reusable workflow's job "+id+" has "+k)
-			}
-		}
-		problems = append(problems, matrixProblems(id, job)...)
+		names = append(names, prefix+" / "+name)
 	}
 	return names, problems
 }
@@ -206,10 +298,13 @@ func TestRequiredCheckNameMatchesWorkflows(t *testing.T) {
 	}
 }
 
-// PER-MAINTAINER-001.C6, DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC: each way a workflow edit
-// could strand or skip the required check fails the guard: a renamed job, task or platform,
-// a path or branch filter on either workflow, a condition on either producing job, activity
-// types that leave out a push, no pull-request trigger, a needs on either producing job, a matrix exclude, and a runner that is not a hosted label.
+// PER-MAINTAINER-001.C6, DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC, DEC-CI-GITHUB-HOSTED-RUNNERS:
+// each way a workflow edit could strand, skip or reroute the required check fails the guard,
+// whether or not the allowlist names it: a renamed job, task or platform, a filter on either
+// workflow, a condition or needs on either producing job, activity types that leave out a
+// push, no pull-request trigger, another event, a matrix source other than the caller's
+// platforms, a runner that is not a hosted label, a ref the caller names, and any key the
+// allowlist does not hold.
 func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 	ci, checks := workflowFiles(t)
 	const reusable = "./.github/workflows/checks.yml"
@@ -237,6 +332,18 @@ func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 		{"a needs on the caller job", &ci, "    uses: ./.github/workflows/checks.yml\n", "    needs: other\n    uses: ./.github/workflows/checks.yml\n"},
 		{"a needs on the reusable job", &checks, "    runs-on: ${{ matrix.runner }}\n", "    needs: other\n    runs-on: ${{ matrix.runner }}\n"},
 		{"a matrix exclude of linux/amd64", &checks, "        include: ${{ fromJSON(inputs.platforms) }}\n", "        include: ${{ fromJSON(inputs.platforms) }}\n        exclude:\n          - platform: linux/amd64\n"},
+		{"a literal matrix include", &checks, "        include: ${{ fromJSON(inputs.platforms) }}\n", "        include: [{platform: darwin/arm64, runner: macos-15}]\n"},
+		{"a matrix include from another input", &checks, "        include: ${{ fromJSON(inputs.platforms) }}\n", "        include: ${{ fromJSON(inputs.ref) }}\n"},
+		{"the whole matrix as an expression", &checks, "      matrix:\n        include: ${{ fromJSON(inputs.platforms) }}\n", "      matrix: ${{ fromJSON(inputs.ref) }}\n"},
+		{"an unknown key on the reusable job", &checks, "    runs-on: ${{ matrix.runner }}\n", "    continue-on-error: true\n    runs-on: ${{ matrix.runner }}\n"},
+		{"an unknown strategy key", &checks, "      fail-fast: false\n", "      fail-fast: false\n      unknown: true\n"},
+		{"an unknown key on the caller job", &ci, "    uses: ./.github/workflows/checks.yml\n", "    concurrency: x\n    uses: ./.github/workflows/checks.yml\n"},
+		{"a ref the caller names", &ci, "      task: check:round\n", "      task: check:round\n      ref: main\n"},
+		{"an expression as a caller input", &ci, "      task: check:round\n", "      task: ${{ github.event_name == 'x' && 'check:round' || 'none' }}\n"},
+		{"an unknown key on a platform entry", &ci, `"runner":"ubuntu-24.04"}`, `"runner":"ubuntu-24.04","exclude":true}`},
+		{"a pull_request_target trigger", &ci, "  pull_request:\n", "  pull_request:\n  pull_request_target:\n"},
+		{"an unknown key on the pull_request trigger", &ci, "  pull_request:\n", "  pull_request:\n    unknown: x\n"},
+		{"the reusable job's name reads another expression", &checks, "name: ${{ inputs.task }} (${{ matrix.platform }})", "name: ${{ inputs.task }} (${{ matrix.platform }})${{ github.ref }}"},
 	}
 	for _, e := range edits {
 		orig := *e.file
@@ -251,5 +358,38 @@ func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 	}
 	if p := requiredCheckProblems(ci, checks, reusable, "check-round / check:round (darwin/arm64)"); len(p) == 0 {
 		t.Error("a declared name the workflows do not produce passed the guard")
+	}
+}
+
+// DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC: the allowlist is not stricter than the check needs:
+// each edit it holds as harmless (a push, tag or manual trigger, activity types that keep
+// every push, fail-fast either way, a parallel limit, a literal hosted runner, a job
+// timeout, permissions) leaves the guard passing.
+func TestRequiredCheckGuardPassesHarmlessEdits(t *testing.T) {
+	ci, checks := workflowFiles(t)
+	const reusable = "./.github/workflows/checks.yml"
+	edits := []struct {
+		name     string
+		file     *[]byte
+		old, new string
+	}{
+		{"activity types that keep every push", &ci, "  pull_request:\n", "  pull_request:\n    types: [opened, synchronize, reopened, labeled]\n"},
+		{"a manual trigger", &ci, "  push:\n", "  workflow_dispatch:\n  push:\n"},
+		{"a tag filter on push", &ci, "    branches: [main]\n", "    branches: [main]\n    tags: ['v*']\n"},
+		{"fail-fast on", &checks, "      fail-fast: false\n", "      fail-fast: true\n"},
+		{"a parallel limit", &checks, "      fail-fast: false\n", "      fail-fast: false\n      max-parallel: 1\n"},
+		{"permissions on the caller job", &ci, "    uses: ./.github/workflows/checks.yml\n", "    permissions:\n      contents: read\n    uses: ./.github/workflows/checks.yml\n"},
+		{"a literal hosted runner", &checks, "    runs-on: ${{ matrix.runner }}\n", "    runs-on: ubuntu-24.04\n"},
+	}
+	for _, e := range edits {
+		orig := *e.file
+		if !strings.Contains(string(orig), e.old) {
+			t.Fatalf("%s: the workflow no longer holds %q", e.name, e.old)
+		}
+		*e.file = []byte(strings.Replace(string(orig), e.old, e.new, 1))
+		for _, p := range requiredCheckProblems(ci, checks, reusable, declaredSettings.RequiredCheck) {
+			t.Errorf("%s: %s", e.name, p)
+		}
+		*e.file = orig
 	}
 }
