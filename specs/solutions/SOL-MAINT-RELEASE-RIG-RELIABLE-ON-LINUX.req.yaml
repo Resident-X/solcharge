@@ -5,14 +5,19 @@ title: The release-rig tests pass reliably on linux/amd64
 status: active
 version: 2
 text: |
-  Make the whole-program release-rig tests pass reliably on linux/amd64. Five tests that drive the program through the release rig fail intermittently on the linux/amd64 runners, and pass repeatedly on darwin/arm64. About half of the main-branch and pull-request runs on 2026-12-16 failed on one of them, including after the earlier fix that made the rig's quiet probe yield:
-  - the release rig stays not quiet after the link drops with a frame held;
-  - the synthetic day's captured home-automation view shows a load online with an old draw on a tick where its link is down and its draw is stale;
-  - the journey walk at the freshness bound counts more solar energy than the load drew while readings were fresh (stale energy counted as solar);
-  - the accounted full local day fails in the rig's replay with "a command at X was sent on a decision read at Y": the replay demands exact equality between a load's reported state and the command that follows it, and on a 2-CPU linux machine under CPU contention the rig's settle by counts lets a report and its following command straddle a tick;
+  Make the whole-program release-rig tests pass reliably on linux/amd64. Tests that drive the program through the release rig fail intermittently on the linux/amd64 runners: about half of the main-branch and pull-request runs on 2026-12-16 failed on one of them, including after the earlier fix that made the rig's quiet probe yield. The linux runs that passed did run these tests (no test-cache hit), so the failures are intermittent, not platform-fixed:
+  - the release rig stays not quiet after the link drops with a frame held (five failures, each ending at the probe's own deadline);
+  - the synthetic day's captured home-automation view shows a load online with an old draw on a tick where its link is down and its draw is stale (five failures, always at the scripted link-drop tick);
+  - the journey walk at the freshness bound counts more solar energy than the load drew while readings were fresh (stale energy counted as solar; reproduces on darwin/arm64 at one processor about half the time, with the same numbers as on linux);
+  - the live simulation's recording test, which runs on the real clock rather than the rig's virtual one, never sees the real grid reading and the simulated draw recorded within its wait (once in about 90 runs at four processors on linux/amd64, found by the repetition bar; untouched by the rig fixes);
   - (fixed earlier, watch only) the synthetic day's recording differed from the golden one in the last digits of its energy totals.
 
-  They share one seam: the rig's settle step, which waits until nothing is in transit before a test looks. The suspected common cause is that this settle returns, or the view or accounting is read, before a lost-link or stale state has reached it on a slow few-core runner. That is unconfirmed: the work first reproduces each failure on linux/amd64 (repeated runs of these tests on the hosted runner or an equivalent linux/amd64 environment), then finds the cause. A cause in the test rig is fixed in the rig, at the shared settle seam every test flows through, never per test and never by sleeping or widening a timeout. A cause in the program, such as accounting that can count stale energy as solar under some event ordering, is a defect in delivered behaviour and is fixed in the program, with a deterministic test that pins the ordering. No assertion or tolerance is weakened.
+  Settled before the build:
+  - Cause first. Each failure is reproduced before its fix and its cause named as rig, test script or program. Reproduction runs the named tests repeatedly at one, two and four processors: locally on darwin/arm64 where a failure reproduces there, and on linux/amd64 (a hosted runner through a temporary branch-only job, or a local linux/amd64 environment; the evidence names which) (a dispatch of the daily workflow on the solution branch running the named tests with repetition, the synthetic-day test in a fresh process per run because the shared day plays once per process, and once alongside the fast suite to match the real load). The temporary job is reverted before review and never reaches main.
+  - Fix where the cause lies. A cause in the rig is fixed at the rig's shared settle seam, which every test flows through: settle counts what is still in transit, including a link that is ending and any persisted write still pending, rather than polling a report in real time or waiting for one outside settle. A race in one test's own script (for example a background advance that redials while frames are still held) is fixed in that test's script. A cause in the program, such as accounting that settles a meter residual as solar after stale readings, is a defect in delivered behaviour, fixed in the program and pinned by a deterministic test of the ordering, with positive, near-miss and boundary cases at the freshness bound; if the live simulation's recording is at fault, the fix restores the requirement that a recording made while loads are simulated keeps the real site measurements apart from the simulated draw, proven by running the program as that test does; if the home-automation view's publisher is at fault, the fix restores the requirement that a load the system cannot reach is shown unavailable while the site and the other loads stay current, and is pinned by a deterministic test against that requirement.
+  - Never by time. No sleep, no longer wait or wider deadline, no retry inside a test, no weakened assertion or tolerance; a deadline in the rig only reports a failure, never decides a pass. Virtual timers stay on the clock's single ordered path.
+  - Placement: extend the rig's existing count-only quiet views (the home-automation round in flight, the OCPP traffic and link counts) rather than adding a new wait mechanism; the settle, quiet, frames-landed, advance and link-down helpers of the release rig are the locus, with the three failing tests.
+  - Out of scope: the intermittent minimum-off-time deadline test in the control loop package is not a release-rig test and is fixed separately.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -24,3 +29,13 @@ links:
     type: targets
   - target: JRN-REVIEW-ENERGY-001.C3
     type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C2
+    type: targets
+  - target: SOL-MAINT-DAILY-RUN-PLATFORM-INDEPENDENT-AND-RIG-QUIET-YIELDS
+    type: supersedes
+  - target: REQ-LIVE-SIMULATION-001.C6
+    type: targets
+brief_confirmation:
+  confirmer: claude-reviewer-review-brief (claude-opus-5-5)
+  fingerprint: eeeb479612b13617c8c21528e06a9db51fdd6e78a10155d8f8b3c64b1845c9d1
+  gating_profile: ""

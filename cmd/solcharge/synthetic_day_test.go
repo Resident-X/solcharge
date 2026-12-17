@@ -255,6 +255,13 @@ type viewTap struct {
 	clk clock.Clock
 }
 
+// Subscribed is the wrapped link's own word on whether it is connected and
+// subscribed, so the rig still counts the link while it is lost
+// (PER-MAINTAINER-001.C2).
+func (w *viewTap) Subscribed() bool {
+	return w.closer.(interface{ Subscribed() bool }).Subscribed()
+}
+
 type viewMsg struct {
 	at             time.Time
 	topic, payload string

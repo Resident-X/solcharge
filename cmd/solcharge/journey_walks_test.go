@@ -258,12 +258,9 @@ func walkSiteStale(t *testing.T, resumeAfter time.Duration) *staleWalk {
 		r.advance(5 * time.Second)
 		w.last = r.last
 		r.pubOn = false
-		// the ledger as persisted when the stretch begins
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-			if w.before = readLedgerIfAny(r.dir); !w.before.At.Before(w.last.Add(-3 * time.Second)) {
-				break
-			}
-		}
+		// the ledger as persisted when the stretch begins: the rig has held the
+		// clock until every write handed to the state file is on it
+		w.before = readLedgerIfAny(r.dir)
 		r.advance(w.last.Add(resumeAfter).Sub(r.vclk.Now()) - r.step)
 		r.pubOn, r.last = true, time.Time{}
 		r.advance(8 * time.Second)
@@ -275,6 +272,13 @@ func walkSiteStale(t *testing.T, resumeAfter time.Duration) *staleWalk {
 		w.decided[e.at] = true
 	}
 	w.after = readLedgerIfAny(r.dir)
+	// The ledger read as the stretch begins is the one persisted on the last
+	// fresh reading: one persisted earlier would count part of the fresh
+	// interval as stale, one persisted later part of the stale stretch as
+	// fresh (PER-MAINTAINER-001.C2).
+	if w.before.At.Before(w.last) {
+		t.Fatalf("the ledger read as the stretch began was persisted at %s, before the last fresh reading at %s", w.before.At, w.last)
+	}
 	if w.before.At.IsZero() || w.before.At.After(w.last.Add(time.Second)) || !w.after.At.After(w.last.Add(resumeAfter)) {
 		t.Fatalf("the ledger was persisted at %s as the stretch began (last reading %s) and %s after it", w.before.At, w.last, w.after.At)
 	}
