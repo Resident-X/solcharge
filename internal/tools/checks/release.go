@@ -20,8 +20,10 @@ type Plan struct {
 	Notes   string
 }
 
-// releaseTag matches a release version; any other tag is ignored.
-var releaseTag = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
+// releaseTag matches a release version in canonical form (each number is 0 or
+// has no leading zero, so it renders back as the tag it came from); any other
+// tag is ignored.
+var releaseTag = regexp.MustCompile(`^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$`)
 
 type semver struct{ major, minor, patch int }
 

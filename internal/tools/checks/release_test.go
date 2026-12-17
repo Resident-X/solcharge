@@ -131,6 +131,16 @@ func TestReleaseVersionSteps(t *testing.T) {
 	if p, err := PlanRelease(green.run, g.run, "daily.yml", "major"); err != nil || p.Version != "v0.1.0" {
 		t.Errorf("only non-release tags: %q, %v; want v0.1.0", p.Version, err)
 	}
+	// REQ-RELEASE-001.C1: a tag with a leading zero is not a release version
+	// (it would render as a different tag); canonical and all-zero tags count.
+	g = &releaseGit{tags: "v01.2.3\nv1.02.3\nv1.2.03\nv0.0.0\n", tagCommit: map[string]string{"v0.0.0": "c3"}, chain: "c5\nc4\nc3\nc2\nc1\n", log: "fix: a (#1)\n"}
+	if p, err := PlanRelease(green.run, g.run, "daily.yml", "patch"); err != nil || p.Version != "v0.0.1" {
+		t.Errorf("leading-zero tags ignored, v0.0.0 kept: %q, %v; want v0.0.1", p.Version, err)
+	}
+	g.tags = "v01.2.3\nv1.02.3\nv1.2.03\n"
+	if p, err := PlanRelease(green.run, g.run, "daily.yml", "patch"); err != nil || p.Version != "v0.1.0" {
+		t.Errorf("only leading-zero tags: %q, %v; want the first release v0.1.0", p.Version, err)
+	}
 	if _, err := PlanRelease(green.run, afterV123().run, "daily.yml", "huge"); err == nil {
 		t.Error("an unknown step was accepted")
 	}
@@ -361,6 +371,13 @@ func TestReleasePlanAgainstARealRepository(t *testing.T) {
 	if p.Notes != want {
 		t.Errorf("notes %q, want %q", p.Notes, want)
 	}
+	// A tag on a commit reachable only through a merge's second parent is not in
+	// main's first-parent history, so it cannot be the previous release.
+	git("tag", "v0.5.0", "b3~1")
+	if _, err := PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "first-parent history") {
+		t.Errorf("tag on a side-branch commit: %v", err)
+	}
+	git("tag", "-d", "v0.5.0")
 	// The verified commit being the tagged one: nothing has merged since.
 	same := runs(runJSON("8", "success", "schedule", "main", git("rev-parse", "v0.1.0")))
 	if _, err := PlanRelease(same.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "nothing has merged") {
