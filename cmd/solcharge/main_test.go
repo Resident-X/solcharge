@@ -51,6 +51,18 @@ func TestValidateCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, c := range []struct{ set, want string }{{"250ms", "is 250ms"}, {"0s", "is 0s"}} {
+		d := t.TempDir()
+		p := filepath.Join(d, "site.yaml")
+		cfg := string(b) + "\ntuning:\n  recording_reorder_window: " + c.set + "\n"
+		if err := os.WriteFile(p, []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var o, e bytes.Buffer
+		if code := run([]string{"validate", p}, &o, &e); code != exitOK || !strings.Contains(o.String(), "tuning.recording_reorder_window "+c.want) {
+			t.Errorf("window %s: exit %d, output %q does not state it", c.set, code, o.String()+e.String())
+		}
+	}
 	broken := strings.Replace(string(b), "  hard_limit_a: 63\n", "  hard_limt_a: 63\n", 1)
 	broken = strings.Replace(broken, "    freshness: 60s\n", "    freshness: 0s\n", 1)
 	broken = strings.Replace(broken, "    type: ocpp-charger\n", "    type: ocpp-charger\n    type: ocpp-charger\n", 1)

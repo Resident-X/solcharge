@@ -822,3 +822,76 @@ func TestRecorderHoldIsBoundedByTheQueue(t *testing.T) {
 	}
 	r.Close() // a full writer queue drops as it always did; holding adds no drop
 }
+
+// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1, .C2: the boundary tracks the
+// configured window, also when the late reading arrives behind several lines
+// already held: exactly the window is kept, a nanosecond past it is dropped,
+// counted and reported once.
+func TestRecorderWindowBoundaryTracksTheConfiguredValueBehindHeldLines(t *testing.T) {
+	for _, w := range []time.Duration{100 * time.Millisecond, time.Second} {
+		for _, c := range []struct {
+			name string
+			late time.Duration
+			kept bool
+		}{
+			{"exactly the window", w, true},
+			{"a nanosecond past the window", w + time.Nanosecond, false},
+		} {
+			t.Run(w.String()+" "+c.name, func(t *testing.T) {
+				dir := t.TempDir()
+				r, l := newWindowRec(t, dir, w)
+				t0 := local(5, 12, 0, 0)
+				newest := t0.Add(10 * time.Second)
+				r.Observe(obs(rd(1, t0)))
+				r.Observe(obs(rd(2, newest)))
+				r.Observe(obs(site.Reading{}, draw("a", rd(3, newest.Add(-w/2)))))
+				r.Observe(obs(site.Reading{}, draw("b", rd(4, newest.Add(-w/4)))))
+				r.Observe(obs(site.Reading{}, draw("ev", rd(7, newest.Add(-c.late)))))
+				r.Close()
+				var draws int
+				for _, m := range measurements(t, dir) { // the reader refuses a recording that goes backwards
+					if m.Name == "ev" {
+						draws++
+					}
+				}
+				if c.kept {
+					if draws != 1 || r.Dropped() != 0 {
+						t.Errorf("draws %d dropped %d, want kept and none dropped", draws, r.Dropped())
+					}
+					return
+				}
+				if draws != 0 || r.Dropped() != 1 || strings.Count(l.String(), "dropped") != 1 {
+					t.Errorf("draws %d dropped %d log %q, want dropped, counted and reported once", draws, r.Dropped(), l.String())
+				}
+			})
+		}
+	}
+}
+
+// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1: once the queue-cap early release
+// has written lines past a time, a reading inside the window but older than
+// those is dropped, counted and reported once, and the file stays in order.
+func TestRecorderDropsAReadingOlderThanWhatAnEarlyReleaseWrote(t *testing.T) {
+	dir := t.TempDir()
+	r, l := newWindowRec(t, dir, time.Hour)
+	t0 := local(5, 12, 0, 0)
+	r.Observe(obs(rd(0, t0)))
+	for i := 1; i <= QueueLen+10; i++ {
+		r.Observe(obs(rd(float64(i), t0.Add(time.Duration(i)*time.Millisecond))))
+	}
+	r.Observe(obs(site.Reading{}, draw("ev", rd(7, t0.Add(5*time.Millisecond)))))
+	r.Close()
+	if r.Dropped() != 1 || strings.Count(l.String(), "dropped") != 1 {
+		t.Errorf("dropped %d log %q, want the old reading dropped, counted and reported once", r.Dropped(), l.String())
+	}
+	var prev time.Time
+	for _, m := range measurements(t, dir) {
+		if m.Name == "ev" {
+			t.Error("the reading older than the written watermark was recorded")
+		}
+		if m.Received.Before(prev) {
+			t.Errorf("receive times go backwards at %v", m.Received)
+		}
+		prev = m.Received
+	}
+}
