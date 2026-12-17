@@ -674,8 +674,13 @@ func TestLowerRankedAbsorbersTogetherNeverExceedTheSpareSurplus(t *testing.T) {
 		a.CmdW, a.DrawW, b.CmdW, b.DrawW = 1400, 1400, 1400, 1400
 		for _, w := range []float64{2800, 3000, 4000, 5600, 6000, 9000, 14000} {
 			r, _ := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: w, OK: true}, []allocate.Load{hi, a, b})
-			if sum := r.Grants[1].CeilW + r.Grants[2].CeilW; sum > w+1e-6 {
+			sum := r.Grants[1].CeilW + r.Grants[2].CeilW
+			if sum > w+1e-6 {
 				t.Errorf("group %v pool %v W: absorbers may draw %v W together, above the spare surplus", group, w, sum)
+			}
+			// Positive: a rise above what they draw is taken up, not held back.
+			if held := a.CmdW + b.CmdW; w > held && sum <= held {
+				t.Errorf("group %v pool %v W: absorbers may draw %v W together, want the rise above their %v W taken up", group, w, sum, held)
 			}
 		}
 	}
