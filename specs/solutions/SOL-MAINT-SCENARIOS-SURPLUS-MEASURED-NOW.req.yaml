@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 3d282eeca0de1397bcc381f103f7f8b9516389be354c888232d4e03913fbc994
+  gating_profile: ""
