@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: OBL-OBJECTIVE-001.C5
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5-brief-reviewer
+  fingerprint: 80682320bdc971f502471762266e477a6abd8026953d83f26ead1537e734f54e
+  gating_profile: ""
