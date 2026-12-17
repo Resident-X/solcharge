@@ -2,6 +2,7 @@ package commission
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -15,6 +16,7 @@ import (
 // tightening direction. Until the device reports its identity the load is
 // uncovered (REQ-COMMISSIONING-VALIDITY-001.C2).
 type Coverage struct {
+	mu      sync.RWMutex
 	sec     Section
 	entries map[string]Entry
 	types   map[string]string
@@ -32,7 +34,9 @@ func NewCoverage(inst *config.Installation, sec Section) *Coverage {
 // Covers is whether the named load's current device and configuration are
 // covered by a pass, and why not where they are not.
 func (c *Coverage) Covers(name string, rep load.Report) (bool, string) {
+	c.mu.RLock()
 	r, ok := c.sec.Loads[name]
+	c.mu.RUnlock()
 	switch {
 	case !ok:
 		return false, "it has not been commissioned"
@@ -53,6 +57,24 @@ func (c *Coverage) Covers(name string, rep load.Report) (bool, string) {
 		return false, "its device is not the one that was commissioned"
 	}
 	return true, ""
+}
+
+// Record takes the latest check of the named load in place of the one before,
+// so the load is covered from the next decision only if this check passed, and
+// gives the whole section as it now stands, for the state record
+// (REQ-COMMISSIONING-VALIDITY-001.C1).
+func (c *Coverage) Record(name string, r Record) Section {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sec.Loads == nil {
+		c.sec.Loads = map[string]Record{}
+	}
+	c.sec.Loads[name] = r
+	out := Section{Loads: make(map[string]Record, len(c.sec.Loads))}
+	for k, v := range c.sec.Loads {
+		out.Loads[k] = v
+	}
+	return out
 }
 
 // Read reads the commissioning section from the state file in dir. A missing,

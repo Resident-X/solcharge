@@ -150,3 +150,32 @@ func TestPassOfAnotherDeviceTypeDoesNotCover(t *testing.T) {
 		})
 	}
 }
+
+// REQ-COMMISSIONING-VALIDITY-001.C1, REQ-COMMISSIONING-CHECK-001.C3: a check
+// taken as the system runs covers the load from then only if it passed, a later
+// failed check (one a caller abandoned, say) withdraws the cover the earlier
+// pass gave, and the section handed back for the state record holds every
+// load's latest check.
+func TestCoverageTakesEachCheckAsTheSystemRuns(t *testing.T) {
+	const who = "Acme / Wallbox 7 / S-1"
+	inst := parseEdited(t)
+	cov := commission.NewCoverage(inst, commission.Section{Loads: map[string]commission.Record{}})
+	rep := load.Report{Identity: who}
+	if ok, _ := cov.Covers("charger", rep); ok {
+		t.Fatal("a load with no check is covered")
+	}
+	rec := commission.Record{Passed: true, DeviceType: "ocpp-charger", Identity: who, Entry: commission.EntryOf(inst.Loads()[0])}
+	sec := cov.Record("charger", rec)
+	if ok, why := cov.Covers("charger", rep); !ok || !sec.Loads["charger"].Passed {
+		t.Errorf("a passed check does not cover the load: %q", why)
+	}
+	rec.Passed = false
+	rec.Findings = []commission.Finding{{Kind: commission.KindInterrupted}}
+	sec = cov.Record("charger", rec)
+	if ok, why := cov.Covers("charger", rep); ok || why != "its latest commissioning check did not pass" {
+		t.Errorf("a failed later check leaves the load covered: %v %q", ok, why)
+	}
+	if sec.Loads["charger"].Passed || len(sec.Loads["charger"].Findings) != 1 {
+		t.Errorf("the section for the state record does not hold the failure: %+v", sec.Loads["charger"])
+	}
+}

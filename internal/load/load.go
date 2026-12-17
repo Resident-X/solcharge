@@ -375,6 +375,8 @@ type Interface struct {
 
 	mu   sync.Mutex // one pass at a time: every path's commands pass in turn
 	gate []gateState
+	// claimed is, for each load, whether a commissioning check holds it; under mu.
+	claimed []bool
 
 	// learned are, by load, the on draws the control loop has learned for
 	// on/off loads, which the decision core and this gate both read the
@@ -511,6 +513,7 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 		}
 	}
 	f.gate = make([]gateState, len(f.drv))
+	f.claimed = make([]bool, len(f.drv))
 	return Paths{Control: &Path{Interface: f}, Commissioning: &Path{Interface: f, commissioning: true}}, nil
 }
 
@@ -676,3 +679,46 @@ func (f *Interface) Zone() *time.Location { return f.inst.Site().Zone }
 // stall and its timers use the same value (REQ-DECISION-TIMING-001,
 // DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 func (f *Interface) DecisionBound() time.Duration { return f.inst.Tuning().DecisionBound }
+
+// ErrUnderCommissioning is the error for a claim of a load a check already
+// holds.
+var ErrUnderCommissioning = errors.New("the load is already under a commissioning check")
+
+// Claim holds the named load for a commissioning check: from then the gate
+// passes the control path nothing for it, and only this handle commands it,
+// within the same limits as any command, until the returned release is called
+// (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM). It is reachable only
+// through the commissioning handle, and a load already held is refused
+// ([ErrUnderCommissioning]). The release is safe to call more than once.
+func (h *Path) Claim(name string) (func(), error) {
+	if !h.commissioning {
+		return nil, ErrNotCommissioning
+	}
+	f := h.Interface
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.byKey[name]
+	if !ok {
+		return nil, fmt.Errorf("no load %s", name)
+	}
+	if f.claimed[i] {
+		return nil, ErrUnderCommissioning
+	}
+	f.claimed[i] = true
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			f.mu.Lock()
+			f.claimed[i] = false
+			f.mu.Unlock()
+		})
+	}, nil
+}
+
+// Claimed reports whether a commissioning check holds the named load.
+func (f *Interface) Claimed(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.byKey[name]
+	return ok && f.claimed[i]
+}
