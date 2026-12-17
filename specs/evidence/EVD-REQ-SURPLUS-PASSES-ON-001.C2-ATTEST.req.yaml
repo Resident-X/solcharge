@@ -1,0 +1,30 @@
+id: EVD-REQ-SURPLUS-PASSES-ON-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-SURPLUS-PASSES-ON-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-17T08:26:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SURPLUS-PASSES-ON-001.C2","synthesised_at":"2026-12-17T08:26:59.452614Z","entries":[{"input_id":"SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"99e4664e3032e2915219f0ac81383e3996d00660"},{"input_id":"SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7ae8ba3e6faf11e098d134f7e87b87d161b6bd3"},{"input_id":"SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5ef137bb8c36928913e253d108fb17ae68e0c98"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SURPLUS-PASSES-ON-001.C2.
+
+  Final-state intent: surplus a higher-ranked demand cannot take, because its target is reached, its load is idle or at its maximum, or a device protection holds it, goes to the next-ranked demand.
+
+  Composition: SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM, SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD, SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN, SOL-MULTI-LOAD-ALLOCATOR and TSK-MULTI-LOAD-CONTROL, all satisfied.
+
+  Intent fit: each cause is proven through the decision boundary in virtual time (surplus and requests in, received commands and reasons out) with a positive, a near-miss and a boundary case, in internal/reqscenario. Target reached: req_surplus_passes_on_test.go::TestSurplusPassesOnWhenTheHigherRankedTargetIsReached (held at the last decision below the target, released at the first decision that counts it reached, started after its own start time). At its maximum: req_surplus_passes_on_test.go::TestSurplusPassesOnBeyondTheHigherRankedLoadsMaximum (one step under the first load's maximum plus the second's start need: not started; exactly at it: starts; beyond: runs on what lies beyond the maximum). Idle: req_priority_order_test.go::TestSurplusAtTheStartNeedStartsTheHigherRankedLoadAndOneWattShortStartsNothing. Device protection: req_priority_order_test.go::TestAHigherRankedLoadHeldByAProtectionReservesNothing. A blind refute pass read these tests against the code, ran them, and returned attest.
+
+  Acknowledged scope boundary: the protection exercised is the minimum-off hold; idle is shown as off and under its start need; the rigs have two loads, so "next-ranked" among three or more rests on the allocator's own tests; the target boundary is the decision at which the program counts the target reached.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

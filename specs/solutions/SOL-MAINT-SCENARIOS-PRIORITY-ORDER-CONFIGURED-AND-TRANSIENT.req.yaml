@@ -1,0 +1,23 @@
+id: SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT
+type: deliverable
+category: solution
+title: The configured priority order, a one-off request's rank and the transient exception are proven by scenarios
+status: active
+version: 1
+text: |
+  Proves, from the outside, the parts of "over sustained periods, surplus is shared in the configured priority order" that no scenario yet carries. The sustained give-way rule is proven for one fixed ranking, with the give-way time as its boundary; three parts rest only on allocator unit tests or on no test at all.
+
+  Found when the attestation of that criterion was judged at the close of the target-reached and at-maximum scenarios: a blind refute pass found the criterion insufficient, so it stays unattested until this is built.
+
+  Placement: extend the existing requirement-scenario harness and its two-load rig; no new seam. A part the harness cannot yet drive from its inputs (for example a one-off request that takes a rank among demands, if the rig has no such request) is a premise question for this leaf's readiness pass, not a reason to set state past the decision boundary. The readiness pass also confirms each part is still unproven before it is built, since other scenario work lands in parallel. If proving a part shows the shipped program does not follow the configured order, that defect is fixed here.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: OBL-OBJECTIVE-001.C5
+    type: targets
