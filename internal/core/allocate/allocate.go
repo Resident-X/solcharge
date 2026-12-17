@@ -146,6 +146,11 @@ type Config struct {
 // been above the ceiling a higher-ranked demand needs it to give way to.
 type State struct {
 	Since map[string]time.Time
+	// Lowered is the level a give-way took each running load to at the last
+	// decision: the next decision's reading may pair a site measurement from
+	// before that drop with the load's draw after it, so it understates the
+	// surplus for one decision.
+	Lowered map[string]float64
 }
 
 // Pool is the surplus the loads share: the loads' measured draw less the grid
@@ -160,7 +165,7 @@ type Pool struct {
 func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Result, State) {
 	n := len(loads)
 	res := Result{Grants: make([]Grant, n)}
-	next := State{Since: map[string]time.Time{}}
+	next := State{Since: map[string]time.Time{}, Lowered: map[string]float64{}}
 	for i, l := range loads {
 		res.Grants[i] = Grant{CeilW: math.Max(l.GuaranteedW, 0), Rank: l.Rank, Group: l.Group}
 	}
@@ -285,6 +290,7 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 // giveWay holds a load above its ceiling to it only for a higher-ranked demand
 // that wants more, and only once that has persisted; next carries the times.
 func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
+	alt := pendingCeilings(cfg, st, now, pool, loads, order, grants)
 	for i, l := range loads {
 		g := &grants[i]
 		if !(g.CeilW < l.CmdW) || l.CannotReduce {
@@ -293,14 +299,7 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			delete(next.Since, l.Name)
 			continue
 		}
-		wanted := ""
-		for _, j := range order {
-			o := loads[j]
-			if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW {
-				wanted = o.Name
-				break
-			}
-		}
+		wanted := wantedBy(loads, order, grants, l)
 		if wanted == "" {
 			g.CeilW = l.CmdW // nothing above it needs the surplus: its own control judges it
 			delete(next.Since, l.Name)
@@ -320,8 +319,19 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			// never takes more than the surplus that is spare; since, the
 			// waiting demands' grants and their start-need judgement are as
 			// they were.
-			alt := absorbed(loads, order, grants, l, pool)
-			g.CeilW, g.Wait, g.Why = math.Max(alt.CeilW, l.CmdW), alt.Wait, alt.Why
+			g.CeilW, g.Wait, g.Why = alt[i].CeilW, alt[i].Wait, alt[i].Why
+		}
+		if now.Sub(since) >= cfg.GiveWay && g.CeilW < l.CmdW {
+			// Given way. The decision after a give-way drop is held at the level
+			// it took the load to rather than judged on a pairing that may
+			// straddle the drop, so a load absorbing a rise ends where it would
+			// have without absorbing (REQ-GIVE-WAY-001.C2,
+			// DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS); import is cut separately.
+			if c, ok := st.Lowered[l.Name]; ok && c == l.CmdW {
+				g.CeilW = l.CmdW
+			} else if g.CeilW > 0 {
+				next.Lowered[l.Name] = g.CeilW
+			}
 		}
 		why := "waiting for " + l.Name + " to give way"
 		if now.Sub(since) < cfg.GiveWay {
@@ -337,14 +347,50 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 	}
 }
 
-// absorbed is load l's grant were the higher-ranked demands that wait to start
-// from off (they draw nothing, so nothing is counted twice; a higher-ranked load
-// that runs keeps its raise ahead of l) not taking spare: they are counted at their measured draw, as house
-// load is, so nothing beyond the spare surplus is given.
-func absorbed(loads []Load, order []int, grants []Grant, l Load, pool Pool) Grant {
+// wantedBy names the first higher-ranked load that wants more than it draws.
+func wantedBy(loads []Load, order []int, grants []Grant, l Load) string {
+	for _, j := range order {
+		o := loads[j]
+		if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW {
+			return o.Name
+		}
+	}
+	return ""
+}
+
+// pendingCeilings is, for each load whose give-way is pending (a higher-ranked
+// demand waits and the surplus has not persisted for the give-way time), what
+// that load gets were the higher-ranked demands that wait to start from off not
+// taking spare: they draw nothing, so nothing is counted twice, and a
+// higher-ranked load that runs keeps its raise ahead of the others. It is one
+// allocation over all the loads, so the pending loads share the spare surplus
+// by rank. A pending load that the allocation would lower keeps its level, and
+// the rises give back what those keep, lowest rank first, so together the
+// pending loads never take more than the spare surplus
+// (DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS). Other entries are zero.
+func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant) []Grant {
+	var pend []int
+	below := 0
+	for i, l := range loads {
+		if !(grants[i].CeilW < l.CmdW) || l.CannotReduce || wantedBy(loads, order, grants, l) == "" {
+			continue
+		}
+		since, ok := st.Since[l.Name]
+		if !ok {
+			since = now
+		}
+		if now.Sub(since) >= cfg.GiveWay {
+			continue
+		}
+		pend = append(pend, i)
+		below = max(below, l.Rank)
+	}
+	if len(pend) == 0 {
+		return make([]Grant, len(loads))
+	}
 	alt := slicesCloneLoads(loads)
 	for j, o := range loads {
-		if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW && !o.running() {
+		if o.Rank < below && o.TakesSpare && grants[j].CeilW > o.CmdW && !o.running() {
 			alt[j].TakesSpare = false
 		}
 	}
@@ -355,12 +401,24 @@ func absorbed(loads []Load, order []int, grants []Grant, l Load, pool Pool) Gran
 	rem := unclaimedSurplus(alt, pool)
 	covered := claimGuaranteed(alt, order, &rem)
 	grantSpare(alt, order, covered, &rem, ag)
-	for i := range loads {
-		if loads[i].Name == l.Name {
-			return ag[i]
+	kept := 0.0
+	for _, i := range pend {
+		if ag[i].CeilW < loads[i].CmdW {
+			kept += loads[i].CmdW - ag[i].CeilW
+			ag[i].CeilW = loads[i].CmdW
 		}
 	}
-	return Grant{}
+	for k := len(order) - 1; k >= 0 && kept > 0; k-- {
+		i := order[k]
+		for _, p := range pend {
+			if p == i && ag[i].CeilW > loads[i].CmdW {
+				give := math.Min(kept, ag[i].CeilW-loads[i].CmdW)
+				ag[i].CeilW -= give
+				kept -= give
+			}
+		}
+	}
+	return ag
 }
 
 // waitFor names what holds load i below its maximum: another load's

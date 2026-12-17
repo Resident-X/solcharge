@@ -660,3 +660,56 @@ func TestAbsorbingDoesNotChangeALoadWithNothingWaitingOrThatCannotReduce(t *test
 		t.Errorf("a load that cannot be lowered is waited for: %q", r.Grants[1].Why)
 	}
 }
+
+// DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS: with several lower-ranked loads behind one
+// waiting off load, what they may draw together never exceeds the spare surplus.
+func TestLowerRankedAbsorbersTogetherNeverExceedTheSpareSurplus(t *testing.T) {
+	cfg := allocate.Config{GiveWay: giveWay}
+	for _, group := range []bool{false, true} {
+		hi, a, b := ev("hi", 1), ev("a", 2), ev("b", 3)
+		if group {
+			a.Group, b.Group, a.Weight, b.Weight = "g", "g", 1, 1
+			b.Rank = 2
+		}
+		a.CmdW, a.DrawW, b.CmdW, b.DrawW = 1400, 1400, 1400, 1400
+		for _, w := range []float64{2800, 3000, 4000, 5600, 6000, 9000, 14000} {
+			r, _ := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: w, OK: true}, []allocate.Load{hi, a, b})
+			if sum := r.Grants[1].CeilW + r.Grants[2].CeilW; sum > w+1e-6 {
+				t.Errorf("group %v pool %v W: absorbers may draw %v W together, above the spare surplus", group, w, sum)
+			}
+		}
+	}
+}
+
+// A higher-ranked load that runs takes a rise itself: with its draw stale or
+// unmeasured (command above zero, draw zero) the lower load keeps its level and
+// takes nothing twice.
+func TestAHigherRankedRunningLoadWithAnUnmeasuredDrawLetsTheLowerKeepItsLevel(t *testing.T) {
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	hi.CmdW, hi.DrawW = 2000, 0
+	lo.CmdW, lo.DrawW = 1400, 1400
+	r, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay}, allocate.State{}, t0, allocate.Pool{W: 6000, OK: true}, []allocate.Load{hi, lo})
+	ceil(t, r, 1, 1400)
+}
+
+// REQ-GIVE-WAY-001.C2: the decision after a give-way drop is held at the level the
+// drop took the load to, though the pairing straddles the drop and reads low; it
+// is judged on the decision after that.
+func TestTheDecisionAfterAGiveWayDropIsHeldAtTheDroppedLevel(t *testing.T) {
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	hi.MaxW = 1400
+	lo.CmdW, lo.DrawW = 2800, 2800
+	cfg := allocate.Config{GiveWay: giveWay}
+	_, st := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 3100, OK: true}, []allocate.Load{hi, lo})
+	at := t0.Add(giveWay)
+	r, st := allocate.Allocate(cfg, st, at, allocate.Pool{W: 3100, OK: true}, []allocate.Load{hi, lo})
+	dropped := r.Grants[1].CeilW
+	if dropped <= 0 || dropped >= 2800 {
+		t.Fatalf("the give-way took the load to %v W, want it lowered but running", dropped)
+	}
+	lo.CmdW, lo.DrawW = dropped, dropped
+	r, st = allocate.Allocate(cfg, st, at.Add(time.Second), allocate.Pool{W: 1500, OK: true}, []allocate.Load{hi, lo})
+	ceil(t, r, 1, dropped) // near-miss: the low reading is not yet acted on
+	r, _ = allocate.Allocate(cfg, st, at.Add(2*time.Second), allocate.Pool{W: 1500, OK: true}, []allocate.Load{hi, lo})
+	ceil(t, r, 1, 0) // boundary: a second low reading stops it
+}
