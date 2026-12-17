@@ -1,0 +1,21 @@
+id: EVD-SOL-ONBOARD-PROFILE-ADAPTER-C5-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-PROFILE-ADAPTER.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T00:07:53.685748Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/profile_adapter_test.go::TestADifferentReportedIdentityWithdrawsThePassOfThatLoadOnly,TestCoverageNamesAnIdentityThatIsNotTheCommissionedOne,TestAProfileWithoutAnIdentityRoleReportsItsNameWithTheBaseTopic,TestALoadWithNoLiveMessageSinceTheEstablishmentIsUncovered,TestAnIdentityRoleHeardOnlyAsAReplayLeavesTheLoadUncovered
+    - internal/config/identity_role_test.go::TestIdentityRoleIsParsedCheckedAndOptional
+    - internal/config/schema_test.go::TestSchemasAdmitExactlyTheKeysTheReaderAccepts
+    - internal/binding/binding_test.go::TestTextAndStateAreLocatedLikeAMeasurement
+    - internal/profiledev/identity_test.go::TestAnIdentityIsNeverCarriedAcrossAnEstablishment,TestAnUnreadableFreshIdentityClearsTheHeldOne
+  artifact_version: 9669373c29c99509ecbdcc31b6865951acba4f98
+attested_by: crun-f3c37d3d423bc882
+links:
+  - target: SOL-ONBOARD-PROFILE-ADAPTER.C5
+    type: satisfies

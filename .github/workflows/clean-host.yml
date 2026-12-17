@@ -39,6 +39,7 @@ on:
       - internal/loop/*
       - internal/ocpp/*
       - internal/ocpp/ocppj/*
+      - internal/profiledev/*
       - internal/realdays/*
       - internal/recorder/*
       - internal/simcp/*

@@ -125,3 +125,70 @@ func stamp(obj map[string]any) time.Time {
 	}
 	return time.Time{}
 }
+
+// Text is the text one message carries under field: the whole payload where
+// field is empty (a JSON string is unquoted), else the text or number at the
+// dotted path into the payload's nested objects. It is how a value that
+// labels rather than measures, such as a device's identity, is read through
+// the same location rules as a measurement (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+// Empty text, an absent field, and a value that is neither text nor a number
+// give no text.
+func Text(field string, payload []byte) (string, bool) {
+	payload = bytes.TrimSpace(payload)
+	if field == "" {
+		var s string
+		if json.Unmarshal(payload, &s) == nil {
+			s = strings.TrimSpace(s)
+			return s, s != ""
+		}
+		s = string(payload)
+		return s, s != ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	dec.UseNumber()
+	var obj map[string]any
+	if dec.Decode(&obj) != nil {
+		return "", false
+	}
+	path := strings.Split(field, ".")
+	for _, k := range path[:len(path)-1] {
+		next, isObj := obj[k].(map[string]any)
+		if !isObj {
+			return "", false
+		}
+		obj = next
+	}
+	switch t := obj[path[len(path)-1]].(type) {
+	case string:
+		t = strings.TrimSpace(t)
+		return t, t != ""
+	case json.Number:
+		return t.String(), true
+	}
+	return "", false
+}
+
+// State is the payload value a message carries under field, as the text a
+// profile's state role maps to a meaning: the same location rules as [Text],
+// with a JSON boolean at the field given as true or false.
+func State(field string, payload []byte) (string, bool) {
+	if s, ok := Text(field, payload); ok || field == "" {
+		return s, ok
+	}
+	var obj map[string]any
+	if json.Unmarshal(bytes.TrimSpace(payload), &obj) != nil {
+		return "", false
+	}
+	path := strings.Split(field, ".")
+	for _, k := range path[:len(path)-1] {
+		next, isObj := obj[k].(map[string]any)
+		if !isObj {
+			return "", false
+		}
+		obj = next
+	}
+	if b, ok := obj[path[len(path)-1]].(bool); ok {
+		return strconv.FormatBool(b), true
+	}
+	return "", false
+}

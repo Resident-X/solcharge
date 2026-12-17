@@ -89,6 +89,24 @@ and refuses all of it on any one. A device that reports progress towards a targe
 stated in the load's entry as `progress_rate` (a `min_per_hour` and a `max_per_hour`, above 0 and the first below the
 second, in the progress unit the profile declares); it has no default.
 
+A profile may also give an `identity` role: the topic (and field) where the device reports its own serial or
+identifier. A commissioning pass is for the device that earned it, so a different value there withdraws the pass. A
+device is never required to publish one: without the role, the load's identity is the profile's name with its base
+topic, reported once a live message has arrived, and a unit swapped for another of the same type behind the same
+topics is then not noticed; the fail-safe confirmed again on every link and the hard limits remain the safeguards.
+Editing a profile is a change to every load that selects it: an edit that only tightens its declaration (a lower
+maximum, a higher minimum, a shorter fail-safe time, a lower fail-safe level, longer protections) keeps the passes, and
+any other edit withdraws them until each load is commissioned again.
+
+At run time a device on the broker must publish its state, its own draw and, to be controlled above its floor, its
+fail-safe state, on its own, not only as retained messages: a message the broker marks retained or redelivered is never
+acted on. Each time the system's broker connection is made, the device's availability goes unavailable and then
+available, the device stops reporting for the configured loss bound and then reports again, or it reports its
+fail-safe not armed, the load's link starts afresh: the fail-safe refresh is sent again, the load is held at no more
+than its floor (off, for an on/off load) until an armed report follows the refresh, and the device's state is read
+again. A value the profile locates that is absent, of the wrong type, unmapped, or outside its plausible range is
+treated as missing and named in the log with the load, the role and the topic.
+
 `schema/solcharge.schema.json` and `schema/device-profile.schema.json` are JSON Schemas of the configuration and of
 the profile format, for an editor, a configuration interface or an assistant that holds only the release to check what
 it writes. They state the shape of each item and the sections and items that must be there; the validate command is the authority,

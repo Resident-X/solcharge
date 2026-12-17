@@ -1,0 +1,12 @@
+id: SOL-ONBOARD-PROFILE-ADAPTER.C5
+type: criterion
+title: A profile load reports a device identity that a swapped unit changes where the device reports one
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A profile load reports a device identity so its commissioning pass can cover it: the value its profile's optional identity role reports when the profile declares one, so a different reported value withdraws the pass, and otherwise the profile's name with the load's base topic, reported only once a fresh message that is not a replay has arrived since the current establishment began. Until an identity is reported the load is uncovered, as for any load. The identity role is parsed, checked and published in the profile schema like the other roles, and a profile without it stays valid. Positive (a changed reported identity withdraws the pass), near-miss (the same identity, or an unchanged fallback identity, keeps it) and boundary (no message since the establishment began leaves the load uncovered; two loads sharing one profile at different base topics are covered and withdrawn independently) cases, through the control mode started on a state record holding passes. Out of scope: running the check again, which commissioning does.
+links:
+  - target: SOL-ONBOARD-PROFILE-ADAPTER
+    type: criterion-of

@@ -3,9 +3,13 @@ type: deliverable
 category: solution
 title: One built-in adapter reads and commands a broker device through its profile behind the load interface, and confirms it on every link establishment
 status: active
-version: 1
+version: 3
 text: |
   A load bound to a device profile is read and commanded through one built-in adapter that uses the shared value-binding mechanism for every role and sits behind the one load interface and command gate; a value that is absent or cannot be interpreted is missing and holds the load at its floor, every interruption of the device's link is a new establishment that must confirm the load and its fail-safe again before anything above the floor, and a load's commissioning pass covers the profile it selects, so an edit to the profile that does more than tighten its declaration withdraws the pass.
+
+  Where it lands: one new adapter package implements the load interface and the refresh capability, reading numeric roles through the shared value binding (the config's role converts to a binding) and mapping state roles through each role's state meanings; the program's driver selection chooses it when a load names a profile, its topics join the broker link's subscriptions and its messages go through the one intake, and a connection of the broker link starts a new establishment for every profile load. The load's report gains a progress reading, and the commissioning entry gains the selected profile's parsed content so that a change is judged by what the profile says, with a direction-aware comparison for what counts as tightening: a lower maximum, a higher minimum or floor, a shorter fail-safe time, a lower fail-safe level and longer protections tighten; any change to response time, resolution, reports, roles or units does not. The profile format gains the optional identity role (parsed, checked and published in the schema with the other roles). A load's own draw block keeps its freshness and plausible range even where the device reports its own draw. Rejected: a broker connection of its own for the adapter (it splits the one intake and doubles client identities and wills); feeding the device's draw through the site measurement link (it splits the load's report across two sources); fingerprinting the profile file's bytes (an edit to a comment must keep the pass); requiring every device to publish an identity.
+
+  Settled for the build: the adapter is wired to the broker link in the control and commissioning modes through one helper that adds its topics, routes its messages through the one intake and starts a new establishment on every connection of the link, so the simulation slice reuses it; the simulation view's own link is that slice's. Plausible ranges: measured draw uses the load's own draw block, voltage the variant's range, and cumulative energy and progress have only the absent, wrong-type or unmapped test at run time (the rate of progress is a commissioning check, not a run-time missing rule). A missing state or own draw is reported as unreadable with a cause naming the load, role and topic; a missing fail-safe role leaves the fail-safe unconfirmed. The direction-aware tightening comparison replaces the equality the pass entry uses for the declaration, so it applies to compiled device types too, as the validity requirement says. Each establishment gets a strictly later link time even when two fall in the same instant. The progress reading added to the load's report has no consumer in this solution; the home-automation display of it belongs to other work.
 links:
   - target: TSK-DEVICE-ONBOARDING.C1
     type: derives-from
@@ -49,6 +53,10 @@ links:
     type: depends-on
   - target: REQ-COMMISSIONING-VALIDITY-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: 06cd5db966ddca018579296fcecb10f204a2e3e707a0ce7abdce401a6c26b015
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROFILE-ADAPTER.C2
     class: new-condition
