@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: demonstration
 text: |
-  A release started on the public repository publishes the archived release directory, including the licence, with a checksum file and a build provenance attestation that verifies against the archive. Out of scope: signing with a maintainer key and publishing to any package registry.
+  A release started on the public repository publishes the archived release directory, including the licence, with a checksum file and a build provenance attestation that verifies against the archive; started from any ref other than main, it refuses before publishing anything. Out of scope: signing with a maintainer key and publishing to any package registry.
 links:
   - target: SOL-RELEASE-ON-DEMAND
     type: criterion-of
