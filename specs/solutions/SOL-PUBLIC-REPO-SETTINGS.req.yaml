@@ -37,3 +37,7 @@ links:
     type: targets
   - target: DEC-MERGE-COMMITS-ONLY
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer (run crun-c3e7cc1ac9c2c323)
+  fingerprint: 2583ddc648562da13a203dbe9bf9fa7ce9bf737934fde56bd793dc202faa0bf4
+  gating_profile: ""
