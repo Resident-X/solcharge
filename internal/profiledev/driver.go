@@ -28,9 +28,9 @@ var (
 )
 
 // The roles that are read from a topic: the declaration's own states and
-// measurements, the progress and the identity.
+// measurements, the progress, the identity and the optional satisfied state.
 var (
-	stateRoleNames   = []string{"run_state", "availability", "fault", "fail_safe_armed"}
+	stateRoleNames   = []string{"run_state", "availability", "fault", "fail_safe_armed", "satisfied"}
 	numericRoleNames = []string{"draw", "voltage", "energy", "progress"}
 )
 
@@ -460,6 +460,11 @@ func (d *Driver) fillReadings(r *load.Report) {
 	if h := d.vals["fault"]; h != nil {
 		r.Fault = h.ok && h.meaning == "faulted"
 	}
+	// Only a report that was read on this establishment, and can be
+	// interpreted now, says the load is satisfied (REQ-SELF-STOPPED-LOAD-001.C1).
+	if h := d.vals["satisfied"]; h != nil {
+		r.Satisfied = h.ok && h.meaning == "satisfied"
+	}
 	if h := d.vals["run_state"]; h != nil && h.ok && !unknown {
 		r.RunState = protect.Stopped
 		if h.meaning == "running" {
@@ -476,7 +481,9 @@ func (d *Driver) conditions(now time.Time) []load.Condition {
 			cs = append(cs, load.Condition{Kind: load.Unreadable, Cause: d.cause(role, h.why)})
 		}
 	}
-	for _, role := range []string{"voltage", "energy", "progress"} {
+	// A satisfied report that cannot be read is missing and reported, and does
+	// not hold the load (REQ-DEVICE-PROFILE-001.C5).
+	for _, role := range []string{"voltage", "energy", "progress", "satisfied"} {
 		if h := d.vals[role]; h != nil && h.arrived && !h.ok && h.why != "" && !strings.HasPrefix(h.why, "no value has arrived") {
 			cs = append(cs, load.Condition{Kind: load.MissingValue, Cause: d.cause(role, h.why)})
 		}

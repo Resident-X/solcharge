@@ -443,6 +443,35 @@
             "payload"
           ]
         },
+        "satisfied": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            },
+            "states": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "enum": [
+                  "satisfied",
+                  "in-need"
+                ]
+              }
+            }
+          },
+          "required": [
+            "topic",
+            "states"
+          ]
+        },
         "identity": {
           "type": "object",
           "additionalProperties": false,
