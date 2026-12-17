@@ -46,14 +46,14 @@ interfaces:
   - commissioning check result record in the state file
   - commission command report
   - installation configuration reader
-  - home-automation commissioning status
+  - the reason the running system reports for a load
 locus:
   - marking: existing
     ref: internal/commission proposals
   - marking: existing
     ref: configuration and profile readers (fingerprint)
   - marking: existing
-    ref: home-automation commissioning status
+    ref: the load's reported reason (loop observation)
   - marking: existing
     ref: docs/STATE.md
 plan_provenance:
