@@ -397,6 +397,18 @@ func (l *Loop) decide() {
 		p.in.Request = l.requests[n]
 		ps = append(ps, p)
 	}
+	// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken while any
+	// other load was mid-change justifies no start or raise, so each load's
+	// decision is given the others as held from earlier ticks.
+	if len(ps) > 1 {
+		for i := range ps {
+			for j := range ps {
+				if i != j {
+					ps[i].in.Others = append(ps[i].in.Others, ps[j].cfg.OtherOf(ps[j].prev))
+				}
+			}
+		}
+	}
 	// The cross-load allocator hands each load what it may draw before the
 	// per-load decisions, and the ledger its rank and group
 	// (DEC-LAYERED-PURE-DECISION-CORE).

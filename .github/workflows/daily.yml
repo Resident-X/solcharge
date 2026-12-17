@@ -5,7 +5,9 @@
 # reads it. A test still running at the configured hard time limit is stopped and named. It runs on the
 # schedule and can be started by hand; either counts for the verdict. The
 # schedule is a tuning value, set by the cron below, off the top of the hour, where GitHub often
-# delays or drops scheduled runs. The tool versions and cache are in the shared checks.yml.
+# delays or drops scheduled runs. It checks out the commit that triggered it (github.sha), never the branch head
+# when the job starts, so the commit a run verified is the commit it tested and a release can take it
+# (DEC-RELEASE-ON-DEMAND-FROM-MAIN). The tool versions and cache are in the shared checks.yml.
 name: daily
 
 on:
@@ -21,6 +23,6 @@ jobs:
     uses: ./.github/workflows/checks.yml
     with:
       task: check:full
-      ref: main
+      ref: ${{ github.sha }}
       platforms: '[{"platform":"linux/amd64","runner":"ubuntu-24.04"},{"platform":"darwin/arm64","runner":"macos-15"}]'
       timeout-minutes: 30

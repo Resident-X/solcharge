@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Given run verdicts where the latest full run of main is green, the release targets the commit that run verified even when newer commits exist; given a latest run that failed, or no run, it refuses with the reason; shown by tests over fixture verdicts, including a green run that is not the newest commit and a failed run newer than a green one. Out of scope: running the full verification, which the daily run already does.
+  Given run verdicts where the latest full run of main is green, the release targets the commit that run verified even when newer commits exist; given a latest run that failed, or no run, it refuses with the reason; shown by tests over fixture verdicts, including a green run that is not the newest commit and a failed run newer than a green one. The commit the run verified is the commit it tested: a test over the full verification workflow shows it checks out the commit that triggered the run, never the branch head when the job starts. Out of scope: running the full verification, which the daily run already does.
 links:
   - target: SOL-RELEASE-ON-DEMAND
     type: criterion-of

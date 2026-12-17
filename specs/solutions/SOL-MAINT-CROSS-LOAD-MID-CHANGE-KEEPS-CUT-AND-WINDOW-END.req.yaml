@@ -1,0 +1,23 @@
+id: SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END
+type: deliverable
+category: solution
+title: Another load's mid-change reading still lets a load be cut, and the window ends at the first response or the end of the response time
+status: active
+version: 1
+text: |
+  Adds the two-load whole-program proof that the attestation of the rule that a mid-change measurement justifies no raise found missing. The wiring already supplies each load with the other loads' state; this leaf only proves the rest of the clause through the running program on the two-load rig in virtual time, and fixes anything the proof shows wrong. Found 2026-12-17 by the attestation refute at the close of the wiring leaf; no existing leaf holds it.
+
+  The proof: (1) while the other load is mid-change, the observing load is still held or cut on import, never blocked from a cut (positive, a near-miss with no import, a boundary at the smallest import and at the end of the other load's response time); (2) the window for another load's change ends at the first measurement showing its response or the end of its response time, whichever comes first, shown with the other load following early and following late.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP
+    type: depends-on

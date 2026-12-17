@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T13:44:44.562429Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_other_load_mid_change_test.go::TestASiteReadingAnotherLoadWasMidChangeAtStartsNoLoad,TestASiteReadingAnotherLoadWasMidChangeAtRaisesNoLoad,TestASingleLoadHasNoOtherLoadToWaitOn
+  artifact_version: 1d98412f307e59abfa1ded3f29237e8288922fa2
+attested_by: crun-4249d0ca547ece4d
+links:
+  - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP.C1
+    type: satisfies

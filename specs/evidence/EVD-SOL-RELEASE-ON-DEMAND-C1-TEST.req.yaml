@@ -1,0 +1,16 @@
+id: EVD-SOL-RELEASE-ON-DEMAND-C1-TEST
+type: evidence
+title: test evidence for SOL-RELEASE-ON-DEMAND.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T13:46:56.31132Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/release_test.go::TestReleaseTakesTheVerifiedCommit,TestFullVerificationChecksOutTheTriggeringCommit
+  artifact_version: 339d48544b62ab4114d742eeeb93e1e893fe5ca9
+attested_by: crun-c876597df56a4c8b
+links:
+  - target: SOL-RELEASE-ON-DEMAND.C1
+    type: satisfies
