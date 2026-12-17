@@ -97,10 +97,14 @@ type Step struct {
 	Followed  bool    `json:"followed"`
 	// LoadChangeW is the change in the load's reported draw across the step
 	// and SiteChangeW the change at the site's grid measurement; SiteAgrees
-	// whether they agree within the configured tolerance.
-	LoadChangeW float64 `json:"load_change_w"`
-	SiteChangeW float64 `json:"site_change_w"`
-	SiteAgrees  bool    `json:"site_agrees"`
+	// whether they agree within the configured tolerance. SiteCompared is
+	// whether the two were compared at all: a step that changed nothing to
+	// compare, or whose grid measurement never arrived, was not, and
+	// SiteAgrees then says nothing.
+	LoadChangeW  float64 `json:"load_change_w"`
+	SiteChangeW  float64 `json:"site_change_w"`
+	SiteCompared bool    `json:"site_compared"`
+	SiteAgrees   bool    `json:"site_agrees"`
 }
 
 // FailSafe is what the check saw of the device's own fail-safe.
@@ -117,8 +121,12 @@ type Energy struct {
 	// ReportedWh is the increase in the load's reported cumulative energy
 	// over the check and IntegratedWh its measured draw integrated over the
 	// same time; Agrees whether they are within the configured tolerance.
+	// Compared is whether the two were compared: a load whose declaration
+	// says it reports no energy, or whose draw was not measured for long
+	// enough to integrate, was not, and Agrees then says nothing.
 	ReportedWh   float64 `json:"reported_wh"`
 	IntegratedWh float64 `json:"integrated_wh"`
+	Compared     bool    `json:"compared"`
 	Agrees       bool    `json:"agrees"`
 }
 

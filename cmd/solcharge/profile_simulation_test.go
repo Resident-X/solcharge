@@ -192,6 +192,11 @@ func TestSimulateCommissionsAndControlsProfileDevicesOfBothShapes(t *testing.T) 
 			t.Errorf("the simulated profile device of load %s was not commissioned by a passing check:\n%s", name, log)
 		}
 	}
+	// REQ-COMMISSIONING-CHECK-001.C7, .C10: no record claims a disagreement
+	// of a comparison that was not made, as the on/off load's has no energy.
+	if strings.Contains(log, "do not agree") {
+		t.Errorf("a passing record claims a disagreement:\n%s", log)
+	}
 	if !strings.Contains(log, "controlling the simulated devices from the simulated site") {
 		t.Errorf("the control loop did not start on the passes:\n%s", log)
 	}

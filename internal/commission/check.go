@@ -722,6 +722,7 @@ func (c *check) siteAgrees(n int, st *Step, settled, before, gridBefore site.Rea
 		return nil
 	}
 	st.LoadChangeW, st.SiteChangeW = settled.Value-before.Value, grid.Value-gridBefore.Value
+	st.SiteCompared = true
 	st.SiteAgrees = math.Abs(st.SiteChangeW-st.LoadChangeW) <= c.siteTolW
 	if !st.SiteAgrees {
 		c.find(KindSiteDisagrees, n, st.LoadChangeW, "step %d: the load's reported draw changed by %.0f W but the site's grid measurement changed by %.0f W, further apart than the configured %.0f W",
@@ -934,7 +935,7 @@ func (c *check) checkEnergy() error {
 		}
 		prev = s
 	}
-	c.rec.Energy = Energy{ReportedWh: reported, IntegratedWh: integral}
+	c.rec.Energy = Energy{ReportedWh: reported, IntegratedWh: integral, Compared: true}
 	base := math.Max(math.Abs(integral), math.Abs(reported))
 	c.rec.Energy.Agrees = base > 0 && math.Abs(reported-integral) <= c.energyT*base
 	if !c.rec.Energy.Agrees {
