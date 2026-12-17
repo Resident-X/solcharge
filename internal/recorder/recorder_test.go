@@ -879,6 +879,14 @@ func TestRecorderDropsAReadingOlderThanWhatAnEarlyReleaseWrote(t *testing.T) {
 	for i := 1; i <= QueueLen+10; i++ {
 		r.Observe(obs(rd(float64(i), t0.Add(time.Duration(i)*time.Millisecond))))
 	}
+	// Let the writer empty the queue first, so the QueueLen lines Close
+	// releases fit and the only drop is the out-of-order reading.
+	for deadline := time.Now().Add(10 * time.Second); len(r.ch) > 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	if len(r.ch) > 0 {
+		t.Fatal("the writer did not drain the queue")
+	}
 	r.Observe(obs(site.Reading{}, draw("ev", rd(7, t0.Add(5*time.Millisecond)))))
 	r.Close()
 	if r.Dropped() != 1 || strings.Count(l.String(), "dropped") != 1 {
