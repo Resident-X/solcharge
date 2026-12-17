@@ -158,9 +158,22 @@ solcharge commission site.yaml charger
 
 Before the system will start or raise a load, the load must pass a commissioning check. The check steps the load
 across its range within every limit, compares what it does with its device type's declaration and the site's own
-measurements, proves the device's own fail-safe engages, and prints a report of each step. Run it with the load
-connected and the broker delivering the site's measurements; it listens for chargers as `run` does, so stop `run`
-first. It takes several minutes, because it waits for the device's fail-safe to engage.
+measurements, proves the device's own fail-safe engages, and prints a report of each step. `commission` is a client
+of the running system: start `run` first (section 4), with the load connected and the broker delivering the site's
+measurements, and run `commission` as the user the system runs as, from the same configuration file. The system
+runs the check itself, through the same command gate and within the same limits as its own control, while it keeps
+controlling your other loads; only the check commands the load being checked, and the system reports that load as
+under commissioning in its log and in this command's output until the check ends. Naming no load checks each load in
+turn, one at a time; a request for a load already under a check is refused with that reason. It takes several
+minutes, because it waits for the device's fail-safe to engage, and it can be repeated for one load at any time
+without stopping the system.
+
+The request travels over a local channel under `state_dir` (a `control` directory holding a socket and a token, each
+readable only by the user the system runs as): a caller without that user's access to `state_dir` is refused, and
+nothing reaches the channel through the broker or home automation. With no system running on the file, `commission`
+checks nothing and says so. If the command is stopped, its connection drops or the system stops while a check runs,
+the check ends as a failed check: the load is left at no more than its floor, the failure and its reason are kept in
+the state file, and no pass comes of it; run `commission` again.
 
 A load of the on/off shape is commanded off and then on, and its fail-safe is a stop. Where the device's declaration
 says it reports its run state, the check compares it with the load's measured draw while it commands the load on and
@@ -169,7 +182,8 @@ reported progress has changed twice, or the time the load's `progress_rate` mini
 with the plausible rate; it says so when the progress did not move. A value the declaration says the device does not
 report (cumulative energy, for one) is not compared and is not a failure.
 
-It exits 0 when every load it checked passed and 1 otherwise, and keeps the result in the state file. A pass is
+It exits 0 when every load it checked passed and 1 otherwise; the running system, not the command, keeps the result in
+the state file, and controls the load afterwards only if a pass covers it. A pass is
 for the device and the configuration it was earned on: a different device, or a changed load entry in the file,
 needs the check again. Changing `response_time` or `resolution_a` in either direction, or lowering `floor_a`, needs
 it again; raising `floor_a` does not. When a charger follows a step more slowly or more coarsely than stated, the
@@ -192,6 +206,10 @@ readings arrive.
 Run it under your host's service manager so it restarts after a reboot. It reads the state file once as it starts:
 a missing, unreadable or newer-versioned file is reported once, and no load is started or raised until it is
 commissioned again. Nothing is carried across a restart but the commissioning passes.
+
+While it runs it serves the local channel `commission` uses (section 3), so one system serves a state directory at a
+time, and `state_dir` needs a path short enough for a socket under it (about 80 characters or fewer). A system that
+cannot serve the channel says so at start and keeps controlling; no load can then be commissioned until it is restarted.
 
 ## 5. Try it first: `simulate`
 

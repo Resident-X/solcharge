@@ -704,3 +704,202 @@ func TestRecorderWriterPanicCountsTheWholeBatch(t *testing.T) {
 		t.Errorf("dropped %d, want 3 (two held and the grid line)", r.Dropped())
 	}
 }
+
+func newWindowRec(t *testing.T, dir string, window time.Duration) (*Recorder, *safeBuf) {
+	t.Helper()
+	log := &safeBuf{}
+	return New(Options{Dir: dir, Zone: zone, Clock: &fakeClock{now: local(5, 12, 0, 0)}, RunID: "r1", Simulated: true, Log: log, ReorderWindow: window}), log
+}
+
+// feedOrder feeds a grid line at t0+10s, then a draw received late seconds-ish
+// before it, through Observe, and returns the recorded draw values and drops.
+func feedLate(t *testing.T, window, late time.Duration) (draws []float64, dropped int64, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	r, l := newWindowRec(t, dir, window)
+	t0 := local(5, 12, 0, 0)
+	r.Observe(obs(rd(1, t0)))
+	r.Observe(obs(rd(2, t0.Add(10*time.Second))))
+	r.Observe(obs(site.Reading{}, draw("ev", rd(7, t0.Add(10*time.Second-late)))))
+	r.Close()
+	days, err := realdays.Days(dir) // the reader refuses receive times that go backwards
+	if err != nil {
+		t.Fatalf("the recording is unreadable: %v", err)
+	}
+	var prev time.Time
+	for _, m := range days[0].Measurements() {
+		if m.Received.Before(prev) {
+			t.Errorf("receive times go backwards at %v", m.Received)
+		}
+		prev = m.Received
+		if m.Name == "ev" {
+			draws = append(draws, m.Value)
+		}
+	}
+	return draws, r.Dropped(), l.String()
+}
+
+// REQ-SITE-RECORDER-001.C2: a reading received earlier
+// than a line already seen, within the window, is recorded in its place; one
+// later than the window is dropped, counted and reported once; one late by
+// exactly the window is kept.
+func TestRecorderKeepsAReadingLateWithinTheWindow(t *testing.T) {
+	w := 100 * time.Millisecond
+	for _, c := range []struct {
+		name string
+		late time.Duration
+		kept bool
+	}{
+		{"within the window", 40 * time.Millisecond, true},
+		{"exactly the window", w, true},
+		{"just past the window", w + time.Nanosecond, false},
+		{"far past the window", 2 * time.Second, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			draws, dropped, log := feedLate(t, w, c.late)
+			if c.kept {
+				if len(draws) != 1 || dropped != 0 {
+					t.Errorf("draws %v dropped %d, want the draw kept and none dropped", draws, dropped)
+				}
+				return
+			}
+			if len(draws) != 0 || dropped != 1 || strings.Count(log, "dropped") != 1 {
+				t.Errorf("draws %v dropped %d log %q, want the draw dropped, counted and reported once", draws, dropped, log)
+			}
+		})
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: a window of zero is
+// today's strict receipt order, so a reading even a nanosecond late is dropped.
+func TestRecorderWithAZeroWindowKeepsStrictOrder(t *testing.T) {
+	if draws, dropped, _ := feedLate(t, 0, time.Nanosecond); len(draws) != 0 || dropped != 1 {
+		t.Errorf("draws %v dropped %d, want the late draw dropped", draws, dropped)
+	}
+	if draws, dropped, _ := feedLate(t, 0, 0); len(draws) != 1 || dropped != 0 {
+		t.Errorf("draws %v dropped %d, want a draw received with the grid line kept", draws, dropped)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: held lines are written sorted
+// by receipt, and the held ones reach the file when the recorder closes.
+func TestRecorderWritesHeldLinesInReceiptOrderAtClose(t *testing.T) {
+	dir := t.TempDir()
+	r, _ := newWindowRec(t, dir, time.Second)
+	t0 := local(5, 12, 0, 0)
+	r.Observe(obs(rd(1, t0)))
+	r.Observe(obs(site.Reading{}, draw("a", rd(3, t0.Add(600*time.Millisecond)))))
+	r.Observe(obs(site.Reading{}, draw("b", rd(2, t0.Add(300*time.Millisecond)))))
+	r.Observe(obs(site.Reading{}, draw("c", rd(4, t0.Add(900*time.Millisecond)))))
+	r.Close()
+	var got []string
+	for _, m := range measurements(t, dir) {
+		got = append(got, m.Name)
+	}
+	if want := "grid b a c"; strings.Join(got, " ") != want {
+		t.Errorf("lines in order %v, want %s", got, want)
+	}
+	if r.Dropped() != 0 {
+		t.Errorf("dropped %d", r.Dropped())
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: holding never blocks Observe
+// past the queue's length: the oldest are queued early.
+func TestRecorderHoldIsBoundedByTheQueue(t *testing.T) {
+	dir := t.TempDir()
+	r, _ := newWindowRec(t, dir, time.Hour)
+	t0 := local(5, 12, 0, 0)
+	r.Observe(obs(rd(0, t0)))
+	for i := 1; i <= QueueLen+10; i++ {
+		r.Observe(obs(rd(float64(i), t0.Add(time.Duration(i)*time.Millisecond))))
+	}
+	r.mu.Lock()
+	held := len(r.held)
+	r.mu.Unlock()
+	if held > QueueLen {
+		t.Errorf("%d lines held, want at most %d", held, QueueLen)
+	}
+	r.Close() // a full writer queue drops as it always did; holding adds no drop
+}
+
+// REQ-SITE-RECORDER-001.C2: the boundary tracks the
+// configured window, also when the late reading arrives behind several lines
+// already held: exactly the window is kept, a nanosecond past it is dropped,
+// counted and reported once.
+func TestRecorderWindowBoundaryTracksTheConfiguredValueBehindHeldLines(t *testing.T) {
+	for _, w := range []time.Duration{100 * time.Millisecond, time.Second} {
+		for _, c := range []struct {
+			name string
+			late time.Duration
+			kept bool
+		}{
+			{"exactly the window", w, true},
+			{"a nanosecond past the window", w + time.Nanosecond, false},
+		} {
+			t.Run(w.String()+" "+c.name, func(t *testing.T) {
+				dir := t.TempDir()
+				r, l := newWindowRec(t, dir, w)
+				t0 := local(5, 12, 0, 0)
+				newest := t0.Add(10 * time.Second)
+				r.Observe(obs(rd(1, t0)))
+				r.Observe(obs(rd(2, newest)))
+				r.Observe(obs(site.Reading{}, draw("a", rd(3, newest.Add(-w/2)))))
+				r.Observe(obs(site.Reading{}, draw("b", rd(4, newest.Add(-w/4)))))
+				r.Observe(obs(site.Reading{}, draw("ev", rd(7, newest.Add(-c.late)))))
+				r.Close()
+				var draws int
+				for _, m := range measurements(t, dir) { // the reader refuses a recording that goes backwards
+					if m.Name == "ev" {
+						draws++
+					}
+				}
+				if c.kept {
+					if draws != 1 || r.Dropped() != 0 {
+						t.Errorf("draws %d dropped %d, want kept and none dropped", draws, r.Dropped())
+					}
+					return
+				}
+				if draws != 0 || r.Dropped() != 1 || strings.Count(l.String(), "dropped") != 1 {
+					t.Errorf("draws %d dropped %d log %q, want dropped, counted and reported once", draws, r.Dropped(), l.String())
+				}
+			})
+		}
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: once the queue-cap early release
+// has written lines past a time, a reading inside the window but older than
+// those is dropped, counted and reported once, and the file stays in order.
+func TestRecorderDropsAReadingOlderThanWhatAnEarlyReleaseWrote(t *testing.T) {
+	dir := t.TempDir()
+	r, l := newWindowRec(t, dir, time.Hour)
+	t0 := local(5, 12, 0, 0)
+	r.Observe(obs(rd(0, t0)))
+	for i := 1; i <= QueueLen+10; i++ {
+		r.Observe(obs(rd(float64(i), t0.Add(time.Duration(i)*time.Millisecond))))
+	}
+	// Let the writer empty the queue first, so the QueueLen lines Close
+	// releases fit and the only drop is the out-of-order reading.
+	for deadline := time.Now().Add(10 * time.Second); len(r.ch) > 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	if len(r.ch) > 0 {
+		t.Fatal("the writer did not drain the queue")
+	}
+	r.Observe(obs(site.Reading{}, draw("ev", rd(7, t0.Add(5*time.Millisecond)))))
+	r.Close()
+	if r.Dropped() != 1 || strings.Count(l.String(), "dropped") != 1 {
+		t.Errorf("dropped %d log %q, want the old reading dropped, counted and reported once", r.Dropped(), l.String())
+	}
+	var prev time.Time
+	for _, m := range measurements(t, dir) {
+		if m.Name == "ev" {
+			t.Error("the reading older than the written watermark was recorded")
+		}
+		if m.Received.Before(prev) {
+			t.Errorf("receive times go backwards at %v", m.Received)
+		}
+		prev = m.Received
+	}
+}

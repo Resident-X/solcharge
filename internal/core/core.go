@@ -1882,6 +1882,22 @@ func (cfg Config) StartNeedW(in Inputs, prev State, now time.Time) float64 {
 	return cfg.controlFor(prev, in.Observed.StepW).StartNeedW(g)
 }
 
+// ReserveW is the most a running load is reserved in the surplus shares while
+// its command is capped for drawing less than it was offered, given its fresh
+// measured draw: the surplus it leaves passes on to the next-ranked demand
+// (REQ-UNCOMMANDED-DRAW-001.C2, REQ-SURPLUS-PASSES-ON-001.C2). Zero means no
+// bound: the cap is not in force, or the load is not a continuous one. It
+// bounds the share only, never the load's ceiling or its count against a hard
+// limit. The step is the one the load was observed applying, as the command
+// path rounds with, so the reservation and the cap agree
+// (REQ-UNDERDRAW-HEADROOM-001.C1).
+func (cfg Config) ReserveW(prev State, observedStepW, drawW float64) float64 {
+	if cfg.Kind != KindContinuous || !prev.Control.Capped || !(prev.Command.W() > 0) {
+		return 0
+	}
+	return cfg.controlFor(prev, observedStepW).CapW(drawW)
+}
+
 // StartHeldWords says in plain words which declared protection holds a load that
 // is off from starting on this tick, and until when; empty where none does. It
 // is judged on the tick's own state, never a previous decision's, so a hold on

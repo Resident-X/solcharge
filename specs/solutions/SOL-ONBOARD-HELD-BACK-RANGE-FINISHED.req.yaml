@@ -1,0 +1,23 @@
+id: SOL-ONBOARD-HELD-BACK-RANGE-FINISHED
+type: deliverable
+category: solution
+title: A range the limits held back is finished by the running system once headroom allows, judged as the check judges a step
+status: active
+version: 1
+text: |
+  Where a check's sweep was cut short, the running system itself measures the unreached part once control would command the load that far in any case, judging each observed step exactly as the check judges a step, and keeps the result like the check's own; the load is never run for a calibration.
+links:
+  - target: TSK-DEVICE-ONBOARDING.C1
+    type: derives-from
+  - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: targets
+  - target: DEC-LIMIT-CUT-SWEEP-STILL-PASSES
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+  - target: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
+    type: depends-on
+  - target: DEF-HARD-LIMIT
+    type: uses-term

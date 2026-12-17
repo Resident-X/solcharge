@@ -104,6 +104,12 @@ type Tuning struct {
 	// and every load unavailable, once it has heard nothing for 1.5 times
 	// this (REQ-HA-UNAVAILABLE-001.C1).
 	BrokerKeepAlive time.Duration
+
+	// RecordingReorderWindow is how long the recorder holds lines so a reading
+	// that reaches it slightly out of receipt order is still written in its
+	// place; zero holds none, so receipt order is strict
+	// (REQ-SITE-RECORDER-001.C2).
+	RecordingReorderWindow time.Duration
 }
 
 // tuningEntry is one row of the tuning record: the key a file sets it by, its
@@ -170,6 +176,7 @@ var tuningRecord = []tuningEntry{
 	{"deadline_min_run", 5 * time.Minute, false, func(t *Tuning) any { return &t.DeadlineMinRun }},
 	{"deadline_record_len", 20, false, func(t *Tuning) any { return &t.DeadlineRecordLen }},
 	{"broker_keepalive", 30 * time.Second, false, func(t *Tuning) any { return &t.BrokerKeepAlive }},
+	{"recording_reorder_window", 100 * time.Millisecond, true, func(t *Tuning) any { return &t.RecordingReorderWindow }},
 }
 
 // TuningKeys are the keys of every tuning value, in the record's order.

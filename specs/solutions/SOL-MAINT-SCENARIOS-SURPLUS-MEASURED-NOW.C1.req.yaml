@@ -1,12 +1,13 @@
 id: SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW.C1
 type: criterion
-title: A load follows the surplus measured now to the configured export margin, proven by scenarios
+title: A persisting surplus is taken up whole and no headroom is held for house load that has not occurred, proven by scenarios
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  With a load settled on a measured surplus, the scenarios show through the decision boundary in virtual time: the load is commanded to the surplus less the configured export margin; one step short of that is not commanded; a surplus exactly at the margin boundary is judged as the margin states; no reserve is held for house load that has not occurred; and a rise or fall in house load is followed in the commanded level, each case with its positive, near-miss and boundary at the configured margin.
+  The scenarios show, through the decision boundary in virtual time, reading the load's received command and every threshold from the configured parameters: (a) a step up in surplus that persists for the full configured evidence period is taken up in one change to the highest level the surplus supports, a level being supported when the surplus is at least the level plus the configured export margin plus the configured hysteresis, with a positive case, a near-miss one watt below that sum that settles one step lower, and a boundary case exactly at the sum that settles at the level; (b) no headroom is held for house load that has not occurred: after a single import-prompted cut, a fall in house load is followed back up to the full supported level under the normal rise rule (positive); after one fewer similar cuts at short intervals than the configured count that recognises a cycling house load, the same full return follows (near-miss); and at exactly the configured count the load is held below the level before the step during the off phase (boundary, the one sanctioned exception).
+   Out of scope: the raise bound by the export margin, the cut back to the margin on a rise in house load, export inside the margin causing no cut, and the persistence a rise needs, which existing requirement scenarios already prove; any change to control behaviour.
 links:
   - target: SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW
     type: criterion-of

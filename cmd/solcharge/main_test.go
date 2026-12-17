@@ -41,10 +41,27 @@ func TestValidateCommand(t *testing.T) {
 	if !strings.Contains(out.String(), "is valid") {
 		t.Errorf("the example's output %q does not say it is valid", out.String())
 	}
+	// DEC-INSTALLATION-CONFIG-STRICT-YAML: the report states the
+	// reorder window in force.
+	if !strings.Contains(out.String(), "tuning.recording_reorder_window is 100ms") {
+		t.Errorf("the example's output %q does not state the reorder window", out.String())
+	}
 
 	b, err := os.ReadFile(example)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, c := range []struct{ set, want string }{{"250ms", "is 250ms"}, {"0s", "is 0s"}} {
+		d := t.TempDir()
+		p := filepath.Join(d, "site.yaml")
+		cfg := string(b) + "\ntuning:\n  recording_reorder_window: " + c.set + "\n"
+		if err := os.WriteFile(p, []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var o, e bytes.Buffer
+		if code := run([]string{"validate", p}, &o, &e); code != exitOK || !strings.Contains(o.String(), "tuning.recording_reorder_window "+c.want) {
+			t.Errorf("window %s: exit %d, output %q does not state it", c.set, code, o.String()+e.String())
+		}
 	}
 	broken := strings.Replace(string(b), "  hard_limit_a: 63\n", "  hard_limt_a: 63\n", 1)
 	broken = strings.Replace(broken, "    freshness: 60s\n", "    freshness: 0s\n", 1)
@@ -620,21 +637,20 @@ func TestRunPublishesOverTheOneBrokerLink(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001.C11: the commissioning check keeps a link with no will, so
-// running it never marks the running system offline.
-func TestCommissionLinkHasNoWill(t *testing.T) {
-	stubDriver(t, func() load.Driver { return loadtest.New(load.Report{}) })
+// OBL-SAFETY-001.C11: the commission command is a client of the running
+// system and opens no broker link and no driver of its own, so running it never
+// marks the running system offline or takes a device's connection from it.
+func TestCommissionCommandOpensNoLinkOfItsOwn(t *testing.T) {
+	made := false
+	stubDriver(t, func() load.Driver { made = true; return loadtest.New(load.Report{}) })
 	seen, _ := fakeBroker(t, nil)
 	passwordSet(t)
-	was := checkLoad
-	t.Cleanup(func() { checkLoad = was })
-	checkLoad = passed(true)
 	path, _ := stateSite(t)
 	var out, errOut bytes.Buffer
-	if code := run([]string{"commission", path}, &out, &errOut); code != exitOK {
+	if code := run([]string{"commission", path}, &out, &errOut); code != exitRefused {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
-	if len(*seen) != 1 || (*seen)[0].Will != nil || (*seen)[0].OnConnect != nil {
-		t.Errorf("the commissioning check connected with %+v, want one link with no will", *seen)
+	if len(*seen) != 0 || made {
+		t.Errorf("the commission command made %d broker connections and a driver %v, want none", len(*seen), made)
 	}
 }

@@ -159,9 +159,8 @@ func TestReleaseRigHoldsTheClockWhileAFrameIsInTransit(t *testing.T) {
 	r.pubOn = true
 	r.solar = func(time.Time) float64 { return 9000 }
 	r.step = time.Second
-	var out, errOut strings.Builder
-	if code := run([]string{"commission", r.path}, &out, &errOut); code != exitOK {
-		t.Fatalf("commissioning: exit %d\n%s%s", code, out.String(), errOut.String())
+	if code, out := r.commission(); code != exitOK {
+		t.Fatalf("commissioning: exit %d\n%s", code, out)
 	}
 	r.step = 2 * time.Second
 	var held, after time.Time
@@ -358,9 +357,8 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	r.pubOn = true
 	r.solar = func(time.Time) float64 { return 9000 }
 	r.step = time.Second
-	var out, errOut strings.Builder
-	if code := run([]string{"commission", r.path}, &out, &errOut); code != exitOK {
-		t.Fatalf("commissioning: exit %d\n%s%s", code, out.String(), errOut.String())
+	if code, out := r.commission(); code != exitOK {
+		t.Fatalf("commissioning: exit %d\n%s", code, out)
 	}
 	r.step = 2 * time.Second
 	var heldNotQuiet, droppedQuiet bool

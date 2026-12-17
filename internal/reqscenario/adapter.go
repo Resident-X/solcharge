@@ -581,6 +581,7 @@ func (r *Rig) paramsOf(i int) Params {
 	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
+		CycleCuts: k.CycleCuts, CycleInterval: k.CycleInterval,
 		HeadroomW: k.HeadroomW, UnderdrawTime: k.UnderdrawTime, LossBound: c.LossBound, FailSafeTime: c.Load.FailSafeTime,
 		SiteLimitW: r.inst.Site().HardLimitA * r.inst.Voltage(i, site.Reading{}, r.start),
 		MinOn:      c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
@@ -1092,7 +1093,7 @@ func newView(inst *config.Installation, clk *simsite.Virtual, l Link, delay time
 	if k != RecordingNone {
 		rec := inst.Recording()
 		v.rec = siterecorder.New(siterecorder.Options{Dir: rec.Location, Retention: rec.RetentionDays, Zone: inst.Site().Zone, Clock: clk,
-			RunID: "scenario-run", Log: io.Discard, Write: v.write()})
+			RunID: "scenario-run", Log: io.Discard, ReorderWindow: inst.Tuning().RecordingReorderWindow, Write: v.write()})
 	}
 	return v
 }

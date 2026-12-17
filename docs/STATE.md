@@ -11,7 +11,10 @@ raised until each is commissioned again. A file of a newer schema version than
 the system reads is never overwritten.
 
 The file holds the `commissioning` section: the latest check of each load,
-written by `solcharge commission <configuration file> [load]`; and the `energy`
+written by the running system when a check it ran at the request of
+`solcharge commission <configuration file> [load]` ends (the command is a
+client of the running system and never writes the file), a check ended early
+by its caller going away or the system stopping included, as a failed one; and the `energy`
 section: the energy totals, written by the running system once per
 `state_write_interval`, so a restart loses at most that much accounting. The
 simulation mode never writes the file. A load with standing demands in the
