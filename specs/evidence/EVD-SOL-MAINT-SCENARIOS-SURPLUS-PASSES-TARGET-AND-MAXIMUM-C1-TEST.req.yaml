@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T08:21:58.268813Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_surplus_passes_on_test.go::TestSurplusPassesOnWhenTheHigherRankedTargetIsReached,TestSurplusPassesOnBeyondTheHigherRankedLoadsMaximum
+  artifact_version: d7ae8ba3e6faf11e098d134f7e87b87d161b6bd3
+attested_by: crun-807b86f86f3c92ad
+links:
+  - target: SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM.C1
+    type: satisfies
