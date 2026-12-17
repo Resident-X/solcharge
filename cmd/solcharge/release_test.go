@@ -242,7 +242,7 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 		dial: true, marks: map[string]time.Time{}}
 	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
-	r.dir = t.TempDir()
+	r.dir = shortDir(t)
 	port := freePort(t)
 	b, err := os.ReadFile(example)
 	if err != nil {
@@ -607,6 +607,24 @@ func (r *relRig) control(script func()) (int, string, *relTap) {
 	return code, errOut.String(), tap
 }
 
+// commission runs the commission command as a client of the system, which
+// control starts for it and stops after, and gives its exit code and all it
+// printed (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM). The system keeps
+// the result in the state file as it stops.
+func (r *relRig) commission() (int, string) {
+	r.t.Helper()
+	var out, errOut safeBuf
+	var code int
+	runCode, log, _ := r.control(func() { code = run([]string{"commission", r.path}, &out, &errOut) })
+	if runCode != exitOK {
+		r.t.Fatalf("the system exited %d while it commissioned:\n%s", runCode, log)
+	}
+	// The system's next start is a moment after it stopped, so no tick of a
+	// later run shares an instant with the last of this one.
+	r.vclk.Advance(time.Second)
+	return code, out.String() + errOut.String()
+}
+
 // linkEnded waits, in real time, until the charge point has seen the end of the
 // link the artefact closed on stopping, so the next step of the rig finds it
 // down at once and dials, however the two ends were scheduled
@@ -885,13 +903,10 @@ func playReleaseDay(t *testing.T, day relDay) *playedDay {
 	// the same links, in virtual time, and keeps its pass in the state file.
 	r.solar = func(time.Time) float64 { return 9000 }
 	r.step = time.Second
-	var out, errOut bytes.Buffer
-	r.tap = &relTap{clk: r.vclk}
-	code = run([]string{"commission", r.path}, &out, &errOut)
-	r.linkEnded()
-	if code != exitOK || !strings.Contains(out.String(), "load charger: commissioning check PASSED") ||
-		!strings.Contains(out.String(), "fail-safe: engaged") {
-		t.Fatalf("the commissioning check did not pass: exit %d\n%s%s", code, out.String(), errOut.String())
+	code, commOut := r.commission()
+	if code != exitOK || !strings.Contains(commOut, "load charger: commissioning check PASSED") ||
+		!strings.Contains(commOut, "fail-safe: engaged") {
+		t.Fatalf("the commissioning check did not pass: exit %d\n%s", code, commOut)
 	}
 	inst, c := read(r.path, io.Discard, io.Discard)
 	if inst == nil {

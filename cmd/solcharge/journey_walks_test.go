@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"math"
 	"strings"
@@ -28,10 +27,7 @@ func walkStated(t *testing.T, stated string, sim func(*simcp.ChargePoint), day [
 	r.pubOn = true
 	r.solar = func(time.Time) float64 { return 9000 }
 	r.step = time.Second
-	// the link's own lines are written as it closes, after the run returns
-	out, errOut := &safeBuf{}, &safeBuf{}
-	commCode = run([]string{"commission", r.path}, out, errOut)
-	commOut = out.String() + errOut.String()
+	commCode, commOut = r.commission()
 	from := len(r.sample)
 	code, log, tap := r.control(func() { r.play(day) })
 	if code != exitOK {
@@ -238,9 +234,8 @@ func walkSiteStale(t *testing.T, resumeAfter time.Duration) *staleWalk {
 	r.pubOn = true
 	r.solar = func(time.Time) float64 { return 9000 }
 	r.step = time.Second
-	var out, errOut bytes.Buffer
-	if code := run([]string{"commission", r.path}, &out, &errOut); code != exitOK {
-		t.Fatalf("the commissioning check did not pass: exit %d\n%s%s", code, out.String(), errOut.String())
+	if code, out := r.commission(); code != exitOK {
+		t.Fatalf("the commissioning check did not pass: exit %d\n%s", code, out)
 	}
 	inst, c := read(r.path, io.Discard, io.Discard)
 	if inst == nil {

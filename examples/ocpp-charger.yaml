@@ -11,15 +11,16 @@
 # written with their unit (30s, 2m, 1h). Hard limits are in amps; power is in
 # watts. Nothing in this file can be changed while the system runs.
 #
-# Commission each load before the system controls it: the check steps the load
-# across its range, compares its response with its device type's declaration,
-# proves its own fail-safe engages, and keeps the pass in the state file:
-#
-#   solcharge commission <your file> [load]
-#
 # Run the system with:
 #
 #   solcharge run <your file>
+#
+# Commission each load before the system controls it: with the system running,
+# ask it to check the load. The check steps the load across its range, compares
+# its response with its device type's declaration, proves its own fail-safe
+# engages, and the system keeps the pass in the state file:
+#
+#   solcharge commission <your file> [load]
 #
 # Site trial. Before a charger is installed, or to try the system safely, run
 # the simulation mode on the same file:
@@ -158,7 +159,7 @@ ocpp:
 
 # The directory the system keeps its one state file in (what it must not lose
 # across a restart, such as each load's commissioning pass), apart from this
-# file. The commission command writes it and run reads it; it is documented in
+# file. The running system writes it and reads it; it is documented in
 # docs/STATE.md. Required, no default.
 state_dir: /var/lib/solcharge
 

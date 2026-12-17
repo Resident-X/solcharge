@@ -328,6 +328,10 @@ type Params struct {
 	// ExportMarginW is the surplus left unused below every level, and
 	// HysteresisW how far above a new level evidence must be.
 	ExportMarginW, HysteresisW float64
+	// CycleCuts is how many import-prompted cuts of similar size, each within
+	// CycleInterval of the one before, recognise a cycling house load.
+	CycleCuts     int
+	CycleInterval time.Duration
 	// ImportLimitW is the site's import limit, zero for none, and
 	// ImportLimitTime how long import may stay above it.
 	ImportLimitW    float64

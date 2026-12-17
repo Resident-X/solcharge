@@ -134,13 +134,14 @@ func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
 
 // OBL-LOCAL-CORE-001.C2, OBL-LOCAL-CORE-001.C3: no code of the artefact
 // contacts a peer the configuration does not name. Outside tests, the only
-// dials are the message broker link (the broker address the file names) and the
+// dials are the message broker link (the broker address the file names), the
 // simulated charge point, which dials the loopback address the simulation mode
-// listens on; nothing else starts an outbound connection or request, so there is
+// listens on, and the commission command's local control channel, which dials a
+// socket in the state directory the file names, on this host only; nothing else starts an outbound connection or request, so there is
 // no feature that sends site data off site.
 func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) {
 	dial := regexp.MustCompile(`net\.Dial|net\.Dialer|DialContext|DialTimeout|http\.Get|http\.Post|http\.Head|http\.NewRequest|http\.Client|http\.DefaultClient|websocket\.Dial|mqtt\.NewClient|net\.LookupHost|smtp\.|rpc\.Dial|tls\.Dial`)
-	allowed := map[string]bool{"internal/broker/broker.go": true, "internal/simcp/simcp.go": true}
+	allowed := map[string]bool{"internal/broker/broker.go": true, "internal/simcp/simcp.go": true, "internal/ctlchan/ctlchan.go": true}
 	found := map[string]bool{}
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

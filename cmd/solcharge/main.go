@@ -2,9 +2,11 @@
 // checks an installation configuration without controlling anything: it
 // prints every problem, one per line, and exits with failure when the file is
 // refused (DEC-INSTALLATION-CONFIG-STRICT-YAML, JRN-CONFIGURE-SITE-001.C1).
-// Its commission command checks one or every load of the file against its
-// device type's declaration, keeps the result in the state file and prints a
-// report (REQ-COMMISSIONING-CHECK-001). Its run command is the control mode: it refuses the same files with the
+// Its commission command asks the running system, over its local installer-only
+// channel, to check one or every load of the file against its device type's
+// declaration while the other loads stay controlled, and prints a report; the
+// running system keeps the result in the state file
+// (REQ-COMMISSIONING-CHECK-001). Its run command is the control mode: it refuses the same files with the
 // same report, and otherwise runs the control loop on the real clock over the
 // loads' compiled drivers, on the site's measurements as the site's message
 // broker delivers them, until it is stopped. Its simulate command is the
@@ -24,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -34,6 +37,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/ctlchan"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -67,11 +71,13 @@ const usage = `usage: solcharge validate <configuration file>
        solcharge simulate <configuration file>
 
 validate  checks the file and lists every problem in it, controlling nothing
-commission  checks each load (or the one named) against its device type's
-          declaration, proves its own fail-safe engages, and keeps the result
-          in the state file; the system starts and raises only a commissioned
-          load. It listens for the loads' devices as run does, so stop run
-          first, and it exits 0 when every load checked passed and 1 otherwise
+commission  asks the running system (run) to check each load (or the one
+          named) against its device type's declaration and to prove its own
+          fail-safe engages, while the system keeps controlling the other
+          loads; the system keeps the result in the state file and starts and
+          raises only a commissioned load. It needs the installer's access to
+          the state directory, and exits 0 when every load checked passed and
+          1 otherwise
 run       controls the site's loads as the file describes them
 simulate  runs the system on the same file against a simulated device for
           each load and a simulated site meter, for a site trial: it
@@ -335,7 +341,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	clk, _ := runClock()
+	clk, sleep := runClock()
 	ds, profiles, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
 	if !ok {
 		return exitRefused
@@ -348,13 +354,14 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
+	passes := keptPasses(path, inst, stderr)
 	st := inst.Site()
 	pub := ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr})
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
 	defer stopRecording()
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: keptPasses(path, inst, stderr), ConfigFile: path,
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path,
 		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, Write: stateWrite})
 	loopMade(l)
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
@@ -386,7 +393,20 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	pub.Attach(link)
 	prof.Attach(link)
+	// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: the installer's local
+	// channel, served for as long as the system runs.
+	svc := &commissioner{inst: inst, loads: loads, passes: passes, loop: l, sleep: sleep}
+	srv, err := ctlchan.Serve(inst.StateDir(), map[string]ctlchan.Handler{commissionKind: svc.commission})
+	if err != nil {
+		say(stderr, "%s: the control channel cannot be served, so no load can be commissioned while the system runs: %v\n", path, err)
+	}
 	stopped()
+	// A check under way ends at its load's floor and is kept as failed, before
+	// the links it is commanded over and the state writer close
+	// (REQ-COMMISSIONING-CHECK-001.C3).
+	if srv != nil {
+		srv.Close()
+	}
 	// A clean disconnect does not fire the will, so the system says it is
 	// offline itself, within a bounded wait, before it disconnects.
 	pub.Close()
@@ -857,92 +877,125 @@ var interrupted = func() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// commissionLoads is the commission command: it checks each load of the file,
-// or the one named, on the real clock against the devices as they connect and
-// the site's measurements as the broker delivers them, prints a report of each,
-// and keeps the results in the state file. It exits 0 when every load it
-// checked passed and 1 otherwise. It never starts a simulator, and however a
-// check ends its load is left at no more than its floor
-// (REQ-COMMISSIONING-CHECK-001.C3, DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
-func commissionLoads(path string, inst *config.Installation, only string, stdout, stderr io.Writer) int {
-	stderr = &lockedWriter{w: stderr}
-	names := []string{}
-	for _, l := range inst.Loads() {
-		if only == "" || l.Name == only {
+// commissionKind is the kind of request on the control channel that asks for a
+// commissioning check.
+const commissionKind = "commission"
+
+// commissioner carries out the commissioning requests of the control channel
+// inside the running system: it holds one load for the check, runs the check
+// through the commissioning handle of the one gate, and has the running system,
+// never the caller, write the result to the state record
+// (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM, DEC-STATE-IN-ONE-ATOMIC-FILE).
+type commissioner struct {
+	inst   *config.Installation
+	loads  load.Paths
+	passes *commission.Coverage
+	loop   *loop.Loop
+	sleep  func(time.Duration)
+}
+
+// commission checks the load the request names, or each load of the file in
+// turn, one at a time while the system keeps controlling the others
+// (REQ-COMMISSIONING-CHECK-001.C6). A check ended by its caller going away or
+// the system stopping ends as a failed check, the load at no more than its
+// floor (REQ-COMMISSIONING-CHECK-001.C3).
+func (c *commissioner) commission(ctx context.Context, req ctlchan.Request, send func(ctlchan.Message)) ctlchan.Message {
+	var names []string
+	for _, l := range c.inst.Loads() {
+		if req.Load == "" || l.Name == req.Load {
 			names = append(names, l.Name)
 		}
 	}
 	if len(names) == 0 {
+		return ctlchan.Message{Type: ctlchan.Refused, Text: fmt.Sprintf("there is no load %s to commission", req.Load)}
+	}
+	// DEC-STATE-IN-ONE-ATOMIC-FILE: a state file a newer version wrote, or one
+	// that cannot be read, is never replaced by a check's result.
+	dir := c.inst.StateDir()
+	if _, _, err := commission.Read(dir); state.Protected(err) {
+		return ctlchan.Message{Type: ctlchan.Refused, Text: fmt.Sprintf("state file %s: %v; it is not overwritten", state.Path(dir), err)}
+	}
+	all := true
+	for _, name := range names {
+		if ctx.Err() != nil {
+			// The caller is gone: the load being checked was recorded as
+			// failed, and the loads not reached keep the passes they had.
+			all = false
+			break
+		}
+		release, err := c.loads.Commissioning.Claim(name)
+		if err != nil {
+			if req.Load != "" {
+				return ctlchan.Message{Type: ctlchan.Refused, Text: fmt.Sprintf("load %s: %v", name, err)}
+			}
+			send(ctlchan.Message{Type: ctlchan.Report, Text: fmt.Sprintf("load %s: not checked: %v\n", name, err)})
+			all = false
+			continue
+		}
+		send(ctlchan.Message{Type: ctlchan.Progress, Text: fmt.Sprintf("load %s is under commissioning: only the check commands it until the check ends", name)})
+		rec := checkLoad(ctx, commission.Env{Path: c.loads.Commissioning, Load: name, Sleep: c.sleep,
+			Notify: func(l string) { send(ctlchan.Message{Type: ctlchan.Progress, Text: l}) }})
+		// The result is kept by the running system, whether or not the caller
+		// is still there to read it, and the load is controlled again only if
+		// a pass now covers it.
+		sec := c.passes.Record(name, rec)
+		if err := c.loop.Keep(commission.SectionName, sec); err != nil {
+			send(ctlchan.Message{Type: ctlchan.Report, Text: fmt.Sprintf("load %s: the result could not be kept: %v\n", name, err)})
+		}
+		release()
+		c.loop.CheckEnded(name, rec.Failure())
+		c.loop.Measured()
+		send(ctlchan.Message{Type: ctlchan.Report, Text: commission.Report(name, rec)})
+		if !rec.Passed {
+			all = false
+		}
+	}
+	return ctlchan.Message{Type: ctlchan.Done, Passed: all}
+}
+
+// notRunning is what the commission command says when no system serves the
+// installation's control channel.
+const notRunning = "%s: the system is not running on this installation, so no load can be commissioned: start it with: solcharge run %s, then run this command again\n"
+
+// commissionLoads is the commission command: a client of the running system's
+// local control channel. It asks the system to check each load of the file, or
+// the one named, prints each progress line and report as they come, and exits 0
+// when every load checked passed and 1 otherwise. The system, not this command,
+// controls the load while it is checked and keeps the result; a command that is
+// stopped ends its check as a failed one, the load at no more than its floor
+// (REQ-COMMISSIONING-CHECK-001.C3, REQ-COMMISSIONING-CHECK-001.C6,
+// JRN-CONFIGURE-SITE-001.C7). It never starts a simulator
+// (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
+func commissionLoads(path string, inst *config.Installation, only string, stdout, stderr io.Writer) int {
+	stderr = &lockedWriter{w: stderr}
+	if only != "" && !slices.ContainsFunc(inst.Loads(), func(l config.Load) bool { return l.Name == only }) {
 		say(stderr, "%s: there is no load %s to commission\n", path, only)
 		return exitRefused
 	}
-	dir := inst.StateDir()
-	sec, file, err := commission.Read(dir)
-	switch {
-	case state.Protected(err):
-		say(stderr, "%s: state file %s: %v; it is not overwritten\n", path, state.Path(dir), err)
-		return exitRefused
-	case err != nil && !errors.Is(err, state.ErrMissing):
-		say(stderr, "%s: state file %s: %v; it is replaced by this check's result\n", path, state.Path(dir), err)
-	}
-	b := inst.Broker()
-	password, err := b.Password(getenv)
-	if err != nil {
-		say(stderr, "%s: %v\n", path, err)
-		return exitRefused
-	}
-	clk, sleep := runClock()
-	ds, profiles, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
-	if !ok {
-		return exitRefused
-	}
-	defer stop()
-	prof := profileLink{profiles}
-	src := sitelink.New(inst, clk)
-	loads, err := load.New(inst, clk, src, ds)
-	if err != nil {
-		say(stderr, "%s: %v\n", path, err)
-		return exitRefused
-	}
-	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
-		ClientID: clientID(), Topics: append(src.Topics(), prof.Topics()...), Retry: brokerRetry, Log: stderr,
-		OnConnect: prof.OnConnect()}, func(m broker.Message) {
-		prof.Receive(m)
-		src.Receive(m)
-	})
-	if err != nil {
-		say(stderr, "%s: %v\n", path, err)
-		return exitRefused
-	}
-	defer link.Close()
-	prof.Attach(link)
 	ctx, cancel := interrupted()
 	defer cancel()
-	code := exitOK
-	for _, name := range names {
-		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: name, Sleep: sleep,
-			Notify: func(l string) { say(stdout, "%s\n", l) }})
-		say(stdout, "%s", commission.Report(name, rec))
-		sec.Loads[name] = rec
-		if !rec.Passed {
-			code = exitRefused
+	end, err := ctlchan.Call(ctx, inst.StateDir(), ctlchan.Request{Kind: commissionKind, Load: only}, func(m ctlchan.Message) {
+		if m.Type == ctlchan.Report {
+			say(stdout, "%s", m.Text)
+			return
 		}
-	}
-	if err := keep(dir, file, sec); err != nil {
-		say(stderr, "%s: the result could not be kept in %s: %v\n", path, state.Path(dir), err)
+		say(stdout, "%s\n", m.Text)
+	})
+	switch {
+	case errors.Is(err, ctlchan.ErrNotRunning):
+		say(stderr, notRunning, path, path)
+		return exitRefused
+	case errors.Is(err, ctlchan.ErrNoAccess):
+		say(stderr, "%s: this caller has not the installer's access to the installation's control channel: %v\n", path, err)
+		return exitRefused
+	case err != nil:
+		say(stderr, "%s: the check ended before it finished (%v): the system ends it as a failed check, the load at no more than its floor, and keeps that in its state record\n", path, err)
+		return exitRefused
+	case end.Type == ctlchan.Refused:
+		say(stderr, "%s: %s\n", path, end.Text)
+		return exitRefused
+	case !end.Passed:
 		return exitRefused
 	}
-	return code
-}
-
-// keep writes the commissioning section into the state file in dir, off the
-// caller's path, and waits for it to be written.
-func keep(dir string, file state.File, sec commission.Section) error {
-	f, err := file.With(commission.SectionName, sec)
-	if err != nil {
-		return err
-	}
-	w := state.NewWriter(dir)
-	w.Put(f)
-	return w.Close()
+	return exitOK
 }

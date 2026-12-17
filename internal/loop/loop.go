@@ -10,6 +10,7 @@
 package loop
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -154,9 +155,14 @@ type Loop struct {
 	ledger core.Ledger                              // the energy ledger, held in memory between decisions
 	conds  map[string]map[load.ConditionKind]string // each load's conditions as last reported
 	uncomm map[string]bool                          // the loads last reported uncommissioned
-	steps  map[string]Step
-	alloc  allocate.State           // the allocator's memory between decisions
-	lastD  map[string]core.Decision // each load's latest decision, for what holds it
+	// checking is the loads last reported under a commissioning check.
+	checking map[string]bool
+	// failedCheck is, for each load whose latest check did not pass, what it
+	// found, carried in the load's report until the next check ends.
+	failedCheck map[string]string
+	steps       map[string]Step
+	alloc       allocate.State           // the allocator's memory between decisions
+	lastD       map[string]core.Decision // each load's latest decision, for what holds it
 	// requests is each load's accepted one-off request, in force until cleared.
 	requests map[string]core.Request
 	tick     clock.Timer
@@ -196,7 +202,7 @@ type Loop struct {
 // New is a loop on the given options; it decides nothing until started.
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
-		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, log: newReporter(o.Log),
+		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:      map[string]core.Decision{},
 		requests:   map[string]core.Request{},
 		learnedNow: map[string]onoff.Saved{}}
@@ -290,6 +296,40 @@ func (l *Loop) request(name string, q core.Request) {
 	l.decide()
 }
 
+// Keep hands the state file's writer the content one section is to hold, off
+// the decision path: the running system, never a command, writes what the
+// commissioning check found (DEC-STATE-IN-ONE-ATOMIC-FILE). It reports a
+// failure to write and gives it; a loop that keeps no state file gives an error.
+func (l *Loop) Keep(section string, v any) error {
+	if l.saver == nil {
+		return errNoStateFile
+	}
+	err := l.saver.PutSection(section, v)
+	if err != nil {
+		l.written(err)
+	}
+	return err
+}
+
+// ReasonUnderCommissioning is the reason a load's report gives for as long as
+// a commissioning check holds it (REQ-COMMISSIONING-CHECK-001.C6).
+const ReasonUnderCommissioning = "under commissioning: only the check commands it until the check ends"
+
+// CheckEnded tells the loop how a load's latest commissioning check ended: the
+// failure it found, empty for a pass. The load's report carries a failure until
+// the next check ends (REQ-COMMISSIONING-CHECK-001.C3).
+func (l *Loop) CheckEnded(name, failure string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if failure == "" {
+		delete(l.failedCheck, name)
+		return
+	}
+	l.failedCheck[name] = failure
+}
+
+var errNoStateFile = errors.New("the loop keeps no state file")
+
 // Stall is the loop's latest stall, for later readers.
 func (l *Loop) Stall() Stall {
 	l.smu.Lock()
@@ -311,6 +351,9 @@ type pending struct {
 	prev core.State
 	d    core.Decision
 	next core.State
+	// claimed is whether a commissioning check holds the load: the check alone
+	// commands it, so the loop issues it nothing.
+	claimed bool
 }
 
 // decide takes one decision for every load and hands its commands to them
@@ -337,7 +380,7 @@ func (l *Loop) decide() {
 	}()
 	var ps []pending
 	for _, n := range l.o.Loads.Names() {
-		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.stateOf(n, snap.Config(n))}
+		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.stateOf(n, snap.Config(n)), claimed: l.o.Loads.Claimed(n)}
 		// The inputs carry the load's standing demands and its accepted one-off
 		// request, if any.
 		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now)
@@ -349,14 +392,24 @@ func (l *Loop) decide() {
 	// (DEC-LAYERED-PURE-DECISION-CORE).
 	order := l.allocate(snap, ps, now)
 	var issued []load.Issued
+	var sent []int // the loads the loop issues a command to, by place in ps
 	for i := range ps {
 		p := &ps[i]
 		p.d, p.next = l.steps[p.name].Decide(p.cfg, p.in, p.prev, now)
 		l.lastD[p.name] = p.d
 	}
 	l.oneChange(ps, order, now)
-	for _, p := range ps {
+	for i, p := range ps {
+		// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: a load under a
+		// check is commanded only by the check; its draw is still counted
+		// like any other's, in the snapshot and the allocation.
+		l.underCheck(p.name, p.claimed)
+		if p.claimed {
+			l.steps[p.name].Dropped()
+			continue
+		}
 		issued = append(issued, load.Issued{Load: p.name, Command: load.FromCore(p.d.Command), Binding: p.d.Binding})
+		sent = append(sent, i)
 		if r, ok := snap.Report(p.name); ok {
 			l.conditions(p.name, r.Conditions)
 			l.commissioned(p.name, r)
@@ -368,8 +421,8 @@ func (l *Loop) decide() {
 	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
 	// bound, so a load is refreshed only while decisions are current.
 	if done := l.o.Clock.Now(); done.Sub(now) > l.bound {
-		for _, p := range ps {
-			l.steps[p.name].Dropped()
+		for _, i := range sent {
+			l.steps[ps[i].name].Dropped()
 		}
 		l.stalled(done)
 		return
@@ -380,13 +433,14 @@ func (l *Loop) decide() {
 	// load's state is left as it was.
 	passed := l.o.Loads.Pass(issued, snap, l.o.Passes)
 	late := false
-	for i, p := range ps {
-		if passed[i].Held() {
+	for k, i := range sent {
+		p := ps[i]
+		if passed[k].Held() {
 			late = true
 			l.steps[p.name].Dropped()
 			continue
 		}
-		cmd := passed[i].Command().Core(p.cfg.Levels())
+		cmd := passed[k].Command().Core(p.cfg.Levels())
 		l.states[p.name] = core.Received(p.cfg, p.in, p.prev, now, cmd)
 		l.keepLearned(p.name, p.prev.OnOff, l.states[p.name].OnOff)
 		l.steps[p.name].Passed(p.cfg, p.in, now, cmd, p.d.Resume && cmd == p.d.Command)
@@ -441,6 +495,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		}
 		if fresh {
 			ld.DrawW = max(r.Draw.Value, 0)
+			ld.ReserveW = p.cfg.ReserveW(p.prev, p.in.Observed.StepW, ld.DrawW)
 		}
 		in := p.in
 		reducible := p.cfg.Reducible(in, now)
@@ -448,6 +503,11 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
 		ld.HeldBy = l.heldBy(p, now)
+		if p.claimed {
+			// The check commands it: it is counted at its draw, and is neither
+			// reduced nor offered spare surplus by the allocator.
+			ld.CannotReduce, ld.TakesSpare = true, false
+		}
 		loads[i] = ld
 	}
 	surplus, ok := ps[0].cfg.Site.Surplus(ps[0].in.Site, draws, now)
@@ -533,7 +593,7 @@ func (l *Loop) oneChange(ps []pending, order []int, now time.Time) {
 	by := ""
 	for _, i := range order {
 		p := &ps[i]
-		if !(p.d.Command.W() > p.prev.Command.W()) {
+		if p.claimed || !(p.d.Command.W() > p.prev.Command.W()) {
 			continue
 		}
 		if p.in.Request.Kind != core.RequestNone {
@@ -645,8 +705,16 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 	o := Observation{At: now, Cfg: ps[0].cfg.Site, Real: snap.Site(), Control: ps[0].in.Site}
 	for _, p := range ps {
 		r, _ := snap.Report(p.name)
+		why := p.d.Reason
+		switch fail := l.failedCheck[p.name]; {
+		case p.claimed:
+			// The check commands it, so the core's own decision is not what governs it.
+			why = ReasonUnderCommissioning
+		case fail != "":
+			why = "its latest commissioning check failed: " + fail
+		}
 		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: p.d.Reason})
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why})
 	}
 	l.o.Observe(o)
 }
@@ -916,6 +984,20 @@ func (l *Loop) commissioned(name string, r load.Report) {
 	l.uncomm[name] = true
 	l.log.say("load %s is uncommissioned (%s): it is neither started nor raised until it is commissioned; run: solcharge commission %s %s",
 		name, why, l.o.ConfigFile, name)
+}
+
+// underCheck reports, once for each spell, that a load is under a commissioning
+// check, and that the spell ended. The caller holds mu.
+func (l *Loop) underCheck(name string, claimed bool) {
+	if claimed == l.checking[name] {
+		return
+	}
+	l.checking[name] = claimed
+	if claimed {
+		l.log.say("load %s is under commissioning: only the check commands it until the check ends", name)
+		return
+	}
+	l.log.say("load %s is no longer under commissioning", name)
 }
 
 // arm sets the timer for the next decision with no inputs arriving.

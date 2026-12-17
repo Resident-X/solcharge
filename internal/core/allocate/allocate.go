@@ -47,6 +47,12 @@ type Load struct {
 	// where none: the pool counts a load at what it draws, never at what it
 	// was commanded (REQ-UNCOMMANDED-DRAW-001.C2).
 	CmdW, DrawW float64
+	// ReserveW, where above zero, is the most a running load is reserved in the
+	// surplus shares: its command is capped for drawing less than it was
+	// offered, so what it does not draw passes on to the next-ranked demand
+	// (REQ-UNCOMMANDED-DRAW-001.C2, REQ-SURPLUS-PASSES-ON-001.C2). It bounds the
+	// share only, not MaxW, the guaranteed draw or the hard-limit count.
+	ReserveW float64
 	// StartNeedW is the surplus the load's own start rule needs, beyond its
 	// guaranteed draw, before it starts from off; zero where it has no start
 	// rule of its own, and its floor is then what it is reserved. It is judged
@@ -375,6 +381,9 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 		for _, i := range active {
 			l := loads[i]
 			room := math.Max(l.MaxW-l.GuaranteedW, 0)
+			if l.ReserveW > 0 && l.running() {
+				room = math.Min(room, math.Max(l.ReserveW-l.GuaranteedW, 0))
+			}
 			hi[i] = room
 			if sole && l.starting() {
 				hi[i] = l.StartNeedW
