@@ -284,8 +284,11 @@ func TestASurplusWithdrawnBeforeTheGiveWayTimeLowersNothing(t *testing.T) {
 	if r.LevelW() != 0 {
 		t.Errorf("the first is commanded %v W after a transient surplus, want it off", r.LevelW())
 	}
-	if got := r.Second().LevelW(); got < before || got > before+q.StepW {
-		t.Errorf("the second is at %v W, want it back within a step %v of the %v W it was at before the transient", got, q.StepW, before)
+	// Having absorbed the rise, the second comes back down to what the
+	// withdrawn surplus leaves above the export margin: never below where it
+	// was, never above the surplus less the margin (no import).
+	if got, most := r.Second().LevelW(), startNeedW(p)-1-q.ExportMarginW; got < before || got > most {
+		t.Errorf("the second is at %v W, want it between the %v W it was at before the transient and the %v W the withdrawn surplus leaves above the export margin", got, before, most)
 	}
 	if strings.Contains(r.Second().Reason(), "higher-ranked") {
 		t.Errorf("the second's reason is %q, want no higher-ranked demand named after the surplus was withdrawn", r.Second().Reason())
