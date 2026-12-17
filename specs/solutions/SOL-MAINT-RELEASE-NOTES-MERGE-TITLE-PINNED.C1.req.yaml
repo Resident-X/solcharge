@@ -1,0 +1,12 @@
+id: SOL-MAINT-RELEASE-NOTES-MERGE-TITLE-PINNED.C1
+type: criterion
+title: A release's notes are never silently emptied by the repository's merge-title setting
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Given the declared repository settings, the merge-commit title is the pull request title with its number, applied and reported back with the rest, and a read-back that differs is reported as a difference (positive); given a fixture history whose merge commits since the previous release carry no pull request number, the release refuses with that reason instead of publishing empty notes (near-miss: a range with at least one numbered merge releases and lists it; boundary: a range of exactly one numbered merge and one unnumbered). Out of scope: editing notes by hand after publishing.
+links:
+  - target: SOL-MAINT-RELEASE-NOTES-MERGE-TITLE-PINNED
+    type: criterion-of
