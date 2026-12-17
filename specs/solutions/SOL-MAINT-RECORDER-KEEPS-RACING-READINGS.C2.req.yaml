@@ -2,11 +2,11 @@ id: SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C2
 type: criterion
 title: The reorder window is a configured tuning value that is validated and reported
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  The recorder's reorder window is read from the installation's tuning values, defaults to 100 ms when not given, and can be set to zero, meaning today's strict receipt order. A negative or malformed window is refused and named, and the validate report states the window in force. The window is not a constant in the recorder and cannot be changed over the message broker.
+  The recorder's reorder window is read from the installation's tuning values, defaults to 100 ms when not given, and can be set to zero, meaning today's strict receipt order. A negative or malformed window is refused and named, and the validate report states the window in force. The window is not a constant in the recorder.
 links:
   - target: SOL-MAINT-RECORDER-KEEPS-RACING-READINGS
     type: criterion-of
