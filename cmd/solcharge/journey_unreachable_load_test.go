@@ -1,0 +1,272 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/broker/brokertest"
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/profiledev"
+	"github.com/Resident-X/solcharge/internal/simprofile"
+	"github.com/Resident-X/solcharge/internal/simsite"
+)
+
+// lossBound is the configured tuning loss_bound of the walk's run: a load is lost
+// when its last report is this old or older, inclusive.
+const lossBound = time.Minute
+
+const (
+	walkLost   = "solcharge/load/onoff-device/availability"
+	walkOther  = "solcharge/load/device/availability"
+	walkStatus = "solcharge/status"
+)
+
+// unreachableWalk runs the simulate command on the shipped profile example with
+// its two loads (the continuous "device" and the on/off "onoff-device"), over a
+// real test broker, the site's meter reading every second so that a decision is
+// taken at every virtual second. Once both loads have passed commissioning it
+// calls walk, with the on/off load as the one to be made unreachable.
+type unreachableWalk struct {
+	t     *testing.T
+	v     *view
+	vclk  *simsite.Virtual
+	a     *profiledev.Adapter
+	fleet *simprofile.Fleet
+	// avail is every availability payload seen for each load topic, in order.
+	avail map[string][]string
+}
+
+func (w *unreachableWalk) advance(d time.Duration) {
+	for done := time.Duration(0); done < d; done += time.Second {
+		w.a.Quiesce()
+		w.vclk.Advance(time.Second)
+		w.a.Quiesce()
+	}
+}
+
+// settle reads what the home-automation view has been sent, recording every
+// availability payload in order. A message is a local broker round trip away from
+// a decision, so only a state that is expected to appear is waited for.
+func (w *unreachableWalk) settle() {
+	time.Sleep(150 * time.Millisecond)
+	for {
+		select {
+		case m := <-w.v.msgs:
+			w.v.seen[m[0]] = m[1]
+			if strings.HasSuffix(m[0], "/availability") {
+				w.avail[m[0]] = append(w.avail[m[0]], m[1])
+			}
+		default:
+			return
+		}
+	}
+}
+
+func (w *unreachableWalk) get(topic string) string { w.settle(); return w.v.seen[topic] }
+
+func (w *unreachableWalk) waitFor(what string, ok func() bool) {
+	w.t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		w.settle()
+		if ok() {
+			return
+		}
+	}
+	w.t.Errorf("never: %s", what)
+}
+
+// stepTo advances to d after the lost load's last report and judges nothing.
+func (w *unreachableWalk) stepTo(last time.Time, d time.Duration) {
+	w.advance(last.Add(d).Sub(w.vclk.Now()))
+}
+
+func runUnreachableWalk(t *testing.T, walk func(w *unreachableWalk)) {
+	if testing.Short() {
+		t.Skip("slow: the whole program over a real broker, in virtual time; runs in the daily full run and on demand")
+	}
+	b := brokertest.Start(t)
+	path := profileTrial(t)
+	body, _ := os.ReadFile(path)
+	text := strings.Replace(string(body), "tcp://broker.example:1883", b.URL, 1)
+	text += "\ntuning:\n  loss_bound: " + lossBound.String() + "\n\nsimulation:\n  meter_interval: 1s\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	passwordSet(t)
+	w := &unreachableWalk{t: t, v: watchBroker(t, b), avail: map[string][]string{},
+		vclk: simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))}
+	wasClock, wasStop, wasProf := runClock, stopped, simulatedProfiles
+	t.Cleanup(func() { runClock, stopped, simulatedProfiles = wasClock, wasStop, wasProf })
+	runClock = func() (clock.Clock, func(time.Duration)) { return w.vclk, w.advance }
+	simulatedProfiles = func(ad *profiledev.Adapter, f *simprofile.Fleet) { w.a, w.fleet = ad, f }
+	ran := false
+	stopped = func() { ran = true; walk(w) }
+	var out bytes.Buffer
+	errOut := &safeBuf{}
+	if code := run([]string{"simulate", path}, &out, errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if !ran {
+		t.Fatalf("the control loop never started:\n%s", errOut.String())
+	}
+	if t.Failed() {
+		t.Logf("%s", errOut.String())
+	}
+}
+
+// loseAfterReport has the on/off load report once more and then go quiet while its
+// link stays up, and gives the time of that last report.
+func (w *unreachableWalk) loseAfterReport() time.Time {
+	lost := w.fleet.Device("onoff-device")
+	lost.Report()
+	w.a.Quiesce()
+	last := w.vclk.Now()
+	lost.Silence(true)
+	return last
+}
+
+// followed fails the test unless the other load, the continuous one, is under
+// control: it is drawing at its maximum and was given more commands over the
+// span run.
+func (w *unreachableWalk) followed(what string, span time.Duration) {
+	w.t.Helper()
+	other := w.fleet.Device("device")
+	before := len(other.Commands())
+	w.advance(span)
+	if got := len(other.Commands()); got <= before {
+		w.t.Errorf("%s: the other load was given no command over %s", what, span)
+	}
+	if got := other.DrawW(w.vclk.Now()); got != 3000 {
+		w.t.Errorf("%s: the other load draws %.0f W, want 3000 W", what, got)
+	}
+}
+
+// JRN-CONFIGURE-SITE-001.C3, REQ-HA-UNAVAILABLE-001.C2, REQ-LOST-LOAD-001.C1:
+// the whole program with two loads: when one stops reporting while its link stays
+// up it is shown unavailable alone in the home-automation view and given no
+// further command, while the other load, the site and the status stay available
+// and the other load keeps being commanded and follows a command that needs a
+// change. Boundary: it is lost at the configured loss_bound after its last report
+// and not at the decision before it, and the other load's control is the same on
+// both sides.
+func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *testing.T) {
+	runUnreachableWalk(t, func(w *unreachableWalk) {
+		other, lost := w.fleet.Device("device"), w.fleet.Device("onoff-device")
+		atStart := len(lost.Commands())
+		w.advance(20 * time.Minute)
+		w.waitFor("both loads are shown available while reporting", func() bool {
+			return w.v.seen[walkLost] == "online" && w.v.seen[walkOther] == "online"
+		})
+		// the on/off load is under control while it reports, so that "given no further
+		// command" after its loss is not true of a load that was never commanded
+		if len(lost.Commands()) <= atStart {
+			t.Fatalf("the on/off load was given no command before its loss: leaving it uncontrolled would prove nothing")
+		}
+		if other.DrawW(w.vclk.Now()) != 3000 {
+			t.Fatalf("the other load draws %.0f W before the loss, want 3000 W", other.DrawW(w.vclk.Now()))
+		}
+		last := w.loseAfterReport()
+
+		// one step under loss_bound: the load is not yet lost, and the other is controlled
+		w.followed("before the bound", lossBound-11*time.Second)
+		w.followed("the step before the bound", 10*time.Second)
+		w.stepTo(last, lossBound-time.Second)
+		if got := w.get(walkLost); got != "online" {
+			t.Errorf("one second under loss_bound the unreachable load is shown %q, want online", got)
+		}
+
+		// at loss_bound: lost
+		w.advance(time.Second)
+		w.waitFor("the load is shown unavailable at loss_bound", func() bool { return w.v.seen[walkLost] == "offline" })
+		if got := w.v.seen[walkOther]; got != "online" {
+			t.Errorf("the other load is shown %q when the first is lost, want online", got)
+		}
+		if got := w.v.seen[walkStatus]; got != "online" {
+			t.Errorf("the system is shown %q when one load is lost, want online", got)
+		}
+		// counted at the moment the loss is reported, before any further step, so that
+		// a command sent to the lost load straight after it is caught
+		sent := len(lost.Commands())
+		w.followed("after the bound", 10*time.Second)
+
+		// left uncontrolled, and the other follows a command that needs a change.
+		// The simulated site's house load and solar are constants of the run
+		// (simHouseW, simSolarW) and the walk reaches only the adapter and the
+		// simulated devices, so the surplus cannot be changed from here; the new
+		// command the other load must follow is made needed by its own report of
+		// unavailability and of return to service.
+		w.advance(5 * time.Minute)
+		if got := len(lost.Commands()); got != sent {
+			t.Errorf("the lost load was given %d command(s) after its loss was reported", got-sent)
+		}
+		w.settle()
+		for _, p := range w.avail[walkOther] {
+			if p != "online" {
+				t.Errorf("the other load was shown %q while the first was lost", p)
+			}
+		}
+		other.SetUnavailable(true)
+		other.Report()
+		w.advance(2 * time.Minute)
+		if got := other.DrawW(w.vclk.Now()); got != 0 {
+			t.Errorf("the other load, reporting itself unavailable, draws %.0f W", got)
+		}
+		other.SetUnavailable(false)
+		other.Report()
+		given := len(other.Commands())
+		w.advance(20 * time.Minute)
+		if len(other.Commands()) <= given {
+			t.Errorf("the other load, back in service, was given no command")
+		}
+		if got := other.DrawW(w.vclk.Now()); got != 3000 {
+			t.Errorf("the other load, back in service, draws %.0f W, want 3000 W", got)
+		}
+		if got := len(lost.Commands()); got != sent {
+			t.Errorf("the lost load was given %d command(s) while the other was controlled", got-sent)
+		}
+		w.settle()
+		if got := w.v.seen[walkLost]; got != "offline" {
+			t.Errorf("the unreachable load is shown %q at the end, want offline", got)
+		}
+	})
+}
+
+// JRN-CONFIGURE-SITE-001.C3, REQ-HA-UNAVAILABLE-001.C2, REQ-LOST-LOAD-001.C1
+// (near-miss): a load that reports again one second under loss_bound after its
+// last report is never shown unavailable, and is not left uncontrolled.
+func TestWalkALoadThatReturnsWithinTheBoundIsNotReportedLost(t *testing.T) {
+	runUnreachableWalk(t, func(w *unreachableWalk) {
+		lost := w.fleet.Device("onoff-device")
+		w.advance(20 * time.Minute)
+		w.waitFor("both loads are shown available while reporting", func() bool {
+			return w.v.seen[walkLost] == "online" && w.v.seen[walkOther] == "online"
+		})
+		last := w.loseAfterReport()
+		w.stepTo(last, lossBound-time.Second)
+		lost.Silence(false)
+		lost.Report()
+		w.a.Quiesce()
+		w.advance(2 * time.Second) // past loss_bound after the last report before it
+		w.advance(2 * lossBound)
+		w.settle()
+		for _, p := range w.avail[walkLost] {
+			if p != "online" {
+				t.Errorf("the load that came back within loss_bound was shown %q", p)
+			}
+		}
+		if got := w.v.seen[walkLost]; got != "online" {
+			t.Errorf("the load that came back within loss_bound is shown %q, want online", got)
+		}
+		if w.v.seen[walkStatus] != "online" || w.v.seen[walkOther] != "online" {
+			t.Errorf("the system or the other load was shown unavailable")
+		}
+		before := len(lost.Commands())
+		w.advance(time.Minute)
+		if len(lost.Commands()) <= before {
+			t.Errorf("the load that came back within loss_bound is left uncontrolled")
+		}
+	})
+}

@@ -3,9 +3,9 @@ type: decision
 category: tactical
 title: The public repository takes structured reports, judged for value and altitude, not pull requests
 status: active
-version: 1
+version: 2
 decided_by: david
-text: |
+text: |-
   The public repository takes reports (problems, requests and questions) from anyone, and does not accept pull requests while the requirement-graph engine it is built with is not public. Reports arrive through structured forms written in the terms of someone using the system, never in the graph's terms. Security problems are reported privately. Review routing names the maintainer, but a code-owner review is not required for a merge.
 
   A report is evidence of a need, not an instruction. Triage judges each one before anything is authored:
@@ -13,6 +13,8 @@ text: |
   - Altitude: what is the highest level the need reaches? A defect in delivered behaviour, a missing or wrong criterion, a new requirement, a change to what the roadmap includes or excludes, or a change to a persona's goals. The higher it reaches, the more it is the owner's call: triage settles defects and criterion-level needs itself, and brings roadmap or persona-level changes to the owner as a recommendation with its reasons rather than authoring them.
   - Real need: the request as asked may be narrower or broader than the need behind it; triage records the need, and says so when it reframes.
   Every report gets an outcome with its reason; only a report that cannot be judged without more information stays open.
+
+  The triage skill states its routing once, as a single outcome table every report flows through: for each outcome, when it applies, whether anything is authored, what the closing comment names, which label it takes, and whether the report is closed or stays open. A need that reaches the roadmap's scope or a persona's goals is checked for the owner route before it is judged for decline, and a reframed need continues to authoring like an accepted one. The maintainer sees each proposal before anything is authored or any report is closed.
 rationale: |
   ## Context
   Every change here is planned, built and proven through the requirement graph and its engine, which outsiders cannot run yet. A contributed patch could not be traced, sliced or evidenced like the rest of the code, so accepting it would bypass the graph that is the authority. Reports, however, are the best source of what users need, and the graph is where they belong once triaged. Reporters see one house and one use; the graph states what holds for every site and where the project is heading.

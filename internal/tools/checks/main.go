@@ -103,7 +103,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "publicclean":
-		return publicClean(args[1:], stdout, stderr, os.Getenv)
+		return publicClean(args[1:], os.Stdin, stdout, stderr, os.Getenv)
 	case "lint-pin":
 		// lint:install reads the pinned linter's SHA-256 here, the gate's own
 		// pin, so the install and the gate check one source.

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-WALK-ONE-LOAD-UNREACHABLE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WALK-ONE-LOAD-UNREACHABLE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T09:29:04.826146Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_unreachable_load_test.go::TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled,TestWalkALoadThatReturnsWithinTheBoundIsNotReportedLost
+  artifact_version: 55237079033d557007a4ae7bf952cc5d5c6e7ef0
+attested_by: crun-8105d73490adb213
+links:
+  - target: SOL-MAINT-WALK-ONE-LOAD-UNREACHABLE.C1
+    type: satisfies

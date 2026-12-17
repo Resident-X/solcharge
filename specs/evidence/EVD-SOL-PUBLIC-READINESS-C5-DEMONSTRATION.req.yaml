@@ -1,0 +1,17 @@
+id: EVD-SOL-PUBLIC-READINESS-C5-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-PUBLIC-READINESS.C5
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T09:27:44.432551Z"
+artifact:
+  kind: inline
+  artifact_version: e1d919c68d56ba18b632d032665038d2e5186287
+attested_by: crun-edf44c89e896888d
+text: |-
+  A fresh agent (claude-sonnet-5-5, medium effort), given only the final .claude/skills/repo-report-triage/SKILL.md and seven made-up reports, walked the judging and proposing part with read-only graph queries; nothing authored, no GitHub issue or label made. Outcomes reached: hot water cycling defect -> accepted via the maintenance lane; oven as a load -> owner (nothing authored or posted); ignore the configured current limit -> declined as asked, with the reframed route to a safe need; one-site meter with a private cloud API -> declined as site-specific; trading energy with neighbours -> owner; how to see what was decided and why -> already covered, naming the criterion; 'It doesn't work' -> needs information with one specific question, left open. Every kind in the criterion reached its expected route. Ambiguities the walker named, not blocking: whether an out-of-scope idea may be declined without waiting for the owner; which of declined and reframed wins for a hard-limit override with a safe need behind it; the owner row has no label of its own. No independent validator ran; the walk is one unvalidated run.
+links:
+  - target: SOL-PUBLIC-READINESS.C5
+    type: satisfies

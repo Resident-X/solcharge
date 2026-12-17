@@ -1,0 +1,46 @@
+name: Question
+description: Ask how something works or how to do something
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem?** Do not report it here, issues are public. [Report it privately](https://github.com/Resident-X/solcharge/security/advisories/new).
+
+        **Leave out anything that identifies your site**: addresses, hostnames, serial numbers, credentials. Replace each with a placeholder such as `<charger-host>`.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to achieve?
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: What is your question, or what got in your way?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area of use
+      options:
+        - Sharing solar between loads
+        - EV charging
+        - Hot water
+        - Setup and commissioning
+        - Home-automation and broker
+        - Configuration
+        - Installing and releases
+        - Something else
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release you downloaded, or the commit.
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Configuration or log excerpt
+      description: Optional. Redact site identifiers first.
+      render: text

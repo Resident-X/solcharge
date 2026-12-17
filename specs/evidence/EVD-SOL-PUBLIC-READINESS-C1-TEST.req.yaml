@@ -1,0 +1,19 @@
+id: EVD-SOL-PUBLIC-READINESS-C1-TEST
+type: evidence
+title: test evidence for SOL-PUBLIC-READINESS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T09:27:44.129007Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/public_readiness_test.go::TestLicenceAndReadmeAreWrittenForAStranger
+    - cmd/solcharge/release_docs_test.go::TestEveryCompiledDeviceTypeHasAnExampleInTheRelease
+    - cmd/solcharge/clean_host_trigger_test.go::TestCleanHostTriggerCoversTheRelease
+  artifact_version: e1d919c68d56ba18b632d032665038d2e5186287
+attested_by: crun-edf44c89e896888d
+links:
+  - target: SOL-PUBLIC-READINESS.C1
+    type: satisfies

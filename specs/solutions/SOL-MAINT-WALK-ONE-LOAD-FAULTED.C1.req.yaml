@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-ONE-LOAD-FAULTED.C1
+type: criterion
+title: One faulted load is reported and left while the other stays under control, shown by a whole-program walk
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  A run of the whole program with two configured loads against simulated devices shows: when one load reports a fault it is reported as faulted through the home-automation surface and receives no further commands while faulted, while the other load continues to receive and follow commands (positive); a fault reading that is clear reports and stops nothing (near-miss); and the load is stopped at the decision after the fault is reported, not the one before, and restarts at no more than its floor once the fault clears, with the other load's control unchanged on both sides (boundary). No new behaviour: only the walk is added, and a defect it exposes is fixed in the same change.
+links:
+  - target: SOL-MAINT-WALK-ONE-LOAD-FAULTED
+    type: criterion-of
