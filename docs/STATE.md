@@ -228,6 +228,15 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.proposal.changes[].proposed` | The value proposed: the measurement rounded up, with no margin (a response time to the second, a resolution to a hundredth of an amp or a whole watt, an on draw to a whole watt), or for `step_a` and a floor the next whole multiple of the proposed resolution. |
 | `sections.commissioning.loads.<load>.proposal.changes[].class` | `characteristic` for a value that says how the installed device behaves; `limit-tightens` for a step or floor raised so the new resolution divides it, which only tightens. A proposal never lowers a limit or protection. |
 | `sections.commissioning.loads.<load>.proposal.changes[].measurement` | The measurement that supports it, in words. |
+| `sections.commissioning.loads.<load>.adopted` | The outcome of the latest adoption of a proposal of this load; absent where none was adopted. The proposal is then no longer pending, and the load is checked again before it is controlled on the adopted values. The next adoption replaces it. |
+| `sections.commissioning.loads.<load>.adopted.proposal` | The identity of the proposal adopted. |
+| `sections.commissioning.loads.<load>.adopted.at` | When it was adopted. |
+| `sections.commissioning.loads.<load>.adopted.changes` | The values written to the load's entry, as the proposal carried them. |
+| `sections.commissioning.loads.<load>.adopted.changes[].path` | The key of the value in the load's entry. |
+| `sections.commissioning.loads.<load>.adopted.changes[].current` | The value before it was written. |
+| `sections.commissioning.loads.<load>.adopted.changes[].proposed` | The value written. |
+| `sections.commissioning.loads.<load>.adopted.changes[].class` | `characteristic` or `limit-tightens`, as in the proposal. |
+| `sections.commissioning.loads.<load>.adopted.changes[].measurement` | The measurement that supported it, in words. |
 | `sections.commissioning.loads.<load>.faults` | The findings no configuration change resolves, each with a statement saying so; absent where there are none. |
 | `sections.commissioning.loads.<load>.faults[].kind` | The kind of the finding it is about. |
 | `sections.commissioning.loads.<load>.faults[].step` | The step it is about, from 1; absent where it is about none. |
@@ -301,7 +310,8 @@ limits held back reports, is either resolved by a proposal or a fault.
   `solcharge commission` report prints each proposal's `id` and values and the
   command that adopts it, `solcharge adopt <configuration file> <id>`; a
   proposal a measurement of a held-back range made is named, with that command,
-  in the reason the running system reports for the load.
+  in the reason the running system reports for the load. Adopting it ends it
+  and records the outcome under `adopted`; see `SETUP.md`.
 - **A fault** is every other mismatch: a failure to stop or to engage the
   fail-safe, a disagreement of site draw, energy, run state or progress, no
   reading, progress that did not move, no step above the floor, and a resolution

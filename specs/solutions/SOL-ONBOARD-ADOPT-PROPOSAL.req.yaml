@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The installer adopts a proposal in one local step that writes only its load's entry and refuses a stale or loosening one
 status: active
-version: 1
+version: 2
 text: |
   The installer adopts a commissioning proposal in one local step: an adopt command asks the running system, over its local installer-only channel, to write only that load's entry with the rest of the file and its comments unchanged, put the result in force and withdraw the load's pass as any characteristic change does. A stale, loosening, superseded or invalid proposal is refused, leaving the configuration as it was, and nothing the system offers through the broker or home automation can adopt one.
 links:
@@ -39,6 +39,16 @@ links:
     type: depends-on
   - target: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM
     type: depends-on
+  - target: DEC-STATE-HOLDS-NO-CREDENTIALS
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: f944d2bbf6c614c8cf62228ff749ad7ba842fd65358618499d7f98726fb5245b
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-ADOPT-PROPOSAL.C1
     class: new-condition

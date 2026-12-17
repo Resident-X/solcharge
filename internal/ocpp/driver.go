@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -37,9 +38,10 @@ type Driver struct {
 	c        *Central
 	name, id string
 	password string
-	// floorA is the load's floor and failSafeA the limit its fail-safe
-	// installs, at no more than the floor, both in amps.
-	floorA, failSafeA float64
+	// floorBits holds the load's floor (see [Driver.floorA]) and failSafeA the
+	// limit its fail-safe installs, at no more than the floor, both in amps.
+	floorBits atomic.Uint64
+	failSafeA float64
 	// failSafeAfter is how soon its fail-safe must engage once the system
 	// stops refreshing it; skew is the clock skew tolerated within it;
 	// confirmTime how long the fail-safe has to be confirmed before it is
@@ -73,13 +75,14 @@ func newDriver(c *Central, l config.Load) *Driver {
 	// when the load states a raised floor: a charger whose floor is higher
 	// draws nothing at that level, so it falls to off, never to more
 	// (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
-	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password, floorA: l.Floor,
+	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password,
 		failSafeA: math.Min(l.Declaration.FailSafe.MaxLevel, l.Declaration.Min), failSafeAfter: l.FailSafeAfter,
 		confirmTime: l.FailSafeConfirmTime}
 	// The tolerated skew is the configured share of the fail-safe time, so a
 	// command sent to lapse that much before the time lapses within it even on
 	// a charger whose clock is that far behind (DEC-CHARGER-ADMISSION-AND-PAUSE).
 	d.skew = time.Duration(float64(d.failSafeAfter) * c.tuning.ClockSkewShare)
+	d.floorBits.Store(math.Float64bits(l.Floor))
 	d.nextTx = int(c.clk.Now().Unix()%1_000_000) + 1
 	return d
 }
@@ -291,3 +294,11 @@ func plugged(status string) bool {
 func reading(v float64, now time.Time) site.Reading {
 	return site.Reading{Value: v, Received: now}
 }
+
+// floorA is the load's floor in amps now.
+func (d *Driver) floorA() float64 { return math.Float64frombits(d.floorBits.Load()) }
+
+// Reconfigure takes the load's floor from an entry put in force by an adopted
+// proposal; its fail-safe level stays the declared lowest level
+// (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
+func (d *Driver) Reconfigure(l config.Load) { d.floorBits.Store(math.Float64bits(l.Floor)) }
