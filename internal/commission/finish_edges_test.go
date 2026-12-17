@@ -1,7 +1,9 @@
 package commission_test
 
 import (
+	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,4 +163,16 @@ func TestProtectedStateFileStopsAResultBeingKept(t *testing.T) {
 			t.Errorf("%d steps appended: a decision read the state file", got)
 		}
 	})
+}
+
+// REQ-COMMISSIONING-CHECK-001.C11: a step the check itself took carries no
+// measured_at, so the kept record shows which steps the running system observed.
+func TestAStepTheCheckTookKeepsNoMeasuredTime(t *testing.T) {
+	b, err := json.Marshal(commission.Step{CommandedW: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "measured_at") {
+		t.Fatalf("a step without a measured time serialised one: %s", b)
+	}
 }

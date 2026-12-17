@@ -108,7 +108,7 @@ type Step struct {
 	// MeasuredAt is when the reading MeasuredW is was taken, set only on a
 	// step the running system observed after the check ended; the check's own
 	// steps carry the record's checked time instead.
-	MeasuredAt time.Time `json:"measured_at,omitempty"`
+	MeasuredAt time.Time `json:"measured_at,omitzero"`
 }
 
 // FailSafe is what the check saw of the device's own fail-safe.
