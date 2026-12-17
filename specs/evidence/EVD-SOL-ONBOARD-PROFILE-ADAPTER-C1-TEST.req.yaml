@@ -1,0 +1,19 @@
+id: EVD-SOL-ONBOARD-PROFILE-ADAPTER-C1-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-PROFILE-ADAPTER.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T00:07:52.793054Z"
+artifact:
+  kind: external
+  references:
+    - internal/profiledev/read_command_test.go::TestProfileOnlyLoadsAreReadAndCommandedThroughTheGate,TestTwoLoadsSharingOneProfileAreEachReadAndCommandedFromTheirOwnTopics,TestAdapterAcceptsOnlyACommandItsGatePassed
+    - internal/binding/binding_test.go::TestTextAndStateAreLocatedLikeAMeasurement
+    - cmd/solcharge/profile_adapter_test.go::TestControlServesProfileLoadsOnTheOneBrokerLink,TestCommissionServesProfileLoadsOnItsBrokerLink
+  artifact_version: 9669373c29c99509ecbdcc31b6865951acba4f98
+attested_by: crun-f3c37d3d423bc882
+links:
+  - target: SOL-ONBOARD-PROFILE-ADAPTER.C1
+    type: satisfies

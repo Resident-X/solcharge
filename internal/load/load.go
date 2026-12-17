@@ -100,6 +100,10 @@ type Report struct {
 	// Draw is its own measured draw, Energy its cumulative energy in
 	// watt-hours and Voltage the voltage it reports, each as received.
 	Draw, Energy, Voltage site.Reading
+	// Progress is the load's reading of its progress towards a target, in the
+	// unit its device type declares, as received; the zero reading for a
+	// device that reports none.
+	Progress site.Reading
 	// Available is whether it can take power at all (for example a charger
 	// with a vehicle plugged in).
 	Available bool
@@ -149,6 +153,12 @@ const (
 	// load is held at no more than its floor
 	// (DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR).
 	FailSafeUnconfirmed ConditionKind = "fail-safe-unconfirmed"
+	// MissingValue: a value the load's device type reports besides its state
+	// and own draw (its voltage, energy or progress) is absent, of the wrong
+	// type, unmapped or out of range, so it is treated as missing. It ends
+	// when a value that can be interpreted arrives
+	// (REQ-DEVICE-PROFILE-001.C5).
+	MissingValue ConditionKind = "missing-value"
 )
 
 // Condition is one condition a driver reports of its load, with its cause in

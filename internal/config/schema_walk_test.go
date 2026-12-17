@@ -248,6 +248,9 @@ roles:
   fail_safe_refresh:
     topic: keepalive
     payload: refresh
+  identity:
+    topic: serial
+    field: id
 `
 
 // walkMeasuredProfile reports no draw of its own, so its load's draw is read

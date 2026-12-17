@@ -91,6 +91,7 @@ func schemaSections() []schemaSection {
 		{"prof", []string{"roles", "progress"}, progressRoleKeys},
 		{"prof", []string{"roles", "command"}, commandRoleKeys},
 		{"prof", []string{"roles", "fail_safe_refresh"}, refreshRoleKeys},
+		{"prof", []string{"roles", "identity"}, identityRoleKeys},
 		{"inst", []string{"site", "grid", "plausible"}, []string{"min_w", "max_w"}},
 		{"inst", []string{"site", "solar", "plausible"}, []string{"min_w", "max_w"}},
 		{"inst", []string{"site", "battery", "power", "plausible"}, []string{"min_w", "max_w"}},

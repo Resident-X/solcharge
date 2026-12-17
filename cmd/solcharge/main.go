@@ -39,6 +39,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/ocpp"
+	"github.com/Resident-X/solcharge/internal/profiledev"
 	"github.com/Resident-X/solcharge/internal/recorder"
 	"github.com/Resident-X/solcharge/internal/simcp"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -212,9 +213,12 @@ var brokerRetry time.Duration
 // getenv reads the environment.
 var getenv = os.LookupEnv
 
-// makeDrivers makes the driver of every load, each device type's drivers
-// once, listening at listen; it gives what stops them all.
-func makeDrivers(path string, inst *config.Installation, clk clock.Clock, listen string, stderr io.Writer) (map[string]load.Driver, func(), bool) {
+// makeDrivers makes the driver of every load, each compiled device type's
+// drivers once, listening at listen, and the one adapter's drivers of every
+// load that selects a device profile; it gives the adapter (nil where no load
+// selects a profile) and what stops them all
+// (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES).
+func makeDrivers(path string, inst *config.Installation, clk clock.Clock, listen string, stderr io.Writer) (map[string]load.Driver, *profiledev.Adapter, func(), bool) {
 	ds := map[string]load.Driver{}
 	var stops []func()
 	stop := func() {
@@ -225,7 +229,7 @@ func makeDrivers(path string, inst *config.Installation, clk clock.Clock, listen
 	made := map[string]bool{}
 	for _, l := range inst.Loads() {
 		t := l.Declaration.Type
-		if made[t] {
+		if l.Profile != "" || made[t] {
 			continue
 		}
 		made[t] = true
@@ -233,20 +237,76 @@ func makeDrivers(path string, inst *config.Installation, clk clock.Clock, listen
 		if !ok {
 			say(stderr, "%s: load %s cannot be controlled: this version has no driver for device type %s yet\n", path, l.Name, t)
 			stop()
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		got, s, err := mk(inst, clk, listen, stderr)
 		if err != nil {
 			say(stderr, "%s: load %s cannot be controlled: %v\n", path, l.Name, err)
 			stop()
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		stops = append(stops, s)
 		for n, d := range got {
 			ds[n] = d
 		}
 	}
-	return ds, stop, true
+	a := profiledev.New(inst, clk)
+	if !a.Serves() {
+		return ds, nil, stop, true
+	}
+	stops = append(stops, a.Close)
+	for n, d := range a.Drivers() {
+		ds[n] = d
+	}
+	return ds, a, stop, true
+}
+
+// profileLink is what a mode that reads the loads from the broker adds to its
+// one broker link for the loads that select a device profile: their topics, the
+// intake of their messages and the start of a new establishment on every
+// connection of the link. A mode with no such load gets a link that adds
+// nothing.
+type profileLink struct {
+	a *profiledev.Adapter
+}
+
+// Topics are the broker topics the profile loads are read from.
+func (p profileLink) Topics() []string {
+	if p.a == nil {
+		return nil
+	}
+	return p.a.Topics()
+}
+
+// Connected is told each connection of the link.
+func (p profileLink) Connected() {
+	if p.a != nil {
+		p.a.Connected()
+	}
+}
+
+// OnConnect is what a link that carries nothing else is told each connection
+// by: nil where no load selects a profile.
+func (p profileLink) OnConnect() func() {
+	if p.a == nil {
+		return nil
+	}
+	return p.a.Connected
+}
+
+// Receive reads one message of the link's one intake for the profile loads.
+func (p profileLink) Receive(m broker.Message) {
+	if p.a != nil {
+		p.a.Receive(m)
+	}
+}
+
+// Attach gives the adapter the link it publishes its commands and fail-safe
+// refreshes on.
+func (p profileLink) Attach(l closer) {
+	if p.a != nil {
+		p.a.Attach(l)
+	}
 }
 
 // control runs the control loop over an accepted installation until it is
@@ -263,11 +323,12 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	clk, _ := runClock()
-	ds, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
+	ds, profiles, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
 	if !ok {
 		return exitRefused
 	}
 	defer stop()
+	prof := profileLink{profiles}
 	src := sitelink.New(inst, clk)
 	loads, err := load.New(inst, clk, src, ds)
 	if err != nil {
@@ -291,12 +352,16 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	// birth message is read through the same intake as the measurements. The
 	// handler only hands off and returns (OBL-SAFETY-001.C11).
 	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
-		ClientID: clientID(), Topics: append(src.Topics(), pub.Topics()...), Retry: brokerRetry, Log: stderr,
-		KeepAlive: inst.Tuning().BrokerKeepAlive, Will: pub.Will(), OnConnect: pub.Connected}, func(m broker.Message) {
+		ClientID: clientID(), Topics: append(append(src.Topics(), pub.Topics()...), prof.Topics()...), Retry: brokerRetry, Log: stderr,
+		KeepAlive: inst.Tuning().BrokerKeepAlive, Will: pub.Will(), OnConnect: func() {
+			pub.Connected()
+			prof.Connected()
+		}}, func(m broker.Message) {
 		if m.Topic == pub.BirthTopic() {
 			pub.Receive(m)
 			return
 		}
+		prof.Receive(m)
 		src.Receive(m)
 	})
 	if err != nil {
@@ -306,6 +371,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	pub.Attach(link)
+	prof.Attach(link)
 	stopped()
 	// A clean disconnect does not fire the will, so the system says it is
 	// offline itself, within a bounded wait, before it disconnects.
@@ -469,7 +535,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	clk, sleep := runClock()
 	addr := loopback(inst.OCPP().Listen)
-	ds, stop, ok := makeDrivers(path, inst, clk, addr, stderr)
+	ds, _, stop, ok := makeDrivers(path, inst, clk, addr, stderr)
 	if !ok {
 		return exitRefused
 	}
@@ -786,11 +852,12 @@ func commissionLoads(path string, inst *config.Installation, only string, stdout
 		return exitRefused
 	}
 	clk, sleep := runClock()
-	ds, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
+	ds, profiles, stop, ok := makeDrivers(path, inst, clk, inst.OCPP().Listen, stderr)
 	if !ok {
 		return exitRefused
 	}
 	defer stop()
+	prof := profileLink{profiles}
 	src := sitelink.New(inst, clk)
 	loads, err := load.New(inst, clk, src, ds)
 	if err != nil {
@@ -798,12 +865,17 @@ func commissionLoads(path string, inst *config.Installation, only string, stdout
 		return exitRefused
 	}
 	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
-		ClientID: clientID(), Topics: src.Topics(), Retry: brokerRetry, Log: stderr}, src.Receive)
+		ClientID: clientID(), Topics: append(src.Topics(), prof.Topics()...), Retry: brokerRetry, Log: stderr,
+		OnConnect: prof.OnConnect()}, func(m broker.Message) {
+		prof.Receive(m)
+		src.Receive(m)
+	})
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
 	defer link.Close()
+	prof.Attach(link)
 	ctx, cancel := interrupted()
 	defer cancel()
 	code := exitOK

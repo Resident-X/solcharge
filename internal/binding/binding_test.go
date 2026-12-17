@@ -85,3 +85,37 @@ func TestSourceTimeRecordedNotJudged(t *testing.T) {
 		t.Errorf("source time %v, want %v", r.SourceTime, ahead)
 	}
 }
+
+// DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES: a value that labels rather than
+// measures is read through the same location rules as a measurement.
+func TestTextAndStateAreLocatedLikeAMeasurement(t *testing.T) {
+	for _, c := range []struct {
+		field, payload string
+		text, state    string
+		ok             bool
+	}{
+		{"", "SN-1", "SN-1", "SN-1", true},
+		{"", `"SN-1"`, "SN-1", "SN-1", true},
+		{"", "  SN-1\n", "SN-1", "SN-1", true},
+		{"", "", "", "", false},
+		{"id", `{"id":"SN-1"}`, "SN-1", "SN-1", true},
+		{"id", `{"id":12345678901234567890}`, "12345678901234567890", "12345678901234567890", true},
+		{"a.id", `{"a":{"id":"x"}}`, "x", "x", true},
+		{"id", `{"id":true}`, "", "true", true},
+		{"id", `{"id":""}`, "", "", false},
+		{"id", `{"other":"x"}`, "", "", false},
+		{"id", `{"id":{"x":1}}`, "", "", false},
+		{"a.id", `{"a":"flat"}`, "", "", false},
+		{"id", "not json", "", "", false},
+	} {
+		text, tok := Text(c.field, []byte(c.payload))
+		state, sok := State(c.field, []byte(c.payload))
+		wantText := c.text != ""
+		if tok != wantText || text != c.text {
+			t.Errorf("Text(%q, %q) = %q, %v", c.field, c.payload, text, tok)
+		}
+		if sok != c.ok || state != c.state {
+			t.Errorf("State(%q, %q) = %q, %v, want %q, %v", c.field, c.payload, state, sok, c.state, c.ok)
+		}
+	}
+}

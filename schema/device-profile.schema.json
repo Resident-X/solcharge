@@ -442,6 +442,24 @@
             "topic",
             "payload"
           ]
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^+#]+$"
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "topic"
+          ]
         }
       },
       "required": [
