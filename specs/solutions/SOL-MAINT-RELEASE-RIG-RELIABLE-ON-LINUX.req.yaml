@@ -37,5 +37,5 @@ links:
     type: targets
 brief_confirmation:
   confirmer: claude-reviewer-review-brief (claude-opus-5-5)
-  fingerprint: 0efd78e83ad9ca1aadbcc0e53b8f32ff6648fd51368289abb7f390670eb549f5
+  fingerprint: eeeb479612b13617c8c21528e06a9db51fdd6e78a10155d8f8b3c64b1845c9d1
   gating_profile: ""
