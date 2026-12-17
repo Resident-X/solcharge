@@ -94,3 +94,39 @@ func TestReadRawSeesEveryByteOfTheFilesItNames(t *testing.T) {
 		t.Error("an unreadable profile file gave a digest")
 	}
 }
+
+// REQ-COMMISSIONING-ADOPT-001.C1: a file with CRLF line endings, and one whose
+// last line has no newline, are rewritten for a value in place and for a key
+// inserted, with every byte outside the changed lines as it was and the line
+// endings kept.
+func TestRewriteLoadEntryKeepsLineEndingsAndFinalLine(t *testing.T) {
+	crlf := strings.ReplaceAll(entries, "\n", "\r\n")
+	for _, c := range []struct{ name, text, nl string }{
+		{"crlf", crlf, "\r\n"},
+		{"no trailing newline", strings.TrimSuffix(entries, "\n"), "\n"},
+		{"crlf no trailing newline", strings.TrimSuffix(crlf, "\r\n"), "\r\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := config.RewriteLoadEntry([]byte(c.text), "a", []config.Edit{{Key: "floor_a", Value: "7"}, {Key: "step_a", Value: "1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Replace(c.text, "floor_a: 6 #", "floor_a: 7 #", 1)
+			want = strings.Replace(want, "  - name: a   # first"+c.nl, "  - name: a   # first"+c.nl+"    step_a: 1"+c.nl, 1)
+			if string(got) != want {
+				t.Errorf("in place and inserted:\ngot  %q\nwant %q", got, want)
+			}
+			// The entry that ends the file: a value in place and a key inserted.
+			got, err = config.RewriteLoadEntry([]byte(c.text), "b", []config.Edit{{Key: "response_time", Value: "20s"}, {Key: "step_a", Value: "1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want = strings.Replace(c.text, "    response_time: 10s", "    response_time: 20s", 2)
+			want = strings.Replace(want, "response_time: 20s"+c.nl+"  - name: b", "response_time: 10s"+c.nl+"  - name: b", 1)
+			want = strings.Replace(want, "  - name: b"+c.nl, "  - name: b"+c.nl+"    step_a: 1"+c.nl, 1)
+			if string(got) != want {
+				t.Errorf("last entry:\ngot  %q\nwant %q", got, want)
+			}
+		})
+	}
+}

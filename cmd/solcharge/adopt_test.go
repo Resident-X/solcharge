@@ -609,3 +609,68 @@ func TestAdoptNeverPutsAnotherSetOfLoadsInForce(t *testing.T) {
 		t.Errorf("another set of loads was put in force: %v", err)
 	}
 }
+
+// REQ-COMMISSIONING-ADOPT-001.C3: a file edited after the adoption's first
+// check and before its write is refused as changed since the proposal was made,
+// leaving the file as the editor left it, the configuration in force and the
+// pending proposal as they were and no backup behind (positive); a rewrite that
+// leaves every byte as it was is no edit, and the proposal is adopted
+// (near-miss).
+func TestAdoptRefusesAnEditMadeWhileItIsAdopting(t *testing.T) {
+	was := adoptChecked
+	t.Cleanup(func() { adoptChecked = was })
+	t.Run("edited in the window", func(t *testing.T) {
+		path, dir := adoptSite(t)
+		r := newAdoptRig(t, path, dir, slowResponse("20s"), false)
+		edited := strings.Replace(r.file(), "import_limit_time: 30s", "import_limit_time: 45s", 1)
+		adoptChecked = func() {
+			if err := os.WriteFile(path, []byte(edited), 0o640); err != nil {
+				t.Error(err)
+			}
+		}
+		before, whyBefore := r.passes.Covers("charger", load.Report{Identity: "X"})
+		r.refusedUnchanged(r.adopt(r.prop.ID), "configuration has changed since the proposal was made", edited)
+		if _, err := os.Stat(path + backupSuffix); err == nil {
+			t.Error("a backup was left behind")
+		}
+		if after, whyAfter := r.passes.Covers("charger", load.Report{Identity: "X"}); after != before || whyAfter != whyBefore {
+			t.Errorf("coverage changed: %v %q -> %v %q", before, whyBefore, after, whyAfter)
+		}
+	})
+	t.Run("rewritten with the same bytes", func(t *testing.T) {
+		path, dir := adoptSite(t)
+		r := newAdoptRig(t, path, dir, slowResponse("20s"), false)
+		adoptChecked = func() {
+			if err := os.WriteFile(path, r.orig, 0o640); err != nil {
+				t.Error(err)
+			}
+		}
+		if end := r.adopt(r.prop.ID); !end.Passed {
+			t.Errorf("a rewrite of the same bytes refused the adoption: %+v", end)
+		}
+	})
+}
+
+// REQ-COMMISSIONING-ADOPT-001.C1: where the written configuration cannot be
+// put in force, the file is restored from the backup, the proposal stays
+// pending, coverage and the configuration in force are the previous ones and the
+// failure is reported.
+func TestAdoptUndoesAWrittenFileThatCannotBePutInForce(t *testing.T) {
+	was := adoptPutInForce
+	t.Cleanup(func() { adoptPutInForce = was })
+	adoptPutInForce = func(load.Paths, *config.Installation) error { return errors.New("gate refused") }
+	path, dir := adoptSite(t)
+	r := newAdoptRig(t, path, dir, slowResponse("20s"), false)
+	before, whyBefore := r.passes.Covers("charger", load.Report{Identity: "X"})
+	end := r.adopt(r.prop.ID)
+	r.refusedUnchanged(end, "restored from "+path+backupSuffix, string(r.orig))
+	if !strings.Contains(end.Text, "gate refused") || !strings.Contains(end.Text, "still pending") {
+		t.Errorf("the failure is not reported: %q", end.Text)
+	}
+	if after, whyAfter := r.passes.Covers("charger", load.Report{Identity: "X"}); after != before || whyAfter != whyBefore {
+		t.Errorf("coverage changed: %v %q -> %v %q", before, whyBefore, after, whyAfter)
+	}
+	if r.a.inst != r.inst {
+		t.Error("the configuration in force was replaced")
+	}
+}

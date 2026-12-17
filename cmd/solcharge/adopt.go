@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -44,6 +45,11 @@ var (
 	}
 	// adoptRestore puts the previous bytes back in place of the written file.
 	adoptRestore = writeAtomic
+	// adoptChecked is called once the first check of the file against the
+	// loaded configuration has passed, before anything is written.
+	adoptChecked = func() {}
+	// adoptPutInForce gives the gate the written configuration.
+	adoptPutInForce = func(p load.Paths, inst *config.Installation) error { return p.Commissioning.Replace(inst) }
 )
 
 // writeAtomic replaces the file at path with b, keeping mode, so a reader sees
@@ -136,6 +142,7 @@ func (a *adopter) adopt(_ context.Context, req ctlchan.Request, send func(ctlcha
 	if digest != a.inst.RawDigest() {
 		return refuse("proposal %s: %s: the configuration file or a profile file it names was edited after the running system loaded it; restart the system on the file, commission load %s again and adopt the proposal it makes", p.ID, changed, name)
 	}
+	adoptChecked()
 	edits, bad := p.Edits()
 	if bad != "" {
 		return refuse("proposal %s is refused: %s", p.ID, bad)
@@ -159,6 +166,13 @@ func (a *adopter) adopt(_ context.Context, req ctlchan.Request, send func(ctlcha
 	if err := adoptWrite(backup, b, mode); err != nil {
 		return refuse("the backup %s of the configuration cannot be written, so nothing is adopted: %v; the system's user needs write access to the configuration file's directory", backup, err)
 	}
+	// The file and the profiles it names are read once more immediately before
+	// the replace, so an edit made while the proposal was being checked is not
+	// overwritten (REQ-COMMISSIONING-ADOPT-001.C3).
+	if !a.unchangedSince(b, digest) {
+		_ = os.Remove(backup)
+		return refuse("proposal %s: %s: the configuration file or a profile file it names was edited while the proposal was being adopted, so nothing is adopted and the file is as the edit left it; commission load %s again and adopt the proposal it makes", p.ID, changed, name)
+	}
 	if err := adoptWrite(a.path, nb, mode); err != nil {
 		return refuse("the configuration file %s cannot be replaced, so nothing is adopted: %v; the system's user needs write access to the configuration file's directory", a.path, err)
 	}
@@ -176,7 +190,7 @@ func (a *adopter) adopt(_ context.Context, req ctlchan.Request, send func(ctlcha
 	// decision is judged by the new values under the old pass
 	// (REQ-COMMISSIONING-VALIDITY-001.C2).
 	a.passes.Replace(next)
-	if err := a.loads.Commissioning.Replace(next); err != nil {
+	if err := adoptPutInForce(a.loads, next); err != nil {
 		a.passes.Replace(a.inst)
 		return a.undo(b, mode, backup, fmt.Sprintf("the written configuration cannot be put in force: %v", err))
 	}
@@ -191,6 +205,13 @@ func (a *adopter) adopt(_ context.Context, req ctlchan.Request, send func(ctlcha
 	a.loop.Measured()
 	send(ctlchan.Message{Type: ctlchan.Report, Text: msg})
 	return ctlchan.Message{Type: ctlchan.Done, Passed: true}
+}
+
+// unchangedSince says whether the configuration file and the profile files it
+// names are still the bytes the adoption was judged on.
+func (a *adopter) unchangedSince(b []byte, digest string) bool {
+	nowB, nowDigest, err := config.ReadRaw(a.path)
+	return err == nil && nowDigest == digest && bytes.Equal(nowB, b)
 }
 
 // judge says why the written configuration is not the one in force with only
