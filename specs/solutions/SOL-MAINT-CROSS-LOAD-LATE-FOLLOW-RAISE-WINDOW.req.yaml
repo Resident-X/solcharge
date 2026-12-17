@@ -1,0 +1,21 @@
+id: SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW
+type: deliverable
+category: solution
+title: A raise waits out the window of another load that follows its change late, shown through the running program
+status: active
+version: 1
+text: |
+  Closes the one case the cross-load window proof left out: a load's raise while another load's change is followed late. The early-following raise and the late-following start are already proven through the running program; this leaf proves the late-following raise, so the attestation of the rule that a mid-change measurement justifies no raise finds no case unshown.
+
+  The change a case can place at a chosen moment is the commissioning check's command: a controlled load changes only in answer to what the program sees of its draw, so lagging that draw stops the change from happening and a rise competes with the observing load for the same surplus. The proof uses the check's command on the second load with the draw held at what it was, by the harness's per-load ignore verb, for longer than the response time, then following. It shows, with each load observing the other, that the raise of the observing load comes the evidence a rise needs after the first measurement strictly after the response time in both the early and the late case; that a measurement exactly at the end and one just before are still inside the window and one a control step later is clear; and that a check that changes nothing leaves the raise where it was. Placement: test-only, beside the sibling proofs in the requirement scenario package, reusing the checked-raise helper with a lag added. No core, loop or harness change unless a case fails.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by

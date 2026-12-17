@@ -1,0 +1,20 @@
+id: EVD-REQ-NO-OVERSTATED-SURPLUS-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-NO-OVERSTATED-SURPLUS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-17T20:42:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-NO-OVERSTATED-SURPLUS-001.C2","synthesised_at":"2026-12-17T20:42:59.140021Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN","kind":"solution","state":"satisfied","status":"active","artifact_version":"52ed9fcaafb457fcbcb02242dc6e3d62a4afc44a"},{"input_id":"SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW","kind":"solution","state":"satisfied","status":"active","artifact_version":"41831044480d0df1888805f33f2b2a3aed444797"},{"input_id":"SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"ce9ae75199ae4d6b548a17e98a9a4a8490ac7a94"},{"input_id":"SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"1d98412f307e59abfa1ded3f29237e8288922fa2"},{"input_id":"SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS","kind":"solution","state":"satisfied","status":"active","artifact_version":"7f24360f3465307b10bcd1b778b5e1dc19fe203d"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every clause of the criterion is proven through the decision boundary in virtual time with a positive, a near-miss and a boundary case, across starts, raises and cuts, for a controlled load, a load under a commissioning check, a late follower and both load orders; a blind refute pass over the clauses found no gap. The window's early end is the response-time end by REQ-CHANGE-CONFIRMATION-001.C1.
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

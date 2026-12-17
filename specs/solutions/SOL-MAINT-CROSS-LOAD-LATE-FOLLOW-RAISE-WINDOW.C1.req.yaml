@@ -1,0 +1,12 @@
+id: SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW.C1
+type: criterion
+title: A raise waits out the window of another load that follows its change late as it does for one that follows early
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the running program on the two-load rig in virtual time, while the second load is mid-change by a commissioning check's command and follows it late (its draw has not followed by the end of its response time, so it is treated as not following), the first load's raise comes the evidence a rise needs after the first site measurement strictly after the response time, as it does with the second load following early (positive); a measurement exactly at the end of the response time and one just before it are still inside the window and one a control step later is clear (boundary); a check that changes nothing leaves the raise where it was without the check (near-miss). Out of scope: starts, the cut, and a controlled load's own change, which the sibling proofs show.
+links:
+  - target: SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW
+    type: criterion-of
