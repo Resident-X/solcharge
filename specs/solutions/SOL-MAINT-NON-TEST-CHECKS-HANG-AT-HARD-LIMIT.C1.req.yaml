@@ -1,0 +1,12 @@
+id: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT.C1
+type: criterion
+title: A non-test check still running at the hard time limit fails the run by name
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every non-test check the round and the full run run (vet, compile, build, lint) runs under the configured hard time limit, and a check still running at it is stopped and the run fails, naming the check as a failure and not as a time warning. Positive: a check that hangs is stopped and named within the limit. Near-miss: a check that finishes just under the limit passes. Boundary: a run given no limit, or a zero one, is refused before any check runs. Out of scope: the test binaries' limit.
+links:
+  - target: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT
+    type: criterion-of
