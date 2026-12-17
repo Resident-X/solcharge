@@ -739,7 +739,7 @@ func feedLate(t *testing.T, window, late time.Duration) (draws []float64, droppe
 	return draws, r.Dropped(), l.String()
 }
 
-// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1: a reading received earlier
+// REQ-SITE-RECORDER-001.C2: a reading received earlier
 // than a line already seen, within the window, is recorded in its place; one
 // later than the window is dropped, counted and reported once; one late by
 // exactly the window is kept.
@@ -770,7 +770,7 @@ func TestRecorderKeepsAReadingLateWithinTheWindow(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1, .C2: a window of zero is
+// REQ-SITE-RECORDER-001.C2: a window of zero is
 // today's strict receipt order, so a reading even a nanosecond late is dropped.
 func TestRecorderWithAZeroWindowKeepsStrictOrder(t *testing.T) {
 	if draws, dropped, _ := feedLate(t, 0, time.Nanosecond); len(draws) != 0 || dropped != 1 {
@@ -781,7 +781,7 @@ func TestRecorderWithAZeroWindowKeepsStrictOrder(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1: held lines are written sorted
+// REQ-SITE-RECORDER-001.C2: held lines are written sorted
 // by receipt, and the held ones reach the file when the recorder closes.
 func TestRecorderWritesHeldLinesInReceiptOrderAtClose(t *testing.T) {
 	dir := t.TempDir()
@@ -804,7 +804,7 @@ func TestRecorderWritesHeldLinesInReceiptOrderAtClose(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1: holding never blocks Observe
+// REQ-SITE-RECORDER-001.C2: holding never blocks Observe
 // past the queue's length: the oldest are queued early.
 func TestRecorderHoldIsBoundedByTheQueue(t *testing.T) {
 	dir := t.TempDir()
@@ -823,7 +823,7 @@ func TestRecorderHoldIsBoundedByTheQueue(t *testing.T) {
 	r.Close() // a full writer queue drops as it always did; holding adds no drop
 }
 
-// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1, .C2: the boundary tracks the
+// REQ-SITE-RECORDER-001.C2: the boundary tracks the
 // configured window, also when the late reading arrives behind several lines
 // already held: exactly the window is kept, a nanosecond past it is dropped,
 // counted and reported once.
@@ -868,7 +868,7 @@ func TestRecorderWindowBoundaryTracksTheConfiguredValueBehindHeldLines(t *testin
 	}
 }
 
-// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1: once the queue-cap early release
+// REQ-SITE-RECORDER-001.C2: once the queue-cap early release
 // has written lines past a time, a reading inside the window but older than
 // those is dropped, counted and reported once, and the file stays in order.
 func TestRecorderDropsAReadingOlderThanWhatAnEarlyReleaseWrote(t *testing.T) {

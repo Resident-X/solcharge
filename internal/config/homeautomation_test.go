@@ -40,7 +40,7 @@ func TestBrokerKeepAliveIsTuning(t *testing.T) {
 	refused(t, validFile+"  broker_keepalive: 0s\n", [2]string{"tuning.broker_keepalive", ""})
 }
 
-// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C2: the recorder's reorder window
+// DEC-INSTALLATION-CONFIG-STRICT-YAML: the recorder's reorder window
 // is a tuning value defaulting to 100 ms, zero allowed, a negative or
 // malformed one refused and named.
 func TestRecordingReorderWindowIsTuning(t *testing.T) {
