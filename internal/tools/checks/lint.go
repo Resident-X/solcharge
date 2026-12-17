@@ -12,7 +12,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -437,11 +436,11 @@ func Judge(findings []Finding, exceptions, mainList []Exception, onMain bool, li
 // lint runs the linter over the whole module and judges its findings against
 // the exceptions list, and the list and the linter's configuration against
 // the main branch's copies, returning one failure per problem.
-func lint(w io.Writer) []string {
+func lint(w io.Writer, b limited) []string {
 	if _, err := os.Stat("go.mod"); err != nil {
 		return []string{"(lint: the checks run from the module root, which holds go.mod: " + err.Error() + ")"}
 	}
-	git := func(args ...string) (string, error) { return output("git", args...) }
+	git := func(args ...string) (string, error) { return b.output("git", args...) }
 	exceptions, mainList, onMain, err := readExceptions(w, git)
 	if err != nil {
 		return []string{"(lint: " + err.Error() + ")"}
@@ -465,7 +464,7 @@ func lint(w io.Writer) []string {
 		failed = append(failed, "(lint: "+err.Error()+")")
 	} else if len(tracked) > 0 {
 		failed = append(failed, "(lint: "+lintBin+" not run: the tools directory holds tracked files)")
-	} else if findings, err = runLinter(w, lintBin); err != nil {
+	} else if findings, err = runLinter(w, b, lintBin); err != nil {
 		// The configuration's and the scan's failures still stand: they may
 		// be why the linter could not run.
 		failed = append(failed, "(lint: "+err.Error()+")")
@@ -534,7 +533,7 @@ func judgeConfig(w io.Writer, git gitRunner) ([]string, error) {
 // runLinter runs the linter at bin over every package and reads its
 // findings, once bin is known to be the pinned release: a file that is not is
 // never run, so a stand-in cannot write the report the gate trusts.
-func runLinter(w io.Writer, bin string) ([]Finding, error) {
+func runLinter(w io.Writer, b limited, bin string) ([]Finding, error) {
 	if err := VerifyLinter(bin, runtime.GOOS, runtime.GOARCH); err != nil {
 		return nil, err
 	}
@@ -546,9 +545,7 @@ func runLinter(w io.Writer, bin string) ([]Finding, error) {
 	report := filepath.Join(dir, "lint.json")
 	args := []string{"run", "--config", lintConfig, "--issues-exit-code", "0", "--show-stats=false", "--output.json.path", report, "./..."}
 	sayf(w, "== %s %s\n", bin, strings.Join(args, " "))
-	cmd := exec.Command(bin, args...)
-	cmd.Stdout, cmd.Stderr = w, w
-	if err := cmd.Run(); err != nil {
+	if err := b.run("lint ("+bin+")", nil, w, w, bin, args...); err != nil {
 		return nil, fmt.Errorf("%s run failed: %v", bin, err)
 	}
 	f, err := os.Open(report)

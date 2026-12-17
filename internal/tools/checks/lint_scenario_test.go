@@ -284,7 +284,7 @@ func TestLintScenariosHoldEachClauseAtItsBound(t *testing.T) {
 	}
 	fixture(t, dir, files)
 	t.Chdir(dir)
-	findings, err := runLinter(io.Discard, linter)
+	findings, err := runLinter(io.Discard, testBound(), linter)
 	if err != nil {
 		t.Fatal(err)
 	}

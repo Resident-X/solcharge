@@ -127,8 +127,8 @@ func TestLintGateEndToEnd(t *testing.T) {
 	// origin/main holds the configuration but no exceptions list yet, so the
 	// first one lands as the baseline.
 	withOrigin(t, dir, "go.mod", lintConfig, ".gitignore", "a")
-	round := []string{"round", "-build-target", "10m", "-suite-target", "10m", "-test-target", "1m", "-test-timeout", "10m"}
-	full := []string{"full", "-test-timeout", "10m"}
+	round := []string{"round", "-build-target", "10m", "-suite-target", "10m", "-test-target", "1m", "-test-timeout", "10m", "-check-timeout", "5m"}
+	full := []string{"full", "-test-timeout", "10m", "-check-timeout", "5m"}
 	p := platform()
 
 	for _, args := range [][]string{round, full} {
