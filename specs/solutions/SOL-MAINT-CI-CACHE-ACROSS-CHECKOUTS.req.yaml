@@ -33,3 +33,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-CACHED-BUILD-CHECKS
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 4a33e5ccd5b4b1124dad83ceb6e0f99861654c2d893234dc9adb9e16b9ec3687
+  gating_profile: ""
