@@ -75,8 +75,7 @@ func TestARunStateTheDeclarationSaysIsReportedButIsMissingIsNotPassed(t *testing
 		for _, when := range []string{"from the start", "during the check"} {
 			t.Run(name+" "+when, func(t *testing.T) {
 				qs := map[string]*quiet{}
-				var r *rig
-				r = newRigWrapping(t, func(n string, d load.Driver) load.Driver {
+				r := newRigWrapping(t, func(n string, d load.Driver) load.Driver {
 					qs[n] = &quiet{Driver: d}
 					return qs[n]
 				})

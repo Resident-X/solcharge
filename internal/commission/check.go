@@ -179,8 +179,7 @@ func (c *check) runOnOff(onW float64) error {
 	if err := c.stepOff(); err != nil {
 		return err
 	}
-	held, err := c.step(onW)
-	if err != nil {
+	if _, err := c.step(onW); err != nil {
 		return err
 	}
 	if c.cur <= eps {
@@ -190,7 +189,8 @@ func (c *check) runOnOff(onW float64) error {
 	if err := c.failSafe(); err != nil {
 		return err
 	}
-	if held, err = c.step(onW); err != nil {
+	held, err := c.step(onW)
+	if err != nil {
 		return err
 	}
 	return c.finishSweep(held, onW)
