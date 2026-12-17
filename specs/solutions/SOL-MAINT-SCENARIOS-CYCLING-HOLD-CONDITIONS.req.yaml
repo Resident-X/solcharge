@@ -1,13 +1,23 @@
 id: SOL-MAINT-SCENARIOS-CYCLING-HOLD-CONDITIONS
 type: deliverable
 category: solution
-title: The cycling hold applies only to cuts at short intervals and of similar size, and ends when the swing subsides, proven by scenarios
+title: The cycling hold applies only to import-prompted cuts at short intervals and of similar size, and ends only after the cycle window once the swing subsides, proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
-  Proves, from the outside, the conditions of the one sanctioned exception to OBL-OBJECTIVE-001.C3 that no requirement scenario yet proves. Headroom may be held only for a house load recognised as cycling; the scenarios already show the configured count of cuts at which recognition happens, but not that cuts too far apart or too different in size are not recognised, nor that the hold ends when the swing subsides. Without these, a hold that ignored the interval or the similarity of the cuts would withhold surplus for house load that has not occurred and every existing scenario would still pass. Found by the attestation refute pass on the obligation clause, which is left unattested until this is proven.
+  Proves, from the outside, the conditions of the one sanctioned exception to OBL-OBJECTIVE-001.C3 that no requirement scenario yet proves. Headroom may be held only for a house load recognised as cycling; the scenarios already show the configured count of cuts at which recognition happens, but not that cuts too far apart, too different in size or made for another reason are not recognised, nor that the hold ends when the swing subsides and not before the cycle window has passed. Without these, a hold that ignored the interval or the similarity of the cuts would withhold surplus for house load that has not occurred and every existing scenario would still pass. Found by the attestation refute pass on the obligation clause, which is left unattested until this is proven.
 
   Scenarios on the existing single-load requirement-scenario harness, reading the load's received command and every threshold from the configured parameters (the harness parameters are extended through the real configuration path with the thresholds the scenarios read and no others). No new behaviour; a scenario that exposes a defect is fixed in the same change.
+
+  Settled before building (each boundary case has a definite expected outcome; the rule and the predecessor agree on every side, so none is a divergence):
+  - Interval: strict. A cut spaced exactly the configured interval after the previous one is not similar: the run of cuts restarts and no headroom is held for it.
+  - Size: inclusive. Cuts whose sizes differ by exactly the configured tolerance share of the larger cut are similar. A cut's size is the commanded drop it made, and its time is when it was first made (a cut deepened on a later reading keeps its first time and starting level); both are read from the load's received commands.
+  - Window: the hold ends only on settled evidence covering a whole configured cycle window, never before that window has passed since the last cut. On the shipped path the evidence can only start at the first settled reading after the last cut, so the release lands exactly at that reading plus the window: a release judged one control step earlier keeps the hold whatever the swing, and one judged exactly then ends it when the swing has subsided. The boundary is pinned there, and the separate time-since-last-cut check never decides a case.
+  - Import-prompted only: cuts made for an import cap or a request are not counted towards cycling; the scenario makes them at the same count, spacing and size as the positive import-prompted run.
+  - Swing: strict. After a full cycle window, a swing in surplus below the configured share of the held cut ends the hold; a swing exactly at that share keeps it. The near-miss is a house load that keeps cycling under the hold.
+  - The size boundary pair is derived from the configured tolerance and step so the two sizes compare exactly equal; the scenario fails rather than passing vacuously if no such pair exists.
+
+  Placement: extend the existing seam. The harness parameters gain the size tolerance, the cycle window and the swing share beside the count and interval they already carry, mapped through the real configuration path; the cases join the existing scenario file for this obligation, and its cycle helper is generalised to take each cut's spacing and size rather than copied. Rejected: a harness read of the core's cycling state (it would expose state the harness keeps private), a new file per clause (the harness keeps one file per requirement), and core-level tests (not proof through the boundary).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -21,3 +31,7 @@ links:
     type: justified-by
   - target: DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: fe83e54dd93097e286e0c87fa20b5e06e0bf4ea42118d65fe205a428b2040cba
+  gating_profile: ""

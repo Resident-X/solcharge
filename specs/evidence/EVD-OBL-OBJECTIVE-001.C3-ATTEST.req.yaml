@@ -1,0 +1,20 @@
+id: EVD-OBL-OBJECTIVE-001.C3-ATTEST
+type: evidence
+title: Attestation of OBL-OBJECTIVE-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-17T08:40:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-OBJECTIVE-001.C3","synthesised_at":"2026-12-17T08:40:59.30518Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-CUT-SEES-REDUCED-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-FLOOR-HOLD-READS-HIGH-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"31d566e10d576e099f1cecc87ef3fdc7f916d2a5"},{"input_id":"SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"99e4664e3032e2915219f0ac81383e3996d00660"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-MAINT-SCENARIOS-CYCLING-HOLD-CONDITIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b6663e02d21285544c940e3e6cbccbe0189f35e0"},{"input_id":"SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"0c98b7dcacc7fa6dcdd1ff5270e8d1a61ca8ea1f"},{"input_id":"SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW","kind":"solution","state":"satisfied","status":"active","artifact_version":"ebb1a2405154489cce30d28963cbc95f68c9cda1"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every clause is proven through the decision boundary in virtual time, with positive, near-miss and boundary cases: the surplus measured now is taken up whole beyond the export margin (TestPersistingSurplusIsTakenUpWhole); no headroom is held for house load that has not occurred, with the count of cuts that recognises cycling (TestNoHeadroomHeldForHouseLoadThatHasNotOccurred); and the one sanctioned exception, the cycling hold, is recognised only inside the configured interval and size tolerance and only from import-prompted cuts, and ends only once the swing has subsided over a whole cycle window (the five cycling scenarios in internal/reqscenario/req_surplus_measured_now_test.go). Reservations for higher-ranked loads hold only what they draw (req_priority_order_test.go). A blind refute pass found no missing clause or case.
+links:
+  - target: OBL-OBJECTIVE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
