@@ -1,0 +1,308 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// releaseGit answers git from a fixture history: the tags, the commit each
+// release tag names, the first-parent chain of the verified commit, the
+// commits that are ancestors of the previous release's commit, and the log.
+type releaseGit struct {
+	tags      string
+	tagCommit map[string]string
+	chain     string
+	ancestors map[string]bool // "sha" is in the previous release's history
+	log       string
+	asked     []string
+}
+
+func (g *releaseGit) run(args ...string) (string, error) {
+	k := strings.Join(args, " ")
+	g.asked = append(g.asked, k)
+	switch {
+	case k == "tag --list":
+		return g.tags, nil
+	case strings.HasPrefix(k, "rev-list -n 1 "):
+		c, ok := g.tagCommit[strings.TrimPrefix(k, "rev-list -n 1 ")]
+		if !ok {
+			return "", errors.New("unknown tag")
+		}
+		return c + "\n", nil
+	case strings.HasPrefix(k, "merge-base --is-ancestor "):
+		if g.ancestors[strings.Fields(k)[2]] {
+			return "", nil
+		}
+		return "", errors.New("exit status 1")
+	case strings.HasPrefix(k, "rev-list --first-parent "):
+		return g.chain, nil
+	case strings.HasPrefix(k, "log --first-parent --format=%s "):
+		return g.log, nil
+	}
+	return "", errors.New("unexpected git " + k)
+}
+
+func runJSON(id, conclusion, event, branch, sha string) string {
+	return `{"databaseId":` + id + `,"conclusion":"` + conclusion + `","url":"u` + id + `","event":"` + event + `","headBranch":"` + branch + `","headSha":"` + sha + `"}`
+}
+
+func runs(rs ...string) *fakeGh { return &fakeGh{list: "[" + strings.Join(rs, ",") + "]"} }
+
+// afterV123 is a history where v1.2.3 is at c3 and the verified commit is c5.
+func afterV123() *releaseGit {
+	return &releaseGit{
+		tags:      "v1.2.3\nv1.2.0\nv0.9.0\n",
+		tagCommit: map[string]string{"v1.2.3": "c3"},
+		chain:     "c5\nc4\nc3\nc2\nc1\n",
+		log:       "feat(x): add x (#5)\nfix: repair y (#4)\n",
+	}
+}
+
+// REQ-RELEASE-001.C2: a release takes the commit the latest green full run
+// verified, even when newer commits exist, and refuses with the reason when
+// the latest run failed (even after a green one) or there is none.
+func TestReleaseTakesTheVerifiedCommit(t *testing.T) {
+	green := runJSON("7", "success", "schedule", "main", "c5")
+	cases := []struct {
+		name    string
+		gh      *fakeGh
+		want    string
+		refusal string
+	}{
+		{"green older than main's head", runs(green), "c5", ""},
+		{"a cancelled newer run is passed over", runs(runJSON("8", "cancelled", "workflow_dispatch", "main", "c9"), green), "c5", ""},
+		{"a run of another branch never counts", runs(runJSON("8", "success", "workflow_dispatch", "fix", "c9"), green), "c5", ""},
+		{"failed run newer than a green one", runs(runJSON("9", "failure", "schedule", "main", "c6"), green), "", "red"},
+		{"timed out run", runs(runJSON("9", "timed_out", "schedule", "main", "c6")), "", "red"},
+		{"no run", runs(), "", "none"},
+		{"runs unreadable", &fakeGh{list: "<html>"}, "", "unknown"},
+		{"workflow not on main", &fakeGh{listErr: errors.New("workflow daily.yml not found on the default branch")}, "", "none"},
+		{"green run naming no commit", runs(runJSON("7", "success", "schedule", "main", "")), "", "names no commit"},
+	}
+	for _, c := range cases {
+		p, err := PlanRelease(c.gh.run, afterV123().run, "daily.yml", "patch")
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("%s: %+v, %v; want a refusal naming %q", c.name, p, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil || p.Commit != c.want {
+			t.Errorf("%s: %+v, %v; want commit %s", c.name, p, err, c.want)
+		}
+	}
+}
+
+// REQ-RELEASE-001.C1: the next version is the highest earlier release
+// version stepped by the requested step; the first release is v0.1.0 whatever
+// the step; tags that are not release versions are ignored and the highest is
+// by number, not by text.
+func TestReleaseVersionSteps(t *testing.T) {
+	green := runs(runJSON("7", "success", "schedule", "main", "c5"))
+	for step, want := range map[string]string{"patch": "v1.2.4", "minor": "v1.3.0", "major": "v2.0.0"} {
+		p, err := PlanRelease(green.run, afterV123().run, "daily.yml", step)
+		if err != nil || p.Version != want {
+			t.Errorf("%s: %q, %v; want %s", step, p.Version, err, want)
+		}
+	}
+	for _, step := range []string{"patch", "minor", "major"} {
+		g := &releaseGit{tags: "", log: "feat: a (#1)\n"}
+		p, err := PlanRelease(green.run, g.run, "daily.yml", step)
+		if err != nil || p.Version != "v0.1.0" {
+			t.Errorf("first release, %s: %q, %v; want v0.1.0", step, p.Version, err)
+		}
+	}
+	// Tags that are not release versions are ignored; v0.10.0 is above v0.9.0.
+	g := afterV123()
+	g.tags = "v0.9.0\nv0.10.0\nv1.0\nv2.0.0-rc1\nlatest\n1.5.0\nv1.2.3.4\nv9.9.9x\n"
+	g.tagCommit = map[string]string{"v0.10.0": "c3"}
+	p, err := PlanRelease(green.run, g.run, "daily.yml", "patch")
+	if err != nil || p.Version != "v0.10.1" {
+		t.Errorf("tags that are not releases: %q, %v; want v0.10.1", p.Version, err)
+	}
+	// Only non-release tags: the first release.
+	g = &releaseGit{tags: "latest\nv1.0\n", log: ""}
+	if p, err := PlanRelease(green.run, g.run, "daily.yml", "major"); err != nil || p.Version != "v0.1.0" {
+		t.Errorf("only non-release tags: %q, %v; want v0.1.0", p.Version, err)
+	}
+	if _, err := PlanRelease(green.run, afterV123().run, "daily.yml", "huge"); err == nil {
+		t.Error("an unknown step was accepted")
+	}
+}
+
+// REQ-RELEASE-001.C1: a release is refused when nothing has merged since the
+// previous release (the verified commit is that release's commit or older)
+// and when the previous release is not in main's first-parent history; one
+// merge after the previous release is enough.
+func TestReleaseRefusals(t *testing.T) {
+	green := runs(runJSON("7", "success", "schedule", "main", "c5"))
+	cases := []struct {
+		name    string
+		mutate  func(*releaseGit)
+		refusal string
+	}{
+		{"verified commit is the previous release's commit", func(g *releaseGit) {
+			g.tagCommit["v1.2.3"] = "c5"
+			g.ancestors = map[string]bool{"c5": true}
+		}, "nothing has merged"},
+		{"verified commit is older than the previous release", func(g *releaseGit) {
+			g.tagCommit["v1.2.3"] = "c8"
+			g.ancestors = map[string]bool{"c5": true}
+		}, "nothing has merged"},
+		{"previous release is on a side branch", func(g *releaseGit) { g.tagCommit["v1.2.3"] = "s1" }, "first-parent history"},
+		{"previous release tag names no commit", func(g *releaseGit) { delete(g.tagCommit, "v1.2.3") }, "cannot read the previous release"},
+		{"one merge after the previous release releases", func(g *releaseGit) {
+			g.tagCommit["v1.2.3"] = "c4"
+			g.log = "fix: one (#9)\n"
+		}, ""},
+	}
+	for _, c := range cases {
+		g := afterV123()
+		c.mutate(g)
+		p, err := PlanRelease(green.run, g.run, "daily.yml", "patch")
+		if c.refusal == "" {
+			if err != nil || p.Version != "v1.2.4" {
+				t.Errorf("%s: %+v, %v", c.name, p, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.refusal) {
+			t.Errorf("%s: %+v, %v; want a refusal naming %q", c.name, p, err, c.refusal)
+		}
+	}
+}
+
+// REQ-RELEASE-001.C1: the notes hold exactly the pull requests merged since the
+// previous release, from the first-parent history, each once with its number,
+// grouped as features, fixes and other; a commit with no pull request number
+// is left out and an untyped title is listed under other.
+func TestReleaseNotes(t *testing.T) {
+	green := runs(runJSON("7", "success", "schedule", "main", "c5"))
+	g := afterV123()
+	g.log = strings.Join([]string{
+		"feat(core): add the thing (#12)",
+		"fix(mqtt)!: stop the leak (#11)",
+		"docs: tidy the guide (#10)",
+		"Tidy the readme (#9)",
+		"chore(deps): bump (#8)",
+		"feat: second feature (#7)",
+		"Placeholder README",
+		"",
+	}, "\n")
+	p, err := PlanRelease(green.run, g.run, "daily.yml", "patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "## Features\n\n- feat(core): add the thing (#12)\n- feat: second feature (#7)\n\n" +
+		"## Fixes\n\n- fix(mqtt)!: stop the leak (#11)\n\n" +
+		"## Other changes\n\n- docs: tidy the guide (#10)\n- Tidy the readme (#9)\n- chore(deps): bump (#8)\n"
+	if p.Notes != want {
+		t.Errorf("notes:\n%s\nwant:\n%s", p.Notes, want)
+	}
+	// The log is first-parent only and bounded by the previous release and the released commit.
+	if last := g.asked[len(g.asked)-1]; last != "log --first-parent --format=%s v1.2.3..c5" {
+		t.Errorf("history read as %q", last)
+	}
+	// The first release lists the whole first-parent history up to the commit.
+	g = &releaseGit{log: "feat: a (#2)\nPlaceholder README\n"}
+	p, err = PlanRelease(green.run, g.run, "daily.yml", "patch")
+	if err != nil || p.Notes != "## Features\n\n- feat: a (#2)\n" {
+		t.Errorf("first release notes %q, %v", p.Notes, err)
+	}
+	if last := g.asked[len(g.asked)-1]; last != "log --first-parent --format=%s c5" {
+		t.Errorf("first release history read as %q", last)
+	}
+	// A title that merely mentions a number inside, or a type word, is not mis-grouped.
+	if n := ReleaseNotes("prefix: mentions (#3) mid title\nfeature flags (#4)\n"); strings.Contains(n, "#3") || strings.Contains(n, "Features") {
+		t.Errorf("mis-grouped notes %q", n)
+	}
+}
+
+// REQ-RELEASE-001.C1: the subcommand prints the commit and version on success,
+// writes the notes to the file, and prints a refusal with exit 1.
+func TestReleaseCommand(t *testing.T) {
+	dir := t.TempDir()
+	notes := filepath.Join(dir, "notes.md")
+	green := runs(runJSON("7", "success", "schedule", "main", "c5"))
+	var out, errb strings.Builder
+	code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-notes", notes}, green.run, afterV123().run, &out, &errb)
+	if code != 0 || out.String() != "ok\ncommit=c5\nversion=v1.3.0\n" {
+		t.Fatalf("code %d out %q err %q", code, out.String(), errb.String())
+	}
+	if b, _ := os.ReadFile(notes); !strings.Contains(string(b), "add x (#5)") {
+		t.Errorf("notes file %q", b)
+	}
+	out.Reset()
+	red := runs(runJSON("9", "failure", "schedule", "main", "c5"))
+	if code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-notes", notes}, red.run, afterV123().run, &out, &errb); code != 1 || !strings.HasPrefix(out.String(), "refused\n") {
+		t.Errorf("red: code %d out %q", code, out.String())
+	}
+	if code := releaseCmd([]string{"-step", "minor"}, green.run, afterV123().run, &out, &errb); code != 2 {
+		t.Errorf("missing flags: code %d", code)
+	}
+}
+
+func readWorkflow(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", workflowDir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// REQ-RELEASE-001.C2, DEC-RELEASE-ON-DEMAND-FROM-MAIN: the full verification
+// checks out the commit that triggered it, never the branch head when the job
+// starts: the daily caller passes github.sha as the ref, and the shared
+// workflow checks out exactly the ref it is given.
+func TestFullVerificationChecksOutTheTriggeringCommit(t *testing.T) {
+	daily := readWorkflow(t, "daily.yml")
+	refs := regexp.MustCompile(`(?m)^\s+ref:\s*(.*)$`).FindAllStringSubmatch(daily, -1)
+	if len(refs) != 1 || strings.TrimSpace(refs[0][1]) != "${{ github.sha }}" {
+		t.Errorf("daily.yml refs %q, want exactly one, ${{ github.sha }}", refs)
+	}
+	if !strings.Contains(daily, "uses: ./.github/workflows/checks.yml") || !strings.Contains(daily, "task: check:full") {
+		t.Error("daily.yml no longer runs the shared full verification")
+	}
+	checks := readWorkflow(t, "checks.yml")
+	i := strings.Index(checks, "uses: actions/checkout@")
+	if i < 0 {
+		t.Fatal("checks.yml has no checkout")
+	}
+	step := checks[i:]
+	if j := strings.Index(step, "- uses:"); j > 0 {
+		step = step[:j]
+	}
+	if !strings.Contains(step, "ref: ${{ inputs.ref }}") {
+		t.Errorf("the shared checkout does not take the caller's ref:\n%s", step)
+	}
+}
+
+// Supporting shape of the release workflow (not the publication's proof): it
+// starts by hand with a step choice, holds the permissions provenance needs,
+// refuses first from any ref but main, and creates the release at the
+// verified commit with the tool's notes.
+func TestReleaseWorkflowShape(t *testing.T) {
+	w := readWorkflow(t, "release.yml")
+	for _, want := range []string{
+		"workflow_dispatch:", "step:", "options: [patch, minor, major]",
+		"contents: write", "attestations: write", "id-token: write",
+		"actions/attest-build-provenance@", "task release", "--target \"$COMMIT\"", "--notes-file",
+	} {
+		if !strings.Contains(w, want) {
+			t.Errorf("release.yml lacks %q", want)
+		}
+	}
+	steps := strings.Index(w, "    steps:\n")
+	first := w[steps:]
+	if !strings.HasPrefix(first, "    steps:\n      - name: Refuse unless started from main") || !strings.Contains(first[:400], "refs/heads/main") {
+		t.Errorf("the first step is not the main-only refusal:\n%.400s", first)
+	}
+	if strings.Contains(w, "--generate-notes") || strings.Contains(w, "on:\n  push") {
+		t.Error("release.yml generates platform notes or releases on a push")
+	}
+}
