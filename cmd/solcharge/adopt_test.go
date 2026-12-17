@@ -390,7 +390,7 @@ func TestAdoptWithoutWriteAccessChangesNothing(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-ADOPT-PROPOSAL.C1: through the running system and the adopt
+// REQ-COMMISSIONING-ADOPT-001.C1: through the running system and the adopt
 // command, as a client of its local channel: the file is written, the command
 // exits 0 and the outcome is in the state record; with no system running the
 // command refuses, naming that the system must be running, and changes nothing.
@@ -440,7 +440,7 @@ func TestAdoptCommandIsAClientOfTheRunningSystem(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-ADOPT-PROPOSAL.C2, REQ-COMMISSIONING-ADOPT-001.C2: nothing the
+// REQ-COMMISSIONING-ADOPT-001.C2: nothing the
 // system subscribes to or publishes over the broker adopts a proposal: no topic
 // it subscribes to or publishes names adoption, and a message delivered on each
 // topic it subscribes to, with every payload that could be taken for an

@@ -108,84 +108,118 @@ func RewriteLoadEntry(b []byte, load string, edits []Edit) ([]byte, error) {
 		return nil, fmt.Errorf("the entry of load %s is an anchor or alias, which cannot be rewritten without changing what shares it", load)
 	}
 	starts := lineStarts(b)
-	type splice struct {
-		at, end int
-		text    string
-	}
 	var splices []splice
 	insertAfterLine := -1
 	for _, e := range edits {
-		var kn, vn *yaml.Node
-		for i := 0; i+1 < len(entry.Content); i += 2 {
-			if entry.Content[i].Value == e.Key {
-				kn, vn = entry.Content[i], entry.Content[i+1]
-				break
-			}
+		sp, replaced, err := planEdit(b, starts, entry, load, e, &insertAfterLine)
+		if err != nil {
+			return nil, err
 		}
-		if kn == nil {
-			if insertAfterLine < 0 {
-				first, v := entry.Content[0], entry.Content[1]
-				if v.Kind != yaml.ScalarNode || v.Line != first.Line || strings.Contains(v.Value, "\n") || v.Anchor != "" {
-					return nil, fmt.Errorf("%s is not in the entry of load %s, and its first item is not a one-line value after which a line can be added", e.Key, load)
-				}
-				insertAfterLine = first.Line
-			}
-			continue
+		if replaced {
+			splices = append(splices, sp)
 		}
-		if vn.Kind != yaml.ScalarNode || vn.Anchor != "" || vn.Style != 0 || strings.Contains(vn.Value, "\n") {
-			return nil, fmt.Errorf("%s in the entry of load %s is not a plain one-line value (it is quoted, shared by an anchor or spans lines), which cannot be rewritten in place", e.Key, load)
-		}
-		at, ok := offsetOf(b, starts, vn.Line, vn.Column)
-		if !ok || !bytes.HasPrefix(b[at:], []byte(vn.Value)) {
-			return nil, fmt.Errorf("%s in the entry of load %s cannot be located in the file to rewrite", e.Key, load)
-		}
-		splices = append(splices, splice{at: at, end: at + len(vn.Value), text: e.Value})
 	}
 	if insertAfterLine > 0 {
-		first := entry.Content[0]
-		indent := strings.Repeat(" ", first.Column-1)
-		lineEnd := len(b)
-		if insertAfterLine < len(starts) {
-			lineEnd = starts[insertAfterLine] // the start of the next line
+		splices = append(splices, insertSplice(b, starts, entry, edits, insertAfterLine))
+	}
+	out := applySplices(b, splices)
+	if err := verifyRewrite(out, load, edits); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// splice replaces b[at:end] with text.
+type splice struct {
+	at, end int
+	text    string
+}
+
+// planEdit is the in-place replacement for one edit of a key the entry states
+// (replaced true), or notes in insertAfterLine where a key it does not state
+// is to be added.
+func planEdit(b []byte, starts []int, entry *yaml.Node, load string, e Edit, insertAfterLine *int) (sp splice, replaced bool, err error) {
+	var kn, vn *yaml.Node
+	for i := 0; i+1 < len(entry.Content); i += 2 {
+		if entry.Content[i].Value == e.Key {
+			kn, vn = entry.Content[i], entry.Content[i+1]
+			break
 		}
-		var sb strings.Builder
-		nl := "\n"
-		if lineEnd > 1 && b[lineEnd-1] == '\n' && b[lineEnd-2] == '\r' {
-			nl = "\r\n"
+	}
+	if kn == nil {
+		if *insertAfterLine < 0 {
+			first, v := entry.Content[0], entry.Content[1]
+			if v.Kind != yaml.ScalarNode || v.Line != first.Line || strings.Contains(v.Value, "\n") || v.Anchor != "" {
+				return sp, false, fmt.Errorf("%s is not in the entry of load %s, and its first item is not a one-line value after which a line can be added", e.Key, load)
+			}
+			*insertAfterLine = first.Line
 		}
-		hasNL := lineEnd > 0 && b[lineEnd-1] == '\n'
-		if !hasNL {
+		return sp, false, nil
+	}
+	if vn.Kind != yaml.ScalarNode || vn.Anchor != "" || vn.Style != 0 || strings.Contains(vn.Value, "\n") {
+		return sp, false, fmt.Errorf("%s in the entry of load %s is not a plain one-line value (it is quoted, shared by an anchor or spans lines), which cannot be rewritten in place", e.Key, load)
+	}
+	at, ok := offsetOf(b, starts, vn.Line, vn.Column)
+	if !ok || !bytes.HasPrefix(b[at:], []byte(vn.Value)) {
+		return sp, false, fmt.Errorf("%s in the entry of load %s cannot be located in the file to rewrite", e.Key, load)
+	}
+	return splice{at: at, end: at + len(vn.Value), text: e.Value}, true, nil
+}
+
+// insertSplice adds, after the entry's first line, one line for each edited
+// key the entry does not state, at the entry's indentation.
+func insertSplice(b []byte, starts []int, entry *yaml.Node, edits []Edit, insertAfterLine int) splice {
+	indent := strings.Repeat(" ", entry.Content[0].Column-1)
+	lineEnd := len(b)
+	if insertAfterLine < len(starts) {
+		lineEnd = starts[insertAfterLine] // the start of the next line
+	}
+	var sb strings.Builder
+	nl := "\n"
+	if lineEnd > 1 && b[lineEnd-1] == '\n' && b[lineEnd-2] == '\r' {
+		nl = "\r\n"
+	}
+	hasNL := lineEnd > 0 && b[lineEnd-1] == '\n'
+	if !hasNL {
+		sb.WriteString(nl)
+	}
+	for _, e := range edits {
+		if keyAbsent(entry, e.Key) {
+			sb.WriteString(indent + e.Key + ": " + e.Value)
 			sb.WriteString(nl)
 		}
-		for _, e := range edits {
-			if keyAbsent(entry, e.Key) {
-				sb.WriteString(indent + e.Key + ": " + e.Value)
-				sb.WriteString(nl)
-			}
-		}
-		out := sb.String()
-		if !hasNL {
-			out = strings.TrimSuffix(out, nl)
-		}
-		splices = append(splices, splice{at: lineEnd, end: lineEnd, text: out})
 	}
+	out := sb.String()
+	if !hasNL {
+		out = strings.TrimSuffix(out, nl)
+	}
+	return splice{at: lineEnd, end: lineEnd, text: out}
+}
+
+// applySplices is b with the splices applied, last position first.
+func applySplices(b []byte, splices []splice) []byte {
 	slices.SortFunc(splices, func(a, b splice) int { return b.at - a.at })
 	out := slices.Clone(b)
 	for _, s := range splices {
 		out = append(out[:s.at], append([]byte(s.text), out[s.end:]...)...)
 	}
-	// The result must say what was asked: each key reads back as its value.
+	return out
+}
+
+// verifyRewrite checks the result says what was asked: each key reads back as
+// its value.
+func verifyRewrite(out []byte, load string, edits []Edit) error {
 	var back yaml.Node
 	if err := yaml.Unmarshal(out, &back); err != nil {
-		return nil, fmt.Errorf("the rewritten entry of load %s is not readable as YAML: %w", load, err)
+		return fmt.Errorf("the rewritten entry of load %s is not readable as YAML: %w", load, err)
 	}
 	e2 := findEntry(&back, load)
 	for _, e := range edits {
 		if keyAbsent(e2, e.Key) || scalarOf(e2, e.Key) != e.Value {
-			return nil, fmt.Errorf("the rewritten entry of load %s does not read back %s as %s", load, e.Key, e.Value)
+			return fmt.Errorf("the rewritten entry of load %s does not read back %s as %s", load, e.Key, e.Value)
 		}
 	}
-	return out, nil
+	return nil
 }
 
 func keyAbsent(entry *yaml.Node, key string) bool {
