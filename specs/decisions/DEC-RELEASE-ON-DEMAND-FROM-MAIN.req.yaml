@@ -1,0 +1,38 @@
+id: DEC-RELEASE-ON-DEMAND-FROM-MAIN
+type: decision
+category: tactical
+title: A release is started by hand from main and releases the commit the latest green full run verified
+status: active
+version: 1
+decided_by: david
+text: |
+  A release is started by hand from the main branch when the maintainer chooses, never on every merge. It releases the commit the latest green full verification of main verified, and refuses when there is none, so it re-runs no tests. The maintainer chooses the version step when starting it, with versions below 1.0 until the first site trial. The release notes list each pull request merged since the previous release, grouped by kind, taken from the main branch's one-line-per-pull-request history. A release carries the release directory, its checksums and a build provenance attestation.
+rationale: |
+  ## Context
+  Pull requests merge to main twenty or more times a day; most are not worth a release. Hosted build minutes are a cost to minimise. The full verification of main already runs daily and is the strongest proof a commit has.
+
+  ## Trade-offs
+  Releasing on demand keeps the release a deliberate act and costs one short run per release. Reusing the daily full run's verdict instead of re-running the suite keeps that run to building and publishing, at the price of releasing the last verified commit rather than the newest one. Choosing the version step by hand is one decision per release, which is cheap at this cadence.
+
+  ## Reversibility
+  Easy to reverse: the trigger and the notes can change without touching the code; only published version numbers are permanent.
+
+  ## Consequences
+  The release mechanism reads the daily full run's verdict and needs nothing beyond the platform's own tooling.
+options_considered:
+  - option: Start a release by hand, releasing the commit the latest green full run verified
+    reason_rejected: ""
+  - option: A release-preparation bot that keeps a standing release pull request
+    reason_rejected: run on every merge it rewrites that pull request twenty times a day; run only on request it takes two runs and a merge per release; and it lists every branch commit, so the notes are noisy under merge-commit history
+  - option: A release on every merge
+    reason_rejected: most merges are not worth a release and each costs build minutes
+  - option: A general release-packaging tool
+    reason_rejected: more than one static binary needs, and the release directory is already built by the repository's own task
+  - option: Re-run the full suite in the release run
+    reason_rejected: spends build minutes proving what the daily full run already proved
+chosen: Start a release by hand, releasing the commit the latest green full run verified
+links:
+  - target: REQ-RELEASE-001.C1
+    type: addresses
+  - target: REQ-RELEASE-001.C2
+    type: addresses

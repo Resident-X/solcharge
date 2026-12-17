@@ -1,0 +1,12 @@
+id: SOL-PUBLIC-READINESS.C5
+type: criterion
+title: The triage skill judges each kind of report for value and altitude before anything is authored
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  Walking a made-up report of each kind through the triage skill gives each the expected outcome, routing and label, with a plain-language closing comment: a defect in delivered behaviour is accepted into the maintenance lane; a request whose real need differs from what was asked is reframed; a request that does not serve the system's direction, one that holds only for one site's setup and one that would weaken a safety rule are each declined with a reason; a request that reaches the roadmap's scope or a persona's goals is brought to the owner as a recommendation and nothing is authored; a question is answered; and only a report missing what is needed to judge it stays open, with a specific question. Out of scope: triaging real reports, which starts once the repository is public.
+links:
+  - target: SOL-PUBLIC-READINESS
+    type: criterion-of
