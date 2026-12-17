@@ -104,9 +104,53 @@ func TestCoarseResolutionIsProposedAtTheLargestGapWithTheFloorRaised(t *testing.
 	if c, _ := changeOf(p, "resolution_w"); c.Proposed != "151" {
 		t.Errorf("a gap of 150.4 W is proposed at %s W, want 151", c.Proposed)
 	}
-	// near-miss: a gap within the resolution in force is not a coarse device
-	if p, faults := commission.Propose("heater", wattsRecord(coarse(1, 900)), wattsBasis); p != nil || len(faults) != 0 {
+}
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, REQ-COMMISSIONING-CHECK-001.C4:
+// a coarse finding the proposal rules cannot resolve (the check's own judge never
+// yields one, so this is the fallback asserted on a hand-made record) is a fault,
+// never silence: a gap within the resolution in force, and an on draw equal to
+// the one stated.
+func TestACoarseFindingNoChangeResolvesIsAFaultNotSilence(t *testing.T) {
+	p, faults := commission.Propose("heater", wattsRecord(coarse(1, 900)), wattsBasis)
+	if p != nil || len(faults) != 1 || faults[0].Kind != commission.KindCoarseResolution || faults[0].Statement == "" {
 		t.Errorf("a gap at the resolution in force: %+v %v", p, faults)
+	}
+	p, faults = commission.Propose("kettle", onOffRecord(coarse(2, 1500)), onOffBasis)
+	if p != nil || len(faults) != 1 || faults[0].Kind != commission.KindCoarseResolution {
+		t.Errorf("an on draw equal to the stated one: %+v %v", p, faults)
+	}
+}
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, REQ-COMMISSIONING-CHECK-001.C4:
+// a response time is proposed only where it and the reporting interval fall
+// short of the load's fail-safe time (the strict-validation rule), else it is a
+// fault; just inside (near-miss) is proposed, exactly at (boundary) is a fault,
+// and a load with no fail-safe time is unbounded.
+func TestResponseTimeIsProposedOnlyWhereItLeavesRoomUnderTheFailSafe(t *testing.T) {
+	b := wattsBasis
+	b.FailSafeAfter, b.ReportInterval = 60*time.Second, 10*time.Second
+	for _, c := range []struct {
+		name     string
+		after    time.Duration
+		proposed bool
+	}{
+		{"positive: well inside", 30 * time.Second, true},
+		{"near-miss: just inside the bound", 50*time.Second - time.Nanosecond, true},
+		{"boundary: exactly at the bound", 50 * time.Second, false},
+		{"beyond the bound", 55 * time.Second, false},
+	} {
+		p, faults := commission.Propose("heater", wattsRecord(slow(2, c.after)), b)
+		if c.proposed && (p == nil || len(faults) != 0) {
+			t.Errorf("%s: proposal %+v faults %v", c.name, p, faults)
+		}
+		if !c.proposed && (p != nil || len(faults) != 1 || faults[0].Kind != commission.KindSlowResponse || faults[0].Step != 2 || faults[0].Statement == "") {
+			t.Errorf("%s: proposal %+v faults %v", c.name, p, faults)
+		}
+	}
+	b.FailSafeAfter = 0
+	if p, faults := commission.Propose("heater", wattsRecord(slow(1, 10*time.Minute)), b); p == nil || len(faults) != 0 {
+		t.Errorf("no fail-safe time: proposal %+v faults %v", p, faults)
 	}
 }
 

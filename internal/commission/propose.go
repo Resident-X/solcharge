@@ -85,13 +85,19 @@ type Basis struct {
 	Ceiling float64
 	// OnDrawTooHigh says whether an on draw is above the load's hard limit.
 	OnDrawTooHigh func(w float64) bool
+	// FailSafeAfter is how soon the load is held at its device fail-safe, and
+	// ReportInterval how often it reports: a response time is valid only where
+	// it and the interval together fall short of FailSafeAfter. Zero
+	// FailSafeAfter leaves it unbounded.
+	FailSafeAfter, ReportInterval time.Duration
 }
 
 // basisOf is the basis of a proposal for the named load, as the check or the
 // finisher judged it at cfg.
 func basisOf(p *load.Path, name string, l config.Load, cfg core.Config) Basis {
 	b := Basis{Fingerprint: p.Fingerprint(), Watts: l.Declaration.Unit == device.Watts, OnOff: cfg.Kind == core.KindOnOff,
-		WPerUnit: 1, OnDrawTooHigh: l.FloorAboveHardLimit}
+		WPerUnit: 1, OnDrawTooHigh: l.FloorAboveHardLimit,
+		FailSafeAfter: l.FailSafeAfter, ReportInterval: p.Tuning().ReportInterval}
 	if !b.Watts && l.StepA > 0 {
 		b.WPerUnit = cfg.StepW() / l.StepA
 	}
@@ -140,7 +146,9 @@ func Propose(name string, rec Record, b Basis) (*Proposal, []Fault) {
 		}
 	}
 	var changes []Change
-	if slowest > time.Duration(rec.Entry.ResponseTime) {
+	if slowest > time.Duration(rec.Entry.ResponseTime) && b.FailSafeAfter > 0 && slowest+b.ReportInterval >= b.FailSafeAfter {
+		faults = append(faults, Fault{Kind: KindSlowResponse, Step: slowStep, Statement: fmt.Sprintf("a response time of %s with the reporting interval of %s leaves no room under the load's fail-safe time of %s; %s", slowest, b.ReportInterval, b.FailSafeAfter, noConfigChange)})
+	} else if slowest > time.Duration(rec.Entry.ResponseTime) {
 		changes = append(changes, Change{Path: "response_time", Current: time.Duration(rec.Entry.ResponseTime).String(), Proposed: slowest.String(),
 			Class: ClassCharacteristic, Measurement: fmt.Sprintf("step %d: the load reached the commanded level only %s after the command", slowStep, slowest)})
 	}
@@ -178,7 +186,7 @@ func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float
 		case b.OnDrawTooHigh != nil && b.OnDrawTooHigh(w):
 			return fail(fmt.Sprintf("an on draw of %s W is above the load's hard limit", num(w)))
 		case math.Abs(w-rec.Entry.Floor) <= eps:
-			return nil, nil
+			return fail("the on draw measured is the one the entry already states, so the finding has no change that resolves it")
 		}
 		return []Change{{Path: "on_draw_w", Current: num(rec.Entry.Floor), Proposed: num(w), Class: ClassCharacteristic,
 			Measurement: fmt.Sprintf("the load drew %s W when commanded on", num(onDrawW))}}, nil
@@ -189,7 +197,10 @@ func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float
 	}
 	res := roundUp(gap, grain)
 	if !(res > rec.Entry.Resolution+eps) {
-		return nil, nil
+		// Findings the entry's resolution already covers are still a mismatch
+		// the proposal rules leave unresolved: none is reported silently
+		// (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH).
+		return fail("the settled levels are no coarser than the entry's resolution, so the finding has no change that resolves it")
 	}
 	step, floor := rec.Entry.StepA, rec.Entry.Floor
 	newStep := step
