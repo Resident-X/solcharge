@@ -42,7 +42,7 @@ func changeOf(p *commission.Proposal, path string) (commission.Change, bool) {
 	return commission.Change{}, false
 }
 
-// REQ-COMMISSIONING-CHECK-001.C4, SOL-ONBOARD-PROPOSE-AND-ADOPT.C1: a response
+// REQ-COMMISSIONING-CHECK-001.C4: a response
 // time the device does not meet is proposed at the most demanding measurement,
 // carrying the load, the fingerprint it is bound to and its own identity; a
 // load within its declared response time gets none, and a value at the declared
@@ -379,7 +379,7 @@ func TestReportPrintsEachProposalAndFaultWithTheAdoptCommand(t *testing.T) {
 	}
 }
 
-// SOL-ONBOARD-PROPOSE-AND-ADOPT.C1: the reason a load carries names its
+// REQ-COMMISSIONING-CHECK-001.C4: the reason a load carries names its
 // pending proposal, with its identity and the adopt command; a record with no
 // proposal names none, and a pass has no failure.
 func TestFailureNamesThePendingProposalAndTheAdoptCommand(t *testing.T) {

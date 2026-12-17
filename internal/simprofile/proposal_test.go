@@ -22,7 +22,7 @@ func changeNamed(p *commission.Proposal, path string) (commission.Change, bool) 
 	return commission.Change{}, false
 }
 
-// REQ-COMMISSIONING-CHECK-001.C4, SOL-ONBOARD-PROPOSE-AND-ADOPT.C1: a
+// REQ-COMMISSIONING-CHECK-001.C4: a
 // continuous device slower than declared comes with one proposal of a response
 // time, the longest measured rounded up to the second, bound to the
 // configuration it ran against, and the report names the adopt command.
