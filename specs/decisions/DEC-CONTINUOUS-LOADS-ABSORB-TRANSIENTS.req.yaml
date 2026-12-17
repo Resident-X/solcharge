@@ -3,10 +3,12 @@ type: decision
 category: tactical
 title: Transients are absorbed by continuous loads; discrete loads change only on sustained evidence
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
   Fast changes in surplus (cloud edges, a kettle) are taken up by continuous loads whose unmet demand permits surplus, which can move in small steps. A load that is stopped, has reached its target, or has no demand does not absorb. Discrete loads start or stop only when the change has persisted, and never against their device protections.
+
+  This holds whatever the continuous load's rank. A rise in surplus that a higher-ranked demand is waiting for (for example enough to start an off on/off load) is taken up by a lower-ranked continuous load until the rise has persisted for the give-way time, rather than held back and exported; only once it has persisted does the lower-ranked load give way so the higher-ranked demand is served. While it absorbs a rise that has not persisted, the lower-ranked load is not held for the higher-ranked demand and does not report itself as held by it. Only a higher-ranked load that is off and waiting to start releases the rise this way; a higher-ranked load already running takes a rise itself, and while it does the lower-ranked load keeps its level, so a stale or unmeasured draw on the running load can never let the lower-ranked load take surplus twice. The owner chose this on 2026-12-17: little export on short spikes, at the cost of the lower-ranked load's rate moving up and back down when a spike lasts.
 rationale: |
   ## Context
   A car charger can be set in small steps at any time; a heat pump is on at roughly a fixed draw and must not short-cycle.

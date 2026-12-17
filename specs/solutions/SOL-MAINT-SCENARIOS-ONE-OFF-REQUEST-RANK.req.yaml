@@ -1,0 +1,35 @@
+id: SOL-MAINT-SCENARIOS-ONE-OFF-REQUEST-RANK
+type: deliverable
+category: solution
+title: A one-off request's rank among demands is proven by scenarios
+status: active
+version: 1
+text: |
+  Proves, from the outside, the one-off part of "over sustained periods, surplus is shared in the priority order the standing policy and one-off requests give them": the rank a one-off request gives a demand. A one-off request never reorders demands; it gives a rank only in two ways. A one-off target on a load with an active standing demand replaces that demand's target for the session and keeps its rank. A one-off target on a load with no active standing demand is served as a demand of its own at the lowest rank, from surplus only unless a deadline was given.
+
+  Split out of the configured-order and transient scenarios: their first brief asked for "the order changes" when a request comes into force, which contradicts the settled rule that one-off requests do not change the order between demands, and the running program cannot yet receive a one-off target (it carries only stop and forced requests to the decision).
+
+  It waits on the home-automation request entry: the case is driven only by a one-off target entered through the surface the running program receives requests on, never by setting it past the decision boundary.
+
+  Placement: extend the existing requirement-scenario harness and its two-load rig with a one-off target request, in its own vocabulary and written only in its adapter; no new seam. Thresholds are read from the harness's parameters. If proving it shows the shipped program serves a one-off target at a rank other than the one the settled rule gives, that defect is fixed here.
+rationale: |
+  The attestation of the obligation's priority-order criterion was found insufficient for want of the one-off clause. Proving it needs the one-off target to reach the running program, which the home-automation request entry adds; proving it any earlier would set the request past the decision boundary, which the requirement-scenario harness forbids.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: TSK-HOME-AUTOMATION
+    type: depends-on
+  - target: SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT
+    type: depends-on

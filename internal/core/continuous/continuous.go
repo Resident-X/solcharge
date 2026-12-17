@@ -383,6 +383,15 @@ func (s State) MidChange(cfg Config, at time.Time) bool {
 	return !cfg.Responded(change, at)
 }
 
+// ChangedSince reports whether the command last changed at or after the given
+// time: a site measurement received then predates the change, and a load's
+// draw measured after it would be paired with it
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+func (s State) ChangedSince(at time.Time) bool {
+	change := s.changedAt()
+	return !change.IsZero() && !change.Before(at)
+}
+
 // changedAt is when the command last changed, from the command record; zero
 // if it never has.
 func (s State) changedAt() time.Time {

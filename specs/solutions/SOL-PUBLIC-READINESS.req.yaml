@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The repository carries its licence, a README for strangers, report forms and a private security route, and holds nothing real
 status: active
-version: 1
+version: 2
 text: |
   Prepares the private repository to be made public, in one pull request, before the owner flips it.
 
@@ -17,6 +17,15 @@ text: |
   - Pre-public audit: the whole history (every commit's message and content on every branch), pull-request and issue text and comments, commit author emails and the build-run logs are checked against the owner's private list ($SOLCHARGE_PRIVATE_NAMES); old build-run logs are deleted if they cannot be checked. The count of matches is the evidence; matches are never quoted.
 
   Nothing here changes repository settings or visibility; those are the owner's acts.
+
+  Settled for the build:
+
+  - The problem form also asks how to make it happen again, so a report carries what is needed to reproduce it; the required fields stay at about four. The version field asks for the release downloaded or the commit, since the program reports no version of its own.
+  - A report closed as accepted names the requirement or work it became in plain words, with its node ID beside it as a reference.
+  - The licence file is also copied by the release task into the release directory, and the clean-host pull-request trigger and the release-contents test list it.
+  - The audit extends the existing public-clean check with a whole-history mode (every commit message, patch, author and committer email over all fetched branches and pull-request heads) and a mode that reads text from standard input for pull-request, issue, comment and build-log text fetched with the GitHub CLI. Both report only a count and the entry number, never the text matched, and both judge against the private list only. Reading is done through the API; deleting a build-run log that cannot be checked, and creating the outcome labels, are done only after the owner confirms.
+  - The triage skill is named repo-report-triage under the repo-owned skill directory, and separates judging and proposing from authoring and closing; its demonstration walks made-up reports through the proposing step only, authoring nothing and creating no GitHub issue.
+  - The README's build-check detail moves below the sections for strangers, with no new document.
 rationale: |
   A discussion before planning checked the history, pull-request text, issues and commit emails against the private list and found nothing; this solution makes that check repeatable at the moment of going public and adds the build-run logs it did not cover.
 links:
@@ -34,3 +43,7 @@ links:
     type: justified-by
   - target: DEC-PUBLIC-REPO-TAKES-REPORTS-NOT-PULL-REQUESTS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: f7ce88a737be81421faee09b9267e0e6607ba80c88fb002f662624b7e2896d91
+  gating_profile: ""

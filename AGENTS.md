@@ -34,7 +34,8 @@ and change it through the engine (`/staircase-author`), never by hand-editing `.
   from by accident. The graph is not always right: a finding may contradict a decision and invalidate it. Then say
   so, with the node, and amend or supersede it deliberately. If the graph does not hold the answer, that gap is a
   finding: settle it and record it as a node, so the next session finds it there.
-- GitHub issues are triaged into graph nodes (`/usage-issue-triage`), then closed with a pointer to the node.
+- GitHub reports are triaged with `/repo-report-triage`: judged for value and altitude, authored into graph nodes only
+  when accepted, then closed with an outcome label and a pointer to the node.
 
 ## Delivery chain
 

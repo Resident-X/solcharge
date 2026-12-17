@@ -58,6 +58,7 @@ on:
       - docs/SETUP.md
       - docs/STATE.md
       - docs/MQTT.md
+      - LICENSE
       - release/clean-host.sh
       - Taskfile.yml
       - .github/workflows/clean-host.yml

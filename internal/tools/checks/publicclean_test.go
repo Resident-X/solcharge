@@ -237,7 +237,7 @@ func TestScanRunsOnStagedChangesAndCommitMessages(t *testing.T) {
 	}
 	run := func(args ...string) (int, string) {
 		var so, se bytes.Buffer
-		code := publicClean(args, &so, &se, func(string) string { return "" })
+		code := publicClean(args, strings.NewReader(""), &so, &se, func(string) string { return "" })
 		return code, so.String() + se.String()
 	}
 	stage("ok.txt", "tcp://localhost:1883\n")
@@ -344,4 +344,209 @@ func TestScanTextEveryJudgeEveryShapeEverySeparator(t *testing.T) {
 			t.Errorf("%q flagged: %v", ok, f)
 		}
 	}
+}
+
+// historyRepo makes a repository with one clean commit on main and a branch
+// whose commit has the given message, patch text and author email.
+func historyRepo(t *testing.T, msg, body, email string) string {
+	t.Helper()
+	repo := t.TempDir()
+	g := func(env []string, args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), env...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("git unavailable: %v %s", err, out)
+		}
+	}
+	author := func(e string) []string {
+		return []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=" + e, "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com"}
+	}
+	g(nil, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("clean\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g(nil, "add", "a.txt")
+	g(author("t@example.com"), "commit", "-q", "-m", "first")
+	g(nil, "checkout", "-q", "-b", "side")
+	if err := os.WriteFile(filepath.Join(repo, "b.txt"), []byte(body+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g(nil, "add", "b.txt")
+	g(author(email), "commit", "-q", "-m", msg)
+	g(nil, "checkout", "-q", "main") // the commit is reachable from the side branch only
+	return repo
+}
+
+func privateList(t *testing.T, entries string) func(string) string {
+	t.Helper()
+	list := filepath.Join(t.TempDir(), "names")
+	if err := os.WriteFile(list, []byte(entries), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func(string) string { return list }
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: the history mode checks every commit on every
+// branch, its message, its patch and its author email, against the private list,
+// reports the count of matches and the entry number, and never the text matched.
+func TestHistoryScanFindsPrivateNamesOnAnyBranchWithoutEchoingThem(t *testing.T) {
+	const name = "garage-charger-77"
+	env := privateList(t, "# real\nunrelated-name\n"+name+"\n")
+	cases := []struct {
+		label, msg, body, email string
+		want                    int
+	}{
+		{"clean", "fix the charger", "nothing here", "t@example.com", 0},
+		{"in the message of a commit off main", "move " + strings.ToUpper(name), "nothing here", "t@example.com", 1},
+		{"in the patch of a commit off main", "tidy", "host " + name, "t@example.com", 1},
+		{"in the author email", "tidy", "nothing here", "me@" + name + ".test", 1},
+		{"near miss: a prefix of the name", "tidy", "garage-charger-7", "t@example.com", 0},
+		{"boundary: the name alone and exact", "tidy", name, "t@example.com", 1},
+	}
+	for _, c := range cases {
+		t.Run(c.label, func(t *testing.T) {
+			t.Chdir(historyRepo(t, c.msg, c.body, c.email))
+			var so, se bytes.Buffer
+			code := publicClean([]string{"history"}, strings.NewReader(""), &so, &se, env)
+			out := so.String() + se.String()
+			if want := fmt.Sprintf("%d matches", c.want); !strings.Contains(out, want) {
+				t.Errorf("want %q in %s", want, out)
+			}
+			if (code != 0) != (c.want > 0) {
+				t.Errorf("code %d for %d matches", code, c.want)
+			}
+			if !strings.Contains(out, "2 commits scanned") {
+				t.Errorf("commits not counted: %s", out)
+			}
+			if c.want > 0 && !strings.Contains(out, "(entry 2)") {
+				t.Errorf("entry number missing: %s", out)
+			}
+			if strings.Contains(strings.ToLower(out), "garage") {
+				t.Errorf("the private name was echoed: %s", out)
+			}
+		})
+	}
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: the text mode reads standard input, for pull-request,
+// issue, comment and log text, and counts and numbers matches without quoting them.
+func TestTextScanReadsStandardInputAndCountsMatches(t *testing.T) {
+	env := privateList(t, "alpha-host\nbeta-serial\n")
+	run := func(in string) (int, string) {
+		var so, se bytes.Buffer
+		code := publicClean([]string{"text", "-"}, strings.NewReader(in), &so, &se, env)
+		return code, so.String() + se.String()
+	}
+	if code, out := run("a clean comment"); code != 0 || !strings.Contains(out, "0 matches") {
+		t.Errorf("clean text: code %d, %s", code, out)
+	}
+	if code, out := run("alpha-hos"); code != 0 || !strings.Contains(out, "0 matches") {
+		t.Errorf("near miss: code %d, %s", code, out)
+	}
+	code, out := run("log: ALPHA-HOST and beta-serial")
+	if code == 0 || !strings.Contains(out, "2 matches") || !strings.Contains(out, "entry 1") || !strings.Contains(out, "entry 2") {
+		t.Errorf("two matches: code %d, %s", code, out)
+	}
+	if strings.Contains(strings.ToLower(out), "alpha") || strings.Contains(strings.ToLower(out), "beta") {
+		t.Errorf("a private name was echoed: %s", out)
+	}
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: with no private list the history and text modes fail,
+// naming why, so a count nothing produced is never taken as zero matches; a
+// wrong argument list is a usage error.
+func TestHistoryAndTextFailWithoutThePrivateListAndRefuseOtherUsage(t *testing.T) {
+	none := func(string) string { return "" }
+	for _, args := range [][]string{{"history"}, {"text", "-"}} {
+		var so, se bytes.Buffer
+		if code := publicClean(args, strings.NewReader("x"), &so, &se, none); code != 1 || !strings.Contains(se.String(), "not run") {
+			t.Errorf("%v: code %d, %s", args, code, se.String())
+		}
+	}
+	// near miss: the variable names a file holding only comments and blanks.
+	empty := privateList(t, "# nothing real yet\n\n   \n")
+	for _, args := range [][]string{{"history"}, {"text", "-"}} {
+		var so, se bytes.Buffer
+		if code := publicClean(args, strings.NewReader("x"), &so, &se, empty); code != 1 || !strings.Contains(se.String(), "not run") || strings.Contains(so.String(), "matches") {
+			t.Errorf("%v with an empty list: code %d, %s %s", args, code, so.String(), se.String())
+		}
+	}
+	for _, args := range [][]string{{"text"}, {"text", "file"}, {"history", "x"}} {
+		var so, se bytes.Buffer
+		if code := publicClean(args, strings.NewReader(""), &so, &se, none); code != 2 {
+			t.Errorf("%v: code %d, want 2", args, code)
+		}
+	}
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: the licence file alone is exempt from the host
+// pattern, for the licence's own public web address; a private name in it, or a
+// host in any other file, even one named like it, is still found.
+func TestLicenceFileIsExemptFromTheHostPatternOnly(t *testing.T) {
+	host := "see http://" + strings.Join([]string{"www", "apache", "org"}, ".") + "/licenses/\n"
+	if f := scanContent("LICENSE", []byte(host), nil); len(f) != 0 {
+		t.Errorf("the licence's web address flagged: %v", f)
+	}
+	if f := scanContent("LICENSE", []byte(host+"garage-charger\n"), []string{"garage-charger"}); len(f) != 1 {
+		t.Errorf("a private name in the licence: %v, want it found", f)
+	}
+	for _, p := range []string{"LICENSE.txt", "docs/LICENSE", "LICENSES"} {
+		if f := scanContent(p, []byte(host), nil); len(f) == 0 {
+			t.Errorf("%s: a host outside the reserved names was not found", p)
+		}
+	}
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: a shallow repository is refused, since its
+// history is incomplete; a change made only in a merge's conflict resolution is
+// still scanned.
+func TestHistoryRefusesAShallowRepositoryAndScansMergePatches(t *testing.T) {
+	const name = "garage-charger-77"
+	env := privateList(t, name+"\n")
+	t.Run("shallow", func(t *testing.T) {
+		src := historyRepo(t, "tidy", "nothing here", "t@example.com")
+		clone := filepath.Join(t.TempDir(), "c")
+		if out, err := exec.Command("git", "clone", "-q", "--depth=1", "file://"+src, clone).CombinedOutput(); err != nil {
+			t.Skipf("shallow clone unavailable: %v %s", err, out)
+		}
+		t.Chdir(clone)
+		var so, se bytes.Buffer
+		if code := publicClean([]string{"history"}, strings.NewReader(""), &so, &se, env); code == 0 || !strings.Contains(se.String(), "shallow") {
+			t.Errorf("code %d, %s %s", code, so.String(), se.String())
+		}
+	})
+	t.Run("merge resolution", func(t *testing.T) {
+		repo := historyRepo(t, "tidy", "nothing here", "t@example.com")
+		g := func(args ...string) {
+			cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Skipf("git unavailable: %v %s", err, out)
+			}
+		}
+		write := func(s string) {
+			if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte(s), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// both sides change a.txt; the resolution alone carries the name.
+		g("checkout", "-q", "-b", "left", "main")
+		write("left\n")
+		g("commit", "-q", "-am", "left")
+		g("checkout", "-q", "-b", "right", "main")
+		write("right\n")
+		g("commit", "-q", "-am", "right")
+		cmd := exec.Command("git", "-C", repo, "merge", "-q", "left")
+		cmd.Env = os.Environ()
+		_ = cmd.Run() // conflicts
+		write("resolved " + name + "\n")
+		g("add", "a.txt")
+		g("commit", "-q", "-m", "merge left")
+		t.Chdir(repo)
+		var so, se bytes.Buffer
+		code := publicClean([]string{"history"}, strings.NewReader(""), &so, &se, env)
+		if code == 0 || !strings.Contains(so.String()+se.String(), "1 matches") {
+			t.Errorf("code %d, %s %s", code, so.String(), se.String())
+		}
+	})
 }

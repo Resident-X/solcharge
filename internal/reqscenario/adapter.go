@@ -353,7 +353,7 @@ func installationText(t *testing.T, s Setup) string {
 	}
 	if s.SecondLoad {
 		if s.Alternative || s.Sessionless || len(s.ScheduledRuns) > 0 {
-			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off), with no standing policy of its own; the first may carry standing demands")
+			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off); either may carry standing demands, but not scheduled forced runs")
 		}
 		text += secondLoad
 	}
@@ -452,16 +452,19 @@ func setValue(t testing.TB, text, key, v string) string {
 // standingPolicy renders the setup's scheduled forced runs and standing
 // demands as the installation's standing policy section, for the one load.
 func standingPolicy(t *testing.T, s Setup) string {
-	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 {
+	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 && len(s.SecondDemands) == 0 {
 		return ""
 	}
-	entry := func(kind string, i int, w Window, powerKey string) string {
+	if len(s.SecondDemands) > 0 && !s.SecondLoad {
+		t.Fatal("Setup.SecondDemands needs Setup.SecondLoad")
+	}
+	entry := func(loadName, kind string, i int, w Window, powerKey string) string {
 		for _, v := range append([]string{w.From, w.Until, w.Deadline}, w.Days...) {
 			if strings.ContainsFunc(v, unicode.IsControl) || strings.ContainsAny(v, "\"[]") {
 				t.Fatalf("window value %q: control characters, quotes and brackets are not allowed", v)
 			}
 		}
-		text := "    - name: " + kind + strconv.Itoa(i) + "\n      load: car\n      days: [" + strings.Join(w.Days, ", ") +
+		text := "    - name: " + kind + strconv.Itoa(i) + "\n      load: " + loadName + "\n      days: [" + strings.Join(w.Days, ", ") +
 			"]\n      from: \"" + w.From + "\"\n      until: \"" + w.Until + "\"\n"
 		if w.PowerW > 0 || powerKey == "power_w" {
 			text += "      " + powerKey + ": " + strconv.FormatFloat(w.PowerW, 'f', -1, 64) + "\n"
@@ -474,20 +477,29 @@ func standingPolicy(t *testing.T, s Setup) string {
 		}
 		return text
 	}
-	out, runs, demands := "standing_policy:\n", "", ""
+	out, runs, demands, secondDemands := "standing_policy:\n", "", "", ""
 	if len(s.ScheduledRuns) > 0 {
 		out += "  forced_runs:\n"
 		for i, w := range s.ScheduledRuns {
-			out += entry("run", i, w, "power_w")
+			out += entry("car", "run", i, w, "power_w")
 			runs += "    - {load: car, demand: run" + strconv.Itoa(i) + "}\n"
 		}
 	}
-	if len(s.StandingDemands) > 0 {
+	if len(s.StandingDemands) > 0 || len(s.SecondDemands) > 0 {
 		out += "  demands:\n"
 		for i, w := range s.StandingDemands {
-			out += entry("demand", i, w, "minimum_power_w")
+			out += entry("car", "demand", i, w, "minimum_power_w")
 			demands += "    - {load: car, demand: demand" + strconv.Itoa(i) + "}\n"
 		}
+		for i, w := range s.SecondDemands {
+			out += entry(secondName, "second-demand", i, w, "minimum_power_w")
+			secondDemands += "    - {load: " + secondName + ", demand: second-demand" + strconv.Itoa(i) + "}\n"
+		}
+	}
+	if s.SecondFirst {
+		demands = secondDemands + demands
+	} else {
+		demands += secondDemands
 	}
 	// The site-wide priority lists each forced run and demand once, demands
 	// before runs: the order a demand and a run at one rank always had.

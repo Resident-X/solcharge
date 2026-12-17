@@ -311,6 +311,10 @@ func (s State) Settle(cfg Config, w site.Window, now time.Time) State {
 // MidChange reports whether a site measurement taken at is mid-change.
 func (s State) MidChange(cfg Config, at time.Time) bool { return s.Ctl.MidChange(cfg.Engine(s), at) }
 
+// ChangedSince reports whether the command last changed at or after the given
+// time.
+func (s State) ChangedSince(at time.Time) bool { return s.Ctl.ChangedSince(at) }
+
 // Changed records the command changing from fromW to toW at now.
 func (s State) Changed(cfg Config, now time.Time, fromW, toW float64) State {
 	s.Ctl = s.Ctl.Changed(cfg.Engine(s), now, fromW, toW)

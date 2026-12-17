@@ -486,7 +486,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		return nil
 	}
 	var draws []site.LoadDraw
-	paired := true
+	paired, midChange := true, false
 	var giveWay time.Duration
 	loads := make([]allocate.Load, len(ps))
 	for i, p := range ps {
@@ -497,6 +497,9 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		// or after it (REQ-NO-OVERSTATED-SURPLUS-001.C4).
 		if fresh && r.Draw.Received.Before(p.in.Site.Grid.Received) {
 			paired = false
+		}
+		if p.cfg.MidChange(p.prev, p.in.Site.Grid.Received) {
+			midChange = true
 		}
 		giveWay = max(giveWay, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
 		o := p.in.Standing
@@ -527,7 +530,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
-	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired}, loads)
+	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, MidChange: midChange}, loads)
 	l.alloc = st
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
