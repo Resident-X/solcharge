@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T20:41:41Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_other_load_mid_change_test.go::TestTheWindowOfALoadsChangeEndsAtItsResponseTimeForARaiseEarlyOrLate
+  artifact_version: 41831044480d0df1888805f33f2b2a3aed444797
+links:
+  - target: SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW.C1
+    type: satisfies
