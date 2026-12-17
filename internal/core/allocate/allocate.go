@@ -154,6 +154,10 @@ type State struct {
 type Pool struct {
 	W  float64
 	OK bool
+	// MidChange is whether the site measurement was taken while any load was
+	// mid-change; a give-way is never judged from it
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+	MidChange bool
 }
 
 // Allocate is the allocation for loads, given in the installation's order.
@@ -186,7 +190,7 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	rem := unclaimedSurplus(loads, pool)
 	covered := claimGuaranteed(loads, order, &rem)
 	grantSpare(loads, order, covered, &rem, res.Grants)
-	giveWay(cfg, st, now, loads, order, res.Grants, next)
+	giveWay(cfg, st, now, pool, loads, order, res.Grants, next)
 	return res, next
 }
 
@@ -284,7 +288,8 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 
 // giveWay holds a load above its ceiling to it only for a higher-ranked demand
 // that wants more, and only once that has persisted; next carries the times.
-func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, grants []Grant, next State) {
+func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
+	alt := pendingCeilings(cfg, st, now, pool, loads, order, grants)
 	for i, l := range loads {
 		g := &grants[i]
 		if !(g.CeilW < l.CmdW) || l.CannotReduce {
@@ -293,14 +298,7 @@ func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, gra
 			delete(next.Since, l.Name)
 			continue
 		}
-		wanted := ""
-		for _, j := range order {
-			o := loads[j]
-			if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW {
-				wanted = o.Name
-				break
-			}
-		}
+		wanted := wantedBy(loads, order, grants, l)
 		if wanted == "" {
 			g.CeilW = l.CmdW // nothing above it needs the surplus: its own control judges it
 			delete(next.Since, l.Name)
@@ -311,8 +309,26 @@ func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, gra
 			since = now
 		}
 		next.Since[l.Name] = since
-		if now.Sub(since) < cfg.GiveWay {
-			g.CeilW = l.CmdW // the surplus has not persisted: no give-way yet
+		if pool.MidChange {
+			// The site measurement was taken while a load was mid-change, so
+			// the pool is understated for a lowering: each load keeps its level
+			// until a clean measurement arrives
+			// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY,
+			// REQ-GIVE-WAY-001.C2). The hold ends with each load's own change plus its
+			// response time; the allocator never changes a held load, so it cannot
+			// starve itself.
+			g.CeilW, g.Wait = l.CmdW, WaitAwaiting
+			g.Why = "waiting for a site measurement that no load was mid-change at"
+		} else if now.Sub(since) < cfg.GiveWay {
+			// The surplus has not persisted: no give-way yet. The load takes
+			// what its own control would get were the waiting higher-ranked
+			// demands not taking spare, which may be a rise, and is not held for
+			// them (DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS, REQ-GIVE-WAY-001.C2).
+			// Those demands' own draw still counts as house load, so the load
+			// never takes more than the surplus that is spare; since, the
+			// waiting demands' grants and their start-need judgement are as
+			// they were.
+			g.CeilW, g.Wait, g.Why = alt[i].CeilW, alt[i].Wait, alt[i].Why
 		}
 		why := "waiting for " + l.Name + " to give way"
 		if now.Sub(since) < cfg.GiveWay {
@@ -326,6 +342,80 @@ func giveWay(cfg Config, st State, now time.Time, loads []Load, order []int, gra
 			}
 		}
 	}
+}
+
+// wantedBy names the first higher-ranked load that wants more than it draws.
+func wantedBy(loads []Load, order []int, grants []Grant, l Load) string {
+	for _, j := range order {
+		o := loads[j]
+		if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW {
+			return o.Name
+		}
+	}
+	return ""
+}
+
+// pendingCeilings is, for each load whose give-way is pending (a higher-ranked
+// demand waits and the surplus has not persisted for the give-way time), what
+// that load gets were the higher-ranked demands that wait to start from off not
+// taking spare: they draw nothing, so nothing is counted twice, and a
+// higher-ranked load that runs keeps its raise ahead of the others. It is one
+// allocation over all the loads, so the pending loads share the spare surplus
+// by rank. A pending load that the allocation would lower keeps its level, and
+// the rises give back what those keep, lowest rank first, so together the
+// pending loads never take more than the spare surplus
+// (DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS). Other entries are zero.
+func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant) []Grant {
+	var pend []int
+	below := 0
+	for i, l := range loads {
+		if !(grants[i].CeilW < l.CmdW) || l.CannotReduce || wantedBy(loads, order, grants, l) == "" {
+			continue
+		}
+		since, ok := st.Since[l.Name]
+		if !ok {
+			since = now
+		}
+		if now.Sub(since) >= cfg.GiveWay {
+			continue
+		}
+		pend = append(pend, i)
+		below = max(below, l.Rank)
+	}
+	if len(pend) == 0 {
+		return make([]Grant, len(loads))
+	}
+	alt := slicesCloneLoads(loads)
+	for j, o := range loads {
+		if o.Rank < below && o.TakesSpare && grants[j].CeilW > o.CmdW && !o.running() {
+			alt[j].TakesSpare = false
+		}
+	}
+	ag := make([]Grant, len(alt))
+	for i, a := range alt {
+		ag[i] = Grant{CeilW: math.Max(a.GuaranteedW, 0), Rank: a.Rank, Group: a.Group}
+	}
+	rem := unclaimedSurplus(alt, pool)
+	covered := claimGuaranteed(alt, order, &rem)
+	grantSpare(alt, order, covered, &rem, ag)
+	kept := 0.0
+	for _, i := range pend {
+		if ag[i].CeilW < loads[i].CmdW {
+			kept += loads[i].CmdW - ag[i].CeilW
+			ag[i].CeilW = loads[i].CmdW
+		}
+	}
+	for k := len(order) - 1; k >= 0 && kept > 0; k-- {
+		i := order[k]
+		for _, p := range pend {
+			if p == i && ag[i].CeilW > loads[i].CmdW {
+				give := math.Min(kept, ag[i].CeilW-loads[i].CmdW)
+				ag[i].CeilW -= give
+				kept -= give
+			}
+		}
+	}
+	return ag
 }
 
 // waitFor names what holds load i below its maximum: another load's

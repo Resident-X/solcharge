@@ -1,0 +1,25 @@
+id: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP
+type: deliverable
+category: solution
+title: A raise in the running program rests on no site reading another load was mid-change at
+status: active
+version: 1
+text: |
+  Restores, in the running program, the rule that a site measurement taken while any other controlled load is mid-change justifies no raise. The decision core carries it (each load's decision takes the other loads' commands in force and response times, and a site sample taken while any of them was mid-change is marked so that no start or rise rests on it), and its scenarios at the decision boundary pass; but the program's control loop never supplies the other loads to the core, so in the running program only a load's own change marks a sample mid-change. The finished multi-load work expected the loop to wire this.
+
+  Found 2026-12-17 while building the priority-order scenarios: a give-way judged from a site reading paired across a load's large step down stopped a load it should have lowered. That build made the pooled surplus wait for a site measurement no load was mid-change at before any give-way; this leaf covers the start and rise of each load's own decision.
+
+  The work: the loop supplies each load's decision with the other controlled loads' commands in force and response times, through the core's existing input for them; no new rule. Proof through the whole program on the two-load rig in virtual time: positive, near-miss and boundary at the other load's response time, as the requirement states. If the pooled-surplus mark added for the give-way already carries part of this, the leaf reuses it rather than adding a second judgement of the same thing.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by

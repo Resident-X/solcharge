@@ -1012,3 +1012,27 @@ func TestStepRoundingIsOneRule(t *testing.T) {
 		t.Errorf("a guaranteed draw, up at the configured step then down at the observed one: %v, want %v", got, want)
 	}
 }
+
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY, REQ-NO-OVERSTATED-SURPLUS-001.C2: a site
+// measurement received at the instant of the load's last change predates it, so
+// the load's change is "since" it; one received a nanosecond later does not.
+// A load never commanded has no change.
+func TestChangedSinceHoldsAtTheChangeInstantOnly(t *testing.T) {
+	cfg := Config{ResponseTime: 10 * time.Second}
+	changed := State{}.Changed(cfg, coretest.T0, 0, 1400)
+	for _, c := range []struct {
+		name string
+		s    State
+		at   time.Duration
+		want bool
+	}{
+		{"never commanded", State{}, 0, false},
+		{"before the change", changed, -time.Nanosecond, true},
+		{"at the change", changed, 0, true},
+		{"1ns after the change", changed, time.Nanosecond, false},
+	} {
+		if got := c.s.ChangedSince(coretest.T0.Add(c.at)); got != c.want {
+			t.Errorf("%s: changed since %v, want %v", c.name, got, c.want)
+		}
+	}
+}

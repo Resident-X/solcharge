@@ -264,8 +264,9 @@ func TestAHigherRankedLoadHeldByAProtectionReservesNothing(t *testing.T) {
 
 // OBL-OBJECTIVE-001.C5, REQ-GIVE-WAY-001.C2: a surplus that covers the first's
 // start need but is withdrawn before the give-way time is a transient: the
-// second is never lowered on the first's account, the first does not start and
-// the second names no higher-ranked demand.
+// second takes the rise and comes back down once it is gone
+// (DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS), never below where it was, the first
+// does not start and the second names no higher-ranked demand.
 func TestASurplusWithdrawnBeforeTheGiveWayTimeLowersNothing(t *testing.T) {
 	r, p, q := settledBesideNeed(t)
 	before := r.Second().LevelW()
@@ -275,16 +276,105 @@ func TestASurplusWithdrawnBeforeTheGiveWayTimeLowersNothing(t *testing.T) {
 	r.Run(giveWay - 2*every)
 	r.SetSurplus(startNeedW(p) - 1)
 	r.Run(2*giveWay + p.MinOff + 10*time.Minute)
-	if at, ok := loweredBetween(r, stepAt, 0); ok {
-		t.Errorf("the second was lowered %v after a surplus that was withdrawn before the give-way time %v", at-stepAt, giveWay)
+	for _, c := range r.Second().Changes() {
+		if at := c.At.Sub(r.Epoch()); at > stepAt && c.W < before {
+			t.Errorf("the second was lowered to %v W at %v, below the %v W it was at before a surplus withdrawn before the give-way time %v", c.W, at-stepAt, before, giveWay)
+		}
 	}
 	if r.LevelW() != 0 {
 		t.Errorf("the first is commanded %v W after a transient surplus, want it off", r.LevelW())
 	}
-	if got := r.Second().LevelW(); got != before {
-		t.Errorf("the second is at %v W, want %v W: where it was before the transient", got, before)
+	// Having absorbed the rise, the second comes back down to what the
+	// withdrawn surplus leaves above the export margin: never below where it
+	// was, never above the surplus less the margin (no import).
+	if got, most := r.Second().LevelW(), startNeedW(p)-1-q.ExportMarginW; got < before || got > most {
+		t.Errorf("the second is at %v W, want it between the %v W it was at before the transient and the %v W the withdrawn surplus leaves above the export margin", got, before, most)
 	}
 	if strings.Contains(r.Second().Reason(), "higher-ranked") {
 		t.Errorf("the second's reason is %q, want no higher-ranked demand named after the surplus was withdrawn", r.Second().Reason())
+	}
+}
+
+// twoDemandSetup is two continuous chargers on the two-load rig, each carrying
+// a surplus-only standing demand all day, the second's ranked ahead of the
+// first's when secondFirst.
+func twoDemandSetup(secondFirst bool) rs.Setup {
+	return rs.Setup{SecondLoad: true, SiteHardLimitA: "60", SecondFirst: secondFirst,
+		StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}}
+}
+
+// OBL-OBJECTIVE-001.C5: with surplus that cannot serve both continuous loads
+// for a sustained period, the load whose demand comes first in the standing
+// policy's priority order is served and the other is held for it; exchanging
+// the two demands' places, and nothing else, exchanges which is served
+// (positive); running the same day with the order unchanged does not (near-miss).
+func TestTheLoadServedIsTheOneTheStandingPolicyRanksFirst(t *testing.T) {
+	// served is which of the two loads is drawing after the same sustained day,
+	// 1 the first, 2 the second, 0 neither or both.
+	served := func(t *testing.T, secondFirst bool) int {
+		r := rs.New(t, twoDemandSetup(secondFirst))
+		p, q := r.Params(), r.Second().Params()
+		r.SetSurplus(p.MaxW - 3*p.StepW)
+		r.Run(giveWayTime(p, q) + p.StartTime + q.StartTime + 20*time.Minute)
+		first, second := r.LevelW() >= p.FloorW, r.Second().LevelW() >= q.FloorW
+		switch {
+		case first && !second:
+			if !strings.Contains(r.Second().Reason(), "higher-ranked demand") {
+				t.Errorf("the second is held with reason %q, want it to name the higher-ranked demand", r.Second().Reason())
+			}
+			return 1
+		case second && !first:
+			if !strings.Contains(r.Reason(), "higher-ranked demand") {
+				t.Errorf("the first is held with reason %q, want it to name the higher-ranked demand", r.Reason())
+			}
+			return 2
+		}
+		t.Fatalf("the loads are at %v W (first) and %v W (second), want exactly one served", r.LevelW(), r.Second().LevelW())
+		return 0
+	}
+	t.Run("positive: the order exchanged exchanges the served load", func(t *testing.T) {
+		t.Parallel()
+		a := served(t, false)
+		b := served(t, true)
+		if a != 1 || b != 2 {
+			t.Errorf("served load is %d with the first ranked first and %d with the second ranked first, want 1 and 2", a, b)
+		}
+	})
+	t.Run("near-miss: the order unchanged serves the same load", func(t *testing.T) {
+		t.Parallel()
+		a := served(t, false)
+		b := served(t, false)
+		if a != b || a != 1 {
+			t.Errorf("served load is %d then %d with the order unchanged, want the first both times", a, b)
+		}
+	})
+}
+
+// OBL-OBJECTIVE-001.C5, REQ-GIVE-WAY-001.C2, DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS:
+// with the higher-ranked first load off and the second drawing the surplus, a
+// rise that covers the first's start need but has not lasted the give-way time
+// is taken by the second: it rises above its level before the rise and is never
+// lowered in that window, the first is not started on a transient, and the
+// second's reason never names the higher-ranked demand.
+func TestALowerRankedContinuousLoadRisesToTakeATransientRise(t *testing.T) {
+	r, p, q := settledBesideNeed(t)
+	before := r.Second().LevelW()
+	giveWay := giveWayTime(p, q)
+	stepAt := r.Elapsed()
+	r.SetSurplus(startNeedW(p) + q.FloorW + 3*q.StepW)
+	for r.Elapsed()-stepAt < giveWay-2*every {
+		r.Run(every)
+		if strings.Contains(r.Second().Reason(), "higher-ranked") {
+			t.Fatalf("the second's reason is %q %v into the rise, want no higher-ranked demand named", r.Second().Reason(), r.Elapsed()-stepAt)
+		}
+	}
+	if got := r.Second().LevelW(); got <= before {
+		t.Errorf("the second is at %v W %v into a rise shorter than the give-way time %v, want it risen above %v W", got, r.Elapsed()-stepAt, giveWay, before)
+	}
+	if at, ok := loweredBetween(r, stepAt, 0); ok {
+		t.Errorf("the second was lowered at %v into the transient rise, want it only to rise", at-stepAt)
+	}
+	if got := r.LevelW(); got != 0 {
+		t.Errorf("the first is commanded %v W %v into a rise shorter than the give-way time, want it not started on a transient", got, r.Elapsed()-stepAt)
 	}
 }

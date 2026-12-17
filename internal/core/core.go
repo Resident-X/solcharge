@@ -866,6 +866,18 @@ func (cfg Config) engine(s State) continuous.Config {
 	return c
 }
 
+// MidChange reports whether a site measurement received at the given time was
+// taken while the load was mid-change: by its controller's own rule over the
+// load's command record, or before the load's last change, which the load's
+// draw measured after it would be paired with
+// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+func (cfg Config) MidChange(s State, at time.Time) bool {
+	if cfg.Kind == KindOnOff {
+		return s.OnOff.MidChange(cfg.OnOff, at) || s.OnOff.ChangedSince(at)
+	}
+	return s.Control.MidChange(cfg.Control, at) || s.Control.ChangedSince(at)
+}
+
 // tick is one connected decision in progress: what [tick.observe] brought up
 // to date and every later phase of the decision reads.
 type tick struct {

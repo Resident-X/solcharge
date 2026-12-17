@@ -1,0 +1,23 @@
+id: EVD-SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T09:58:53.043864Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_priority_order_test.go::TestTheLoadServedIsTheOneTheStandingPolicyRanksFirst,TestALowerRankedContinuousLoadRisesToTakeATransientRise,TestASurplusWithdrawnBeforeTheGiveWayTimeLowersNothing
+    - internal/core/allocate/allocate_test.go::TestLowerRankedLoadAbsorbsARiseThatHasNotPersisted,TestAbsorbingLoadIsAFixedPointOnUnchangedReadings,TestAbsorbingDoesNotChangeALoadWithNothingWaitingOrThatCannotReduce,TestGiveWayNeedsTheSurplusToPersist,TestLowerRankedAbsorbersTogetherNeverExceedTheSpareSurplus,TestAHigherRankedRunningLoadWithAnUnmeasuredDrawLetsTheLowerKeepItsLevel,TestAGiveWayIsNotJudgedFromAMidChangePool
+    - internal/loop/start_need_test.go::TestLowerRankedCarGivesWayToAnOffContinuousLoadOnItsStartNeed
+    - internal/loop/give_way_midchange_test.go::TestAGiveWayDropIsJudgedOnlyOnAReadingAfterTheResponseTime
+    - internal/core/continuous/continuous_test.go::TestChangedSinceHoldsAtTheChangeInstantOnly
+    - internal/core/onoff/onoff_test.go::TestChangedSinceHoldsAtTheChangeInstantOnly
+    - internal/core/midchange_test.go::TestConfigMidChangeBoundaries
+  artifact_version: bea398e5abdc8259c456e8fee38ddeeb7f5f32ba
+attested_by: crun-5cb9c03f45d3cb84
+links:
+  - target: SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT.C1
+    type: satisfies

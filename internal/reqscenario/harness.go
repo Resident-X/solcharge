@@ -48,6 +48,7 @@
 //	Rig.Observe(Observation) characteristics seen of the load at run time
 //	Setup.Zone/Start         the site's time zone and the virtual time the rig begins at
 //	Setup.ScheduledRuns/StandingDemands  the standing policy's wall-clock windows for the load
+//	Setup.SecondDemands/SecondFirst      the second load's standing demands and whether they rank ahead of the first's
 //	Setup.Storage            instant, blocked, slow or failing state storage; Rig.StorageWrites() the writes begun, Rig.ReleaseStorage() lets a blocked one finish
 //	Setup.Link               the home-automation view over a healthy, blocked, slow or failing link; Rig.LinkPublishes() the publishes tried
 //	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
@@ -143,6 +144,12 @@ type Setup struct {
 	// load, and StandingDemands its standing demands (PowerW the minimum
 	// power; the demand may carry a TargetKWh), rendered through the installation's real parse.
 	ScheduledRuns, StandingDemands []Window
+	// SecondDemands are the second load's standing demands (Setup.SecondLoad
+	// needed), and SecondFirst puts them ahead of the first load's in the
+	// standing policy's priority order; the default order lists the first
+	// load's demands first.
+	SecondDemands []Window
+	SecondFirst   bool
 	// Storage is how the system's state storage behaves: instant (the zero
 	// value), blocked, slow (each write takes StorageDelay of virtual time)
 	// or failing. A blocked or slow write is released at the rig's cleanup,

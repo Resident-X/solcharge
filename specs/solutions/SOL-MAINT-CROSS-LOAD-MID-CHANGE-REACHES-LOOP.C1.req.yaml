@@ -1,0 +1,12 @@
+id: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP.C1
+type: criterion
+title: A site reading another load was mid-change at justifies no raise in the running program
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the running program on the two-load rig in virtual time, after a commanded change of the second load: a site measurement taken before the second load's response is measured, or before its declared response time has ended if that comes first, raises and starts neither load (positive); the first site measurement after that response time may justify a raise of the first load (boundary); a site measurement taken while no load is mid-change raises as before (near-miss). The response time is read from the harness's parameters. Out of scope: how spare surplus is divided between loads, and the give-way, which already waits for a measurement no load was mid-change at.
+links:
+  - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP
+    type: criterion-of
