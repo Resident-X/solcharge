@@ -33,6 +33,10 @@ links:
     type: depends-on
   - target: DEC-STATE-HOLDS-NO-CREDENTIALS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 1f25ef1d4f8752292e3bea97280eb02a91e597c6678ce5306e0f4465c3d7e824
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROPOSE-AND-ADOPT.C1
     class: served-statement
