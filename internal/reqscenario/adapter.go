@@ -352,8 +352,8 @@ func installationText(t *testing.T, s Setup) string {
 		text = mustReplace(text, anchor, anchor+block)
 	}
 	if s.SecondLoad {
-		if s.Alternative || s.Sessionless || len(s.ScheduledRuns)+len(s.StandingDemands) > 0 {
-			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off), with no standing policy of its own")
+		if s.Alternative || s.Sessionless || len(s.ScheduledRuns) > 0 {
+			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off), with no standing policy of its own; the first may carry standing demands")
 		}
 		text += secondLoad
 	}

@@ -127,7 +127,8 @@ type Setup struct {
 	// SecondLoad adds a second continuous charger on the same site, declared
 	// through the installation beside the first (a continuous charger, or the
 	// on/off load of Setup.OnOff): surplus-only and ranked after it, with no
-	// standing policy of its own. Rig.Second() is its handle; the
+	// standing policy of its own. The first may carry Setup.StandingDemands,
+	// which rank it above the second. Rig.Second() is its handle; the
 	// rig's own verbs keep meaning the first load.
 	SecondLoad bool
 	// ImportValue and ExportValue are the installation's value of a
