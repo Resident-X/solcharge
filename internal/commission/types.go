@@ -141,6 +141,10 @@ const (
 	KindEnergyDisagrees  = "energy-disagrees"
 	KindFailSafe         = "fail-safe-not-engaged"
 	KindNoStep           = "no-step-above-floor"
+	KindNotStopped       = "not-stopped"
+	KindRunState         = "run-state-disagrees"
+	KindProgress         = "progress-disagrees"
+	KindProgressStuck    = "progress-did-not-move"
 )
 
 // Finding is one mismatch or fault the check found.

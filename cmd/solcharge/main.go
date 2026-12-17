@@ -42,6 +42,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/profiledev"
 	"github.com/Resident-X/solcharge/internal/recorder"
 	"github.com/Resident-X/solcharge/internal/simcp"
+	"github.com/Resident-X/solcharge/internal/simprofile"
 	"github.com/Resident-X/solcharge/internal/simsite"
 	"github.com/Resident-X/solcharge/internal/simstate"
 	"github.com/Resident-X/solcharge/internal/sitelink"
@@ -72,10 +73,11 @@ commission  checks each load (or the one named) against its device type's
           load. It listens for the loads' devices as run does, so stop run
           first, and it exits 0 when every load checked passed and 1 otherwise
 run       controls the site's loads as the file describes them
-simulate  runs the system on the same file against a simulated charger for
-          each charger load and a simulated site meter, for a site trial: it
+simulate  runs the system on the same file against a simulated device for
+          each load and a simulated site meter, for a site trial: it
           listens for chargers on this host's loopback address only, at the
-          port of ocpp.listen, so it never controls a real device`
+          port of ocpp.listen, and reaches a profile device inside the
+          process, so it never controls a real device`
 
 // commands are the command words.
 var commands = map[string]bool{"validate": true, "commission": true, "run": true, "simulate": true}
@@ -509,7 +511,7 @@ var runClock = func() (clock.Clock, func(time.Duration)) {
 // on any clash with a real measurement or device. The run's view is published to
 // home-automation with the simulated devices' controls, which are kept across a
 // restart (DEC-SIMULATED-STATE-SURVIVES-RESTART). Before the loop controls them
-// it runs the real commissioning check on each simulated charger, so each is
+// it runs the real commissioning check on each simulated device, so each is
 // covered as a real one would be (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE);
 // the passes it earns are held for this run only, so a trial never rewrites the
 // site's state file.
@@ -535,7 +537,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	clk, sleep := runClock()
 	addr := loopback(inst.OCPP().Listen)
-	ds, _, stop, ok := makeDrivers(path, inst, clk, addr, stderr)
+	ds, profiles, stop, ok := makeDrivers(path, inst, clk, addr, stderr)
 	if !ok {
 		return exitRefused
 	}
@@ -559,6 +561,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stopSims()
+	defer startProfileDevices(inst, clk, s, profiles)()
 	keep, finish := keepSimulatedState(clk, inst, simDir, fl)
 	defer finish()
 	var pub *ha.Publisher
@@ -571,7 +574,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	defer stopRecording()
 	sec := commission.Section{Loads: map[string]commission.Record{}}
 	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
-	// The control loop decides only once every simulated charger has been
+	// The control loop decides only once every simulated device has been
 	// checked: until then the site's reading is kept current for the check
 	// alone.
 	var mu sync.Mutex
@@ -592,9 +595,9 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		defer closeView()
 	}
 	if sim.Live {
-		say(stderr, "simulating %s: simulated chargers dial %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
+		say(stderr, "simulating %s: simulated devices are reached at %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
 	} else {
-		say(stderr, "simulating %s: simulated chargers dial %s; the site meter reads every %s\n", path, addr, meterEvery)
+		say(stderr, "simulating %s: simulated devices are reached at %s; the site meter reads every %s\n", path, addr, meterEvery)
 		stopMeter := s.Meter(meterEvery, func(site.Reading) { decide() })
 		defer stopMeter()
 		s.Measure()
@@ -609,14 +612,39 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	mu.Lock()
 	deciding = true
 	mu.Unlock()
-	if allPassed {
-		say(stderr, "controlling the simulated chargers from the simulated site\n")
-	} else {
-		say(stderr, "a simulated charger failed its commissioning check: it is held at its floor, not controlled\n")
-	}
+	sayControlled(stderr, allPassed)
 	stopped()
 	l.Stop()
 	return exitOK
+}
+
+// simulatedProfiles is told of the profile adapter and the simulated profile
+// devices of a run before they connect; a test sets it to reach them.
+var simulatedProfiles = func(*profiledev.Adapter, *simprofile.Fleet) {}
+
+// startProfileDevices starts a simulated device for each load that selects a
+// device profile, reached in-process through the profile adapter's own receive,
+// attach and connected seam over the profile's topics, never on the site's
+// broker (DEC-PROFILE-SIMULATOR-REACHED-IN-PROCESS). It gives what stops them.
+// Only the simulation mode calls it.
+func startProfileDevices(inst *config.Installation, clk clock.Clock, s *simsite.Site, a *profiledev.Adapter) func() {
+	if a == nil {
+		return func() {}
+	}
+	f := simprofile.Start(inst, clk, s, a)
+	simulatedProfiles(a, f)
+	a.Attach(f)
+	f.Connect()
+	return f.Close
+}
+
+// sayControlled says whether the simulated devices are controlled or one is held.
+func sayControlled(stderr io.Writer, allPassed bool) {
+	if allPassed {
+		say(stderr, "controlling the simulated devices from the simulated site\n")
+		return
+	}
+	say(stderr, "a simulated device failed its commissioning check: it is held at its floor, not controlled\n")
 }
 
 // keepSimulatedState keeps the household-set state of the simulated devices when
@@ -723,15 +751,15 @@ func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, 
 }
 
 // commissionSimulated runs the real commissioning check on each simulated
-// charger, records the passes for this run, and reports whether all passed
+// device, records the passes for this run, and reports whether all passed
 // (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
 func commissionSimulated(ctx context.Context, inst *config.Installation, loads load.Paths, sleep func(time.Duration), sec commission.Section, stderr io.Writer) bool {
 	allPassed := true
 	for _, ld := range inst.Loads() {
-		if ld.Declaration.Protocol != device.OCPP16 {
+		if ld.Declaration.Protocol != device.OCPP16 && ld.Profile == "" {
 			continue
 		}
-		say(stderr, "commissioning the simulated charger of load %s before controlling it\n", ld.Name)
+		say(stderr, "commissioning the simulated device of load %s before controlling it\n", ld.Name)
 		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep,
 			Notify: func(l string) { say(stderr, "%s\n", l) }})
 		say(stderr, "%s", commission.Report(ld.Name, rec))

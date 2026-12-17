@@ -1,0 +1,91 @@
+# Example device profile: a synthetic, generic controllable load that is reached
+# over the site's message broker, commanded at any level in watts, and reports
+# its own state, draw, voltage, energy and progress towards a target. It names
+# no real device: copy it, change the topics and values to what your device
+# publishes and accepts, and name it in the configuration's profiles item (see
+# generic-device.yaml beside this file).
+#
+# A profile says only where each value is found and what it means; it holds no
+# expression, template or include, and any other key is refused. Topics are
+# written without the load's base_topic, which the configuration puts in front
+# of each.
+#
+# A device must publish its fail-safe state (the fail_safe_armed role below) to
+# be controlled above its floor: until an armed report follows each fail-safe
+# refresh, the load is held at no more than its floor.
+
+declaration:
+  # continuous: commanded at any level in its range; discrete: on or off.
+  shape: continuous
+  # The unit the device is commanded in: W, or A for a device commanded in amps.
+  unit: W
+  # The commandable range and the step it is commanded in. The minimum is the
+  # load's floor, the lowest power at which it may run.
+  min: 500
+  max: 3000
+  resolution: 100
+  # How long after a change its draw may take to follow.
+  response_time: 20s
+  protections:
+    min_on: 0s
+    min_off: 0s
+  # The device's own fail-safe: how soon it engages after the refresh stops and
+  # the most it draws under it.
+  fail_safe:
+    after: 2m
+    max_level: 500
+  # Every state and measurement the device reports; one it cannot report is
+  # listed as false and needs no role.
+  reports:
+    run_state: true
+    availability: true
+    fault: true
+    fail_safe_armed: true
+    draw: true
+    voltage: true
+    energy: true
+  # The unit of the progress towards a target the device reports: percent or
+  # kWh. The load's entry states the plausible rate of progress.
+  progress_unit: percent
+  variants:
+    - name: single-phase
+      nominal_v: 230
+      min_v: 200
+      max_v: 255
+
+roles:
+  run_state:
+    topic: state
+    field: mode
+    states: {"on": running, "off": stopped}
+  availability:
+    topic: availability
+    states: {online: available, offline: unavailable}
+  fault:
+    topic: fault
+    states: {"0": ok, "1": faulted}
+  fail_safe_armed:
+    topic: armed
+    states: {"1": armed, "0": not-armed}
+  draw:
+    topic: power
+    field: watts
+    unit: W
+  voltage:
+    topic: voltage
+    unit: V
+  energy:
+    topic: energy
+    unit: kWh
+  progress:
+    topic: progress
+  command:
+    topic: set-level
+    field: watts
+    scale: 1
+  fail_safe_refresh:
+    topic: keepalive
+    payload: refresh
+  # Optional: where the device reports its own serial or identifier.
+  identity:
+    topic: serial

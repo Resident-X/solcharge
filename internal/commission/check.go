@@ -10,6 +10,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -85,6 +86,11 @@ type check struct {
 	started    bool
 	reached    float64 // the highest level the check has commanded, for the record of the range not reached
 	energy0    site.Reading
+
+	// decl is what the load's device type declares it reports, and progMin and
+	// progMax the configured plausible rate of its progress per hour.
+	decl             device.Declaration
+	progMin, progMax float64
 }
 
 // Run checks one load and gives the record of the check. However it ends
@@ -103,6 +109,7 @@ func Run(ctx context.Context, e Env) Record {
 	c.rec = Record{Steps: []Step{}, Findings: []Finding{}}
 	if l, ok := e.Path.Entry(e.Load); ok {
 		c.rec.DeviceType, c.rec.Entry, c.unit = l.Declaration.Type, EntryOf(l), l.Declaration.Unit
+		c.decl, c.progMin, c.progMax = l.Declaration, l.ProgressMinPerHour, l.ProgressMaxPerHour
 	}
 	err := c.run()
 	c.finish()
@@ -129,11 +136,16 @@ func (c *check) run() error {
 	if len(levels) == 0 {
 		return c.end(KindNoStep, "the configured range has no step above the floor of %.0f W, so the load's fail-safe cannot be told from its command", floor)
 	}
-	e0, ok := c.freshEnergy()
-	if !ok {
-		return c.end(KindNoReading, "the load has reported no cumulative energy, so its energy cannot be checked")
+	if c.reportsEnergy() {
+		e0, ok := c.freshEnergy()
+		if !ok {
+			return c.end(KindNoReading, "the load has reported no cumulative energy, so its energy cannot be checked")
+		}
+		c.energy0 = e0
 	}
-	c.energy0 = e0
+	if c.onOff() {
+		return c.runOnOff(levels[0])
+	}
 	if _, err := c.step(floor); err != nil {
 		return err
 	}
@@ -156,13 +168,75 @@ func (c *check) run() error {
 			return err
 		}
 	}
-	return c.checkEnergy()
+	return c.finishSweep(held, levels[len(levels)-1])
+}
+
+// runOnOff sweeps an on/off load: it is commanded off and then on, its device
+// fail-safe is observed with the fail-safe level taken as zero (the load
+// stopping), and it is started again for the comparisons that need it running
+// (REQ-COMMISSIONING-CHECK-001.C1, REQ-COMMISSIONING-CHECK-001.C2).
+func (c *check) runOnOff(onW float64) error {
+	if err := c.stepOff(); err != nil {
+		return err
+	}
+	held, err := c.step(onW)
+	if err != nil {
+		return err
+	}
+	if c.cur <= eps {
+		return c.end(KindNoStep, "the command to run was held back by %s, so the load's fail-safe cannot be observed",
+			c.rec.Steps[len(c.rec.Steps)-1].HeldBackBy)
+	}
+	if err := c.failSafe(); err != nil {
+		return err
+	}
+	if held, err = c.step(onW); err != nil {
+		return err
+	}
+	return c.finishSweep(held, onW)
+}
+
+// finishSweep ends a sweep: the comparisons that need the load held at the top
+// of its range, where no limit held it short of it, and the energy.
+func (c *check) finishSweep(held bool, top float64) error {
+	if !held {
+		if err := c.checkProgress(top); err != nil {
+			return err
+		}
+	}
+	if c.reportsEnergy() {
+		return c.checkEnergy()
+	}
+	return nil
+}
+
+// onOff is whether the load is commanded on or off.
+func (c *check) onOff() bool { return c.cfg.Kind == core.KindOnOff }
+
+// reportsEnergy is whether the load's declaration says it reports cumulative
+// energy: a load that does not is never failed for having no reading of it.
+func (c *check) reportsEnergy() bool { return c.decl.Reports(device.MeasureEnergy) }
+
+// tolW is how far, in watts, a draw is taken to agree with a level: the
+// resolution of a continuous load, the tolerance of an on/off one, whose one
+// step is its whole on draw.
+func (c *check) tolW() float64 {
+	if c.onOff() {
+		return c.cfg.ToleranceW()
+	}
+	return c.cfg.StepW()
 }
 
 // levels are the levels the sweep steps through above the floor, in watts: its
 // smallest step above the floor, then evenly spread steps to the top of the
 // configured range, each a whole step of the load.
 func (c *check) levels() []float64 {
+	if c.onOff() {
+		if w := c.cfg.Load.OnW; w > 0 {
+			return []float64{w}
+		}
+		return nil
+	}
 	floor, step, top := c.cfg.Load.FloorW, c.cfg.StepW(), c.cfg.CeilingW()
 	if !(step > 0) {
 		return nil
@@ -232,7 +306,11 @@ func (c *check) tick() error {
 
 // send passes a level through the gate, on the snapshot given.
 func (c *check) send(snap load.Snapshot, w float64) load.Passed {
-	return c.Path.Pass([]load.Issued{{Load: c.Load, Command: load.Command{Kind: load.Level, W: w}}}, snap, nil)[0]
+	kind := load.Level
+	if c.onOff() {
+		kind = load.OnOff
+	}
+	return c.Path.Pass([]load.Issued{{Load: c.Load, Command: load.Command{Kind: kind, W: w}}}, snap, nil)[0]
 }
 
 // ready waits for the load to be established, readable, plugged in, its
@@ -405,7 +483,7 @@ func (c *check) step(w float64) (held bool, err error) {
 	case limit != "":
 		st.HeldBackBy, held = limit, true
 	}
-	if cmd := p.Command(); cmd.Kind != load.Level || cmd.W <= c.cur+eps {
+	if cmd := p.Command(); cmd.Kind != load.Level && cmd.Kind != load.OnOff || cmd.W <= c.cur+eps {
 		// A limit held the step at the level already held, or off: nothing
 		// new was commanded, so there is nothing to compare.
 		c.rec.Steps = append(c.rec.Steps, st)
@@ -415,7 +493,7 @@ func (c *check) step(w float64) (held bool, err error) {
 	c.cur, c.started = st.CommandedW, true
 	c.reached = max(c.reached, c.cur)
 	st.ExpectedW = wholeStep(st.CommandedW, c.cfg.StepW())
-	tol := c.cfg.StepW()
+	tol := c.tolW()
 	after := t0.Add(resp)
 	// The first reading taken once the response time has passed.
 	got, err := c.await(t0, after, after.Add(2*c.report))
@@ -446,28 +524,182 @@ func (c *check) step(w float64) (held bool, err error) {
 				n, got.Value, resp, st.ExpectedW, took, took)
 		}
 	}
-	// The site's grid measurement across the same change.
-	if !settled.Received.IsZero() {
-		grid, err := c.awaitGrid(settled.Received, settled.Received.Add(c.cfg.Site.Grid.MaxAge))
-		if err != nil {
-			return false, err
-		}
-		if grid.Received.IsZero() {
-			c.find(KindNoReading, n, 0, "step %d: no grid measurement arrived after the change", n)
-		} else {
-			st.LoadChangeW, st.SiteChangeW = settled.Value-before.Value, grid.Value-gridBefore.Value
-			st.SiteAgrees = math.Abs(st.SiteChangeW-st.LoadChangeW) <= c.siteTolW
-			if !st.SiteAgrees {
-				c.find(KindSiteDisagrees, n, st.LoadChangeW, "step %d: the load's reported draw changed by %.0f W but the site's grid measurement changed by %.0f W, further apart than the configured %.0f W",
-					n, st.LoadChangeW, st.SiteChangeW, c.siteTolW)
-			}
-		}
+	if err := c.siteAgrees(n, &st, settled, before, gridBefore); err != nil {
+		return false, err
+	}
+	if err := c.checkRunState(n); err != nil {
+		return false, err
 	}
 	c.rec.Steps = append(c.rec.Steps, st)
 	if held {
 		c.unreached(st.HeldBackBy)
 	}
 	return held, nil
+}
+
+// stepOff commands an on/off load off and compares its response with its
+// declaration: its draw, at the first reading taken once the declared response
+// time has passed, is within the tolerance of zero, and the run state it
+// reports is stopped (REQ-COMMISSIONING-CHECK-001.C8).
+func (c *check) stepOff() error {
+	snap := c.Path.Snapshot()
+	if err := c.observe(snap); err != nil {
+		return err
+	}
+	t0 := snap.Time()
+	p := c.send(snap, 0)
+	if p.Held() || p.Command().W > eps {
+		return c.end(KindInterrupted, "the command to stop the load was not given: the gate gave %s", p.Reason())
+	}
+	n := len(c.rec.Steps) + 1
+	resp, tol := c.cfg.ResponseTime(), c.tolW()
+	st := Step{}
+	after := t0.Add(resp)
+	got, err := c.await(t0, after, after.Add(2*c.report))
+	if err != nil {
+		return err
+	}
+	switch {
+	case got.Received.IsZero():
+		c.find(KindNoReading, n, 0, "step %d: no reading of the load's draw arrived after the response time of %s", n, resp)
+	case got.Value <= tol+eps:
+		st.Followed, st.MeasuredW = true, got.Value
+	default:
+		st.MeasuredW = got.Value
+		later, err := c.awaitLevel(t0, 0, tol, t0.Add(3*resp+2*c.report))
+		if err != nil {
+			return err
+		}
+		if later.Received.IsZero() {
+			c.find(KindNotStopped, n, c.rep.Draw.Value, "step %d: the load was commanded off but still drew %.0f W, more than the tolerance of %.0f W", n, c.rep.Draw.Value, tol)
+		} else {
+			c.find(KindSlowResponse, n, got.Value, "step %d: the load drew %.0f W when the response time of %s had passed after it was commanded off; it stopped only later; if the device responds this slowly, state a longer response_time in the load's entry of the installation configuration",
+				n, got.Value, resp)
+		}
+	}
+	if err := c.checkRunState(n); err != nil {
+		return err
+	}
+	c.rec.Steps = append(c.rec.Steps, st)
+	return nil
+}
+
+// checkRunState compares the run state the load reports with its measured
+// draw, once the load has had the response time to follow its command: a load
+// drawing at least its floor, less the tolerance, is running, and one drawing
+// no more than the tolerance is stopped; between them the draw says nothing of
+// whether it runs. A state that has not yet caught up is given two report
+// intervals to (REQ-COMMISSIONING-CHECK-001.C8).
+func (c *check) checkRunState(step int) error {
+	if !c.decl.Reports("run state") {
+		return nil
+	}
+	limit := c.clk.Now().Add(2 * c.report)
+	for {
+		rs, d := c.rep.RunState, c.rep.Draw
+		tol := c.tolW()
+		var running, stopped bool
+		if !d.Received.IsZero() && !math.IsNaN(d.Value) {
+			running, stopped = d.Value >= c.cfg.Load.FloorW-tol-eps, d.Value <= tol+eps
+		}
+		switch {
+		case rs == protect.Unknown || !running && !stopped,
+			running && rs == protect.Running, stopped && rs == protect.Stopped:
+			return nil
+		}
+		if c.clk.Now().After(limit) {
+			c.find(KindRunState, step, d.Value, "the load reports itself %s but its measured draw is %.0f W, which is %s",
+				map[protect.Found]string{protect.Running: "running", protect.Stopped: "stopped"}[rs], d.Value,
+				map[bool]string{true: "running", false: "stopped"}[running])
+			return nil
+		}
+		if err := c.tick(); err != nil {
+			return err
+		}
+	}
+}
+
+// progressStep is one reported step of a load's progress: a whole unit.
+const progressStep = 1.0
+
+// progressBound is the longest the load is held at the top of its range for
+// its progress to show movement: the time the configured minimum rate needs to
+// move it two reported steps, and two report intervals for the readings to
+// arrive.
+func (c *check) progressBound() time.Duration {
+	return time.Duration(2*progressStep/c.progMin*float64(time.Hour)) + 2*c.report
+}
+
+// checkProgress holds a load that reports progress at the top of its range
+// until its reported progress has changed at least twice, or the time the
+// configured minimum rate needs has passed. It reports a mismatch only when the
+// observed change, allowing one reported step either way, rules out the
+// configured plausible rate or the direction the load's draw should drive it,
+// and that the progress did not move where nothing did within the bound
+// (REQ-COMMISSIONING-CHECK-001.C9). top is the level the load is held at.
+func (c *check) checkProgress(top float64) error {
+	if !c.decl.ReportsProgress() || !(c.progMin > 0) || !(c.progMax >= c.progMin) || c.cur < top-eps {
+		return nil
+	}
+	base := c.rep.Progress
+	if base.Received.IsZero() || math.IsNaN(base.Value) {
+		c.find(KindNoReading, 0, 0, "the load's declaration says it reports its progress but none arrived while it was held at the top of its range")
+		return nil
+	}
+	last, prev, changes := base, base.Value, 0
+	limit := c.clk.Now().Add(c.progressBound())
+	for changes < 2 && !c.clk.Now().After(limit) {
+		if err := c.tick(); err != nil {
+			return err
+		}
+		if p := c.rep.Progress; !p.Received.IsZero() && !math.IsNaN(p.Value) && p.Received.After(last.Received) {
+			last = p
+			if p.Value != prev {
+				changes++
+				prev = p.Value
+			}
+		}
+	}
+	d, hours := last.Value-base.Value, last.Received.Sub(base.Received).Hours()
+	switch {
+	case changes == 0:
+		c.find(KindProgressStuck, 0, 0, "the load's reported progress did not move in %s at the top of its range, the time its configured minimum rate of %g %s per hour needs to move it two steps",
+			c.progressBound().Round(time.Second), c.progMin, c.decl.ProgressUnit)
+	case d < -progressStep:
+		c.find(KindProgress, 0, 0, "the load's reported progress fell by %g %s while it ran at the top of its range", -d, c.decl.ProgressUnit)
+	case !(hours > 0):
+	case (d+progressStep)/hours < c.progMin:
+		c.find(KindProgress, 0, 0, "the load's reported progress moved by %g %s in %s, at most %.3g %s per hour, below the configured minimum of %g %s per hour",
+			d, c.decl.ProgressUnit, last.Received.Sub(base.Received).Round(time.Second), (d+progressStep)/hours, c.decl.ProgressUnit, c.progMin, c.decl.ProgressUnit)
+	case math.Max(0, d-progressStep)/hours > c.progMax:
+		c.find(KindProgress, 0, 0, "the load's reported progress moved by %g %s in %s, at least %.3g %s per hour, above the configured maximum of %g %s per hour",
+			d, c.decl.ProgressUnit, last.Received.Sub(base.Received).Round(time.Second), math.Max(0, d-progressStep)/hours, c.decl.ProgressUnit, c.progMax, c.decl.ProgressUnit)
+	}
+	return nil
+}
+
+// siteAgrees compares the change in the load's reported draw across a step
+// with the change at the site's grid measurement, and records both in the step
+// (REQ-COMMISSIONING-CHECK-001.C7).
+func (c *check) siteAgrees(n int, st *Step, settled, before, gridBefore site.Reading) error {
+	if settled.Received.IsZero() {
+		return nil
+	}
+	grid, err := c.awaitGrid(settled.Received, settled.Received.Add(c.cfg.Site.Grid.MaxAge))
+	if err != nil {
+		return err
+	}
+	if grid.Received.IsZero() {
+		c.find(KindNoReading, n, 0, "step %d: no grid measurement arrived after the change", n)
+		return nil
+	}
+	st.LoadChangeW, st.SiteChangeW = settled.Value-before.Value, grid.Value-gridBefore.Value
+	st.SiteAgrees = math.Abs(st.SiteChangeW-st.LoadChangeW) <= c.siteTolW
+	if !st.SiteAgrees {
+		c.find(KindSiteDisagrees, n, st.LoadChangeW, "step %d: the load's reported draw changed by %.0f W but the site's grid measurement changed by %.0f W, further apart than the configured %.0f W",
+			n, st.LoadChangeW, st.SiteChangeW, c.siteTolW)
+	}
+	return nil
 }
 
 // baselinePair is the pair of the load's reports that bracket a site
@@ -502,7 +734,7 @@ func (c *check) awaitBaseline(since time.Time) (site.Reading, site.Reading, erro
 	limit := c.clk.Now().Add(bound)
 	for {
 		for i := len(c.grids) - 1; i >= 0 && !c.grids[i].Received.Before(since); i-- {
-			if s, ok := baselinePair(c.samples, c.grids[i].Received, c.cfg.StepW()); ok {
+			if s, ok := baselinePair(c.samples, c.grids[i].Received, c.tolW()); ok {
 				return site.Reading{Value: s.drawW, Received: s.at}, c.grids[i], nil
 			}
 		}
@@ -511,7 +743,7 @@ func (c *check) awaitBaseline(since time.Time) (site.Reading, site.Reading, erro
 				return site.Reading{}, site.Reading{}, c.end(KindNotReady, "no site measurement arrived within %s to take the baseline of the step from; check the site's measurement", bound.Round(time.Second))
 			}
 			return site.Reading{}, site.Reading{}, c.end(KindNotReady, "the load's reported draw did not settle across a site measurement within %s: its reports either side of one differed by more than the resolution of %.0f W; check that the load is drawing steadily and reporting its draw",
-				bound.Round(time.Second), c.cfg.StepW())
+				bound.Round(time.Second), c.tolW())
 		}
 		if err := c.tick(); err != nil {
 			return site.Reading{}, site.Reading{}, err
@@ -596,8 +828,13 @@ func (c *check) awaitGrid(after, limit time.Time) (site.Reading, error) {
 func (c *check) failSafe() error {
 	cfg := c.cfg
 	band := cfg.StepW() / 2
-	if c.cur <= cfg.Load.FailSafeW+band {
-		return c.end(KindFailSafe, "the smallest step above the floor (%.0f W) is no higher than what the device draws under its fail-safe (%.0f W), so engaging cannot be seen", c.cur, cfg.Load.FailSafeW)
+	// An on/off load's fail-safe level is taken as zero: it stops.
+	failSafeW := cfg.Load.FailSafeW
+	if c.onOff() {
+		failSafeW = 0
+	}
+	if c.cur <= failSafeW+band {
+		return c.end(KindFailSafe, "the smallest step above the floor (%.0f W) is no higher than what the device draws under its fail-safe (%.0f W), so engaging cannot be seen", c.cur, failSafeW)
 	}
 	if err := c.Path.StopRefresh(c.Load, true); err != nil {
 		return c.end(KindInterrupted, "the check could not stop refreshing the load's control: %v", err)
@@ -613,7 +850,7 @@ func (c *check) failSafe() error {
 		if err := c.tick(); err != nil {
 			return err
 		}
-		if d := c.rep.Draw; !d.Received.Before(from) && d.Value <= cfg.Load.FailSafeW+band {
+		if d := c.rep.Draw; !d.Received.Before(from) && d.Value <= failSafeW+band {
 			// The device's fail-safe has taken the load off what the check held it
 			// at: a stopped load has nothing to refresh, and its restart is a start.
 			c.cur = 0
@@ -622,7 +859,7 @@ func (c *check) failSafe() error {
 		}
 		if c.clk.Now().After(limit) {
 			c.find(KindFailSafe, 0, c.rep.Draw.Value, "the load did not reach its device fail-safe (%.0f W or less) within the declared %s after refreshing stopped; it still drew %.0f W",
-				cfg.Load.FailSafeW, cfg.Load.FailSafeTime, c.rep.Draw.Value)
+				failSafeW, cfg.Load.FailSafeTime, c.rep.Draw.Value)
 			return errEnded
 		}
 	}
@@ -690,6 +927,10 @@ func (c *check) finish() {
 	}
 	snap := c.Path.Snapshot()
 	floor := snap.Config(c.Load).Load.FloorW
+	if c.onOff() {
+		// An on/off load's floor is its on draw, and it is left off.
+		floor = 0
+	}
 	c.send(snap, floor)
 	c.cur = floor
 	if c.ctx.Err() != nil {
@@ -706,7 +947,7 @@ func (c *check) finish() {
 		if rep.Link.IsZero() || len(rep.Conditions) > 0 {
 			return
 		}
-		if d := rep.Draw; !d.Received.IsZero() && d.Value <= floor+snap.Config(c.Load).StepW() {
+		if d := rep.Draw; !d.Received.IsZero() && d.Value <= floor+c.tolW() {
 			return
 		}
 	}

@@ -216,7 +216,8 @@ stands for a load's name.
 
 `not-ready`, `interrupted`, `slow-response`, `coarse-resolution`, `no-reading`,
 `site-draw-disagrees`, `energy-disagrees`, `fail-safe-not-engaged`,
-`no-step-above-floor`.
+`no-step-above-floor`, `not-stopped`, `run-state-disagrees`, `progress-disagrees`,
+`progress-did-not-move`.
 
 ## What a pass covers
 
