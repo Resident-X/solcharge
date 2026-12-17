@@ -1,0 +1,32 @@
+id: DEC-LICENSE-APACHE-2
+type: decision
+category: tactical
+title: The project is licensed under Apache-2.0
+status: active
+version: 1
+decided_by: david
+text: |
+  The project is licensed under Apache-2.0, stated in a licence file at the root of the repository.
+rationale: |
+  ## Context
+  The repository is being made public. Without a licence nobody may lawfully use, run or adapt the code. The software drives high-power household loads such as an EV charger, so the licence must disclaim warranty and liability plainly.
+
+  ## Trade-offs
+  Apache-2.0 is permissive, so a household, an installer or a company can use and adapt it freely, and it adds an explicit patent grant that MIT lacks. A copyleft licence would keep modified versions open, but it deters adoption by anyone embedding the software in a product, and the project gains nothing from forcing that while it accepts no outside contributions.
+
+  ## Reversibility
+  Hard to reverse: code already published under Apache-2.0 stays available under it. A later relicence binds only later versions, and while no outside contributions are taken the owner alone can make it.
+
+  ## Consequences
+  The licence file and the README state the terms. Third-party code taken in under DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS must be compatible with Apache-2.0.
+options_considered:
+  - option: Apache-2.0
+    reason_rejected: ""
+  - option: MIT
+    reason_rejected: permissive but carries no patent grant
+  - option: GPL-3.0 or AGPL-3.0
+    reason_rejected: keeps modified versions open but deters anyone embedding the software in a product, for no gain while outside contributions are not accepted
+chosen: Apache-2.0
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
+    type: addresses

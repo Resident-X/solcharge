@@ -1,0 +1,12 @@
+id: SOL-PUBLIC-READINESS.C2
+type: criterion
+title: Report forms ask for the need in user terms and nothing about the graph
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Forms for a problem, a request and a question exist with blank issues off; each asks only the fields named in the brief, requires about four of them, warns against site identifiers, and offers the area of use as a dropdown in user language; the outcome labels exist and the README explains them. Out of scope: automating triage itself, which stays the maintainer's.
+links:
+  - target: SOL-PUBLIC-READINESS
+    type: criterion-of

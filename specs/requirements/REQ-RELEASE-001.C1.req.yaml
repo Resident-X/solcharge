@@ -1,0 +1,12 @@
+id: REQ-RELEASE-001.C1
+type: criterion
+title: Each release is numbered and lists what changed since the previous one
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each release carries a version number greater than every earlier release's, and its notes list every change merged since the previous release, grouped by kind.
+links:
+  - target: REQ-RELEASE-001
+    type: criterion-of

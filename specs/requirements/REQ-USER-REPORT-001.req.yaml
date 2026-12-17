@@ -1,0 +1,16 @@
+id: REQ-USER-REPORT-001
+type: requirement
+category: functional
+title: Users report problems, requests and questions in their own terms and each report gets an outcome
+status: active
+priority: should
+version: 1
+text: |
+  The system's project shall take reports of problems, requests and questions from the people who use the system, in their own terms, and shall give every report an outcome with its reason.
+rationale: |
+  The people who use the system (installers, site owners, often the same person) find what it lacks and where it goes wrong. They should never need to read how it is specified. What they report must still carry enough for the maintainer to judge the underlying need, which may be broader or narrower than what was asked, and the reporter should learn whether it was taken up, in part, reframed, or declined and why. A report published openly must not expose the reporter's site, and a security problem must not be disclosed before it is fixed.
+links:
+  - target: PER-INSTALLER-001.C4
+    type: derives-from
+  - target: DEC-PUBLIC-REPO-TAKES-REPORTS-NOT-PULL-REQUESTS
+    type: justified-by

@@ -1,0 +1,12 @@
+id: PER-INSTALLER-001.C4
+type: criterion
+title: A problem or need met in use is reported and its outcome learned
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  An installer who meets a problem, a missing capability or a question while using the system can report it in their own terms, without knowledge of how the system is specified or built, and learns what became of the report.
+links:
+  - target: PER-INSTALLER-001
+    type: criterion-of

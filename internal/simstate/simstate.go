@@ -24,12 +24,16 @@ const Section = "devices"
 // directory is stateDir.
 func Dir(stateDir string) string { return filepath.Join(stateDir, DirName) }
 
-// Device is the household-set state of one simulated device.
+// Device is the household-set state of one simulated device: a charger's
+// vehicle, or an on/off load's satisfied state.
 type Device struct {
 	// Plugged is whether its vehicle is connected, SoCPct its state of charge
 	// in percent.
 	Plugged bool    `json:"plugged"`
 	SoCPct  float64 `json:"soc_pct"`
+	// Satisfied is whether a simulated on/off load has all it needs; left out
+	// when unset, so older records still read and a charger's entry is as it was.
+	Satisfied bool `json:"satisfied,omitempty"`
 }
 
 // Devices are the simulated devices' state by load name.

@@ -1,0 +1,36 @@
+id: SOL-PUBLIC-READINESS
+type: deliverable
+category: solution
+title: The repository carries its licence, a README for strangers, report forms and a private security route, and holds nothing real
+status: active
+version: 1
+text: |
+  Prepares the private repository to be made public, in one pull request, before the owner flips it.
+
+  - Licence: the Apache-2.0 licence file at the root (DEC-LICENSE-APACHE-2), also copied into the release directory.
+  - README rewritten for a stranger: what the system does and for whom, how far along it is, a plain safety and no-warranty note (it drives high-power loads), how to build and run the tests with the Go toolchain alone, that the requirement graph in specs/ is readable YAML while the engine that manages it is not yet public (so the sc:* tasks need it), how to report, and that pull requests are not accepted yet (DEC-PUBLIC-REPO-TAKES-REPORTS-NOT-PULL-REQUESTS). Build-check detail moves below the fold or into its own document.
+  - Report forms (GitHub issue forms): a problem, a request and a question; blank issues off; a link to the private security route. Each asks, in user terms, only: what were you trying to achieve; what happened or what got in your way (with what you expected, for a problem); how much it matters (safety, cost, convenience, blocked); the area of use, a dropdown in user language (sharing solar between loads, EV charging, hot water, setup and commissioning, home-automation and broker, configuration, installing and releases, something else) that triage maps to the graph; version; device type; optional suggestion; optional redacted configuration or log excerpt. Required fields are kept to about four. Each form warns against site identifiers (addresses, hostnames, serial numbers, credentials).
+  - Outcome labels for triage: accepted, accepted in part, reframed, declined, already covered, needs information; the README says what each means.
+  - Triage: a repo-owned skill (repo-report-triage), written for this project from the idea of the engine's usage-issue-triage rather than copied, and named in AGENTS.md in place of it. It applies DEC-PUBLIC-REPO-TAKES-REPORTS-NOT-PULL-REQUESTS: it reads the form fields (the goal as the underlying intent, the gap, the impact, the area as the starting point for graph search), does the homework in the graph, then judges the need's value to the system and its direction and the highest level of the chains it reaches. It declines bad ideas and one-site needs with a reason, settles defects and criterion-level needs itself (a defect in delivered behaviour to the maintenance lane, a new need to a requirement with delivery only when scheduled, a reframed report to the underlying need), and brings roadmap or persona-level changes to the owner as a recommendation before authoring anything. Nothing identifying the reporter's site enters the graph. It closes each report with the outcome label and a plain-language comment naming what the report became; only needs-information stays open, with a specific question.
+  - SECURITY.md naming private vulnerability reporting as the route.
+  - CODEOWNERS naming the maintainer for review routing; code-owner review is not made required.
+  - Pre-public audit: the whole history (every commit's message and content on every branch), pull-request and issue text and comments, commit author emails and the build-run logs are checked against the owner's private list ($SOLCHARGE_PRIVATE_NAMES); old build-run logs are deleted if they cannot be checked. The count of matches is the evidence; matches are never quoted.
+
+  Nothing here changes repository settings or visibility; those are the owner's acts.
+rationale: |
+  A discussion before planning checked the history, pull-request text, issues and commit emails against the private list and found nothing; this solution makes that check repeatable at the moment of going public and adds the build-run logs it did not cover.
+links:
+  - target: TSK-PUBLIC-PROJECT.C1
+    type: derives-from
+  - target: REQ-USER-REPORT-001.C1
+    type: targets
+  - target: REQ-USER-REPORT-001.C2
+    type: targets
+  - target: REQ-USER-REPORT-001.C3
+    type: targets
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C2
+    type: targets
+  - target: DEC-LICENSE-APACHE-2
+    type: justified-by
+  - target: DEC-PUBLIC-REPO-TAKES-REPORTS-NOT-PULL-REQUESTS
+    type: justified-by

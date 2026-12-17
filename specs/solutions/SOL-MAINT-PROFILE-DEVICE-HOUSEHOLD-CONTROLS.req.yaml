@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: A simulated on/off profile load is set satisfied or in need from home automation, and the state survives a restart
 status: active
-version: 1
+version: 2
 text: |
   Restores the household control the live-simulation requirement promises (REQ-LIVE-SIMULATION-001.C3) for the profile-driven simulated device, which the charger-only household controls do not cover. A simulated device presents only the conditions that exercise the system, so for an on/off load the one household-driven state is whether it has all it needs: satisfied, when it stops drawing by itself and reports so, or in need, when it draws as commanded. A household acting out use, such as hot water being used, sets the load from satisfied to in need. No level is set: no control behaviour reads an on/off load's reported level.
 
   Placement: the profile-driven simulated-device package, the simulated-state record that already keeps the simulated vehicle's state across a restart, and the home-automation publisher's command dispatcher that the simulated charger's household controls already use, unchanged. The control is offered for each simulated on/off load driven by a profile whose device reports itself satisfied; the simulated device reports that state through the profile's own mapping, so it depends on the work that lets a profile device report itself satisfied. The state set survives a restart of the run; a retained or replayed command is not acted on; a simulated profile load that is continuous, or whose profile reports no satisfied state, offers no control. A simulated load restored as satisfied is commissioned as a simulated charger with no vehicle connected is: the check waits for it to be in need. The home-automation contract document gains the control. Not applicable to real devices.
+
+  The control is a switch named for its state, as the simulated charger's vehicle-connected switch is: ON means the load has all it needs, shown as "Has all it needs"; with nothing saved the load starts in need. The control is live while the commissioning check waits for a load restored as satisfied, so the household can set it in need. The saved record keeps the satisfied state beside the simulated vehicle's, leaves it out when unset so older records still read, and is kept for a run with profile loads and no charger. The home-automation contract document states which control each kind of simulated load carries.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -25,3 +27,9 @@ links:
     type: depends-on
   - target: DEC-SIMULATION-EXERCISES-SYSTEM-NOT-DEVICE-MODEL
     type: justified-by
+  - target: REQ-LIVE-SIMULATION-001.C9
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 72d9f2a988c40c7ed33944592b5d4e07fcff0f992571cda87bb1a6d2de2ab798
+  gating_profile: ""

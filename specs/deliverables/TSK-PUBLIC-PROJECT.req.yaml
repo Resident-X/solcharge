@@ -1,0 +1,34 @@
+id: TSK-PUBLIC-PROJECT
+type: deliverable
+category: task
+title: The project is public, takes reports from its users and releases on demand
+status: active
+level: task
+version: 1
+text: |
+  Open the repository to the public and give the people who use the system a way to report what they meet and a way to get numbered releases. Before the repository is made public it carries its licence, a README for strangers, report forms and a private security route, and its history is shown to hold nothing real about any site. Once public, the repository's settings make the build checks a merge gate and protect the main branch. Then a release can be started by hand from main.
+
+  Making the repository public, and every change to its settings, is the owner's act: confirm with them first.
+links:
+  - target: RM-FIRST-RELEASE.C6
+    type: derives-from
+  - target: REQ-USER-REPORT-001.C1
+    type: targets
+  - target: REQ-USER-REPORT-001.C2
+    type: targets
+  - target: REQ-USER-REPORT-001.C3
+    type: targets
+  - target: REQ-RELEASE-001.C1
+    type: targets
+  - target: REQ-RELEASE-001.C2
+    type: targets
+  - target: PER-MAINTAINER-001.C6
+    type: targets
+  - target: DEC-LICENSE-APACHE-2
+    type: justified-by
+  - target: DEC-PUBLIC-REPO-TAKES-REPORTS-NOT-PULL-REQUESTS
+    type: justified-by
+  - target: DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC
+    type: justified-by
+  - target: DEC-RELEASE-ON-DEMAND-FROM-MAIN
+    type: justified-by

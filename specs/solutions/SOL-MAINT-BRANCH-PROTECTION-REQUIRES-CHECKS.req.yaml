@@ -2,7 +2,7 @@ id: SOL-MAINT-BRANCH-PROTECTION-REQUIRES-CHECKS
 type: deliverable
 category: solution
 title: A failing check blocks a merge to the main branch
-status: active
+status: deprecated
 version: 1
 text: |
   Sets up branch protection on the main branch so a pull request whose build checks fail cannot merge (PER-MAINTAINER-001.C6), as DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC settles.

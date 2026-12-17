@@ -4,7 +4,7 @@ category: persona-goal
 title: Installer
 status: active
 priority: must
-version: 1
+version: 2
 text: |
   The installer sets the system up at a site and keeps the installation description correct. They describe the
   installation in the local configuration (its measurements, its controlled loads and their device types, and the
@@ -13,4 +13,4 @@ text: |
   system was developed on. At a small site the installer and the site owner are often the same person in two roles.
 
   Their goals: set the system up for any site from what ships with it, know that the hard limits they set cannot be
-  raised by anyone at run time, and confirm each load behaves as declared before it is trusted.
+  raised by anyone at run time, confirm each load behaves as declared before it is trusted, and report what they meet in use and learn what became of it.
