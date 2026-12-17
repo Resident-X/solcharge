@@ -332,6 +332,14 @@ type Params struct {
 	// CycleInterval of the one before, recognise a cycling house load.
 	CycleCuts     int
 	CycleInterval time.Duration
+	// CycleTolerance is the share of the larger of two cuts by which their
+	// sizes may differ and still be similar; CycleWindow how long after the
+	// last cut a hold through a cycling house load waits before it can end;
+	// CycleSwingShare the share of the held cut's size the swing of surplus
+	// over that window must stay below for the hold to end.
+	CycleTolerance  float64
+	CycleWindow     time.Duration
+	CycleSwingShare float64
 	// ImportLimitW is the site's import limit, zero for none, and
 	// ImportLimitTime how long import may stay above it.
 	ImportLimitW    float64

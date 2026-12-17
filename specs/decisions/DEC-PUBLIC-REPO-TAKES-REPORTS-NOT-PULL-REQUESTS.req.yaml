@@ -1,0 +1,44 @@
+id: DEC-PUBLIC-REPO-TAKES-REPORTS-NOT-PULL-REQUESTS
+type: decision
+category: tactical
+title: The public repository takes structured reports, judged for value and altitude, not pull requests
+status: active
+version: 1
+decided_by: david
+text: |
+  The public repository takes reports (problems, requests and questions) from anyone, and does not accept pull requests while the requirement-graph engine it is built with is not public. Reports arrive through structured forms written in the terms of someone using the system, never in the graph's terms. Security problems are reported privately. Review routing names the maintainer, but a code-owner review is not required for a merge.
+
+  A report is evidence of a need, not an instruction. Triage judges each one before anything is authored:
+  - Value: does the underlying need serve the system's personas and the direction the roadmap sets, does it hold for any site rather than one house's setup, and is it worth its cost against the project's guardrails (small graph, minimal dependencies, safety rules)? Declining is a legitimate, common outcome, and a request that would weaken a safety rule is declined or reframed, never accepted as asked.
+  - Altitude: what is the highest level the need reaches? A defect in delivered behaviour, a missing or wrong criterion, a new requirement, a change to what the roadmap includes or excludes, or a change to a persona's goals. The higher it reaches, the more it is the owner's call: triage settles defects and criterion-level needs itself, and brings roadmap or persona-level changes to the owner as a recommendation with its reasons rather than authoring them.
+  - Real need: the request as asked may be narrower or broader than the need behind it; triage records the need, and says so when it reframes.
+  Every report gets an outcome with its reason; only a report that cannot be judged without more information stays open.
+rationale: |
+  ## Context
+  Every change here is planned, built and proven through the requirement graph and its engine, which outsiders cannot run yet. A contributed patch could not be traced, sliced or evidenced like the rest of the code, so accepting it would bypass the graph that is the authority. Reports, however, are the best source of what users need, and the graph is where they belong once triaged. Reporters see one house and one use; the graph states what holds for every site and where the project is heading.
+
+  ## Trade-offs
+  Free-form issues are cheap to file but leave the maintainer to dig out the intent, the gap and how to reproduce it; a long form deters reporters. A few questions in user terms give triage what it needs without the reporter reading the graph. Authoring every reported need would grow the graph with bad ideas and one-site needs and drift it from the roadmap; judging each for value costs triage effort but keeps the graph small and on course. Letting triage settle everything would let a report quietly change what the system is for, so changes that reach the roadmap's scope or a persona's goals go to the owner. Requiring code-owner review would block every merge, because the only maintainer cannot approve their own pull request.
+
+  ## Reversibility
+  Easy to reverse: taking pull requests later, or changing the forms and the judgement, is a settings and documentation change with no effect on reports already made.
+
+  ## Consequences
+  The README states that pull requests are not accepted yet and how reports are judged. The triage skill applies this decision and cites it. When the engine is public, accepting pull requests is revisited.
+options_considered:
+  - option: Take structured reports from anyone and judge each for value and altitude; accept no pull requests while the graph engine is not public
+    reason_rejected: ""
+  - option: Accept pull requests now
+    reason_rejected: a patch could not be traced, sliced or evidenced through the graph, which outsiders cannot run
+  - option: Free-form issues only
+    reason_rejected: leaves the maintainer to dig out the intent, the gap and how to reproduce it
+  - option: Ask reporters to name the requirements a report touches
+    reason_rejected: makes reporters read the graph, which they should never need to
+  - option: Author every reported need into the graph
+    reason_rejected: users also submit bad ideas and one-site needs; the graph would grow with work that does not serve the direction
+chosen: Take structured reports from anyone and judge each for value and altitude; accept no pull requests while the graph engine is not public
+links:
+  - target: REQ-USER-REPORT-001.C1
+    type: addresses
+  - target: REQ-USER-REPORT-001.C2
+    type: addresses

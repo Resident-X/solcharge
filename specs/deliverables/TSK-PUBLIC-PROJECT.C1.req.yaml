@@ -1,0 +1,13 @@
+id: TSK-PUBLIC-PROJECT.C1
+type: criterion
+title: The public repository is open to reports with its merge gate in force
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: direct_evidence
+text: |
+  On the public repository, a visitor finds the licence, a README that tells them what the system is and how to report, and the report forms; a pull request whose build checks fail cannot be merged.
+links:
+  - target: TSK-PUBLIC-PROJECT
+    type: criterion-of

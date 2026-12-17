@@ -1,0 +1,12 @@
+id: SOL-RELEASE-ON-DEMAND.C3
+type: criterion
+title: The notes list each pull request merged since the previous release, grouped by kind
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Given a fixture first-parent history, the notes hold exactly the pull requests merged after the previous release tag up to the released commit, each once with its number, grouped as features, fixes and other, and no branch commit appears. Out of scope: editing notes by hand after publishing.
+links:
+  - target: SOL-RELEASE-ON-DEMAND
+    type: criterion-of

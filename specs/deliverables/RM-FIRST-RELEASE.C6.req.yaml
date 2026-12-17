@@ -1,0 +1,13 @@
+id: RM-FIRST-RELEASE.C6
+type: criterion
+title: The project is public, takes reports and releases on demand
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+closes_by: cascade
+text: |
+  The project is open to the public with its merge gates in force, takes reports from the people who use the system, and makes a release whenever the maintainer chooses. This phase depends on none of the others and can be done at any point.
+links:
+  - target: RM-FIRST-RELEASE
+    type: criterion-of

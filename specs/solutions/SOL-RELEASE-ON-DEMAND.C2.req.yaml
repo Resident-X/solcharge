@@ -1,0 +1,12 @@
+id: SOL-RELEASE-ON-DEMAND.C2
+type: criterion
+title: The version steps from the previous release by the requested step
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Given the existing release tags and a requested step, the new version is the highest earlier version stepped by it, starting from the first version when there is none; tests cover each step, the first release, and tags that are not release versions being ignored. Out of scope: deriving the step from commit types; the maintainer chooses it.
+links:
+  - target: SOL-RELEASE-ON-DEMAND
+    type: criterion-of

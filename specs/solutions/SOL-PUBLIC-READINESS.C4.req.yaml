@@ -1,0 +1,12 @@
+id: SOL-PUBLIC-READINESS.C4
+type: criterion
+title: Nothing in the repository's history or records matches the private list
+status: active
+version: 1
+measurement_type: binary
+verification: analysis
+text: |
+  Every commit on every branch, all pull-request and issue text and comments, commit author emails and the remaining build-run logs are checked against the private list with zero matches, and the check's command and count are recorded without quoting any entry. Out of scope: rewriting history, which is needed only if a match is found and is then the owner's call.
+links:
+  - target: SOL-PUBLIC-READINESS
+    type: criterion-of

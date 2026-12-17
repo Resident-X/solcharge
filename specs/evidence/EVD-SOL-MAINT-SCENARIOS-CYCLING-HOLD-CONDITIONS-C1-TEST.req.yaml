@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-CYCLING-HOLD-CONDITIONS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-CYCLING-HOLD-CONDITIONS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T08:38:52.462726Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_surplus_measured_now_test.go::TestCyclingIsRecognisedOnlyInsideTheConfiguredInterval,TestCyclingIsRecognisedOnlyWithinTheConfiguredSizeTolerance,TestCyclingHoldEndsOnlyWhenTheSwingHasSubsided,TestCyclingHoldDoesNotEndBeforeTheCycleWindowHasPassed,TestOnlyImportPromptedCutsCountAsCycling
+  artifact_version: b6663e02d21285544c940e3e6cbccbe0189f35e0
+attested_by: crun-9095f03b38f8c8db
+links:
+  - target: SOL-MAINT-SCENARIOS-CYCLING-HOLD-CONDITIONS.C1
+    type: satisfies

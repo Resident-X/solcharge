@@ -1,0 +1,12 @@
+id: SOL-PUBLIC-READINESS.C1
+type: criterion
+title: The repository carries the Apache-2.0 licence and a README written for a stranger
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  The licence file holds the Apache-2.0 text, the release directory includes it, and the README states what the system does, its status, a safety and no-warranty note, how to build and test without the graph engine, how to report, and that pull requests are not accepted yet. Out of scope: the setup guide and the broker contract documents, which keep their own content.
+links:
+  - target: SOL-PUBLIC-READINESS
+    type: criterion-of
