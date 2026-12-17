@@ -67,6 +67,7 @@ func main() {
 // usage is the commands, as the artefact tells an installer.
 const usage = `usage: solcharge validate <configuration file>
        solcharge commission <configuration file> [load]
+       solcharge adopt <configuration file> <proposal>
        solcharge run <configuration file>
        solcharge simulate <configuration file>
 
@@ -78,6 +79,14 @@ commission  asks the running system (run) to check each load (or the one
           raises only a commissioned load. It needs the installer's access to
           the state directory, and exits 0 when every load checked passed and
           1 otherwise
+adopt     asks the running system (run) to adopt the proposal a commission
+          report names: it writes only that load's entry in the file, keeps
+          the previous file beside it as <file>.previous, puts the result in
+          force and holds the load until it is commissioned again; a proposal
+          made against an earlier configuration, or one that would loosen a
+          limit or protection, is refused and nothing changes. The system's
+          user needs write access to the file's directory, and the command
+          needs the installer's access to the state directory
 run       controls the site's loads as the file describes them
 simulate  runs the system on the same file against a simulated device for
           each load and a simulated site meter, for a site trial: it
@@ -86,11 +95,13 @@ simulate  runs the system on the same file against a simulated device for
           process, so it never controls a real device`
 
 // commands are the command words.
-var commands = map[string]bool{"validate": true, "commission": true, "run": true, "simulate": true}
+var commands = map[string]bool{"validate": true, "commission": true, "adopt": true, "run": true, "simulate": true}
 
 func run(args []string, stdout, stderr io.Writer) int {
-	// commission takes the load to check as an optional third word.
-	if len(args) < 2 || len(args) > 3 || !commands[args[0]] || len(args) == 3 && args[0] != "commission" {
+	// commission takes the load to check as an optional third word; adopt
+	// takes the proposal as a required one.
+	if len(args) < 2 || len(args) > 3 || !commands[args[0]] || len(args) == 3 && args[0] != "commission" && args[0] != "adopt" ||
+		len(args) == 2 && args[0] == "adopt" {
 		if len(args) > 0 && !commands[args[0]] {
 			say(stderr, "unknown command %q\n", args[0])
 		}
@@ -115,6 +126,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "simulate":
 		return simulate(args[1], inst, stderr)
+	case "adopt":
+		return adoptProposal(args[1], inst, args[2], stdout, stderr)
 	case "commission":
 		only := ""
 		if len(args) == 3 {
@@ -403,7 +416,8 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: the installer's local
 	// channel, served for as long as the system runs.
 	svc := &commissioner{inst: inst, path: path, loads: loads, passes: passes, loop: l, sleep: sleep}
-	srv, err := ctlchan.Serve(inst.StateDir(), map[string]ctlchan.Handler{commissionKind: svc.commission})
+	adopting := &adopter{inst: inst, path: path, loads: loads, passes: passes, loop: l, now: clk.Now, log: stderr}
+	srv, err := ctlchan.Serve(inst.StateDir(), map[string]ctlchan.Handler{commissionKind: svc.commission, adoptKind: adopting.adopt})
 	if err != nil {
 		say(stderr, "%s: the control channel cannot be served, so no load can be commissioned while the system runs: %v\n", path, err)
 	}

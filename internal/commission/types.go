@@ -86,6 +86,20 @@ type Record struct {
 	// Faults are the findings no configuration change resolves, each with a
 	// statement saying so; none for an incomplete check.
 	Faults []Fault `json:"faults,omitempty"`
+	// Adopted is the outcome of the latest adoption of a proposal of the load:
+	// the proposal is then no longer pending, and the load is checked again
+	// before it is controlled on the adopted values; replaced by the next
+	// adoption.
+	Adopted *Adopted `json:"adopted,omitempty"`
+}
+
+// Adopted is the outcome of an adopted proposal.
+type Adopted struct {
+	// Proposal is the identity of the proposal adopted and At when it was.
+	Proposal string    `json:"proposal"`
+	At       time.Time `json:"at"`
+	// Changes are the values written to the load's entry.
+	Changes []Change `json:"changes"`
 }
 
 // Step is one step the check commanded.

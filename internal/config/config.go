@@ -261,6 +261,10 @@ type Installation struct {
 	accepted bool
 	// fingerprint is the digest of the file's content, credentials blanked.
 	fingerprint string
+	// rawDigest is the digest of the raw bytes of the file and of each profile
+	// file it names, credentials included; it is only compared in memory,
+	// never kept (DEC-STATE-HOLDS-NO-CREDENTIALS).
+	rawDigest string
 }
 
 // Accepted reports whether the validate command's own reading accepted this
@@ -436,6 +440,12 @@ func ReadFileEnv(path string, reg *device.Registry, getenv func(string) (string,
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the configuration file: %w", err)
 	}
+	return ParseFileEnv(b, path, reg, getenv)
+}
+
+// ParseFileEnv is [ReadFileEnv] over bytes already read from the file at
+// path, which only locates the profile files the bytes name.
+func ParseFileEnv(b []byte, path string, reg *device.Registry, getenv func(string) (string, bool)) (*Installation, error) {
 	in, rep := parseIn(b, reg, getenv, filepath.Dir(path))
 	if len(rep) > 0 {
 		return nil, rep
@@ -488,6 +498,7 @@ func parseIn(b []byte, reg *device.Registry, getenv func(string) (string, bool),
 	in.loads = in.Loads()
 	in.accepted = true
 	in.fingerprint = fingerprintOf(b, f.profileBytes)
+	in.rawDigest = rawDigestOf(b, f.profileBytes)
 	return in, nil
 }
 

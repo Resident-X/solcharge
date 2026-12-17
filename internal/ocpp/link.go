@@ -873,7 +873,7 @@ func (l *link) apply() {
 		// command it would carry, so no transaction is started for a level
 		// above the floor while the fail-safe is unconfirmed.
 		d.mu.Lock()
-		withhold := p.Level() > d.floorA && !l.confirmed()
+		withhold := p.Level() > d.floorA() && !l.confirmed()
 		if withhold {
 			l.withheldLocked(gen, at)
 		}
@@ -904,7 +904,7 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 	d := l.d
 	now := d.c.clk.Now()
 	d.mu.Lock()
-	if a > d.floorA && !l.confirmed() {
+	if a > d.floorA() && !l.confirmed() {
 		l.withheldLocked(gen, at)
 		d.mu.Unlock()
 		return false
@@ -923,7 +923,7 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 			ChargingSchedule: ocppj.ChargingSchedule{StartSchedule: ocppj.Time(now), ChargingRateUnit: "A",
 				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: a},
 					{StartPeriod: lapse, Limit: d.failSafeA}}}}}, &conf,
-		func() bool { return l.on(gen, at) && (a <= d.floorA || l.confirmed()) && passed() })
+		func() bool { return l.on(gen, at) && (a <= d.floorA() || l.confirmed()) && passed() })
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if errors.Is(err, errWithheld) {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/binding"
@@ -65,9 +66,9 @@ type Driver struct {
 	l    config.Load
 	// floor is the load's floor in the unit it is commanded in; discrete is
 	// whether it is commanded on or off.
-	floor    float64
-	discrete bool
-	device   string
+	floorBits atomic.Uint64
+	discrete  bool
+	device    string
 	// refreshEvery is how often the fail-safe refresh is repeated: half the
 	// device's fail-safe lapse (zero where the device has none).
 	refreshEvery time.Duration
@@ -96,9 +97,10 @@ type Driver struct {
 }
 
 func newDriver(a *Adapter, l config.Load) *Driver {
-	d := &Driver{a: a, name: l.Name, l: l, floor: l.Floor, discrete: l.Declaration.Shape == device.Discrete,
+	d := &Driver{a: a, name: l.Name, l: l, discrete: l.Declaration.Shape == device.Discrete,
 		vals: map[string]*held{}, refreshing: true,
 		device: fmt.Sprintf("profile %s at %q", l.Profile, l.BaseTopic)}
+	d.floorBits.Store(math.Float64bits(l.Floor))
 	if _, ok := l.Roles["fail_safe_refresh"]; ok && l.FailSafeAfter > 0 {
 		d.refreshEvery = l.FailSafeAfter / 2
 	}
@@ -613,7 +615,7 @@ func (d *Driver) above(p load.Passed, cmd load.Command) bool {
 	if d.discrete {
 		return cmd.W > 0
 	}
-	return p.Level() > d.floor+1e-9
+	return p.Level() > d.floor()+1e-9
 }
 
 // encode is the topic and payload of the command as the profile says it is
@@ -681,3 +683,10 @@ func (d *Driver) enqueueCommand(w *pending) {
 		d.mu.Unlock()
 	})
 }
+
+// floor is the load's floor in the unit it is commanded in now.
+func (d *Driver) floor() float64 { return math.Float64frombits(d.floorBits.Load()) }
+
+// Reconfigure takes the load's floor from an entry put in force by an adopted
+// proposal.
+func (d *Driver) Reconfigure(l config.Load) { d.floorBits.Store(math.Float64bits(l.Floor)) }
