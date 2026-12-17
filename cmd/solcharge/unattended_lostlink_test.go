@@ -1,0 +1,210 @@
+package main
+
+import (
+	"math"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	scn "github.com/Resident-X/solcharge/internal/scenario"
+)
+
+// The lost-link walk: a short single-load script on the unattended-day rig in
+// which the charger's link is lost three times while a standing policy's
+// minimum-power allowance is its guaranteed draw. It differs between the three
+// gaps only in the minute the allowance's window ends, one control step apart
+// (the policy's times are to the minute): after the gap's settling decision,
+// one minute before it, and none in the gap.
+
+// lostLinkGuaranteeW is the allowance the walk's policy sets, in watts.
+const lostLinkGuaranteeW = 1380.0
+
+// The minutes of the walk's script at which each gap's link comes back and the
+// allowance's window ends; the three windows are the walk's three cases.
+const (
+	lostHeldUntil    = 12 // case A: ends after the gap has settled
+	lostLapsesUntil  = 26 // case B: ends one minute before the gap's link returns
+	lostSettlesUntil = 45 // case C: ends the minute the gap's link returns
+)
+
+func lostLinkPolicy(d daySpec) string {
+	const all = "      days: [mon, tue, wed, thu, fri, sat, sun]\n"
+	w := func(name string, from, until int) string {
+		return "    - name: " + name + "\n      load: charger\n" + all + "      from: \"" + d.clock(from) +
+			"\"\n      until: \"" + d.clock(until) + "\"\n      minimum_power_w: 1380\n"
+	}
+	return "standing_policy:\n  demands:\n" + w("held", 0, lostHeldUntil) + w("lapses", 14, lostLapsesUntil) + w("settles", 32, lostSettlesUntil) +
+		"  priority:\n    - {load: charger, demand: held}\n    - {load: charger, demand: lapses}\n    - {load: charger, demand: settles}\n"
+}
+
+func lostLinkStretches(name string, rise, gap, back int) []dayStretch {
+	m := func(n int) time.Duration { return time.Duration(n) * dayMin }
+	return []dayStretch{
+		{name: "rise" + name, d: m(rise), solar: 4400, house: 400},
+		{name: "gap" + name, d: m(gap), solar: 4400, house: 400, down: true},
+		{name: "back" + name, d: m(back), solar: 4400, house: 400},
+	}
+}
+
+var lostLinkScript = func() []dayStretch {
+	var s []dayStretch
+	s = append(s, lostLinkStretches("A", 6, 3, 3)...)
+	s = append(s, dayStretch{name: "idleA", d: 2 * dayMin, solar: 4400, house: 400})
+	s = append(s, lostLinkStretches("B", 10, 3, 3)...)
+	s = append(s, dayStretch{name: "idleB", d: 2 * dayMin, solar: 4400, house: 400})
+	s = append(s, lostLinkStretches("C", 10, 3, 3)...)
+	return s
+}()
+
+var (
+	lostOnce sync.Once
+	lostPlay *unattendedPlay
+)
+
+// sharedLostLinkDay is the walk's one played script, played by the first test
+// to ask and read by each.
+func sharedLostLinkDay(t *testing.T) *unattendedPlay {
+	t.Helper()
+	lostOnce.Do(func() {
+		lostPlay = playUnattendedDay(t, daySpec{scale: 1, tuning: fastDay.tuning, script: lostLinkScript, policy: lostLinkPolicy,
+			demands: func(daySpec) []scn.Demand { return nil }})
+	})
+	if lostPlay == nil {
+		t.Fatal("the lost-link script was not played")
+	}
+	return lostPlay
+}
+
+// lostGap is one gap as the persisted ledger and the charger's meter show it
+// from outside: the decision that settled it (the one that books the energy the
+// meter showed while the load was unobserved, filed under the lost link), the
+// instant the ledger last booked anything before it, and the energy the
+// charger's own meter shows over the time between.
+type lostGap struct {
+	settle       decision
+	lastObs      time.Time
+	unobservedWh float64
+}
+
+func (p *unattendedPlay) lostGap(t *testing.T, stretch string) lostGap {
+	t.Helper()
+	ds := p.decisions("charger")
+	for i, dc := range ds {
+		if dc.from.Before(p.begins[stretch]) || dc.unint[core.BindingLost] < 1 {
+			continue
+		}
+		g := lostGap{settle: dc}
+		for j := i - 1; j >= 0; j-- {
+			if ds[j].d.Sum() > 0 {
+				g.lastObs = ds[j].to
+				break
+			}
+		}
+		if g.lastObs.IsZero() || !g.lastObs.Before(dc.from.Add(time.Second)) {
+			t.Fatalf("%s: the ledger booked nothing before the gap settled", stretch)
+		}
+		g.unobservedWh = meterAt(p.samples, dc.from) - meterAt(p.samples, g.lastObs)
+		return g
+	}
+	t.Fatalf("%s: no decision settled a lost-link gap", stretch)
+	return lostGap{}
+}
+
+func (g lostGap) imported() float64 { return g.settle.d.IntendedWh + g.settle.d.UnintendedWh }
+
+// checkLostGapIsImport is REQ-UNOBSERVED-ENERGY-001.C2 and
+// JRN-UNATTENDED-DAY-001.C2 for any gap: the energy the meter showed while the
+// load was unobserved is booked as import, none of it as solar, and every unit
+// of it is intended or attributed to the lost link; the charger drew above
+// its guarantee through it, so there is a rest to attribute.
+func (p *unattendedPlay) checkLostGapIsImport(t *testing.T, name string, g lostGap) {
+	t.Helper()
+	span := g.settle.from.Sub(g.lastObs)
+	if span < dayMin || g.unobservedWh/span.Hours() < lostLinkGuaranteeW+100 {
+		t.Fatalf("%s: the charger drew %.1f Wh over the %s it was unobserved: not above its guarantee, so the gap shows nothing", name, g.unobservedWh, span)
+	}
+	// the meter's increase over the gap is booked as import, to the meter's
+	// rounding and the draw over the decision bound: the measured power the
+	// program counted before the gap may be that much older than its last
+	// decision
+	drawn := p.drawn("charger", dayWindow{a: g.settle.from, b: g.settle.to})
+	peak := p.maxW(g.lastObs.Add(-dayMin), g.settle.to, chargerW)
+	tol := accountingRoundingWh + peak*p.inst.Tuning().DecisionBound.Hours()
+	if got := g.imported(); got < g.unobservedWh-tol || got > g.unobservedWh+drawn+tol {
+		t.Errorf("%s: %.2f Wh imported at the settling decision, the meter showed %.2f Wh unobserved (and %.2f Wh over the decision)", name, got, g.unobservedWh, drawn)
+	}
+	// never solar: only what the charger drew over the settling decision's own
+	// span, which it was observed for, is solar
+	if g.settle.d.SolarWh > drawn+1 {
+		t.Errorf("%s: %.2f Wh of solar booked at the settling decision, the charger drew %.2f Wh over it: unobserved energy was counted as solar", name, g.settle.d.SolarWh, drawn)
+	}
+	// every unit is intended or attributed: the unintended part is all filed
+	// under the lost link
+	if lost := g.settle.unint[core.BindingLost]; math.Abs(lost-g.settle.d.UnintendedWh) > 0.5 {
+		t.Errorf("%s: %.2f Wh unintended, %.2f Wh of it attributed to the lost link (%v)", name, g.settle.d.UnintendedWh, lost, g.settle.unint)
+	}
+	if g.settle.d.UnintendedWh < 1 {
+		t.Errorf("%s: no rest above the guarantee was attributed", name)
+	}
+}
+
+// guaranteeWh is the guarantee over the time from a to b, in watt-hours.
+func guaranteeWh(a, b time.Time) float64 { return lostLinkGuaranteeW * b.Sub(a).Hours() }
+
+// lostSlackWh is how far the credit may differ from the guarantee over the time
+// in force: one decision (the program decides about every three and a half
+// seconds, and credits the stretch that ends at the first decision past the end
+// of the guarantee) and the ledger's persisted instants, in watt-hours.
+const lostSlackWh = 0.5
+
+// REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: with the guarantee
+// in force at every decision of the gap, the gap's import up to the guarantee
+// over the gap is intended and the rest is attributed to the lost link.
+func TestLostLinkUnderAGuaranteeHeldThroughoutIsIntendedUpToIt(t *testing.T) {
+	p := sharedLostLinkDay(t)
+	g := p.lostGap(t, "gapA")
+	p.checkLostGapIsImport(t, "held", g)
+	want := guaranteeWh(g.lastObs, g.settle.to)
+	if math.Abs(g.settle.d.IntendedWh-want) > lostSlackWh {
+		t.Errorf("held throughout: %.2f Wh intended, the guarantee over the gap is %.2f Wh", g.settle.d.IntendedWh, want)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: near-miss, the
+// guarantee ends one minute before the gap settles and does not return: the
+// intended import is the guarantee over the time it was in force, less than a
+// guarantee held throughout would credit, and the rest is attributed.
+func TestLostLinkWhereTheGuaranteeLapsesInsideTheGapIsIntendedOnlyWhileInForce(t *testing.T) {
+	p := sharedLostLinkDay(t)
+	g := p.lostGap(t, "gapB")
+	p.checkLostGapIsImport(t, "lapses", g)
+	lapse := dayStart.Add(time.Duration(lostLapsesUntil) * dayMin)
+	if !g.lastObs.Before(lapse) || !lapse.Before(g.settle.from) {
+		t.Fatalf("the guarantee ends at %s, outside the gap %s to %s", lapse, g.lastObs, g.settle.from)
+	}
+	inForce := guaranteeWh(g.lastObs, lapse)
+	if got := g.settle.d.IntendedWh; math.Abs(got-inForce) > lostSlackWh {
+		t.Errorf("lapses inside the gap: %.2f Wh intended, the guarantee over the time in force is %.2f Wh", got, inForce)
+	}
+	if throughout := guaranteeWh(g.lastObs, g.settle.to); g.settle.d.IntendedWh > throughout-lostSlackWh*3 {
+		t.Errorf("lapses inside the gap: %.2f Wh intended, no less than the %.2f Wh a guarantee held throughout credits", g.settle.d.IntendedWh, throughout)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: boundary, the
+// guarantee ends the minute the gap settles, after every decision inside it,
+// so the gap counts as covered throughout and is credited in full.
+func TestLostLinkWhereTheGuaranteeLapsesAtTheSettlingDecisionIsCreditedInFull(t *testing.T) {
+	p := sharedLostLinkDay(t)
+	g := p.lostGap(t, "gapC")
+	p.checkLostGapIsImport(t, "settles", g)
+	lapse := dayStart.Add(time.Duration(lostSettlesUntil) * dayMin)
+	if !g.settle.to.After(lapse) || !g.settle.from.Before(lapse) {
+		t.Fatalf("the settling decision %s to %s does not straddle the guarantee's end at %s", g.settle.from, g.settle.to, lapse)
+	}
+	want := guaranteeWh(g.lastObs, g.settle.to)
+	if got := g.settle.d.IntendedWh; math.Abs(got-want) > lostSlackWh {
+		t.Errorf("lapses at the settling decision: %.2f Wh intended, the guarantee over the whole gap is %.2f Wh", got, want)
+	}
+}
