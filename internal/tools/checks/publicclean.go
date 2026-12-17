@@ -546,21 +546,33 @@ func ScanMessage(file string, names []string) ([]Leak, error) {
 // entry's number, never by the text matched. It also returns the number of
 // commits scanned.
 func ScanHistory(dir string, names []string) ([]Leak, int, error) {
-	out, err := git(dir, nil, "log", "--all", "-p", "--no-color", "--format=%x00%H%n%an%n%ae%n%cn%n%ce%n%B")
+	if sh, err := git(dir, nil, "rev-parse", "--is-shallow-repository"); err != nil {
+		return nil, 0, err
+	} else if strings.TrimSpace(string(sh)) == "true" {
+		return nil, 0, errors.New("the repository is shallow: its history is incomplete, so a count would not be evidence; fetch the full history first")
+	}
+	// -m gives a merge commit its patch against each parent, so a change made
+	// only in a conflict resolution is scanned too.
+	out, err := git(dir, nil, "log", "--all", "-m", "-p", "--no-color", "--format=%x00%H%n%an%n%ae%n%cn%n%ce%n%B")
 	if err != nil {
 		return nil, 0, err
 	}
 	var leaks []Leak
 	n := 0
+	seen := map[string]bool{} // a merge is listed once per parent
 	for _, c := range strings.Split(string(out), "\x00") {
 		if c == "" {
 			continue
 		}
-		n++
 		hash, body, _ := strings.Cut(c, "\n")
+		hash, _, _ = strings.Cut(hash, " ")
+		if !seen[hash] {
+			seen[hash] = true
+			n++
+		}
 		leaks = append(leaks, ScanPrivate("commit "+hash, body, names)...)
 	}
-	return leaks, n, nil
+	return dedupe(leaks), n, nil
 }
 
 // publicClean runs "checks publicclean repo|staged|history|text -|message <file>",
@@ -582,6 +594,9 @@ func publicClean(args []string, stdin io.Reader, stdout, stderr io.Writer, geten
 		return 2
 	}
 	names, skipped := Private(getenv)
+	if skipped == "" && len(names) == 0 && (rest[0] == "history" || rest[0] == "text") {
+		skipped = PrivateNamesEnv + " names a file with no names in it"
+	}
 	if skipped != "" && (rest[0] == "history" || rest[0] == "text") {
 		sayln(stderr, "publicclean: not run:", skipped)
 		return 1

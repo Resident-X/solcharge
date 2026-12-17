@@ -463,6 +463,14 @@ func TestHistoryAndTextFailWithoutThePrivateListAndRefuseOtherUsage(t *testing.T
 			t.Errorf("%v: code %d, %s", args, code, se.String())
 		}
 	}
+	// near miss: the variable names a file holding only comments and blanks.
+	empty := privateList(t, "# nothing real yet\n\n   \n")
+	for _, args := range [][]string{{"history"}, {"text", "-"}} {
+		var so, se bytes.Buffer
+		if code := publicClean(args, strings.NewReader("x"), &so, &se, empty); code != 1 || !strings.Contains(se.String(), "not run") || strings.Contains(so.String(), "matches") {
+			t.Errorf("%v with an empty list: code %d, %s %s", args, code, so.String(), se.String())
+		}
+	}
 	for _, args := range [][]string{{"text"}, {"text", "file"}, {"history", "x"}} {
 		var so, se bytes.Buffer
 		if code := publicClean(args, strings.NewReader(""), &so, &se, none); code != 2 {
@@ -487,4 +495,53 @@ func TestLicenceFileIsExemptFromTheHostPatternOnly(t *testing.T) {
 			t.Errorf("%s: a host outside the reserved names was not found", p)
 		}
 	}
+}
+
+// REQ-RECORDED-DATA-PRIVATE-001.C2: a shallow repository is refused, since its
+// history is incomplete; a change made only in a merge's conflict resolution is
+// still scanned.
+func TestHistoryRefusesAShallowRepositoryAndScansMergePatches(t *testing.T) {
+	const name = "garage-charger-77"
+	env := privateList(t, name+"\n")
+	t.Run("shallow", func(t *testing.T) {
+		src := historyRepo(t, "tidy", "nothing here", "t@example.com")
+		clone := filepath.Join(t.TempDir(), "c")
+		if out, err := exec.Command("git", "clone", "-q", "--depth=1", "file://"+src, clone).CombinedOutput(); err != nil {
+			t.Skipf("shallow clone unavailable: %v %s", err, out)
+		}
+		t.Chdir(clone)
+		var so, se bytes.Buffer
+		if code := publicClean([]string{"history"}, strings.NewReader(""), &so, &se, env); code == 0 || !strings.Contains(se.String(), "shallow") {
+			t.Errorf("code %d, %s %s", code, so.String(), se.String())
+		}
+	})
+	t.Run("merge resolution", func(t *testing.T) {
+		repo := historyRepo(t, "tidy", "nothing here", "t@example.com")
+		g := func(args ...string) {
+			cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Skipf("git unavailable: %v %s", err, out)
+			}
+		}
+		// both sides change a.txt; the resolution alone carries the name.
+		g("checkout", "-q", "-b", "left", "main")
+		os.WriteFile(filepath.Join(repo, "a.txt"), []byte("left\n"), 0o644)
+		g("commit", "-q", "-am", "left")
+		g("checkout", "-q", "-b", "right", "main")
+		os.WriteFile(filepath.Join(repo, "a.txt"), []byte("right\n"), 0o644)
+		g("commit", "-q", "-am", "right")
+		cmd := exec.Command("git", "-C", repo, "merge", "-q", "left")
+		cmd.Env = os.Environ()
+		_ = cmd.Run() // conflicts
+		os.WriteFile(filepath.Join(repo, "a.txt"), []byte("resolved "+name+"\n"), 0o644)
+		g("add", "a.txt")
+		g("commit", "-q", "-m", "merge left")
+		t.Chdir(repo)
+		var so, se bytes.Buffer
+		code := publicClean([]string{"history"}, strings.NewReader(""), &so, &se, env)
+		if code == 0 || !strings.Contains(so.String()+se.String(), "1 matches") {
+			t.Errorf("code %d, %s %s", code, so.String(), se.String())
+		}
+	})
 }
