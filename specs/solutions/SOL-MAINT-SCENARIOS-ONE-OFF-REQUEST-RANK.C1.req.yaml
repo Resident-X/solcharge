@@ -1,0 +1,18 @@
+id: SOL-MAINT-SCENARIOS-ONE-OFF-REQUEST-RANK.C1
+type: criterion
+title: A one-off target's rank among demands is proven by two-load scenarios
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary in virtual time on the two-load rig, with surplus that cannot serve both loads for a sustained period, the first load carrying an active standing demand and the second none:
+  - A one-off target entered for the second load is served below the first load's standing demand: the second load takes only the surplus the standing demand leaves (positive).
+  - Before the request is in force the second load draws nothing on its account (near-miss).
+  - At the decision at which the request comes into force the second load starts taking what the standing demand leaves, and the first load is not lowered on its account (boundary).
+  - A one-off target entered for the first load replaces its standing target for the session and leaves its rank above the second load's demand unchanged.
+  Thresholds are read from the harness's parameters, never restated.
+  Out of scope: forced runs and stops (proven elsewhere), a one-off deadline's urgency, and any change to how ranks or requests are set.
+links:
+  - target: SOL-MAINT-SCENARIOS-ONE-OFF-REQUEST-RANK
+    type: criterion-of

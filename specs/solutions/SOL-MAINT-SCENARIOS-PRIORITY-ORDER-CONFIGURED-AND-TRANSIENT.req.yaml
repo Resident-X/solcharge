@@ -1,15 +1,21 @@
 id: SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT
 type: deliverable
 category: solution
-title: The configured priority order, a one-off request's rank and the transient exception are proven by scenarios
+title: The configured priority order and the transient exception are proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
-  Proves, from the outside, the parts of "over sustained periods, surplus is shared in the configured priority order" that no scenario yet carries. The sustained give-way rule is proven for one fixed ranking, with the give-way time as its boundary; three parts rest only on allocator unit tests or on no test at all.
+  Proves, from the outside, the parts of "over sustained periods, surplus is shared in the configured priority order" that no scenario yet carries for the standing policy: that the order served is the one configured, and that a lower-ranked continuous load absorbs a short rise in surplus. The sustained give-way rule is proven for one fixed ranking, with the give-way time as its boundary; the configured order itself rests only on allocator unit tests, and nothing yet asserts that the lower-ranked load rises to take a transient.
 
-  Found when the attestation of that criterion was judged at the close of the target-reached and at-maximum scenarios: a blind refute pass found the criterion insufficient, so it stays unattested until this is built.
+  Found when the attestation of that criterion was judged at the close of the target-reached and at-maximum scenarios: a blind refute pass found the criterion insufficient, so it stays unattested until this and its one-off sibling are built.
 
-  Placement: extend the existing requirement-scenario harness and its two-load rig; no new seam. A part the harness cannot yet drive from its inputs (for example a one-off request that takes a rank among demands, if the rig has no such request) is a premise question for this leaf's readiness pass, not a reason to set state past the decision boundary. The readiness pass also confirms each part is still unproven before it is built, since other scenario work lands in parallel. If proving a part shows the shipped program does not follow the configured order, that defect is fixed here.
+  Configured order. Two continuous chargers on the two-load rig, both carrying a standing demand, with surplus enough for one but not both for longer than the give-way time. Exchanging the two demands' places in the standing policy's priority list, and nothing else, exchanges which load is served and which is held; running the same day with the list unchanged does not. A pair of the same kind of load keeps the swap symmetric, so the result shows the order and not a difference between device types.
+
+  Transient exception. The near-miss (no lowering one decision short of the give-way time) and the boundary (lowered on the decision at the give-way time) and the withdrawn transient are already proven by the existing priority-order scenarios, which this reuses rather than repeats. What this adds is the positive case's own assertion: during a rise in surplus shorter than the give-way time, the lower-ranked continuous load rises to take it, and the higher-ranked demand is not counted as passed over. Passed over is read from the outside, as the existing scenario reads it: the higher-ranked load is never lowered on that demand's account and no reason the lower-ranked load reports names the higher-ranked demand.
+
+  A one-off request's rank is out of scope: a one-off request does not reorder demands, and the running program cannot yet receive a one-off target, so that clause is proven by its own leaf once the home-automation request entry exists.
+
+  Placement: extend the existing requirement-scenario harness and its two-load rig; no new seam. The harness gains, in its own vocabulary and written only in its adapter, standing demands for the second load and the order of the two loads' demands in the standing policy; today the second load is declared with no policy and the priority list names only the first. Thresholds, including the give-way time, are read from the harness's parameters. If proving a part shows the shipped program does not follow the configured order, that defect is fixed here.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from

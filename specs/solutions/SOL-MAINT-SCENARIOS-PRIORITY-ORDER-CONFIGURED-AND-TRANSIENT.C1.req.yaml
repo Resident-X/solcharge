@@ -1,17 +1,16 @@
 id: SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT.C1
 type: criterion
-title: The configured priority order, a one-off request's rank and the transient exception are proven by two-load scenarios
+title: The configured priority order and the transient exception are proven by two-load scenarios
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Through the decision boundary in virtual time with two loads and surplus that cannot serve both for a sustained period:
-  - Configured order: with the two demands' ranks exchanged in the standing policy and nothing else changed, the load that is served and the load that is held exchange too (positive); with the ranks unchanged they do not (near-miss).
-  - One-off request: a one-off request in force is served at the rank it is given relative to the standing demand (positive); before the request is in force the standing order alone applies (near-miss); at the decision at which the request comes into force the order changes (boundary).
-  - Transient exception: a lower-ranked continuous load absorbs a rise in surplus shorter than the configured give-way time without the higher-ranked demand being counted as passed over (positive); one decision short of the give-way time it still holds the surplus (near-miss); at the give-way time it gives way (boundary).
+  Through the decision boundary in virtual time on the two-load rig, with two continuous loads each carrying a standing demand and surplus that cannot serve both for a sustained period:
+  - Configured order: with the two demands' places in the standing policy's priority order exchanged and nothing else changed, the load that is served and the load that is held exchange too (positive); with the order unchanged they do not (near-miss).
+  - Transient exception: during a rise in surplus shorter than the configured give-way time, the lower-ranked continuous load rises to take it while the higher-ranked load is never lowered on that demand's account and no reason the lower-ranked load reports names the higher-ranked demand (positive). The near-miss (one decision short of the give-way time it still holds the surplus) and the boundary (at the give-way time it gives way) are the existing priority-order scenarios, reused unchanged.
   Thresholds are read from the harness's parameters, never restated.
-  Out of scope: the sustained give-way rule for a fixed ranking, already proven, and any change to how ranks or requests are set.
+  Out of scope: a one-off request's rank (its own leaf, once the running program can receive a one-off target), the sustained give-way rule for a fixed ranking, already proven, and any change to how ranks or requests are set.
 links:
   - target: SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT
     type: criterion-of
