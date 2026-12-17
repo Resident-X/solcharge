@@ -105,14 +105,23 @@ func TestTheReleaseWaitsForTheUnderdrawTime(t *testing.T) {
 		held    func(p rs.Params) time.Duration
 		release bool
 	}{
-		{"boundary: a shortfall one control step short of the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime - every }, false},
-		{"boundary: a shortfall lasting exactly the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime }, true},
+		// The shortfall is counted from the first measurement showing it, a
+		// control step after the draw falls, so it has lasted the underdraw time
+		// one step past that time and not yet at it.
+		{"boundary: a shortfall not yet counted as lasting the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime }, false},
+		{"boundary: a shortfall counted as lasting the underdraw time", func(p rs.Params) time.Duration { return p.UnderdrawTime + every }, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r, p, q, _, first := heldFirst(t, passOnSetup)
 			r.Cap(underdrawW(p))
 			r.Run(c.held(p))
+			// The cap is in force at the end of the held time exactly when the
+			// shortfall has lasted the underdraw time, so a cap a step late or
+			// a step early shows here.
+			if capped := r.LevelW() == cappedLevel(p, underdrawW(p)); capped != c.release {
+				t.Errorf("after a shortfall of %v the first is commanded %v W, capped %v, want %v", c.held(p), r.LevelW(), capped, c.release)
+			}
 			if !c.release {
 				r.Cap(0) // the draw returns to its command
 			}
