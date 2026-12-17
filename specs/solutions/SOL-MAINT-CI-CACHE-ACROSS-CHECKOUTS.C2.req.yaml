@@ -1,13 +1,12 @@
 id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C2
 type: criterion
-title: A hosted pull request that changes no Go code takes most fast-suite packages from the test cache
+title: A hosted pull request re-runs only the packages its change affects
 status: active
 version: 1
 measurement_type: binary
 verification: demonstration
 text: |
-  On a hosted pull-request run after this merges, a pull request that changes no Go code takes most fast-suite packages from the test cache, and the run's reported build and suite times against their targets are recorded beside the 2026-12-17 baseline (9 of 47 packages cached, build 2m10s, suite 4m46s).
-   Out of scope: a pull request that changes Go code, whose affected packages re-run by design; whether the times meet their targets.
+  On the first hosted pull-request check round after this merges, every package the round re-runs rather than takes from the test cache is one whose tests read a file that pull request changed, list a directory holding one, or depend on a changed Go package; this is shown from the round's per-package output against the pull request's diff, with the round's reported cached count and build and suite times recorded beside the 2026-12-17 baseline (9 of 47 packages cached, build 2m10s, suite 4m46s). A re-run with another cause is a finding filed in the maintenance lane. Out of scope: whether the times meet their targets; the daily full run, which re-runs every test by design.
 links:
   - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
     type: criterion-of

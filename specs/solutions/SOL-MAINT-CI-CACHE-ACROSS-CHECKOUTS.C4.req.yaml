@@ -6,8 +6,7 @@ version: 1
 measurement_type: binary
 verification: demonstration
 text: |
-  A hosted pull-request run restores the module download cache and the linter's analysis cache along with the toolchain cache, and its log shows no module downloaded.
-   Out of scope: the linter's findings and the time it takes; module downloads on main's saving run.
+  A hosted pull-request run that changes no dependency (go.mod and go.sum unchanged from main) restores the module download cache and the linter's analysis cache with the toolchain cache, and its log shows no module downloaded. Out of scope: the linter's findings and the time it takes; a pull request that changes a dependency, which downloads it.
 links:
   - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
     type: criterion-of
