@@ -1,0 +1,16 @@
+id: EVD-SOL-PUBLIC-READINESS-C4-ANALYSIS
+type: evidence
+title: pre-public audit evidence for SOL-PUBLIC-READINESS.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-17T10:03:21Z"
+artifact:
+  kind: inline
+  artifact_version: 181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3
+text: |
+  Pre-public audit, run against the owner's private list (counts only; no match is quoted here). History: the history mode scanned every commit message, patch (merge resolutions included), author and committer email over all branches and fetched pull-request heads, in a full (not shallow) clone: 0 matches. Pull-request text (titles, bodies, comments) and issue text: 0 matches; there are no issues. Build-run logs: all 482 workflow runs' logs were fetched through the GitHub API and scanned, 13.3 MB: 1 match, in one run's log. The owner inspected it and judged it a coincidental substring: a three-letter list entry inside a random temporary-directory name printed by a tool-download check; it exposes nothing real, so no log was deleted. Commands: the public-clean check's history mode and its text mode on standard input (internal/tools/checks, publicclean). Repeatable at the moment the repository is made public.
+links:
+  - target: SOL-PUBLIC-READINESS.C4
+    type: satisfies
