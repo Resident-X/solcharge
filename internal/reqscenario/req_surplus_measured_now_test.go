@@ -367,3 +367,223 @@ func TestCyclingHoldEndsOnlyWhenTheSwingHasSubsided(t *testing.T) {
 		})
 	}
 }
+
+// raisedAfter is the time of the first change that took the load above the
+// level it was at when the call began, counted from the rig's epoch, and
+// whether there was one.
+func raisedAfter(r *rs.Rig, since time.Duration) (time.Duration, bool) {
+	for _, x := range raises(r) {
+		if at := x.At.Sub(r.Epoch()); at > since {
+			return at, true
+		}
+	}
+	return 0, false
+}
+
+// OBL-OBJECTIVE-001.C3: a hold through a cycling house load whose swing has
+// subsided does not end before the configured cycle window has passed
+// (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD). The window is counted over the
+// site measurements taken once the last cut's change had taken effect and the
+// house load had stopped swinging, so the load returns to its full level the
+// window after the first of them: within the window of the last cut the hold
+// is in force (positive), one control step before the window has passed over
+// the settled measurements it is still (near-miss), and exactly when it has
+// passed the load is back at its full level (boundary). The same cases hold
+// the configured window to the control step, as the load's received commands
+// show.
+func TestCyclingHoldDoesNotEndBeforeTheCycleWindowHasPassed(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	if p.CycleWindow%every != 0 {
+		t.Fatalf("configured cycle window %v, want whole meter intervals", p.CycleWindow)
+	}
+	for _, c := range []struct {
+		name string
+		// at is when the load is read, counted from the first settled
+		// measurement of the subsided swing; held whether it is below its
+		// level before the step.
+		at     func(first time.Duration) time.Duration
+		held   bool
+		within bool // the reading is within the window of the last cut
+	}{
+		{"positive within the window of the last cut", func(first time.Duration) time.Duration { return first }, true, true},
+		{"near-miss one control step before the window has passed", func(first time.Duration) time.Duration { return first + p.CycleWindow - every }, true, false},
+		{"boundary exactly when the window has passed", func(first time.Duration) time.Duration { return first + p.CycleWindow }, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := cyclingRig(t)
+			pre, last := cycles(t, r, equalCuts(p.CycleCuts, 7*p.StepW))
+			// The house load is back at the surplus that supports the full
+			// level, and stays there: no swing. The first measurement of it
+			// is the one after the fall back was set.
+			restored := r.Elapsed()
+			if restored%every != 0 {
+				t.Fatalf("the surplus was restored at %v, want a meter interval", restored)
+			}
+			first := restored + every
+			at := c.at(first)
+			if c.within && at-last[len(last)-1] >= p.CycleWindow {
+				t.Fatalf("read at %v, want it within the window of the last cut at %v", at, last[len(last)-1])
+			}
+			r.Run(at - restored)
+			got := r.LevelW()
+			if c.held && got >= pre {
+				t.Errorf("read at %v: the load is at %v W, want the hold in force below %v W", at, got, pre)
+			}
+			if !c.held && got != pre {
+				t.Errorf("read at %v, the window after the settled measurement at %v: the load is at %v W, want it back at %v W", at, first, got, pre)
+			}
+		})
+	}
+}
+
+// drop is one cut the load received: when its first change came, counted
+// from the rig's epoch, and by how many watts it lowered the level.
+type drop struct {
+	at    time.Duration
+	sizeW float64
+}
+
+// dropsSince are the changes since the given time that lowered the level.
+func dropsSince(r *rs.Rig, since time.Duration) []drop {
+	var out []drop
+	cs := r.Changes()
+	for i := 1; i < len(cs); i++ {
+		if at := cs[i].At.Sub(r.Epoch()); cs[i].W < cs[i-1].W && at >= since {
+			out = append(out, drop{at, cs[i-1].W - cs[i].W})
+		}
+	}
+	return out
+}
+
+// otherCause is a reason, other than import, for the load to be cut: it
+// arms the rig, applies the cut and lifts it, and disarms at the end.
+type otherCause struct {
+	name                     string
+	arm, apply, lift, disarm func(r *rs.Rig, pre, cutW float64)
+}
+
+var otherCauses = []otherCause{
+	{
+		name:   "a one-off request",
+		arm:    func(r *rs.Rig, pre, cutW float64) {},
+		apply:  func(r *rs.Rig, pre, cutW float64) { r.RequestForced(pre - cutW) },
+		lift:   func(r *rs.Rig, pre, cutW float64) { r.ClearRequest() },
+		disarm: func(r *rs.Rig, pre, cutW float64) {},
+	},
+	{
+		// A forced run draws a guaranteed amount, so import above the peak
+		// cap is the cap's to cut, not an import cut.
+		name: "the peak-import cap",
+		arm: func(r *rs.Rig, pre, cutW float64) {
+			r.PeakCap(pre + 1400)
+			r.RequestForced(pre)
+			r.Run(time.Minute)
+		},
+		apply:  func(r *rs.Rig, pre, cutW float64) { r.SetSurplus(pre - (pre + 1400 + cutW)) },
+		lift:   func(r *rs.Rig, pre, cutW float64) { r.SetSurplus(pre - (pre + 1400 - 2*cutW)) },
+		disarm: func(r *rs.Rig, pre, cutW float64) { r.PeakCap(0); r.ClearRequest() },
+	},
+}
+
+// causedCuts cuts the load n times for the given cause, each of cutW and each
+// gap after the one before, and leaves the rig disarmed with the house load at
+// the surplus the full level needs. It returns the time before it began.
+func causedCuts(t *testing.T, r *rs.Rig, c otherCause, n int, cutW float64, gap time.Duration) {
+	t.Helper()
+	p := r.Params()
+	pre := r.LevelW()
+	surplus := pre + p.ExportMarginW + p.HysteresisW
+	c.arm(r, pre, cutW)
+	var lead, prev time.Duration
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			if wait := prev + gap - lead - r.Elapsed(); wait >= 0 {
+				r.Run(wait)
+			} else {
+				t.Fatalf("cut %d is due %v before the load is back at its level", i+1, -wait)
+			}
+		}
+		setAt, seen := r.Elapsed(), len(r.Changes())
+		c.apply(r, pre, cutW)
+		for k := 0; len(r.Changes()) == seen; k++ {
+			if k > 120 {
+				t.Fatalf("cut %d for %s: no change within %v", i+1, c.name, time.Duration(k)*every/4)
+			}
+			r.Run(every / 4)
+		}
+		prev = r.Changes()[seen].At.Sub(r.Epoch())
+		if i == 0 {
+			lead = prev - setAt
+		}
+		r.Run(40 * time.Second)
+		c.lift(r, pre, cutW)
+		for k := 0; r.LevelW() != pre; k++ {
+			if k > 60 {
+				t.Fatalf("after cut %d the load is at %v W, want it back at %v W", i+1, r.LevelW(), pre)
+			}
+			r.Run(every)
+		}
+	}
+	// The house load is back at the surplus the full level needs, and has
+	// been measured so, before the cause goes.
+	r.SetSurplus(surplus)
+	r.Run(40 * time.Second)
+	c.disarm(r, pre, cutW)
+}
+
+// OBL-OBJECTIVE-001.C3: only import-prompted cuts count towards recognising a
+// cycling house load (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD). The configured
+// count of import-prompted cuts of one size and spacing leaves the load held
+// below the level before the step (positive); the same count of cuts of the
+// same size and spacing made for a one-off request, or for the peak-import
+// cap, is not recognised, and the load returns to its full level with no
+// headroom held (near-miss). Each caused cut's size and spacing are read from
+// the load's received commands and must be the positive run's.
+func TestOnlyImportPromptedCutsCountAsCycling(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	cutW := 7 * p.StepW
+	// Well inside the configured interval, and long enough for the load to
+	// be back at its level between the cuts of every cause.
+	gap := 3 * time.Minute
+	if p.CycleCuts < 2 || gap >= p.CycleInterval || gap%every != 0 {
+		t.Fatalf("configured cycling count %d and interval %v, want a count of at least 2 and an interval over %v", p.CycleCuts, p.CycleInterval, gap)
+	}
+	r := cyclingRig(t)
+	pre, since := r.LevelW(), r.Elapsed()
+	cs := equalCuts(p.CycleCuts, cutW)
+	for i := 1; i < len(cs); i++ {
+		cs[i].after = gap
+	}
+	cycles(t, r, cs)
+	r.Run(p.RiseEvidence(cutW) + 60*time.Second)
+	positive := dropsSince(r, since)
+	if got := r.LevelW(); got >= pre {
+		t.Fatalf("after %d import-prompted cuts the load is at %v W, want it held below the %v W before the step", p.CycleCuts, got, pre)
+	}
+	if len(positive) != p.CycleCuts {
+		t.Fatalf("the import-prompted run made %d cuts, want %d", len(positive), p.CycleCuts)
+	}
+	for _, c := range otherCauses {
+		t.Run(c.name, func(t *testing.T) {
+			r := cyclingRig(t)
+			since := r.Elapsed()
+			causedCuts(t, r, c, p.CycleCuts, cutW, gap)
+			r.Run(p.RiseEvidence(cutW) + 60*time.Second)
+			got := dropsSince(r, since)
+			if len(got) != len(positive) {
+				t.Fatalf("%s made %d cuts, want the import-prompted run's %d", c.name, len(got), len(positive))
+			}
+			for i := range got {
+				if got[i].sizeW != positive[i].sizeW {
+					t.Fatalf("cut %d for %s is %v W, want the import-prompted run's %v W", i+1, c.name, got[i].sizeW, positive[i].sizeW)
+				}
+				if i > 0 && got[i].at-got[i-1].at != positive[i].at-positive[i-1].at {
+					t.Fatalf("cut %d for %s comes %v after the one before, want the import-prompted run's %v", i+1, c.name, got[i].at-got[i-1].at, positive[i].at-positive[i-1].at)
+				}
+			}
+			if lvl := r.LevelW(); lvl != pre {
+				t.Errorf("after %d cuts for %s the load is at %v W, want it back at the full %v W with no headroom held", len(got), c.name, lvl, pre)
+			}
+		})
+	}
+}
