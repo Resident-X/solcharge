@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS-C2-DEMO
+type: evidence
+title: Main's save left one toolchain cache entry for its platform (SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C2)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T13:40:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - https://github.com/Resident-X/solcharge/actions/runs/50062099753
+    - https://github.com/Resident-X/solcharge/actions/runs/50064047963
+  artifact_version: bce6e55ba1a28ab3310f769df2c54cdda13dfc96
+  verifier: operator session read of the hosted run logs (gh), claude-sonnet-5-5
+text: |
+  After main's save of gocache-Linux-X64-af8ab1a (push run 50061468096), the prune run it started (50062099753) deleted the ten older toolchain entries for the platform (log lines "deleting gocache-Linux-X64-<sha>"), keeping the one it saved. Later pushes did the same: run 50062638046 deleted the previous entry after 7d45652 saved, and 50064047963 deleted 7d45652's after bce6e55 saved. A read of the repository's Actions cache after the last of them lists exactly one toolchain entry, gocache-Linux-X64-bce6e55 (120.6 MB), where there had been 15 entries and 11.25 GB. Positive and near-miss: each prune deletes only entries created before the one its run saved (the script compares creation times and never deletes its own key). Limit: the two-quick-merges ordering case is by design of the script and was not exercised on a hosted run.
+links:
+  - target: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C2
+    type: satisfies

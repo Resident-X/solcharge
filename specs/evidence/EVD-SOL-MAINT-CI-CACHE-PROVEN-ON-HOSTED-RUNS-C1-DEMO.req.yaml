@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS-C1-DEMO
+type: evidence
+title: A hosted pull request re-ran only the packages whose inputs its change touched (SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C1)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T13:40:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - https://github.com/Resident-X/solcharge/actions/runs/50063321534
+    - https://github.com/Resident-X/solcharge/actions/runs/50061468096
+  artifact_version: 0215a7b101d024f810b25524e271ec74c49d299a
+  verifier: operator session read of the hosted run logs (gh), claude-sonnet-5-5
+text: |
+  Hosted pull request 50063321534 (a spec-only change: two files under specs/) ran after the push to main that saved a cache entry of the new shape (push run 50061468096 saved gocache-Linux-X64-af8ab1a; the first push restored nothing, as the brief predicted: "Cache not found for input keys"). In its check round the log reads "47 packages tested, 35 from the test cache" and names the six that ran: internal/core/safetycheck, internal/parity, internal/tools/citecheck, internal/oracle, internal/config, internal/tools/checks. Each of the six reads or walks the specs/ tree (parity, citecheck and checks name specs in their sources; config and safetycheck walk the repository tree from its root), so the change reaches them and the re-run is explained; the 35 that did not read the changed files came from the cache. Build checks took 13.698s against the 1m0s target. Limits, stated plainly: the one change was spec-only, so this shows the near-miss (35 untouched packages reused) and the positive (the packages that read the change re-ran) for that change; a code change to one package has not yet been run on a hosted pull request. The fast-suite line (5m2s, 4m37s of it replayed from cache) is the recorded time, not a re-run cost.
+links:
+  - target: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS.C1
+    type: satisfies
