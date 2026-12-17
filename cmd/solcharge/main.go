@@ -201,6 +201,11 @@ var publisherMade = func(*ha.Publisher) {}
 // nothing in the daemon.
 var loopMade = func(*loop.Loop) {}
 
+// adapterMade is told the control mode's profile adapter once it exists, for a
+// test that waits for the commands it has queued; nil where no load selects a
+// device profile.
+var adapterMade = func(*profiledev.Adapter) {}
+
 // stateWrite, where set, is what the control loop's writer writes the state
 // file with, for a test that holds a write to watch it pending
 // (PER-MAINTAINER-001.C2). Nil, as in the daemon, writes the file itself.
@@ -360,6 +365,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stop()
+	adapterMade(profiles)
 	prof := profileLink{profiles}
 	src := sitelink.New(inst, clk)
 	loads, err := load.New(inst, clk, src, ds)

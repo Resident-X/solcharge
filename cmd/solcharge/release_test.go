@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -29,6 +30,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/profiledev"
 	"github.com/Resident-X/solcharge/internal/simcp"
 	"github.com/Resident-X/solcharge/internal/simsite"
 	"github.com/Resident-X/solcharge/internal/sitelink"
@@ -121,6 +123,7 @@ type relSample struct {
 	drawW    float64 // the simulated charger's draw
 	gridW    float64 // the simulated site's grid power
 	surplusW float64 // solar less house, the surplus the scripted day offers
+	heaterW  float64 // the draw of the simulated profile device, where the rig has one
 	limitA   float64
 	status   string  // the simulated charger's connector state
 	energyWh float64 // the simulated charger's meter
@@ -152,15 +155,18 @@ type relRig struct {
 	checkTB testing.TB
 	// kept, where set, turns each command the gate passed into the command the
 	// safety check judges, so a test can present a load kept above its floor.
-	kept   func(core.Command) core.Command
-	vclk   *relClock
-	b      *brokertest.Broker
-	site   *simsite.Site
-	cp     *simcp.ChargePoint
-	path   string
-	dir    string
-	tap    *relTap
-	solar  func(time.Time) float64
+	kept  func(core.Command) core.Command
+	vclk  *relClock
+	b     *brokertest.Broker
+	site  *simsite.Site
+	cp    *simcp.ChargePoint
+	path  string
+	dir   string
+	tap   *relTap
+	solar func(time.Time) float64
+	// house is the house load the simulated site has, relHouseW unless a walk
+	// sets it.
+	house  func(time.Time) float64
 	pubOn  bool
 	every  time.Duration
 	step   time.Duration
@@ -175,6 +181,11 @@ type relRig struct {
 	lp *atomic.Pointer[loop.Loop]
 	// links are the broker links the artefact made.
 	links *relLinks
+	// adapter is the artefact's profile adapter, once it exists.
+	adapter *atomic.Pointer[profiledev.Adapter]
+	// bridge is the simulated profile devices on the rig's broker, where a
+	// walk asks for them.
+	bridge *relBridge
 }
 
 // relLinks are the broker links the artefact made, shared by every copy of
@@ -192,6 +203,7 @@ type relLinks struct {
 // counts again until it is connected and handed off afresh.
 type relLink struct {
 	closer
+	r          *relRig
 	up, closed atomic.Bool
 	handing    atomic.Int32
 	subscribed func() bool
@@ -213,6 +225,21 @@ func (l *relLink) Close() {
 	l.closer.Close()
 }
 
+// Publish publishes through the artefact's link, counting what is bound for a
+// simulated device so the rig waits for it to arrive.
+func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	b := l.r.bridge
+	if b == nil || !b.toDevice[topic] {
+		return l.closer.Publish(topic, payload, retain, wait)
+	}
+	b.cmdOut.Add(1)
+	err := l.closer.Publish(topic, payload, retain, wait)
+	if err != nil {
+		b.cmdOut.Add(-1)
+	}
+	return err
+}
+
 const relHouseW = 400
 
 // relHandledReport is how long, in real time, the rig waits for the artefact to
@@ -230,6 +257,14 @@ const relHandledReport = 20 * time.Second
 type relOpt struct {
 	load string
 	sim  func(*simcp.ChargePoint)
+	// cfg, where set, edits the configuration text once the rig has set it
+	// up, files are written beside the configuration file, and profiles has
+	// the rig start the simulated devices of the loads that select a device
+	// profile, bridged onto the rig's broker over the profiles' own topics and
+	// payloads (DEC-MULTI-LOAD-DAY-RUNS-IN-CONTROL-MODE-ON-THE-RELEASE-RIG).
+	cfg      func(string) string
+	files    map[string]string
+	profiles bool
 }
 
 func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *relRig {
@@ -238,7 +273,7 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
 	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
@@ -269,6 +304,9 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 			}
 			cfg = strings.Replace(cfg, at, at+o.load, 1)
 		}
+		if o.cfg != nil {
+			cfg = o.cfg(cfg)
+		}
 	}
 	if tuning != "" {
 		i := strings.Index(cfg, "\n# tuning:")
@@ -288,8 +326,16 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if err := os.WriteFile(r.path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	for _, o := range opts {
+		for name, body := range o.files {
+			if err := os.WriteFile(filepath.Join(filepath.Dir(r.path), name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	r.site = simsite.New(r.vclk)
-	r.site.SetHouse(simsite.Constant(relHouseW))
+	r.house = func(time.Time) float64 { return relHouseW }
+	r.site.SetHouse(func(at time.Time) float64 { return r.house(at) })
 	r.solar = func(time.Time) float64 { return 0 }
 	r.site.SetSolar(func(at time.Time) float64 { return r.solar(at) })
 	r.cp = simcp.New(simcp.Options{URL: "ws://127.0.0.1:" + port + "/ocpp", ID: "wallbox", Clock: r.vclk, MaxA: 32, MinA: 6})
@@ -301,6 +347,11 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	r.site.Register(r.cp)
 	r.cp.Plug(true)
 	r.tap = &relTap{clk: r.vclk}
+	for _, o := range opts {
+		if o.profiles {
+			r.bridge = newRelBridge(r)
+		}
+	}
 
 	wasRun, wasStopped, wasConnect, wasDrv := runClock, stopped, connect, drivers["ocpp-charger"]
 	t.Cleanup(func() { runClock, stopped, connect, drivers["ocpp-charger"] = wasRun, wasStopped, wasConnect, wasDrv })
@@ -311,9 +362,12 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	wasLoop := loopMade
 	t.Cleanup(func() { loopMade = wasLoop })
 	loopMade = func(l *loop.Loop) { r.lp.Store(l) }
+	adapterWas := adapterMade
+	t.Cleanup(func() { adapterMade = adapterWas })
+	adapterMade = func(a *profiledev.Adapter) { r.adapter.Store(a) }
 	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
 		tap := r.tap
-		l := &relLink{}
+		l := &relLink{r: r}
 		on := o.OnConnect
 		o.OnConnect = func() {
 			l.handing.Add(1)
@@ -326,6 +380,10 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 		c, err := wasConnect(o, func(m broker.Message) {
 			tap.add(relEvent{kind: "msg", at: r.vclk.Now(), msg: m})
 			handle(m)
+			if r.bridge != nil && r.bridge.fromDevice[m.Topic] {
+				r.bridge.handled.Add(1)
+				return
+			}
 			tap.mu.Lock()
 			tap.handled++
 			tap.mu.Unlock()
@@ -473,6 +531,9 @@ func (r *relRig) unquiet() []string {
 	if r.writePending() {
 		not = append(not, "the state file has a write pending")
 	}
+	if r.bridge != nil {
+		not = append(not, r.bridge.unquiet(r.adapter.Load())...)
+	}
 	return not
 }
 
@@ -590,8 +651,21 @@ func (r *relRig) advance(d time.Duration) {
 		r.settle()
 		now := r.vclk.Now()
 		r.sample = append(r.sample, relSample{at: now, drawW: r.cp.DrawW(now), gridW: r.site.GridW(),
-			surplusW: r.solar(now) - relHouseW, limitA: r.cp.LimitA(), status: r.cp.Status(), energyWh: r.cp.EnergyWh()})
+			surplusW: r.solar(now) - r.house(now), heaterW: r.heaterDrawW(now), limitA: r.cp.LimitA(), status: r.cp.Status(), energyWh: r.cp.EnergyWh()})
 	}
+}
+
+// heaterDrawW is the draw of the rig's simulated profile device, none where it
+// has no such device.
+func (r *relRig) heaterDrawW(now time.Time) float64 {
+	if r.bridge == nil {
+		return 0
+	}
+	var w float64
+	for _, n := range r.bridge.fleet.Names() {
+		w += r.bridge.fleet.Device(n).DrawW(now)
+	}
+	return w
 }
 
 // control runs the control mode on the file until script returns.
@@ -600,6 +674,13 @@ func (r *relRig) control(script func()) (int, string, *relTap) {
 	r.tap = &relTap{clk: r.vclk}
 	tap := r.tap
 	stopped = script
+	if r.bridge != nil {
+		stopped = func() {
+			r.bridge.up(r)
+			script()
+			r.bridge.on.Store(false)
+		}
+	}
 	var out bytes.Buffer
 	errOut := &safeBuf{}
 	code := run([]string{"run", r.path}, &out, errOut)

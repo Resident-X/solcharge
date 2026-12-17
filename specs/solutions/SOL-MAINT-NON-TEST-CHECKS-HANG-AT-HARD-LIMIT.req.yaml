@@ -1,0 +1,29 @@
+id: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT
+type: deliverable
+category: solution
+title: A hung vet, build or lint check fails by name at the configured hard time limit
+status: active
+version: 1
+text: |
+  Restores PER-MAINTAINER-001.C5 ("a check that hangs fails within the configured hard time limit") for the checks that are not tests. The hard time limit today bounds only the test binaries: a hung vet, build or lint step is stopped by nothing but the CI job's own limit, and the run ends as a timed-out job that names no check. Per DEC-BUILD-TIME-REPORTED-NOT-JUDGED, a check that hangs fails and is named, on every runner and for the daily full run.
+
+  Approach: the checks tool runs each non-test check (the vet and compile checks, the build, the lint run) under a configured hard time limit, passed as a required flag with no default as the test limit is, and configured in the Taskfile next to it. A check still running at the limit is stopped and the round or full run fails, naming the check. The guard that holds the full run's test limit below the daily job limit also holds this limit below the job limits of the workflows that run the round and the full run. The value is a tuning value, sized from the checks' measured times and settled when the solution is built; the limit is called the hard time limit, never the hard limit.
+
+  Placement: extend the checks tool's one command runner, so every non-test check flows through the same limit instead of each applying its own. Tests drive it with a fake slow command in the existing throwaway-module end-to-end test and unit tests on the flags, as the test limit's are.
+
+  Out of scope: the test binaries' limit, the slow tests' speed, and the job limits themselves.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

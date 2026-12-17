@@ -1,0 +1,17 @@
+id: SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE.C1
+type: criterion
+title: A minimum-power allowance on an on/off load is accepted at its on draw and refused elsewhere
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With the configuration given, through what the program accepts or refuses, for an on/off load whose on draw is a configured value:
+  - A demand with a minimum-power allowance equal to the on draw is accepted and the load is held at the on draw inside the demand's window (positive and boundary).
+  - An allowance one configured power step above the on draw is refused with the entry named (near-miss above), and so is one just below it (near-miss below).
+  - A grid-first allowance and a forced run's set power on the same load are judged against the same range.
+  - A continuous load's allowance is accepted and refused over exactly the range it was before (unchanged).
+  Out of scope: the meaning of an allowance on a continuous load and any change to how an on/off load is commissioned.
+links:
+  - target: SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE
+    type: criterion-of

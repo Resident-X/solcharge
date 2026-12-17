@@ -3,11 +3,11 @@ type: deliverable
 category: solution
 title: An unattended two-load day through the released program meets every achievable need and accounts every unit of load-caused import
 status: active
-version: 1
+version: 2
 text: |
   Extends the release rig to a charger and a profile-driven on/off heater and plays an unattended synthetic day through the released program, proving that every achievable deadline is met and that all load-caused import is intended or attributed to its binding constraint, short day in builds and full day slow.
 
-  Beyond the rig, the day needs two pieces of new test support: an adapter that builds the benchmark's multi-load trace (each load's availability, limits, minimum off time and deadline records) from what the rig observes, so the benchmark's achievability verdict is shared rather than copied, and an extension of the single-load accounting day's closing check to cover missed surplus as well as unintended import.
+  Beyond the rig, the day needs two pieces of new test support: an adapter, placed in the scenario runner's package beside the multi-load trace builder and the reader of the persisted deadline records, that builds the benchmark's multi-load trace (each load's availability, limits, minimum off time and deadline records) from what the rig observes, so the benchmark's achievability verdict is shared rather than copied; and, in the single-load accounting day's closing check, the one missing check that every missed-surplus constraint is from the documented set.
 links:
   - target: DEL-MULTI-LOAD.C3
     type: derives-from
@@ -45,6 +45,10 @@ links:
     type: targets
   - target: REQ-INTENDED-IMPORT-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 00f86d76627106a35d0d82a453fa0f7139c04a40c6bf5b39566b4e571788c11b
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-UNATTENDED-DAY.C1
     class: whole-set
