@@ -336,13 +336,6 @@ func importWh(samples []relSample, a, b time.Time) float64 {
 	return integralWh(samples, a, b, func(s relSample) float64 { return math.Max(s.gridW, 0) })
 }
 
-// attributedImportWh is the import the controlled loads together caused over
-// [a, b]: at each moment the lesser of the site's import and their total draw
-// (REQ-IMPORT-CONSERVATION-001.C2).
-func attributedImportWh(samples []relSample, a, b time.Time) float64 {
-	return integralWh(samples, a, b, func(s relSample) float64 { return math.Min(math.Max(s.gridW, 0), s.drawW+s.heaterW) })
-}
-
 // stretch is one stretch of the day between the ledger as persisted at its
 // beginning and at its end.
 type dayWindow struct {
