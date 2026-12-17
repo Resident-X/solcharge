@@ -604,3 +604,29 @@ func TestEveryOnOffDecisionNamesItsBindingInPlainWords(t *testing.T) {
 		t.Fatalf("no decision was judged")
 	}
 }
+
+// DEF-GUARANTEED-DRAW, DEF-FLOOR: a demand whose minimum-power allowance is an
+// on/off load's on draw is accepted by the installation, and the load is held at
+// its on draw inside the demand's window with no surplus at all; the same
+// allowance outside the window holds nothing.
+func TestOnOffAllowanceAtTheOnDrawHoldsTheLoad(t *testing.T) {
+	const onW = 2000 // the synthetic discrete device type's declared on draw
+	for _, c := range []struct {
+		name  string
+		w     rs.Window
+		wantW float64
+	}{
+		{"inside the window", allowanceAllDay(onW, 0), onW},
+		{"outside the window", rs.Window{Days: allDaysList, From: "00:00", Until: "00:01", PowerW: onW}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{OnOff: true, StandingDemands: []rs.Window{c.w}})
+			p := r.Params()
+			r.SetSurplus(0)
+			r.Run(10*time.Minute + p.StartTime + p.MinOff)
+			if r.LevelW() != c.wantW || r.DrawW() != c.wantW {
+				t.Errorf("commanded %v W and drawing %v W, want %v W with no surplus", r.LevelW(), r.DrawW(), c.wantW)
+			}
+		})
+	}
+}
