@@ -153,34 +153,45 @@ func (r *Rig) Second() *Load {
 // Check is the second load held by a commissioning check, commanded only
 // through the commissioning handle, as the check commands it.
 type Check struct {
-	l       *Load
+	r       *Rig
+	name    string
+	check   *safetycheck.Check
 	release func()
 }
 
-// Claim holds the load for a commissioning check, as the installer's check does
+// carName is the name of the first load in the installation.
+const carName = "car"
+
+// Claim holds the second load for a commissioning check, as the installer's check does
 // before it commands it: from then only [Check.Command] commands it, until
 // [Check.Release]. The check's own sweep timing is not part of it: the
 // scenario chooses each command and when.
-func (l *Load) Claim() *Check {
-	release, err := l.r.cpath.Claim(secondName)
+func (l *Load) Claim() *Check { return l.r.claim(secondName, l.check) }
+
+// Claim holds the first load for a commissioning check, as [Load.Claim] does
+// the second.
+func (r *Rig) Claim() *Check { return r.claim(carName, r.st.check) }
+
+func (r *Rig) claim(name string, check *safetycheck.Check) *Check {
+	release, err := r.cpath.Claim(name)
 	if err != nil {
-		l.r.t.Fatal(err)
+		r.t.Fatal(err)
 	}
-	return &Check{l: l, release: release}
+	return &Check{r: r, name: name, check: check, release: release}
 }
 
 // Command passes a level of w watts to the held load through the commissioning
 // handle and the command gate, at the time now.
 func (c *Check) Command(w float64) {
-	r := c.l.r
+	r := c.r
 	snap := r.cpath.Snapshot()
-	p := r.cpath.Pass([]load.Issued{{Load: secondName, Command: load.Command{Kind: load.Level, W: w}}}, snap, nil)[0]
+	p := r.cpath.Pass([]load.Issued{{Load: c.name, Command: load.Command{Kind: load.Level, W: w}}}, snap, nil)[0]
 	if p.Held() {
 		r.t.Fatalf("the gate held the check's command of %v W back (%s)", w, p.Reason())
 	}
 	// The independent safety check is told of the command, as the load now
 	// follows it, so the decisions after it are judged from the right record.
-	c.l.check.Follow(p.Command().Core(snap.Config(secondName).Levels()), r.clk.Now())
+	c.check.Follow(p.Command().Core(snap.Config(c.name).Levels()), r.clk.Now())
 }
 
 // Release ends the check, handing the load back to control.

@@ -7,6 +7,10 @@ import (
 	rs "github.com/Resident-X/solcharge/internal/reqscenario"
 )
 
+// claimer is a load a commissioning check can hold: the rig for the first, the
+// second's own handle.
+type claimer interface{ Claim() *rs.Check }
+
 // side is one of the two loads as a case sees it: the first through the rig,
 // the second through its own handle.
 type side interface {
@@ -14,6 +18,7 @@ type side interface {
 	LevelW() float64
 	Changes() []rs.Delivery
 	Params() rs.Params
+	claimer
 }
 
 // pair is the two-load rig with one load ranked ahead (other) and the other
@@ -253,13 +258,13 @@ const checkW = 3000
 // and the check commands it to checkW at lift after the step (never when lift
 // is negative). It returns when, after the step, the check changed it (0 if
 // never) and the first load started.
-func checkedRun(t *testing.T, lift time.Duration) (checkChange, obsStart time.Duration) {
+func checkedRun(t *testing.T, mirrored bool, lift time.Duration) (checkChange, obsStart time.Duration) {
 	t.Helper()
-	pr := newPair(t, false)
+	pr := newPair(t, mirrored)
 	r, p, q := pr.r, pr.obs.Params(), pr.other.Params()
 	r.SetSurplus(q.MaxW + 1000)
 	r.Run(10 * time.Minute)
-	chk := r.Second().Claim()
+	chk := pr.other.Claim()
 	t.Cleanup(chk.Release)
 	r.SetSurplus(q.MaxW + p.FloorW + 400)
 	t0 := r.Elapsed()
@@ -312,27 +317,30 @@ func checkCases(r time.Duration, after bool) []checkCase {
 // check that changes nothing leaves the start as soon as the run allows
 // (near-miss). The check's command is sent between two control decisions.
 func TestAReadingALoadUnderCheckWasMidChangeAtStartsNoLoad(t *testing.T) {
-	pr := newPair(t, false)
-	resp := pr.other.Params().ResponseTime
-	startTime := pr.obs.Params().StartTime
-	p := pr.obs.Params()
-	for _, c := range checkCases(40*time.Second, true) {
-		t.Run(c.name, func(t *testing.T) {
-			change, start := checkedRun(t, c.end-resp)
-			if got := clearAfter(change, resp); got != c.clear {
-				t.Fatalf("the case is mis-set: the first reading after the end of the response time is %v, want %v", got, c.clear)
-			}
-			if want := c.clear + startTime; start != want {
-				t.Errorf("the first load started at %v, want %v: the first reading after the check's change at %v plus its response time %v (%v) plus the start time %v", start, want, change, resp, c.clear, startTime)
+	for _, mirrored := range []bool{false, true} {
+		who := map[bool]string{false: "the second checked, the first starting", true: "the first checked, the second starting"}[mirrored]
+		pr := newPair(t, mirrored)
+		resp := pr.other.Params().ResponseTime
+		p := pr.obs.Params()
+		startTime := p.StartTime
+		for _, c := range checkCases(40*time.Second, true) {
+			t.Run(who+"/"+c.name, func(t *testing.T) {
+				change, start := checkedRun(t, mirrored, c.end-resp)
+				if got := clearAfter(change, resp); got != c.clear {
+					t.Fatalf("the case is mis-set: the first reading after the end of the response time is %v, want %v", got, c.clear)
+				}
+				if want := c.clear + startTime; start != want {
+					t.Errorf("the load behind started at %v, want %v: the first reading after the check's change at %v plus its response time %v (%v) plus the start time %v", start, want, change, resp, c.clear, startTime)
+				}
+			})
+		}
+		t.Run(who+"/near-miss: the check changed nothing", func(t *testing.T) {
+			_, start := checkedRun(t, mirrored, -1)
+			if want := control + measured(p.RiseEvidence(p.FloorW+400)) + startTime; start != want {
+				t.Errorf("the load behind started at %v, want %v: the time it starts with nothing mid-change", start, want)
 			}
 		})
 	}
-	t.Run("near-miss: the check changed nothing", func(t *testing.T) {
-		_, start := checkedRun(t, -1)
-		if want := control + measured(p.RiseEvidence(p.FloorW+400)) + startTime; start != want {
-			t.Errorf("the first load started at %v, want %v: the time it starts with nothing mid-change", start, want)
-		}
-	})
 }
 
 // checkedRaise is raiseRun's shape with the second load held by a commissioning
@@ -340,13 +348,13 @@ func TestAReadingALoadUnderCheckWasMidChangeAtStartsNoLoad(t *testing.T) {
 // it can be raised, and the check lowers the second to checkW at lift after
 // the step (never when lift is negative). It returns when, after the step, the
 // check changed the second (0 if never) and the first load was first commanded.
-func checkedRaise(t *testing.T, lift time.Duration) (checkChange, obsRaise time.Duration) {
+func checkedRaise(t *testing.T, mirrored bool, lift time.Duration) (checkChange, obsRaise time.Duration) {
 	t.Helper()
-	pr := newPair(t, false)
+	pr := newPair(t, mirrored)
 	r, p, q := pr.r, pr.obs.Params(), pr.other.Params()
 	r.SetSurplus(q.MaxW + p.FloorW + 400)
 	r.Run(10 * time.Minute)
-	chk := r.Second().Claim()
+	chk := pr.other.Claim()
 	t.Cleanup(chk.Release)
 	r.SetSurplus(q.MaxW + p.FloorW + 400 + raiseW)
 	t0 := r.Elapsed()
@@ -371,21 +379,24 @@ func checkedRaise(t *testing.T, lift time.Duration) (checkChange, obsRaise time.
 // control step later clears (boundary); a check that changes nothing leaves
 // the raise where it was (near-miss).
 func TestAReadingALoadUnderCheckWasMidChangeAtRaisesNoLoad(t *testing.T) {
-	pr := newPair(t, false)
-	resp := pr.other.Params().ResponseTime
-	evidence := measured(pr.obs.Params().RiseEvidence(raiseW))
-	for _, c := range checkCases(30*time.Second, false) {
-		t.Run(c.name, func(t *testing.T) {
-			change, raise := checkedRaise(t, c.end-resp)
-			if want := c.clear + evidence; raise != want {
-				t.Errorf("the first load was first raised at %v, want %v: the first reading after the check's change at %v plus its response time %v (%v) plus the %v the raise waits", raise, want, change, resp, c.clear, evidence)
+	for _, mirrored := range []bool{false, true} {
+		who := map[bool]string{false: "the second checked, the first raised", true: "the first checked, the second raised"}[mirrored]
+		pr := newPair(t, mirrored)
+		resp := pr.other.Params().ResponseTime
+		evidence := measured(pr.obs.Params().RiseEvidence(raiseW))
+		for _, c := range checkCases(30*time.Second, false) {
+			t.Run(who+"/"+c.name, func(t *testing.T) {
+				change, raise := checkedRaise(t, mirrored, c.end-resp)
+				if want := c.clear + evidence; raise != want {
+					t.Errorf("the load behind was first raised at %v, want %v: the first reading after the check's change at %v plus its response time %v (%v) plus the %v the raise waits", raise, want, change, resp, c.clear, evidence)
+				}
+			})
+		}
+		t.Run(who+"/near-miss: the check changed nothing", func(t *testing.T) {
+			_, raise := checkedRaise(t, mirrored, -1)
+			if want := control + evidence; raise != want {
+				t.Errorf("the load behind was raised at %v, want %v: nothing mid-change to wait for", raise, want)
 			}
 		})
 	}
-	t.Run("near-miss: the check changed nothing", func(t *testing.T) {
-		_, raise := checkedRaise(t, -1)
-		if want := control + evidence; raise != want {
-			t.Errorf("the first load was raised at %v, want %v: nothing mid-change to wait for", raise, want)
-		}
-	})
 }
