@@ -227,6 +227,12 @@ func New(o Options) *Loop {
 	return l
 }
 
+// WritePending reports whether state handed to the state file's writer is not
+// yet written ([state.Writer.Pending]); false where the loop keeps no state
+// file. It is a count-only view for a test that moves a virtual clock
+// (PER-MAINTAINER-001.C2); it changes nothing the loop does.
+func (l *Loop) WritePending() bool { return l.saver != nil && l.saver.Pending() }
+
 // Bound is the decision bound the loop decides within: the load interface's
 // own ([load.Interface.DecisionBound]).
 func (l *Loop) Bound() time.Duration { return l.bound }

@@ -5,12 +5,17 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/realdays"
+	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // relPlays is the configured number of plays of the short day, each in its own
@@ -216,6 +221,135 @@ func TestReleaseRigAdvancesAtOnceWithNoFrameInTransit(t *testing.T) {
 	}
 }
 
+// PER-MAINTAINER-001.C2: a broker link the artefact made counts as in transit
+// until a connection of it is established and handed off, and the rig's
+// report names that count; a link the artefact closed is not waited for.
+func TestReleaseRigCountsABrokerLinkUntilItIsConnected(t *testing.T) {
+	r := newRelRig(t, shortDay().tuning, shortDay().start)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Fatalf("a rig with nothing made is not quiet: %v", got)
+	}
+	l := &relLink{}
+	r.links.all = append(r.links.all, l)
+	if got := r.unquiet(); len(got) != 1 || !strings.Contains(got[0], "broker link") {
+		t.Errorf("a broker link not yet connected is named %v, want the broker link alone", got)
+	}
+	l.up.Store(true)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Errorf("a connected broker link is still counted: %v", got)
+	}
+	never := &relLink{}
+	never.closed.Store(true)
+	r.links.all = append(r.links.all, never)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Errorf("a broker link the artefact closed before it connected is still counted: %v", got)
+	}
+	// A link lost after it was handed off counts again until a connection of
+	// it is established and handed off afresh.
+	var subscribed atomic.Bool
+	l.subscribed = subscribed.Load
+	if got := r.unquiet(); len(got) != 1 || !strings.Contains(got[0], "broker link") {
+		t.Errorf("a broker link that was lost is named %v, want the broker link alone", got)
+	}
+	subscribed.Store(true)
+	l.handing.Add(1)
+	if got := r.unquiet(); len(got) != 1 || !strings.Contains(got[0], "broker link") {
+		t.Errorf("a broker link being handed off its new connection is named %v, want the broker link alone", got)
+	}
+	l.handing.Add(-1)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Errorf("a broker link connected again is still counted: %v", got)
+	}
+}
+
+// PER-MAINTAINER-001.C2: a link the charge point has dropped counts as in
+// transit while the driver's side of it is still up, and the rig's report
+// names that count; once the driver's side ends too, it is quiet.
+func TestReleaseRigCountsALinkUntilItHasEndedAtTheDriver(t *testing.T) {
+	r := newRelRig(t, shortDay().tuning, shortDay().start)
+	if r.cp.Connected() {
+		t.Fatal("the charge point's side of the link is up before the rig dialled")
+	}
+	d := &endingDriver{}
+	d.up.Store(true)
+	r.drv = &tapped{in: d, tap: func() *relTap { return r.tap }}
+	if got := r.unquiet(); len(got) != 1 || !strings.Contains(got[0], "not yet ended at the driver") {
+		t.Errorf("a link down at the charge point and up at the driver is named %v, want the ending link alone", got)
+	}
+	d.up.Store(false)
+	if got := r.unquiet(); len(got) != 0 {
+		t.Errorf("a link ended at both sides is still counted: %v", got)
+	}
+}
+
+// endingDriver is a driver whose side of its link is up or down as set, with
+// nothing sent or under way on it.
+type endingDriver struct {
+	load.Binding
+	up atomic.Bool
+}
+
+func (d *endingDriver) Send(load.Passed) error { return nil }
+func (d *endingDriver) Report() load.Report    { return load.Report{} }
+func (d *endingDriver) LinkSent() (sent int, pending, up bool) {
+	return 0, false, d.up.Load()
+}
+func (d *endingDriver) Traffic() (in, out, busy int, queued bool) { return 0, 0, 0, false }
+
+// PER-MAINTAINER-001.C2: content the artefact's control loop handed to the
+// state file counts as in transit while its write is still under way, and the
+// rig's report names that count; once the write is done the rig settles.
+func TestReleaseRigCountsAStateWriteUntilItIsWritten(t *testing.T) {
+	r := newRelRig(t, shortDay().tuning, shortDay().start)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var first sync.Once
+	was := stateWrite
+	t.Cleanup(func() { stateWrite = was })
+	stateWrite = func(dir string, f state.File) error {
+		first.Do(func() {
+			close(entered)
+			<-release
+		})
+		return state.Write(dir, f)
+	}
+	var held, after []string
+	var heldSeen bool
+	code, log, _ := r.control(func() {
+		defer func() {
+			select {
+			case <-release:
+			default:
+				close(release)
+			}
+		}()
+		// The deadline only reports a failure: the look is taken once the
+		// write is under way, whenever that is.
+		select {
+		case <-entered:
+		case <-time.After(20 * time.Second):
+			t.Error("the control loop never wrote the state file")
+			return
+		}
+		heldSeen = true
+		held = r.unquiet()
+		close(release)
+		r.settle()
+		after = r.unquiet()
+	})
+	if code != exitOK {
+		t.Fatalf("the control mode exited %d:\n%s", code, log)
+	}
+	if !heldSeen {
+		return
+	}
+	if !slices.ContainsFunc(held, func(s string) bool { return strings.Contains(s, "state file has a write pending") }) {
+		t.Errorf("a state write under way is not named: %v", held)
+	}
+	if len(after) != 0 {
+		t.Errorf("the rig is not quiet once the state write is done: %v", after)
+	}
+}
+
 // PER-MAINTAINER-001.C2: a link dropped with a frame held in transit leaves
 // nothing that can still land, so the rig counts as quiet and the clock is
 // not held for ever.
@@ -230,20 +364,34 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	}
 	r.step = 2 * time.Second
 	var heldNotQuiet, droppedQuiet bool
+	var notQuiet, heldWhy []string
+	namesHeldFrame := func(why []string) bool {
+		return slices.ContainsFunc(why, func(s string) bool {
+			return strings.Contains(s, "has not landed at the charge point") || strings.Contains(s, "awaits the answer to")
+		})
+	}
 	code, log, _ := r.control(func() {
 		r.advance(40 * time.Second)
 		r.cp.HoldFrames(true)
+		// The charge point stays down once its link drops: a redial would
+		// open a new link whose frames are held too, so the rig would be quiet
+		// only for the moment between the drop and the redial. Set before the
+		// advance starts, so its goroutine reads it without a race.
+		r.dial = false
 		done := make(chan struct{})
 		go func() { r.advance(120 * time.Second); close(done) }()
-		for end := time.Now().Add(20 * time.Second); r.quiet() && time.Now().Before(end); {
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+			heldWhy = r.unquiet()
+			if namesHeldFrame(heldWhy) {
+				break
+			}
 			time.Sleep(time.Millisecond)
 		}
-		heldNotQuiet = !r.quiet()
+		heldNotQuiet = len(heldWhy) > 0
 		r.cp.DropLink()
-		// The charge point may reconnect and send afresh, so quiet is looked
-		// for from the moment of the drop rather than at a later one.
 		for end := time.Now().Add(10 * time.Second); !droppedQuiet && time.Now().Before(end); {
-			droppedQuiet = r.quiet()
+			notQuiet = r.unquiet()
+			droppedQuiet = len(notQuiet) == 0
 			// Yield between looks: a spin starves the goroutines whose
 			// progress makes the rig quiet on a runner with few cores.
 			runtime.Gosched()
@@ -261,7 +409,12 @@ func TestReleaseRigIsQuietOnceTheLinkDropsWithAFrameHeld(t *testing.T) {
 	if !heldNotQuiet {
 		t.Error("the rig was quiet with a frame held in transit")
 	}
+	// Not quiet for any reason would pass on a state write or a broker link
+	// still connecting: the held frame itself must be what is counted.
+	if !namesHeldFrame(heldWhy) {
+		t.Errorf("the held frame is not what keeps the rig busy: %v", heldWhy)
+	}
 	if !droppedQuiet {
-		t.Error("the rig stayed not quiet after the link dropped with a frame held")
+		t.Errorf("the rig stayed not quiet after the link dropped with a frame held: %s", strings.Join(notQuiet, "; "))
 	}
 }

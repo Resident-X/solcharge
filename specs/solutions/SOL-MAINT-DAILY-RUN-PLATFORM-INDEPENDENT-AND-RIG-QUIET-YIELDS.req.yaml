@@ -2,7 +2,7 @@ id: SOL-MAINT-DAILY-RUN-PLATFORM-INDEPENDENT-AND-RIG-QUIET-YIELDS
 type: deliverable
 category: solution
 title: The synthetic day's golden recording agrees across platforms, and the rig's quiet probe yields so it settles on a small runner
-status: active
+status: deprecated
 version: 1
 text: |
   Make the synthetic day's golden comparison agree across platforms, and make the rig's quiet probe yield, so the full and fast runs pass on linux/amd64 as well as darwin/arm64. Found when the daily full run and the main fast run failed on linux/amd64: the golden recording was made on arm64, where fused multiply-add changes the last digits of the energy totals, and the comparison was exact; and the rig-quiet test spun on its quiet probe without yielding, starving the goroutines whose progress makes the rig quiet on a few-core runner. The comparison now accepts energy totals within a stated 1e-6 Wh and every other field exactly; the probe yields between looks. No other assertion or tolerance is weakened.
@@ -13,3 +13,5 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+attributes:
+  deprecation_reason: Its quiet-probe fix did not hold on linux/amd64 (the probe failed again after it merged); SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX takes over both halves of its criterion, the golden-recording agreement and the quiet probe, under one repetition bar.

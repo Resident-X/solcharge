@@ -1,0 +1,12 @@
+id: SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C1
+type: criterion
+title: A reading that arrives out of receipt order within the configured window is recorded in its place
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A reading received earlier than a line already queued, and reaching the recorder within the configured reorder window, is recorded and replayed in order of receipt, not dropped; one later than the window is dropped, counted and reported once; the boundary at the window behaves as the configuration states. Recording never delays a decision, and the recorded file keeps receive times non-decreasing.
+links:
+  - target: SOL-MAINT-RECORDER-KEEPS-RACING-READINGS
+    type: criterion-of

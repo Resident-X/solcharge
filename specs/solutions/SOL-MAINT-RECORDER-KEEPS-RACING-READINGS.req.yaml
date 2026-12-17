@@ -1,0 +1,21 @@
+id: SOL-MAINT-RECORDER-KEEPS-RACING-READINGS
+type: deliverable
+category: solution
+title: A recording keeps a reading that arrives slightly out of receipt order
+status: active
+version: 1
+text: |
+  A recording keeps a reading that races another rather than dropping it. Today the recorder writes lines strictly in order of receipt and drops any reading received earlier than the last line it queued ("a reading arrived out of order of receipt"), counting the drop. On a site, a load's draw reading received a fraction of a millisecond before a grid reading, but reaching the recorder after that grid line was queued, is lost; a replay then holds the load at its previous draw until its next report, often many seconds later and usually at the moment the load changed. This was found while fixing the live simulation's recording test, which failed when exactly this drop removed the only draw line inside its wait.
+
+  Settled with the owner (2026-12-17): the recorder holds lines for a short configured window and writes them sorted by time of receipt, so a reading that arrives late by less than the window is recorded in its place; only a reading later than the window is dropped, and that drop stays counted and reported once. The window is a tuning value in configuration (on the order of 100 ms), never a requirement constant. Recording never delays a decision (the loop's observe hook stays non-blocking), lines are still written in receipt order within a day, and the reader still refuses receive times that go backwards.
+
+  Proof through the outside of the behaviour: readings fed through the recorder's public observe path with injected receive times, read back with the existing reader and replayed: a reading late by less than the window is recorded and replayed in receipt order (positive), one late by more than the window is dropped and counted (near-miss), and one late by exactly the window (boundary) behaves as the configuration states.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-SITE-RECORDER-001.C2
+    type: targets
