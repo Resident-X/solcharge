@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: demonstration
 text: |
-  On the first hosted pull-request check round after this merges, every package the round re-runs rather than takes from the test cache is one whose tests read a file that pull request changed, list a directory holding one, or depend on a changed Go package; this is shown from the round's per-package output against the pull request's diff, with the round's reported cached count and build and suite times recorded beside the 2026-12-17 baseline (9 of 47 packages cached, build 2m10s, suite 4m46s). A re-run with another cause is a finding filed in the maintenance lane. Out of scope: whether the times meet their targets; the daily full run, which re-runs every test by design.
+  On the first hosted pull-request check round after a push to main has saved a toolchain cache of the new shape, every package the round re-runs rather than takes from the test cache is one whose tests read a file that pull request changed, list a directory holding one, or depend on a changed Go package; this is shown from the round's line naming each package it ran rather than took from the cache, against the pull request's diff, with the round's reported cached count and build and suite times recorded beside the 2026-12-17 baseline (9 of 47 packages cached, build 2m10s, suite 4m46s). A re-run with another cause is a finding filed in the maintenance lane. Out of scope: whether the times meet their targets; the daily full run, which re-runs every test by design.
 links:
   - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
     type: criterion-of
