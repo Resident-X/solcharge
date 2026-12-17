@@ -4,7 +4,7 @@
 // same tasks.
 //
 //	checks round -build-target <duration> -suite-target <duration> -test-target <duration> -test-timeout <duration>
-//	checks full
+//	checks full -test-timeout <duration>
 //	checks daily -workflow <workflow file>
 //	checks repo-settings apply -confirm <owner/name> -recency <duration>
 //	checks repo-settings check
