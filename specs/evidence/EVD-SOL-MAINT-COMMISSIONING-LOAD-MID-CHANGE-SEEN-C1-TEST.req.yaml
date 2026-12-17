@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T14:51:33.272412Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_other_load_mid_change_test.go::TestAReadingALoadUnderCheckWasMidChangeAtStartsNoLoad,TestAReadingALoadUnderCheckWasMidChangeAtRaisesNoLoad
+    - internal/load/claim_test.go::TestGateHandsTheControlPathEachCheckedCommandOnce
+    - internal/loop/commissioning_fold_test.go::TestSeveralCheckCommandsBetweenDecisionsAreHeldInTheOrderSent
+  artifact_version: 52ed9fcaafb457fcbcb02242dc6e3d62a4afc44a
+attested_by: crun-e77d4c89be939811
+links:
+  - target: SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN.C1
+    type: satisfies

@@ -380,6 +380,12 @@ type Interface struct {
 	gate []gateState
 	// claimed is, for each load, whether a commissioning check holds it; under mu.
 	claimed []bool
+	// checked holds, for each load, the commands the commissioning handle
+	// delivered since the control path last read the snapshot, and draining
+	// whether a control path reads it at all (nothing is kept while none does);
+	// both under mu.
+	checked  [][]Checked
+	draining bool
 
 	// learned are, by load, the on draws the control loop has learned for
 	// on/off loads, which the decision core and this gate both read the
@@ -518,6 +524,7 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 	}
 	f.gate = make([]gateState, len(f.drv))
 	f.claimed = make([]bool, len(f.drv))
+	f.checked = make([][]Checked, len(f.drv))
 	return Paths{Control: &Path{Interface: f}, Commissioning: &Path{Interface: f, commissioning: true}}, nil
 }
 
@@ -611,6 +618,64 @@ type Snapshot struct {
 	// and threshold the standing policy's battery threshold.
 	battery, soc site.Reading
 	threshold    site.Threshold
+	// checked is, for each load, the commands the commissioning check
+	// delivered since the control path last read a snapshot, up to this one's
+	// time ([Path.Snapshot]).
+	checked [][]Checked
+}
+
+// Checked is a command the commissioning check's handle delivered to a load,
+// with the time it was sent, as the gate passed it: the command in force the
+// control path has not yet seen
+// (REQ-NO-OVERSTATED-SURPLUS-001.C2, DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM).
+type Checked struct {
+	Command Command
+	At      time.Time
+}
+
+// Snapshot is the interface's snapshot ([Interface.Snapshot]); read through the
+// control path it also carries, and clears from the gate, each command the
+// commissioning check delivered since the control path last read one, so the
+// control path folds every one into the load's held state exactly once. The
+// commissioning handle's own reads take nothing.
+func (h *Path) Snapshot() Snapshot {
+	s := h.Interface.Snapshot()
+	if h.commissioning {
+		return s
+	}
+	f := h.Interface
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.draining = true
+	for i := range f.checked {
+		n := 0
+		for n < len(f.checked[i]) && !f.checked[i][n].At.After(s.at) {
+			n++
+		}
+		if n == 0 {
+			continue
+		}
+		if s.checked == nil {
+			s.checked = make([][]Checked, len(f.checked))
+		}
+		s.checked[i] = append([]Checked(nil), f.checked[i][:n]...)
+		f.checked[i] = append([]Checked(nil), f.checked[i][n:]...)
+	}
+	return s
+}
+
+// Checked is the commands the commissioning check delivered to the named load
+// before the snapshot's time that the control path has not read before, in the
+// order sent.
+func (s Snapshot) Checked(name string) []Checked {
+	if s.by == nil || s.checked == nil {
+		return nil
+	}
+	i, ok := s.by.byKey[name]
+	if !ok {
+		return nil
+	}
+	return s.checked[i]
 }
 
 // Snapshot reads every load's report and the site's measurements once, at the

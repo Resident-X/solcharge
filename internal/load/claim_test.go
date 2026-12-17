@@ -82,3 +82,47 @@ func TestReplaceRefusals(t *testing.T) {
 		t.Errorf("the same configuration is refused: %v", err)
 	}
 }
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C2, DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM:
+// the gate keeps every command the checking handle delivers, with its send time,
+// until the control path reads a snapshot, which hands them over in the order
+// sent and clears them: none is lost between two reads, none is given twice,
+// and the checking handle's own reads take nothing.
+func TestGateHandsTheControlPathEachCheckedCommandOnce(t *testing.T) {
+	m := loadtest.New(report(0, t0))
+	f := gate(t, installation(t, "ocpp-charger", "40", "5000"), m)
+	measure(t, f, grid(-4000, t0))
+	// No control path has read a snapshot yet: nothing is kept for one.
+	if _, err := f.Commissioning.Claim("car"); err != nil {
+		t.Fatal(err)
+	}
+	passOne(t, f, m, commissioning, level(floorW), grid(-4000, t0), nil, t0)
+	if got := f.Control.Snapshot().Checked("car"); len(got) != 0 {
+		t.Fatalf("a command sent before any control read was kept: %+v", got)
+	}
+	// With a control path reading, each command is kept with its send time.
+	t1, t2, t3 := t0.Add(2*time.Second), t0.Add(4*time.Second), t0.Add(6*time.Second)
+	m.Set(func(r *load.Report) { *r = report(floorW, t1) })
+	passOne(t, f, m, commissioning, level(floorW), grid(-4000, t1), nil, t1)
+	m.Set(func(r *load.Report) { *r = report(floorW, t2) })
+	passOne(t, f, m, commissioning, level(0), grid(-4000, t2), nil, t2)
+	clockAt(t, f, t3)
+	// The checking handle's own read hands over nothing and takes nothing.
+	if got := f.Commissioning.Snapshot().Checked("car"); len(got) != 0 {
+		t.Errorf("the checking handle's snapshot carried %+v", got)
+	}
+	got := f.Control.Snapshot().Checked("car")
+	if len(got) != 2 || got[0].At != t1 || got[0].Command.W != floorW || got[1].At != t2 || got[1].Command.W != 0 {
+		t.Fatalf("the control path read %+v, want both commands in order at %v and %v", got, t1, t2)
+	}
+	// Read once: the next read has none, and the one after a further command has
+	// that command alone.
+	if again := f.Control.Snapshot().Checked("car"); len(again) != 0 {
+		t.Errorf("the commands were handed over twice: %+v", again)
+	}
+	m.Set(func(r *load.Report) { *r = report(0, t3) })
+	passOne(t, f, m, commissioning, level(floorW), grid(-4000, t3), nil, t3)
+	if next := f.Control.Snapshot().Checked("car"); len(next) != 1 || next[0].At != t3 {
+		t.Errorf("the next read carried %+v, want the one command sent at %v", next, t3)
+	}
+}

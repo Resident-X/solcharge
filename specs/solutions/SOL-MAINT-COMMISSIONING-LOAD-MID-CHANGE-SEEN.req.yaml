@@ -3,11 +3,17 @@ type: deliverable
 category: solution
 title: A load under a commissioning check is mid-change to the other loads' decisions
 status: active
-version: 1
+version: 2
 text: |
   Restores, in the running program, that a load under a commissioning check counts as mid-change to the other loads' decisions. The check's commands never reach the control loop's held state for that load, so the other loads never see it mid-change and could raise on a site reading taken during its change. Found 2026-12-17 while wiring the other loads' state into each decision; the wiring leaf left it out of scope.
 
   The work: make the commissioning check's commands visible, through the same input the other loads already receive, with no new rule. Proof through the whole program on the two-load rig in virtual time with one load under a check.
+
+  Placement (settled): extend the existing seams, no new rule. The command gate keeps each command the commissioning handle delivers, with its send time, per load, until the control path reads it. The control snapshot carries them. When the loop builds its per-load state at the start of a tick, it folds each such command, in order and at its send time, into that load's held state through the existing write-back for a command in force, before the other loads' view and the allocation read it. The existing mid-change judgement then covers the check's changes with no second rule. Rejected: a callback from the gate into the loop (inverts the two lock orders), reading the gate's command in force at tick time (loses the change time, so the response-time boundary is wrong), and a separate record used only for the other loads (two records of one load's command in force).
+
+  Intended consequence: after the check ends, the checked load resumes from the command actually in force, not its pre-check command, so its own next raise waits for it to be seen following its last change.
+
+  Test entry: the rig gains one verb that claims the second load through the commissioning handle, passes commands the scenario chooses (in watts) through it, and releases it; the check's own sweep timing is out of scope. The positive case must fail with the fold removed.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -23,3 +29,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: db833019333f863637fb9d65a483c5b4e1b884c41a54f0f835d88f2360d7519b
+  gating_profile: ""
