@@ -21,7 +21,7 @@ proposal the maintainer accepts: the maintainer sees every proposal before Part 
 2. **Check it can be judged.** A problem needs what is needed to reproduce it; a request or a question needs the goal.
    If the goal or the reproduction is missing and you cannot tell what is meant, the outcome is **needs information**: write
    one specific question that names the missing thing (never "please give more details"), propose label
-   `needs information`, leave the report open, and go to B2 (comment and label only).
+   `needs information`, leave the report open, write the proposal (step 10), then go to B2 (comment and label only).
 3. **Strip the site.** Rewrite the goal in general terms. Addresses, hostnames, serial numbers, credentials and the
    reporter's name never go into the graph, a commit or a comment.
 4. **Do the homework in the graph first.** From the area, run `./engine/staircase query "<the goal in plain words>"
@@ -31,7 +31,7 @@ proposal the maintainer accepts: the maintainer sees every proposal before Part 
    and what it does). If the report is a defect in that covered behaviour, go to step 7 instead.
 6. **Question?** Answer it from the graph, `docs/` and the README in plain words. Outcome **already covered**
    when the answer is "it does this already, here is how", otherwise **accepted** only if the question exposes a
-   missing or wrong requirement (then continue as a request). Propose the answer as the closing comment and go to B2.
+   missing or wrong requirement (then continue as a request). Propose the answer as the closing comment, write the proposal (step 10), then go to B2.
 7. **Judge the value** with these four questions. Each is a pass condition: any "no" means **declined**, with the
    reason.
    - Does the need serve a persona and the roadmap's direction (`./engine/staircase show` the personas and roadmap)?
