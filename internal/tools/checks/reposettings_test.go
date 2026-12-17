@@ -325,13 +325,14 @@ func TestApplySettingsNeedsTheOwnersConfirmation(t *testing.T) {
 // recency, executed its steps and ended in success or failure. A run whose job reports a
 // failure with no step run (the platform refused it), a cancelled or timed-out run, a run
 // still going, and an older run do not count. At the recency limit the run counts; one
-// second past it, it does not.
+// second past it, it does not; a run that started now counts, and one that started after now,
+// by a second or more, does not. Jobs that cannot be read are a refusal, never a pass.
 func TestApplySettingsRefusesUnlessTheLatestRunExecuted(t *testing.T) {
 	cases := []struct {
 		name    string
 		runs    string
 		jobs    string
-		fail    error
+		fail    error // the error reading the runs gives, or, when the runs are given, their jobs
 		applies bool
 		says    string
 	}{
@@ -351,13 +352,21 @@ func TestApplySettingsRefusesUnlessTheLatestRunExecuted(t *testing.T) {
 		{"no run yet", "[]", "", nil, false, "no hosted run yet"},
 		{"runs unreadable", "", "", errors.New("HTTP 502\nmore"), false, "cannot read the runs"},
 		{"runs not readable JSON", "<html>", "", nil, false, "cannot read the runs"},
+		{"started now", runList(now, "completed", "success"), jobList("success", "success"), nil, true, ""},
+		{"started one second after now", runList(now.Add(time.Second), "completed", "success"), jobList("success", "success"), nil, false, "after now"},
+		{"started a day after now", runList(now.Add(24*time.Hour), "completed", "success"), jobList("success", "success"), nil, false, "after now"},
+		{"jobs unreadable", runList(now.Add(-time.Hour), "completed", "success"), jobList("success", "success"), errors.New("HTTP 502\nmore"), false, "cannot read the jobs"},
+		{"jobs not readable JSON", runList(now.Add(-time.Hour), "completed", "success"), "<html>", nil, false, "cannot read the jobs"},
 		{"no job of the required check", runList(now.Add(-time.Hour), "completed", "success"), `{"jobs":[{"name":"other","conclusion":"success","steps":[{"conclusion":"success"}]}]}`, nil, false, "has no job"},
 	}
 	for _, c := range cases {
 		p := before()
 		p.runs, p.jobs = c.runs, c.jobs
-		if c.fail != nil {
+		switch {
+		case c.fail != nil && c.runs == "":
 			p.fail["run list"] = c.fail
+		case c.fail != nil:
+			p.fail["run view"] = c.fail
 		}
 		gh := &fakeGh{platform: p}
 		lines, ok := ApplySettings(gh.run, declaredSettings, declaredSettings.Repo, RunGuard{now, recency})
@@ -374,12 +383,41 @@ func TestApplySettingsRefusesUnlessTheLatestRunExecuted(t *testing.T) {
 	}
 }
 
+// DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC, PER-MAINTAINER-001.C6: an apply whose read-back
+// cannot read the ruleset by its id, gets a ruleset with no rules, cannot read the rules in
+// force on main, or gets a repository answer with no topics does not report success: its
+// read-back is unknown, never a pass.
+func TestApplySettingsNeverPassesOnAnUnreadableReadBack(t *testing.T) {
+	repo := maps.Clone(applied(t).repo)
+	delete(repo, "topics")
+	noTopics, _ := json.Marshal(repo)
+	cases := []struct {
+		name   string
+		change func(p *fakePlatform)
+	}{
+		{"the ruleset unreadable by its id", func(p *fakePlatform) { p.fail["/rulesets/1"] = errors.New("HTTP 500") }},
+		{"the ruleset answer with no rules", func(p *fakePlatform) { p.raw["/rulesets/1"] = `{"enforcement":"active","target":"branch"}` }},
+		{"rules on main not readable JSON", func(p *fakePlatform) { p.raw["/rules/branches/main"] = "<html>" }},
+		{"the repository answer with no topics", func(p *fakePlatform) { p.raw[""] = string(noTopics) }},
+	}
+	for _, c := range cases {
+		p := before()
+		c.change(p)
+		lines, ok := ApplySettings((&fakeGh{platform: p}).run, declaredSettings, declaredSettings.Repo, RunGuard{now, recency})
+		if ok || !slices.Contains(lines, "unknown") {
+			t.Errorf("%s: applied %v: %q, want an unknown read-back that is not a pass", c.name, ok, lines)
+		}
+	}
+}
+
 // DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC, PER-MAINTAINER-001.C6, DEC-MERGE-COMMITS-ONLY,
 // REQ-USER-REPORT-001.C3: the read-back's first line is its verdict, match, differs or
 // unknown; each setting that differs follows in plain terms with its expected and actual
 // value, including drift in the ruleset and any other ruleset or branch protection that adds
-// a requirement on main. An answer it cannot read is unknown, never a pass, and only a
-// not-found answer from a status-only setting is read as off.
+// a requirement on main, and a rule parameter the declared set does not hold that is set (on,
+// a number other than zero, text or a list), while one left at off or zero matches. An answer
+// it cannot read is unknown, never a pass, and only a not-found answer from a status-only
+// setting is read as off.
 func TestCheckSettingsVerdicts(t *testing.T) {
 	ruleset := func(p *fakePlatform) map[string]any { return p.rulesets[1] }
 	rule := func(p *fakePlatform, kind string) map[string]any {
@@ -443,6 +481,11 @@ func TestCheckSettingsVerdicts(t *testing.T) {
 		{"a parameter the declared set does not hold, set", func(p *fakePlatform) { rule(p, "pull_request")["required_reviewers"] = []any{"x"} }, "differs",
 			[]string{gate + `: requiring a pull request: required_reviewers: expected unset, actual "x"`}},
 		{"a parameter the declared set does not hold, unset", func(p *fakePlatform) { rule(p, "pull_request")["automatic_copilot_code_review_enabled"] = false }, "match", nil},
+		{"a numeric parameter the declared set does not hold, set", func(p *fakePlatform) { rule(p, "pull_request")["required_review_count"] = 1.0 }, "differs",
+			[]string{gate + ": requiring a pull request: required_review_count: expected unset, actual 1"}},
+		{"a numeric parameter the declared set does not hold, zero", func(p *fakePlatform) { rule(p, "pull_request")["required_review_count"] = 0.0 }, "match", nil},
+		{"a boolean parameter the declared set does not hold, on", func(p *fakePlatform) { rule(p, "pull_request")["automatic_copilot_code_review_enabled"] = true }, "differs",
+			[]string{gate + ": requiring a pull request: automatic_copilot_code_review_enabled: expected unset, actual on"}},
 		{"an extra rule", func(p *fakePlatform) {
 			ruleset(p)["rules"] = append(ruleset(p)["rules"].([]any), map[string]any{"type": "required_signatures"})
 		}, "differs", []string{gate + ": the rule required_signatures: expected absent, actual present"}},
@@ -472,6 +515,18 @@ func TestCheckSettingsVerdicts(t *testing.T) {
 		{"rulesets unreadable", func(p *fakePlatform) { p.fail["/rulesets?per_page=100"] = errors.New("HTTP 500") }, "unknown",
 			[]string{gate + ": unknown, cannot read it: cannot read the rulesets: HTTP 500",
 				"other rulesets in force on main: unknown, cannot read it: the repository's rulesets could not be read"}},
+		{"the ruleset unreadable by its id", func(p *fakePlatform) { p.fail["/rulesets/1"] = errors.New("HTTP 500") }, "unknown",
+			[]string{gate + ": unknown, cannot read it: HTTP 500"}},
+		{"the ruleset answer with no rules", func(p *fakePlatform) {
+			r := maps.Clone(ruleset(p))
+			delete(r, "rules")
+			b, _ := json.Marshal(r)
+			p.raw["/rulesets/1"] = string(b)
+		}, "unknown", []string{gate + ": rules: unknown, cannot read it: the answer has no rules"}},
+		{"rules on main not readable JSON", func(p *fakePlatform) { p.raw["/rules/branches/main"] = "<html>" }, "unknown",
+			[]string{"other rulesets in force on main: unknown, cannot read it: not a readable answer: invalid character '<' looking for beginning of value"}},
+		{"the repository answer with no topics", func(p *fakePlatform) { delete(p.repo, "topics") }, "unknown",
+			[]string{"the topics: unknown, cannot read it: the answer has no topics"}},
 		{"rules on main unreadable", func(p *fakePlatform) { p.fail["/rules/branches/main"] = errors.New("HTTP 500") }, "unknown",
 			[]string{"other rulesets in force on main: unknown, cannot read it: HTTP 500"}},
 		{"an unreadable answer", func(p *fakePlatform) { p.raw["/actions/permissions/workflow"] = "<html>" }, "unknown", []string{

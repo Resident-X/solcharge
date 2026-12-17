@@ -38,7 +38,9 @@ func requiredCheckProblems(files map[string][]byte, ciFile, checksFile, want str
 	if err := yaml.Unmarshal(files[checksFile], &kw); err != nil {
 		return []string{"the reusable workflow: " + err.Error()}
 	}
-	problems := triggerProblems("the pull-request workflow", cw.On, pullRequestEvents, "pull_request")
+	problems := topLevelProblems("the pull-request workflow", files[ciFile])
+	problems = append(problems, topLevelProblems("the reusable workflow", files[checksFile])...)
+	problems = append(problems, triggerProblems("the pull-request workflow", cw.On, pullRequestEvents, "pull_request")...)
 	problems = append(problems, triggerProblems("the reusable workflow", kw.On, reusableEvents, "workflow_call")...)
 	problems = append(problems, jobSetProblems("the pull-request workflow", cw.Jobs, want)...)
 	problems = append(problems, jobSetProblems("the reusable workflow", kw.Jobs, want)...)
@@ -87,6 +89,49 @@ type workflow struct {
 	On          any            `yaml:"on"`
 	Permissions any            `yaml:"permissions"`
 	Jobs        map[string]any `yaml:"jobs"`
+}
+
+// topLevelKeys are the top-level keys a producing workflow may hold: its name, triggers,
+// token permissions, environment variables, concurrency group and jobs. Anything else is
+// refused: a default shell or working directory, for one, changes what every step runs.
+var topLevelKeys = []string{"name", "on", "permissions", "env", "concurrency", "jobs"}
+
+// concurrencyKeys are the keys a producing workflow's concurrency may hold.
+var concurrencyKeys = []string{"group", "cancel-in-progress"}
+
+// perPullRequest is the one shape of expression that keeps a concurrency group to its own pull
+// request: the pull request's number or ref first, then only plain context values as fallbacks
+// for other events. The first is set on every pull request, so no fallback is read there.
+var perPullRequest = regexp.MustCompile(`^\s*github\.(event\.pull_request\.number|ref)(\s*\|\|\s*[A-Za-z_][\w.-]*)*\s*$`)
+
+// topLevelProblems judges a producing workflow's top-level keys against the allowlist, and that
+// its concurrency group, when it has one, holds the pull request's own number or ref: a group
+// shared across pull requests lets one pull request's run cancel, or hold pending, another's
+// required check, as a concurrency group on the producing job would.
+func topLevelProblems(which string, data []byte) []string {
+	var top map[string]any
+	if err := yaml.Unmarshal(data, &top); err != nil {
+		return []string{which + ": " + err.Error()}
+	}
+	problems := keyProblems(which, top, topLevelKeys...)
+	c, ok := top["concurrency"]
+	if !ok {
+		return problems
+	}
+	group, isString := c.(string)
+	if m, isMap := c.(map[string]any); isMap {
+		problems = append(problems, keyProblems(which+"'s concurrency", m, concurrencyKeys...)...)
+		group, isString = m["group"].(string)
+	}
+	if !isString {
+		return append(problems, which+"'s concurrency group is not text")
+	}
+	for _, e := range anyExpression.FindAllString(group, -1) {
+		if perPullRequest.MatchString(strings.TrimSuffix(strings.TrimPrefix(e, "${{"), "}}")) {
+			return problems
+		}
+	}
+	return append(problems, fmt.Sprintf("%s's concurrency group %q does not keep to the pull request's own number or ref", which, group))
 }
 
 // otherWorkflowProblems judges a workflow file other than the two that produce the required
@@ -565,6 +610,13 @@ func workflowFiles(t *testing.T) map[string][]byte {
 	return files
 }
 
+// ciConcurrencyGroup and ciConcurrency are the pull-request workflow's concurrency group and
+// its whole concurrency block, as the edits below find them.
+const (
+	ciConcurrencyGroup = "  group: ci-${{ github.event.pull_request.number || github.sha }}\n"
+	ciConcurrency      = "concurrency:\n" + ciConcurrencyGroup + "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+)
+
 // workflowEdit is one edit to a workflow file: old replaced by new, or, with old empty, a new
 // file holding new.
 type workflowEdit struct {
@@ -617,12 +669,15 @@ func TestRequiredCheckNameMatchesWorkflows(t *testing.T) {
 // (one named the required check among them), a call the platform would not start (a
 // required input dropped or not passed, an input of the wrong type or one the reusable
 // workflow does not declare, a required secret not passed or one not declared, or the
-// reusable workflow or a job of it asking for permissions beyond the caller's), and a job in
-// any other workflow file, new or existing, that is named, or composes to, the required check
-// by its name, its caller id, its matrix or an expression.
+// reusable workflow or a job of it asking for permissions beyond the caller's), a top-level
+// key the allowlist does not hold or a concurrency group on either workflow that does not keep
+// to the pull request's own number or ref, and a job in any other workflow file, new or
+// existing, that is named, or composes to, the required check by its name, its caller id, its
+// matrix or an expression.
 func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 	files := workflowFiles(t)
 	ci, checks := declaredSettings.CheckWorkflow, checksWorkflow
+	grp, block := ciConcurrencyGroup, ciConcurrency
 	edits := []workflowEdit{
 		{"the caller job renamed", ci, "  check-round:\n", "  check-round-2:\n"},
 		{"the task renamed", ci, "task: check:round", "task: check:round2"},
@@ -673,6 +728,16 @@ func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 		{"a required secret the caller does not pass", checks, "    inputs:\n", "    secrets:\n      token:\n        required: true\n    inputs:\n"},
 		{"a secret the caller passes that the reusable workflow does not declare", ci, "      timeout-minutes: 10\n", "      timeout-minutes: 10\n    secrets:\n      token: ${{ secrets.TOKEN }}\n"},
 		{"an input the caller passes that the reusable workflow no longer declares", checks, "      cross-vet:\n        description: Also vet and build every package for darwin/arm64\n        required: false\n        type: boolean\n        default: false\n", ""},
+		{"a constant concurrency group on the pull-request workflow", ci, grp, "  group: ci\n"},
+		{"a constant concurrency group in text form", ci, block, "concurrency: ci\n"},
+		{"a concurrency group of another expression", ci, grp, "  group: ci-${{ github.workflow }}\n"},
+		{"a concurrency group that names the pull request but is constant", ci, grp, "  group: ci-${{ github.event.pull_request.number && 'x' || 'x' }}\n"},
+		{"a concurrency group that names the pull request outside an expression", ci, grp, "  group: ci-github.event.pull_request.number\n"},
+		{"a concurrency group that is not text", ci, grp, "  group: [ci]\n"},
+		{"an unknown concurrency key", ci, grp, grp + "  queue: max\n"},
+		{"an unknown top-level key on the pull-request workflow", ci, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n\ndefaults:\n  run:\n    shell: sh\n"},
+		{"a constant concurrency group on the reusable workflow", checks, "name: checks\n", "name: checks\n\nconcurrency:\n  group: checks\n  cancel-in-progress: true\n"},
+		{"an unknown top-level key on the reusable workflow", checks, "name: checks\n", "name: checks\n\ndefaults:\n  run:\n    shell: sh\n"},
 		{"a stand-in for the required check in the daily workflow", "daily.yml", "jobs:\n", "jobs:\n  fake:\n    name: check-round / check:round (linux/amd64)\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
 		{"a stand-in for the required check in a new workflow", "impostor.yml", "", "on: pull_request\njobs:\n  fake:\n    name: check-round / check:round (linux/amd64)\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
 		{"a copy of the pull-request workflow in a new file", "ci-copy.yml", "", string(files[ci])},
@@ -698,12 +763,14 @@ func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 // every push, fail-fast either way, a parallel limit, a literal hosted runner, a job
 // timeout, permissions on the caller, reusable workflow and job permissions within the
 // caller's, a new optional input or secret, a required secret the caller passes or inherits,
-// a step in the one reusable job, a workflow-level variable, and in another workflow a job of
+// a step in the one reusable job, a workflow-level variable, no concurrency group or one kept
+// to the pull request's number or ref on either workflow, and in another workflow a job of
 // another name, one whose name only starts like the caller's, or a called job whose name its
 // callers compose) leaves the guard passing.
 func TestRequiredCheckGuardPassesHarmlessEdits(t *testing.T) {
 	files := workflowFiles(t)
 	ci, checks := declaredSettings.CheckWorkflow, checksWorkflow
+	grp, block := ciConcurrencyGroup, ciConcurrency
 	edits := []workflowEdit{
 		{"activity types that keep every push", ci, "  pull_request:\n", "  pull_request:\n    types: [opened, synchronize, reopened, labeled]\n"},
 		{"a manual trigger", ci, "  push:\n", "  workflow_dispatch:\n  push:\n"},
@@ -719,6 +786,10 @@ func TestRequiredCheckGuardPassesHarmlessEdits(t *testing.T) {
 		{"a workflow-level environment variable", ci, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n\nenv:\n  GOFLAGS: -mod=readonly\n"},
 		{"reusable workflow permissions within the caller's", checks, "name: checks\n", "name: checks\n\npermissions:\n  contents: read\n"},
 		{"an optional secret the caller does not pass", checks, "    inputs:\n", "    secrets:\n      token:\n        required: false\n    inputs:\n"},
+		{"no concurrency group", ci, block, ""},
+		{"a concurrency group by the pull request's ref", ci, grp, "  group: ci-${{ github.ref }}\n"},
+		{"a per-pull-request concurrency group in text form", ci, block, "concurrency: ci-${{ github.event.pull_request.number || github.sha }}\n"},
+		{"a per-pull-request concurrency group on the reusable workflow", checks, "name: checks\n", "name: checks\n\nconcurrency:\n  group: checks-${{ github.event.pull_request.number || github.sha }}\n"},
 		{"an unrelated job in the daily workflow", "daily.yml", "jobs:\n", "jobs:\n  lint:\n    name: lint\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
 		{"a new pull-request workflow whose job name only starts like the caller's", "extra.yml", "", "on: pull_request\njobs:\n  check-round-extra:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
 		{"a new pull-request workflow with a matrix job of another name", "extra.yml", "", "on: pull_request\njobs:\n  check:\n    strategy:\n      matrix:\n        platform: [linux/amd64]\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},

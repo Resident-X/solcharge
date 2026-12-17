@@ -192,7 +192,7 @@ type ghJob struct {
 func ended(conclusion string) bool { return conclusion == "success" || conclusion == "failure" }
 
 // checkRunWorks refuses, saying why, unless the latest hosted run of the
-// required check started within the recency, executed its steps and ended
+// required check started within the recency, and not after now, executed its steps and ended
 // in success or failure: a required check that cannot run leaves every pull
 // request pending and nothing merges (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC).
 // The latest run is the one judged; an older run never stands in for it.
@@ -210,7 +210,11 @@ func (s RepoSettings) checkRunWorks(gh Gh, g RunGuard) error {
 		return fmt.Errorf("%s has no hosted run yet", s.CheckWorkflow)
 	}
 	r := runs[0]
-	if age := g.Now.Sub(r.CreatedAt); age > g.Recency {
+	age := g.Now.Sub(r.CreatedAt)
+	if age < 0 {
+		return fmt.Errorf("the latest run of %s (%s) started %s after now, so its time cannot be trusted", s.CheckWorkflow, r.URL, (-age).Round(time.Second))
+	}
+	if age > g.Recency {
 		return fmt.Errorf("the latest run of %s (%s) started %s ago, longer ago than the %s allowed", s.CheckWorkflow, r.URL, age.Round(time.Second), g.Recency)
 	}
 	if r.Status != "completed" {
