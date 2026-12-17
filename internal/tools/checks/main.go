@@ -101,7 +101,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			sayln(stderr, "checks round:", err)
 			return 2
 		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := interruptContext()
 		defer stop()
 		return round(stdout, limited{ctx, t.CheckTimeout}, t)
 	case "full":
@@ -110,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			sayln(stderr, "checks full:", err)
 			return 2
 		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		ctx, stop := interruptContext()
 		defer stop()
 		return full(stdout, limited{ctx, checkLimit}, limit)
 	case "daily":
@@ -157,6 +157,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		sayf(stderr, "unknown check %q\n", args[0])
 		return 2
 	}
+}
+
+// interruptContext is cancelled by the first interrupt or termination signal,
+// which stops the run's commands and the run; the default handling is restored
+// at once, so a second signal ends the process outright.
+func interruptContext() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	return ctx, stop
 }
 
 // roundFlags reads the round's targets and hard time limits, each required and
@@ -260,6 +272,8 @@ func sayln(w io.Writer, a ...any) { _, _ = fmt.Fprintln(w, a...) }
 
 func platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
+// gh, runGit and output below run unbounded: daily, release and repo-settings
+// are outside round and full, whose commands all go through limited.
 func gh(args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("gh", args...)
@@ -291,11 +305,7 @@ func step(w io.Writer, b limited, env []string, name string, args ...string) []s
 	label := strings.Join(append(append([]string{}, env...), append([]string{name}, args...)...), " ")
 	sayf(w, "== %s\n", label)
 	if err := b.run(label, env, w, w, name, args...); err != nil {
-		var stopped *stoppedError
-		if errors.As(err, &stopped) {
-			return []string{"(" + stopped.Error() + ")"}
-		}
-		return []string{"(" + label + " failed)"}
+		return []string{stoppedFailure(label, err)}
 	}
 	return nil
 }
@@ -305,7 +315,13 @@ func step(w io.Writer, b limited, env []string, name string, args ...string) []s
 // statically.
 func compileChecks(w io.Writer, b limited) []string {
 	failed := step(w, b, nil, "go", "vet", "./...")
+	if b.ctx.Err() != nil {
+		return failed
+	}
 	failed = append(failed, lint(w, b)...)
+	if b.ctx.Err() != nil {
+		return failed
+	}
 	return append(failed, step(w, b, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", compileBuildArgs...)...)
 }
 
@@ -333,12 +349,13 @@ func fullTestArgs(limit time.Duration) []string {
 
 // goTest runs go with args (a go test -json invocation) and reports its
 // results.
-func goTest(w io.Writer, module string, args []string) (Results, error) {
+func goTest(ctx context.Context, w io.Writer, module string, args []string) (Results, error) {
 	sayf(w, "== go %s\n", strings.Join(args, " "))
-	cmd := exec.Command("go", args...)
 	var stdout bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, w
-	runErr := cmd.Run()
+	runErr := runGroup(ctx, nil, &stdout, w, "go", args...)
+	if ctx.Err() != nil {
+		return Results{}, &stoppedError{label: "go test", interrupted: true}
+	}
 	res, err := ParseResults(&stdout, module)
 	if err != nil {
 		return res, err
@@ -354,6 +371,16 @@ func goTest(w io.Writer, module string, args []string) (Results, error) {
 	return res, nil
 }
 
+// stoppedFailure is the failure name of a command's error: the stop's own text
+// for a stopped command, otherwise the label failed.
+func stoppedFailure(label string, err error) string {
+	var stopped *stoppedError
+	if errors.As(err, &stopped) {
+		return "(" + stopped.Error() + ")"
+	}
+	return "(" + label + " failed)"
+}
+
 func modulePath(b limited) (string, error) {
 	out, err := b.output("go", "list", "-m")
 	return strings.TrimSpace(out), err
@@ -366,13 +393,16 @@ func round(w io.Writer, b limited, t Targets) int {
 	module, err := modulePath(b)
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Build checks", []string{stoppedFailure("go list -m", err)})
 	}
 	failed := compileChecks(w, b)
-	res, err := goTest(w, module, roundTestArgs(t.Timeout))
+	if b.ctx.Err() != nil {
+		return finish(w, "Build checks", failed)
+	}
+	res, err := goTest(b.ctx, w, module, roundTestArgs(t.Timeout))
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Build checks", append(failed, stoppedFailure("go test", err)))
 	}
 	report(w, res)
 	ranReport(w, res)
@@ -423,13 +453,16 @@ func full(w io.Writer, b limited, limit time.Duration) int {
 	module, err := modulePath(b)
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Full run", []string{stoppedFailure("go list -m", err)})
 	}
 	failed := compileChecks(w, b)
-	res, err := goTest(w, module, fullTestArgs(limit))
+	if b.ctx.Err() != nil {
+		return finish(w, "Full run", failed)
+	}
+	res, err := goTest(b.ctx, w, module, fullTestArgs(limit))
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Full run", append(failed, stoppedFailure("go test", err)))
 	}
 	report(w, res)
 	return finish(w, "Full run", append(failed, res.Failed...))

@@ -48,13 +48,7 @@ func (e *stoppedError) Error() string {
 func (b limited) run(label string, env []string, stdout, stderr io.Writer, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(b.ctx, b.limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	cmd.Env = append(os.Environ(), env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = killWait
-	err := cmd.Run()
+	err := runGroup(ctx, env, stdout, stderr, name, args...)
 	if err == nil {
 		return nil
 	}
@@ -65,6 +59,18 @@ func (b limited) run(label string, env []string, stdout, stderr io.Writer, name 
 		return &stoppedError{label: label, limit: b.limit}
 	}
 	return err
+}
+
+// runGroup runs a command in its own process group and, when ctx ends, kills
+// the whole group.
+func runGroup(ctx context.Context, env []string, stdout, stderr io.Writer, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Env = append(os.Environ(), env...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = killWait
+	return cmd.Run()
 }
 
 // output runs a command under the hard time limit and returns its standard

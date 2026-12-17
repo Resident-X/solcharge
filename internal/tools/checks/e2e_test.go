@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -8,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -499,4 +503,129 @@ func noSummaryLeak(t *testing.T) {
 			t.Errorf("a fixture run wrote the parent's run summary:\n%s", b)
 		}
 	})
+}
+
+// syncBuffer is an output buffer a test reads while the program writes it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// fixtureModule writes a one-package throwaway module.
+func fixtureModule(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	fixture(t, dir, map[string]string{
+		"go.mod":      "module example.com/fx\n\ngo 1.26\n",
+		"a/a.go":      "package a\n\nfunc A() int { return 1 }\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
+	})
+	return dir
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end, a
+// module-path read that hangs past the hard time limit for the non-test
+// checks fails the round and the full run through the same failure path as
+// any check: named with the platform in the log and the run summary, and the
+// run ends with a failing exit.
+// Slow: it builds and runs go in a throwaway module.
+func TestChecksNameAHungModuleRead(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go in a throwaway module")
+	}
+	noSummaryLeak(t)
+	bin := buildChecks(t)
+	dir := fixtureModule(t)
+	p := platform()
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	for _, args := range [][]string{
+		{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "2s"},
+		{"full", "-test-timeout", "3m", "-check-timeout", "2s"},
+	} {
+		out, code := checks(t, bin, dir, append(fakeGo(t, "list", 600), "GITHUB_STEP_SUMMARY="+summary), args...)
+		stopped := "(go list -m stopped at the hard time limit 2s)"
+		if code != 1 || !slices.Contains(FailuresInLog(out), p+" "+stopped) {
+			t.Errorf("hung module read in %s: exit %d, the daily verdict reads %v\n%s", args[0], code, FailuresInLog(out), out)
+		}
+	}
+	b, err := os.ReadFile(summary)
+	if err != nil || !strings.Contains(string(b), "`"+p+"` `(go list -m stopped at the hard time limit 2s)`") {
+		t.Errorf("run summary: %v\n%s", err, b)
+	}
+}
+
+// PER-MAINTAINER-001.C5: end to end, an interrupt (and a termination) during a
+// non-test check or during the tests stops the command and its children,
+// starts no further check or test, names what it stopped as a failure and ends
+// the process with a failing exit; the signal is not swallowed.
+// Slow: it builds and runs go in a throwaway module.
+func TestChecksStopOnInterrupt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go in a throwaway module")
+	}
+	bin := buildChecks(t)
+	for _, c := range []struct {
+		name, sub, running, stopped string
+		sig                         os.Signal
+		testsRun                    bool
+	}{
+		{"during vet", "vet", "== go vet", "(go vet ./... interrupted)", syscall.SIGINT, false},
+		{"during the tests", "test", "== go test", "(go test interrupted)", syscall.SIGTERM, true},
+	} {
+		for _, task := range [][]string{
+			{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"},
+			{"full", "-test-timeout", "3m", "-check-timeout", "5m"},
+		} {
+			dir := fixtureModule(t)
+			cmd := exec.Command(bin, task...)
+			cmd.Dir = dir
+			cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GITHUB_STEP_SUMMARY="), fakeGo(t, c.sub, 600)...)
+			var out syncBuffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			for i := 0; i < 600 && !strings.Contains(out.String(), c.running); i++ {
+				time.Sleep(100 * time.Millisecond)
+			}
+			time.Sleep(300 * time.Millisecond)
+			if err := cmd.Process.Signal(c.sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+					t.Errorf("%s %s: ended with %v, want exit 1\n%s", task[0], c.name, err, out.String())
+				}
+			case <-time.After(time.Minute):
+				_ = cmd.Process.Kill()
+				t.Fatalf("%s %s: still running a minute after the signal\n%s", task[0], c.name, out.String())
+			}
+			got := out.String()
+			if !slices.Contains(FailuresInLog(got), platform()+" "+c.stopped) {
+				t.Errorf("%s %s: the interrupt was not named %q\n%s", task[0], c.name, c.stopped, got)
+			}
+			if ran := strings.Contains(got, "== go test"); ran != c.testsRun {
+				t.Errorf("%s %s: tests started = %v, want %v\n%s", task[0], c.name, ran, c.testsRun, got)
+			}
+			if c.sub == "vet" && strings.Contains(got, "== CGO_ENABLED") {
+				t.Errorf("%s %s: the build started after the interrupt\n%s", task[0], c.name, got)
+			}
+		}
+	}
 }
