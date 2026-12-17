@@ -9,6 +9,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/simprofile"
 )
@@ -207,5 +208,82 @@ func TestEveryGuardedDeviationOfAnOnOffLoadIsReported(t *testing.T) {
 			}
 			t.Errorf("want one of %v, got %v\n%s", c.want, kinds(rec), commission.Report("sw", rec))
 		})
+	}
+}
+
+// mute is a driver that drops one reported reading its declaration says it
+// reports, leaving the rest of the load's report as it is; it passes on the
+// check's handle to stop the refreshing.
+type mute struct {
+	load.Driver
+	progress, energy bool
+}
+
+func (m *mute) SetRefreshing(on bool) {
+	if r, ok := m.Driver.(load.Refresher); ok {
+		r.SetRefreshing(on)
+	}
+}
+
+func (m *mute) Report() load.Report {
+	r := m.Driver.Report()
+	if m.progress {
+		r.Progress = site.Reading{}
+	}
+	if m.energy {
+		r.Energy = site.Reading{}
+	}
+	return r
+}
+
+// REQ-COMMISSIONING-CHECK-001.C9 and .C10: a reading the declaration says the
+// load reports, that never arrives, is reported as no reading, and the check
+// does not pass with the comparison unmade.
+func TestAReadingTheDeclarationSaysIsReportedButNeverArrivesIsReported(t *testing.T) {
+	for _, c := range []struct {
+		name, role, says string
+	}{
+		{"progress", "progress", "reports its progress"},
+		{"energy", "energy", "no cumulative energy"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRigWrapping(t, func(n string, d load.Driver) load.Driver {
+				if n != "wa" {
+					return d
+				}
+				return &mute{Driver: d, progress: c.role == "progress", energy: c.role == "energy"}
+			})
+			rec := r.check("wa")
+			if rec.Passed || !has(rec, commission.KindNoReading) || !strings.Contains(commission.Report("wa", rec), c.says) {
+				t.Errorf("want a %s finding saying %q: passed %v, %v\n%s", commission.KindNoReading, c.says, rec.Passed, kinds(rec), commission.Report("wa", rec))
+			}
+		})
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C8: the run state is given two report intervals
+// (30 s here) to catch up with the draw, counted from the moment the check
+// first judges it, which is after the load's response time. A state lagging the
+// draw by exactly the most the window allows passes; one second more is
+// reported. The lags are the draw-to-state lag at that boundary for each shape
+// (the window plus the time the check waits for the response before judging).
+func TestRunStateLagBoundaryIsTwoReportIntervals(t *testing.T) {
+	for _, name := range []string{"wa", "sw"} {
+		edge := map[string]time.Duration{"wa": 21 * time.Second, "sw": 31 * time.Second}[name]
+		for _, c := range []struct {
+			lag  time.Duration
+			want bool
+		}{{edge, false}, {edge + time.Second, true}} {
+			t.Run(name+" "+c.lag.String(), func(t *testing.T) {
+				var r *rig
+				r = newRigWrapping(t, func(n string, d load.Driver) load.Driver {
+					return &lagging{Driver: d, lag: c.lag, now: func() time.Time { return r.clk.Now() }}
+				})
+				rec := r.check(name)
+				if got := has(rec, commission.KindRunState); got != c.want {
+					t.Errorf("a run state lagging %s: run-state finding %v, want %v: %v\n%s", c.lag, got, c.want, kinds(rec), commission.Report(name, rec))
+				}
+			})
+		}
 	}
 }
