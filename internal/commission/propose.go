@@ -324,9 +324,9 @@ func num(x float64) string { return strconv.FormatFloat(round6(x), 'f', -1, 64) 
 // changes, so a replacement made of other findings has another.
 func proposalID(name string, rec Record, fingerprint string, cs []Change) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%d", name, fingerprint, rec.CheckedAt.UnixNano())
+	h.Write([]byte(fmt.Sprintf("%s\x00%s\x00%d", name, fingerprint, rec.CheckedAt.UnixNano())))
 	for _, c := range cs {
-		fmt.Fprintf(h, "\x00%s=%s", c.Path, c.Proposed)
+		h.Write([]byte(fmt.Sprintf("\x00%s=%s", c.Path, c.Proposed)))
 	}
 	return "p-" + hex.EncodeToString(h.Sum(nil))[:10]
 }
