@@ -259,6 +259,8 @@ type Installation struct {
 	// an installation built by hand is never taken for one the validate
 	// command accepted (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 	accepted bool
+	// fingerprint is the digest of the file's content, credentials blanked.
+	fingerprint string
 }
 
 // Accepted reports whether the validate command's own reading accepted this
@@ -485,6 +487,7 @@ func parseIn(b []byte, reg *device.Registry, getenv func(string) (string, bool),
 	// to the registry it was read from never reaches it.
 	in.loads = in.Loads()
 	in.accepted = true
+	in.fingerprint = fingerprintOf(b, f.profileBytes)
 	return in, nil
 }
 
@@ -510,6 +513,8 @@ type file struct {
 	// refused, whose problems are in profileProblems.
 	profiles        map[string]*profile
 	profileProblems Report
+	// profileBytes are the bytes of each profile file read, by name.
+	profileBytes map[string][]byte
 }
 
 func readSite(s *section) Site {

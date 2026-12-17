@@ -555,6 +555,20 @@ func (f *Interface) Entry(name string) (config.Load, bool) {
 	return f.inst.Load(i), true
 }
 
+// Fingerprint is the digest of the configuration, and the profiles it names,
+// the interface was built on, credentials blanked.
+func (f *Interface) Fingerprint() string { return f.inst.Fingerprint() }
+
+// CommandCeiling is the most the named load can be commanded, in the unit it is
+// commanded in, before rounding down to a whole step.
+func (f *Interface) CommandCeiling(name string) (float64, bool) {
+	i, ok := f.byKey[name]
+	if !ok {
+		return 0, false
+	}
+	return f.inst.CommandCeiling(i), true
+}
+
 // Tuning is the configured control tuning the gate judges by.
 func (f *Interface) Tuning() config.Tuning { return f.inst.Tuning() }
 

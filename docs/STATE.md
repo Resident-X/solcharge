@@ -217,6 +217,21 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.findings[].step` | The step it is about, from 1; absent where it is about none. |
 | `sections.commissioning.loads.<load>.findings[].measured_w` | The measured draw it names, where it is about a draw. |
 | `sections.commissioning.loads.<load>.findings[].message` | It in plain words. |
+| `sections.commissioning.loads.<load>.findings[].reached_after` | For a `slow-response` finding, how long after the command the load reached the commanded level, rounded up to the second; absent otherwise. |
+| `sections.commissioning.loads.<load>.proposal` | The one change to this load's entry in the installation configuration that the findings a device characteristic resolves call for; absent where there is none. A later check, or a later measurement of a range the limits held back, replaces it, built again from every finding of the load's record. |
+| `sections.commissioning.loads.<load>.proposal.id` | The proposal's identity, which the adopt command takes: `p-` and ten hexadecimal digits. |
+| `sections.commissioning.loads.<load>.proposal.load` | The load whose entry it changes. |
+| `sections.commissioning.loads.<load>.proposal.fingerprint` | A digest of the installation configuration, and of every device-profile file it names, that the measurement ran against, taken with every credential value blanked. A proposal is applied only to the configuration it is bound to. |
+| `sections.commissioning.loads.<load>.proposal.changes` | The values it would change, in a fixed order: `response_time`, the resolution, the step, the floor, or for an on/off load `on_draw_w`. |
+| `sections.commissioning.loads.<load>.proposal.changes[].path` | The key of the value in the load's entry: `response_time`, `resolution_a` or `resolution_w`, `step_a`, `floor_a` or `floor_w`, `on_draw_w`. |
+| `sections.commissioning.loads.<load>.proposal.changes[].current` | The value as the entry states it now, or as its device type declares it where the entry does not, written as the configuration writes it. |
+| `sections.commissioning.loads.<load>.proposal.changes[].proposed` | The value proposed: the measurement rounded up, with no margin (a response time to the second, a resolution to a hundredth of an amp or a whole watt, an on draw to a whole watt), or for `step_a` and a floor the next whole multiple of the proposed resolution. |
+| `sections.commissioning.loads.<load>.proposal.changes[].class` | `characteristic` for a value that says how the installed device behaves; `limit-tightens` for a step or floor raised so the new resolution divides it, which only tightens. A proposal never lowers a limit or protection. |
+| `sections.commissioning.loads.<load>.proposal.changes[].measurement` | The measurement that supports it, in words. |
+| `sections.commissioning.loads.<load>.faults` | The findings no configuration change resolves, each with a statement saying so; absent where there are none. |
+| `sections.commissioning.loads.<load>.faults[].kind` | The kind of the finding it is about. |
+| `sections.commissioning.loads.<load>.faults[].step` | The step it is about, from 1; absent where it is about none. |
+| `sections.commissioning.loads.<load>.faults[].statement` | That no change to the configuration resolves it without loosening a limit or protection, and the device or its wiring must be fixed. |
 
 ## Finding kinds
 
@@ -267,8 +282,33 @@ the unreached part waits for a time the load would draw that much in any case.
   must not be overwritten is left as it is.
 - A new check, or a changed entry the kept pass no longer covers, drops a step
   being observed. Only a continuous load has an unreached range.
-- The proposals a mismatch carries for the installer to adopt are made
-  elsewhere.
+
+### Proposals and faults
+
+Each mismatch the check reports, and each a later measurement of a range the
+limits held back reports, is either resolved by a proposal or a fault.
+
+- **A proposal** resolves a response time, a resolution or (for an on/off load)
+  an on draw the device does not meet: `response_time` from a `slow-response`
+  finding, `resolution_a` or `resolution_w` from the largest gap between the
+  commanded and the settled level across the `coarse-resolution` findings, and
+  `on_draw_w` from the draw an on/off load settled at. There is one proposal per
+  load; several mismatches of one load join it, each value the most demanding
+  measured, and a later check or measurement replaces it. Where the proposed
+  resolution would leave the step or floor off a whole multiple of it, the
+  proposal also carries that step or floor raised to the next whole multiple,
+  as a `limit-tightens` change. It never loosens a limit or protection. The
+  `solcharge commission` report prints each proposal's `id` and values and the
+  command that adopts it, `solcharge adopt <configuration file> <id>`; a
+  proposal a measurement of a held-back range made is named, with that command,
+  in the reason the running system reports for the load.
+- **A fault** is every other mismatch: a failure to stop or to engage the
+  fail-safe, a disagreement of site draw, energy, run state or progress, no
+  reading, progress that did not move, no step above the floor, and a resolution
+  or on draw coarser than any valid configuration can hold under the hard limit.
+  It carries a statement that no configuration change resolves it, and no
+  proposal.
+- **An incomplete check** (`not-ready`, `interrupted`) carries neither.
 
 Passes are read once as `run` starts: a pass earned while `run` is running takes
 effect when `run` next starts.
