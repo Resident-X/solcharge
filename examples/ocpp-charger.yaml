@@ -403,3 +403,7 @@ loads:
 #   # marks the site and every load unavailable in the home-automation
 #   # system once it has heard nothing for one and a half times this.
 #   broker_keepalive: 30s
+#   # How long the recorder holds lines so a reading that arrives slightly out
+#   # of the order it was received in is still recorded in its place. A reading
+#   # later than this is dropped and counted. 0s keeps strict receipt order.
+#   recording_reorder_window: 100ms

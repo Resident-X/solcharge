@@ -41,6 +41,11 @@ func TestValidateCommand(t *testing.T) {
 	if !strings.Contains(out.String(), "is valid") {
 		t.Errorf("the example's output %q does not say it is valid", out.String())
 	}
+	// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C2: the report states the
+	// reorder window in force.
+	if !strings.Contains(out.String(), "tuning.recording_reorder_window is 100ms") {
+		t.Errorf("the example's output %q does not state the reorder window", out.String())
+	}
 
 	b, err := os.ReadFile(example)
 	if err != nil {

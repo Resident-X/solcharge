@@ -39,3 +39,20 @@ func TestBrokerKeepAliveIsTuning(t *testing.T) {
 	}
 	refused(t, validFile+"  broker_keepalive: 0s\n", [2]string{"tuning.broker_keepalive", ""})
 }
+
+// SOL-MAINT-RECORDER-KEEPS-RACING-READINGS.C2: the recorder's reorder window
+// is a tuning value defaulting to 100 ms, zero allowed, a negative or
+// malformed one refused and named.
+func TestRecordingReorderWindowIsTuning(t *testing.T) {
+	if got := accepted(t, validFile).Tuning().RecordingReorderWindow; got != 100*time.Millisecond {
+		t.Errorf("the default reorder window is %s", got)
+	}
+	if got := accepted(t, validFile+"  recording_reorder_window: 250ms\n").Tuning().RecordingReorderWindow; got != 250*time.Millisecond {
+		t.Errorf("the configured reorder window reads as %s", got)
+	}
+	if got := accepted(t, validFile+"  recording_reorder_window: 0s\n").Tuning().RecordingReorderWindow; got != 0 {
+		t.Errorf("a zero reorder window reads as %s", got)
+	}
+	refused(t, validFile+"  recording_reorder_window: -1ms\n", [2]string{"tuning.recording_reorder_window", ""})
+	refused(t, validFile+"  recording_reorder_window: soon\n", [2]string{"tuning.recording_reorder_window", ""})
+}

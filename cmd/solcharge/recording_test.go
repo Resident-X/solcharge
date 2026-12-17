@@ -160,11 +160,9 @@ func TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw(t *testing.T) {
 		// No grid reading is published until the view shows the simulated draw.
 		// The view shows a draw only from an observation the loop hands the
 		// recorder too, before any later observation, so every grid reading is
-		// received, observed and queued after the draw. A grid reading received
-		// while a draw reading was on its way to an observation would put that
-		// draw out of receipt order, and the recording drops it, since the
-		// reader refuses receive times that go backwards; the charger's next
-		// draw reading is then a report interval away.
+		// received, observed and queued after the draw: the draw line is then
+		// certain to be recorded in its place, not left to the recorder's
+		// reorder window (REQ-SITE-RECORDER-001.C2).
 		until(t, "the view shows the simulated draw", func() bool {
 			w, err := strconv.ParseFloat(v.get("solcharge/load/charger/draw_w"), 64)
 			return err == nil && w > 0
