@@ -19,6 +19,7 @@ text: |
 
   Placement: the apply and the read-back reuse the checks tool's existing seam to the platform's command-line client, so the unknown-never-pass clause is tested through a stubbed client as the daily check's is; a ruleset body goes in through a file argument, and the read-back tells a status-only answer (alerts on or off) from an unreadable one.
   The declared set names the target repository, so the apply does not depend on the clone it runs in.
+  The owner's recovery if hosted runs stop after the ruleset is in force is to set the ruleset's enforcement to disabled in the repository settings; the read-back reports that state. The branch need not be up to date: the owner chose this because parallel sessions would otherwise each wait on every other merge and the evidence logs already conflict across sessions; the run on main and the daily run catch a combined break.
 links:
   - target: TSK-PUBLIC-PROJECT.C1
     type: derives-from
