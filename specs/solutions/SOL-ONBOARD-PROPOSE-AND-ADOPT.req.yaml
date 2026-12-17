@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: A characteristic mismatch carries one bound, non-loosening proposal and any other mismatch is reported as a fault
 status: active
-version: 2
+version: 3
 text: |
   Every mismatch the commissioning check or a later measurement of a held-back range reports is either resolved by a structured proposal, for a response time or resolution the device does not meet, or reported as a fault of the device or its wiring that no configuration change resolves. A proposal is bound to the configuration it was measured against, never loosens a limit or protection, is kept in the state record, documented for tools and people, and shown by the commission command with the adopt command to run. Applying a proposal is the adoption solution's work.
 links:
@@ -31,6 +31,8 @@ links:
     type: depends-on
   - target: SOL-ONBOARD-HELD-BACK-RANGE-FINISHED
     type: depends-on
+  - target: DEC-STATE-HOLDS-NO-CREDENTIALS
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-ONBOARD-PROPOSE-AND-ADOPT.C1
     class: served-statement
@@ -43,9 +45,15 @@ design_question_answers:
 interfaces:
   - commissioning check result record in the state file
   - commission command report
+  - installation configuration reader
+  - home-automation commissioning status
 locus:
   - marking: existing
     ref: internal/commission proposals
+  - marking: existing
+    ref: configuration and profile readers (fingerprint)
+  - marking: existing
+    ref: home-automation commissioning status
   - marking: existing
     ref: docs/STATE.md
 plan_provenance:
