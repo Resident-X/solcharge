@@ -45,6 +45,10 @@ links:
     type: targets
   - target: REQ-INTENDED-IMPORT-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 00f86d76627106a35d0d82a453fa0f7139c04a40c6bf5b39566b4e571788c11b
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MULTI-LOAD-UNATTENDED-DAY.C1
     class: whole-set
