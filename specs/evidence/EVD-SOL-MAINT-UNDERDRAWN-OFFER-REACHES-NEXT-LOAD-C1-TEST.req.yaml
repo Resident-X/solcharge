@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T05:40:10.643786Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_surplus_passes_on_test.go::TestAnUnderdrawingFirstLoadPassesItsUnusedSurplusToTheSecond,TestAFirstLoadDrawingNearItsCommandReleasesNothing,TestTheReleaseWaitsForTheUnderdrawTime,TestAFirstLoadsStaleDrawReleasesNothing,TestTheSecondGivesWayWhenTheFirstsDrawRecovers,TestTheHardLimitStillCountsTheFirstAtTheHigherOfCommandAndDraw
+    - internal/core/allocate/allocate_test.go::TestARunningLoadsReserveBoundsItsShareOfSurplus
+  artifact_version: b5ef137bb8c36928913e253d108fb17ae68e0c98
+attested_by: crun-9c7481e7d0765159
+links:
+  - target: SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD.C1
+    type: satisfies
