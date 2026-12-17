@@ -1,0 +1,25 @@
+id: SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN
+type: deliverable
+category: solution
+title: A load under a commissioning check is mid-change to the other loads' decisions
+status: active
+version: 1
+text: |
+  Restores, in the running program, that a load under a commissioning check counts as mid-change to the other loads' decisions. The check's commands never reach the control loop's held state for that load, so the other loads never see it mid-change and could raise on a site reading taken during its change. Found 2026-12-17 while wiring the other loads' state into each decision; the wiring leaf left it out of scope.
+
+  The work: make the commissioning check's commands visible, through the same input the other loads already receive, with no new rule. Proof through the whole program on the two-load rig in virtual time with one load under a check.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
+    type: justified-by
+  - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP
+    type: depends-on
