@@ -83,26 +83,63 @@ type Basis struct {
 	// Ceiling is the most the load can be commanded in its command unit
 	// before it is rounded down to a whole step.
 	Ceiling float64
-	// OnDrawTooHigh says whether an on draw is above the load's hard limit.
-	OnDrawTooHigh func(w float64) bool
-	// FailSafeAfter is how soon the load is held at its device fail-safe, and
-	// ReportInterval how often it reports: a response time is valid only where
-	// it and the interval together fall short of FailSafeAfter. Zero
-	// FailSafeAfter leaves it unbounded.
-	FailSafeAfter, ReportInterval time.Duration
+	// Refusal is why the configuration's own strict validation would refuse
+	// the load's entry with the candidate values set, or "" where it would
+	// pass: the one judge of every value proposed, so no rule is restated
+	// here (DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH). Nil judges
+	// nothing.
+	Refusal func(Candidate) string
+}
+
+// Candidate is the values a proposal would set on the load's entry; a zero
+// value leaves the entry's own.
+type Candidate struct {
+	ResponseTime             time.Duration
+	Resolution, StepA, Floor float64
+}
+
+// RefusalFrom is the judge of a candidate for the named load: the
+// configuration's strict validation of its entry with the candidate's values
+// set (judge is [load.Interface.RefusalOf]
+// of the installation).
+func RefusalFrom(judge func(name string, edit func(*config.Load)) string, name string) func(Candidate) string {
+	return func(c Candidate) string {
+		return judge(name, func(e *config.Load) {
+			if c.ResponseTime > 0 {
+				e.ResponseTime = c.ResponseTime
+			}
+			if c.Resolution > 0 {
+				e.Resolution = c.Resolution
+			}
+			if c.StepA > 0 {
+				e.StepA = c.StepA
+			}
+			if c.Floor > 0 {
+				e.Floor = c.Floor
+			}
+		})
+	}
 }
 
 // basisOf is the basis of a proposal for the named load, as the check or the
 // finisher judged it at cfg.
 func basisOf(p *load.Path, name string, l config.Load, cfg core.Config) Basis {
 	b := Basis{Fingerprint: p.Fingerprint(), Watts: l.Declaration.Unit == device.Watts, OnOff: cfg.Kind == core.KindOnOff,
-		WPerUnit: 1, OnDrawTooHigh: l.FloorAboveHardLimit,
-		FailSafeAfter: l.FailSafeAfter, ReportInterval: p.Tuning().ReportInterval}
+		WPerUnit: 1,
+		Refusal:  RefusalFrom(p.RefusalOf, name)}
 	if !b.Watts && l.StepA > 0 {
 		b.WPerUnit = cfg.StepW() / l.StepA
 	}
 	b.Ceiling, _ = p.CommandCeiling(name)
 	return b
+}
+
+// refused is the reason the configuration's strict validation would refuse c.
+func (b Basis) refused(c Candidate) string {
+	if b.Refusal == nil {
+		return ""
+	}
+	return b.Refusal(c)
 }
 
 const noConfigChange = "no change to the installation configuration resolves it without loosening a limit or protection: the device or its wiring must be fixed"
@@ -146,11 +183,13 @@ func Propose(name string, rec Record, b Basis) (*Proposal, []Fault) {
 		}
 	}
 	var changes []Change
-	if slowest > time.Duration(rec.Entry.ResponseTime) && b.FailSafeAfter > 0 && slowest+b.ReportInterval >= b.FailSafeAfter {
-		faults = append(faults, Fault{Kind: KindSlowResponse, Step: slowStep, Statement: fmt.Sprintf("a response time of %s with the reporting interval of %s leaves no room under the load's fail-safe time of %s; %s", slowest, b.ReportInterval, b.FailSafeAfter, noConfigChange)})
-	} else if slowest > time.Duration(rec.Entry.ResponseTime) {
-		changes = append(changes, Change{Path: "response_time", Current: time.Duration(rec.Entry.ResponseTime).String(), Proposed: slowest.String(),
-			Class: ClassCharacteristic, Measurement: fmt.Sprintf("step %d: the load reached the commanded level only %s after the command", slowStep, slowest)})
+	if slowest > time.Duration(rec.Entry.ResponseTime) {
+		if why := b.refused(Candidate{ResponseTime: slowest}); why != "" {
+			faults = append(faults, Fault{Kind: KindSlowResponse, Step: slowStep, Statement: "a response time of " + slowest.String() + " would be refused by validation: " + why + "; " + noConfigChange})
+		} else {
+			changes = append(changes, Change{Path: "response_time", Current: time.Duration(rec.Entry.ResponseTime).String(), Proposed: slowest.String(),
+				Class: ClassCharacteristic, Measurement: fmt.Sprintf("step %d: the load reached the commanded level only %s after the command", slowStep, slowest)})
+		}
 	}
 	if len(coarse) > 0 {
 		cs, fs := resolutionChanges(rec, b, coarse, gap, onDrawW)
@@ -183,10 +222,11 @@ func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float
 		switch {
 		case !(w > 0):
 			return fail("the load drew no power when commanded on")
-		case b.OnDrawTooHigh != nil && b.OnDrawTooHigh(w):
-			return fail(fmt.Sprintf("an on draw of %s W is above the load's hard limit", num(w)))
 		case math.Abs(w-rec.Entry.Floor) <= eps:
 			return fail("the on draw measured is the one the entry already states, so the finding has no change that resolves it")
+		}
+		if why := b.refused(Candidate{Floor: w}); why != "" {
+			return fail(fmt.Sprintf("an on draw of %s W would be refused by validation: %s", num(w), why))
 		}
 		return []Change{{Path: "on_draw_w", Current: num(rec.Entry.Floor), Proposed: num(w), Class: ClassCharacteristic,
 			Measurement: fmt.Sprintf("the load drew %s W when commanded on", num(onDrawW))}}, nil
@@ -216,6 +256,9 @@ func resolutionChanges(rec Record, b Basis, coarse []Finding, gap, onDrawW float
 	top := math.Floor(b.Ceiling/newStep+eps) * newStep
 	if newFloor > b.Ceiling+eps || newFloor+newStep > top+eps {
 		return fail(fmt.Sprintf("a resolution of %s%s leaves no whole step above the floor within the load's hard limit", num(res), unitOf(b)))
+	}
+	if why := b.refused(Candidate{Resolution: res, StepA: newStep, Floor: newFloor}); why != "" {
+		return fail(fmt.Sprintf("a resolution of %s%s would be refused by validation: %s", num(res), unitOf(b), why))
 	}
 	cs := []Change{{Path: "resolution" + suffix, Current: num(rec.Entry.Resolution), Proposed: num(res), Class: ClassCharacteristic,
 		Measurement: fmt.Sprintf("the load settled up to %s%s from the commanded level", num(gap), unitOf(b))}}

@@ -306,8 +306,10 @@ limits held back reports, is either resolved by a proposal or a fault.
   fail-safe, a disagreement of site draw, energy, run state or progress, no
   reading, progress that did not move, no step above the floor, and a resolution
   or on draw coarser than any valid configuration can hold under the hard limit,
-  and a response time that, with the reporting interval, would not fall short of
-  the load's fail-safe time (strict validation would refuse it).
+  and any value the configuration's own strict validation would refuse in the
+  load's entry (a response time that, with the reporting interval, would not
+  fall short of the load's fail-safe time; a floor or on draw above the site's
+  hard limit or the load's plausible draw ceiling).
   It carries a statement that no configuration change resolves it, and no
   proposal.
 - **An incomplete check** (`not-ready`, `interrupted`) carries neither.

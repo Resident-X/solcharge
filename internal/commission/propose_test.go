@@ -1,12 +1,15 @@
 package commission_test
 
 import (
+	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/commission"
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/state"
 )
 
@@ -129,7 +132,12 @@ func TestACoarseFindingNoChangeResolvesIsAFaultNotSilence(t *testing.T) {
 // and a load with no fail-safe time is unbounded.
 func TestResponseTimeIsProposedOnlyWhereItLeavesRoomUnderTheFailSafe(t *testing.T) {
 	b := wattsBasis
-	b.FailSafeAfter, b.ReportInterval = 60*time.Second, 10*time.Second
+	b.Refusal = func(c commission.Candidate) string { // the strict-validation rule: response time + report interval < fail-safe
+		if c.ResponseTime+10*time.Second >= 60*time.Second {
+			return "the fail-safe would engage before the load can be seen to follow a command"
+		}
+		return ""
+	}
 	for _, c := range []struct {
 		name     string
 		after    time.Duration
@@ -148,7 +156,7 @@ func TestResponseTimeIsProposedOnlyWhereItLeavesRoomUnderTheFailSafe(t *testing.
 			t.Errorf("%s: proposal %+v faults %v", c.name, p, faults)
 		}
 	}
-	b.FailSafeAfter = 0
+	b.Refusal = nil
 	if p, faults := commission.Propose("heater", wattsRecord(slow(1, 10*time.Minute)), b); p == nil || len(faults) != 0 {
 		t.Errorf("no fail-safe time: proposal %+v faults %v", p, faults)
 	}
@@ -217,7 +225,12 @@ func TestResolutionNoValidConfigurationHoldsIsAFault(t *testing.T) {
 }
 
 var onOffBasis = commission.Basis{Fingerprint: "sha256:cc", Watts: true, OnOff: true, WPerUnit: 1, Ceiling: 0,
-	OnDrawTooHigh: func(w float64) bool { return w > 2300 }}
+	Refusal: func(c commission.Candidate) string {
+		if c.Floor > 2300 {
+			return "the on draw is above the load's hard limit"
+		}
+		return ""
+	}}
 
 func onOffRecord(fs ...commission.Finding) commission.Record {
 	return commission.Record{CheckedAt: time.Now(), Entry: commission.Entry{ResponseTime: commission.Duration(20 * time.Second), Floor: 1500},
@@ -440,5 +453,121 @@ func TestFailureNamesThePendingProposalAndTheAdoptCommand(t *testing.T) {
 	rec.Findings, rec.Passed = nil, true
 	if got := rec.FailureWith("site.yaml"); got != "" {
 		t.Errorf("a pass has the failure %q", got)
+	}
+}
+
+// exampleBasis is the basis of the shipped example's charger, its proposals
+// judged by the configuration's own strict validation of an entry with the
+// site's hard limit and the load's plausible draw ceiling edited.
+func exampleBasis(t *testing.T, edits ...string) (commission.Basis, commission.Entry, *config.Installation) {
+	t.Helper()
+	b, err := os.ReadFile("../../examples/ocpp-charger.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := string(b)
+	for i := 0; i+1 < len(edits); i += 2 {
+		if !strings.Contains(f, edits[i]) {
+			t.Fatalf("the example has no %q", edits[i])
+		}
+		f = strings.Replace(f, edits[i], edits[i+1], 1)
+	}
+	inst, rep := config.Parse([]byte(f), device.Compiled())
+	if len(rep) > 0 {
+		t.Fatalf("the configuration is refused:\n%s", rep.Error())
+	}
+	judge := func(_ string, edit func(*config.Load)) string { return inst.RefusalOf(0, edit) }
+	return commission.Basis{Fingerprint: "sha256:ee", WPerUnit: 230, Ceiling: 32, Refusal: commission.RefusalFrom(judge, "charger")},
+		commission.EntryOf(inst.Loads()[0]), inst
+}
+
+func ampRecord(e commission.Entry, gapA float64) commission.Record {
+	e.Floor, e.StepA, e.Resolution = 8, 0.5, 0.5
+	return commission.Record{CheckedAt: time.Now(), Entry: e,
+		Steps: []commission.Step{{ExpectedW: 2300}}, Findings: []commission.Finding{coarse(1, 2300-230*gapA)}}
+}
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, REQ-COMMISSIONING-CHECK-001.C4:
+// a floor a coarser resolution raises is proposed only where strict validation
+// of the entry accepts it: at the plausible draw ceiling at the variant's
+// highest voltage (boundary) it is proposed, a watt under it (near-miss) it is
+// a fault, and well under it (positive) it is proposed.
+func TestARaisedFloorAbovePlausibleDrawIsAFaultNotAProposal(t *testing.T) {
+	_, e, inst := exampleBasis(t)
+	maxV := inst.Loads()[0].Variant.MaxV
+	// a gap of 0.6 A: resolution 0.6, step 1.2, floor 8 raised to 8.4
+	const raised = 8.4
+	for _, c := range []struct {
+		name     string
+		maxW     float64
+		proposed bool
+	}{
+		{"positive: ceiling far above", 10800, true},
+		{"boundary: ceiling exactly the raised floor's draw", raised * maxV, true},
+		{"near-miss: a watt under", raised*maxV - 1, false},
+	} {
+		b, _, _ := exampleBasis(t, "max_w: 10800", "max_w: "+strconv.FormatFloat(c.maxW, 'f', -1, 64))
+		p, faults := commission.Propose("charger", ampRecord(e, 0.6), b)
+		if c.proposed && (p == nil || len(faults) != 0) {
+			t.Errorf("%s: proposal %+v faults %v", c.name, p, faults)
+		}
+		if !c.proposed && (p != nil || len(faults) != 1 || faults[0].Kind != commission.KindCoarseResolution || !strings.Contains(faults[0].Statement, "refused by validation")) {
+			t.Errorf("%s: proposal %+v faults %v", c.name, p, faults)
+		}
+	}
+}
+
+// DEC-PROPOSAL-IS-A-BOUND-PATCH-APPLIED-BY-ONE-PATH, REQ-COMMISSIONING-CHECK-001.C4:
+// a floor or on draw above the SITE's hard limit (below the load's own) is
+// refused by the shared judge: at the limit it passes, just over it does not.
+func TestAFloorAboveTheSiteHardLimitIsRefusedByTheSharedJudge(t *testing.T) {
+	b, _, _ := exampleBasis(t, "  hard_limit_a: 63", "  hard_limit_a: 20")
+	for _, c := range []struct {
+		floorA  float64
+		refused bool
+	}{{10, false}, {20, false}, {20.5, true}} {
+		if why := b.Refusal(commission.Candidate{Floor: c.floorA}); (why != "") != c.refused {
+			t.Errorf("floor %v A under a 20 A site limit: refusal %q, want refused=%v", c.floorA, why, c.refused)
+		}
+	}
+}
+
+// the on draw is asked of the shared judge as the entry's floor, and a refusal
+// is a fault whose statement carries the judge's reason.
+func TestAnOnDrawTheSharedJudgeRefusesIsAFaultCarryingItsReason(t *testing.T) {
+	var asked []commission.Candidate
+	b := onOffBasis
+	b.Refusal = func(c commission.Candidate) string {
+		asked = append(asked, c)
+		if c.Floor > 1999 {
+			return "the site hard limit would be exceeded"
+		}
+		return ""
+	}
+	p, faults := commission.Propose("kettle", onOffRecord(coarse(2, 2000)), b)
+	if p != nil || len(faults) != 1 || !strings.Contains(faults[0].Statement, "the site hard limit would be exceeded") || len(asked) == 0 || asked[0].Floor != 2000 {
+		t.Errorf("proposal %+v faults %v asked %+v", p, faults, asked)
+	}
+	if p, faults := commission.Propose("kettle", onOffRecord(coarse(2, 1999)), b); p == nil || len(faults) != 0 {
+		t.Errorf("an on draw the judge accepts: %+v %v", p, faults)
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C4: the response-time rule reaches a proposal
+// through the configuration's own validation: just under the fail-safe time
+// less the reporting interval it is proposed, exactly at it, a fault.
+func TestResponseTimeIsJudgedByTheConfigurationsOwnValidation(t *testing.T) {
+	b, e, inst := exampleBasis(t)
+	limit := inst.Loads()[0].FailSafeAfter - inst.Tuning().ReportInterval
+	rec := func(after time.Duration) commission.Record {
+		r := ampRecord(e, 0)
+		r.Findings = []commission.Finding{slow(1, after)}
+		return r
+	}
+	if p, faults := commission.Propose("charger", rec(limit-time.Nanosecond), b); p == nil || len(faults) != 0 {
+		t.Errorf("just inside: %+v %v", p, faults)
+	}
+	if p, faults := commission.Propose("charger", rec(limit), b); p != nil || len(faults) != 1 || faults[0].Kind != commission.KindSlowResponse {
+		t.Errorf("exactly at the bound: %+v %v", p, faults)
 	}
 }

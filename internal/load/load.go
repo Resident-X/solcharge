@@ -569,6 +569,16 @@ func (f *Interface) CommandCeiling(name string) (float64, bool) {
 	return f.inst.CommandCeiling(i), true
 }
 
+// RefusalOf is why the configuration's strict validation would refuse the
+// named load's entry were edit applied to it, or "" where it would pass.
+func (f *Interface) RefusalOf(name string, edit func(*config.Load)) string {
+	i, ok := f.byKey[name]
+	if !ok {
+		return "the load is not in the configuration"
+	}
+	return f.inst.RefusalOf(i, edit)
+}
+
 // Tuning is the configured control tuning the gate judges by.
 func (f *Interface) Tuning() config.Tuning { return f.inst.Tuning() }
 
