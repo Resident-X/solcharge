@@ -139,6 +139,48 @@ func (f *Finisher) watchOf(name string) *watch {
 	return w
 }
 
+// record keeps the newest draw reading and grid measurement, a bounded few.
+func (w *watch) record(d, g site.Reading) {
+	if !d.Received.IsZero() && (len(w.samples) == 0 || d.Received.After(w.samples[len(w.samples)-1].at)) {
+		w.samples = append(w.samples, sample{at: d.Received, drawW: d.Value})
+		if len(w.samples) > watchKeep {
+			w.samples = w.samples[len(w.samples)-watchKeep:]
+		}
+	}
+	if !g.Received.IsZero() && (len(w.grids) == 0 || g.Received.After(w.grids[len(w.grids)-1].Received)) {
+		w.grids = append(w.grids, g)
+		if len(w.grids) > watchKeep {
+			w.grids = w.grids[len(w.grids)-watchKeep:]
+		}
+	}
+}
+
+// track notes the level control commands (nothing but a level that was sent
+// is one) and whether it changed, with the time the one before took effect.
+func (w *watch) track(p load.Passed, now time.Time) (cmdW float64, level, changed bool, prevSince time.Time, haveBefore bool) {
+	cmd := p.Command()
+	level = cmd.Kind == load.Level
+	if level {
+		cmdW = cmd.W
+	}
+	changed = !w.set || math.Abs(cmdW-w.cmd) > eps
+	prevSince = w.cmdAt
+	haveBefore = w.set
+	if changed {
+		w.cmd, w.cmdAt, w.set = cmdW, now, true
+	}
+	return
+}
+
+// dropIfStale drops a step being observed, unjudged and with no finding, when
+// a command control changed, a new check came, a link was established again or
+// data went stale before it was judged.
+func (w *watch) dropIfStale(eligible, changed bool, rec Record, rep load.Report) {
+	if w.pend != nil && (!eligible || changed || !w.pend.checkedAt.Equal(rec.CheckedAt) || !rep.Link.Equal(w.pend.link)) {
+		w.pend = nil
+	}
+}
+
 // observe takes one load's decision.
 func (f *Finisher) observe(snap load.Snapshot, name string, p load.Passed) {
 	w := f.watchOf(name)
@@ -150,41 +192,13 @@ func (f *Finisher) observe(snap load.Snapshot, name string, p load.Passed) {
 		return
 	}
 	cfg, in := snap.Config(name), snap.Inputs(name)
-	if d := rep.Draw; !d.Received.IsZero() && (len(w.samples) == 0 || d.Received.After(w.samples[len(w.samples)-1].at)) {
-		w.samples = append(w.samples, sample{at: d.Received, drawW: d.Value})
-		if len(w.samples) > watchKeep {
-			w.samples = w.samples[len(w.samples)-watchKeep:]
-		}
-	}
-	if g := in.Site.Grid; !g.Received.IsZero() && (len(w.grids) == 0 || g.Received.After(w.grids[len(w.grids)-1].Received)) {
-		w.grids = append(w.grids, g)
-		if len(w.grids) > watchKeep {
-			w.grids = w.grids[len(w.grids)-watchKeep:]
-		}
-	}
-	// The level control commands: nothing but a level that was sent is one.
-	cmd := p.Command()
-	level := cmd.Kind == load.Level
-	cmdW := 0.0
-	if level {
-		cmdW = cmd.W
-	}
-	changed := !w.set || math.Abs(cmdW-w.cmd) > eps
-	prevSince := w.cmdAt
-	haveBefore := w.set
-	if changed {
-		w.cmd, w.cmdAt, w.set = cmdW, now, true
-	}
+	w.record(rep.Draw, in.Site.Grid)
+	cmdW, level, changed, prevSince, haveBefore := w.track(p, now)
 	rec, kept := f.o.Passes.Get(name)
 	covered, _ := f.o.Passes.Covers(name, rep)
 	eligible := kept && covered && rec.Passed && rec.Unreached != nil && cfg.Kind != core.KindOnOff && level &&
 		interruptedBy(entry.Declaration, cfg, in, rep, now) == ""
-	if w.pend != nil && (!eligible || changed || !w.pend.checkedAt.Equal(rec.CheckedAt) || !rep.Link.Equal(w.pend.link)) {
-		// A command control changed, a new check, a link established again
-		// or data gone stale before the step was judged: it is dropped
-		// unjudged, with no finding.
-		w.pend = nil
-	}
+	w.dropIfStale(eligible, changed, rec, rep)
 	if w.pend == nil {
 		if !eligible || !changed || !haveBefore {
 			return
