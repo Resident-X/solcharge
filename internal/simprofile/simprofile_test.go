@@ -212,6 +212,13 @@ type rig struct {
 // and what to replace it with) made.
 func newRig(t *testing.T, edits ...[3]string) *rig {
 	t.Helper()
+	return newRigWrapping(t, nil, edits...)
+}
+
+// newRigWrapping is newRig with each load's driver passed through wrap, where
+// given, before the load interface binds it.
+func newRigWrapping(t *testing.T, wrap func(name string, d load.Driver) load.Driver, edits ...[3]string) *rig {
+	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{"site.yaml": strings.Replace(siteText, "STATE", filepath.Join(dir, "state"), 1),
 		"cont.yaml": contProfile, "sw.yaml": onoffProfile}
@@ -236,7 +243,13 @@ func newRig(t *testing.T, edits ...[3]string) *rig {
 	r.site.SetSolar(simsite.Constant(9000))
 	r.a = profiledev.New(inst, r.clk)
 	t.Cleanup(r.a.Close)
-	if r.paths, err = load.New(inst, r.clk, r.site, r.a.Drivers()); err != nil {
+	ds := r.a.Drivers()
+	if wrap != nil {
+		for n, d := range ds {
+			ds[n] = wrap(n, d)
+		}
+	}
+	if r.paths, err = load.New(inst, r.clk, r.site, ds); err != nil {
 		t.Fatal(err)
 	}
 	r.fleet = simprofile.Start(inst, r.clk, r.site, r.a)

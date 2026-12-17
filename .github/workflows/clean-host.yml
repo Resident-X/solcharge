@@ -43,6 +43,7 @@ on:
       - internal/realdays/*
       - internal/recorder/*
       - internal/simcp/*
+      - internal/simprofile/*
       - internal/simstate/*
       - internal/simsite/*
       - internal/sitelink/*
@@ -51,6 +52,7 @@ on:
       - go.mod
       - go.sum
       - examples/*.yaml
+      - examples/profiles/*.yaml
       - schema/*.json
       - docs/SETUP.md
       - docs/STATE.md

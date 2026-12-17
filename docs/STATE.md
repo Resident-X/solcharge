@@ -202,7 +202,7 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.energy.reported_wh` | The increase in its reported cumulative energy over the check. |
 | `sections.commissioning.loads.<load>.energy.integrated_wh` | Its measured draw integrated over the same time. |
 | `sections.commissioning.loads.<load>.energy.agrees` | Whether they agree within `commission_energy_tolerance`. |
-| `sections.commissioning.loads.<load>.unreached` | Present when a limit stopped the sweep short of the top of the range. |
+| `sections.commissioning.loads.<load>.unreached` | Present when a limit stopped the sweep short of the top of the range; progress is not compared where the sweep is held short. |
 | `sections.commissioning.loads.<load>.unreached.from_w` | The level the sweep reached. |
 | `sections.commissioning.loads.<load>.unreached.to_w` | The top of the configured range. |
 | `sections.commissioning.loads.<load>.unreached.limit` | The limit that held it back. |

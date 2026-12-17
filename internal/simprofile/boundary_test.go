@@ -1,0 +1,211 @@
+package simprofile_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/commission"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/simprofile"
+)
+
+// quiet is a driver whose run state, once silenced, is unknown with no
+// condition raised: a driver the declaration says reports it that does not say.
+type quiet struct {
+	load.Driver
+	mu     sync.Mutex
+	silent bool
+}
+
+func (q *quiet) silence(on bool) { q.mu.Lock(); q.silent = on; q.mu.Unlock() }
+
+func (q *quiet) Report() load.Report {
+	r := q.Driver.Report()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.silent {
+		r.RunState, r.Conditions = protect.Unknown, nil
+	}
+	return r
+}
+
+// lagging is a driver whose run state is the one its load had lag ago.
+type lagging struct {
+	load.Driver
+	now  func() time.Time
+	lag  time.Duration
+	mu   sync.Mutex
+	seen []struct {
+		at time.Time
+		rs protect.Found
+	}
+}
+
+func (l *lagging) Report() load.Report {
+	r := l.Driver.Report()
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.seen = append(l.seen, struct {
+		at time.Time
+		rs protect.Found
+	}{now, r.RunState})
+	r.RunState = l.seen[0].rs
+	for _, s := range l.seen {
+		if !s.at.After(now.Add(-l.lag)) {
+			r.RunState = s.rs
+		}
+	}
+	return r
+}
+
+// REQ-COMMISSIONING-CHECK-001.C8, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES: a run
+// state the declaration says is reported that is missing is treated as missing:
+// a load that never reports it is not ready and is not controlled, and one that
+// stops reporting it during the check ends the check as interrupted, for both
+// control shapes; neither passes with the comparison unmade.
+func TestARunStateTheDeclarationSaysIsReportedButIsMissingIsNotPassed(t *testing.T) {
+	for _, name := range []string{"wa", "sw"} {
+		for _, when := range []string{"from the start", "during the check"} {
+			t.Run(name+" "+when, func(t *testing.T) {
+				qs := map[string]*quiet{}
+				var r *rig
+				r = newRigWrapping(t, func(n string, d load.Driver) load.Driver {
+					qs[n] = &quiet{Driver: d}
+					return qs[n]
+				})
+				start := r.clk.Now()
+				silenced := when == "from the start"
+				qs[name].silence(silenced)
+				rec := commission.Run(context.Background(), commission.Env{Path: r.paths.Commissioning, Load: name, Sleep: func(d time.Duration) {
+					r.sleep(d)
+					if !silenced && r.clk.Now().Sub(start) > 50*time.Second {
+						silenced = true
+						qs[name].silence(true)
+					}
+				}})
+				if rec.Passed {
+					t.Fatalf("the check passed with no run state reported\n%s", commission.Report(name, rec))
+				}
+				want := commission.KindNotReady
+				if when == "during the check" {
+					want = commission.KindInterrupted
+				} else if len(rec.Steps) > 0 {
+					t.Errorf("the load was commanded %d times though its run state was never reported", len(rec.Steps))
+				}
+				if !has(rec, want) {
+					t.Errorf("want %s, got %v", want, kinds(rec))
+				}
+			})
+		}
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C8: a reported state that has not yet caught up
+// with the draw is given two report intervals: one lagging by less passes, one
+// that does not catch up within them is reported.
+func TestRunStateIsGivenTwoReportIntervalsToCatchUp(t *testing.T) {
+	for _, name := range []string{"wa", "sw"} {
+		for _, c := range []struct {
+			lag  time.Duration
+			want bool // a run-state finding
+		}{{5 * time.Second, false}, {15 * time.Second, false}, {45 * time.Second, true}} {
+			t.Run(name+" "+c.lag.String(), func(t *testing.T) {
+				var r *rig
+				var l *lagging
+				r = newRigWrapping(t, func(n string, d load.Driver) load.Driver {
+					lg := &lagging{Driver: d, lag: c.lag, now: func() time.Time { return r.clk.Now() }}
+					if n == name {
+						l = lg
+					}
+					return lg
+				})
+				_ = l
+				rec := r.check(name)
+				if got := has(rec, commission.KindRunState); got != c.want {
+					t.Errorf("a run state lagging %s: run-state finding %v, want %v: %v\n%s", c.lag, got, c.want, kinds(rec), commission.Report(name, rec))
+				}
+			})
+		}
+	}
+}
+
+// REQ-COMMISSIONING-CHECK-001.C9: a progress that moves, but at well below the
+// configured minimum, and one just above the maximum are judged with one
+// reported step allowed either way: inside that step passes, outside is
+// reported. A fall of exactly one step is not "fell" but is still below the
+// minimum; a fall of two is reported as a fall. Rates are per hour; the
+// simulated device moves at the middle (40) by default.
+func TestProgressNearMissesAndTheAllowedStep(t *testing.T) {
+	const mid = 40.0
+	for _, c := range []struct {
+		name string
+		rate float64 // percent per hour; the configured range is 20 to 60
+		want string  // a finding kind, empty for a pass
+		says string  // text of the finding
+	}{
+		{"moving at 0.4 of the minimum", 8, commission.KindProgress, "below the configured minimum of 20"},
+		{"just under the minimum, inside the allowed step", 18, "", ""},
+		{"just above the maximum, inside the allowed step", 63, "", ""},
+		{"above the maximum by more than the allowed step", 78, commission.KindProgress, "above the configured maximum of 60"},
+		{"a fall of exactly one step", -8, commission.KindProgress, "moved by -1"},
+		{"a fall of two steps", -14, commission.KindProgress, "fell by 2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.fleet.Device("wa").SetProgressRate(c.rate / mid)
+			rec := r.check("wa")
+			if c.want == "" {
+				if !rec.Passed {
+					t.Fatalf("a progress inside the allowed step failed: %v\n%s", kinds(rec), commission.Report("wa", rec))
+				}
+				return
+			}
+			if rec.Passed || !has(rec, c.want) || !strings.Contains(commission.Report("wa", rec), c.says) {
+				t.Errorf("want a %s finding saying %q: passed %v, %v\n%s", c.want, c.says, rec.Passed, kinds(rec), commission.Report("wa", rec))
+			}
+		})
+	}
+}
+
+// REQ-DEVICE-SIMULATOR-001.C2: the deviations the check guards against that an
+// on/off load can have are each set on a simulated on/off device and reported.
+func TestEveryGuardedDeviationOfAnOnOffLoadIsReported(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(d *simprofile.Device)
+		want []string
+		says string // text of the first wanted finding, where it is one
+	}{
+		{"a load that stays on when commanded off", func(d *simprofile.Device) { d.ChangeByItself(true); d.RefuseCommands(true) },
+			[]string{commission.KindNotStopped}, "commanded off but still drew"},
+		{"refused commands", func(d *simprofile.Device) { d.RefuseCommands(true) }, []string{commission.KindInterrupted, commission.KindNoReading, commission.KindSlowResponse}, ""},
+		{"an ignored fail-safe", func(d *simprofile.Device) { d.IgnoreFailSafe(true) }, []string{commission.KindFailSafe}, ""},
+		{"a slow response", func(d *simprofile.Device) { d.SetSlowResponse(20 * time.Second) }, []string{commission.KindSlowResponse}, ""},
+		{"a draw the site does not see", func(d *simprofile.Device) { d.SetDrawAtSite(0.2) }, []string{commission.KindSiteDisagrees}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			c.set(r.fleet.Device("sw"))
+			r.sleep(12 * time.Second)
+			rec := r.check("sw")
+			if rec.Passed {
+				t.Fatalf("the deviation was not reported: the check passed\n%s", commission.Report("sw", rec))
+			}
+			for _, w := range c.want {
+				if has(rec, w) {
+					if c.says != "" && !strings.Contains(commission.Report("sw", rec), c.says) {
+						t.Errorf("the %s finding does not say %q\n%s", w, c.says, commission.Report("sw", rec))
+					}
+					return
+				}
+			}
+			t.Errorf("want one of %v, got %v\n%s", c.want, kinds(rec), commission.Report("sw", rec))
+		})
+	}
+}

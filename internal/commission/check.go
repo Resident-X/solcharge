@@ -275,6 +275,8 @@ func (c *check) observe(snap load.Snapshot) error {
 			return c.end(KindInterrupted, "the load's link was lost or established again during the check")
 		case len(rep.Conditions) > 0:
 			return c.end(KindInterrupted, "the load reported a condition during the check: %s", rep.Conditions[0].Cause)
+		case silentRole(c.decl, rep) != "":
+			return c.end(KindInterrupted, "the load stopped reporting its %s during the check", silentRole(c.decl, rep))
 		case !c.cfg.SiteFresh(in.Site, snap.Time()):
 			return c.end(KindInterrupted, "the site measurement went stale during the check")
 		case !c.cfg.DrawFresh(rep.Draw, snap.Time()):
@@ -329,7 +331,7 @@ func (c *check) ready() error {
 		if limit.IsZero() {
 			limit = snap.Time().Add(time.Duration(c.rec.Entry.FailSafeConfirmTime) + 2*c.report)
 		}
-		why = notReady(rep, cfg, in, snap.Time())
+		why = notReady(rep, c.decl, cfg, in, snap.Time())
 		if why == "" {
 			c.cfg, c.rep, c.grid, c.link = cfg, rep, in.Site.Grid, rep.Link
 			c.rec.Identity = rep.Identity
@@ -346,12 +348,28 @@ func (c *check) ready() error {
 	}
 }
 
+// silentRole names a role the load's declaration says it reports that the
+// report does not carry, empty where there is none. Control relies on the run
+// state, so a load whose run state is unknown is neither ready nor checked on:
+// the one place a role the declaration says is reported is required to be
+// readable, so that no comparison has to judge a missing reading
+// (DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES, REQ-COMMISSIONING-CHECK-001.C8).
+func silentRole(decl device.Declaration, rep load.Report) string {
+	if decl.Reports("run state") && rep.RunState == protect.Unknown {
+		return "run state"
+	}
+	return ""
+}
+
 // notReady says what keeps a load from being checked, empty where nothing
 // does.
-func notReady(rep load.Report, cfg core.Config, in core.Inputs, now time.Time) string {
+func notReady(rep load.Report, decl device.Declaration, cfg core.Config, in core.Inputs, now time.Time) string {
 	var why []string
 	for _, cond := range rep.Conditions {
 		why = append(why, cond.Cause)
+	}
+	if role := silentRole(decl, rep); role != "" {
+		why = append(why, "its "+role+" is not reported though its declaration says it is")
 	}
 	switch {
 	case rep.Link.IsZero():
@@ -584,6 +602,17 @@ func (c *check) stepOff() error {
 	return nil
 }
 
+// drawSays is what a measured draw says of whether the load runs: running at
+// or above its floor less the tolerance, stopped at or below the tolerance,
+// neither between them or where there is no usable reading
+// (REQ-COMMISSIONING-CHECK-001.C8).
+func drawSays(d site.Reading, floorW, tolW float64) (running, stopped bool) {
+	if d.Received.IsZero() || math.IsNaN(d.Value) {
+		return false, false
+	}
+	return d.Value >= floorW-tolW-eps, d.Value <= tolW+eps
+}
+
 // checkRunState compares the run state the load reports with its measured
 // draw, once the load has had the response time to follow its command: a load
 // drawing at least its floor, less the tolerance, is running, and one drawing
@@ -598,12 +627,11 @@ func (c *check) checkRunState(step int) error {
 	for {
 		rs, d := c.rep.RunState, c.rep.Draw
 		tol := c.tolW()
-		var running, stopped bool
-		if !d.Received.IsZero() && !math.IsNaN(d.Value) {
-			running, stopped = d.Value >= c.cfg.Load.FloorW-tol-eps, d.Value <= tol+eps
-		}
+		running, stopped := drawSays(d, c.cfg.Load.FloorW, tol)
+		// observe has ended the check on an unknown run state, so rs is
+		// Running or Stopped here.
 		switch {
-		case rs == protect.Unknown || !running && !stopped,
+		case !running && !stopped,
 			running && rs == protect.Running, stopped && rs == protect.Stopped:
 			return nil
 		}
