@@ -23,3 +23,7 @@ links:
     type: justified-by
   - target: JRN-CONFIGURE-SITE-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 reviewer executor
+  fingerprint: c5aba3b6c9ff0198c2a1aef5895d2ba0038de43a1ab9844116e3b7052adc3394
+  gating_profile: ""
