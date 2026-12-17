@@ -1,0 +1,22 @@
+id: SOL-MAINT-SNAPSHOT-STAMPED-AFTER-READS
+type: deliverable
+category: solution
+title: A reading that arrives while a snapshot is taken is fresh at the snapshot's time
+status: active
+version: 1
+text: |
+  Restores freshness judged from the readings actually received. The snapshot the decision reads was stamped with its time before the device reports and the site grid were read, so a reading that arrived between the stamp and the read carried a receive time later than the snapshot's time. The freshness check judges a negative age stale, so the site measurement was called stale on that snapshot and the commissioning check ended Interrupted (the site measurement went stale during the check). The defect is rare and real-time only: virtual time never has a reading arrive mid-snapshot. It was found by a real-time demonstration of the released program, and was found and fixed inside the branch that builds the profile simulator, so this solution is not built through the build workflow; it records the fix and its proof in the maintenance lane.
+
+  The fix takes the snapshot's time after all the reads, in the load package's snapshot (internal/load/load.go). The freshness judgement is unchanged, so a reading dated after the snapshot, or one replayed, is still stale, and a reading as old as the bound is still stale; data that is genuinely stale is never made fresh. The same fix made the commissioning test for the restart after the fail-safe stop pass on every repeated run where it had failed on every run before. Scope: the snapshot's stamp only.
+rationale: |
+  ## Why
+  A reading received while the decision's inputs were being gathered is a reading the system actually received; judging it stale only because of the order of the stamp and the reads breaks the freshness requirement, and ends commissioning checks for no reason (DEC-MAINTENANCE-CONTINUOUS-LANE).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-FRESHNESS-001.C3
+    type: targets

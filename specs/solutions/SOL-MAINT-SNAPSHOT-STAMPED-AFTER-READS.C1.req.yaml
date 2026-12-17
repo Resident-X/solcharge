@@ -1,0 +1,12 @@
+id: SOL-MAINT-SNAPSHOT-STAMPED-AFTER-READS.C1
+type: criterion
+title: A snapshot's time is taken after its reads, so a reading that arrived during them is fresh
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A reading that arrives while a snapshot is being taken is fresh at the snapshot's time, and a reading as old as the freshness bound is still stale at that time. Out of scope: the freshness judgement itself, which is unchanged.
+links:
+  - target: SOL-MAINT-SNAPSHOT-STAMPED-AFTER-READS
+    type: criterion-of

@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SNAPSHOT-STAMPED-AFTER-READS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SNAPSHOT-STAMPED-AFTER-READS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T03:09:25Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: internal/load/snapshot_fresh_test.go::TestSnapshotHoldsAReadingThatArrivedWhileItWasRead
+  artifact_version: eb3bfc74b6a0fff4bd481feb92a35c2ac404269a
+text: |
+  Recorded by hand: this defect was found and fixed inside the branch that builds the profile simulator, not through the build workflow. The test passes on the fixed code (run at the pinned commit with go test ./internal/load, count 1), and fails on the code before the fix. It covers a reading arriving mid-snapshot, a reading already present, and a grid silent for the freshness bound staying stale.
+links:
+  - target: SOL-MAINT-SNAPSHOT-STAMPED-AFTER-READS.C1
+    type: satisfies
