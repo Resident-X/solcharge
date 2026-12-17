@@ -1,0 +1,12 @@
+id: SOL-MULTI-LOAD-UNATTENDED-DAY.C2
+type: criterion
+title: Every configured demand with an achievable deadline reaches its target by its deadline
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Over the day, every configured deadline demand on either load whose target is reachable within the load's limits by its deadline reaches its target by that deadline, read from what each simulated device drew and the deadline records the program persists, and judged by the same achievability verdict the benchmark applies (shared from the benchmark, not copied). The day carries at least one deadline on each load and at least one that surplus alone cannot meet, so the program runs it from the grid. Positive: an achievable deadline is met. Near-miss: a deadline whose target exceeds the energy the load could draw by the deadline is judged not achievable, is not counted a failure, and its persisted record names the cause. Boundary: a deadline whose reachable energy equals its target is judged achievable, so a miss there fails the day, and a deadline demand's persisted urgent moment is no earlier than the configured margin before its latest start: urgent exactly at that margin passes and urgent earlier fails the day. Out of scope: reporting a deadline that will be missed before it passes and showing a load as overdue, which other work covers.
+links:
+  - target: SOL-MULTI-LOAD-UNATTENDED-DAY
+    type: criterion-of

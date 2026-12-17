@@ -1,7 +1,7 @@
 id: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION.C1
 type: criterion
 title: An unattended day is walked with every unit of load-caused import intended or attributed
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: demonstration

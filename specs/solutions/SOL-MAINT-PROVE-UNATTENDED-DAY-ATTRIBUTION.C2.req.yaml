@@ -2,11 +2,11 @@ id: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION.C2
 type: criterion
 title: Energy drawn while a load is unobserved is import, intended only under a guarantee held throughout
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
 text: |
-  A played day on the released program in which a load's link is lost while a guaranteed draw is set through its standing policy or a request books the energy the device meter shows over the gap as import, never solar. Positive: with the guarantee in force through every decision of the gap, import up to the guaranteed draw is intended and the rest attributed. Near-miss: the guarantee lapses at a decision inside the gap, so none of the gap's import is intended. Boundary: the guarantee lapses at the first decision after the link returns, so the gap counts as covered throughout. Excluded: a gap from a restart, which the persistence proof covers, and any change to delivered behaviour beyond fixing a defect the walk exposes.
+  A played day on the released program in which a load's link is lost while a guaranteed draw is set through its standing policy books the energy the device meter shows over the gap as import, never solar. Positive: with the guarantee in force through every decision of the gap, import up to the guaranteed draw is intended and the rest attributed. Near-miss: the guarantee lapses at a decision inside the gap, so none of the gap's import is intended. Boundary: the guarantee lapses at the first decision after the link returns, so the gap counts as covered throughout. Excluded: a gap from a restart, which the persistence proof covers, and any change to delivered behaviour beyond fixing a defect the walk exposes.
 links:
   - target: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION
     type: criterion-of
