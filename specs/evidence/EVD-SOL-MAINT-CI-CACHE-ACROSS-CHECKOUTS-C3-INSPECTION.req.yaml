@@ -5,13 +5,15 @@ status: active
 version: 1
 result: pass
 method: inspection
-observed_at: "2026-12-17T11:44:38Z"
+observed_at: "2026-12-17T12:53:47Z"
 valid_until: until-superseded
 artifact:
   kind: external
-  reference: .github/workflows/ci.yml
-  artifact_version: 6f505233901fb308c41912b2b9ff1be8b939c91b
-  verifier: crun-9a47bb1df9b7b890 (WF-REVIEW, claude-sonnet-5-5 independent reviewer)
+  references:
+    - .github/workflows/prune-cache.yml
+    - .github/workflows/ci.yml
+  artifact_version: de7cbd36006ebdd0c67dd082725012d7ef35f9b2
+  verifier: independent inspection agent (claude-sonnet-5-5, medium effort), clause by clause against the revised C3
 links:
   - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C3
     type: satisfies
