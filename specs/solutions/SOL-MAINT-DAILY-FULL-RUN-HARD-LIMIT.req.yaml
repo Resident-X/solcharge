@@ -1,0 +1,27 @@
+id: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT
+type: deliverable
+category: solution
+title: The daily full run stops a hung test at a configured hard limit sized for the slow tests
+status: active
+version: 1
+text: |
+  Restores PER-MAINTAINER-001.C5 on the main branch, where the daily full run went red with every test passing: it passes no time limit to the toolchain, so the toolchain's unconfigured 10-minute default per test binary stopped the whole-day tests (the multi-load bench day and the scenario classes' end-of-day run) on both platforms, the first alone taking about 5 minutes on a fast machine. Per DEC-BUILD-TIME-REPORTED-NOT-JUDGED, the hard limit is a configured tuning value that holds for the daily full run: the full run runs the tests under a configured hard limit sized for the slow tests and below the daily workflow's own job limit, so a slow test passes and a hung test is stopped and reported as a failure.
+
+  Placement: the full run's test invocation in the checks tool takes the limit as a required argument, as the round does; the Taskfile configures it next to the round's hard limit and the workflow's job limit stays above it. Tests in the checks tool's own suite drive the full run with a fake runner and synthetic results, not the real module.
+
+  Out of scope: speeding up or trimming the slow tests, the daily workflow's job limit, and the check round's limit.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

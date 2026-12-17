@@ -1,0 +1,12 @@
+id: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT.C1
+type: criterion
+title: The full run runs every test under a configured hard limit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The full run runs every test, slow ones included, under a configured hard limit, and no run relies on the toolchain's default limit: a full run given no limit is refused, and a given limit reaches the test invocation. Positive: a configured limit appears in the invocation. Near-miss: no limit given is refused before any test runs. Boundary: a limit above the daily job's limit is refused. The daily full run on the main branch passes once merged, with the whole-day tests passing on both platforms. Out of scope: the value chosen and which tests are slow.
+links:
+  - target: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT
+    type: criterion-of
