@@ -17,12 +17,16 @@ vars:
   # reports against and never fails on: BUILD_TARGET the round's wall-clock time, SUITE_TARGET the fast suite's
   # top-level tests' reported times added up, TEST_TARGET one fast test's. TEST_TIMEOUT is the hard limit: a test
   # binary still running at it is stopped and the round fails; it sits below ci.yml's 10-minute job limit so a
-  # hang is reported, not cut off. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
+  # hang is reported, not cut off. FULL_TEST_TIMEOUT is the daily full run's hard time limit, sized for the slow
+  # tests. It applies to each test binary separately (go test -timeout), so it is sized for the slowest package, not
+  # the sum: a test binary still running at it is stopped and named as a failure; it sits below daily.yml's 30-minute
+  # job limit for the same reason. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
   # workflow schedule cannot read these.
   BUILD_TARGET: 60s
   SUITE_TARGET: 30s
   TEST_TARGET: 1s
   TEST_TIMEOUT: 3m
+  FULL_TEST_TIMEOUT: 20m
   DAILY_WORKFLOW: daily.yml
   # The repository settings' apply sets the ruleset only when the required check's latest hosted run started within
   # this long and executed (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC): a required check that cannot run holds every pull
@@ -177,13 +181,20 @@ tasks:
     desc: Every test, slow ones included, with no cached result reused, and the whole module linted (the daily run on main runs this)
     deps: [lint:install]
     cmds:
-      - go run ./internal/tools/checks full
+      - go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}}
 
   check:daily:
     desc: The latest full run's verdict on main, scheduled or started by hand — first line green, red, none or unknown
     silent: true
     cmds:
       - go run ./internal/tools/checks daily -workflow {{.DAILY_WORKFLOW}}
+
+  release:plan:
+    desc: What a release would publish now (REQ-RELEASE-001) — the commit the latest green full run verified, the next version for STEP (patch, minor or major; default patch) and its notes in dist/release-notes.md, or the reason it refuses; releases nothing
+    silent: true
+    cmds:
+      - mkdir -p dist
+      - go run ./internal/tools/checks release -workflow {{.DAILY_WORKFLOW}} -step {{.STEP | default "patch"}} -notes dist/release-notes.md
 
   release:
     desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the schemas of the configuration and the profile format, the setup documentation, the state file's documentation and the licence, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)

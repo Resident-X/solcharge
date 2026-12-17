@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T14:45:18.055534Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_other_load_mid_change_test.go::TestACutGoesAheadWhileAnotherLoadIsMidChange,TestTheWindowOfAnotherLoadsChangeEndsAtItsResponseTimeEarlyOrLate
+  artifact_version: ce9ae75199ae4d6b548a17e98a9a4a8490ac7a94
+attested_by: crun-bd1120dfa14f5000
+links:
+  - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END.C1
+    type: satisfies

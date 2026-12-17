@@ -1,0 +1,12 @@
+id: SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END.C1
+type: criterion
+title: Another load's mid-change reading still allows a cut and its window ends at the first response or the end of the response time
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |
+  Through the running program on the two-load rig in virtual time, while the second load is mid-change: a site import still lets the first load be cut as it would be with the second load settled (positive); with no import nothing is cut (near-miss); the cut happens at one watt of import and at an import arriving exactly at the end of the second load's response time and one step after (boundary). The window is seen through the first load's start, which it refuses on a site measurement inside the window and takes on the first site measurement strictly after the second load's response time, whether the second load follows early (its draw reaches its command inside the response time) or late (it has not by then, and is treated as not following); the early and late cases each show it, each with a refused case inside the window and a taken case on the first measurement after. Out of scope: raises, which judge the window by the same single rule and are proven at the default following by the wiring leaf; a late-following raise is not shown here. The cut half does not depend on this: a cut is judged only on import.
+links:
+  - target: SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END
+    type: criterion-of

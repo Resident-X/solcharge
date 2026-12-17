@@ -103,6 +103,11 @@ func (s RepoSettings) repoFields() []struct {
 		{"has_wiki", setting{"the wiki", false}},
 		{"has_projects", setting{"projects", false}},
 		{"description", setting{"the description", s.Description}},
+		// DEC-MERGE-COMMITS-ONLY: the merge commit's title is the only place the release notes
+		// read a pull request's number from (REQ-RELEASE-001.C1); the platform takes the title
+		// and message only as a pair, and the pull request body is the message it accepts beside it.
+		{"merge_commit_title", setting{"the merge commit title", "PR_TITLE"}},
+		{"merge_commit_message", setting{"the merge commit message", "PR_BODY"}},
 	}
 }
 

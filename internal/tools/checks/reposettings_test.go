@@ -41,6 +41,7 @@ func before() *fakePlatform {
 		repo: map[string]any{
 			"allow_merge_commit": true, "allow_squash_merge": false, "allow_rebase_merge": false,
 			"has_wiki": false, "has_projects": true, "description": nil, "topics": []any{},
+			"merge_commit_title": "PR_TITLE", "merge_commit_message": "PR_BODY",
 			"security_and_analysis": map[string]any{
 				"secret_scanning":                 map[string]any{"status": "disabled"},
 				"secret_scanning_push_protection": map[string]any{"status": "disabled"},
@@ -258,7 +259,7 @@ func TestApplySettingsWritesTheDeclaredSetOnce(t *testing.T) {
 		{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,
 			"required_status_checks":[{"context":"check-round / check:round (linux/amd64)","integration_id":15368}]}}]}`
 	want := []string{
-		`PATCH ` + r + ` {"allow_merge_commit":true,"allow_rebase_merge":false,"allow_squash_merge":false,"description":"Solar-aware scheduler for household loads.","has_projects":false,"has_wiki":false}`,
+		`PATCH ` + r + ` {"allow_merge_commit":true,"allow_rebase_merge":false,"allow_squash_merge":false,"description":"Solar-aware scheduler for household loads.","has_projects":false,"has_wiki":false,"merge_commit_message":"PR_BODY","merge_commit_title":"PR_TITLE"}`,
 		`PATCH ` + r + ` {"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}`,
 		`PUT ` + r + `/topics {"names":["ev-charging","golang","heat-pump","home-assistant","mqtt","ocpp","solar"]}`,
 		`PUT ` + r + `/vulnerability-alerts `,
@@ -439,6 +440,13 @@ func TestCheckSettingsVerdicts(t *testing.T) {
 		{"all match", func(*fakePlatform) {}, "match", nil},
 		{"one setting differs", func(p *fakePlatform) { p.repo["has_projects"] = true }, "differs",
 			[]string{"projects: expected off, actual on"}},
+		// REQ-RELEASE-001.C1, DEC-MERGE-COMMITS-ONLY: the merge title is what the notes read numbers from.
+		{"merge title written the platform's other way", func(p *fakePlatform) { p.repo["merge_commit_title"] = "MERGE_MESSAGE" }, "differs",
+			[]string{`the merge commit title: expected "PR_TITLE", actual "MERGE_MESSAGE"`}},
+		{"merge message blank", func(p *fakePlatform) { p.repo["merge_commit_message"] = "BLANK" }, "differs",
+			[]string{`the merge commit message: expected "PR_BODY", actual "BLANK"`}},
+		{"merge title missing is unknown", func(p *fakePlatform) { delete(p.repo, "merge_commit_title") }, "unknown",
+			nil},
 		{"squash merging on", func(p *fakePlatform) { p.repo["allow_squash_merge"] = true }, "differs",
 			[]string{"squash merging: expected off, actual on"}},
 		{"the description", func(p *fakePlatform) { p.repo["description"] = "x" }, "differs",
