@@ -16,9 +16,9 @@ import (
 // requiredCheckProblems judges the pull-request workflow (ci) and the reusable workflow
 // it calls (checks), which together compose the required check's name: it reports when
 // the declared name is not one they produce, when either filters the pull-request run,
-// when either puts a condition on the producing job, when the pull-request workflow does
+// when either puts a condition or a needs on the producing job, when the matrix can drop a platform, when the pull-request workflow does
 // not run on every pull request, and when the producing job runs anywhere but the
-// platform's own hosted runners. A skipped job can satisfy a required check as well as
+// platform's own hosted runner labels. A skipped job can satisfy a required check as well as
 // leave it pending, so each of these would let a merge through or hold every pull request.
 func requiredCheckProblems(ci, checks []byte, reusable, want string) []string {
 	var cw, kw struct {
@@ -47,8 +47,10 @@ func requiredCheckProblems(ci, checks []byte, reusable, want string) []string {
 			produced[n] = true
 		}
 		if names = slices.DeleteFunc(names, func(n string) bool { return n != want }); len(names) > 0 {
-			if _, ok := job["if"]; ok {
-				problems = append(problems, "the pull-request workflow's job "+id+" has a condition")
+			for _, k := range []string{"if", "needs"} {
+				if _, ok := job[k]; ok {
+					problems = append(problems, "the pull-request workflow's job "+id+" has "+k)
+				}
 			}
 			problems = append(problems, ps...)
 		}
@@ -112,6 +114,24 @@ func filterProblems(which string, on any) []string {
 	return problems
 }
 
+// hostedRunner allows only the labels of the platform's own hosted runners; any other label
+// or a runner group can reach a machine the project does not control.
+var hostedRunner = regexp.MustCompile(`^(ubuntu|macos|windows)-[\w.-]+$`)
+
+// matrixProblems reports a job strategy that can drop a platform: the matrix may hold only
+// include, so an exclude or any other key refuses.
+func matrixProblems(id string, job map[string]any) []string {
+	strategy, _ := job["strategy"].(map[string]any)
+	matrix, _ := strategy["matrix"].(map[string]any)
+	var problems []string
+	for _, k := range sortedKeys(matrix) {
+		if k != "include" {
+			problems = append(problems, "the reusable workflow's job "+id+" matrix has "+k)
+		}
+	}
+	return problems
+}
+
 var expression = regexp.MustCompile(`\$\{\{\s*(inputs|matrix)\.([\w-]+)\s*\}\}`)
 
 // composedNames gives each check name the caller job produces through the reusable
@@ -146,13 +166,16 @@ func composedNames(prefix string, caller map[string]any, jobs map[string]map[str
 			if runner == "${{ matrix.runner }}" {
 				runner = fmt.Sprint(entry["runner"])
 			}
-			if strings.Contains(runner, "self-hosted") || strings.Contains(runner, "${{") {
-				problems = append(problems, "the reusable workflow's job "+id+" runs on "+runner+", not the platform's hosted runner")
+			if !hostedRunner.MatchString(runner) {
+				problems = append(problems, "the reusable workflow's job "+id+" runs on "+runner+", not a GitHub-hosted runner label")
 			}
 		}
-		if _, ok := job["if"]; ok {
-			problems = append(problems, "the reusable workflow's job "+id+" has a condition")
+		for _, k := range []string{"if", "needs"} {
+			if _, ok := job[k]; ok {
+				problems = append(problems, "the reusable workflow's job "+id+" has "+k)
+			}
 		}
+		problems = append(problems, matrixProblems(id, job)...)
 	}
 	return names, problems
 }
@@ -186,7 +209,7 @@ func TestRequiredCheckNameMatchesWorkflows(t *testing.T) {
 // PER-MAINTAINER-001.C6, DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC: each way a workflow edit
 // could strand or skip the required check fails the guard: a renamed job, task or platform,
 // a path or branch filter on either workflow, a condition on either producing job, activity
-// types that leave out a push, no pull-request trigger, and a self-hosted runner.
+// types that leave out a push, no pull-request trigger, a needs on either producing job, a matrix exclude, and a runner that is not a hosted label.
 func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 	ci, checks := workflowFiles(t)
 	const reusable = "./.github/workflows/checks.yml"
@@ -208,6 +231,12 @@ func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 		{"a condition on the reusable job", &checks, "    runs-on: ${{ matrix.runner }}\n", "    if: inputs.task != 'x'\n    runs-on: ${{ matrix.runner }}\n"},
 		{"a path filter on the reusable workflow", &checks, "  workflow_call:\n", "  pull_request:\n    paths: ['cmd/**']\n  workflow_call:\n"},
 		{"a self-hosted runner", &ci, `"runner":"ubuntu-24.04"`, `"runner":"self-hosted"`},
+		{"a custom runner label", &ci, `"runner":"ubuntu-24.04"`, `"runner":"my-runner"`},
+		{"a hosted-looking label on a self-hosted pool", &ci, `"runner":"ubuntu-24.04"`, `"runner":"x ubuntu-24.04"`},
+		{"a runner group", &checks, "    runs-on: ${{ matrix.runner }}\n", "    runs-on:\n      group: pool\n"},
+		{"a needs on the caller job", &ci, "    uses: ./.github/workflows/checks.yml\n", "    needs: other\n    uses: ./.github/workflows/checks.yml\n"},
+		{"a needs on the reusable job", &checks, "    runs-on: ${{ matrix.runner }}\n", "    needs: other\n    runs-on: ${{ matrix.runner }}\n"},
+		{"a matrix exclude of linux/amd64", &checks, "        include: ${{ fromJSON(inputs.platforms) }}\n", "        include: ${{ fromJSON(inputs.platforms) }}\n        exclude:\n          - platform: linux/amd64\n"},
 	}
 	for _, e := range edits {
 		orig := *e.file

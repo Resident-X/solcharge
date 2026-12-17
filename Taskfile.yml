@@ -129,7 +129,7 @@ tasks:
     requires:
       vars: [CONFIRM]
     cmds:
-      - go run ./internal/tools/checks repo-settings apply -confirm {{.CONFIRM}} -recency {{.REPO_SETTINGS_RUN_RECENCY}}
+      - go run ./internal/tools/checks repo-settings apply -confirm "{{.CONFIRM}}" -recency {{.REPO_SETTINGS_RUN_RECENCY}}
 
   repo:settings:check:
     desc: Read the public repository's settings back — first line match, differs or unknown, then each setting that differs with its expected and actual value; fails unless they match
