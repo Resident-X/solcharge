@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T05:42:19.199162Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_surplus_measured_now_test.go::TestPersistingSurplusIsTakenUpWhole,TestNoHeadroomHeldForHouseLoadThatHasNotOccurred
+  artifact_version: ebb1a2405154489cce30d28963cbc95f68c9cda1
+attested_by: crun-fcff9a6d88c67a97
+links:
+  - target: SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW.C1
+    type: satisfies
