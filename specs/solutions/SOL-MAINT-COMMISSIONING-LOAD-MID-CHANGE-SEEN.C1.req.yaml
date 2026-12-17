@@ -1,0 +1,12 @@
+id: SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN.C1
+type: criterion
+title: A load under a commissioning check justifies no raise of another load while mid-change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the running program on the two-load rig in virtual time with the second load under a commissioning check: a site measurement taken before the check's change has been measured, or before the load's declared response time has ended if that comes first, raises and starts no other load (positive); the first measurement after that response time may justify one (boundary); with no check running, behaviour is unchanged (near-miss). Out of scope: what the check itself commands.
+links:
+  - target: SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN
+    type: criterion-of
