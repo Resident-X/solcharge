@@ -1,0 +1,15 @@
+id: EVD-SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT-C1-DEMONSTRATION
+type: evidence
+title: The hand-started daily run on main after the fix passes on both platforms
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T14:56:03Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/50073968749
+links:
+  - target: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT.C1
+    type: satisfies
