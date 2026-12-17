@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T14:10:39.821933Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/checks_test.go::TestFullRunRunsTestsUnderTheHardLimit,TestChecksRefuseAMissingTuningFlag,TestFullHardLimitIsBelowTheJobLimit,TestFullLimitGuardBoundaryAndBypass
+  artifact_version: 635f006cad26e09237b26043ab08186033550108
+attested_by: crun-c277c9573074adce
+links:
+  - target: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT.C1
+    type: satisfies

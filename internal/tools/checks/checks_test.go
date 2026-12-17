@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const mod = "example.com/m"
@@ -239,8 +241,10 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 		{with("-lint-main-ref", "HEAD"), "flag provided but not defined: -lint-main-ref"},
 		{with("-lint", "/bin/true"), "flag provided but not defined: -lint"},
 		{with("extra"), `unexpected argument "extra"`},
-		{[]string{"full", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
-		{[]string{"full", "extra"}, `unexpected argument "extra"`},
+		{[]string{"full"}, "missing required flag -test-timeout"},
+		{[]string{"full", "-test-timeout", "0s"}, "-test-timeout must be above zero"},
+		{[]string{"full", "-test-timeout", "20m", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
+		{[]string{"full", "-test-timeout", "20m", "extra"}, `unexpected argument "extra"`},
 		{[]string{"daily"}, "missing required flag -workflow"},
 		{[]string{"daily", "-workflow", ""}, "-workflow must name a workflow file"},
 	}
@@ -254,8 +258,8 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 	if b, err := roundFlags(targets[1:], &bytes.Buffer{}); err != nil || b != (Targets{time.Minute, 30 * time.Second, time.Second, 3 * time.Minute}) {
 		t.Errorf("%q: %+v, %v", targets, b, err)
 	}
-	if err := fullFlags(nil, &bytes.Buffer{}); err != nil {
-		t.Errorf("full: %v", err)
+	if l, err := fullFlags([]string{"-test-timeout", "20m"}, &bytes.Buffer{}); err != nil || l != 20*time.Minute {
+		t.Errorf("full -test-timeout 20m: %v, %v", l, err)
 	}
 	if w, err := dailyFlags([]string{"-workflow", "daily.yml"}, &bytes.Buffer{}); err != nil || w != "daily.yml" {
 		t.Errorf("daily -workflow daily.yml: %q, %v", w, err)
@@ -271,8 +275,9 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 // a selection of packages.
 // PER-MAINTAINER-001.C5
 func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
-	if !slices.Contains(fullTestArgs, "-count=1") || slices.Contains(fullTestArgs, "-short") || fullTestArgs[len(fullTestArgs)-1] != "./..." {
-		t.Errorf("full run: go %v, want every test with -count=1", fullTestArgs)
+	full := fullTestArgs(20 * time.Minute)
+	if !slices.Contains(full, "-count=1") || slices.Contains(full, "-short") || full[len(full)-1] != "./..." {
+		t.Errorf("full run: go %v, want every test with -count=1", full)
 	}
 	round := roundTestArgs(3 * time.Minute)
 	for _, a := range round {
@@ -291,6 +296,141 @@ func TestFullRunForcesReRunsAndTheRoundDoesNot(t *testing.T) {
 func TestRoundRunsTestsUnderTheHardLimit(t *testing.T) {
 	if got := roundTestArgs(3 * time.Minute); !slices.Contains(got, "-timeout") || got[slices.Index(got, "-timeout")+1] != "3m0s" {
 		t.Errorf("check round: go %v, want -timeout 3m0s", got)
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: the full run runs every
+// test under the configured hard time limit.
+// PER-MAINTAINER-001.C5
+func TestFullRunRunsTestsUnderTheHardLimit(t *testing.T) {
+	got := fullTestArgs(20 * time.Minute)
+	if i := slices.Index(got, "-timeout"); i < 0 || got[i+1] != "20m0s" {
+		t.Errorf("full run: go %v, want -timeout 20m0s", got)
+	}
+}
+
+// fullLimitRefusal is the guard that the full run's hard time limit sits
+// strictly below the daily workflow's job limit: it reads the Taskfile and the
+// workflow and returns why they break that, or "" when they hold. The limit
+// counts only when the check:full command passes the FULL_TEST_TIMEOUT variable
+// as its -test-timeout and the workflow's check-full job runs that task.
+func fullLimitRefusal(taskfile, workflow []byte) string {
+	var tf struct {
+		Vars  map[string]string `yaml:"vars"`
+		Tasks map[string]struct {
+			Cmds []any          `yaml:"cmds"`
+			Vars map[string]any `yaml:"vars"`
+			Env  map[string]any `yaml:"env"`
+		} `yaml:"tasks"`
+	}
+	if err := yaml.Unmarshal(taskfile, &tf); err != nil {
+		return "Taskfile: " + err.Error()
+	}
+	limit, err := time.ParseDuration(tf.Vars["FULL_TEST_TIMEOUT"])
+	if err != nil || limit <= 0 {
+		return "FULL_TEST_TIMEOUT " + strconv.Quote(tf.Vars["FULL_TEST_TIMEOUT"]) + " is not a positive duration"
+	}
+	full := tf.Tasks["check:full"]
+	if _, shadowed := full.Vars["FULL_TEST_TIMEOUT"]; shadowed {
+		return "check:full overrides FULL_TEST_TIMEOUT in its own vars"
+	}
+	if _, shadowed := full.Env["FULL_TEST_TIMEOUT"]; shadowed {
+		return "check:full overrides FULL_TEST_TIMEOUT in its own env"
+	}
+	const want = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}}"
+	if len(full.Cmds) != 1 {
+		return "the check:full command does not pass {{.FULL_TEST_TIMEOUT}} as its -test-timeout: it must be exactly one command"
+	}
+	if cmd, ok := full.Cmds[0].(string); !ok || strings.TrimSpace(cmd) != want {
+		return "the check:full command does not pass {{.FULL_TEST_TIMEOUT}} as its -test-timeout: it must be exactly " + strconv.Quote(want)
+	}
+	var d struct {
+		Jobs map[string]struct {
+			With struct {
+				Task    string `yaml:"task"`
+				Minutes int    `yaml:"timeout-minutes"`
+			} `yaml:"with"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(workflow, &d); err != nil {
+		return "workflow: " + err.Error()
+	}
+	job := d.Jobs["check-full"].With
+	if job.Task != "check:full" {
+		return "the daily check-full job runs task " + strconv.Quote(job.Task) + ", not check:full"
+	}
+	if job.Minutes <= 0 {
+		return "the daily check-full job has no timeout-minutes"
+	}
+	if jl := time.Duration(job.Minutes) * time.Minute; limit >= jl {
+		return "hard time limit " + limit.String() + " is not below the job limit " + jl.String()
+	}
+	return ""
+}
+
+func fullLimitFiles(limit, task string, minutes int) (taskfile, workflow []byte) {
+	taskfile = []byte("vars:\n  FULL_TEST_TIMEOUT: " + limit + "\ntasks:\n  check:full:\n    cmds:\n      - " + task + "\n")
+	workflow = []byte("jobs:\n  check-full:\n    with:\n      task: check:full\n      timeout-minutes: " + strconv.Itoa(minutes) + "\n")
+	return
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: the full run's hard time
+// limit in the real Taskfile sits strictly below the real daily workflow's job
+// limit, so a hung test is stopped and named before the job is cut off.
+// PER-MAINTAINER-001.C5
+func TestFullHardLimitIsBelowTheJobLimit(t *testing.T) {
+	task, err := os.ReadFile("../../../Taskfile.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf, err := os.ReadFile("../../../.github/workflows/daily.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why := fullLimitRefusal(task, wf); why != "" {
+		t.Error(why)
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: against a 30-minute job a
+// limit of 29 minutes holds, 30 (equal) and 31 (above) are refused, a command
+// with a hardcoded limit is refused whatever the variable says, and a job that
+// runs another task is refused.
+// PER-MAINTAINER-001.C5
+func TestFullLimitGuardBoundaryAndBypass(t *testing.T) {
+	const viaVar = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}}"
+	for _, c := range []struct {
+		name, limit, task string
+		want              string
+	}{
+		{"below", "29m", viaVar, ""},
+		{"equal", "30m", viaVar, "is not below the job limit"},
+		{"above", "31m", viaVar, "is not below the job limit"},
+		{"hardcoded", "29m", "go run ./internal/tools/checks full -test-timeout 45m", "does not pass"},
+	} {
+		tf, wf := fullLimitFiles(c.limit, c.task, 30)
+		got := fullLimitRefusal(tf, wf)
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
+		}
+	}
+	// The command in force is judged, not any command that mentions the variable.
+	base, wf := fullLimitFiles("29m", viaVar, 30)
+	for _, c := range []struct{ name, old, new, want string }{
+		{"second hardcoded command", "      - " + viaVar + "\n", "      - " + viaVar + "\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
+		{"leading echo naming the variable", "      - " + viaVar + "\n", "      - echo \"-test-timeout {{.FULL_TEST_TIMEOUT}}\"\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
+		{"task-level var override", "    cmds:\n", "    vars:\n      FULL_TEST_TIMEOUT: 45m\n    cmds:\n", "overrides FULL_TEST_TIMEOUT"},
+		{"task-level env override", "    cmds:\n", "    env:\n      FULL_TEST_TIMEOUT: 45m\n    cmds:\n", "overrides FULL_TEST_TIMEOUT"},
+	} {
+		tf := bytes.Replace(base, []byte(c.old), []byte(c.new), 1)
+		if got := fullLimitRefusal(tf, wf); !strings.Contains(got, c.want) {
+			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
+		}
+	}
+	tf, wf := fullLimitFiles("29m", viaVar, 30)
+	wf = bytes.Replace(wf, []byte("task: check:full"), []byte("task: check:round"), 1)
+	if got := fullLimitRefusal(tf, wf); !strings.Contains(got, "not check:full") {
+		t.Errorf("wrong task: refusal %q", got)
 	}
 }
 

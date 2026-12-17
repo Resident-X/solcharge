@@ -1,0 +1,12 @@
+id: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT.C2
+type: criterion
+title: A test running past the hard time limit fails the full run by name
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A test still running at the configured hard time limit is stopped and the full run fails, naming the platform, package and test as a failure; a slow test that finishes within the limit passes. Out of scope: the check round's own limit.
+links:
+  - target: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT
+    type: criterion-of

@@ -103,6 +103,8 @@ func TestChecksEndToEnd(t *testing.T) {
 		{"round", "-build-target", "60s", "-test-target", "1s"},
 		append([]string{"round", "-base", "main"}, round[1:]...),
 		{"daily"},
+		{"full"},
+		{"full", "-test-timeout", "0s"},
 	} {
 		if out, code := checks(t, bin, dir, nil, args...); code != 2 || strings.Contains(out, "== go") {
 			t.Errorf("%q: exit %d, want a refusal before any check\n%s", args, code, out)
@@ -154,12 +156,22 @@ func TestChecksEndToEnd(t *testing.T) {
 	if took := time.Since(began); took > time.Minute {
 		t.Errorf("a hang at a 2s limit took %s", took)
 	}
+	// PER-MAINTAINER-001.C5: the full run stops a hung test at its hard time
+	// limit too, naming it as a failure.
+	began = time.Now()
+	out, code = checks(t, bin, dir, nil, "full", "-test-timeout", "2s")
+	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang") || !strings.Contains(out, "test timed out after 2s") {
+		t.Fatalf("full run hanging test: exit %d\n%s", code, out)
+	}
+	if took := time.Since(began); took > time.Minute {
+		t.Errorf("a full run hang at a 2s limit took %s", took)
+	}
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n"})
 
 	// The full run runs slow tests too and names each failure with its
 	// platform, in the log and the run summary.
 	summary := filepath.Join(t.TempDir(), "summary.md")
-	out, code = checks(t, bin, dir, []string{"GITHUB_STEP_SUMMARY=" + summary}, "full")
+	out, code = checks(t, bin, dir, []string{"GITHUB_STEP_SUMMARY=" + summary}, "full", "-test-timeout", "10m")
 	for _, want := range []string{marker + p + " a.TestSlowA", marker + p + " c.TestSlowC", marker + p + " c.TestC"} {
 		if code == 0 || !strings.Contains(out, want) {
 			t.Errorf("full run: exit %d, want %q\n%s", code, want, out)
@@ -333,7 +345,7 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full run reuses none of the
 	// cached results: every test re-runs.
-	failed, out, code := checksRun("full")
+	failed, out, code := checksRun("full", "-test-timeout", "10m")
 	if code != 1 || !slices.Equal(failed, all) {
 		t.Errorf("full run on a warm cache: exit %d, re-ran %v, want every test %v\n%s", code, failed, all, out)
 	}

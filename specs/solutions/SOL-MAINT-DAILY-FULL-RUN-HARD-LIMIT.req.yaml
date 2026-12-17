@@ -1,0 +1,31 @@
+id: SOL-MAINT-DAILY-FULL-RUN-HARD-LIMIT
+type: deliverable
+category: solution
+title: The daily full run stops a hung test at a configured hard time limit sized for the slow tests
+status: active
+version: 1
+text: |
+  Restores PER-MAINTAINER-001.C5 on the main branch, where the daily full run went red with every test passing: it passes no time limit to the toolchain, so the toolchain's unconfigured 10-minute default per test binary stopped the whole-day tests (the multi-load bench day and the scenario classes' end-of-day run) on both platforms. Per DEC-BUILD-TIME-REPORTED-NOT-JUDGED, the hard time limit is a configured tuning value that holds for the daily full run: the full run runs the tests under a configured hard time limit sized for the slow tests and below the daily workflow's job limit, so a slow test passes and a hung test is stopped and reported by name as a failure.
+
+  Placement: extend the check round's pattern in the checks tool. The full run takes the limit as a required flag with no default, as the round does, and refuses a missing or zero limit before any test runs. The Taskfile configures it next to the round's limit, set to 20 minutes, and passes it on the full task's command line; the daily workflow's comment says a test still running at the limit is stopped and named. A fast test in the checks tool's suite reads the configured limit from the Taskfile and the job limit from the daily workflow and fails unless the limit is strictly below the job limit. Tests drive the full run with unit tests on its flags and arguments and a hang case in the existing throwaway synthetic module end-to-end test, as the round's hang case does, not the real module. The time limit is called the hard time limit, never the hard limit, which names a load's draw bound.
+
+  Out of scope: speeding up or trimming the slow tests, the daily workflow's job limit, the check round's limit, and the slow-test task's own limit.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 97a66d6f63b01cef31d40e609ef95540413dccd711e50bb9467be206d857cd16
+  gating_profile: ""
