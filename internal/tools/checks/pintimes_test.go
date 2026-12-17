@@ -18,7 +18,7 @@ import (
 // re-runs that test and not a package of pure code. Boundary: a file added to a directory a test walks
 // re-runs the walker. After pin-times the round's compile build leaves the
 // root's and .git's times unchanged, so the test that lists the root is still
-// cached, and pin-times refuses a tracked symlink.
+// cached.
 // Slow: it clones and runs go's tests several times.
 // SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1
 func TestPinTimesReusesResultsAcrossFreshCheckouts(t *testing.T) {
@@ -140,19 +140,110 @@ func TestPinTimesReusesResultsAcrossFreshCheckouts(t *testing.T) {
 		t.Fatalf("the compile build moved the root's or .git's time: %v, then %v", before, after)
 	}
 	expect("after the compile build, the test that lists the root")
+}
 
-	// pin-times refuses a tracked symlink, and changes no time.
-	if err := os.Symlink("data.txt", filepath.Join(origin, "link")); err != nil {
-		t.Skipf("no symlinks here: %v", err)
+// SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1: a file's pinned time is derived from
+// its content hash, always in the past by far more than the toolchain's
+// 2-second recent-modification cutoff, differing between contents, and inside
+// the range at both ends (the lowest hash at the epoch, the highest short of
+// 2^28 seconds on). A value that is not a hash is refused.
+func TestPinFileTimeFromContentHash(t *testing.T) {
+	limit := pinEpoch.Add((1 << 28) * time.Second)
+	blobs := []string{
+		"0000000000000000000000000000000000000000",
+		"0000000000000040000000000000000000000000", // one step above the lowest
+		"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+		"ce013625030ba8dba906f756967f9e9ca394464a",
+		"ffffffffffffffffffffffffffffffffffffffff",
 	}
-	gitIn(t, origin, "add", "-A")
-	gitIn(t, origin, "commit", "-q", "-m", "a symlink")
-	if err := os.RemoveAll(work); err != nil {
-		t.Fatal(err)
+	seen := map[time.Time]string{}
+	for _, b := range blobs {
+		at, err := pinFileTime(b)
+		if err != nil {
+			t.Fatalf("%s: %v", b, err)
+		}
+		if at.Before(pinEpoch) || !at.Before(limit) {
+			t.Errorf("%s: time %v outside [%v, %v)", b, at, pinEpoch, limit)
+		}
+		if time.Since(at) < time.Hour {
+			t.Errorf("%s: time %v is not well in the past", b, at)
+		}
+		if other, dup := seen[at]; dup {
+			t.Errorf("%s and %s share the time %v", b, other, at)
+		}
+		seen[at] = b
 	}
-	gitIn(t, base, "clone", "-q", origin, work)
-	out, code := checks(t, bin, work, nil, "pin-times", ".")
-	if code == 0 || !strings.Contains(out, "link is a tracked symlink") {
-		t.Fatalf("a tracked symlink: exit %d\n%s", code, out)
+	if at, _ := pinFileTime(blobs[0]); !at.Equal(pinEpoch) {
+		t.Errorf("lowest hash: %v, want the epoch %v", at, pinEpoch)
+	}
+	if _, err := pinFileTime("not-a-hash"); err == nil {
+		t.Error("a value that is not a hash was accepted")
+	}
+	if _, err := pinFileTime("abcd"); err == nil {
+		t.Error("a hash too short to derive a time from was accepted")
+	}
+}
+
+// SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1: pin-times refuses a tracked symlink
+// (at the root or in a subdirectory) and a submodule, and a refused run
+// changes no file's or directory's time.
+func TestPinTimesRefusesLinksAndSubmodulesChangingNoTime(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	cases := []struct {
+		name, path, want string
+		add              func(t *testing.T, repo string)
+	}{
+		{"symlink", "link", "link is a tracked symlink", func(t *testing.T, repo string) {
+			if err := os.Symlink("data.txt", filepath.Join(repo, "link")); err != nil {
+				t.Skipf("no symlinks here: %v", err)
+			}
+		}},
+		{"nested symlink", "sub/link", "sub/link is a tracked symlink", func(t *testing.T, repo string) {
+			if err := os.Symlink("../data.txt", filepath.Join(repo, "sub", "link")); err != nil {
+				t.Skipf("no symlinks here: %v", err)
+			}
+		}},
+		{"submodule", "mod", "mod is a submodule", func(t *testing.T, repo string) {}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture(t, repo, map[string]string{"data.txt": "alpha\n", "sub/keep.txt": "k\n"})
+			gitIn(t, repo, "init", "-q")
+			c.add(t, repo)
+			if c.name != "submodule" {
+				gitIn(t, repo, "add", "-A")
+			} else {
+				gitIn(t, repo, "add", "-A")
+				gitIn(t, repo, "update-index", "--add", "--cacheinfo", "160000,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,mod")
+			}
+			gitIn(t, repo, "commit", "-q", "-m", "one")
+			watched := []string{repo, filepath.Join(repo, "data.txt"), filepath.Join(repo, "sub"), filepath.Join(repo, "sub", "keep.txt")}
+			mtimes := func() []time.Time {
+				var got []time.Time
+				for _, p := range watched {
+					st, err := os.Stat(p)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got = append(got, st.ModTime())
+				}
+				return got
+			}
+			before := mtimes()
+			var out strings.Builder
+			err = pinTimes(&out, repo)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got error %v, want one containing %q", err, c.want)
+			}
+			if after := mtimes(); !slices.Equal(after, before) {
+				t.Fatalf("a refused run changed times: %v, then %v", before, after)
+			}
+		})
 	}
 }

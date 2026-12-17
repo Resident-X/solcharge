@@ -513,16 +513,19 @@ func TestRoundNamesThePackagesThatRanNotCached(t *testing.T) {
 		`{"Action":"pass","Package":"example.com/m/e","Elapsed":0}`,
 		`{"Action":"output","Package":"example.com/m/f","Output":"ok  \texample.com/m/f\t0.1s\n"}`,
 		`{"Action":"skip","Package":"example.com/m/f","Elapsed":0}`,
+		// The module's root package is named, not left as an empty name.
+		`{"Action":"output","Package":"example.com/m","Output":"ok  \texample.com/m\t0.1s\n"}`,
+		`{"Action":"pass","Package":"example.com/m","Elapsed":0.1}`,
 	), mod)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"internal/b", "internal/c", "f"}; !slices.Equal(res.Ran, want) {
+	if want := []string{"internal/b", "internal/c", "f", "."}; !slices.Equal(res.Ran, want) {
 		t.Fatalf("ran %q, want %q", res.Ran, want)
 	}
 	var w bytes.Buffer
 	ranReport(&w, res)
-	if got, want := w.String(), "ran, not from the test cache: internal/b, internal/c, f\n"; got != want {
+	if got, want := w.String(), "ran, not from the test cache: internal/b, internal/c, f, .\n"; got != want {
 		t.Errorf("report %q, want %q", got, want)
 	}
 	if strings.Contains(w.String(), marker) || strings.Contains(w.String(), "Build checks:") {

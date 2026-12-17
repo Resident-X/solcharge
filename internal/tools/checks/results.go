@@ -93,7 +93,11 @@ func ParseResults(r io.Reader, module string) (Results, error) {
 	noTests := map[string]bool{}
 	ran := func(imp string) {
 		if !cachedPkg[imp] && !noTests[imp] {
-			res.Ran = append(res.Ran, strings.TrimPrefix(strings.TrimPrefix(imp, module), "/"))
+			name := strings.TrimPrefix(strings.TrimPrefix(imp, module), "/")
+			if name == "" {
+				name = "." // the module's root package
+			}
+			res.Ran = append(res.Ran, name)
 		}
 	}
 	settle := func(imp string) {
