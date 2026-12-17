@@ -1,13 +1,18 @@
 id: SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD.C1
 type: criterion
-title: An underdrawing higher-ranked load's unused offer reaches the next-ranked load, or the requirement states why not
+title: An underdrawing higher-ranked load releases its unused surplus to the next-ranked load once its command is capped
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Through the decision boundary in virtual time with two loads: a higher-ranked running load that draws less than its command leaves the next-ranked load offered the surplus the higher-ranked load does not draw, within the bound the requirements name, with a positive case, a near-miss where the higher-ranked load draws its command and nothing is released, and a boundary at the configured underdraw threshold; or the requirement is amended to state the behaviour that holds.
-   Out of scope: the lost-load, unmeasured-load and uncommanded-draw scenarios already proven, and any change to the underdraw cap's own threshold.
+  Through the decision boundary in virtual time with two loads, where the higher-ranked load is a running continuous load and the next-ranked load is waiting for surplus:
+  - Positive: the higher-ranked load draws below its command by more than the configured tolerance; once that has lasted the configured underdraw time, the next-ranked load is offered the surplus beyond the higher of the first load's floor and its measured draw plus the configured headroom, and starts or rises on it under its own start and raise rules, instead of being held as serving higher-ranked demand.
+  - Near-miss: the higher-ranked load draws within the configured tolerance of its command; nothing is released and the next-ranked load stays held.
+  - Boundary at the configured underdraw time: a shortfall lasting just under it releases nothing; one reaching it releases the surplus.
+  - Recovery: when the higher-ranked load's draw returns to its command and its cap clears, the next-ranked load gives way under the configured give-way time, not at once.
+  - The higher-ranked load's draw still counts at the higher of its command and its draw against a hard limit.
+   Out of scope: on/off higher-ranked loads, the lost-load, unmeasured-load and uncommanded-draw scenarios already proven, and any change to the underdraw cap's own threshold or headroom.
 links:
   - target: SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD
     type: criterion-of

@@ -1,13 +1,23 @@
 id: SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD
 type: deliverable
 category: solution
-title: What a higher-ranked load draws below its command leaves to the next-ranked load, proven or corrected
+title: A higher-ranked load drawing below its command leaves what it does not draw to the next-ranked load
 status: active
-version: 1
+version: 2
 text: |
-  Settles what a lower-ranked load is offered when a higher-ranked running load draws less than it was commanded, and makes the shipped program match.
+  Corrects what a lower-ranked load is offered when a higher-ranked running continuous load draws less than it was commanded, so the surplus it does not use reaches the next-ranked load instead of being exported.
 
-  Found while proving REQ-UNCOMMANDED-DRAW-001.C2 from the outside: a load that draws below its command lowers what it takes from the surplus (the underdraw cap then lowers the command on a later step), but the share of surplus a next-ranked load may be offered is computed from the higher-ranked load's offer, not from its measured draw, so the unused part shows up as export rather than reaching the next-ranked load. Whether that holds the second load below what the surplus allows for longer than a bound is not yet shown. The work first probes the shipped program through the requirement-scenario harness (a first load drawing under its command, a second load waiting for surplus, in virtual time) and reads the governing requirements (surplus passes on to the next-ranked demand; a running load's share is its measured draw). If the second load is offered what the first leaves unused within the bound the requirements name, the work records that as the scenario's proof. If it is not, the work either corrects the allocation so it is, or, where the requirements do not call for release, amends the requirement through the graph so the behaviour is stated. Which of the three applies is decided from the probe and the requirements before any code changes.
+  Found while proving that a running load's share of surplus is its measured draw: a running load is reserved up to its maximum in the surplus shares whatever it draws, so a higher-ranked continuous load that draws below its command keeps the whole pool and the next-ranked load is held off as serving higher-ranked demand indefinitely, even after the underdraw cap has lowered the first load's command. The requirements call for the release, so this is a defect in the allocation (settled before build from the code path and the requirements; proof alone and a requirement amendment were both ruled out).
+
+  Settled behaviour:
+  - The release is tied to the underdraw cap. Once a continuous load's command is capped for drawing below its command beyond the configured tolerance for the configured underdraw time, the most that load is reserved in the surplus shares is the higher of its floor and its measured draw plus the configured headroom, rounded to its step as the cap rounds. The rest of the surplus passes on to the next-ranked demand. Before the cap is in force (a draw within tolerance, or a shortfall shorter than the underdraw time) nothing is released, so a normally ramping higher-ranked load keeps its room and the priority order holds.
+  - The bound only lowers what a running load is reserved in surplus shares. It does not change the load's ceiling, its "at its maximum" judgement, its guaranteed draw, or how its draw counts against a hard limit (the higher of command and draw still counts there).
+  - When the capped load's draw recovers and the cap clears, its room returns and the lower-ranked load gives way through the existing give-way rule, never at once. The next-ranked load's own start and raise rules (one change per step, its start margin and times) still apply to what it is offered.
+  - On/off loads are out of scope: their on draw is already judged by the learned on draw, and the underdraw cap exists only for continuous loads. A load with no bound (for example a battery) is unaffected.
+
+  Placement: extend the existing seam. The control loop, where it builds each load's allocation input, passes the bounded reservation when the load's previous control step reports the cap in force and its draw is fresh; the allocator's share step honours it as an upper bound on the running load's room alongside its maximum. Rejected: lowering the load's maximum itself (it also drives the at-maximum wait and the ceiling clamp, blurring their meaning); computing the cap inside the allocator (restates the controller's rule in a second place); releasing at the raw draw before the cap (takes a ramping higher-ranked load's room and breaks the priority order).
+
+  Proof is through the requirement-scenario harness, in virtual time, with two loads: the first ranked higher and drawing below its command, the second waiting for surplus.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
