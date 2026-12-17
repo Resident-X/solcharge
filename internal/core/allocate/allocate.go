@@ -146,11 +146,6 @@ type Config struct {
 // been above the ceiling a higher-ranked demand needs it to give way to.
 type State struct {
 	Since map[string]time.Time
-	// Lowered is the level a give-way took each running load to at the last
-	// decision: the next decision's reading may pair a site measurement from
-	// before that drop with the load's draw after it, so it understates the
-	// surplus for one decision.
-	Lowered map[string]float64
 }
 
 // Pool is the surplus the loads share: the loads' measured draw less the grid
@@ -159,13 +154,17 @@ type State struct {
 type Pool struct {
 	W  float64
 	OK bool
+	// MidChange is whether the site measurement was taken while any load was
+	// mid-change; a give-way is never judged from it
+	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+	MidChange bool
 }
 
 // Allocate is the allocation for loads, given in the installation's order.
 func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Result, State) {
 	n := len(loads)
 	res := Result{Grants: make([]Grant, n)}
-	next := State{Since: map[string]time.Time{}, Lowered: map[string]float64{}}
+	next := State{Since: map[string]time.Time{}}
 	for i, l := range loads {
 		res.Grants[i] = Grant{CeilW: math.Max(l.GuaranteedW, 0), Rank: l.Rank, Group: l.Group}
 	}
@@ -310,7 +309,15 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			since = now
 		}
 		next.Since[l.Name] = since
-		if now.Sub(since) < cfg.GiveWay {
+		if pool.MidChange {
+			// The site measurement was taken while a load was mid-change, so
+			// the pool is understated for a lowering: each load keeps its level
+			// until a clean measurement arrives
+			// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY,
+			// REQ-GIVE-WAY-001.C2).
+			g.CeilW, g.Wait = l.CmdW, WaitAwaiting
+			g.Why = "waiting for a site measurement that no load was mid-change at"
+		} else if now.Sub(since) < cfg.GiveWay {
 			// The surplus has not persisted: no give-way yet. The load takes
 			// what its own control would get were the waiting higher-ranked
 			// demands not taking spare, which may be a rise, and is not held for
@@ -320,18 +327,6 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			// waiting demands' grants and their start-need judgement are as
 			// they were.
 			g.CeilW, g.Wait, g.Why = alt[i].CeilW, alt[i].Wait, alt[i].Why
-		}
-		if now.Sub(since) >= cfg.GiveWay && g.CeilW < l.CmdW {
-			// Given way. The decision after a give-way drop is held at the level
-			// it took the load to rather than judged on a pairing that may
-			// straddle the drop, so a load absorbing a rise ends where it would
-			// have without absorbing (REQ-GIVE-WAY-001.C2,
-			// DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS); import is cut separately.
-			if c, ok := st.Lowered[l.Name]; ok && c == l.CmdW {
-				g.CeilW = l.CmdW
-			} else if g.CeilW > 0 {
-				next.Lowered[l.Name] = g.CeilW
-			}
 		}
 		why := "waiting for " + l.Name + " to give way"
 		if now.Sub(since) < cfg.GiveWay {

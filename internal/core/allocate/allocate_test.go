@@ -692,24 +692,25 @@ func TestAHigherRankedRunningLoadWithAnUnmeasuredDrawLetsTheLowerKeepItsLevel(t 
 	ceil(t, r, 1, 1400)
 }
 
-// REQ-GIVE-WAY-001.C2: the decision after a give-way drop is held at the level the
-// drop took the load to, though the pairing straddles the drop and reads low; it
-// is judged on the decision after that.
-func TestTheDecisionAfterAGiveWayDropIsHeldAtTheDroppedLevel(t *testing.T) {
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY, REQ-GIVE-WAY-001.C2: a
+// give-way is never judged from a pool whose site measurement was taken while a
+// load was mid-change, pending or given way; with a clean pool it lowers the
+// load to what the surplus leaves, never to nothing while the surplus covers the
+// higher-ranked need and the floor.
+func TestAGiveWayIsNotJudgedFromAMidChangePool(t *testing.T) {
 	hi, lo := ev("hi", 1), ev("lo", 2)
 	hi.MaxW = 1400
 	lo.CmdW, lo.DrawW = 2800, 2800
 	cfg := allocate.Config{GiveWay: giveWay}
-	_, st := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 3100, OK: true}, []allocate.Load{hi, lo})
-	at := t0.Add(giveWay)
-	r, st := allocate.Allocate(cfg, st, at, allocate.Pool{W: 3100, OK: true}, []allocate.Load{hi, lo})
-	dropped := r.Grants[1].CeilW
-	if dropped <= 0 || dropped >= 2800 {
-		t.Fatalf("the give-way took the load to %v W, want it lowered but running", dropped)
+	for _, at := range []time.Duration{0, giveWay} {
+		st := allocate.State{Since: map[string]time.Time{"lo": t0}}
+		mid, _ := allocate.Allocate(cfg, st, t0.Add(at), allocate.Pool{W: 3100, OK: true, MidChange: true}, []allocate.Load{hi, lo})
+		ceil(t, mid, 1, 2800) // near-miss: mid-change keeps the level
+		clean, _ := allocate.Allocate(cfg, st, t0.Add(at), allocate.Pool{W: 3100, OK: true}, []allocate.Load{hi, lo})
+		if at == giveWay {
+			if g := clean.Grants[1].CeilW; g < lo.FloorW || g >= 2800 {
+				t.Errorf("clean pool: the load may draw %v W, want it lowered to what the surplus leaves, above its floor", g)
+			}
+		}
 	}
-	lo.CmdW, lo.DrawW = dropped, dropped
-	r, st = allocate.Allocate(cfg, st, at.Add(time.Second), allocate.Pool{W: 1500, OK: true}, []allocate.Load{hi, lo})
-	ceil(t, r, 1, dropped) // near-miss: the low reading is not yet acted on
-	r, _ = allocate.Allocate(cfg, st, at.Add(2*time.Second), allocate.Pool{W: 1500, OK: true}, []allocate.Load{hi, lo})
-	ceil(t, r, 1, 0) // boundary: a second low reading stops it
 }
