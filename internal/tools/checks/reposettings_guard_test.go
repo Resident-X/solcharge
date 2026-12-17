@@ -15,17 +15,19 @@ import (
 
 // requiredCheckProblems judges the pull-request workflow (ci) and the reusable workflow it
 // calls (checks), which together compose the required check's name, against an allowlist of
-// their whole shape (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC): the triggers, every caller job
-// of the reusable workflow and every job of the reusable workflow may hold only the keys, the
-// runner labels and the matrix source known to produce the check on every pull request, and
-// anything else is a problem without having to be named first. The names are composed only
-// from that structure, and the declared name must be one of them. A skipped, rerouted or
-// renamed job can satisfy a required check as well as leave it pending, so each departure
-// would let a merge through or hold every pull request.
+// their whole shape (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC): the triggers, the job set of
+// each file, which is exactly the one job that produces the check, and that job's keys, runner
+// labels and matrix source may hold only what is known to produce the check on every pull
+// request, and anything else is a problem without having to be named first. The call itself
+// must be one the platform starts. The names are composed only from that structure, and the
+// declared name must be one of them. A skipped, rerouted, renamed or impersonated job can
+// satisfy a required check as well as leave it pending, so each departure would let a merge
+// through or hold every pull request.
 func requiredCheckProblems(ci, checks []byte, reusable, want string) []string {
 	var cw, kw struct {
-		On   any            `yaml:"on"`
-		Jobs map[string]any `yaml:"jobs"`
+		On          any            `yaml:"on"`
+		Permissions any            `yaml:"permissions"`
+		Jobs        map[string]any `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(ci, &cw); err != nil {
 		return []string{"the pull-request workflow: " + err.Error()}
@@ -35,17 +37,21 @@ func requiredCheckProblems(ci, checks []byte, reusable, want string) []string {
 	}
 	problems := triggerProblems("the pull-request workflow", cw.On, pullRequestEvents, "pull_request")
 	problems = append(problems, triggerProblems("the reusable workflow", kw.On, reusableEvents, "workflow_call")...)
+	problems = append(problems, jobSetProblems("the pull-request workflow", cw.Jobs, want)...)
+	problems = append(problems, jobSetProblems("the reusable workflow", kw.Jobs, want)...)
 	for _, id := range sortedKeys(kw.Jobs) {
 		problems = append(problems, reusableJobProblems(id, kw.Jobs[id])...)
 	}
-	produced := map[string]bool{}
+	produced := map[string]int{}
 	for _, id := range sortedKeys(cw.Jobs) {
 		job, _ := cw.Jobs[id].(map[string]any)
 		if job["uses"] != reusable {
+			problems = append(problems, "the pull-request workflow's job "+id+" does not call the reusable workflow")
 			continue
 		}
 		with, entries, ps := callerJobProblems(id, job)
 		problems = append(problems, ps...)
+		problems = append(problems, callProblems(id, job, cw.Permissions, kw.On, kw.Jobs)...)
 		prefix := id
 		if n, ok := job["name"].(string); ok {
 			prefix = n
@@ -55,12 +61,40 @@ func requiredCheckProblems(ci, checks []byte, reusable, want string) []string {
 			names, ps := composedNames(prefix, jid, job, with, entries)
 			problems = append(problems, ps...)
 			for _, n := range names {
-				produced[n] = true
+				produced[n]++
 			}
 		}
 	}
-	if !produced[want] {
+	switch {
+	case produced[want] == 0:
 		problems = append(problems, fmt.Sprintf("the declared required check %q is not a name the workflows produce: %q", want, sortedKeys(produced)))
+	case produced[want] > 1:
+		problems = append(problems, fmt.Sprintf("more than one job composes to the required check %q", want))
+	}
+	return problems
+}
+
+// jobSetProblems judges a workflow's whole job set: it holds exactly the one job that produces
+// the required check, and no job is named the required check by itself or by a name an
+// expression composes. Any other job, whatever it runs, could post a check under the required
+// name from the same app, or stop the one that should.
+func jobSetProblems(which string, jobs map[string]any, want string) []string {
+	var problems []string
+	if len(jobs) != 1 {
+		problems = append(problems, fmt.Sprintf("%s holds the jobs %q, not exactly the one job that produces the required check", which, sortedKeys(jobs)))
+	}
+	for _, id := range sortedKeys(jobs) {
+		job, _ := jobs[id].(map[string]any)
+		name, ok := job["name"].(string)
+		if !ok {
+			name = id
+		}
+		if _, calls := job["uses"]; calls || len(jobs) == 1 {
+			continue
+		}
+		if name == want || strings.Contains(name, "${{") || strings.HasPrefix(want, name+" (") {
+			problems = append(problems, which+"'s job "+id+" is named, or may compose to, the required check")
+		}
 	}
 	return problems
 }
@@ -180,6 +214,130 @@ func callerJobProblems(id string, job map[string]any) (map[string]any, []map[str
 		}
 	}
 	return with, raw, problems
+}
+
+// callProblems judges that the platform starts the call, so the required check appears: the
+// caller passes every input the reusable workflow declares required, each input it passes
+// has the declared type as far as its literal shows, and no reusable job asks for a
+// permission beyond the caller's. A call the platform will not start leaves the check absent.
+func callProblems(id string, job map[string]any, workflowPerms, on any, jobs map[string]any) []string {
+	which := "the pull-request workflow's job " + id
+	with, _ := job["with"].(map[string]any)
+	events, _ := on.(map[string]any)
+	call, _ := events["workflow_call"].(map[string]any)
+	inputs, _ := call["inputs"].(map[string]any)
+	var problems []string
+	for _, name := range sortedKeys(inputs) {
+		input, _ := inputs[name].(map[string]any)
+		v, passed := with[name]
+		if !passed {
+			if input["required"] == true {
+				problems = append(problems, which+" does not pass "+name+", which the reusable workflow requires")
+			}
+			continue
+		}
+		if typ, _ := input["type"].(string); !literalHasType(typ, v) {
+			problems = append(problems, fmt.Sprintf("%s passes %s as %v, not the declared %s", which, name, v, typ))
+		}
+	}
+	perms, ok := job["permissions"]
+	if !ok {
+		perms = workflowPerms
+	}
+	caller, err := parseGrant(perms)
+	if err != nil {
+		return append(problems, which+"'s permissions: "+err.Error())
+	}
+	for _, jid := range sortedKeys(jobs) {
+		j, _ := jobs[jid].(map[string]any)
+		p, ok := j["permissions"]
+		if !ok {
+			continue
+		}
+		callee, err := parseGrant(p)
+		if err != nil {
+			problems = append(problems, "the reusable workflow's job "+jid+"'s permissions: "+err.Error())
+			continue
+		}
+		problems = append(problems, callee.beyond(caller, "the reusable workflow's job "+jid)...)
+	}
+	return problems
+}
+
+// literalHasType reports whether a caller's literal input value has the declared input type.
+// A type the guard does not know is left to the platform.
+func literalHasType(typ string, v any) bool {
+	switch typ {
+	case "boolean":
+		_, ok := v.(bool)
+		return ok
+	case "string":
+		_, ok := v.(string)
+		return ok
+	case "number":
+		switch v.(type) {
+		case int, float64:
+			return true
+		}
+		return false
+	}
+	return true
+}
+
+// permissionLevels orders a token permission's levels.
+var permissionLevels = map[string]int{"none": 0, "read": 1, "write": 2}
+
+// grant is a token's permissions: a level for every scope, raised for the scopes named.
+// A caller with no permissions at all is taken to grant none: its token's permissions are
+// then the repository's default, which the guard cannot read.
+type grant struct {
+	all    int
+	scopes map[string]int
+}
+
+func parseGrant(v any) (grant, error) {
+	g := grant{scopes: map[string]int{}}
+	switch p := v.(type) {
+	case nil:
+	case string:
+		switch p {
+		case "read-all":
+			g.all = 1
+		case "write-all":
+			g.all = 2
+		default:
+			return g, fmt.Errorf("%q is not read-all, write-all or a map of scopes", p)
+		}
+	case map[string]any:
+		for _, s := range sortedKeys(p) {
+			l, ok := permissionLevels[fmt.Sprint(p[s])]
+			if !ok {
+				return g, fmt.Errorf("%s is %v, not none, read or write", s, p[s])
+			}
+			g.scopes[s] = l
+		}
+	default:
+		return g, fmt.Errorf("%v is not read-all, write-all or a map of scopes", v)
+	}
+	return g, nil
+}
+
+func (g grant) level(scope string) int {
+	return max(g.all, g.scopes[scope])
+}
+
+// beyond reports each permission g asks for that the caller does not grant.
+func (g grant) beyond(caller grant, which string) []string {
+	var problems []string
+	if g.all > caller.all {
+		problems = append(problems, which+" asks for every permission at a level the caller does not grant")
+	}
+	for _, s := range sortedKeys(g.scopes) {
+		if g.scopes[s] > caller.level(s) {
+			problems = append(problems, which+" asks for "+s+" beyond the caller's permissions")
+		}
+	}
+	return problems
 }
 
 // reusableJobKeys are the keys a job of the reusable workflow may hold. Anything else is
@@ -303,8 +461,11 @@ func TestRequiredCheckNameMatchesWorkflows(t *testing.T) {
 // whether or not the allowlist names it: a renamed job, task or platform, a filter on either
 // workflow, a condition or needs on either producing job, activity types that leave out a
 // push, no pull-request trigger, another event, a matrix source other than the caller's
-// platforms, a runner that is not a hosted label, a ref the caller names, and any key the
-// allowlist does not hold.
+// platforms, a runner that is not a hosted label, a ref the caller names, any key the
+// allowlist does not hold, any job beside the one that produces the check in either workflow
+// (one named the required check among them), and a call the platform would not start: a
+// required input dropped or not passed, an input of the wrong type, or a reusable job asking
+// for permissions beyond the caller's.
 func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 	ci, checks := workflowFiles(t)
 	const reusable = "./.github/workflows/checks.yml"
@@ -344,6 +505,19 @@ func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 		{"a pull_request_target trigger", &ci, "  pull_request:\n", "  pull_request:\n  pull_request_target:\n"},
 		{"an unknown key on the pull_request trigger", &ci, "  pull_request:\n", "  pull_request:\n    unknown: x\n"},
 		{"the reusable job's name reads another expression", &checks, "name: ${{ inputs.task }} (${{ matrix.platform }})", "name: ${{ inputs.task }} (${{ matrix.platform }})${{ github.ref }}"},
+		{"another job named the required check", &ci, "      timeout-minutes: 10\n", "      timeout-minutes: 10\n  fake:\n    name: check-round / check:round (linux/amd64)\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
+		{"another job with a harmless name", &ci, "      timeout-minutes: 10\n", "      timeout-minutes: 10\n  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
+		{"a second caller job", &ci, "      timeout-minutes: 10\n", "      timeout-minutes: 10\n  check-round-2:\n    name: check-round\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: check:round\n      platforms: '[{\"platform\":\"linux/amd64\",\"runner\":\"ubuntu-24.04\"}]'\n      timeout-minutes: 10\n"},
+		{"the caller job replaced by a job that runs the check itself", &ci, "    uses: ./.github/workflows/checks.yml\n", "    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
+		{"another job in the reusable workflow", &checks, "jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
+		{"another reusable job composing to the required check", &checks, "jobs:\n", "jobs:\n  fake:\n    name: check:round (linux/amd64)\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"true\"\n"},
+		{"a required input the caller drops", &ci, "      timeout-minutes: 10\n", ""},
+		{"a required input the caller passes as the wrong type", &ci, "      timeout-minutes: 10\n", "      timeout-minutes: \"10\"\n"},
+		{"an optional input the caller passes as the wrong type", &ci, "      cross-vet: true\n", "      cross-vet: \"yes\"\n"},
+		{"a new required input the caller does not pass", &checks, "    inputs:\n", "    inputs:\n      extra:\n        required: true\n        type: string\n"},
+		{"reusable job permissions beyond the caller's", &checks, "    runs-on: ${{ matrix.runner }}\n", "    permissions:\n      contents: write\n    runs-on: ${{ matrix.runner }}\n"},
+		{"a reusable job scope the caller does not grant", &checks, "    runs-on: ${{ matrix.runner }}\n", "    permissions:\n      pull-requests: read\n    runs-on: ${{ matrix.runner }}\n"},
+		{"reusable job permissions as read-all", &checks, "    runs-on: ${{ matrix.runner }}\n", "    permissions: read-all\n    runs-on: ${{ matrix.runner }}\n"},
 	}
 	for _, e := range edits {
 		orig := *e.file
@@ -364,7 +538,9 @@ func TestRequiredCheckGuardCatchesEachEdit(t *testing.T) {
 // DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC: the allowlist is not stricter than the check needs:
 // each edit it holds as harmless (a push, tag or manual trigger, activity types that keep
 // every push, fail-fast either way, a parallel limit, a literal hosted runner, a job
-// timeout, permissions) leaves the guard passing.
+// timeout, permissions on the caller, reusable job permissions within the caller's, a new
+// optional input, a step in the one reusable job, a workflow-level variable) leaves the guard
+// passing.
 func TestRequiredCheckGuardPassesHarmlessEdits(t *testing.T) {
 	ci, checks := workflowFiles(t)
 	const reusable = "./.github/workflows/checks.yml"
@@ -380,6 +556,11 @@ func TestRequiredCheckGuardPassesHarmlessEdits(t *testing.T) {
 		{"a parallel limit", &checks, "      fail-fast: false\n", "      fail-fast: false\n      max-parallel: 1\n"},
 		{"permissions on the caller job", &ci, "    uses: ./.github/workflows/checks.yml\n", "    permissions:\n      contents: read\n    uses: ./.github/workflows/checks.yml\n"},
 		{"a literal hosted runner", &checks, "    runs-on: ${{ matrix.runner }}\n", "    runs-on: ubuntu-24.04\n"},
+		{"reusable job permissions equal to the caller's", &checks, "    runs-on: ${{ matrix.runner }}\n", "    permissions:\n      contents: read\n    runs-on: ${{ matrix.runner }}\n"},
+		{"reusable job permissions of none", &checks, "    runs-on: ${{ matrix.runner }}\n", "    permissions: {}\n    runs-on: ${{ matrix.runner }}\n"},
+		{"a new optional input the caller does not pass", &checks, "    inputs:\n", "    inputs:\n      extra:\n        required: false\n        type: string\n        default: \"\"\n"},
+		{"a step added to the one reusable job", &checks, "      - name: Run task ${{ inputs.task }}\n", "      - name: Show the Go version\n        run: go version\n      - name: Run task ${{ inputs.task }}\n"},
+		{"a workflow-level environment variable", &ci, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n\nenv:\n  GOFLAGS: -mod=readonly\n"},
 	}
 	for _, e := range edits {
 		orig := *e.file
