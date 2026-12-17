@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T11:42:57.920395Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/pintimes_test.go::TestPinTimesReusesResultsAcrossFreshCheckouts,TestPinFileTimeFromContentHash,TestPinTimesRefusesLinksAndSubmodulesChangingNoTime
+  artifact_version: 6f505233901fb308c41912b2b9ff1be8b939c91b
+attested_by: crun-e8d55bfa00c91cbe
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1
+    type: satisfies

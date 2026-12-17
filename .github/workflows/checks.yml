@@ -2,9 +2,13 @@
 # the caller names, on a GitHub-hosted runner (DEC-CI-GITHUB-HOSTED-RUNNERS, DEC-SUPPORTED-PLATFORMS), the
 # Go and task versions, and the toolchain cache. The caller names the task to run, the platforms, the job
 # time limit, and whether to vet and build for darwin/arm64 without running its tests. Everything is installed from
-# public sources and no secret is used, so the same task run locally gives the same result.
+# public sources and no secret is used, so the same task run locally gives the same result. The one CI-only step
+# is the check round's pin-times, which gives the fresh checkout content-derived file and directory times so the
+# test cache reuses results across checkouts (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY); it changes only cache hits,
+# never results, and the check round never runs it, so a developer's tree is never rewritten.
 #
-# The toolchain cache (GOCACHE, which holds the test cache) is restored on every run from the newest one
+# The toolchain cache (GOCACHE, which holds the test cache, with the module download cache and the linter's
+# analysis cache as extra paths of the same entry) is restored on every run from the newest one
 # main saved for the platform, by key prefix. Only the check round of a push to main saves it, under a key
 # per platform and commit, so no two runs save under one key (a re-run of a commit that already saved
 # skips the save) and pull requests start from main's test results. A pull request never saves. The daily
@@ -61,12 +65,20 @@ jobs:
           cache: false # its cache key never changes, so test results would freeze at the first save
       - name: Locate the toolchain cache
         id: gocache
-        run: echo "dir=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "dir=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          # The linter's analysis cache, placed under the runner's home so it is one path of the entry.
+          echo "GOLANGCI_LINT_CACHE=$HOME/.cache/golangci-lint" >> "$GITHUB_ENV"
+          echo "lint=$HOME/.cache/golangci-lint" >> "$GITHUB_OUTPUT"
       - name: Restore main's newest toolchain cache
         id: restore
         uses: actions/cache/restore@v4
         with:
-          path: ${{ steps.gocache.outputs.dir }}
+          path: |
+            ${{ steps.gocache.outputs.dir }}
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.lint }}
           key: gocache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           restore-keys: gocache-${{ runner.os }}-${{ runner.arch }}-
       # The pinned task release as a prebuilt binary, checked against its published SHA-256, so a
@@ -84,7 +96,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/task-bin"
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/task-bin" task
           echo "$RUNNER_TEMP/task-bin" >> "$GITHUB_PATH"
+      # The check round only: the linter first (so .tools exists before its time is pinned), then every
+      # file's and directory's time (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
+      - name: Install the linter
+        if: inputs.task == 'check:round'
+        run: task lint:install
+      - name: Pin file and directory times
+        if: inputs.task == 'check:round'
+        run: go run ./internal/tools/checks pin-times .
       - name: Run task ${{ inputs.task }}
+        env:
+          GIT_OPTIONAL_LOCKS: "0" # a git status during the round (the linter's) takes no index lock, so .git's pinned time holds
         run: task ${{ inputs.task }}
       # The second supported platform (DEC-SUPPORTED-PLATFORMS): every package and its tests must
       # type-check and every package build for darwin/arm64; its tests run in the daily full run.
@@ -102,5 +124,8 @@ jobs:
         continue-on-error: true # a key another attempt saved first is not a failure of the checks
         uses: actions/cache/save@v4
         with:
-          path: ${{ steps.gocache.outputs.dir }}
+          path: |
+            ${{ steps.gocache.outputs.dir }}
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.lint }}
           key: gocache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}

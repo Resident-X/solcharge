@@ -81,7 +81,7 @@ type Targets struct {
 // with exit code 2 before any check starts.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		sayln(stderr, "usage: checks round|full|daily|repo-settings|lint-pin|publicclean [flags]")
+		sayln(stderr, "usage: checks round|full|daily|repo-settings|lint-pin|pin-times|publicclean [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -112,6 +112,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return repoSettings(args[1:], gh, time.Now(), stdout, stderr)
 	case "publicclean":
 		return publicClean(args[1:], os.Stdin, stdout, stderr, os.Getenv)
+	case "pin-times":
+		if len(args) != 2 {
+			sayln(stderr, "usage: checks pin-times <dir>")
+			return 2
+		}
+		if err := pinTimes(stdout, args[1]); err != nil {
+			sayln(stderr, err)
+			return 1
+		}
+		return 0
 	case "lint-pin":
 		// lint:install reads the pinned linter's SHA-256 here, the gate's own
 		// pin, so the install and the gate check one source.
@@ -259,8 +269,14 @@ func step(w io.Writer, env []string, name string, args ...string) []string {
 func compileChecks(w io.Writer) []string {
 	failed := step(w, nil, "go", "vet", "./...")
 	failed = append(failed, lint(w)...)
-	return append(failed, step(w, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", "build", "./...")...)
+	return append(failed, step(w, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", compileBuildArgs...)...)
 }
+
+// compileBuildArgs is the compile check's build. It leaves version stamping
+// off: stamping runs git status, which rewrites git's index and moves .git's
+// time, and the check only needs to know the code builds, so a pinned .git
+// time holds until the tests run (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
+var compileBuildArgs = []string{"build", "-buildvcs=false", "./..."}
 
 // roundTestArgs is the check round's test invocation: the whole fast suite,
 // with no -count, so the toolchain's test cache reuses every result whose
@@ -319,6 +335,7 @@ func round(w io.Writer, t Targets) int {
 		return 1
 	}
 	report(w, res)
+	ranReport(w, res)
 	failed = append(failed, res.Failed...)
 	timeReport(w, res, time.Since(start), t)
 	return finish(w, "Build checks", failed)
@@ -376,6 +393,17 @@ func full(w io.Writer) int {
 	}
 	report(w, res)
 	return finish(w, "Full run", append(failed, res.Failed...))
+}
+
+// ranReport names each package that ran rather than took its results from
+// the test cache, in one explanatory line, so which packages missed the cache
+// can be read from the log (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). It prints
+// nothing when every package was cached, and its line carries neither the
+// failure marker nor the final pass or fail wording.
+func ranReport(w io.Writer, res Results) {
+	if len(res.Ran) > 0 {
+		sayf(w, "ran, not from the test cache: %s\n", strings.Join(res.Ran, ", "))
+	}
 }
 
 // report prints each failure's output.

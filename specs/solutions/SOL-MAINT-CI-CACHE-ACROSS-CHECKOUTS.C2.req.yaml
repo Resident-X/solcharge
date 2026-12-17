@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C2
+type: criterion
+title: The check round names each package it ran rather than took from the test cache
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A fast test of the checks tool's round output: given a go test JSON stream in which some packages report their results from the test cache and others ran, the round prints one explanatory line naming each package that ran rather than took its results from the cache, and none that were cached; a stream where every package is cached prints no such names. The round's final pass or fail line and its marker lines keep their form. Out of scope: why a package missed the cache.
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: criterion-of

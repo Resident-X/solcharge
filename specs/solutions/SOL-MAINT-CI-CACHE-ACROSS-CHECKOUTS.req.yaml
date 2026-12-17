@@ -1,0 +1,39 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+type: deliverable
+category: solution
+title: CI reuses main's test results across fresh checkouts and keeps one toolchain cache per platform
+status: active
+version: 1
+text: |
+  Restores fast build checks (PER-MAINTAINER-001.C5) under the selection rule DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY states: a build re-runs only the fast tests a change affects. A hosted pull-request run on 2026-12-17 restored main's 757 MB toolchain cache in 24 s yet took only 9 of 47 test packages from the test cache; its build checks took 2m10s against a 60 s target and its fast suite 4m46s against a 30 s target. SOL-MAINT-CACHED-BUILD-CHECKS accepted that a fresh checkout makes file-reading tests re-run in CI (safe: more runs, never fewer); this removes that cost without giving up the safety.
+
+  Cause, shown locally on two fresh clones at one path: the toolchain's test cache judges each file a test opens by its size and modification time, and each directory a test lists by its entries' names and times. A checkout gives every file and directory a new time, including .git and the git-ignored .tools, which tests that walk the tree see in the root listing. Tests of pure code hit the cache across clones; tests that read repository files never did.
+
+  Placement. A new subcommand of the existing checks tool (internal/tools/checks), `pin-times <dir>`, sets each tracked file's modification time to a value derived from its git content hash (git ls-files -s) and pins every directory's time, .git and the repository root's git-ignored entries such as .tools included. It is written with the standard library (os.Chtimes), so it runs the same on linux/amd64 and darwin/arm64, and only CI calls it: the check round never runs it, so a developer's working tree is never rewritten. It refuses a tracked symlink or submodule. Before setting .git's time it refreshes git's index (git update-index --refresh), so no later git command rewrites the index and moves .git's time again. The derived time lies in the past, more than the toolchain's 2-second recent-modification cutoff ago, and spans seconds and nanoseconds from the hash (more than 50 bits), so two different contents of equal size practically never share a time. In the shared checks workflow (.github/workflows/checks.yml), only when the task is check:round, two steps run before the task: `task lint:install` (so .tools exists first; the check round's own dependency on it is then skipped by its status check and .tools is not touched again) and then the pin-times subcommand. The toolchain's rules this relies on (go1.26 cmd/go test cache): a file a test opens is judged by its size, mode, modification time and directory flag, never its content; a directory a test lists by its own stat and every entry's name and stat; so a fixed directory time still changes the hash when an entry is added, removed or renamed. Untracked files written during the round only cause extra re-runs, never a stale hit.
+
+  Re-run report. The check round adds one explanatory line naming each package it ran rather than took from the test cache (the round's final pass or fail line and its marker lines keep their form; explanatory lines are allowed), so which packages missed the cache can be read from the log, not only how many. The order inside pin-times: file times first, then git update-index --refresh, then every directory, with .git and the repository root last. Keeping .git's time pinned until the tests run also needs the round itself to leave .git alone: a plain git status rewrites git's index and moves .git's time, and the round's compile check (go build ./...) runs one for version stamping. So the round's compile check passes -buildvcs=false (it checks that the code builds; stamping adds nothing to that), which holds locally and in CI alike and is covered by C1; and the check:round step in CI also sets GIT_OPTIONAL_LOCKS=0, so any other git status during the round (for example the linter's) takes no index lock. The derived file times count from a fixed past epoch, never from the run's own time.
+
+  Cache storage. The repository's Actions cache held 15 toolchain entries, 11.25 GB, over the 10 GB per-repository cap, though only the newest per platform is ever restored. A prune job in its own workflow (.github/workflows/prune-cache.yml) starts when the pull-request checks workflow completes for a push to main (the platform's workflow-run trigger), so the workflow producing the required check keeps its one job, as the required-check guard demands; it runs with job-level `actions: write` permission (the workflow default stays read-only), no checkout, the runner's preinstalled gh CLI and the run's own token. It deletes the toolchain entries for each platform that were created before the entry this run saved, never every entry but its own, so two quick merges cannot delete the newer save; a deletion failure never turns the run red. The Go module download cache (go env GOMODCACHE) and golangci-lint's analysis cache (placed by GOLANGCI_LINT_CACHE under the runner's home) are restored and saved as extra paths of the same toolchain cache entry under the same key rule (pull requests restore, only main's check round saves), so one entry per platform stays one rule. Because an entry's version follows its path list, the first push to main after this merges restores nothing and saves the first entry of the new shape.
+
+  Rejected: inline shell in the workflow, a script file or a Taskfile task for the time setting (inline and script shell is not portable to darwin/arm64 and leaves C1 nothing testable; a task invites running it on a developer's tree); granting write access inside the shared checks workflow (it would cover every caller, pull requests included, while they run repository code); last-commit times per file (a clean merge of newer main changes into a pull request can give merged content main's time and an equal size, a stale cache hit); one fixed time for every file (a same-size edit would be a stale hit); changing times inside the checks tool (it would rewrite a developer's working tree); leaving eviction to GitHub (the cache sits over the cap and each restore competes with entries nothing reads).
+
+  Evidence. This solution proves the time setting by a slow test (C1), the re-run line by a fast test (C2), and the workflow shape by inspection (C3, C4); the hosted-run demonstrations, which exist only once a push to main has saved a cache of the new shape, belong to the post-merge solution that depends on this one.
+
+  Out of scope: which platforms run on pull requests (DEC-CI-GITHUB-HOSTED-RUNNERS); the time targets and which tests are marked slow.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-CACHED-BUILD-CHECKS
+    type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 4a33e5ccd5b4b1124dad83ceb6e0f99861654c2d893234dc9adb9e16b9ec3687
+  gating_profile: ""

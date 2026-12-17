@@ -1,0 +1,23 @@
+id: SOL-MAINT-CI-CACHE-PROVEN-ON-HOSTED-RUNS
+type: deliverable
+category: solution
+title: Hosted runs show test results reused across checkouts, older cache entries pruned and module and linter caches restored
+status: active
+version: 1
+text: |
+  Shows on hosted runs what SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS built, which can only be shown after it merges: pull requests never save the toolchain cache, so the first evidence exists once a push to main has saved an entry of the new shape (an entry's version follows its path list, so that first push restores nothing). Precedent: the earlier cache work proved its workflow shape by inspection and left its run log to a post-merge solution (the daily-run-fires maintenance item).
+
+  Placement: no new code. The evidence is the run logs of the first push to main after the merge (its save and the prune run it starts) and of the first pull request after that save (its check round's re-run line, cached count and times, its cache restore). An unexplained re-run or a failed prune found here is a defect in this item's own criterion and is found and fixed in this solution (DEC-MAINTENANCE-CONTINUOUS-LANE), not filed elsewhere.
+
+  Out of scope: the design of the time setting, the prune job and the cache paths (the solution this depends on).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: depends-on

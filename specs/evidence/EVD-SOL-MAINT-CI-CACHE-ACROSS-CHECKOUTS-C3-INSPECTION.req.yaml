@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS-C3-INSPECTION
+type: evidence
+title: inspection evidence for SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C3
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-17T12:53:47Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - .github/workflows/prune-cache.yml
+    - .github/workflows/ci.yml
+  artifact_version: de7cbd36006ebdd0c67dd082725012d7ef35f9b2
+  verifier: independent inspection agent (claude-sonnet-5-5, medium effort), clause by clause against the revised C3
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C3
+    type: satisfies

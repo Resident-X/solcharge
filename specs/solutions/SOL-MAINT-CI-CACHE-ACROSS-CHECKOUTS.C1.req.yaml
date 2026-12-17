@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1
+type: criterion
+title: A fresh checkout at the same commit reuses every unchanged test result, and a changed file re-runs its readers
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A slow test of the checks tool's pin-times subcommand (it clones and runs the toolchain's tests several times, so it is marked slow under DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY and evidenced by an on-demand run): on two fresh clones of a throwaway module at one path, sharing a warm cache, with pin-times applied to each, every package whose inputs are unchanged is served from the test cache, including a test that reads a repository file by path and a test that walks the tree from the repository root. Near-miss: a same-size content change to a file a test reads makes that test re-run. Boundary: a file added to a directory a test walks makes that test re-run. Also: after pin-times, the check round's compile build of the module (as the round runs it) leaves the repository root's and .git's times unchanged, so a test that lists the root is still served from the cache; and pin-times refuses a tracked symlink. Out of scope: how CI keeps the cache between runs (C3, C4).
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: criterion-of

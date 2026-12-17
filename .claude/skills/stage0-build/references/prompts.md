@@ -44,7 +44,7 @@ Adapt the bracketed parts; keep the rules verbatim. Shared preamble for every pr
 > Implement `<SOL-ID>` in `<WT>`. Read the solution and each criterion in full (`show <SOL-ID>.C<N>`), the readiness report at `<path>`, and the preflight brief `<handle>`. Treat the brief as a head start you check against the code.
 >
 > Rules (non-negotiable):
-> - Follow the project's engineering standards in CLAUDE.md (criteria-driven tests that catch real regressions; text and JSON; `// <CRIT-ID>: ` trace comments on tests).
+> - Follow the project's engineering standards in CLAUDE.md (criteria-driven tests that catch real regressions; text and JSON; `// <CRIT-ID>: ` trace comments on tests, where `<CRIT-ID>` is a living node (a requirement, obligation or journey criterion, a decision or a definition), never a solution, task, epic or roadmap ID: `internal/tools/citecheck` fails the round on one (DEC-CODE-CITES-LIVING-NODES; SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS lost a gate round to this)).
 > - Where you touch concurrency, run the project's race or repetition harness on those packages (Go: `-race -count=20`) — still verification of the changed work.
 > - The preflight brief's `brief_coverage.changed_contracts[].dependents` lists every dependent of a contract you change. Fix every dependent it lists. Before submitting, grep for any dependent it missed.
 > - Honour every decision in the readiness report. Add no served surface, prose, or behaviour beyond what the criteria and those decisions require.

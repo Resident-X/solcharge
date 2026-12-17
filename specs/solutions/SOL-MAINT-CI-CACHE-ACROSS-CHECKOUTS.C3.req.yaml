@@ -1,0 +1,12 @@
+id: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C3
+type: criterion
+title: The prune job deletes only older toolchain entries, after main's check round only, and never fails a run
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Inspection of the cache prune workflow shows a prune job that starts only when the pull-request checks workflow completes for a push to main, after the check round and even when the round failed (not when cancelled); that the pull-request checks workflow itself still holds only the job producing the required check; that the job holds actions write permission at job level only, the workflow default staying read-only; checks out nothing and uses the run's own token with the runner's gh CLI; deletes, per platform, only the toolchain cache entries created before the entry the completed run saved, and nothing when that run saved none; and cannot turn its run red. No pull request starts or waits on it. Out of scope: the run that shows it working (the post-merge solution).
+links:
+  - target: SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS
+    type: criterion-of
