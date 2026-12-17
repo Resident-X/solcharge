@@ -33,6 +33,7 @@ on:
       - internal/core/protect/*
       - internal/core/request/*
       - internal/core/site/*
+      - internal/ctlchan/*
       - internal/device/*
       - internal/ha/*
       - internal/load/*

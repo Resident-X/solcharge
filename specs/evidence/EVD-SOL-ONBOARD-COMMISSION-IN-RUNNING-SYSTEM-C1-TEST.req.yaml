@@ -1,0 +1,21 @@
+id: EVD-SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM-C1-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T05:51:10.460713Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/commission_test.go::TestCommissionCommandReportsKeepsAndExits,TestCommissionCommandNeedsTheRunningSystem,TestCommissionCommandRefusesACallerWithoutTheInstallersAccess,TestCommissionCheckEndsAsFailedWhenItsClientGoes,TestCommissionCheckEndsAsFailedWhenTheSystemStops,TestCommissionRefusesALoadAlreadyUnderACheck,TestCommissionCommandKeepsANewerStateFile,TestCommissionAbandonedBatchRevokesOnlyTheLoadBeingChecked
+    - internal/load/claim_test.go::TestClaimedLoadIsCommandedOnlyByTheCheck,TestClaimRefusals
+    - internal/loop/commissioning_hold_test.go::TestLoopLeavesAClaimedLoadToTheCheckAndControlsTheRest,TestClaimedLoadsReportCarriesTheCommissioningReasonAndAFailedChecksFailure
+    - internal/ctlchan/ctlchan_test.go::TestChannelServesEachRequestKind,TestChannelRefusesACallerWithoutTheInstallersAccess,TestChannelEndsARequestWhenItsCallerOrTheServerGoes,TestChannelBoundsTheRequestLine,TestChannelDropsACallerThatStallsMidLine
+    - internal/commission/cover_test.go::TestCoverageTakesEachCheckAsTheSystemRuns
+  artifact_version: d0dc7c5177db2fa7f9f343ff139cd327f8819724
+attested_by: crun-a1fdff56c82840df
+links:
+  - target: SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM.C1
+    type: satisfies
