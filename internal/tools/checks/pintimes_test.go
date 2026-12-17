@@ -20,7 +20,7 @@ import (
 // root's and .git's times unchanged, so the test that lists the root is still
 // cached.
 // Slow: it clones and runs go's tests several times.
-// SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1
+// PER-MAINTAINER-001.C5, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
 func TestPinTimesReusesResultsAcrossFreshCheckouts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: clones and runs go's tests in a throwaway module")
@@ -142,7 +142,7 @@ func TestPinTimesReusesResultsAcrossFreshCheckouts(t *testing.T) {
 	expect("after the compile build, the test that lists the root")
 }
 
-// SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1: a file's pinned time is derived from
+// PER-MAINTAINER-001.C5, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: a file's pinned time is derived from
 // its content hash, always in the past by far more than the toolchain's
 // 2-second recent-modification cutoff, differing between contents, and inside
 // the range at both ends (the lowest hash at the epoch, the highest short of
@@ -184,7 +184,7 @@ func TestPinFileTimeFromContentHash(t *testing.T) {
 	}
 }
 
-// SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C1: pin-times refuses a tracked symlink
+// PER-MAINTAINER-001.C5, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: pin-times refuses a tracked symlink
 // (at the root or in a subdirectory) and a submodule, and a refused run
 // changes no file's or directory's time.
 func TestPinTimesRefusesLinksAndSubmodulesChangingNoTime(t *testing.T) {

@@ -498,7 +498,7 @@ func slowPkg(cached bool, secs float64) *strings.Reader {
 // included) and none that were cached or have no test files; a stream where
 // every package is cached names none; and the line carries neither the failure
 // marker nor the final pass or fail wording.
-// SOL-MAINT-CI-CACHE-ACROSS-CHECKOUTS.C2
+// PER-MAINTAINER-001.C5, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
 func TestRoundNamesThePackagesThatRanNotCached(t *testing.T) {
 	res, err := ParseResults(jsonl(
 		`{"Action":"output","Package":"example.com/m/internal/a","Output":"ok  \texample.com/m/internal/a\t(cached)\n"}`,
