@@ -1,0 +1,20 @@
+id: EVD-SOL-ONBOARD-ADOPT-PROPOSAL-C1-TEST
+type: evidence
+title: test evidence for SOL-ONBOARD-ADOPT-PROPOSAL.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T11:05:50.76985Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/adopt_test.go::TestAdoptWritesOnlyTheEntryAndPutsItInForce,TestAdoptRewritesAStatedValueInPlace,TestAdoptRefusesAProposalMadeAgainstAnEarlierConfiguration,TestAdoptRefusesASupersededProposalAndACheckUnderWay,TestAdoptRefusesALoosenedInvalidOrUnwritableProposal,TestAdoptUndoesAWrittenFileTheRereadRefuses,TestAdoptWithoutWriteAccessChangesNothing,TestAdoptCommandIsAClientOfTheRunningSystem,TestAdoptRefusesAProposalWhenAProfileFileChangedAfterItWasLoaded,TestAdoptNeverPutsAnotherSetOfLoadsInForce
+    - internal/config/adopt_test.go::TestRewriteLoadEntryChangesOnlyTheNamedValues,TestRewriteLoadEntryRefusesWhatItCannotRewrite,TestReadRawSeesEveryByteOfTheFilesItNames
+    - internal/commission/adopt_test.go::TestProposalEditsOnlyTightenALimit
+    - internal/load/claim_test.go::TestReplaceRefusals
+  artifact_version: 0e8fb2d92cab1b57cf7da864db9e815d325bccd5
+attested_by: crun-1d4de7058109919e
+links:
+  - target: SOL-ONBOARD-ADOPT-PROPOSAL.C1
+    type: satisfies
