@@ -712,6 +712,30 @@ func TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld(t *test
 		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 1495, 30) {
 			fail("the forced run at the new limit draws %.0f W", c)
 		}
+		// Near-miss: the policy still allows forced runs but at a lower power
+		// than the run in force draws. The run keeps its own power, its
+		// control stays announced, and a new start above the limit is refused
+		// (JRN-OVERRIDE-001.C5).
+		if a := w.change(policyJSON(chargerFirst, oneOff(true, 1380, true))); !a.Accepted {
+			fail("a limit under the power of the run in force was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 1495, 30) {
+			fail("a limit under the run in force cut it: the charger draws %.0f W", c)
+		}
+		if !announced(chargerRunConfig) {
+			fail("the control of the run in force was withdrawn by a lower limit")
+		}
+		if a := w.forcedRun("run-5", 1495); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "1380 W") {
+			fail("a forced run above the lowered limit was answered %+v", a)
+		}
+		// The run in force goes on to its original end, neither cut nor
+		// extended by the changes: 60 minutes from its start.
+		if c, _ := w.drawsAfter(50 * time.Minute); !within(c, 1495, 30) {
+			fail("before its end the run in force draws %.0f W", c)
+		}
+		if c, _ := w.drawsAfter(7 * time.Minute); c > 100 {
+			fail("after its original end the run in force still draws %.0f W", c)
+		}
 	})
 	for _, f := range failures {
 		t.Error(f)
