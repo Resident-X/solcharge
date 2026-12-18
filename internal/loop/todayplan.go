@@ -376,11 +376,10 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 	zone := l.o.Loads.Zone()
 	ov := l.overrideOf(name, v, sess, cfg)
 	served := demand.ServedDemands(zone, l.standing[name], l.windowOcc(name), now, ov)
-	i := slices.IndexFunc(served, func(s demand.Served) bool { return s.OneOff })
-	if i < 0 {
+	s, ok := oneOffServed(p, served)
+	if !ok {
 		return
 	}
-	s := served[i]
 	p.TargetWh = s.TargetWh
 	remaining := max(s.TargetWh-s.DeliveredWh, 0)
 	if remaining <= 0 {
@@ -416,6 +415,18 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 	if !j.Plan.Urgent {
 		p.GridFrom = j.Plan.LatestStart.In(zone)
 	}
+}
+
+// oneOffServed is the one-off target among the served demands. Where none is
+// served, applying the request changes no target, so the preview says it would
+// change nothing and never a zero target (OBL-USABILITY-001.C3).
+func oneOffServed(p *RequestPreview, served []demand.Served) (demand.Served, bool) {
+	i := slices.IndexFunc(served, func(s demand.Served) bool { return s.OneOff })
+	if i < 0 {
+		p.NoChange = true
+		return demand.Served{}, false
+	}
+	return served[i], true
 }
 
 // windowOcc is the load's standing demands' window records, read only.

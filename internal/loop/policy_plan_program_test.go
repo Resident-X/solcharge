@@ -377,3 +377,94 @@ func (p *requestProgram) open() {
 	p.r.clock.Advance(10 * time.Second)
 	p.plan(func(planAttrs) bool { return true })
 }
+
+// OBL-USABILITY-001.C3, JRN-SET-POLICY-001.C6: a policy previewed shows today's
+// plan exactly as the same policy applied then does, for a demand kept by name
+// (whose urgency in force carries over, as it does when the policy is applied)
+// and for a demand with a new name.
+func TestAPolicyPreviewEqualsTodaysPlanOnceTheSamePolicyIsApplied(t *testing.T) {
+	const inForce = `  demands:
+    - name: by evening
+      load: car
+      days: [mon]
+      from: "09:00"
+      until: "20:00"
+      target_kwh: 8
+      deadline: "18:00"
+`
+	p := startProgram(t, t0.Add(3*time.Hour+30*time.Minute), inForce, true) // 14:30 local
+	p.open()
+	p.plan(func(a planAttrs) bool { return len(a.Demands) == 1 })
+	doc := jsonPolicy(
+		jsonDemand("by evening", `,"target_kwh":3,"deadline":"18:00"`)+","+jsonDemand("extra", `,"target_kwh":2,"deadline":"19:00"`),
+		jsonPlace("by evening")+","+jsonPlace("extra"))
+	a := p.send(policyCmd, "eq-1", strings.Replace(doc, "}}", `},"preview":true}`, 1))
+	exp, _ := a["expected"].(map[string]any)
+	today, _ := exp["today"].(map[string]any)
+	if a["accepted"] != true || today == nil {
+		t.Fatalf("the policy preview was answered %v", a)
+	}
+	previewed, _ := json.Marshal(today["demands"])
+	if ans := p.send(policyCmd, "eq-1", doc); ans["accepted"] != true {
+		t.Fatalf("the policy change was refused: %v", ans)
+	}
+	applied, _ := p.plan(func(a planAttrs) bool { return len(a.Demands) == 2 })
+	got, _ := json.Marshal(applied.Demands)
+	if string(previewed) != string(got) {
+		t.Errorf("the preview showed %s, the applied policy shows %s", previewed, got)
+	}
+}
+
+// OBL-USABILITY-001.C3: a target previewed against a load that can deliver
+// nothing (a site import cap so low that no target is ever reached) says it is
+// not expected to be reached, with no deadline and with one.
+func TestAPreviewedTargetOfALoadThatCanDeliverNothingIsNotExpectedToBeReached(t *testing.T) {
+	site := strings.Replace(fixture, "import_limit_w: 0", "import_limit_w: 0.0001", 1)
+	p := startProgramOn(t, t0, "", true, site)
+	p.open()
+	by := t0.Add(8 * time.Hour).Format(time.RFC3339)
+	for _, c := range []struct{ name, body, want string }{
+		{"no deadline", `{"command":"target","kwh":3,"preview":true}`, "The target of 3 kWh is not expected to be reached: the load can deliver nothing."},
+		{"with a deadline", fmt.Sprintf(`{"command":"target","kwh":3,"by":%q,"preview":true}`, by), "is not expected to be reached"},
+	} {
+		a := p.send(carTopic+"command", "nd-"+c.name, c.body)
+		if a["accepted"] != true || !strings.Contains(fmt.Sprint(a["words"]), c.want) {
+			t.Errorf("%s: answered %v, want %q", c.name, a, c.want)
+		}
+	}
+}
+
+// JRN-SET-POLICY-001.C5, JRN-SET-POLICY-001.C6: once its window has ended, only
+// a deadline demand keeps its met or missed outcome; a demand with no deadline
+// is shown as ended, at when its window ended, with no outcome and no verdict.
+func TestAnEndedDemandKeepsItsOutcomeOnlyWhenItHasADeadline(t *testing.T) {
+	const policy = `  demands:
+    - name: by ten
+      load: car
+      days: [mon]
+      from: "09:00"
+      until: "10:30"
+      target_kwh: 8
+      deadline: "10:00"
+    - name: top up
+      load: car
+      days: [mon]
+      from: "09:00"
+      until: "10:30"
+      minimum_power_w: 1380
+      target_kwh: 8
+`
+	p := startProgram(t, t0.Add(-90*time.Minute), policy, true) // 09:30 local, inside both windows
+	p.open()
+	p.r.clock.Advance(2 * time.Hour) // 11:30, both windows ended at 10:30
+	a, _ := p.plan(func(a planAttrs) bool {
+		return len(a.Demands) == 2 && strings.HasPrefix(fmt.Sprint(a.Demands[0]["today"]), "ended")
+	})
+	by, top := a.Demands[0], a.Demands[1]
+	if !strings.HasPrefix(fmt.Sprint(by["today"]), "ended: ") || by["verdict"] != "missed" {
+		t.Errorf("the deadline demand %v, want it ended with its outcome in words and its verdict missed", by)
+	}
+	if fmt.Sprint(top["today"]) != "ended at 10:30" || top["verdict"] != nil {
+		t.Errorf("the demand with no deadline %v, want it ended at 10:30 with no outcome or verdict", top)
+	}
+}

@@ -603,6 +603,10 @@ func (i *Intake) handle(r received) {
 		}
 		i.mu.Unlock()
 	}
+	// A refused valid preview is answered as a real refusal but not recorded as
+	// the load's latest answer, a preview changing nothing; a malformed
+	// "preview" is a real refusal and is recorded as one
+	// (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
 	i.publish(a, name, known && !pv.preview, r.at)
 }
 

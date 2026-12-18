@@ -192,3 +192,68 @@ func TestAPreviewSaysEachOutcomeInAPlainSentence(t *testing.T) {
 		t.Errorf("a refused change was previewed")
 	}
 }
+
+// REQ-HA-REQUEST-ANSWER-001.C3, OBL-USABILITY-001.C3: a preview, of a request
+// and of a policy, is answered within the answer time of reaching the program
+// as a real command is. Positive: handled at once. Boundary: handled exactly at
+// the answer time is previewed and answered. Near-miss: a nanosecond later it
+// is not previewed and is answered asking to send it again.
+func TestAPreviewIsAnsweredWithinTheAnswerTime(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		held     time.Duration
+		accepted bool
+	}{
+		{"positive: handled at once", 0, true},
+		{"boundary: handled exactly at the answer time", answerTime, true},
+		{"near-miss: a nanosecond past the answer time", answerTime + time.Nanosecond, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newPolicyRig(t)
+			r.loop.gate, r.loop.entered = make(chan struct{}), make(chan struct{}, 1)
+			r.send("heater", `{"id":"first","command":"stop"}`)
+			<-r.loop.entered
+			r.send("heater", `{"id":"req","command":"forced_run","power_w":2000,"minutes":10,"preview":true}`)
+			r.sendPolicy(`{"id":"pol","policy":{},"preview":true}`)
+			r.clk.Advance(c.held)
+			close(r.loop.gate)
+			for _, id := range []string{"req", "pol"} {
+				a := r.waitAnswers(t, id, 1)[0]
+				if a.Accepted != c.accepted || a.Preview != c.accepted {
+					t.Fatalf("held %v: %s answered %+v, want accepted=%v", c.held, id, a, c.accepted)
+				}
+				if !c.accepted && !strings.Contains(joined(a.Reasons), "send it again") {
+					t.Errorf("the late preview %s was answered %+v, want it to ask for a resend", id, a)
+				}
+			}
+			r.mu.Lock()
+			previewed := r.previewed
+			r.mu.Unlock()
+			if (previewed == 1) != c.accepted || (r.loop.previews == 1) != c.accepted {
+				t.Errorf("held %v: policy previewed %d times, request %d, want previewed=%v", c.held, previewed, r.loop.previews, c.accepted)
+			}
+		})
+	}
+}
+
+// OBL-USABILITY-001.C3, DEC-HA-CARD-AND-ANSWERED-COMMANDS: a malformed
+// "preview" is a real refusal and is recorded as the load's latest answer; a
+// valid preview that is refused is answered as a real refusal but, as a preview
+// changes nothing, is not recorded as the latest answer.
+func TestARefusedPreviewIsNotTheLatestAnswerButAMalformedOneIs(t *testing.T) {
+	r := newIntakeRig(t)
+	a := r.ask(t, "car", `"command":"stop","preview":true`)
+	if a.Accepted {
+		t.Fatalf("a stop the policy forbids was accepted: %+v", a)
+	}
+	if st := r.in.State("car"); st.HaveAnswer {
+		t.Errorf("a refused preview is the load's latest answer: %+v", st)
+	}
+	b := r.ask(t, "car", `"command":"stop","preview":"yes"`)
+	if b.Accepted || !strings.Contains(joined(b.Reasons), `"preview" must be true or false`) {
+		t.Errorf("a malformed preview was answered %+v", b)
+	}
+	if st := r.in.State("car"); !st.HaveAnswer || !strings.HasPrefix(st.AnswerFull, "Refused") {
+		t.Errorf("a malformed preview's refusal is not the latest answer: %+v", st)
+	}
+}

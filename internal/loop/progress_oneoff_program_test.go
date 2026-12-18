@@ -64,6 +64,13 @@ func startRequestProgram(t *testing.T, start time.Time, policy string) *requestP
 // policy entry and the policy's presentation too where owner is set.
 func startProgram(t *testing.T, start time.Time, policy string, owner bool) *requestProgram {
 	t.Helper()
+	return startProgramOn(t, start, policy, owner, fixture)
+}
+
+// startProgramOn is [startProgram] on the installation configuration site
+// instead of the fixture.
+func startProgramOn(t *testing.T, start time.Time, policy string, owner bool, site string) *requestProgram {
+	t.Helper()
 	b := brokertest.Start(t)
 	p := &requestProgram{t: t, last: map[string]string{}, answer: map[string]string{}, count: map[string]int{}}
 	p.w = mqtt.NewClient(mqtt.NewClientOptions().AddBroker(b.URL).SetClientID("watcher").SetCleanSession(true))
@@ -88,9 +95,9 @@ func startProgram(t *testing.T, start time.Time, policy string, owner bool) *req
 	}); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the watcher cannot subscribe")
 	}
-	text := windowText(policy)
+	text := strings.Replace(windowText(policy), fixture, site, 1)
 	if strings.Contains(policy, "  priority:") {
-		text = fixture + "standing_policy:\n" + policy // the policy lists its own order
+		text = site + "standing_policy:\n" + policy // the policy lists its own order
 	}
 	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
