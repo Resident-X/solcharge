@@ -40,19 +40,24 @@ func TestAMissingVoltageControlsAnAmpsLoadAtNominal(t *testing.T) {
 		name, volts string
 		want        float64
 		missing     bool
+		absent      bool // no voltage message is ever published
 	}{
-		{"unreadable", "abc", atNominal, true},
-		{"empty", "", atNominal, true},
-		{"just above the range", "255.5", atNominal, true},
-		{"just below the range", "199.5", atNominal, true},
-		{"nominal", "230", atNominal, false},
-		{"other readable value", "210", 14, false}, // 3000/210 = 14.29
-		{"top edge", "255", 11, false},             // 3000/255 = 11.76
-		{"bottom edge", "200", 15, false},          // 3000/200 = 15
+		// An absent voltage is by design not reported until it arrives; only the level is asserted.
+		{name: "never arrives", want: atNominal, missing: false, absent: true},
+		{"unreadable", "abc", atNominal, true, false},
+		{"empty", "", atNominal, true, false},
+		{"just above the range", "255.5", atNominal, true, false},
+		{"just below the range", "199.5", atNominal, true, false},
+		{"nominal", "230", atNominal, false, false},
+		{"other readable value", "210", 14, false, false}, // 3000/210 = 14.29
+		{"top edge", "255", 11, false, false},             // 3000/255 = 11.76
+		{"bottom edge", "200", 15, false, false},          // 3000/200 = 15
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := inAmps(t)
-			r.msg("dev/a/volts", tc.volts)
+			if !tc.absent {
+				r.msg("dev/a/volts", tc.volts)
+			}
 			r.bus.forget()
 			if got := levelFor(r); got != tc.want {
 				t.Errorf("voltage %q: the load is commanded %v A, want %v A", tc.volts, got, tc.want)
