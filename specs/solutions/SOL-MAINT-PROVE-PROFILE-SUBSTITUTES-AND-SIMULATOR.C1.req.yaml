@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  A profile whose voltage is unreadable is controlled at the variant's nominal volts and one readable at another value differs (near-miss); a profile load that draws but whose energy is unreadable has the day's draw counted as import while a readable energy attributes it. Out of scope: new product behaviour; the scenario, test or gate only.
+  A profile commanded in amps whose voltage is unreadable is controlled at the variant's nominal volts (the command level is the wanted watts over nominal volts, stepped); near-miss: a readable voltage of another value (including each edge of the variant's range) is used as reported, and a voltage older than the draw's freshness bound falls back to nominal. A profile load that draws while its cumulative energy is unreadable is still raised, the problem is reported, and its draw is attributed from measured power against the site's measurements; near-miss: a readable energy whose increase exceeds the measured draw has the residual counted as import. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR
     type: criterion-of

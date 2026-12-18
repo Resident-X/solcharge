@@ -3,16 +3,19 @@ type: deliverable
 category: solution
 title: Profile substitutes for missing values and the simulator's units and scales are proven against simulated devices
 status: active
-version: 1
-text: |-
-  Restores two requirement criteria (REQ-DEVICE-PROFILE-001.C5 and REQ-DEVICE-SIMULATOR-001.C3) whose re-judge found the reported-only substitutes (nominal voltage, energy counted as import) unasserted at any outside, and the simulator exercised only with profiles of unit watts and scale one. The work is tests against simulated profile devices and the released program's simulation mode.
+version: 2
+text: |
+  Restores two requirement criteria (REQ-DEVICE-PROFILE-001.C5 and REQ-DEVICE-SIMULATOR-001.C3) whose re-judge found the reported-only substitutes (nominal voltage, energy accounted from measured draw) unasserted at any outside, and the simulator exercised only with profiles of unit watts and scale one. The work is tests against simulated profile devices and the released program's simulation mode.
 
   Scope boundary: tests and the small rig helpers they need; no new product behaviour. A defect a test exposes in delivered behaviour is fixed in the same change.
 
   Settled before building:
-  - Locus: the profile-device and simulated-profile tests and the program's simulation-mode test; no new harness.
-  - The control-relied half of REQ-DEVICE-PROFILE-001.C5 (an unreadable control value holds the load at its floor and is reported) is shown in the same test as the near-miss, so the clause is proven whole.
-  - Each clause has a positive, a near-miss and a boundary case; trace comments cite requirement criteria only.
+  - Locus: the profile-device and simulated-profile tests and the program's simulation-mode test; no new harness. Placement: reuse the existing rigs and create no new seam. The voltage cases extend the profile-device report-only tests with a load commanded in amps (on a load commanded in watts voltage never changes the command, so the clause would be vacuous there); the energy cases run through the loop or the program with a profile device and read the reported per-load energy; the simulator cases extend the simulated-profile rig and the simulation-mode program trial (slow, skipped under short).
+  - The control-relied half of REQ-DEVICE-PROFILE-001.C5 (an unreadable control value holds the load at its floor and is reported) is already proven at the gate on a watts load; it is not repeated here.
+  - Voltage substitute: boundary cases use the variant's range edges and the draw's freshness bound; the near-miss is a readable voltage differing from nominal.
+  - Energy substitute: a missing cumulative energy leaves the load accounted from its measured draw against the site's measurements, as for a device type that reports none (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER); it is not counted wholesale as import. The near-miss is a readable meter whose increase exceeds measured draw, the residual counted as import.
+  - Scale near-miss: the simulated fleet is started from a copy of the profile differing only in command scale, so the commissioning check reports the disagreement; a simulator driven by the very profile the system uses is self-consistent and cannot show it. Validation refusal of a bad profile belongs to REQ-DEVICE-PROFILE-001.C3, not here. The simulator criterion has no threshold, so no boundary case is required.
+  - Each threshold clause has a positive, a near-miss and a boundary case; trace comments cite requirement criteria only.
 rationale: |-
   The 2026-12-15 re-judge found these clauses proven only on profiles with unit watts and scale one, and the substitutes unasserted. They share the simulated-profile rig.
 links:
