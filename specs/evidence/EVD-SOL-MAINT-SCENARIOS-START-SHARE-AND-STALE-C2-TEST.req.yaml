@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T08:13:18.351303Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_start_share_stale_test.go::TestShareGroupStartsBothOnBothFloorsWithMarginAndHysteresisAndOneOneWattShort,TestShareGroupDoesNotRotateOnASurplusAlternatingAroundOneFloor,TestShareGroupMemberStartsBesideARunningMemberOnBothFloorsWithMarginAndHysteresis,TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff
+    - internal/core/allocate/allocate_test.go::TestShareGroupStartsMembersOnTheirStartNeedStackedInOrder,TestShareGroupMemberStartsBesideARunningMemberOnItsStartNeed,TestShareGroupMemberThatCannotStartHoldsLaterCheaperMembersOff
+  artifact_version: f7937078e9435b9d2c02747e7667d672fa47650f
+attested_by: crun-9bc010df58ee02a7
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C2
+    type: satisfies
