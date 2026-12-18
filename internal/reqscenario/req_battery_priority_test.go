@@ -189,6 +189,21 @@ func TestAnUnknownStateOfChargeIsBelowTheThreshold(t *testing.T) {
 			t.Errorf("a state of charge of %v%%, above the plausible %v%%, left the load at %v W, want no more than %v W", p.SoCMaxPct+socStep, p.SoCMaxPct, r.LevelW(), heldLevelW(p))
 		}
 	})
+	t.Run("positive a state of charge never reported", func(t *testing.T) {
+		// the same rig as rankedBelowBattery without SetSoC: no reading ever arrives
+		r := rs.New(t, rs.Setup{Battery: true, BatteryThresholdPct: batteryThresholdPct, StandingDemands: []rs.Window{surplusOnly()}})
+		r.BatteryYields(batteryChargeW, 0)
+		r.SetSurplus(siteSurplusW)
+		r.Run(15 * time.Minute)
+		if lvl := r.LevelW(); lvl > heldLevelW(p) {
+			t.Errorf("a state of charge never reported left the load at %v W, want no more than %v W, the battery's charging kept", lvl, heldLevelW(p))
+		}
+		// the control: the same site with the state of charge reported at the threshold
+		c := rankedBelowBattery(t, surplusOnly(), p.BatteryThresholdPct, siteSurplusW, 15*time.Minute)
+		if lvl := c.LevelW(); lvl <= heldLevelW(p) {
+			t.Errorf("control: a state of charge reported at the threshold %v%% left the load at %v W, want more than %v W", p.BatteryThresholdPct, lvl, heldLevelW(p))
+		}
+	})
 	t.Run("boundary the highest plausible", func(t *testing.T) {
 		r := rankedBelowBattery(t, surplusOnly(), p.SoCMaxPct, siteSurplusW, 15*time.Minute)
 		if r.LevelW() <= heldLevelW(p) {
