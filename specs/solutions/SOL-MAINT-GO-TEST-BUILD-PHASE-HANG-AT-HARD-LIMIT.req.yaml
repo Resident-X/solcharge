@@ -25,3 +25,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: fb454e95017b2703a536fa735734175c2796eeb2face4542b26086b8cc67e13c
+  gating_profile: ""
