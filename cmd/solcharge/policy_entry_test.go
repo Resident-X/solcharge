@@ -354,7 +354,7 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		if !strings.Contains(doc, `"priority":[{"demand":"charge","load":"charger"},{"demand":"hot","load":"heater"}]`) {
 			fail("the policy in force at start is not the file's: %s", doc)
 		}
-		if src := w.view.get("solcharge/site/policy/source"); src != "the installation configuration" {
+		if src := w.viewOnceHolds("solcharge/site/policy/source", func(s string) bool { return s == "the installation configuration" }); src != "the installation configuration" {
 			fail("the policy's source at start is %q", src)
 		}
 		w.solarOf(3500)
@@ -569,7 +569,7 @@ func TestAcceptedPolicySurvivesARestart(t *testing.T) {
 		if !strings.Contains(doc, `"priority":[{"demand":"charge","load":"charger"},{"demand":"hot","load":"heater"}]`) {
 			fail("a kept policy that does not fit was used: %s", doc)
 		}
-		if src := w.view.get("solcharge/site/policy/source"); src != "the installation configuration" {
+		if src := w.viewOnceHolds("solcharge/site/policy/source", func(s string) bool { return s == "the installation configuration" }); src != "the installation configuration" {
 			fail("the source with an unfit kept policy is %q", src)
 		}
 		got := w.untilTopic("solcharge/site/alerts/attributes", func(s string) bool { return strings.Contains(s, "kept-policy") })
