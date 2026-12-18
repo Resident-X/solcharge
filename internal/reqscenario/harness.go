@@ -162,6 +162,10 @@ type Setup struct {
 	// load's demands first.
 	SecondDemands []Window
 	SecondFirst   bool
+	// SecondBetween puts the second load's standing demands between the first
+	// load's first demand and the rest of its demands, so one load's demands
+	// rank either side of the other's (it overrides SecondFirst).
+	SecondBetween bool
 	// Storage is how the system's state storage behaves: instant (the zero
 	// value), blocked, slow (each write takes StorageDelay of virtual time)
 	// or failing. A blocked or slow write is released at the rig's cleanup,

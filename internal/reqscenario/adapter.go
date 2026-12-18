@@ -579,7 +579,10 @@ func standingPolicy(t *testing.T, s Setup) string {
 		members := strings.ReplaceAll(demands+secondDemands, "    - {", "        - {")
 		return out + "  priority:\n    - group:\n" + members + runs
 	}
-	if s.SecondFirst {
+	if s.SecondBetween {
+		head, rest, _ := strings.Cut(demands, "\n")
+		demands = head + "\n" + secondDemands + rest
+	} else if s.SecondFirst {
 		demands = secondDemands + demands
 	} else {
 		demands += secondDemands

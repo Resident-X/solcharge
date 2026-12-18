@@ -596,7 +596,7 @@ func silenceAt(r *rs.Rig) time.Time {
 	return r.Epoch().Add(r.Elapsed())
 }
 
-// OBL-OBJECTIVE-001.C7: draw a demand's grid allowance
+// OBL-OBJECTIVE-001.C7, OBL-SAFETY-001.C12: draw a demand's grid allowance
 // entitles a load to continues while site measurements are stale. With the
 // site silent past the freshness bound a load at its allowance stays at it,
 // never zero and never above it; draw it took beyond the allowance from
@@ -1146,4 +1146,247 @@ func TestAFailSafeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *t
 			t.Errorf("the load is at %v W, want the %v W it held once the new link's fail-safe was confirmed", r.LevelW(), before)
 		}
 	})
+}
+
+// REQ-DEMANDS-ON-ONE-LOAD-001.C2: when one demand reaches its target the load
+// carries on for its next unmet demand at that demand's rank. The first load's
+// first demand ranks above the second load's and its next demand below it, so
+// once the first target is reached the second load takes the surplus before
+// the first load's next demand does: the first carries on at that demand's
+// allowance and only with what the second leaves. Decision by decision, the
+// second is held for the first's demand while the counted energy is under the
+// target and no longer from the first decision at or over it, with the target
+// 1 Wh under (positive), exactly at (boundary) and 1 Wh over (near-miss) the
+// energy counted at a decision. With the next demand ranked above the
+// second's instead, the second stays held after the target (near-miss).
+func TestTheNextDemandOfALoadTakesOverAtItsOwnRankWhenTheFirstReachesItsTarget(t *testing.T) {
+	const surplus = 5000
+	type decision struct {
+		wh     float64
+		held   bool
+		second float64
+	}
+	run := func(targetWh float64, between bool) (*rs.Rig, []decision) {
+		r := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: "60", SecondBetween: between,
+			StandingDemands: []rs.Window{allowanceAllDay(0, targetWh/1000), allowanceAllDay(1500, 0)}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)},
+			Load: rs.LoadModel{EnergyMeter: true}})
+		r.SetSurplus(surplus)
+		var out []decision
+		for r.Elapsed() < 20*time.Minute {
+			r.Run(decisionEvery)
+			if r.LevelW() != 0 || countedWh(r) != 0 {
+				out = append(out, decision{countedWh(r), heldForFirst(r), r.Second().LevelW()})
+			}
+		}
+		return r, out
+	}
+	probeRig, probe := run(90000, true) // a target never reached: the energy counted decision by decision
+	p, q := probeRig.Params(), probeRig.Second().Params()
+	allowance := settledLevel(t, allowanceAllDay(1500, 0))
+	const at = 12
+	if len(probe) < at+3 || probe[at].wh-probe[at-1].wh < 1 || probe[at].wh-probe[at-1].wh > 100 {
+		t.Fatalf("the probe has %d decisions, %v Wh counted at %d and %v at %d: want steps of a few Wh to place targets between", len(probe), probe[at-1].wh, at-1, probe[at].wh, at)
+	}
+	for _, c := range []struct {
+		name     string
+		targetWh float64
+	}{
+		{"boundary: exactly the energy counted at a decision", probe[at].wh},
+		{"near-miss: 1 Wh over the energy counted at a decision", probe[at].wh + 1},
+		{"positive: 1 Wh under the energy counted at a decision", probe[at].wh - 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, got := run(c.targetWh, true)
+			switchAt := firstAtOrOver(c.targetWh, func(i int) float64 { return probe[i].wh }, len(probe))
+			if switchAt == 0 || switchAt >= len(got) {
+				t.Fatalf("the switch is at decision %d of %d", switchAt, len(got))
+			}
+			for i, d := range got {
+				if d.second != 0 {
+					break
+				}
+				if want := i < switchAt; d.held != want {
+					t.Errorf("decision %d: %v Wh counted of the target %v Wh, the second held for the first's demand = %v, want %v", i, d.wh, c.targetWh, d.held, want)
+				}
+			}
+			a, b := r.LevelW(), r.Second().LevelW()
+			if b < q.FloorW || a < allowance || a+b > surplus {
+				t.Errorf("long after the target the first is at %v W and the second at %v W, want the second running and the first at no less than its next demand's allowance %v W", a, b, allowance)
+			}
+			if lim := surplus - a - p.ExportMarginW - p.HysteresisW - p.StepW; b < lim {
+				t.Errorf("the second is at %v W, want it to take what the first leaves, at least %v W: the first is at %v W", b, lim, a)
+			}
+		})
+	}
+	t.Run("near-miss: the next demand ranked above the second's keeps the second held", func(t *testing.T) {
+		r, got := run(probe[at].wh, false)
+		for i, d := range got {
+			if d.second != 0 || !d.held {
+				t.Fatalf("decision %d: %v Wh counted, the second is at %v W held=%v (%q), want it held for the first's next demand, ranked above it", i, d.wh, d.second, d.held, r.Second().Reason())
+			}
+		}
+		if r.LevelW() != p.MaxW {
+			t.Errorf("the first is at %v W, want it at its maximum %v W taking the surplus", r.LevelW(), p.MaxW)
+		}
+	})
+}
+
+// REQ-LINK-ESTABLISHMENT-001.C4, OBL-SAFETY-001.C7: confirmation that a change
+// was made, from before a re-establishment, is not used to raise after it. A
+// running load is raised and a further raise waits on that change's
+// confirmation by the load's own meter. With no interruption the further raise
+// goes ahead once confirmed and the surplus has lasted (near-miss). With the
+// link established again while the confirmation is awaited, at the decision
+// before it would have counted, or at it (boundary), the load is held at its
+// floor with the fail-safe unconfirmed until the fail-safe is confirmed for
+// the new link, and is raised again only on a reading of the load taken after
+// the command that put it there, so later than it would have been (positive).
+func TestAChangeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *testing.T) {
+	const meterEvery, lag = 20 * time.Second, 5 * time.Second
+	model := rs.LoadModel{FollowLag: lag, MeterEvery: meterEvery}
+	probe := rs.New(t, rs.Setup{Load: model})
+	floor := probe.Params().FloorW
+	// run settles a load at its floor-side level, steps the surplus so the first
+	// raise is commanded 20 s later, then raises it again at 25 s, with the
+	// link renewed (and its fail-safe confirmed at once) the given time after
+	// the first step, where renewAt is not negative.
+	run := func(renewAt time.Duration) (r *rs.Rig, t0, first, confirmed, raised, renewedAt time.Duration) {
+		r = rs.New(t, rs.Setup{Load: model})
+		r.SetSurplus(1900)
+		r.Run(10 * time.Minute)
+		t0 = r.Elapsed()
+		start := r.LevelW()
+		r.SetSurplus(3000)
+		for r.Elapsed() < t0+5*time.Minute {
+			if renewAt >= 0 && r.Elapsed() == t0+renewAt {
+				r.RenewLink()
+				r.ArmFailSafe()
+				renewedAt = r.Elapsed()
+			}
+			r.Run(decisionEvery)
+			if r.Elapsed() == t0+25*time.Second {
+				r.SetSurplus(6000)
+			}
+		}
+		var ok bool
+		if first, ok = firstChange(r, t0, func(w float64) bool { return w > start }); !ok {
+			t.Fatalf("the load was never raised from %v W", start)
+		}
+		firstLevel := levelAt(r, first)
+		for _, d := range r.Decisions() {
+			if at := d.At.Sub(r.Epoch()); confirmed == 0 && at > first && d.Binding != "unconfirmed-change" && d.Binding != "lost-link" && d.Binding != "fail-safe-unconfirmed" {
+				confirmed = at
+			}
+		}
+		if raised, ok = firstChange(r, first+decisionEvery, func(w float64) bool { return w > firstLevel }); !ok {
+			t.Fatalf("the load was not raised again from %v W", firstLevel)
+		}
+		return
+	}
+	_, t0, first, confirmed, baseRaised, _ := run(-1)
+	if confirmed <= first || baseRaised <= confirmed {
+		t.Fatalf("with no interruption the first raise is at %v, its confirmation counted at %v and the further raise at %v, want them in that order", first, confirmed, baseRaised)
+	}
+	t.Run("near-miss: no interruption, the further raise goes ahead once confirmed", func(t *testing.T) {
+		if baseRaised-confirmed > 2*time.Minute {
+			t.Errorf("the further raise came %v after the confirmation counted", baseRaised-confirmed)
+		}
+	})
+	for _, c := range []struct {
+		name string
+		at   time.Duration // the renewal, from the first raise's surplus step
+	}{
+		{"positive: renewed while the confirmation is awaited", confirmed - t0 - 7500*time.Millisecond},
+		{"boundary: renewed at the decision before the confirmation would have counted", confirmed - t0 - decisionEvery},
+		{"boundary: renewed at the decision the confirmation counted", confirmed - t0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _, _, _, raised, renewed := run(c.at)
+			if renewed == 0 {
+				t.Fatalf("the link was not renewed")
+			}
+			// The first reading of the load that shows the command it was given
+			// after the link was renewed.
+			cmd, ok := firstChange(r, renewed, func(w float64) bool { return w == floor })
+			if !ok {
+				t.Fatalf("the load was never held at its floor %v W after the renewal at %v", floor, renewed)
+			}
+			evidence := (cmd + lag + meterEvery - 1) / meterEvery * meterEvery
+			if raised < evidence || raised <= baseRaised {
+				t.Errorf("renewed at %v the load was raised again at %v, want it after the first reading of the load since its command at %v (%v) and later than the %v it was raised with no interruption", renewed, raised, cmd, evidence, baseRaised)
+			}
+			for at := renewed + decisionEvery; at < raised; at += decisionEvery {
+				if lvl := levelAt(r, at); lvl > floor {
+					t.Fatalf("at %v the load is at %v W, before any reading since the renewal, want it held at its floor %v W", at, lvl, floor)
+				}
+			}
+		})
+	}
+	t.Run("positive: the fail-safe still confirmed only for the old link holds the load at its floor", func(t *testing.T) {
+		r := rs.New(t, rs.Setup{Load: model})
+		r.SetSurplus(1900)
+		r.Run(10 * time.Minute)
+		r.SetSurplus(3000)
+		r.Run(confirmed - t0 - 7500*time.Millisecond)
+		r.RenewLink()
+		renewed := r.Elapsed()
+		r.SetSurplus(6000)
+		r.Run(3 * time.Minute)
+		if lvl := r.LevelW(); lvl > floor || r.Binding() != "fail-safe-unconfirmed" {
+			t.Fatalf("with the fail-safe unconfirmed for the new link the load is at %v W (%q), want its floor %v W held as fail-safe-unconfirmed", lvl, r.Binding(), floor)
+		}
+		r.ArmFailSafe()
+		armed := r.Elapsed()
+		r.Run(5 * time.Minute)
+		at, ok := firstChange(r, renewed, func(w float64) bool { return w > floor })
+		if !ok || at <= armed {
+			t.Errorf("raised at %v (raised: %v), want it only after the fail-safe was confirmed at %v", at, ok, armed)
+		}
+	})
+}
+
+// OBL-SAFETY-001.C12: when surplus that justified a draw is withdrawn, the load
+// falls to the draw its demand's grid allowance still entitles, and no lower
+// while the allowance is at or above its floor. A load drawing well above a
+// 2500 W allowance on plenty of surplus, with the surplus then withdrawn, falls
+// to the level the allowance entitles and is never commanded off (positive);
+// with the surplus left one watt short of what carries the next step above
+// that level, it falls to the allowance level (near-miss), and with exactly
+// that it stays one step above (boundary). A surplus-only demand's withdrawn
+// surplus is bounded by import and time, proven under
+// REQ-FLOOR-HOLD-BOUND-001, which the stale-data grace of this criterion does
+// not govern (DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME).
+func TestWithdrawnSurplusLeavesALoadAtTheDrawItsAllowanceEntitles(t *testing.T) {
+	probe := rs.New(t, rs.Setup{}).Params()
+	allowance := settledLevel(t, allowanceAllDay(2500, 0))
+	// A step above the allowance level is carried by that level and the export margin.
+	edge := allowance + probe.StepW + probe.ExportMarginW
+	for _, c := range []struct {
+		name    string
+		surplus float64
+		want    float64
+	}{
+		{"positive: the surplus withdrawn", 0, allowance},
+		{"near-miss: one watt short of carrying the next step", edge - 1, allowance},
+		{"boundary: exactly what carries the next step", edge, allowance + probe.StepW},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(2500, 0)}})
+			r.SetSurplus(4600)
+			r.Run(10 * time.Minute)
+			if before := r.LevelW(); before <= allowance+probe.StepW {
+				t.Fatalf("the load is at %v W on plenty of surplus, want it well above its allowance level %v W", before, allowance)
+			}
+			r.SetSurplus(c.surplus)
+			for r.Elapsed() < 30*time.Minute {
+				r.Run(decisionEvery)
+				if lvl := r.LevelW(); lvl == 0 || lvl < allowance {
+					t.Fatalf("at %v the load is at %v W, want it never below the allowance's %v W", r.Elapsed(), lvl, allowance)
+				}
+			}
+			if got := r.LevelW(); got != c.want {
+				t.Errorf("with %v W of surplus the load settles at %v W (%q), want %v W", c.surplus, got, r.Binding(), c.want)
+			}
+		})
+	}
 }
