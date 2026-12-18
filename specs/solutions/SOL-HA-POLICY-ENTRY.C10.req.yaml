@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C10
+type: criterion
+title: An accepted change to any other part of the policy governs commands from the next decision
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  An accepted policy change to anything else the policy holds governs the commands from the next decision: a demand's target, deadline, window, schedule or grid allowance, a scheduled forced run, what a load allows for forced runs and stops, and the battery threshold. Proven through the whole program over a test broker in virtual time with a simulated load: positive (a raised target is delivered toward on the next decision, and a changed battery threshold changes whether the battery serves a demand), near-miss (a change to one demand's allowance leaves another demand's commands unchanged), boundary (a window changed to start at exactly the current time governs that decision). Out of scope: the order, groups, weights and peak cap, which other criteria of this solution prove, and how the allocator uses each setting.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of
