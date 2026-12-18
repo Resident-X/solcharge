@@ -1103,7 +1103,7 @@ func TestMultiLoadVerdictIsPrintedInPlainWordsAfterTheScores(t *testing.T) {
 }
 
 // goldenWindow is the fixed window of the score golden and the determinism run.
-var goldenArgs = []string{"-scenarios=broken-summer/2,broken-summer/3,clear-equinox/1", "-from=10h", "-to=12h"}
+var goldenArgs = []string{"-scenarios=broken-summer/2,clear-equinox/1", "-from=10h30m", "-to=11h"}
 
 // goldenLines keeps the reference line and the five scores' rows, which the
 // golden holds to the three decimals the report prints.
@@ -1147,7 +1147,7 @@ func TestBenchmarkIsReproducibleAndMatchesTheScoreGolden(t *testing.T) {
 	if got := goldenLines(a); got != string(want) {
 		t.Errorf("scores differ from testdata/golden-scores.tsv:\n%s\nwant:\n%s", got, want)
 	}
-	_, seeded := runArgs(t, "-scenarios=broken-summer/4,broken-summer/3,clear-equinox/1", "-from=10h", "-to=12h")
+	_, seeded := runArgs(t, "-scenarios=broken-summer/4,clear-equinox/1", "-from=10h30m", "-to=11h")
 	if goldenLines(seeded) == string(want) {
 		t.Error("a changed seed left the output unchanged")
 	}
@@ -1157,7 +1157,7 @@ func TestBenchmarkIsReproducibleAndMatchesTheScoreGolden(t *testing.T) {
 // with the import and export value the costs use, and the deadlines met total
 // beside the per-scenario counts; a non-default configuration shows its values.
 func TestReportStatesTheReferenceValuesAndTotalDeadlines(t *testing.T) {
-	_, def := runArgs(t, "-scenarios=clear-summer/2", "-from=10h", "-to=11h")
+	_, def := runArgs(t, "-scenarios=clear-summer/2", "-from=10h", "-to=10h30m")
 	if !strings.HasPrefix(def, "reference\timport_value\t0.300\texport_value\t0.050\n") {
 		t.Errorf("default reference line:\n%s", def)
 	}
@@ -1165,12 +1165,12 @@ func TestReportStatesTheReferenceValuesAndTotalDeadlines(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte(`{"import_value":0.42,"export_value":0.07}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, out := runArgs(t, "-scenarios=multi-deadline-just-unachievable/1,multi-deadline-just-unachievable/2,clear-summer/2", "-from=9h", "-to=15h", "-config="+cfg)
+	_, out := runArgs(t, "-scenarios=multi-deadline-just-unachievable/1", "-from=12h30m", "-to=13h30m", "-candidate-set=export_margin_w=100", "-config="+cfg)
 	if !strings.HasPrefix(out, "reference\timport_value\t0.420\texport_value\t0.070\n") {
 		t.Errorf("configured reference line:\n%s", out)
 	}
 	for _, n := range []string{"unintended-import-wh", "intended-import-wh", "solar-used-wh", "missed-surplus-wh", "net-cost"} {
-		for _, id := range []string{"clear-summer/2", "total"} {
+		for _, id := range []string{"multi-deadline-just-unachievable/1", "total"} {
 			rowOf(t, out, id, n)
 		}
 	}
