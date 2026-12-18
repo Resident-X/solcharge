@@ -57,7 +57,8 @@ import (
 //   guaranteed on the first / second, surplus none, exactly the draw, spare
 //                                        P/N/B  TestAWeightNeverChangesAGuaranteedDraw
 // C9 uncovered guaranteed draw shared by guaranteed draw, not weight
-//   one rank, weights 1:5 and 5:1        P      TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight
+//   one rank, weights 1:5 and 5:1, larger draw on either load  P/N/B  TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight/one rank: ...
+//   (P: 1000 W; B: surplus exactly covering both draws; N: one watt under; equal draws, unequal weights split equally)
 //   two ranks, larger first / smaller first  P/B  TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight/larger draw ranked first, /smaller draw ranked first
 //   (B: surplus exactly covering the first rank's draw, one watt under)
 
@@ -1130,15 +1131,46 @@ func TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight(t *testing.T) 
 	intended := func(r *rs.Rig) (float64, float64) {
 		return r.Accounts().Load.Total.IntendedWh, r.Second().Account().Total.IntendedWh
 	}
+	// oneRank runs two loads of one rank with guaranteed draws d1 and d2 and
+	// weights w, so the larger draw and the larger weight each sit on either load.
+	oneRank := func(t *testing.T, w [2]float64, d1, d2, surplus float64) (float64, float64) {
+		r := rs.New(t, twoLoads(rs.Setup{Share: &rs.Share{FirstWeight: w[0], SecondWeight: w[1]},
+			StandingDemands: []rs.Window{allowanceAllDay(d1, 0)}, SecondDemands: []rs.Window{allowanceAllDay(d2, 0)}}))
+		r.SetSurplus(surplus)
+		r.Run(30 * time.Minute)
+		return intended(r)
+	}
 	for _, w := range [][2]float64{{1, 5}, {5, 1}} {
-		t.Run("one rank: weights unequal", func(t *testing.T) {
-			r := rs.New(t, twoLoads(rs.Setup{Share: &rs.Share{FirstWeight: w[0], SecondWeight: w[1]},
-				StandingDemands: []rs.Window{allowanceAllDay(big, 0)}, SecondDemands: []rs.Window{allowanceAllDay(small, 0)}}))
-			r.SetSurplus(1000)
-			r.Run(30 * time.Minute)
-			a, b := intended(r)
-			if b == 0 || a/b < big/small*0.95 || a/b > big/small*1.05 {
-				t.Errorf("weights %v: intended import %v Wh and %v Wh, want them in proportion %v to guaranteed draw", w, a, b, big/small)
+		for _, d := range []struct {
+			name   string
+			d1, d2 float64
+		}{{"larger draw on the first", big, small}, {"larger draw on the second", small, big}} {
+			name := fmt.Sprintf("one rank: weights %v, %s", w, d.name)
+			t.Run(name, func(t *testing.T) {
+				// well under the two draws together: intended import in proportion to guaranteed draw.
+				a, b := oneRank(t, w, d.d1, d.d2, 1000)
+				if b == 0 || a/b < d.d1/d.d2*0.95 || a/b > d.d1/d.d2*1.05 {
+					t.Errorf("intended import %v Wh and %v Wh, want them in proportion %v to guaranteed draw", a, b, d.d1/d.d2)
+				}
+				// boundary: surplus exactly covering both draws leaves neither uncovered.
+				a, b = oneRank(t, w, d.d1, d.d2, big+small)
+				if a != 0 || b != 0 {
+					t.Errorf("surplus covering both draws: intended import %v Wh and %v Wh, want none", a, b)
+				}
+				// near miss: one watt under leaves a little uncovered, shared by guaranteed draw.
+				a, b = oneRank(t, w, d.d1, d.d2, big+small-1)
+				if a <= 0 || b <= 0 {
+					t.Errorf("surplus one watt under both draws: intended import %v Wh and %v Wh, want some for each", a, b)
+				} else if a/b < d.d1/d.d2*0.95 || a/b > d.d1/d.d2*1.05 {
+					t.Errorf("surplus one watt under both draws: intended import %v Wh and %v Wh, want them in proportion %v to guaranteed draw", a, b, d.d1/d.d2)
+				}
+			})
+		}
+		// equal guaranteed draws split intended import equally despite unequal weights.
+		t.Run(fmt.Sprintf("one rank: weights %v, equal draws", w), func(t *testing.T) {
+			a, b := oneRank(t, w, big, big, 1000)
+			if a <= 0 || b <= 0 || a/b < 0.95 || a/b > 1.05 {
+				t.Errorf("equal draws, weights %v: intended import %v Wh and %v Wh, want them equal", w, a, b)
 			}
 		})
 	}
