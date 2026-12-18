@@ -2,11 +2,11 @@ id: SOL-HA-LOAD-PROGRESS.C1
 type: criterion
 title: Every load shows the demand it serves, its source, target, deadline and progress
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  For every controlled load, its device in the home-automation view shows the demand or one-off request it is serving, named as the standing policy or the request names it; whether that demand comes from the standing policy, a scheduled forced run or a one-off request; its target and deadline where it has them; and the progress toward its target. A load serving no demand shows that it serves none. What is shown follows the latest decision and shows as unavailable, never as its last value, whenever it cannot be kept current. Positive: a load serving a standing deadline demand shows it, its source, target, deadline and progress. Near-miss: a load whose window has ended shows no demand. Boundary: the demand shown changes at the decision where the demand in force changes. Out of scope: making a one-off request or changing the policy from the home-automation system, which are SOL-HA-REQUEST-ENTRY and SOL-HA-POLICY-ENTRY.
+text: |
+  For every controlled load, its device in the home-automation view shows the demand it is serving, named as the standing policy names it; whether that demand comes from the standing policy or a scheduled forced run; its target and deadline where it has them; and the progress toward its target. A load serving no demand shows that it serves none. What is shown follows the latest decision and shows as unavailable, never as its last value, whenever it cannot be kept current. Positive: a load serving a standing deadline demand shows it, its source, target, deadline and progress. Near-miss: a load whose window has ended shows no demand. Boundary: the demand shown changes at the decision where the demand in force changes. Out of scope: a demand that comes from a one-off request, which the follow-on leaf for one-off progress shows once requests reach the running program; making a one-off request or changing the policy from the home-automation system, which are SOL-HA-REQUEST-ENTRY and SOL-HA-POLICY-ENTRY.
 links:
   - target: SOL-HA-LOAD-PROGRESS
     type: criterion-of

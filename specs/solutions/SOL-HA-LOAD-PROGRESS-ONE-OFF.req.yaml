@@ -1,0 +1,27 @@
+id: SOL-HA-LOAD-PROGRESS-ONE-OFF
+type: deliverable
+category: solution
+title: A load serving a one-off request shows it as its demand with its target, deadline, progress and expectation
+status: active
+version: 1
+text: |-
+  Once one-off requests reach the running program, each load's device shows a one-off request as the demand it serves, with the same target, deadline, progress, expected completion, grid-import and overdue entities a standing demand has, so the household member learns whether a target will be met before relying on it.
+links:
+  - target: SOL-HA-REQUEST-ENTRY
+    type: depends-on
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-HA-LOAD-PROGRESS
+    type: depends-on

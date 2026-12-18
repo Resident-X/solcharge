@@ -1,0 +1,12 @@
+id: SOL-HA-LOAD-PROGRESS-ONE-OFF.C1
+type: criterion
+title: A load serving a one-off request shows the request as its demand, with its target, deadline, progress and expectation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For a load serving a demand that comes from a one-off request, its device shows that the demand is a one-off request, its target and deadline where it has them, the progress toward the target, when the target is expected to be reached or that the deadline will be missed, and whether meeting it is expected to need grid import, on the same entities and by the same rules as a standing demand, and the load shows as overdue by the same rule. The household member sees this as soon as the request is accepted. Positive: a one-off target with a deadline shows its source as a request, its expected time and whether import is needed. Near-miss: a request that has ended or been replaced is no longer shown. Boundary: the demand shown changes at the decision where the request takes effect. Out of scope: accepting the request, which is SOL-HA-REQUEST-ENTRY.
+links:
+  - target: SOL-HA-LOAD-PROGRESS-ONE-OFF
+    type: criterion-of

@@ -460,49 +460,110 @@ func ResolveWith(loc *time.Location, entries []Entry, occ map[string]Occurrence,
 	return ResolveWithPlans(loc, entries, occ, now, ov, nil)
 }
 
-// Deadlines are the deadline demands live at now, for the deadline model: each
-// active demand with a deadline, and the one-off deadline carried by the
-// highest-priority active demand (replacing the deadline it had), or, with no
-// standing demand active, by the one-off target served as a demand of its own.
-// A one-off target replaces the target and the delivered energy of each active
-// standing demand (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION). A demand with no
-// target to reach has no deadline to keep.
-func Deadlines(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override) []deadline.Demand {
-	var out []deadline.Demand
+// Served is a demand live at now as the decision reads it: its target, the
+// energy delivered toward it and its deadline, after a one-off target has
+// replaced what it replaces. The deadline model's demands and the view of what a
+// load serves are both made from it, so they never describe two targets.
+type Served struct {
+	Key                   string
+	Kind                  Kind
+	Start, By             time.Time
+	TargetWh, DeliveredWh float64
+	// OneOff says the target and the delivered energy are the one-off target's.
+	OneOff bool
+}
+
+// live is a standing entry whose window holds now, with the judgement of what
+// it is served against: the occurrence its energy counts from, whether a
+// one-off target replaces its target (over), and whether it is done.
+type live struct {
+	e          Entry
+	start, end time.Time
+	o          Occurrence
+	over, done bool
+}
+
+// liveEntries is the one place that judges which standing entries are live and
+// what each is served against. replaced is whether a one-off target replaces
+// an active standing demand; a forced run active, met or not, never replaces
+// one. [ResolveWithPlans] and [ServedDemands] both read it, so the decision,
+// the view and the deadline model cannot name different demands
+// (REQ-HA-LOAD-PROGRESS-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+func liveEntries(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override, less func(a, b Entry) bool) (lives []live, replaced bool) {
 	ranked := slices.Clone(entries)
-	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Rank < ranked[j].Rank })
-	top := true // the highest-priority active demand is the first of them
-	covered := false
+	sort.SliceStable(ranked, func(i, j int) bool { return less(ranked[i], ranked[j]) })
 	for _, e := range ranked {
-		start, _, ok := e.Schedule.Active(loc, now)
+		start, end, ok := e.Schedule.Active(loc, now)
 		if !ok {
 			continue
 		}
-		covered = true
 		o := occ[e.Name]
 		if !o.Start.Equal(start) {
 			o = Occurrence{Start: start}
 		}
+		l := live{e: e, start: start, end: end, o: o, over: ov.set() && e.Kind == KindDemand}
+		if l.over {
+			replaced = true
+			l.done = ov.reached()
+		} else {
+			l.done = met(e, o)
+		}
+		lives = append(lives, l)
+	}
+	return lives, replaced
+}
+
+func byRank(a, b Entry) bool { return a.Rank < b.Rank }
+
+// ServedDemands are the demands live at now, ranked, with a one-off target
+// replacing the target, the delivered energy and, for the highest-priority
+// demand, the deadline of each active standing demand; with no standing demand
+// active it is a demand of its own, under [OwnEntry]
+// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+func ServedDemands(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override) []Served {
+	var out []Served
+	lives, replaced := liveEntries(loc, entries, occ, now, ov, byRank)
+	top := true // the highest-priority active demand is the first of them
+	for _, l := range lives {
+		e := l.e
 		var by time.Time
 		if e.HasDeadline {
-			by = e.deadlineAt(loc, start)
+			by = e.deadlineAt(loc, l.start)
 		}
-		target, delivered := e.TargetWh, o.EnergyWh
-		if e.Kind == KindDemand && ov.set() {
-			target, delivered = ov.TargetWh, ov.DeliveredWh
+		s := Served{Key: e.Name, Kind: e.Kind, Start: l.start, TargetWh: e.TargetWh, DeliveredWh: l.o.EnergyWh}
+		if l.over {
+			s.TargetWh, s.DeliveredWh, s.OneOff = ov.TargetWh, ov.DeliveredWh, true
 			if top && !ov.By.IsZero() {
 				by = ov.By
 			}
 		}
+		s.By = by
 		if e.Kind == KindDemand {
 			top = false
 		}
-		if e.Kind == KindDemand && !by.IsZero() && target > 0 {
-			out = append(out, deadline.Demand{Key: e.Name, Start: start, Deadline: by, TargetWh: target, DeliveredWh: delivered})
-		}
+		out = append(out, s)
 	}
-	if ov.set() && !covered && !ov.By.IsZero() {
-		out = append(out, deadline.Demand{Key: OwnEntry, Start: ov.Since, Deadline: ov.By, TargetWh: ov.TargetWh, DeliveredWh: ov.DeliveredWh})
+	if ov.set() && !replaced {
+		out = append(out, Served{Key: OwnEntry, Kind: KindDemand, Start: ov.Since, By: ov.By,
+			TargetWh: ov.TargetWh, DeliveredWh: ov.DeliveredWh, OneOff: true})
+	}
+	return out
+}
+
+// Deadlines are the deadline demands live at now, for the deadline model: each
+// served demand with a deadline and a target to reach (a demand with no target
+// has no deadline to keep).
+func Deadlines(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override) []deadline.Demand {
+	return DeadlinesOf(ServedDemands(loc, entries, occ, now, ov))
+}
+
+// DeadlinesOf is [Deadlines] for demands already served.
+func DeadlinesOf(served []Served) []deadline.Demand {
+	var out []deadline.Demand
+	for _, s := range served {
+		if s.Kind == KindDemand && !s.By.IsZero() && s.TargetWh > 0 {
+			out = append(out, deadline.Demand{Key: s.Key, Start: s.Start, Deadline: s.By, TargetWh: s.TargetWh, DeliveredWh: s.DeliveredWh})
+		}
 	}
 	return out
 }
@@ -516,32 +577,16 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 	if !out.Governed {
 		return out
 	}
-	replaced := false
-	ranked := slices.Clone(entries)
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ui, uj := plans[ranked[i].Name].Urgent, plans[ranked[j].Name].Urgent; ui != uj {
+	lives, replaced := liveEntries(loc, entries, occ, now, ov, func(a, b Entry) bool {
+		if ui, uj := plans[a.Name].Urgent, plans[b.Name].Urgent; ui != uj {
 			return ui
 		}
-		return ranked[i].Rank < ranked[j].Rank
+		return a.Rank < b.Rank
 	})
-	covered := false
-	for _, e := range ranked {
-		start, end, ok := e.Schedule.Active(loc, now)
-		if !ok {
-			continue
-		}
-		covered = true
-		o := occ[e.Name]
-		if !o.Start.Equal(start) {
-			o = Occurrence{Start: start}
-		}
-		over := ov.set() && e.Kind == KindDemand
-		if over {
-			replaced = true
-			if ov.reached() {
-				continue
-			}
-		} else if met(e, o) {
+	covered := len(lives) > 0
+	for _, l := range lives {
+		e, o, end, over := l.e, l.o, l.end, l.over
+		if l.done {
 			continue
 		}
 		out.Entry, out.Kind, out.EndsAt = e.Name, e.Kind, end
