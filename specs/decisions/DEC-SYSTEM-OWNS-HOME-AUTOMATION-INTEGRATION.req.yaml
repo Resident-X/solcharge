@@ -19,6 +19,9 @@ rationale: |
 
   ## Consequences
   The MQTT contract document is the human-facing reference for topics and payloads; the graph states only what must be visible and controllable.
+
+  ## Configured delivery times are proven at the configured value
+  A time the owner configures for something to reach the view (the alert time) is proven by running the whole program with a non-default value of that setting and judging the view at the setting itself: absent just under it, present at it. A structural minimum (the publisher tick) or a validation floor on the setting does not prove the configured bound, because changing the wiring would break the promise with no test failing. Every route to the view (a site entity and a load entity) is judged this way.
 options_considered:
   - option: 'The system owns the Home Assistant integration through MQTT discovery: one site device plus one device per controlled load; a load firmware''s own diagnostic entities attach to that load''s device'
     reason_rejected: ""
