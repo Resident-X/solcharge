@@ -17,16 +17,6 @@ const offEdgeMargin = 15*time.Minute + decisionEvery/2
 type latestStartSetup struct {
 	hours    float64 // the energy asked for, in hours at the cautious rate
 	deadline string
-	deadAt   time.Duration // the deadline, from the rig's epoch
-}
-
-// surplusRun is a rig with the demand, whose load meters its energy at the
-// share of its draw that yield says (zero: all of it), fed surplus for the first
-// runFor and none after. It gives the rig, run to just before until, and the
-// energy the load had delivered when it ended.
-type surplusRun struct {
-	r    *rs.Rig
-	step time.Duration
 }
 
 func (s latestStartSetup) rig(t *testing.T, yield float64, extra rs.Setup) *rs.Rig {
