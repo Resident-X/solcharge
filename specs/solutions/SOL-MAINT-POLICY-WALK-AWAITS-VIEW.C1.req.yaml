@@ -1,0 +1,12 @@
+id: SOL-MAINT-POLICY-WALK-AWAITS-VIEW.C1
+type: criterion
+title: A read of the published view that expects a change waits for it, so a slow delivery is not judged a decision that did not govern
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A read of the published view that expects a change waits for it, bounded by a failure report and never a success, so a slow delivery to the watcher is not judged a decision that did not govern. Boundary: a window changed to start at exactly the current time is judged served once the view shows it, and a view that never shows it still fails the test. Out of scope: the program, and the reads that assert a value has not appeared.
+links:
+  - target: SOL-MAINT-POLICY-WALK-AWAITS-VIEW
+    type: criterion-of

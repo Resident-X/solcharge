@@ -1,0 +1,22 @@
+id: SOL-MAINT-POLICY-WALK-AWAITS-VIEW
+type: deliverable
+category: solution
+title: A policy change that governs the next decision is judged on what the program published once it reaches the watcher
+status: active
+version: 1
+text: |
+  Restores the walk of a policy change that governs a decision as a test that holds under load. After a policy change whose window starts at exactly the current time is accepted, the walk of the program's published view read the heater's demand the moment the rig settled. The rig settles when the program's own publisher has finished its round; it does not wait for the broker to deliver that publication to the walk's watcher. Under a loaded runner the watcher still held the earlier value, so the daily full run on darwin/arm64 failed with the demand reading as none, though the program had published the demand. The test is slow and runs in the daily full run only, so a pull-request run never shows it.
+
+  The fix makes each read of the view that expects a new value wait for that value, bounded by a failure report and never a success, rather than reading at once. Reads that assert a value has not appeared are left as they are. Scope: the walk's reads of the published view in the policy-change tests; no change to the program or to any requirement.
+rationale: |
+  ## Why
+  The criterion is judged on what the program published, so a test must wait for the publication to reach its observer before it concludes the program did not publish it. A flake that goes red in the daily run on a correct program breaks the daily verdict (DEC-MAINTENANCE-CONTINUOUS-LANE).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C1
+    type: targets
