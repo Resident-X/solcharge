@@ -1,0 +1,12 @@
+id: REQ-ONE-OFF-LIFETIME-001.C5
+type: criterion
+title: A stop with no stated end holds until it is withdrawn
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A stop that states no end holds its load off, for any length of time, until the household member withdraws it; it is never lifted by the system's own choice. Where the load has sessions the stop also ends with its session. Proven through the decision boundary in virtual time: a stop with no end still holds after a day, after a week and across a restart (positive), a stop that states an end lapses at it and not before (near-miss), and a withdrawal returns the load to its standing demands at that decision (boundary).
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001
+    type: criterion-of

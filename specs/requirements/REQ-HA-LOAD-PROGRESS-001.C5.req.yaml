@@ -1,0 +1,12 @@
+id: REQ-HA-LOAD-PROGRESS-001.C5
+type: criterion
+title: A load held off by a stop request is shown as stopped, with its end or until withdrawn
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load held off by a stop request is shown as stopped at the household's request, with the end the request states or, when it states none, the words until withdrawn, so a stop is never mistaken for a fault, for waiting on surplus or for a reached target. Proven through the decision boundary and the published view: a stop with an end shows that end (positive), a stop with none shows until withdrawn (near-miss: it never shows an end it was not given), and the stop is shown at the decision it takes effect and no longer shown at the decision it lapses or is withdrawn (boundary).
+links:
+  - target: REQ-HA-LOAD-PROGRESS-001
+    type: criterion-of
