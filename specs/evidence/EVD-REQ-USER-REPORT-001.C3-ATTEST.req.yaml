@@ -1,0 +1,30 @@
+id: EVD-REQ-USER-REPORT-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-USER-REPORT-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-USER-REPORT-001.C3","synthesised_at":"2026-12-18T01:57:35.251437Z","entries":[{"input_id":"SOL-PUBLIC-READINESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3"},{"input_id":"SOL-PUBLIC-REPO-SETTINGS","kind":"solution","state":"satisfied","status":"active","artifact_version":"294b8a09b0accd3d5894c1fd2b9e187f434f3318"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-USER-REPORT-001.C3.
+
+  Final-state intent: a security problem can be reported to the maintainer privately, and the route is stated where reports are made.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond | test | cases | ok? | |---|---|---|---|---| | private route exists | no | live read: gh api repos/Resident-X/solcharge/private-vulnerability-reporting -> {"enabled":true}; repo is PUBLIC; internal/tools/checks/reposettings.go declares the PUT and a read-back verdict (tests with fake gh, internal/tools/checks/reposettings_test.go) | state observed enabled just now | yes for inspection | | route stated where reports are made | no | public_readiness_test.go::TestReportFormsAsk... (config.yml contact link ends /security/advisories/new, blank issues off, every form links the route), ::TestSecurityPolicyAndCodeOwners... (SECURITY.md names route) | positive; blank-issues-off closes the public alternative | yes | Run: pass. Caveat: live setting is checked by the read-back tool/observation, not by an automated test that hits GitHub; acceptable for an inspection criterion, and evidence EVD-SOL-PUBLIC-REPO-SETTINGS-C2-INSPECT exists. Owner of any follow-up: none needed.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-USER-REPORT-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

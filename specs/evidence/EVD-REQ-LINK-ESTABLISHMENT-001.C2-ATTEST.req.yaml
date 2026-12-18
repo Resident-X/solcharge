@@ -1,0 +1,30 @@
+id: EVD-REQ-LINK-ESTABLISHMENT-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-LINK-ESTABLISHMENT-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LINK-ESTABLISHMENT-001.C2","synthesised_at":"2026-12-18T01:57:19.862001Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-RUN-CONTROL-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"ee0d0899e47a2d89feb2811cd245d2d28962d888"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LINK-ESTABLISHMENT-001.C2.
+
+  Final-state intent: until the device fail-safe is confirmed armed on the current link, the load is commanded no higher than its floor.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | outside ok? | |---|---|---|---|---| | unconfirmed -> floor at most | yes | ocpp/establish_test.go::TestUnconfirmedFailSafeHoldsFloor (charger refuses profile: floor; accepted: 16 A; new link refusing: floor again); TestFailSafeInstalledFirst; arm_test::TestEstablishmentNeverLeavesChargerWithoutFloorLimit (wire never above floor between frames, drops/refusals/timeouts); guard_test::TestCommandJudgedOnEarlierLinkNeverSent, TestDriverRefusesAboveFloorOnUnconfirmedFailSafe, TestResendAfterStaleReadingNoHigherThanFloor | +, near-miss (confirmed -> commanded above floor), confirm-time edge (not reported before configured time, reported at it); earlier-link confirmation never ends hold | yes (simulated charge point, wire asserted) | | profile device | | profiledev::TestUnconfirmedFailSafeHoldsTheFloorUntilAnArmedReportFollowsTheRefresh, TestAnArmedReportBeforeTheRefreshWasSentDoesNotConfirm, TestADeviceThatCannotReportItsFailSafeIsHeldAtItsFloor, TestACommandPassedBeforeAValueWentMissingIsNotSentAboveTheFloor | +, near-miss (armed report before refresh does not confirm) | yes at adapter boundary | Run: PASS. Minor caveat only: the in-loop (not just gate) path with refused profile is asserted via gate pass + driver wire, acceptable. Owner: none.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

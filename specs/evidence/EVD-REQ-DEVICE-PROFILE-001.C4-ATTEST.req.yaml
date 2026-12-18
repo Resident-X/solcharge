@@ -1,0 +1,30 @@
+id: EVD-REQ-DEVICE-PROFILE-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-PROFILE-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:16Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-PROFILE-001.C4","synthesised_at":"2026-12-18T01:57:16.149093Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-FILES","kind":"solution","state":"satisfied","status":"active","artifact_version":"cea0771525760065932167bcb026d49952dfc1d3"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-PROFILE-001.C4.
+
+  Final-state intent: a profile can only say where values are found, unit and scale, state meanings and how commands are sent; it cannot contain an expression or computation.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned? | test | cases | outside ok? | |---|---|---|---|---| | no expression/computation admitted | no | cmd/solcharge/profile_files_test.go (cases "expression key", "template key", "include key" refused by validate and control; ::TestAcceptedProfileAndConfigurationValidateAgainstTheSchemas: published schema admits none, accepted profile validates) | accepted profile (positive), three computation keys refused | configuration given, refused: ok | Tests run: pass. Owner: SOL-ONBOARD-PROFILE-FILES (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-PROFILE-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,30 @@
+id: EVD-JRN-ADD-DEVICE-TYPE-001.C2-ATTEST
+type: evidence
+title: Attestation of JRN-ADD-DEVICE-TYPE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-ADD-DEVICE-TYPE-001.C2","synthesised_at":"2026-12-18T01:57:08.45808Z","entries":[{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-ONBOARD-PROFILE-FILES","kind":"solution","state":"satisfied","status":"active","artifact_version":"cea0771525760065932167bcb026d49952dfc1d3"},{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-ADD-DEVICE-TYPE-001.C2.
+
+  Final-state intent: a device type is only supported if it declares a fail-safe its device enforces on its own.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned? | test | cases | outside ok? | |---|---|---|---|---| | a type must declare a fail-safe (and how soon it engages, and its level) | existence, no numeric threshold | internal/device/device_test.go::TestCompiledDeclarationsComplete (gate over every compiled type), ::TestRegistryRefusesIncomplete (both sources), ::TestMissingNamesEachItem (fail-safe nil, After 0); cmd/solcharge/profile_files_exact_test.go::TestProfileDeclarationItemsAreEachRequired (profile path: fail-safe missing, lapse missing, refused through configuration given) ; config_test/profile_adapter_test::TestAFailSafeLevelOfZeroIsTheTightestNotAbsent (level 0 accepted) | + complete accepted; near: lapse missing alone refused; boundary: level 0 accepted | yes (registry/configuration refusal) | | the device enforces it without the system | observed | internal/commission/check_test.go::TestFailSafeLaterThanDeclaredFailsNamingIt, ::TestEachDeviationFailsNamingIt (fail-safe not engaging fails, nothing raised), ::TestCheckEndsBelowFloorAfterFailSafeTime, against simcp simulated charger | + / - | yes (commissioning run vs simulated device) | Run: all pass. Minor: no test at After=1ns (just-positive) or negative level; not a threshold the criterion states. Gate exists (TestCompiledDeclarationsComplete + registry refusal). Owner: none needed.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-ADD-DEVICE-TYPE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,30 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C8-ATTEST
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:11Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C8","synthesised_at":"2026-12-18T01:57:11.638774Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C8.
+
+  Final-state intent: while the check turns the load on and off, a running state that disagrees with the measured draw is reported; one that agrees is not.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | +/near/boundary | outside ok | |---|---|---|---|---| | state agrees with draw, else mismatch reported (both shapes wa, sw) | no | internal/simprofile/simprofile_test.go::TestRunStateThatDisagreesWithDrawIsReported (FlipRunState) | + only (agree passes via every other check) | yes (commissioning run, simulated device) | | state may lag draw by two report intervals | threshold | internal/simprofile/boundary_test.go::TestRunStateLagBoundaryIsTwoReportIntervals, TestRunStateIsGivenTwoReportIntervalsToCatchUp | +, boundary (edge passes), near-miss (+1s fails), both shapes | yes | | declared-but-missing state is not passed | cond | boundary_test.go::TestARunStateTheDeclarationSaysIsReportedButIsMissingIsNotPassed | yes | yes | Tests run: all above PASS (go test ./internal/simprofile). Caveat (not blocking): the running/stopped draw thresholds (floor less tolerance) have boundary cases only in internal/commission/runstate_internal_test.go::TestDrawSaysRunningOrStoppedAtItsThresholds (internal, PASS); the criterion itself states no such threshold. Safe to attest. Owner: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
