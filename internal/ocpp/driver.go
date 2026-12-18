@@ -268,12 +268,12 @@ func (d *Driver) Report() load.Report {
 // satisfiedLocked is whether the vehicle is suspended by itself: the charger
 // reports it suspended on this link, its fresh draw is at or below the
 // configured tolerance by the one drawing rule, and the limit last sent was at
-// or above the floor, so power was on offer. A stale or missing status or draw
-// is never satisfied, so the core's freshness hold to the floor applies, and
-// an unplugged, faulted or refused charger never is. The response-time wait is
-// the decision core's, so the driver holds no timer
-// (REQ-SELF-STOPPED-LOAD-001.C1, DEF-STALE-MEASUREMENT). The caller holds the
-// driver's mutex.
+// or above the floor, so power was on offer. A missing status, a status from a
+// former link, or a stale draw is never satisfied, so the core's freshness
+// hold to the floor applies, and an unplugged, faulted or refused charger
+// never is. The response-time wait is the decision core's, so the driver holds
+// no timer (REQ-SELF-STOPPED-LOAD-001.C1, DEF-STALE-MEASUREMENT). The caller
+// holds the driver's mutex.
 func (d *Driver) satisfiedLocked(l *link, now time.Time) bool {
 	if !l.readable() || l.status != "SuspendedEV" || l.refused || l.fault0 ||
 		l.errorCode != "" && l.errorCode != "NoError" || !l.sent || l.sentA < d.floorA() {
