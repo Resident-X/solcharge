@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -48,6 +49,13 @@ type Driver struct {
 	// reported unconfirmed.
 	failSafeAfter, skew, confirmTime time.Duration
 
+	// cfg is the load as configured, which the draw's freshness bounds and the
+	// voltage the tolerance is reckoned at are read from, and toleranceA the one
+	// configured tolerance, in amps, the decision core reads too
+	// (REQ-SELF-STOPPED-LOAD-001.C1).
+	cfg        config.Load
+	toleranceA float64
+
 	// amu makes one link establishment replace another at a time.
 	amu sync.Mutex
 
@@ -77,7 +85,7 @@ func newDriver(c *Central, l config.Load) *Driver {
 	// (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
 	d := &Driver{c: c, name: l.Name, id: l.ChargePointID, password: l.Password,
 		failSafeA: math.Min(l.Declaration.FailSafe.MaxLevel, l.Declaration.Min), failSafeAfter: l.FailSafeAfter,
-		confirmTime: l.FailSafeConfirmTime}
+		confirmTime: l.FailSafeConfirmTime, cfg: l, toleranceA: c.tuning.ToleranceA}
 	// The tolerated skew is the configured share of the fail-safe time, so a
 	// command sent to lapse that much before the time lapses within it even on
 	// a charger whose clock is that far behind (DEC-CHARGER-ADMISSION-AND-PAUSE).
@@ -231,6 +239,7 @@ func (d *Driver) Report() load.Report {
 			r.RunState = protect.Running
 		}
 	}
+	r.Satisfied = d.satisfiedLocked(l, now)
 	r.Fault = l.status == "Faulted" || l.fault0 || l.errorCode != "" && l.errorCode != "NoError"
 	r.Refused = l.refused
 	if l.missing != "" {
@@ -254,6 +263,28 @@ func (d *Driver) Report() load.Report {
 			Cause: fmt.Sprintf("%s after its connection at %s: %s", d.confirmTime, l.at.Format(time.RFC3339), l.unconfirmedWhy())})
 	}
 	return r
+}
+
+// satisfiedLocked is whether the vehicle is suspended by itself: the charger
+// reports it suspended on this link, its fresh draw is at or below the
+// configured tolerance by the one drawing rule, and the limit last sent was at
+// or above the floor, so power was on offer. A stale or missing status or draw
+// is never satisfied, so the core's freshness hold to the floor applies, and
+// an unplugged, faulted or refused charger never is. The response-time wait is
+// the decision core's, so the driver holds no timer
+// (REQ-SELF-STOPPED-LOAD-001.C1, DEF-STALE-MEASUREMENT). The caller holds the
+// driver's mutex.
+func (d *Driver) satisfiedLocked(l *link, now time.Time) bool {
+	if !l.readable() || l.status != "SuspendedEV" || l.refused || l.fault0 ||
+		l.errorCode != "" && l.errorCode != "NoError" || !l.sent || l.sentA < d.floorA() {
+		return false
+	}
+	b := site.Bounds{MaxAge: d.cfg.Draw.Freshness, Min: d.cfg.Draw.MinW, Max: d.cfg.Draw.MaxW}
+	if !b.Fresh(l.draw, now) {
+		return false
+	}
+	tol := continuous.Config{ToleranceW: d.toleranceA * d.cfg.VoltageAt(l.voltage, now)}
+	return !tol.Drawing(l.draw.Value)
 }
 
 // reportedLocked is the identity the charger reported of itself, vendor,

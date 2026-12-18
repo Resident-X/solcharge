@@ -66,7 +66,18 @@ type Load struct {
 	// CannotReduce is set for a load that cannot be lowered now (lost,
 	// unavailable or faulted): a reduction never waits for it.
 	CannotReduce bool
+	// Satisfied is set for a continuous load that reports itself satisfied: it
+	// is offered its floor, never more, and takes none of the spare, which
+	// passes to the next load in order. A load whose offer cannot be held at a
+	// minimum (an on/off load) never sets it
+	// (DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
+	Satisfied bool
 }
+
+// holdsFloor is whether the load is satisfied and offered power: its grant is
+// its floor, which is not counted against the spare the next load is passed,
+// as the load is not drawing it.
+func (l Load) holdsFloor() bool { return l.Satisfied && l.CmdW > 0 }
 
 // starting is whether the load is off, takes surplus and is judged to start on
 // the surplus its own start rule needs, StartNeedW, which the guaranteed draw
@@ -175,6 +186,9 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 		if loads[i].Urgent {
 			loads[i].Rank -= urgentRankBase
 		}
+		if loads[i].holdsFloor() {
+			loads[i].GuaranteedW = 0 // a satisfied load claims nothing of the pool
+		}
 	}
 	order := make([]int, n)
 	for i := range order {
@@ -190,6 +204,11 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	rem := unclaimedSurplus(loads, pool)
 	covered := claimGuaranteed(loads, order, &rem)
 	grantSpare(loads, order, covered, &rem, res.Grants)
+	for i, l := range loads {
+		if l.holdsFloor() {
+			res.Grants[i].CeilW, res.Grants[i].Wait, res.Grants[i].Why = l.FloorW, WaitNone, ""
+		}
+	}
 	giveWay(cfg, st, now, pool, loads, order, res.Grants, next)
 	return res, next
 }
@@ -292,7 +311,8 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 	alt := pendingCeilings(cfg, st, now, pool, loads, order, grants)
 	for i, l := range loads {
 		g := &grants[i]
-		if !(g.CeilW < l.CmdW) || l.CannotReduce {
+		if !(g.CeilW < l.CmdW) || l.CannotReduce || l.holdsFloor() {
+			// A satisfied load is held at its floor at once, not by a give-way.
 			// REQ-GIVE-WAY-001.C1: a load that cannot be lowered now (lost,
 			// unavailable or faulted) cannot give way, so none waits for it.
 			delete(next.Since, l.Name)
@@ -369,7 +389,7 @@ func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	var pend []int
 	below := 0
 	for i, l := range loads {
-		if !(grants[i].CeilW < l.CmdW) || l.CannotReduce || wantedBy(loads, order, grants, l) == "" {
+		if !(grants[i].CeilW < l.CmdW) || l.CannotReduce || l.holdsFloor() || wantedBy(loads, order, grants, l) == "" {
 			continue
 		}
 		since, ok := st.Since[l.Name]

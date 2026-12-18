@@ -756,11 +756,12 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		ld.CannotReduce = !reducible
 		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
+		ld.Satisfied = in.Satisfied && p.cfg.Kind != core.KindOnOff
 		ld.HeldBy = l.heldBy(p, now)
 		if p.claimed {
 			// The check commands it: it is counted at its draw, and is neither
 			// reduced nor offered spare surplus by the allocator.
-			ld.CannotReduce, ld.TakesSpare = true, false
+			ld.CannotReduce, ld.TakesSpare, ld.Satisfied = true, false, false
 		}
 		loads[i] = ld
 	}
