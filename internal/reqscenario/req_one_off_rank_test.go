@@ -97,6 +97,13 @@ func TestTheSecondLoadStartsAtTheDecisionItsOneOffRequestComesIntoForce(t *testi
 	if got := r.LevelW(); got < firstBefore {
 		t.Errorf("the first is at %v W one decision after the request, want it not lowered below %v W", got, firstBefore)
 	}
+	// OBL-OBJECTIVE-001.C5: the first load is not lowered on the second's account at any decision after the request comes into force.
+	for i := 0; i < 20; i++ {
+		r.Run(every)
+		if got := r.LevelW(); got < firstBefore {
+			t.Fatalf("the first is at %v W %d decisions after the request, want it not lowered below %v W", got, i+2, firstBefore)
+		}
+	}
 }
 
 // OBL-OBJECTIVE-001.C5, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION,
