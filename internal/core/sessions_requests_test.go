@@ -293,6 +293,89 @@ func TestStopLastsForTheSessionAndEndsWithIt(t *testing.T) {
 	}
 }
 
+// REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
+// stop with no stated end is shown as a stop in the reason for as long as it
+// will be in force, through the decision one step short of its session ending,
+// and not at the decision the session ends, when it has lapsed.
+func TestStopWithoutEndIsNamedUntilTheSessionEndsAndNotAfter(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.SessionAbsence = 30 * time.Second
+	p := newPlan(t, cfg, 3000)
+	p.set(request.Request{Kind: request.Stop})
+	const named = "until its session ends or it is withdrawn"
+	d := p.run(time.Minute)
+	if !strings.Contains(d.Reason, named) {
+		t.Fatalf("setup: the stop in force: %q", d.Reason)
+	}
+	p.l.Available = false
+	var steps int
+	for {
+		d = p.tick()
+		steps++
+		if len(p.view.Lapsed) > 0 {
+			break // the decision the session ends
+		}
+		if steps > 20 {
+			t.Fatal("the session never ended")
+		}
+		// Positive, and near-miss at the step just short of the end.
+		if !strings.Contains(d.Reason, named) {
+			t.Fatalf("step %d, before the session ends: reason %q does not name the stop", steps, d.Reason)
+		}
+	}
+	// Boundary: the session ends at the absence, 30 s after the load was first
+	// seen unavailable, the step after the 25 s one.
+	if steps != 7 {
+		t.Errorf("the session ended at step %d, want 7 (the configured absence)", steps)
+	}
+	if strings.Contains(d.Reason, named) || strings.Contains(d.Reason, "Stopped at the household's request") {
+		t.Errorf("at the decision the session ends: reason %q still names the stop", d.Reason)
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
+// stop on a load whose session target is already reached is shown as the stop
+// (its reason, the state off), not as the target reached; without the stop the
+// load is shown as reached as before.
+func TestStopOnALoadWhoseTargetIsReachedIsShownAsTheStop(t *testing.T) {
+	// The standing demands' outcome is reached (a demand's target met), given
+	// to the decision as the plan layer gives it; a one-off goal would not do,
+	// as a later stop request ends it.
+	decide := func(t *testing.T, stop bool) (core.Decision, core.LoadState) {
+		l := coretest.NewLoop(t, coretest.Cfg)
+		l.SurplusW = 3000
+		l.Run(time.Minute)
+		l.In.Standing = demand.Outcome{Governed: true, Reached: true,
+			Reason: "every standing demand in its window has reached its target or bound, so the load is off"}
+		l.In.Request = core.Request{}
+		if stop {
+			l.In.Request = core.Request{Kind: core.RequestStop, Ends: "until its session ends or it is withdrawn"}
+		}
+		d := l.Tick()
+		return d, core.StateOf(d, false, l.In)
+	}
+	t.Run("near-miss: no stop shows the target reached", func(t *testing.T) {
+		d, st := decide(t, false)
+		if st != core.StateReached || !strings.Contains(d.Reason, "reached its target") || d.Command.W() != 0 {
+			t.Errorf("state %q reason %q command %v, want reached", st, d.Reason, d.Command.W())
+		}
+	})
+	t.Run("positive: a stop shows the stop", func(t *testing.T) {
+		d, st := decide(t, true)
+		if st != core.StateOff {
+			t.Errorf("state %q, want off", st)
+		}
+		if !strings.Contains(d.Reason, "Stopped at the household's request") ||
+			!strings.Contains(d.Reason, "until its session ends or it is withdrawn") ||
+			strings.Contains(d.Reason, "reached") {
+			t.Errorf("reason %q, want the stop's wording and not the target's", d.Reason)
+		}
+		if d.Command.W() != 0 {
+			t.Errorf("command %v, want off", d.Command.W())
+		}
+	})
+}
+
 // REQ-ONE-OFF-LIFETIME-001.C3: the
 // later of two conflicting requests governs at the next decision and the
 // earlier ends, so withdrawing the later does not bring the earlier back.
