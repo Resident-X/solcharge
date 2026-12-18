@@ -9,6 +9,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
@@ -214,6 +215,21 @@ func TestALaterConflictingRequestReplacesTheEarlierOne(t *testing.T) {
 			request.Request{Kind: request.Goal, WantWh: 2e6, Until: t0.Add(3*time.Minute + 40*time.Second)},
 			func(d decision) bool { return d.in.OneOff.Wh == 2e6 },
 			func(d decision) bool { return d.in.OneOff.Set() }},
+		{"a target by a stop",
+			request.Request{Kind: request.Goal, WantWh: 1e6},
+			request.Request{Kind: request.Stop, Until: t0.Add(3*time.Minute + 40*time.Second)},
+			func(d decision) bool { return d.in.Request.Kind == core.RequestStop && !d.in.OneOff.Set() },
+			func(d decision) bool { return d.in.OneOff.Set() }},
+		{"a stop by a target",
+			request.Request{Kind: request.Stop},
+			request.Request{Kind: request.Goal, WantWh: 2e6, Until: t0.Add(3*time.Minute + 40*time.Second)},
+			func(d decision) bool { return d.in.OneOff.Wh == 2e6 && d.in.Request.Kind == core.RequestNone },
+			func(d decision) bool { return d.in.Request.Kind != core.RequestNone }},
+		{"a stop by a stop",
+			request.Request{Kind: request.Stop, Until: t0.Add(10 * time.Minute)},
+			request.Request{Kind: request.Stop, Until: t0.Add(3*time.Minute + 40*time.Second)},
+			func(d decision) bool { return d.in.Request.Kind == core.RequestStop },
+			func(d decision) bool { return d.in.Request.Kind != core.RequestNone }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -771,6 +787,90 @@ func TestALevelTargetIsReachedWhereTheConvertedEnergyCoversTheDifference(t *test
 				t.Errorf("%s: covered at tick %d, load first off at tick %d, want both at %d", c.name, want, firstOff(cmd), c.ends)
 			}
 			r.loop.Stop()
+		}
+	})
+}
+
+// restartEnergyRun makes a forced run for boundWh on a car that meters its own
+// energy, stops the program, restarts it on the same state with downWh drawn
+// while it was down, and reports whether the run is in force at the first
+// decision after the restart, with the energy since the run was accepted that
+// the record shows then.
+func restartEnergyRun(t *testing.T, boundWh, downWh float64) (inForce bool, deliveredWh float64) {
+	t.Helper()
+	dir := t.TempDir()
+	build := func(start time.Time, base float64) (*rig, *meteredCar) {
+		var car *meteredCar
+		now := func() time.Time { return start } // until the rig's clock exists
+		r := newRigAt(t, start, fixture+carPolicy, load.Passes{"car": true}, func(m *loadtest.Memory) load.Driver {
+			car = &meteredCar{Memory: m, base: base, now: func() time.Time { return now() }}
+			return car
+		}, func(o *loop.Options) {
+			o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = dir, writeEvery, 4, 3
+		})
+		now = r.clock.Now
+		r.site.SetHouse(simsite.Constant(500))
+		r.site.SetSolar(simsite.Constant(500))
+		return r, car
+	}
+	r1, _ := build(t0, 1000)
+	r1.loop.Start()
+	r1.advance(time.Minute)
+	baseWh := r1.loop.Ledger().Loads["car"].Total.Sum()
+	mustRequest(t, r1, request.Request{Kind: request.Forced, W: 3000, EnergyWh: boundWh})
+	r1.advance(30 * time.Second)
+	r1.loop.Stop()
+	m1 := saved(t, dir).Meters["car"]
+	r2, _ := build(t0.Add(time.Minute+31*time.Second), m1.Wh+downWh)
+	r2.loop.Start()
+	r2.advance(time.Second) // the meter's first reading brings the gap's energy in
+	delivered := r2.loop.Ledger().Loads["car"].Total.Sum() - baseWh
+	r2.advance(time.Second) // the next decision judges that total
+	d := r2.last()
+	r2.loop.Stop()
+	return d.in.Request.Kind == core.RequestForced, delivered
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C2, JRN-OVERRIDE-001.C2: a forced run for an amount
+// of energy survives a restart to its original amount, counted from the
+// energy record that covers every load, including energy drawn while the
+// program was down: one watt-hour short of the amount it still runs, at the
+// amount it ends, and the same amount ends sooner when the down time drew.
+func TestAnEnergyBoundedRunEndsAtItsAmountAcrossARestartWithEnergyDrawnWhileDown(t *testing.T) {
+	for _, downWh := range []float64{400, 1500} {
+		t.Run(fmt.Sprintf("%.0f Wh drawn while down", downWh), func(t *testing.T) {
+			_, got := restartEnergyRun(t, 1e9, downWh)
+			if got < downWh {
+				t.Fatalf("the probe shows %.2f Wh at the restart, want at least the %.0f Wh drawn while down", got, downWh)
+			}
+			// the energy at the first decision after the restart, taken
+			// from a run with the same inputs; the bound is set against it
+			bound := got
+			for _, c := range []struct {
+				name    string
+				boundWh float64
+				runs    bool
+			}{
+				{"well over: runs", bound + 100, true},
+				{"near-miss: one watt-hour over runs", bound + 1, true},
+				{"boundary: at the amount ends", bound, false},
+				{"just under: ends", bound - 1, false},
+			} {
+				in, _ := restartEnergyRun(t, c.boundWh, downWh)
+				if in != c.runs {
+					t.Errorf("%s: a bound of %.3f Wh with %.3f Wh delivered at the restart: in force %v, want %v", c.name, c.boundWh, bound, in, c.runs)
+				}
+			}
+		})
+	}
+	t.Run("energy drawn while down ends a run that would otherwise go on", func(t *testing.T) {
+		_, noDown := restartEnergyRun(t, 1e9, 0)
+		in, _ := restartEnergyRun(t, noDown+100, 0)
+		if !in {
+			t.Fatalf("a bound 100 Wh over what the run delivered by the restart ended without the down time")
+		}
+		if in, _ := restartEnergyRun(t, noDown+100, 400); in {
+			t.Errorf("400 Wh drawn while down against a bound 100 Wh over the run's own energy did not end the run")
 		}
 	})
 }
