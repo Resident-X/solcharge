@@ -86,6 +86,13 @@ func (m *Memory) Silence() {
 	m.silent = true
 }
 
+// Resume has a silenced following load report afresh again.
+func (m *Memory) Resume() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.silent = false
+}
+
 // Fail makes each later send fail with err; nil sends again.
 func (m *Memory) Fail(err error) {
 	m.mu.Lock()

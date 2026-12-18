@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: Every condition the site owner must be told of is raised as an alert on the load or site it concerns, clears with its cause, and stays readable in a bounded history
 status: active
-version: 1
+version: 2
 text: |-
-  The home-automation view presents each condition the system is required to report to the site owner as an alert against the load or the site it concerns, within the configured time, clears it when its cause no longer holds, and keeps cleared alerts readable with their raised and cleared times in a bounded history.
+  The home-automation view presents each condition the system is required to report to the site owner as an alert against the load or the site it concerns, within the configured time, clears it when its cause no longer holds, and keeps cleared alerts readable with their raised and cleared times in a bounded history. Placement: extend the loop's observation with each load's active alerts and the site's active alerts and history, kept by the loop beside its condition tracking and stamped on the injected clock; the publisher renders them as a new part of its view, following the recent-sessions precedent (a count as state, the list as attributes). Rejected: the publisher deriving alerts by comparing observations (clearing is a decision-time rule, and the stall and state-file conditions never appear in an observation), and one sensor per condition kind (the set is open-ended and gives no history).
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
@@ -31,6 +31,10 @@ links:
     type: targets
   - target: SOL-HA-LOAD-PROGRESS
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: e4d0784aa5313ef4b45e18382d5c745582bffe8575cf1fb75e0f6dea3e5ca7c2
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-HA-ALERTS.C2
     class: new-condition

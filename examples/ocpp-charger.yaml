@@ -385,6 +385,11 @@ loads:
 #   unaccounted_list_len: 20
 #   # How many ended sessions of each load are kept, the oldest dropped first.
 #   session_history_len: 20
+#   # The longest an alert may take to show in the home-automation view after
+#   # its condition is detected; it must be at least decision_bound.
+#   alert_time: 30s
+#   # How many cleared alerts are kept readable, the oldest dropped first.
+#   alert_history_len: 20
 #   # How long a load must be unavailable (a car unplugged) before its session
 #   # has ended; a shorter gap keeps the session's one-off target and energy.
 #   # 0s ends it at once.

@@ -161,6 +161,35 @@ it, each listing only the system status:
 | `missed_surplus_today_wh` (Missed surplus today) | `<base>/site/missed_surplus_today_wh` | Watt-hours, for the local day so far. |
 | `missed_surplus_total_wh` (Missed surplus total) | `<base>/site/missed_surplus_total_wh` | Watt-hours, in total. |
 
+## Alerts
+
+Every condition the system must tell the site owner of is an **alert**, shown
+in plain words against the load or the site it concerns, within the configured
+alert time (`tuning.alert_time`, 30 seconds by default, refused below the
+decision bound `tuning.decision_bound`) of being detected. The conditions are:
+a load that reports a fault, a load that cannot be read or whose device reports
+a value as missing, a load lacking a capability its device type relies on, a
+device fail-safe not confirmed armed, a load that should be drawing but does
+not respond, a load without a covering commissioning pass, stale site
+measurements, a deadline expected to be missed, a state file that cannot be
+written, and a stall in deciding. A lost link to a load is not itself an alert.
+
+An alert is identified by the load or site it concerns and its kind. A cause
+that persists is one alert, whose words update in place if its cause changes;
+two conditions at once are two alerts; an alert stays until its cause no longer
+holds, at the decision where that is so, and then moves to the history. A
+stall's alert clears at the first decision taken within the decision bound
+again. Each alert is a JSON object with `kind`, `words` and `since` (when it was
+raised, an ISO time in the site's time zone).
+
+| Entity | Topics | Meaning |
+| --- | --- | --- |
+| `alerts` (Alerts), on a load's device | `<base>/load/<load>/alerts`, `<base>/load/<load>/alerts/attributes`, discovery `<prefix>/sensor/<node>_<load>/alerts/config` | The number of the load's active alerts, with the list as JSON (`{"alerts": [...]}`) on the attributes topic, in the order raised. Its availability lists the system status and the decision's freshness (`<base>/load/<load>/decision/freshness`) but not the load's own, so a load that cannot be read shows its alert; the entity shows unavailable whenever it cannot be kept current. |
+| `alerts` (Alerts), on the site device | `<base>/site/alerts`, `<base>/site/alerts/attributes`, discovery `<prefix>/sensor/<node>/alerts/config` | The number of the site's active alerts (stale measurements, state file, stall), with the list on the attributes topic. It lists only the system status, so a stall shows while the view is up. |
+| `alert_history` (Alert history), on the site device | `<base>/site/alert_history`, `<base>/site/alert_history/attributes`, discovery `<prefix>/sensor/<node>/alert_history/config` | The number of cleared alerts kept, with the list as JSON on the attributes topic: `load` (absent for a site alert), `kind`, `words`, `raised` and `cleared`, **newest first**, unlike `recent_sessions`, which lists the newest last. At most `tuning.alert_history_len` (20 by default) are kept, the oldest dropped when one more clears. The history is not kept across a restart of the system. |
+
+All are retained, and are published and recovered as every other entity is.
+
 ## A simulated run
 
 A run of `solcharge simulate` adds to the view, so a trial is never taken for a live system.

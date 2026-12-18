@@ -31,6 +31,7 @@ const (
 // calls walk, with the on/off load as the one to be made unreachable.
 type unreachableWalk struct {
 	t     *testing.T
+	path  string
 	v     *view
 	vclk  *simsite.Virtual
 	a     *profiledev.Adapter
@@ -83,7 +84,7 @@ func (w *unreachableWalk) stepTo(last time.Time, d time.Duration) {
 	w.advance(last.Add(d).Sub(w.vclk.Now()))
 }
 
-func runUnreachableWalk(t *testing.T, walk func(w *unreachableWalk)) {
+func runUnreachableWalk(t *testing.T, walk func(w *unreachableWalk), extraTuning ...string) {
 	if testing.Short() {
 		t.Skip("slow: the whole program over a real broker, in virtual time; runs in the daily full run and on demand")
 	}
@@ -91,12 +92,12 @@ func runUnreachableWalk(t *testing.T, walk func(w *unreachableWalk)) {
 	path := profileTrial(t)
 	body, _ := os.ReadFile(path)
 	text := strings.Replace(string(body), "tcp://broker.example:1883", b.URL, 1)
-	text += "\ntuning:\n  loss_bound: " + lossBound.String() + "\n\nsimulation:\n  meter_interval: 1s\n"
+	text += "\ntuning:\n  loss_bound: " + lossBound.String() + "\n" + strings.Join(extraTuning, "") + "\nsimulation:\n  meter_interval: 1s\n"
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	passwordSet(t)
-	w := &unreachableWalk{t: t, v: watchBroker(t, b), avail: map[string][]string{},
+	w := &unreachableWalk{t: t, path: path, v: watchBroker(t, b), avail: map[string][]string{},
 		vclk: simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))}
 	wasClock, wasStop, wasProf := runClock, stopped, simulatedProfiles
 	t.Cleanup(func() { runClock, stopped, simulatedProfiles = wasClock, wasStop, wasProf })

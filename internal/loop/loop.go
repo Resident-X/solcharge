@@ -106,6 +106,9 @@ type Options struct {
 	// ConfigFile is the installation configuration file the system runs on,
 	// named in the report of an uncommissioned load.
 	ConfigFile string
+	// MaxAlerts is the length of the history of cleared alerts, the oldest
+	// dropped first (REQ-HA-ALERTS-001.C3); zero keeps none.
+	MaxAlerts int
 }
 
 // Observation is what one decision saw, as the home-automation view shows it.
@@ -153,6 +156,9 @@ type LoadView struct {
 	Outcomes []deadline.Record
 	// State is what the load is doing, in one word (core.StateOf).
 	State string
+	// Alerts are the load's active alerts, in the order raised
+	// (REQ-HA-ALERTS-001).
+	Alerts []Alert
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -231,6 +237,9 @@ type Loop struct {
 	restarted time.Time  // when counting restarted from zero, until a write succeeds
 	failing   bool       // whether a write failure has been reported and not cleared
 
+	// alerts is the alert record, under its own lock, never held while deciding.
+	alerts alertBook
+
 	smu   sync.Mutex // the stall record; never held while deciding
 	last  time.Time  // the last decision taken within the bound
 	began time.Time  // when the decision in progress began; zero while none is
@@ -247,6 +256,7 @@ func New(o Options) *Loop {
 		reqs:       map[string]request.Book{},
 		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
+	l.alerts.max = o.MaxAlerts
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
 	l.progress = map[string]Progress{}
@@ -635,6 +645,7 @@ func (l *Loop) decide() {
 		}
 	}
 	l.account(snap, ps, now)
+	l.settleAlerts(snap, ps, now)
 	l.observe(snap, ps, now)
 	l.arm()
 	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
@@ -996,6 +1007,7 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 		v := LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
 			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, State: string(core.StateOf(p.d, p.claimed, p.in)), Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name]}
 		l.recordsOf(&v)
+		l.alertsOf(&v)
 		o.Loads = append(o.Loads, v)
 	}
 	o.Site = l.ledger.Site.Totals
@@ -1177,6 +1189,7 @@ func (l *Loop) written(err error) {
 	l.pmu.Lock()
 	defer l.pmu.Unlock()
 	if err == nil {
+		l.alerts.clear(l.o.Clock.Now(), "", AlertStateFile)
 		l.restarted = time.Time{}
 		if l.failing {
 			l.failing = false
@@ -1184,6 +1197,7 @@ func (l *Loop) written(err error) {
 		}
 		return
 	}
+	l.alerts.raise(l.o.Clock.Now(), "", AlertStateFile, fmt.Sprintf("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err))
 	if !l.failing {
 		l.failing = true
 		l.log.say("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err)
@@ -1309,6 +1323,7 @@ func (l *Loop) current(now time.Time) {
 		l.begin()
 	}
 	if l.stall.Active {
+		l.alerts.clear(now, "", AlertStall)
 		l.stall = Stall{Began: l.stall.Began, Ended: now, Lasted: now.Sub(l.stall.Began)}
 		l.log.say("deciding has resumed at %s after a stall: it began at %s and lasted %s; the loads are refreshed again",
 			l.at(now), l.at(l.stall.Began), l.stall.Lasted)
@@ -1355,6 +1370,7 @@ func (l *Loop) begin() {
 		return
 	}
 	l.stall = Stall{Active: true, Began: l.last}
+	l.alerts.raise(l.o.Clock.Now(), "", AlertStall, fmt.Sprintf("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes", l.at(l.last), l.bound))
 	l.log.say("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes",
 		l.at(l.last), l.bound)
 }

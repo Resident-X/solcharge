@@ -675,13 +675,16 @@ func (r *Rig) build() {
 	r.cpath = ps.Commissioning
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: passes,
 		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.observeWith(r.view.observe()),
-		MaxSessions: r.inst.Tuning().SessionHistoryLen,
+		MaxSessions: r.inst.Tuning().SessionHistoryLen, MaxAlerts: r.inst.Tuning().AlertHistoryLen,
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
 			}
 		}})
 	r.t.Cleanup(r.lp.Stop)
+	if r.view.pub != nil {
+		r.view.pub.ReadAlerts(r.lp.Alerts)
+	}
 	r.lp.Start()
 	r.schedule()
 }
@@ -1294,7 +1297,7 @@ func newView(inst *config.Installation, clk *simsite.Virtual, l Link, delay time
 	v := &view{link: l, recording: k, clk: clk, delay: delay, gate: make(chan struct{})}
 	if l != LinkNone {
 		st := inst.Site()
-		v.pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+		v.pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 			Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: io.Discard})
 		v.pub.Attach(v)
 	}

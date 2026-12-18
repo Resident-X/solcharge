@@ -81,6 +81,13 @@ type Tuning struct {
 	// SessionHistoryLen is how many ended sessions of each load are kept,
 	// the oldest dropped first (REQ-SESSION-RECORD-001.C1).
 	SessionHistoryLen int
+	// AlertTime is the longest an alert may take to be presented after its
+	// condition is detected, and AlertHistoryLen how many cleared alerts are
+	// kept readable, the oldest dropped first (REQ-HA-ALERTS-001). The alert
+	// time is refused below the decision bound, since the slowest route to the
+	// view is one publisher tick.
+	AlertTime       time.Duration
+	AlertHistoryLen int
 	// SessionAbsence is how long a load must be unavailable before its
 	// session has ended, so a brief gap keeps the session's targets and energy
 	// (REQ-ONE-OFF-LIFETIME-001.C1); zero ends it at once. The default is the
@@ -170,6 +177,8 @@ var tuningRecord = []tuningEntry{
 	{"state_write_interval", time.Minute, false, func(t *Tuning) any { return &t.StateWriteInterval }},
 	{"unaccounted_list_len", 20, false, func(t *Tuning) any { return &t.UnaccountedListLen }},
 	{"session_history_len", 20, false, func(t *Tuning) any { return &t.SessionHistoryLen }},
+	{"alert_time", 30 * time.Second, false, func(t *Tuning) any { return &t.AlertTime }},
+	{"alert_history_len", 20, false, func(t *Tuning) any { return &t.AlertHistoryLen }},
 	{"session_absence", 30 * time.Second, true, func(t *Tuning) any { return &t.SessionAbsence }},
 	{"deadline_margin", 15 * time.Minute, true, func(t *Tuning) any { return &t.DeadlineMargin }},
 	{"deadline_runs", 3, false, func(t *Tuning) any { return &t.DeadlineRuns }},
@@ -187,6 +196,12 @@ func TuningKeys() []string {
 	}
 	return keys
 }
+
+// PublishInterval is how often the home-automation view is published again with
+// no decision to observe, the slowest route to it for a condition that arises
+// with none (a stall): never longer than the configured alert time
+// (REQ-HA-ALERTS-001.C1).
+func (t Tuning) PublishInterval() time.Duration { return min(t.DecisionBound, t.AlertTime) }
 
 // DefaultTuning is every tuning value at its built-in default.
 func DefaultTuning() Tuning {
@@ -234,6 +249,17 @@ func readTuning(s *section) Tuning {
 	if t.ClockSkewShare >= 1 {
 		s.r.add(s.vals["clock_skew_share"], join(s.path, "clock_skew_share"), "%v is out of range: it must be below 1, or every limit would lapse as it is sent", t.ClockSkewShare)
 		t.ClockSkewShare = DefaultTuning().ClockSkewShare
+	}
+	// The slowest route from a condition to the home-automation view is one
+	// publisher tick, which is the decision bound, so a shorter alert time could
+	// never be met (REQ-HA-ALERTS-001.C1).
+	if t.AlertTime < t.DecisionBound {
+		key := "alert_time"
+		if !s.has(key) {
+			key = "decision_bound"
+		}
+		s.r.add(s.vals[key], join(s.path, key), "alert_time %v is out of range: it must be at least the decision bound (%v), the slowest route to the home-automation view", t.AlertTime, t.DecisionBound)
+		t.AlertTime = DefaultTuning().AlertTime
 	}
 	return t
 }

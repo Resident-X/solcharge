@@ -1,0 +1,18 @@
+id: EVD-SOL-HA-ALERTS-C3-TEST
+type: evidence
+title: test evidence for SOL-HA-ALERTS.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T10:03:38.172755Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/alerts_test.go::TestTheHistoryDropsExactlyTheOldestAtItsBound,TestAnAlertHoldsOnceClearsIntoTheHistoryAndRaisesAgain
+    - internal/ha/alerts_test.go::TestAlertHistoryIsPublishedNewestFirstWithBothTimes
+  artifact_version: 485d336a3181ef9f4ed541c995b035b7598d8e2f
+attested_by: crun-40b190d0bca7818e
+links:
+  - target: SOL-HA-ALERTS.C3
+    type: satisfies
