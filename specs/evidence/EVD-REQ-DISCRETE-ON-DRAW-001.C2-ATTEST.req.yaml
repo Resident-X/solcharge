@@ -1,0 +1,30 @@
+id: EVD-REQ-DISCRETE-ON-DRAW-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-DISCRETE-ON-DRAW-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:18Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DISCRETE-ON-DRAW-001.C2","synthesised_at":"2026-12-18T01:57:18.749129Z","entries":[{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DISCRETE-ON-DRAW-001.C2.
+
+  Final-state intent: after the configured number of runs the start decision uses the load's real on draw.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | |---|---|---|---| | after LearnRuns runs, start uses real draw within tolerance | yes (run count) | req_onoff_test.go::TestOnOffLearnedDrawBelowTheDeclaredLetsItStartOnLess (LearnRuns-1 runs: still declared (near-miss); LearnRuns: real draw (boundary)); ::TestOnOffLearnedDrawJudgesStartExactly (need-1 W no, need W yes: tolerance edge); ::TestOnOffLearnedDrawAboveTheDeclaredNeedsMoreSurplus (real > declared); ::TestOnOffLearnedDrawIsKeptAcrossARestart | positive, near-miss, boundary, both directions, restart | Outside kind ok (rig, virtual time, commands out). PASS. Owner: none open.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DISCRETE-ON-DRAW-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

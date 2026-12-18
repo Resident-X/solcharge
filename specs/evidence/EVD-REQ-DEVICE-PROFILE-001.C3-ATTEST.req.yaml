@@ -1,0 +1,30 @@
+id: EVD-REQ-DEVICE-PROFILE-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-PROFILE-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:15Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-PROFILE-001.C3","synthesised_at":"2026-12-18T01:57:15.154865Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-FILES","kind":"solution","state":"satisfied","status":"active","artifact_version":"cea0771525760065932167bcb026d49952dfc1d3"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-PROFILE-001.C3.
+
+  Final-state intent: a profile that is incomplete, names an unknown role, or uses an unknown unit or state meaning is refused with every problem named, and no load using it is controlled.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned? | test | cases | outside ok? | |---|---|---|---|---| | each refusal kind refuses the whole configuration through validate and the control mode, naming file and path, no driver made | yes | cmd/solcharge/profile_files_test.go::TestProfileFileProblemsRefuseTheWholeConfiguration (unknown role, unit MW vs kW accepted, state meaning, missing role/command, declaration items) | positive, near-miss (kW, sub/../ path), refusal | whole program: ok | | every problem named at once, exactly those | yes | profile_files_exact_test.go::TestEveryProblemOfAProfileIsNamedTogether, ::TestRefusedProfileAddsNoProblemAboutItsLoads; profile_files_test.go::TestOneBadProfileAmongValidOnesIsNamedAlone | exact path lists | ok | Tests run: pass (slow-free). Owner: SOL-ONBOARD-PROFILE-FILES (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-PROFILE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

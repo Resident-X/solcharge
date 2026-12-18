@@ -1,0 +1,30 @@
+id: EVD-REQ-LINK-ESTABLISHMENT-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-LINK-ESTABLISHMENT-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:20Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LINK-ESTABLISHMENT-001.C3","synthesised_at":"2026-12-18T01:57:20.153334Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LINK-ESTABLISHMENT-001.C3.
+
+  Final-state intent: any re-establishment, however brief or unobserved, is a new establishment and the load resumes at no more than its floor.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | outside ok? | |---|---|---|---|---| | observed drop and reconnect | yes | ocpp::TestReconnectIsNewEstablishment; TestLoopResumesAtFloorAfterReconnect (real loop, wire first command <= floor, loss rule seen) | + | yes | | unobserved interruption (reboot, replaced connection, boot as first frame) | yes | ocpp::TestRebootIsNewEstablishment, TestReplacedLinkNeverCommanded, boot_test::TestBootAfterUnansweredRequestIsNewEstablishment, TestBootAsFirstFrameIsNewEstablishment; guard_test::TestReplacedLinkWriteFinishesBeforeSwap | +; near-miss TestAskedBootIsNoNewEstablishment (asked boot is not an interruption) | yes | | profile device interruptions | yes | profiledev::TestEachInterruptionIsANewEstablishmentThatConfirmsAgain (each interruption kind plus near misses), TestEstablishmentsAtOneInstantHaveStrictlyLaterLinks; simprofile::TestLinkLossIsAnInterruptionAndANewEstablishment (simulated device, cut/restore) | +, near-miss, boundary (same instant) | yes | Run: PASS. "However brief" has no threshold. Owner: none.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

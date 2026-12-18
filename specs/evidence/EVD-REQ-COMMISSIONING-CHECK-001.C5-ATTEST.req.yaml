@@ -1,0 +1,30 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C5-ATTEST
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:11Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C5","synthesised_at":"2026-12-18T01:57:11.262916Z","entries":[{"input_id":"SOL-ONBOARD-PROPOSE-AND-ADOPT","kind":"solution","state":"satisfied","status":"active","artifact_version":"76417c0e43fdaed86e4a9ee25b602ef40d3f8b64"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C5.
+
+  Final-state intent: the check's findings and proposed changes are written in a documented, structured form (verification: inspection).
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test/gate | outside ok | |---|---|---|---| | structured form (JSON record in state file) | no | cmd/solcharge/commission_test.go::TestCommissionCommandReportsKeepsAndExits (command keeps record, read back with commission.Read; check is stubbed) | yes (program run, state file) | | documented | no | MECHANICAL GATE internal/commission/doc_test.go::TestStateDocumentationMatchesTheCode (reflects every json field of state.File and Section incl. findings/proposal/faults against docs/STATE.md both ways; asserts each finding kind listed) | gate exists | Tests run: PASS. Minor weakness: the finding-kind list in the gate is hand-copied (a new Kind not added to the test escapes); fields are reflected so proposal/fault shapes are gated. Safe to attest. Owner: SOL-ONBOARD-PROPOSE-AND-ADOPT, SOL-RUN-COMMISSIONING-CHECK (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
