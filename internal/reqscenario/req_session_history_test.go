@@ -109,8 +109,9 @@ func TestEndedSessionRecordsEnergySolarShareAndGridCostAndHistoryIsBounded(t *te
 		history(t, map[string]string{"session_history_len": "3"}, 3)
 	})
 	t.Run("boundary: with the length unset the default applies", func(t *testing.T) {
-		if l := sessionRig(t, nil).Params().SessionHistoryLen; l <= 0 {
-			t.Fatalf("the default history length is %d, want a positive one", l)
+		// The documented default is twenty sessions (examples/ocpp-charger.yaml).
+		if l := sessionRig(t, nil).Params().SessionHistoryLen; l != 20 {
+			t.Fatalf("the default history length is %d, want the documented 20", l)
 		}
 		history(t, nil, 0)
 	})
