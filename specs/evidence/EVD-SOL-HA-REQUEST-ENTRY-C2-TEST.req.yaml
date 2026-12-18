@@ -1,0 +1,20 @@
+id: EVD-SOL-HA-REQUEST-ENTRY-C2-TEST
+type: evidence
+title: test evidence for SOL-HA-REQUEST-ENTRY.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T11:28:29.825861Z"
+artifact:
+  kind: external
+  references:
+    - internal/ha/intake_test.go::TestARefusedRequestChangesNothing
+    - internal/loop/request_entry_test.go::TestARequestToACheckedLoadIsRefusedAndCheckingChangesNothing
+    - cmd/solcharge/request_entry_test.go::TestOneOffRequestsReachTheRunningProgramAndAreAnswered
+    - internal/ha/intake_bounds_test.go::TestAPlainForcedRunPressIsAtTheMostForcedPower
+  artifact_version: e4bd0bf392439064aadfbd202933f1899a72d900
+attested_by: crun-5e7c8ea7c2857b55
+links:
+  - target: SOL-HA-REQUEST-ENTRY.C2
+    type: satisfies
