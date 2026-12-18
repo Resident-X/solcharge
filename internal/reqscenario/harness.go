@@ -30,6 +30,8 @@
 //	Rig.SourceClockOffset(d) the site meter's own clock is wrong by d
 //	Rig.SiteReplayed(bool)   the site meter's readings arrive marked buffered, retained or replayed
 //	Rig.LoseLink(bool)       the link to the load goes away, so its last report ages
+//	Rig.RenewLink()          the link is established again with no loss of reports, the fail-safe confirmed for the link before; Rig.ArmFailSafe() confirms it for this one
+//	Rig.RestoreLoadMeter()   the load's meter reads again after SilenceLoadMeter
 //	Setup.SiteHardLimitA     the site's hard limit in amps
 //	Setup.SecondLoad         a second continuous load on the same site, beside a continuous or an on/off first; Rig.Second() its handle (SilenceMeter, Cap, Ignore, Delivered, Changes, LevelW, DrawW, Reason, Params)
 //	Rig.Cap/Refuse/StopByItself/Ignore/SilenceLoadMeter  how the closed-loop load misbehaves
@@ -144,6 +146,16 @@ type Setup struct {
 	// load, and StandingDemands its standing demands (PowerW the minimum
 	// power; the demand may carry a TargetKWh), rendered through the installation's real parse.
 	ScheduledRuns, StandingDemands []Window
+	// SecondOnOff makes the second load (Setup.SecondLoad needed) an on/off load
+	// of the synthetic discrete device type beside a continuous first, and
+	// SecondOnDrawW is the installation's own statement of its on draw in
+	// watts, so it can be set below the first's floor.
+	SecondOnOff   bool
+	SecondOnDrawW string
+	// ShareGroup puts the first load's standing demands and the second's
+	// (Setup.SecondDemands) in one share group, so the two hold one rank
+	// together; every demand of both is a member.
+	ShareGroup bool
 	// SecondDemands are the second load's standing demands (Setup.SecondLoad
 	// needed), and SecondFirst puts them ahead of the first load's in the
 	// standing policy's priority order; the default order lists the first
@@ -318,6 +330,9 @@ type Params struct {
 	// LoadFreshness is how old a measurement of the load's own draw may be and
 	// still be fresh; EvidenceMin the least time a rise needs its evidence for.
 	LoadFreshness, EvidenceMin time.Duration
+	// StaleGrace is how long measurements may stay stale before a load whose
+	// demand entitles less than its floor is stopped.
+	StaleGrace time.Duration
 	// RiseEvidence is how long surplus must be sustained for a rise of the
 	// given size.
 	RiseEvidence func(riseW float64) time.Duration

@@ -75,6 +75,10 @@ type body struct {
 	// lostAt, when set, is when the link to the load went away: its reports
 	// carry no later last-report time.
 	lostAt time.Time
+	// linkAt and armedAt, when set, are the link time the load reports and the
+	// link time its device fail-safe is confirmed armed for: they are pinned
+	// together an hour before the start until a scenario moves either.
+	linkAt, armedAt time.Time
 	// energyWh is the energy the load has drawn up to energyAt.
 	energyWh float64
 	energyAt time.Time
@@ -101,7 +105,7 @@ func (m *Simulated) Restarted() *Simulated { return &Simulated{body: m.body} }
 func (m *Simulated) Send(p load.Passed) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.AcceptsOn(p, m.start.Add(-time.Hour)); err != nil {
+	if err := m.AcceptsOn(p, m.linkTime()); err != nil {
 		return err
 	}
 	t := m.now()
@@ -168,7 +172,7 @@ func (m *Simulated) Report() load.Report {
 	defer m.mu.Unlock()
 	t := m.now()
 	r := m.readAt(t)
-	rep := load.Report{Available: m.avail, Link: m.start.Add(-time.Hour), FailSafeArmed: m.start.Add(-time.Hour),
+	rep := load.Report{Available: m.avail, Link: m.linkTime(), FailSafeArmed: m.armedTime(),
 		Device: "simulated", LastReport: t, Refused: m.refuse, Satisfied: m.satisfied}
 	rep.Draw = site.Reading{Value: m.drawAt(r), Received: r}
 	if !m.lostAt.IsZero() {
@@ -184,6 +188,41 @@ func (m *Simulated) Report() load.Report {
 		rep.RunState = protect.Running
 	}
 	return rep
+}
+
+// linkTime is the link time the load reports: an hour before the start unless
+// the link was renewed.
+func (m *body) linkTime() time.Time {
+	if !m.linkAt.IsZero() {
+		return m.linkAt
+	}
+	return m.start.Add(-time.Hour)
+}
+
+// armedTime is the link time the load's device fail-safe is confirmed armed for.
+func (m *body) armedTime() time.Time {
+	if !m.armedAt.IsZero() {
+		return m.armedAt
+	}
+	return m.start.Add(-time.Hour)
+}
+
+// RenewLink establishes the link anew without any loss of reports: from now it
+// reports a link time of now while its fail-safe stays confirmed only for the
+// link before, until [Simulated.ArmFailSafe].
+func (m *Simulated) RenewLink() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.armedAt = m.armedTime()
+	m.linkAt = m.now()
+}
+
+// ArmFailSafe confirms the load's device fail-safe armed for the link it now
+// reports.
+func (m *Simulated) ArmFailSafe() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.armedAt = m.linkTime()
 }
 
 // advanceEnergy integrates the true draw up to t in steps of a second, each
@@ -274,6 +313,13 @@ func (m *Simulated) Silence() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.silent = m.now()
+}
+
+// Unsilence lets the load's meter read again, as it did before [Simulated.Silence].
+func (m *Simulated) Unsilence() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.silent = time.Time{}
 }
 
 // Sent is every command the load received, in order, with when.
