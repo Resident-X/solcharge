@@ -192,8 +192,8 @@ func TestImportOverTheLimitReducesAForcedRunBesideASurplusDrawnLoad(t *testing.T
 		// The surplus-drawn load is cut at once as surplus-drawn power
 		// (REQ-CAP-REDUCTION-001.C3); the forced run is reduced when the limit's
 		// time ends, which is the later of the two.
-		if !aok || !bok || b >= a || a-from < p.ImportLimitTime || a-from > within {
-			t.Errorf("first reduced at %v (%v), second at %v (%v), want the surplus-drawn second first and the forced run reduced from the configured %v to within %v of the excess at %v", a, aok, b, bok, p.ImportLimitTime, within, from)
+		if !aok || !bok || b >= a || b-from > every+decisionEvery || a-from < p.ImportLimitTime || a-from > within {
+			t.Errorf("first reduced at %v (%v), second at %v (%v), want the surplus-drawn second first and within %v of the excess at %v, and the forced run reduced from the configured %v to within %v", a, aok, b, bok, every+decisionEvery, from, p.ImportLimitTime, within)
 		}
 		if got := r.Accounts().SiteImportW; got > p.ImportLimitW {
 			t.Errorf("import is %v W after the cut, want it under the limit %v W", got, p.ImportLimitW)
@@ -221,6 +221,34 @@ func TestImportOverTheLimitReducesAForcedRunBesideASurplusDrawnLoad(t *testing.T
 			t.Errorf("the forced run was reduced with import at the limit")
 		}
 	})
+	// overFor is the excess held for d then ended, and whether the forced run
+	// was reduced after.
+	overFor := func(t *testing.T, d time.Duration) bool {
+		r, l1, l2 := settled(t)
+		from := r.Elapsed()
+		r.SetSurplus(l1 + l2 - (p.ImportLimitW + l2 + 500))
+		r.Run(d)
+		r.SetSurplus(forcedW + 3000)
+		r.Run(2 * time.Minute)
+		_, ok := reducedFrom(r.Changes(), r.Epoch(), from, l1)
+		return ok
+	}
+	// The excess is first measured a tick after it begins.
+	t.Run("boundary: over the limit for exactly the time reduces the forced run", func(t *testing.T) {
+		if !overFor(t, p.ImportLimitTime+every) {
+			t.Errorf("over the limit for exactly the configured %v: the forced run was not reduced", p.ImportLimitTime)
+		}
+	})
+	t.Run("near-miss: over the limit for one tick less than the time reduces no forced run", func(t *testing.T) {
+		if overFor(t, p.ImportLimitTime) {
+			t.Errorf("over the limit for one tick under the configured %v: the forced run was reduced", p.ImportLimitTime)
+		}
+	})
+	t.Run("near-miss: over the limit for less than the time reduces no forced run", func(t *testing.T) {
+		if overFor(t, p.ImportLimitTime-2*every) {
+			t.Errorf("over the limit for less than the configured %v: the forced run was reduced", p.ImportLimitTime)
+		}
+	})
 	t.Run("boundary: one watt over the limit reduces within the time, the surplus-drawn load first and alone", func(t *testing.T) {
 		r, l1, l2 := settled(t)
 		from := r.Elapsed()
@@ -231,6 +259,79 @@ func TestImportOverTheLimitReducesAForcedRunBesideASurplusDrawnLoad(t *testing.T
 		}
 		if a, ok := reducedFrom(r.Changes(), r.Epoch(), from, l1); ok {
 			t.Errorf("one watt over the limit also reduced the forced run at %v, want the surplus-drawn load's reduction to cover it", a)
+		}
+	})
+}
+
+// OBL-SAFETY-001.C9, SOL C2: an on/off load at its floor is cut at once at the
+// import limit, not held to the end of its floor hold: import over the limit
+// for the configured time stops both loads within a measurement and a decision
+// of that time; at the limit, or over it for less than the time, stops neither;
+// one watt over is inside the floor hold's bound and stops neither before it ends.
+func TestAnOnOffPairIsStoppedAtOnceAtTheImportLimit(t *testing.T) {
+	setup := twoLoads(rs.Setup{OnOff: true, ImportLimitW: "3000"})
+	p := rs.New(t, setup).Params()
+	within := p.ImportLimitTime + every + decisionEvery
+	if p.FloorHoldTime <= within {
+		t.Fatalf("the floor hold %v does not outlast the limit's time bound %v, so the cut at once is not told from the hold's end", p.FloorHoldTime, within)
+	}
+	// started is a rig whose loads have just begun running at their floor.
+	started := func(t *testing.T) (r *rs.Rig, l1, l2 float64) {
+		r = rs.New(t, setup)
+		r.SetSurplus(9500)
+		for i := 0; i < 600 && (r.LevelW() == 0 || r.Second().LevelW() == 0); i++ {
+			r.Run(time.Second)
+		}
+		l1, l2 = r.LevelW(), r.Second().LevelW()
+		if l1 == 0 || l2 == 0 {
+			t.Fatalf("levels %v W and %v W, want both on/off loads running", l1, l2)
+		}
+		return r, l1, l2
+	}
+	stops := func(r *rs.Rig, from time.Duration) (a, b time.Duration, aok, bok bool) {
+		a, aok = reducedFrom(r.Changes(), r.Epoch(), from, 1)
+		b, bok = reducedFrom(r.Second().Changes(), r.Epoch(), from, 1)
+		return
+	}
+	t.Run("positive: over the limit for the time stops both within the bound, before the hold ends", func(t *testing.T) {
+		r, l1, l2 := started(t)
+		from := r.Elapsed()
+		r.SetSurplus(l1 + l2 - (p.ImportLimitW + l2 + 500))
+		r.Run(2 * time.Minute)
+		a, b, aok, bok := stops(r, from)
+		if !aok || !bok || a-from > within || b-from > within || a-from < p.ImportLimitTime || b-from < p.ImportLimitTime {
+			t.Errorf("stopped at %v (%v) and %v (%v), want both from the configured %v to within %v of the excess at %v", a, aok, b, bok, p.ImportLimitTime, within, from)
+		}
+	})
+	t.Run("near-miss: import at the limit stops neither", func(t *testing.T) {
+		r, l1, l2 := started(t)
+		from := r.Elapsed()
+		r.SetSurplus(l1 + l2 - p.ImportLimitW)
+		r.Run(within + 2*every)
+		if a, b, aok, bok := stops(r, from); aok || bok {
+			t.Errorf("stopped at %v (%v) and %v (%v) with import at the limit", a, aok, b, bok)
+		}
+	})
+	t.Run("near-miss: over the limit for less than the time stops neither", func(t *testing.T) {
+		r, l1, l2 := started(t)
+		from := r.Elapsed()
+		r.SetSurplus(l1 + l2 - (p.ImportLimitW + l2 + 500))
+		r.Run(p.ImportLimitTime - 2*every)
+		r.SetSurplus(9500)
+		r.Run(within)
+		if a, b, aok, bok := stops(r, from); aok || bok {
+			t.Errorf("stopped at %v (%v) and %v (%v) after import over the limit for less than %v", a, aok, b, bok, p.ImportLimitTime)
+		}
+	})
+	t.Run("boundary: one watt over the limit stops neither before the floor hold ends", func(t *testing.T) {
+		r, l1, l2 := started(t)
+		from := r.Elapsed()
+		r.SetSurplus(l1 + l2 - (p.ImportLimitW + 1))
+		r.Run(p.FloorHoldTime - 2*every)
+		// One watt is inside the floor hold's bound (REQ-FLOOR-HOLD-BOUND-001.C3):
+		// the cut at once is for an excess the hold's bound does not allow.
+		if a, b, aok, bok := stops(r, from); aok || bok {
+			t.Errorf("one watt over the limit stopped at %v (%v) and %v (%v), want none before the hold of %v ends", a, aok, b, bok, p.FloorHoldTime)
 		}
 	})
 }
@@ -675,8 +776,8 @@ func TestDemandsOfOneRankShareSpareSurplusByWeight(t *testing.T) {
 		r := rs.New(t, shareSetup(3, 1))
 		r.SetSurplus(6000)
 		r.Run(20 * time.Minute)
-		if a, b := r.LevelW(), r.Second().LevelW(); a-b < spare(6000)/2-p.StepW {
-			t.Errorf("levels %v W and %v W, want the first ahead of the second by about half the spare %v W, not an equal split", a, b, spare(6000)/2)
+		if a, b := r.LevelW(), r.Second().LevelW(); a-b < spare(6000)/2-p.StepW || a-b > spare(6000)/2+p.StepW {
+			t.Errorf("levels %v W and %v W, want the first ahead of the second by about half the spare %v W, neither an equal split nor all to the first", a, b, spare(6000)/2)
 		}
 	})
 	t.Run("near-miss: one watt under both floors starts one load only", func(t *testing.T) {
