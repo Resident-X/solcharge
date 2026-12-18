@@ -3,16 +3,17 @@ type: deliverable
 category: solution
 title: Cuts, entitlement, give-way, guaranteed draw and forced-run accounting across two loads are proven by scenarios
 status: active
-version: 1
-text: |-
-  Restores ten requirement-chain criteria (OBL-SAFETY-001.C9, OBL-OBJECTIVE-001.C6, REQ-CAP-REDUCTION-001.C3, REQ-ENTITLEMENT-OWN-LOAD-001.C1, REQ-GIVE-WAY-001.C1, REQ-GUARANTEED-DRAW-FIRST-001.C1, .C3 and .C4, REQ-INTENDED-IMPORT-001.C5, and JRN-OVERRIDE-001.C3) whose re-judge found proof only on one load, inside the core, or missing the near-miss or boundary case. The work is black-box scenarios on the requirement-scenario harness's two-load rig, with no new harness setting.
+version: 2
+text: |
+  Restores nine requirement-chain criteria (OBL-SAFETY-001.C9, OBL-OBJECTIVE-001.C6, REQ-CAP-REDUCTION-001.C3, REQ-ENTITLEMENT-OWN-LOAD-001.C1, REQ-GIVE-WAY-001.C1, REQ-GUARANTEED-DRAW-FIRST-001.C1, .C3 and .C4, and REQ-INTENDED-IMPORT-001.C5) whose re-judge found proof only on one load, inside the core, or missing the near-miss or boundary case. The work is black-box scenarios on the requirement-scenario harness's two-load rig, with the harness additions named below and no others.
 
-  Scope boundary: scenario tests and the harness's own test support only; no new product behaviour; scenarios for the start, sharing and demand clauses are a separate solution. A defect a scenario exposes in delivered behaviour is fixed in the same change.
+  Scope boundary: scenario tests and the harness's own test support only; no new product behaviour; scenarios for the start, sharing and demand clauses are a separate solution, and so is the accounting of a one-off forced run, which waits on the home-automation request entry. A defect a scenario exposes in delivered behaviour is fixed in the same change.
 
   Settled before building:
   - Locus: the existing two-load rig and the loop's two-load tests (second load, reversed rank, grid allowance on either load); no new seam.
-  - Test support allowed, named in the PR text: the accounts read from the harness's own report.
-  - A forced run in the journey sense is a one-off request; the case is driven through the request the program already receives (stop and forced), never past the decision boundary.
+  - Harness additions allowed, all in the harness's own vocabulary and named in the PR text: a share group of the two loads' demands with an optional weight each, so equal rank can be expressed; scheduled forced runs on either load of the two-load rig; the second load's accounts read from the harness's own report.
+  - A forced run is driven as the standing policy's scheduled run, which reaches the allocator and the accounting on the shipped path. A one-off request reaches only the decision today, so it is never driven past the decision boundary here.
+  - Guaranteed draw is driven through a configured minimum-power allowance.
   - Each clause has a positive, a near-miss and a boundary case; scenarios fit the fast-suite budget; trace comments cite requirement, obligation and journey criteria only.
 rationale: |-
   The 2026-12-15 re-judge found these clauses proven by single-load cases or by core-internal composition. They share the two-load rig, so one change proves them together.
@@ -44,6 +45,4 @@ links:
   - target: REQ-GUARANTEED-DRAW-FIRST-001.C4
     type: targets
   - target: REQ-INTENDED-IMPORT-001.C5
-    type: targets
-  - target: JRN-OVERRIDE-001.C3
     type: targets
