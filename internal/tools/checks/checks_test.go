@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -429,6 +430,8 @@ type taskGraph struct {
 	calls      map[string][]string
 	direct     map[string]bool
 	unresolved map[string]string
+	names      map[string]bool // every task name: the Taskfile's and the guarded two
+	includes   bool            // the Taskfile has includes: tasks the graph cannot see
 }
 
 // guarded reports whether name is one of the two tasks allowed to start the
@@ -462,8 +465,14 @@ func (g taskGraph) reaches(name string, visiting map[string]bool) bool {
 }
 
 var (
-	// taskCall matches `task [flags] <name>` in a command line.
+	// taskCall matches `task [flags] <name>` in a command line; it is read only to
+	// refuse a name that is a variable or expression, never to find what is called.
 	taskCall = regexp.MustCompile(`(?:^|[\s;&|(])task((?:\s+-{1,2}[\w-]+)*)\s+([^\s;&|)]+)`)
+	// valueFlag matches a `task` invocation with a flag that takes a value (another
+	// Taskfile or directory), whose tasks the graph cannot see.
+	valueFlag = regexp.MustCompile(`(?:^|[\s;&|(])task(?:\s+-\S+)*?\s+(?:-t|--taskfile|-d|--dir)(?:[=\s]|$)`)
+	// continuation is a shell line continuation, folded before scanning.
+	continuation = regexp.MustCompile(`\\\r?\n`)
 	// toolPath and toolArg together match the checks tool started with its round
 	// or full subcommand in any spelling (run, or built and then run, even in
 	// another step): the text names the tool and some command is given round or
@@ -476,19 +485,35 @@ var (
 	localScript = regexp.MustCompile(`(?:^|[\s;&|(])(?:\./[^\s;&|]*\.(?:sh|bash|py|js|rb|pl|ps1)\b|(?:(?:ba|z)?sh(?:\s+-[a-zA-Z-]+)*\s+[^\s"'$-][^\s;&|]*|source\s+\S+))`)
 )
 
-// scanCommands reads the task calls of command text: the named tasks, whether
-// the checks tool's round or full is started, and why a call cannot be
-// resolved ("" when every one can).
-func scanCommands(text string) (tasks []string, direct bool, unresolved string) {
+// nameChar reports whether r can be part of a task name; any other character
+// (whitespace, quotes, ; | & ( ) \\ =) ends a word.
+func nameChar(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_:.-", r)
+}
+
+// scanCommands judges command text by name presence, not by parsing calls: the
+// task names it contains as whole words wherever they appear (an argument list,
+// a pipe, xargs, echo, an env value), whether the checks tool's round or full is
+// started, why a task name cannot be resolved ("" when every one can), and why
+// a call takes a flag that points at tasks the graph cannot see ("" when none).
+// A remote `uses: <owner>/<repo>@...` action is out of scope.
+func scanCommands(text string, names map[string]bool) (tasks []string, direct bool, unresolved, flagged string) {
+	text = continuation.ReplaceAllString(text, " ")
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !nameChar(r) }) {
+		if names[w] {
+			tasks = append(tasks, w)
+		}
+	}
 	for _, m := range taskCall.FindAllStringSubmatch(text, -1) {
 		name := strings.Trim(m[2], `"'`)
 		if strings.ContainsAny(name[:min(len(name), 1)], "$`{") || strings.Contains(name, "{{") {
 			unresolved = "task " + strconv.Quote(name) + " is a variable or expression"
-			continue
 		}
-		tasks = append(tasks, name)
 	}
-	return tasks, toolPath.MatchString(text) && toolArg.MatchString(text), unresolved
+	if m := valueFlag.FindString(text); m != "" {
+		flagged = "a task call with a flag that names another Taskfile or directory: " + strconv.Quote(strings.TrimSpace(m))
+	}
+	return tasks, toolPath.MatchString(text) && toolArg.MatchString(text), unresolved, flagged
 }
 
 // readTaskGraph reads the tasks and their calls from the Taskfile. The calls
@@ -499,10 +524,18 @@ func readTaskGraph(taskfile []byte) (taskGraph, error) {
 			Deps []any `yaml:"deps"`
 			Cmds []any `yaml:"cmds"`
 		} `yaml:"tasks"`
+		Includes map[string]any `yaml:"includes"`
 	}
-	g := taskGraph{calls: map[string][]string{}, direct: map[string]bool{}, unresolved: map[string]string{}}
+	g := taskGraph{calls: map[string][]string{}, direct: map[string]bool{}, unresolved: map[string]string{}, names: map[string]bool{}}
 	if err := yaml.Unmarshal(taskfile, &tf); err != nil {
 		return g, errors.New("Taskfile: " + err.Error())
+	}
+	g.includes = len(tf.Includes) > 0
+	for _, r := range limitRows {
+		g.names[r.task] = true
+	}
+	for name := range tf.Tasks {
+		g.names[name] = true
 	}
 	for name, t := range tf.Tasks {
 		if guarded(name) {
@@ -515,9 +548,12 @@ func readTaskGraph(taskfile []byte) (taskGraph, error) {
 				if isDep {
 					v = "task " + v
 				}
-				tasks, direct, why := scanCommands(v)
+				tasks, direct, why, flagged := scanCommands(v, g.names)
 				g.calls[name] = append(g.calls[name], tasks...)
 				g.direct[name] = g.direct[name] || direct
+				if why == "" {
+					why = flagged
+				}
 				if why != "" {
 					g.unresolved[name] = why
 				}
@@ -583,7 +619,7 @@ func judgeJob(g taskGraph, where string, j workflowJob, timeout any, substitute 
 		runs = append(runs, substitute(st.Run))
 	}
 	text := strings.Join(runs, "\n")
-	tasks, direct, why := scanCommands(text)
+	tasks, direct, why, flagged := scanCommands(text, g.names)
 	if why != "" {
 		cj.why = why
 	}
@@ -597,6 +633,9 @@ func judgeJob(g taskGraph, where string, j workflowJob, timeout any, substitute 
 				cj.ran = append(cj.ran, t)
 			}
 		}
+	}
+	if flagged != "" && (cj.reaches || direct) {
+		cj.why = flagged
 	}
 	if direct {
 		cj.reaches = true
@@ -704,6 +743,9 @@ func checkTimeoutRefusals(taskfile []byte, dir string) []string {
 		return []string{err.Error()}
 	}
 	var refusals []string
+	if g.includes {
+		refusals = append(refusals, "the Taskfile has includes: the tasks they add cannot be seen, so none can be judged")
+	}
 	for _, name := range slices.Sorted(maps.Keys(maps.Collect(func(yield func(string, bool) bool) {
 		for n := range g.calls {
 			yield(n, true)
@@ -972,6 +1014,20 @@ func TestCheckTimeoutGuardJudgesReachability(t *testing.T) {
 		{"a task named by an expression", "", job("1000", run("task ${{ matrix.t }}")), "cannot be judged"},
 		{"a task named by a variable", "", job("1000", run("task \"$T\"")), "cannot be judged"},
 		{"a job that reaches nothing and has nothing unresolvable", "", job("", run("go vet ./...")), ""},
+		{"several task names in one call", "  lint:install:\n    cmds:\n      - echo hi\n", job("9", run("task lint:install check:round")), "mine.yml mine"},
+		{"several task names with a flag", "  lint:install:\n    cmds:\n      - echo hi\n", job("9", run("task -p lint:install check:full")), "mine.yml mine"},
+		{"a name on a continuation line", "", job("9", run("task \\\ncheck:round")), "mine.yml mine"},
+		{"a name after another Taskfile flag", "", job("9", run("task -t other.yml check:round")), "names another Taskfile"},
+		{"a name after a directory flag", "", job("9", run("task --dir . check:round")), "names another Taskfile"},
+		{"a name after a directory flag with a value", "", job("9", run("task -d=sub check:round")), "names another Taskfile"},
+		{"a name piped to xargs", "", job("9", run("echo check:round | xargs task")), "mine.yml mine"},
+		{"a quoted name in an env value", "", job("9", run("T='check:full' sh -c \"task $T\"")), "mine.yml mine"},
+		{"a name followed by a semicolon", "", job("9", run("(task check:round;echo ok)")), "mine.yml mine"},
+		{"a longer name does not count", "", job("1", run("task check:round-foo")), ""},
+		{"a name with a prefix does not count", "", job("1", run("task xcheck:round")), ""},
+		{"a value flag in a job that reaches nothing", "", job("1", run("task -t other.yml hello")), ""},
+		{"a Taskfile with includes", "includes:\n  sub: ./sub\n", job("1", run("go vet ./...")), "has includes"},
+		{"a Taskfile task with a value flag", "  ci:\n    cmds:\n      - task -d sub hello\n", job("1", run("go vet ./...")), "task ci cannot be judged"},
 	} {
 		tf, dir := checkTimeoutFixture(t, "9m", c.extra)
 		tf = append(tf, c.tasks...)
