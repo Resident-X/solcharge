@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 00ed8065fca707aef454271edf548b2b1a29928cfa8ed1f1be266f01c4352dd7
+  gating_profile: ""
