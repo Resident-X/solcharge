@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK-C7-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C7
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:50:31.556189Z"
+artifact:
+  kind: external
+  reference: internal/loop/request_scenarios_test.go::TestAnEndedSessionRecordStatesItsTargetAndWhetherItWasReached
+  artifact_version: bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4
+attested_by: crun-114e961feb70fe29
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C7
+    type: satisfies

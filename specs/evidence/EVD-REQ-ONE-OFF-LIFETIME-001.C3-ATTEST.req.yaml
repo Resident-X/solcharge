@@ -1,0 +1,20 @@
+id: EVD-REQ-ONE-OFF-LIFETIME-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-ONE-OFF-LIFETIME-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T03:56:37Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-ONE-OFF-LIFETIME-001.C3","synthesised_at":"2026-12-18T03:56:37.369748Z","entries":[{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"61f7fe0aab55e91b5d1399df4c8fe89bb08d3053"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  The later of two conflicting requests governs and the earlier ends, proven through the loop for forced over forced, stop over forced, forced over stop, target over target, stop over target, target over stop and stop over stop, each showing the earlier does not return, and a forced run beside a target not replacing it (TestALaterConflictingRequestReplacesTheEarlierOne). Fresh refute pass named the three stop pairings missing; they were added and re-checked clean.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
