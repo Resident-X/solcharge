@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T12:15:29.59104Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_battery_draw_test.go::TestAOneOffForcedRunDrawsWhileTheBatteryDischarges
+  artifact_version: 34c061d364e2a6987801439ba404aeb9b94db2d9
+attested_by: crun-9d608bec30498d2a
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN.C1
+    type: satisfies
