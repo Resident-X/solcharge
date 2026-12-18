@@ -10,15 +10,21 @@ import (
 	"testing"
 )
 
+// closedReport is an issue opened by "reporter" with the comments as written by
+// "maintainer"; a comment starting "reporter:" is the reporter's own.
 func closedReport(n int, labels []string, comments ...string) string {
 	var ls, cs []string
 	for _, l := range labels {
 		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
 	}
 	for _, c := range comments {
-		cs = append(cs, fmt.Sprintf(`{"body":%q}`, c))
+		who := "maintainer"
+		if rest, ok := strings.CutPrefix(c, "reporter:"); ok {
+			who, c = "reporter", rest
+		}
+		cs = append(cs, fmt.Sprintf(`{"author":{"login":%q},"body":%q}`, who, c))
 	}
-	return fmt.Sprintf(`{"number":%d,"labels":[%s],"comments":[%s]}`, n, strings.Join(ls, ","), strings.Join(cs, ","))
+	return fmt.Sprintf(`{"number":%d,"author":{"login":"reporter"},"labels":[%s],"comments":[%s]}`, n, strings.Join(ls, ","), strings.Join(cs, ","))
 }
 
 func judge(issues ...string) []string {
@@ -36,17 +42,26 @@ func TestClosedReportJudgement(t *testing.T) {
 		want  string // "" for a pass, else a substring of the failing line
 	}{
 		{"declined with a reason passes", closedReport(1, []string{"problem", "declined"}, "Holds for one site only."), ""},
-		{"accepted naming work passes", closedReport(1, []string{"request", "accepted"}, "Taken up as MAINT-X-1."), ""},
+		{"accepted naming work passes", closedReport(1, []string{"request", "accepted"}, "Taken up as SOL-X-1."), ""},
 		{"accepted naming a criterion passes", closedReport(1, []string{"request", "accepted in part"}, "See REQ-USER-REPORT-001.C2 for the part."), ""},
 		{"reframed naming work passes", closedReport(1, []string{"question", "reframed"}, "Becomes SOL-EXAMPLE."), ""},
 		{"needs information needs no node", closedReport(1, []string{"question", "needs information"}, "Which load?"), ""},
 		{"already covered needs no node", closedReport(1, []string{"question", "already covered"}, "It does that."), ""},
 		{"no outcome label", closedReport(1, []string{"problem"}, "Reason."), "0 outcome labels"},
 		{"a non-outcome label is no outcome", closedReport(1, []string{"problem", "bug"}, "Reason."), "0 outcome labels"},
-		{"two outcome labels", closedReport(1, []string{"problem", "declined", "reframed"}, "Reason MAINT-X."), "2 outcome labels"},
+		{"two outcome labels", closedReport(1, []string{"problem", "declined", "reframed"}, "Reason SOL-X."), "2 outcome labels"},
 		{"no comment", closedReport(1, []string{"problem", "declined"}), "no closing comment"},
 		{"blank comment", closedReport(1, []string{"problem", "declined"}, " \n\t "), "no closing comment"},
-		{"closing comment is the last one", closedReport(1, []string{"request", "accepted"}, "MAINT-X-1", "Thanks, closing."), "names no requirement or work"},
+		{"closing comment is the last maintainer one", closedReport(1, []string{"request", "accepted"}, "SOL-X-1", "Thanks, closing."), "names no requirement or work"},
+		{"a reporter's trailing thanks leaves the maintainer's reason", closedReport(1, []string{"request", "accepted"}, "Taken up as SOL-X-1.", "reporter:Thanks!"), ""},
+		{"only the reporter's own comment is no closing comment", closedReport(1, []string{"problem", "declined"}, "reporter:I will drop it."), "no closing comment"},
+		{"a reporter's id is no closing reason", closedReport(1, []string{"request", "accepted"}, "reporter:see SOL-X-1"), "no closing comment"},
+		{"SOL-X-Y is a node", closedReport(1, []string{"request", "accepted"}, "Becomes SOL-X-Y."), ""},
+		{"UTF-8 is not a node", closedReport(1, []string{"request", "accepted"}, "It reads UTF-8."), "names no requirement or work"},
+		{"ISO-8601 is not a node", closedReport(1, []string{"request", "accepted"}, "Uses ISO-8601 times."), "names no requirement or work"},
+		{"TCP-IP is not a node", closedReport(1, []string{"request", "accepted"}, "Over TCP-IP."), "names no requirement or work"},
+		{"a prefix alone is not a node", closedReport(1, []string{"request", "accepted"}, "See REQ for it."), "names no requirement or work"},
+		{"an evidence id is not a pointer", closedReport(1, []string{"request", "accepted"}, "See EVD-X-1."), "names no requirement or work"},
 		{"accepted without a node", closedReport(1, []string{"request", "accepted"}, "Will do."), "names no requirement or work"},
 		{"accepted in part without a node", closedReport(1, []string{"request", "accepted in part"}, "Part."), "names no requirement or work"},
 		{"reframed without a node", closedReport(1, []string{"request", "reframed"}, "Different need."), "names no requirement or work"},
@@ -66,6 +81,14 @@ func TestClosedReportJudgement(t *testing.T) {
 		if len(got) != 2 || got[0] != "differs" || !strings.HasPrefix(got[1], "#1: ") || !strings.Contains(got[1], c.want) {
 			t.Errorf("%s: %q, want differs naming %q", c.name, got, c.want)
 		}
+	}
+}
+
+// REQ-USER-REPORT-001.C2: an issue closed with an outcome label but no kind label is
+// not a report and is skipped by design, however it was closed.
+func TestClosedIssueWithoutKindLabelIsNoReport(t *testing.T) {
+	if got := judge(closedReport(1, []string{"declined"})); !slices.Equal(got, []string{"match"}) {
+		t.Errorf("%q, want match", got)
 	}
 }
 

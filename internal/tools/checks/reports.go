@@ -18,7 +18,7 @@ var reportKinds = []string{"problem", "request", "question"}
 var (
 	reportOutcomes   = []string{"accepted", "accepted in part", "reframed", "declined", "already covered", "needs information"}
 	outcomesNamingID = []string{"accepted", "accepted in part", "reframed"}
-	nodeToken        = regexp.MustCompile(`\b[A-Z]{2,5}(?:-[A-Z0-9]+)+(?:\.C[0-9]+)?\b`)
+	nodeToken        = regexp.MustCompile(`\b(?:REQ|OBL|JRN|PER|DEC|DEF|SOL|TSK|DEL|RM)(?:-[A-Z0-9]+)+(?:\.C[0-9]+)?\b`)
 )
 
 // reportListLimit is how many closed issues one read asks for; a full page may
@@ -27,18 +27,24 @@ const reportListLimit = 500
 
 type reportIssue struct {
 	Number int `json:"number"`
+	Author struct {
+		Login string `json:"login"`
+	} `json:"author"`
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	Comments []struct {
+		Author struct {
+			Login string `json:"login"`
+		} `json:"author"`
 		Body string `json:"body"`
 	} `json:"comments"`
 }
 
 // JudgeClosedReports judges the closed issues as gh lists them (JSON with number,
-// labels and comments). Only an issue carrying a kind label is a report. A report
+// author, labels and comments). Only an issue carrying a kind label is a report. A report
 // fails with no outcome label or more than one, with no non-empty closing comment
-// (the last one), and, for an outcome that says what the report became, when that
+// (the last one not written by the reporter), and, for an outcome that says what the report became, when that
 // comment names no node. The first line is match, differs or unknown; then one line
 // per failing report (REQ-USER-REPORT-001.C2).
 func JudgeClosedReports(listing string) []string {
@@ -62,8 +68,11 @@ func JudgeClosedReports(listing string) []string {
 			}
 		}
 		closing := ""
-		if len(is.Comments) > 0 {
-			closing = strings.TrimSpace(is.Comments[len(is.Comments)-1].Body)
+		for i := len(is.Comments) - 1; i >= 0; i-- {
+			if is.Comments[i].Author.Login != is.Author.Login {
+				closing = strings.TrimSpace(is.Comments[i].Body)
+				break
+			}
 		}
 		var why []string
 		if len(outcomes) != 1 {
@@ -90,7 +99,7 @@ func JudgeClosedReports(listing string) []string {
 // CheckReports reads the repository's closed issues through gh and judges them.
 func CheckReports(gh Gh, repo string) []string {
 	out, err := gh("issue", "list", "--repo", repo, "--state", "closed", "--limit", fmt.Sprint(reportListLimit),
-		"--json", "number,labels,comments")
+		"--json", "number,author,labels,comments")
 	if err != nil {
 		return []string{"unknown", "the closed issues could not be read: " + firstLine(err.Error())}
 	}

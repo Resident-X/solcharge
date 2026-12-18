@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -97,18 +98,12 @@ func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T)
 				}
 			}
 			asked = append(asked, b.ID)
-			if b.ID == "area" && b.Type != "dropdown" {
-				t.Errorf("%s: area is a %q, want a dropdown", f.file, b.Type)
-			}
 			if b.Validations.Required {
 				required++
 			}
-			if b.ID == "area" && !slices.Equal(b.Attributes.Options, areas) {
-				t.Errorf("%s: area options %v", f.file, b.Attributes.Options)
-			}
 		}
-		if !slices.Contains(asked, "area") {
-			t.Errorf("%s: does not ask the area", f.file)
+		for _, p := range areaFieldProblems(raw, areas) {
+			t.Errorf("%s: %s", f.file, p)
 		}
 		for _, id := range f.mustAsk {
 			if !slices.Contains(asked, id) {
@@ -238,5 +233,70 @@ func TestTriageSkillRoutesEveryOutcomeThroughOneTable(t *testing.T) {
 	}
 	if !strings.Contains(skill, "the outcome is `already covered` and the answer is the closing comment") {
 		t.Error("an answered question must map to already covered")
+	}
+}
+
+// areaFieldProblems judges one form's text on the area field: asked, a dropdown,
+// offering exactly the named areas, and optional.
+func areaFieldProblems(raw string, areas []string) []string {
+	var form struct {
+		Body []struct {
+			Type       string `yaml:"type"`
+			ID         string `yaml:"id"`
+			Attributes struct {
+				Options []string `yaml:"options"`
+			} `yaml:"attributes"`
+			Validations struct {
+				Required bool `yaml:"required"`
+			} `yaml:"validations"`
+		} `yaml:"body"`
+	}
+	if err := yaml.Unmarshal([]byte(raw), &form); err != nil {
+		return []string{"unreadable: " + err.Error()}
+	}
+	for _, b := range form.Body {
+		if b.ID != "area" {
+			continue
+		}
+		var p []string
+		if b.Type != "dropdown" {
+			p = append(p, fmt.Sprintf("area is a %q, want a dropdown", b.Type))
+		}
+		if !slices.Equal(b.Attributes.Options, areas) {
+			p = append(p, fmt.Sprintf("area options %v", b.Attributes.Options))
+		}
+		if b.Validations.Required {
+			p = append(p, "area is required, want optional")
+		}
+		return p
+	}
+	return []string{"does not ask the area"}
+}
+
+// REQ-USER-REPORT-001.C1: the area judgement refuses a form that drops the area, asks
+// it as free text, or alters the offered areas.
+func TestAreaFieldJudgementRefusesMutatedForms(t *testing.T) {
+	areas := []string{"A one", "B two"}
+	form := func(field string) string {
+		return "body:\n  - type: textarea\n    id: goal\n" + field
+	}
+	drop := func(typ, opts, extra string) string {
+		return form("  - type: " + typ + "\n    id: area\n    attributes:\n      options:\n" + opts + extra)
+	}
+	both := "        - A one\n        - B two\n"
+	if p := areaFieldProblems(drop("dropdown", both, ""), areas); len(p) != 0 {
+		t.Fatalf("canonical form refused: %v", p)
+	}
+	for name, raw := range map[string]string{
+		"no area":        form(""),
+		"area as input":  drop("input", both, ""),
+		"area as text":   drop("textarea", both, ""),
+		"option removed": drop("dropdown", "        - A one\n", ""),
+		"option renamed": drop("dropdown", "        - A one\n        - B too\n", ""),
+		"area required":  drop("dropdown", both, "    validations:\n      required: true\n"),
+	} {
+		if len(areaFieldProblems(raw, areas)) == 0 {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
