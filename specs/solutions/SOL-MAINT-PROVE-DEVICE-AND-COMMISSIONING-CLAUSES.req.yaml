@@ -42,3 +42,7 @@ links:
     type: targets
   - target: REQ-COMMISSIONING-CHECK-001.C11
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: e7ed28a6cf96936e6d5b5a1e5151dca45398af72cb722958040c423c4c0b2f39
+  gating_profile: ""
