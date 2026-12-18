@@ -1230,3 +1230,40 @@ func TestWaitIsNotAGuaranteedDrawWhenTheMarginAloneLimitsTheCeiling(t *testing.T
 		}
 	}
 }
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3, REQ-GUARANTEED-DRAW-FIRST-001:
+// two running loads of one rank, one with a guaranteed draw: the guaranteed
+// draw is claimed from the whole surplus and the margin is cut once for the
+// rank, not once per member. 6100 W less 1000 W guaranteed and 100 W margin
+// leaves 5000 W, 2500 W each; a step either side of the edge moves both.
+func TestGuaranteedDrawInASharedRankKeepsTheExportMarginOnce(t *testing.T) {
+	a, b := running(ev("car", 1), 2000), running(ev("van", 1), 2000)
+	a.GuaranteedW = 1000
+	for _, c := range []struct{ pool, share float64 }{
+		{6100 - 200, 2400}, {6100 - 1, 2400}, {6100, 2500}, {6100 + 99, 2500}, {6100 + 200, 2600},
+	} {
+		r := withMargin(100, c.pool, a, b)
+		ceil(t, r, 0, 1000+c.share) // its guaranteed draw on top of its share
+		ceil(t, r, 1, c.share)
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3, REQ-START-SUSTAINED-001.C3: an
+// off member of a rank starts judged against the whole surplus, its need
+// holding the margin, and the rank's share is cut by the margin once. At 2900 W
+// (both floors and the need's margin) it starts; one watt short it stays off;
+// the shares then step with the surplus a step either side of the margin edge.
+func TestGroupMemberStartingKeepsTheExportMarginOnce(t *testing.T) {
+	run, off := running(ev("car", 1), 1400), ev("van", 1)
+	off.StartNeedW = 1400 + 100
+	run.Group, off.Group, run.Weight, off.Weight = "g", "g", 1, 1
+	r := withMargin(100, 2899, run, off)
+	ceil(t, r, 1, 0)
+	for _, c := range []struct{ pool, want float64 }{
+		{2900, 1400}, {3000, 1400}, {3099, 1400}, {3100, 1500}, {3299, 1500}, {3300, 1600},
+	} {
+		r := withMargin(100, c.pool, run, off)
+		ceil(t, r, 0, c.want)
+		ceil(t, r, 1, c.want)
+	}
+}
