@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
@@ -109,6 +110,10 @@ type Options struct {
 	// MaxAlerts is the length of the history of cleared alerts, the oldest
 	// dropped first (REQ-HA-ALERTS-001.C3); zero keeps none.
 	MaxAlerts int
+	// Policy, where set, is the standing policy the loop starts from, in place
+	// of the installation configuration's: the owner's last accepted change,
+	// read back from the state file (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+	Policy *config.Policy
 }
 
 // Observation is what one decision saw, as the home-automation view shows it.
@@ -243,6 +248,12 @@ type Loop struct {
 	// alerts is the alert record, under its own lock, never held while deciding.
 	alerts alertBook
 
+	// holds is which one-off requests are in force on each load, under its own
+	// lock so the request intake reads it without waiting on a decision
+	// (OBL-SAFETY-001.C11).
+	hmu   sync.Mutex
+	holds map[string][]request.Kind
+
 	smu   sync.Mutex // the stall record; never held while deciding
 	last  time.Time  // the last decision taken within the bound
 	began time.Time  // when the decision in progress began; zero while none is
@@ -257,6 +268,7 @@ func New(o Options) *Loop {
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:      map[string]core.Decision{},
 		reqs:       map[string]request.Book{},
+		holds:      map[string][]request.Kind{},
 		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.alerts.max = o.MaxAlerts
@@ -264,7 +276,11 @@ func New(o Options) *Loop {
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
 	l.progress = map[string]Progress{}
 	for _, n := range o.Loads.Names() {
-		if es := o.Loads.StandingDemands(n); len(es) > 0 {
+		es := o.Loads.StandingDemands(n)
+		if o.Policy != nil {
+			es = o.Policy.DemandsOf(n)
+		}
+		if len(es) > 0 {
 			l.standing[n], l.windows[n] = es, &demand.Tracker{}
 		}
 		// Every load is planned toward a deadline, since a one-off deadline can
@@ -359,6 +375,7 @@ func (l *Loop) Request(name string, r request.Request) error {
 		return err
 	}
 	l.reqs[name] = book
+	l.noteHeld(name)
 	// A target with no deadline is predicted by the load's learned rate, as a
 	// standing one is, so the load keeps its rate across a restart
 	// (REQ-HA-LOAD-PROGRESS-001.C2).
@@ -410,6 +427,7 @@ func (l *Loop) Withdraw(name string, kind request.Kind) error {
 		return fmt.Errorf("there is no load %q to withdraw the request of", name)
 	}
 	l.reqs[name] = l.reqs[name].Withdraw(kind)
+	l.noteHeld(name)
 	l.keepRequests()
 	l.mu.Unlock()
 	l.decide()
@@ -448,6 +466,7 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, now time
 		}
 		l.keepRequests()
 	}
+	l.noteHeld(name)
 	in.Request = core.Request{}
 	switch v.Command {
 	case request.Stop:
@@ -527,6 +546,7 @@ func (l *Loop) restoreRequests() {
 			continue
 		}
 		l.reqs[n] = b
+		l.noteHeld(n)
 		for _, r := range b.Requests() {
 			if !r.By.IsZero() || r.Kind == request.Goal {
 				l.deadlined[n] = true

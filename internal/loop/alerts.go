@@ -26,6 +26,7 @@ const (
 	AlertStaleSite           AlertKind = "stale-site"
 	AlertStateFile           AlertKind = "state-file"
 	AlertStall               AlertKind = "stall"
+	AlertKeptPolicy          AlertKind = "kept-policy"
 )
 
 // Alert is one alert: a condition the site owner is told of, against the load

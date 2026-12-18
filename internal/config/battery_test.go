@@ -104,8 +104,8 @@ func TestBatteryThresholdOnThePriorityEntry(t *testing.T) {
 		[2]string{"standing_policy.priority[0].battery.threshold[1]", "only one point is supported"})
 	refused(t, withBattery(t, full, "standing_policy:\n  battery_threshold_pct: 80\n"),
 		[2]string{"standing_policy.battery_threshold_pct", "unknown item"})
-	refused(t, withBattery(t, full, "standing_policy:\n  peak_import_cap_w: 3000\n"),
-		[2]string{"standing_policy.peak_import_cap_w", "unknown item"})
+	refused(t, withBattery(t, full, "standing_policy:\n  peak_cap_w: 3000\n"),
+		[2]string{"standing_policy.peak_cap_w", "unknown item"})
 	refused(t, validFile+point("80"),
 		[2]string{"standing_policy.priority[0]", "needs a battery: declare site.battery"})
 	refused(t, withBattery(t, batteryPower, point("80")),

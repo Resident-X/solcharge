@@ -728,6 +728,10 @@
           "type": "number",
           "exclusiveMinimum": 0
         },
+        "peak_import_cap_w": {
+          "type": "number",
+          "minimum": 0
+        },
         "one_off_requests": {
           "type": "array",
           "items": {

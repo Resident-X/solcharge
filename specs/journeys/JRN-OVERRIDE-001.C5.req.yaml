@@ -1,0 +1,12 @@
+id: JRN-OVERRIDE-001.C5
+type: criterion
+title: A forced run in force runs to its end when a later policy change would not allow it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A forced run already accepted and in force keeps running to its end when a later change to the standing policy would no longer allow it. The change decides only whether a new request is accepted. The household member can still cancel the run, and the installation's hard limits and site limit still bind it.
+links:
+  - target: JRN-OVERRIDE-001
+    type: criterion-of

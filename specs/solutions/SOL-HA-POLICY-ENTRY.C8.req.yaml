@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C8
+type: criterion
+title: A policy change keeps the window progress of a demand kept by name
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A policy change keeps the window progress of every demand that is still listed under the same name, and a demand that is renamed or removed starts afresh if it is listed again. Proven through the whole program over a test broker in virtual time: positive (a demand part-way through its window keeps its delivered energy across a change of another demand's target), near-miss (the same demand renamed starts with none delivered), boundary (a demand whose window has just ended when the change is accepted is judged as ended, not restarted). Out of scope: how window progress is counted, which the demand work already proves.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of

@@ -297,6 +297,10 @@ loads:
 #   # The most energy, in kilowatt-hours, a demand's target_kwh or a forced
 #   # run's energy_kwh may be; a larger one is refused. Left out: 100.
 #   max_target_kwh: 100
+#   # The most the site may import, in watts, as far as reducing the controlled
+#   # loads can hold it; left out (or 0), none. The owner can change it from the
+#   # home-automation system while the system runs.
+#   peak_import_cap_w: 5000
 #   # What a household member may ask of a load by a one-off request. A load
 #   # left out, and any setting left out, constrains nothing: forced runs and
 #   # stops are allowed, and a forced run may draw up to the load's hard limit.

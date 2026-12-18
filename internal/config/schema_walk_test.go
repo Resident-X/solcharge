@@ -91,6 +91,7 @@ loads:
       plausible: {min_w: -40, max_w: 9000}
 standing_policy:
   max_target_kwh: 60
+  peak_import_cap_w: 5000
   demands:
     - name: overnight minimum
       load: car

@@ -198,7 +198,7 @@ Every command carries `id` (any text of the sender's own, unique to the command)
 | `stop` | none | hold the load at zero |
 | `withdraw` | `request`: `target`, `forced_run` or `stop` | end that request; withdrawing one that is not held is accepted and changes nothing |
 
-The answer is JSON: `id` (the command's), `load`, `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that has waited that long before the system could start judging it is not acted on and is answered asking to send it again; one already being judged when the time runs out is acted on and answered as soon as it is decided. A refused command's `id` may be used again: a resend under it, once the problem is corrected, is judged afresh. An accepted command's `id` is acted on once: a resend under it is ignored.
+The answer is JSON: `id` (the command's), `load` (absent for a change of the standing policy), `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that has waited that long before the system could start judging it is not acted on and is answered asking to send it again; one already being judged when the time runs out is acted on and answered as soon as it is decided. A refused command's `id` may be used again: a resend under it, once the problem is corrected, is judged afresh. An accepted command's `id` is acted on once: a resend under it is ignored.
 
 The reasons a command is refused, each in the words it is answered in:
 
@@ -228,7 +228,7 @@ The standing policy sets, per load, what may be asked, in `standing_policy.one_o
 
 ### Plain controls on a load's device
 
-The commonest actions are also controls on each load's device, so they can be used without writing a command. Each is announced only where the standing policy allows its action for that load (a stop that is not allowed is not offered), publishes the same command and gets the same answer on the answer topic under an id of its own for each press.
+The commonest actions are also controls on each load's device, so they can be used without writing a command. Each is announced only where the standing policy in force allows its action for that load (a stop that is not allowed is not offered, and a forced run is offered only when the most the policy allows is at least the lowest power the load runs at). When the owner changes the policy so that an action is no longer allowed, its control is withdrawn (its retained announcement is cleared), and it returns when a later change allows it again. A control whose request is in force stays announced, and a press of it is taken, until that request ends, so the household member can still cancel the run or the stop from it; a new start from it is refused with the reason. Each publishes the same command and gets the same answer on the answer topic under an id of its own for each press.
 
 | Entity | Command topic | State topic | Payload |
 | --- | --- | --- | --- |
@@ -239,6 +239,38 @@ The commonest actions are also controls on each load's device, so they can be us
 | `request_answer` (sensor, "Latest request answer") | | `<base>/load/<load>/request_answer` | the latest request's answer: `Accepted: <what>` or `Refused: <every reason>`, retained, cut at a word boundary to at most 255 characters and ending with `…`; the whole answer is in `<base>/load/<load>/request_answer/attributes` as `{"answer": "..."}` |
 
 A press that is not one of the payloads above is ignored.
+
+## The standing policy: change it, and read what is in force
+
+The site owner changes the whole standing policy while the system runs, from the home-automation system, and reads back the policy in force. A change is one message carrying the whole policy; it replaces the policy in force, and nothing is applied in part.
+
+| What | Topic | Payload |
+| --- | --- | --- |
+| a change of the standing policy | `<base>/site/policy/command` | JSON, below. Not retained. |
+| the answer to every change | `<base>/answer` | JSON, as for a one-off request, with no `load` and `command` `policy change`. Not retained. |
+| the policy in force | `<base>/site/policy` | JSON `{"policy": {...}}`, retained: the same document a change carries, so it can be edited and sent back with an `id`. |
+| where the policy in force came from | `<base>/site/policy/source` | `the installation configuration` or `the owner's last accepted change`, retained. It is the state of the `policy` entity (Standing policy, on the site device, discovery `<prefix>/sensor/<node>/policy/config`), whose attributes are the document. |
+
+A change is `{"id": "<any text of your own>", "policy": {...}}`. The policy document has the keys of the installation configuration's `standing_policy` section, written as JSON: `max_target_kwh`, `peak_import_cap_w` (watts, zero or more; left out, no cap), `demands` (each with `name`, `load`, `days`, `from`, `until`, and optionally `minimum_power_w`, `from_battery`, `target_kwh`, `deadline`), `forced_runs` (each with `name`, `load`, `days`, `from`, `until`, `power_w`, and optionally `bound`, `duration`, `energy_kwh`), `priority` (the one ordered list of every demand and forced run, highest first; `{"group": [...]}` puts the members in one share group, a member may carry a `weight` above 0, and `{"battery": {...}}` is the site battery's place and optional `threshold`) and `one_off_requests` (per load: `forced_runs_allowed`, `forced_run_max_w`, `stops_allowed`). A key left out is unset and constrains nothing.
+
+The policy is checked by the very checks the installation configuration's own `standing_policy` section is read with, and bounded by the installation's hard limits and loads; the installation configuration itself is never changed over MQTT. A policy with any problem is refused whole: nothing changes, the previous policy stays in force, and the answer names every problem, each by its place in the document and in words, for example:
+
+| Reason | When |
+| --- | --- |
+| `priority[<n>].group[<m>].weight: 0 is out of range: it must be above 0` | a weight that is not above 0 |
+| `priority[<n>]: "<demand>" of "<load>" is listed twice; each is listed once` / `"<demand>" of "<load>" is not listed: every demand and forced run is listed once, in priority order, highest first` | a demand listed twice, or left out of the priority list |
+| `priority[<n>].group: a share group is a list of at least two members, each naming a load and a demand` | a share group of fewer than two |
+| `priority[<n>].weight: a weight is for a member of a share group: put the entry in a group, or remove the weight`, and `demands: load <load>: entry <n> ("<demand>"): weight <w>: a weight is for a member of a share group` | a weight on an entry outside a group |
+| `demands[<n>].load: "<load>" is not a load in this file; the loads are ...` | an unknown load |
+| `demands[<n>]: minimum power <W> W is outside the load's limits, <W> W to <W> W` | a power (or a target) beyond the load's hard limits |
+| `demands[<n>].from_battery: missing: whether the demand "<demand>" may draw from the battery ...` | on a site with a battery, a demand entitled to grid draw that leaves `from_battery` unset (each such demand is named) |
+| `peak_import_cap_w: <n> is out of range: it must be at least 0` | a negative cap |
+| `"policy" is missing; ...`, `"<field>" is not a field of a policy change ...` | the command itself |
+| `the id "<id>" is reserved for the plain controls' answers ...`, `too many requests arrived at once ...`, `the request could not be handled within <answer time> of arriving ...` | as for a one-off request |
+
+An accepted policy governs from the next decision, with no restart: the order, share groups and weights the allocator follows, the demands and scheduled forced runs of every load (a demand still listed under the same name keeps its window's progress, and one renamed or removed starts afresh), the peak-import cap and the battery's threshold. What it says of one-off requests decides only whether a new request is accepted: a request already in force runs to its end. It is kept in the state file and, after a restart, used in place of the configuration file's section. A kept policy that no longer fits the installation configuration (a load removed from it, say) is not used: the system starts from the file's section and raises the site alert `kept-policy`, naming why, until the next accepted change; no alert is raised for a kept policy that fits. A policy that cannot be written to the state file is still applied, and the failure is the state-file alert; it is then not in force after a restart.
+
+A change is answered within `tuning.answer_time` of reaching the system, like a request, and shares its ignore rules and one id memory: a change retained before the system started, a redelivered one, one whose `id` was already accepted (by a request or a change), and one whose payload cannot be read or has no `id` get no answer and change nothing. Changes and requests are judged one at a time in the order they were accepted, each against one whole policy, and answered in that order.
 
 ## Alerts
 
@@ -264,7 +296,7 @@ raised, an ISO time in the site's time zone).
 | Entity | Topics | Meaning |
 | --- | --- | --- |
 | `alerts` (Alerts), on a load's device | `<base>/load/<load>/alerts`, `<base>/load/<load>/alerts/attributes`, discovery `<prefix>/sensor/<node>_<load>/alerts/config` | The number of the load's active alerts, with the list as JSON (`{"alerts": [...]}`) on the attributes topic, in the order raised. Its availability lists the system status and the decision's freshness (`<base>/load/<load>/decision/freshness`) but not the load's own, so a load that cannot be read shows its alert; the entity shows unavailable whenever it cannot be kept current. |
-| `alerts` (Alerts), on the site device | `<base>/site/alerts`, `<base>/site/alerts/attributes`, discovery `<prefix>/sensor/<node>/alerts/config` | The number of the site's active alerts (stale measurements, state file, stall), with the list on the attributes topic. It lists only the system status, so a stall shows while the view is up. |
+| `alerts` (Alerts), on the site device | `<base>/site/alerts`, `<base>/site/alerts/attributes`, discovery `<prefix>/sensor/<node>/alerts/config` | The number of the site's active alerts (stale measurements, state file, stall, a kept policy that did not fit), with the list on the attributes topic. It lists only the system status, so a stall shows while the view is up. |
 | `alert_history` (Alert history), on the site device | `<base>/site/alert_history`, `<base>/site/alert_history/attributes`, discovery `<prefix>/sensor/<node>/alert_history/config` | The number of cleared alerts kept, with the list as JSON on the attributes topic: `load` (absent for a site alert), `kind`, `words`, `raised` and `cleared`, **newest first**, unlike `recent_sessions`, which lists the newest last. At most `tuning.alert_history_len` (20 by default) are kept, the oldest dropped when one more clears. The history is not kept across a restart of the system. |
 
 All are retained, and are published and recovered as every other entity is.
@@ -310,6 +342,7 @@ Each entity is announced, retained, as JSON on
 <prefix>/switch/<node>_<load>/forced_run/config     a load's plain forced-run control
 <prefix>/number/<node>_<load>/<entity>/config       a load's forced-run minutes and session target controls
 <prefix>/sensor/<node>_<load>/request_answer/config a load's latest request answer
+<prefix>/sensor/<node>/policy/config                the standing policy in force
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode
 <prefix>/switch/<node>_<load>/vehicle_connected/config   a simulated load's controls
 <prefix>/number/<node>_<load>/state_of_charge/config

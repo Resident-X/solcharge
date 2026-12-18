@@ -75,6 +75,15 @@ type Options struct {
 	// Requests, where set, gives each load's device the plain controls for
 	// the commonest one-off requests and the latest request's answer.
 	Requests RequestPanel
+	// Policy, where set, gives the site device the standing policy in force as
+	// one retained document.
+	Policy PolicyPanel
+}
+
+// PolicyPanel is what the publisher shows of the standing policy: the policy
+// in force as the one document it is changed with, and where it came from.
+type PolicyPanel interface {
+	Policy() (doc, source string)
 }
 
 // Simulation says a run has simulated devices, and whether its site
@@ -448,6 +457,21 @@ func (p *Publisher) round() {
 		p.sent, p.online = map[string]string{}, false
 	}
 	cfg, state := p.view(obs, p.o.Clock.Now())
+	// An entity announced before and not now (a plain control the standing
+	// policy no longer allows) is withdrawn: its retained announcement is
+	// cleared, as discovery says.
+	announced := make(map[string]bool, len(cfg))
+	for _, m := range cfg {
+		announced[m.topic] = true
+	}
+	for t := range p.sent {
+		if strings.HasSuffix(t, "/config") && !announced[t] {
+			if !p.send(conn, t, "", true) {
+				return
+			}
+			delete(p.sent, t)
+		}
+	}
 	for _, m := range append(cfg, state...) {
 		if p.sent[m.topic] == m.payload {
 			continue
@@ -606,6 +630,8 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 	ann, st := p.siteEnergy(o, site1, device, status)
 	announce, state = append(announce, ann...), append(state, st...)
 	ann, st = p.siteAlerts(site1, device, status)
+	announce, state = append(announce, ann...), append(state, st...)
+	ann, st = p.sitePolicy(site1, device, status)
 	announce, state = append(announce, ann...), append(state, st...)
 	for i, s := range slugs(o.Loads) {
 		l := o.Loads[i]

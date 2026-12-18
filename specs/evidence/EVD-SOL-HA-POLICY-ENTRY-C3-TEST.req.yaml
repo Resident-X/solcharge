@@ -1,0 +1,16 @@
+id: EVD-SOL-HA-POLICY-ENTRY-C3-TEST
+type: evidence
+title: test evidence for SOL-HA-POLICY-ENTRY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T13:24:43.335504Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/policy_entry_test.go::TestAcceptedPolicySurvivesARestart
+  artifact_version: 115acc77b61640ed25ab06a606c191bdc4344b1a
+attested_by: crun-9a0a53d36306ffad
+links:
+  - target: SOL-HA-POLICY-ENTRY.C3
+    type: satisfies
