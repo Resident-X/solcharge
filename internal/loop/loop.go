@@ -129,9 +129,11 @@ type LoadView struct {
 	// Lost is whether the decision carries the lost condition, and Linked
 	// whether the load's report has a link.
 	Lost, Linked bool
-	// Reason is what governs the load by its standing demands and what ends it,
-	// in plain words; empty for a load with none.
+	// Reason is the decision's reason for the load's command in plain words:
+	// its binding constraint, and what governs it by its standing demands.
 	Reason string
+	// State is what the load is doing, in one word (core.StateOf).
+	State string
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -774,7 +776,8 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 			why = "its latest commissioning check failed: " + fail
 		}
 		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why})
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why,
+			State: string(core.StateOf(p.d.Conditions, p.d.Command.W(), p.claimed, p.in.Standing))})
 	}
 	l.o.Observe(o)
 }
