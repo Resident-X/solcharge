@@ -56,12 +56,21 @@
 //	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
+//	Setup.BatteryThresholdPct the battery's own priority entry, above the loads' demands, with a threshold at this state of charge
+//	Window.KeptOffBattery    a standing demand's battery setting: it may not draw from the battery while it discharges
+//	Rig.SetSoC(pct)          the battery's state of charge, delivered with the site meter's readings
+//	Rig.SilenceSoC(bool)     the site meter delivers the battery's state of charge no more, the rest clean
 //	Rig.BatteryReplayed(bool) the battery's reading alone arrives marked buffered, retained or replayed
 //	Rig.SilenceBattery(bool)the site meter delivers the battery's reading no more, the grid's clean
 //	Rig.Fault(bool)          the load reports a fault
 //	Rig.Accounts()           the energy accounts as of the latest decision; Rig.Snapshots() after each Run step
 //	ReportedBindings()       the binding names the program reports
 //	Rig.RestartWithValues(i, e)  a restart with the import and export values changed
+//	Rig.Progress()/Progresses()  the demand the load serves as a decision showed it (target, delivered, deadline, latest start, urgent, overdue)
+//	Rig.Outcomes()           the load's ended deadline occurrences, met or missed
+//	Rig.RequestTarget(wh, by) a one-off target with a deadline, through the loop's request path
+//	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
+//	Setup.CautiousRateW      the load's cautious rate as the installation states it
 //	Rig.Satisfy(bool)        the load reports itself satisfied
 //	Setup.ImportLimitW       the site's import limit, a hard limit from the installation
 //	Setup.Protections        the installation's tightening of the load's declared device protections
@@ -118,6 +127,13 @@ type Setup struct {
 	// controller and only measured: the site meter delivers its power beside
 	// the grid's.
 	Battery bool
+	// BatteryThresholdPct, above zero, gives the battery its own entry in the
+	// standing policy's priority list with a threshold at that state of
+	// charge in percent, ranked above every demand of the loads, so the loads
+	// are ranked below it. The site then declares the battery's state of
+	// charge, which a threshold is judged against. It needs Battery and the
+	// scenario's standing demands.
+	BatteryThresholdPct float64
 	// OnOff makes the load an on/off load: a synthetic discrete device type
 	// registered for the scenarios, declaring its on draw (2000 W) and device
 	// protections, read through the installation's real parse. The load's
@@ -172,6 +188,10 @@ type Setup struct {
 	// blocked or slow publish is released at the rig's cleanup.
 	Link      Link
 	LinkDelay time.Duration
+	// CautiousRateW, where set, is the load's cautious rate in watts as the
+	// installation states it: the rate its time to target is predicted at until
+	// its own is known, in place of its lowest running power.
+	CautiousRateW string
 	// Recording is the site recorder's recording location: none (the zero
 	// value: nothing recorded), healthy, unwritable, blocked (each write waits
 	// until the rig's cleanup) or failing (every write fails). The recorder is
@@ -238,6 +258,10 @@ type Window struct {
 	// Deadline, where set (hh:mm), is a standing demand's local time to reach
 	// the target by.
 	Deadline string
+	// KeptOffBattery is a standing demand's battery setting on a site with a
+	// battery: set, it may not draw from the battery while it discharges;
+	// unset, it may.
+	KeptOffBattery bool
 }
 
 // Storage is how the state storage behaves.
@@ -323,6 +347,9 @@ type LoadModel struct {
 	ActualOnW float64
 	// EnergyMeter makes each report of the load carry its cumulative energy.
 	EnergyMeter bool
+	// Yield is the share of the energy it draws that its energy register
+	// counts as delivered; zero is all of it.
+	Yield float64
 }
 
 // Params are the thresholds the configuration gives the decision.
@@ -339,6 +366,15 @@ type Params struct {
 	StepW float64
 	// StartTime is how long surplus must sustain the floor before a start.
 	StartTime time.Duration
+	// BatteryDischargingW is the power in watts the battery's reading must
+	// exceed for it to be discharging; BatteryFreshness and SoCFreshness how
+	// old its power and its state of charge may be and still be fresh;
+	// BatteryThresholdPct the state of charge in percent its entry's
+	// threshold sets (zero for none) and SoCMaxPct the highest state of
+	// charge a reading may carry and be plausible.
+	BatteryDischargingW            float64
+	BatteryFreshness, SoCFreshness time.Duration
+	BatteryThresholdPct, SoCMaxPct float64
 	// SiteFreshness is how old a site measurement may be and still be fresh;
 	// GapBound the longest gap between consecutive fresh site measurements a
 	// run of surplus survives.
@@ -401,6 +437,21 @@ type Params struct {
 	LearnRuns      int
 	LearnTolerance float64
 	DeclaredOnW    float64
+	// DeadlineMargin brings every latest start forward; DeadlineRuns is how
+	// many completed runs a load needs before its own rate is used and
+	// DeadlineMinRun how long a run must last to count; CautiousRateW is the
+	// rate a load is predicted at until then.
+	DeadlineMargin time.Duration
+	DeadlineRuns   int
+	DeadlineMinRun time.Duration
+	// DeadlineTolerance is the share below its rate a load's draw may fall and
+	// still count towards its learned rate.
+	DeadlineTolerance float64
+	CautiousRateW     float64
+	// SessionHistoryLen is how many ended sessions are kept and SessionAbsence
+	// how long a load must be unavailable before its session has ended.
+	SessionHistoryLen int
+	SessionAbsence    time.Duration
 }
 
 // Delivery is one command the load received after the command gate.

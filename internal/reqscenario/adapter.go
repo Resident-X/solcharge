@@ -22,6 +22,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -101,6 +102,10 @@ type Rig struct {
 	rec record // the first load's decisions
 	// second is the opt-in second load ([Setup.SecondLoad]), nil when none.
 	second *Load
+	// progress is the first load's demand progress at each decision, and
+	// outcomes its deadline outcomes as of the latest.
+	progress []Progress
+	outcomes []Outcome
 	// request and observed are what the scenario feeds the decision beside
 	// the load's report; shown and reports what the latest decision gave out.
 	request  core.Request
@@ -358,6 +363,11 @@ func installationText(t *testing.T, s Setup) string {
 	}
 	if s.Battery {
 		text = mustReplace(text, "ocpp:\n", "  battery:\n    power:\n      topic: meter/battery\n      unit: W\n      freshness: 50s\n      plausible: {min_w: -20000, max_w: 20000}\nocpp:\n")
+		if s.BatteryThresholdPct > 0 {
+			text = mustReplace(text, "ocpp:\n", "    state_of_charge:\n      topic: meter/battery_soc\n      unit: percent\n      freshness: 1m\n      plausible: {min_pct: 0, max_pct: 100}\nocpp:\n")
+		}
+	} else if s.BatteryThresholdPct > 0 {
+		t.Fatal("Setup.BatteryThresholdPct needs Setup.Battery")
 	}
 	if s.Alternative || s.Sessionless {
 		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
@@ -379,6 +389,12 @@ func installationText(t *testing.T, s Setup) string {
 			}
 			text = mustReplace(text, anchor, anchor+"    on_draw_w: "+s.OnDrawW+"\n")
 		}
+	}
+	if s.CautiousRateW != "" {
+		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
+			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
+		}
+		text = mustReplace(text, anchor, anchor+"    cautious_rate_w: "+s.CautiousRateW+"\n")
 	}
 	if s.ImportValue != "" {
 		text = setValue(t, text, "import_value", s.ImportValue)
@@ -453,10 +469,11 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.inst = r.parse(text)
 	r.clk = simsite.NewVirtual(r.start)
 	r.sim = simsite.New(r.clk)
+	r.sim.SetBatteryThreshold(r.inst.Policy().Battery.Threshold())
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
-		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter})
+		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield})
 	r.sim.Register(r.car)
 	if s.SecondLoad {
 		r.second = &Load{r: r, sim: loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
@@ -528,6 +545,9 @@ func standingPolicy(t *testing.T, s Setup) string {
 		if w.Deadline != "" {
 			text += "      deadline: \"" + w.Deadline + "\"\n"
 		}
+		if s.Battery && kind != "run" {
+			text += "      from_battery: " + strconv.FormatBool(!w.KeptOffBattery) + "\n"
+		}
 		return text
 	}
 	out, runs, demands, secondDemands := "standing_policy:\n", "", "", ""
@@ -576,7 +596,11 @@ func standingPolicy(t *testing.T, s Setup) string {
 	}
 	// The site-wide priority lists each forced run and demand once, demands
 	// before runs: the order a demand and a run at one rank always had.
-	return out + "  priority:\n" + demands + runs
+	battery := ""
+	if s.BatteryThresholdPct > 0 {
+		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
+	}
+	return out + "  priority:\n" + battery + demands + runs
 }
 
 // build makes the load interface and a loop over it and starts both.
@@ -603,7 +627,8 @@ func (r *Rig) build() {
 	}
 	r.cpath = ps.Commissioning
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: passes,
-		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
+		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.observeWith(r.view.observe()),
+		MaxSessions: r.inst.Tuning().SessionHistoryLen,
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
@@ -665,7 +690,9 @@ func (r *Rig) paramsOf(i int) Params {
 		// on/off kind's controller has no hysteresis of its own.
 		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(i, site.Reading{}, r.start)
 	}
-	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
+	th := r.inst.Policy().Battery.Threshold()
+	return Params{BatteryDischargingW: c.Site.DischargingW, BatteryFreshness: c.Site.Battery.MaxAge, SoCFreshness: c.Site.SoC.MaxAge,
+		BatteryThresholdPct: th.Percent, SoCMaxPct: c.Site.SoC.Max, LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
 		CycleCuts: k.CycleCuts, CycleInterval: k.CycleInterval,
@@ -675,6 +702,8 @@ func (r *Rig) paramsOf(i int) Params {
 		MinOn:      c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
+		DeadlineMargin: c.Deadline.Margin, DeadlineRuns: c.Deadline.Runs, DeadlineMinRun: c.Deadline.MinRun, DeadlineTolerance: c.Deadline.Tolerance,
+		CautiousRateW: c.Deadline.DefaultRateW, SessionHistoryLen: r.inst.Tuning().SessionHistoryLen, SessionAbsence: c.SessionAbsence,
 		LearnRuns: c.OnOff.LearnRuns, LearnTolerance: c.OnOff.LearnTolerance, DeclaredOnW: c.OnOff.DeclaredW,
 		RiseEvidence: func(riseW float64) time.Duration {
 			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
@@ -778,6 +807,23 @@ func (r *Rig) SilenceBattery(silent bool) {
 		return
 	}
 	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, Target: simsite.TargetBattery,
+		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
+}
+
+// SetSoC sets the battery's state of charge in percent, delivered with the
+// site meter's readings on its cadence. The site must declare it
+// ([Setup.BatteryThresholdPct]).
+func (r *Rig) SetSoC(pct float64) { r.sim.SetSoC(pct) }
+
+// SilenceSoC makes the site meter deliver the battery's state of charge no
+// more (or again), the grid's and the battery's power readings clean and on
+// time throughout.
+func (r *Rig) SilenceSoC(silent bool) {
+	if !silent {
+		r.sim.SetMeterFaults(nil)
+		return
+	}
+	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, Target: simsite.TargetSoC,
 		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
 }
 
@@ -1305,3 +1351,97 @@ func (r *Rig) RecordingDropped() int {
 	}
 	return int(r.view.rec.Dropped())
 }
+
+// observeWith is the loop's observe hook: it keeps the first load's progress
+// and deadline outcomes as each decision shows them, then hands the decision to
+// the view's own hook where there is one.
+func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
+	return func(o loop.Observation) {
+		for _, l := range o.Loads {
+			if l.Name != carName {
+				continue
+			}
+			p := l.Progress
+			var outs []Outcome
+			for _, x := range l.Outcomes {
+				outs = append(outs, Outcome{Name: x.Name, Deadline: x.Deadline, Met: x.Met, ReachedAt: x.ReachedAt,
+					ShortfallWh: x.ShortfallWh, Cause: x.Cause, EndedAt: x.EndedAt})
+			}
+			r.mu.Lock()
+			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
+				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue})
+			r.outcomes = outs
+			r.mu.Unlock()
+		}
+		if next != nil {
+			next(o)
+		}
+	}
+}
+
+// Progress is the demand the load serves as a decision showed it: its target
+// and the energy delivered toward it, its deadline, the latest start, whether
+// the demand is urgent (the grid is drawn from to meet it) and whether the
+// deadline passed with the target short.
+type Progress struct {
+	At                    time.Time
+	Demand                string
+	HasTarget             bool
+	TargetWh, DeliveredWh float64
+	Deadline, LatestStart time.Time
+	Urgent, Overdue       bool
+}
+
+// Outcome is the record of one ended deadline occurrence: met or missed, when
+// the target was reached (zero when it never was), how far short it fell at the
+// deadline, the binding constraint that held a miss, and when the record closed.
+type Outcome struct {
+	Name        string
+	Deadline    time.Time
+	Met         bool
+	ReachedAt   time.Time
+	ShortfallWh float64
+	Cause       string
+	EndedAt     time.Time
+}
+
+// Progress is the load's demand progress as of the latest decision, the zero
+// value before any.
+func (r *Rig) Progress() Progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.progress) == 0 {
+		return Progress{}
+	}
+	return r.progress[len(r.progress)-1]
+}
+
+// Progresses is the load's demand progress at every decision, in order.
+func (r *Rig) Progresses() []Progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Progress(nil), r.progress...)
+}
+
+// Outcomes are the load's deadline outcomes as of the latest decision, the
+// newest last.
+func (r *Rig) Outcomes() []Outcome {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Outcome(nil), r.outcomes...)
+}
+
+// RequestTarget is a one-off request for the load to reach wh watt-hours by the
+// given time, made through the loop's request path, as the home-automation
+// view's request is. It lasts for the load's session.
+func (r *Rig) RequestTarget(wh float64, by time.Time) error {
+	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
+// WithdrawTarget withdraws the one-off target request through the loop's request
+// path, leaving the load's session as it is.
+func (r *Rig) WithdrawTarget() error { return r.lp.Withdraw(carName, request.Goal) }
+
+// RegisterWh is the load's energy register in watt-hours now, what it counts as
+// delivered since the rig began.
+func (r *Rig) RegisterWh() float64 { return r.car.RegisterWh(r.clk.Now()) }

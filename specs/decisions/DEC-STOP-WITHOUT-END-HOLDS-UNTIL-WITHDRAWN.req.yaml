@@ -1,0 +1,32 @@
+id: DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN
+type: decision
+category: tactical
+title: A stop request with no stated end holds the load off until it is withdrawn and is always shown as a stop
+status: active
+version: 1
+decided_by: david
+text: |
+  A one-off stop request that states no end holds its load off until it is withdrawn, for any length of time, and the system never supplies an end of its own. A stop that states an end lapses there. For a load with sessions, a stop also lapses when its session ends. The household member may state any end, including one months away, so a stop for a holiday is a stop request like any other. A stop in force is always shown as a stop, with its end or the words "until withdrawn", so it is never taken for a fault or for waiting on surplus.
+rationale: |
+  ## Context
+  REQ-ONE-OFF-LIFETIME-001 ends a request with its session or, for a load without sessions, at its stated time, but a stop need not state one. Nothing said how long a stop with no end lasts on a load without sessions (a hot water system has no unplug to end it).
+
+  ## Trade-offs
+  Owner decision, 2026-12-18: a stop with no end is fine, provided it is made clear that the load is stopped. A default end (for example the end of the local day) was rejected because it would silently switch back on a load the household deliberately stopped, for a time the household never chose and the system cannot know (a holiday may be six months). Refusing a stop with no end on a load without sessions was rejected because it blocks the plain "stop it" the household member means. The cost of the chosen rule is that a forgotten stop keeps a load off, which is why a stop is always shown with its end or "until withdrawn". A load that is off is never unsafe, so the choice is one of convenience only.
+
+  ## Reversibility
+  Changing the rule changes only how a stop with no end is ended; no stored request changes shape.
+
+  ## Consequences
+  No default end is configured or invented. A forced run with no bound stays refused (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION): a forced run draws power, which a stop does not.
+options_considered:
+  - option: Hold until withdrawn, always shown as a stop with its end or 'until withdrawn'
+    reason_rejected: ""
+  - option: Lapse at the end of the local day
+    reason_rejected: silently switches a deliberately stopped load back on at a time the household never chose
+  - option: Refuse a stop with no end on a load without sessions
+    reason_rejected: blocks the plain stop request the household member means
+chosen: Hold until withdrawn, always shown as a stop with its end or 'until withdrawn'
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001.C1
+    type: addresses
