@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: SOL-HA-LOAD-PROGRESS
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 91fc52d297925000aba24b0da7dffef86913074f2c370218c7a472dd62831b13
+  gating_profile: ""
