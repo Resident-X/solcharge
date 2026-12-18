@@ -257,3 +257,42 @@ func TestARefusedPreviewIsNotTheLatestAnswerButAMalformedOneIs(t *testing.T) {
 		t.Errorf("a malformed preview's refusal is not the latest answer: %+v", st)
 	}
 }
+
+// OBL-USABILITY-001.C3: a command refused for its name still reports a
+// malformed preview, so both are named in one answer. Positive: an unknown
+// command with a malformed preview names both. Near-miss: an unknown command
+// with a good preview names only the command, and a missing command with a
+// malformed preview names the missing command and the preview.
+func TestABogusCommandWithAMalformedPreviewNamesBothProblems(t *testing.T) {
+	r := newIntakeRig(t)
+	a := r.ask(t, "car", `"command":"bogus","preview":"yes"`)
+	if got := joined(a.Reasons); a.Accepted || !strings.Contains(got, `"bogus" is not a command`) || !strings.Contains(got, `"preview" must be true or false`) {
+		t.Errorf("an unknown command with a malformed preview was answered %+v, want both problems", a)
+	}
+	b := r.ask(t, "car", `"command":"bogus","preview":true`)
+	if got := joined(b.Reasons); b.Accepted || !strings.Contains(got, `"bogus" is not a command`) || strings.Contains(got, `"preview"`) {
+		t.Errorf("an unknown command with a good preview was answered %+v, want only the command named", b)
+	}
+	c := r.ask(t, "car", `"preview":1`)
+	if got := joined(c.Reasons); c.Accepted || !strings.Contains(got, `"command" is missing`) || !strings.Contains(got, `"preview" must be true or false`) {
+		t.Errorf("a missing command with a malformed preview was answered %+v, want both problems", c)
+	}
+}
+
+// OBL-USABILITY-001.C3: a policy preview of an installation with no way to
+// judge one is refused, saying so, and applies nothing; it is never answered as
+// a plan with nothing to judge. Near-miss: the same change sent for real is
+// still applied.
+func TestAPolicyPreviewWithNoWayToJudgeItIsRefused(t *testing.T) {
+	r := newPolicyRigWith(t, false)
+	r.sendPolicy(`{"id":"np-1","policy":{},"preview":true}`)
+	a := r.conn.answersTo(t, "np-1")
+	eventually(t, "an answer", func() bool { a = r.conn.answersTo(t, "np-1"); return len(a) == 1 })
+	if a[0].Accepted || a[0].Preview || !strings.Contains(joined(a[0].Reasons), "not available") || r.appliedN() != 0 {
+		t.Errorf("a policy preview with no judge was answered %+v (applied %d), want a refusal", a[0], r.appliedN())
+	}
+	r.sendPolicy(`{"id":"np-2","policy":{}}`)
+	if ans := r.conn.answerTo(t, "np-2"); !ans.Accepted || r.appliedN() != 1 {
+		t.Errorf("the real change was answered %+v (applied %d), want accepted and applied", ans, r.appliedN())
+	}
+}

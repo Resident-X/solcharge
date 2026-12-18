@@ -202,9 +202,9 @@ func spanToday(zone *time.Location, w calendar.Weekly, now time.Time) (start, en
 	if tOK {
 		ts, te = w.On(zone, l)
 	}
+	// Yesterday's span that has not ended yet ends today, so it is the third
+	// case below with the clock before its end.
 	switch {
-	case yOK && now.Before(ye):
-		return ys, ye, true
 	case tOK && !now.Before(ts):
 		return ts, te, true
 	case yOK && sameDay(ye.In(zone), l):

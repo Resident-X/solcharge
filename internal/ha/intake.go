@@ -641,10 +641,11 @@ func (i *Intake) judgePolicy(f map[string]json.RawMessage) judged {
 	if preview {
 		// A preview stops here: nothing below is reached, so the policy in
 		// force, the limits, the document and the loop are as they were.
-		var today []loop.TodayDemand
-		if i.o.Policy.Preview != nil {
-			today = i.o.Policy.Preview(p)
+		if i.o.Policy.Preview == nil {
+			j.reasons = []string{"a policy preview is not available here; nothing was judged or changed"}
+			return j
 		}
+		today := i.o.Policy.Preview(p)
 		j.words, j.expected = policyPreview(today, i.o.Clock.Now())
 		return j
 	}
@@ -781,9 +782,17 @@ func readSpec(f map[string]json.RawMessage) spec {
 	}
 	preview, prob := readPreview(f)
 	sp.preview = preview
+	// A command refused for its name still reports a malformed preview, so the
+	// sender corrects both in one try.
+	badPreview := func() {
+		if prob != "" {
+			sp.probs = append(sp.probs, prob)
+		}
+	}
 	cmd, ok := text("command")
 	if !ok && len(f["command"]) == 0 {
 		sp.probs = append(sp.probs, `"command" is missing; it is one of target, forced_run, stop or withdraw`)
+		badPreview()
 		return sp
 	}
 	allowed, known := fieldsOf[cmd]
@@ -791,6 +800,7 @@ func readSpec(f map[string]json.RawMessage) spec {
 		if ok {
 			sp.probs = append(sp.probs, fmt.Sprintf("%q is not a command; it is one of target, forced_run, stop or withdraw", cmd))
 		}
+		badPreview()
 		return sp
 	}
 	sp.cmd = cmd

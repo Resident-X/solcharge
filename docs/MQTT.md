@@ -244,7 +244,7 @@ A press that is not one of the payloads above is ignored.
 
 Any command to a load, and any change of the standing policy, may carry `"preview": true`. It is checked exactly as if it were applied and answered with what applying it would do now, and it changes nothing. `"preview": false` is no preview, and a `preview` that is not `true` or `false` (text, a number, `null`) is refused as malformed, on both kinds of command, with `"preview" must be true or false`.
 
-A preview that is not refused is answered with `accepted: true`, `preview: true`, `words` (one plain sentence) and `expected` (the same in detail). A refused preview is answered exactly as the real command's refusal is: `accepted: false`, every reason, no `preview`.
+A preview that is not refused is answered with `accepted: true`, `preview: true`, `words` (one plain sentence) and `expected` (the same in detail). A refused preview is answered exactly as the real command's refusal is: `accepted: false`, every reason, no `preview`. `accepted: true` in a preview answer means the command would be accepted, not that it was: a consumer must key on `preview` and never treat `accepted` alone as committed.
 
 | Command | `words`, for example | `expected` |
 | --- | --- | --- |

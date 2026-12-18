@@ -413,6 +413,36 @@ func TestAPolicyPreviewEqualsTodaysPlanOnceTheSamePolicyIsApplied(t *testing.T) 
 	if string(previewed) != string(got) {
 		t.Errorf("the preview showed %s, the applied policy shows %s", previewed, got)
 	}
+	// The kept demand was already urgent in force (3.5 h left for 8 kWh); at 3
+	// kWh it would not be urgent were its standing not carried over, so both
+	// views showing grid needed now is the carried-over urgency.
+	for who, demands := range map[string][]map[string]any{"previewed": asDemands(t, today["demands"]), "applied": applied.Demands} {
+		var kept, fresh map[string]any
+		for _, d := range demands {
+			switch d["demand"] {
+			case "by evening":
+				kept = d
+			case "extra":
+				fresh = d
+			}
+		}
+		if kept == nil || !strings.Contains(fmt.Sprint(kept["today"]), "needs grid from 14:30") {
+			t.Errorf("%s: the kept urgent demand is %v of %v, want it to need grid (urgency carried over)", who, kept, demands)
+		}
+		if fresh == nil || !strings.Contains(fmt.Sprint(fresh["today"]), "no grid needed now") {
+			t.Errorf("%s: the new demand is %v, want it not urgent", who, fresh)
+		}
+	}
+}
+
+func asDemands(t *testing.T, v any) []map[string]any {
+	t.Helper()
+	raw, _ := json.Marshal(v)
+	var out []map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("demands %s: %v", raw, err)
+	}
+	return out
 }
 
 // OBL-USABILITY-001.C3: a target previewed against a load that can deliver

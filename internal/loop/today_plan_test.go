@@ -164,3 +164,148 @@ func TestTodaysPlanKeepsTheOutcomeOfADemandThatEndedToday(t *testing.T) {
 	}
 	r.loop.Stop()
 }
+
+func windowDemand(from, until, days string) string {
+	return `  demands:
+    - name: night
+      load: car
+      days: ` + days + `
+      from: "` + from + `"
+      until: "` + until + `"
+`
+}
+
+// REQ-DEMAND-WINDOWS-001.C1, JRN-SET-POLICY-001.C6: a window belongs to the
+// day it began, so a span past midnight is today's plan the next morning, and
+// the plan says upcoming, active or ended by the clock alone. Positive: one
+// that began yesterday and runs on is active, one that began yesterday and
+// ended today is ended, today's own is upcoming then active. Near-miss: a day
+// not in the list and the day after a window ended do not apply. Boundary: the
+// state flips exactly at the window's start and exactly at its end, and a
+// second either side of each is the other state, whichever day began it.
+func TestTodaysPlanClassifiesAWindowByItsOwnDayAndTheInstantsItStartsAndEnds(t *testing.T) {
+	const (
+		monStart = 11 * time.Hour // Monday 22:00 local, t0 being 11:00
+		tueEnd   = 15 * time.Hour // Tuesday 02:00
+		tueStart = 35 * time.Hour // Tuesday 22:00
+		tueNoon  = 23 * time.Hour
+		wedNoon  = 47 * time.Hour
+	)
+	type want struct {
+		applies bool
+		state   string
+		start   time.Duration
+		end     time.Duration
+	}
+	for _, c := range []struct {
+		name  string
+		days  string
+		from  string
+		until string
+		at    time.Duration
+		want  want
+	}{
+		{"overnight, a second before its start", "[mon]", "22:00", "02:00", monStart - time.Second, want{true, loop.TodayUpcoming, monStart, tueEnd}},
+		{"overnight, exactly at its start", "[mon]", "22:00", "02:00", monStart, want{true, loop.TodayActive, monStart, tueEnd}},
+		{"overnight, past midnight into the next day", "[mon]", "22:00", "02:00", 14 * time.Hour, want{true, loop.TodayActive, monStart, tueEnd}},
+		{"overnight, a second before its end", "[mon]", "22:00", "02:00", tueEnd - time.Second, want{true, loop.TodayActive, monStart, tueEnd}},
+		{"overnight, exactly at its end", "[mon]", "22:00", "02:00", tueEnd, want{true, loop.TodayEnded, monStart, tueEnd}},
+		{"overnight, a second after its end", "[mon]", "22:00", "02:00", tueEnd + time.Second, want{true, loop.TodayEnded, monStart, tueEnd}},
+		{"overnight, ended earlier on the day after it began", "[mon]", "22:00", "02:00", tueNoon, want{true, loop.TodayEnded, monStart, tueEnd}},
+		{"overnight, two days after it began", "[mon]", "22:00", "02:00", wedNoon, want{}},
+		{"overnight of two days, past midnight is yesterday's", "[mon, tue]", "22:00", "02:00", 14 * time.Hour, want{true, loop.TodayActive, monStart, tueEnd}},
+		{"overnight of two days, exactly at yesterday's end", "[mon, tue]", "22:00", "02:00", tueEnd, want{true, loop.TodayEnded, monStart, tueEnd}},
+		{"overnight of two days, the one ended today stays today's until the next begins", "[mon, tue]", "22:00", "02:00", tueStart - time.Second, want{true, loop.TodayEnded, monStart, tueEnd}},
+		{"overnight of two days, today's exactly at its start", "[mon, tue]", "22:00", "02:00", tueStart, want{true, loop.TodayActive, tueStart, tueStart + 4*time.Hour}},
+		{"daytime, a second before its start", "[mon]", "09:00", "20:00", -2*time.Hour - time.Second, want{true, loop.TodayUpcoming, -2 * time.Hour, 9 * time.Hour}},
+		{"daytime, exactly at its start", "[mon]", "09:00", "20:00", -2 * time.Hour, want{true, loop.TodayActive, -2 * time.Hour, 9 * time.Hour}},
+		{"daytime, a second before its end", "[mon]", "09:00", "20:00", 9*time.Hour - time.Second, want{true, loop.TodayActive, -2 * time.Hour, 9 * time.Hour}},
+		{"daytime, exactly at its end", "[mon]", "09:00", "20:00", 9 * time.Hour, want{true, loop.TodayEnded, -2 * time.Hour, 9 * time.Hour}},
+		{"daytime, on a day not listed", "[tue]", "09:00", "20:00", 0, want{}},
+		{"daytime of the day before, not listed today", "[mon]", "09:00", "20:00", tueNoon, want{}},
+	} {
+		d, _, _ := todayAt(t, t0.Add(c.at), windowDemand(c.from, c.until, c.days), "night")
+		got := want{d.Applies, d.State, 0, 0}
+		if d.Applies {
+			got.start, got.end = d.Start.Sub(t0), d.End.Sub(t0)
+		}
+		if got != c.want {
+			t.Errorf("%s: applies %v, %v from %v to %v, want applies %v, %v from %v to %v", c.name,
+				got.applies, got.state, got.start, got.end, c.want.applies, c.want.state, c.want.start, c.want.end)
+		}
+	}
+}
+
+func eveningFrom(from, target string) string {
+	return `  demands:
+    - name: by evening
+      load: car
+      days: [mon]
+      from: "` + from + `"
+      until: "20:00"
+      target_kwh: ` + target + `
+      deadline: "18:00"
+`
+}
+
+// JRN-SET-POLICY-001.C6, DEC-MISSED-DEADLINE-STAYS-URGENT: a standing deadline
+// demand needs grid from its latest start and not before, judged from the later
+// of now and its window's start, and one already urgent stays urgent. The
+// target of 8.28 kWh takes 6 hours at the predicted 1380 W, which with the
+// margin gives a latest start of 11:45. Positive: from 11:45 it needs grid.
+// Near-miss: a second before it does not, with grid from 11:45 shown. Boundary:
+// a window beginning exactly at 11:45, seen before it begins, needs grid from
+// its start, one beginning a minute earlier does not, and an active demand
+// already urgent keeps needing grid when delivery since would have put its
+// latest start well on, which one never urgent does not.
+func TestTodaysPlanNeedsGridFromTheLatestStartOfAStandingDemandAndKeepsAnUrgentOne(t *testing.T) {
+	latest := 45 * time.Minute
+	for _, c := range []struct {
+		name string
+		at   time.Duration
+		grid bool
+	}{{"a second before its latest start", latest - time.Second, false}, {"exactly at its latest start", latest, true}, {"a second after", latest + time.Second, true}} {
+		d, _, _ := todayAt(t, t0.Add(c.at), eveningFrom("09:00", "8.28"), "by evening")
+		if d.NeedsGrid != c.grid || !d.RunFrom.Equal(t0.Add(c.at)) {
+			t.Errorf("%s: needs grid %v running from %s, want %v from now", c.name, d.NeedsGrid, d.RunFrom, c.grid)
+		}
+		if !c.grid && !d.GridFrom.Equal(t0.Add(latest)) {
+			t.Errorf("%s: grid from %s, want its latest start %s", c.name, d.GridFrom, t0.Add(latest))
+		}
+	}
+	for _, c := range []struct {
+		name string
+		from string
+		run  time.Duration
+		grid bool
+	}{{"a window beginning a minute before the latest start", "11:44", 44 * time.Minute, false},
+		{"a window beginning at the latest start", "11:45", 45 * time.Minute, true},
+		{"a window beginning after it", "12:30", 90 * time.Minute, true}} {
+		d, _, _ := todayAt(t, t0, eveningFrom(c.from, "8.28"), "by evening")
+		if d.State != loop.TodayUpcoming || d.NeedsGrid != c.grid || !d.RunFrom.Equal(t0.Add(c.run)) {
+			t.Errorf("%s: %v needs grid %v from %s, want upcoming, %v from %s", c.name, d.State, d.NeedsGrid, d.RunFrom, c.grid, t0.Add(c.run))
+		}
+	}
+
+	// Delivery of 7 kWh leaves 1.28 kWh, whose latest start is hours later.
+	// Urgent at 11:46 before that delivery, the demand stays urgent; with the
+	// delivery before it, it never was.
+	run := func(deliverAt time.Duration) loop.TodayDemand {
+		r, v := progressRig(t, t0, t.TempDir(), eveningFrom("09:00", "8.28"))
+		r.loop.Start()
+		defer r.loop.Stop()
+		stop := r.meter(time.Second)
+		defer stop()
+		registerAt(r, 0)
+		r.clock.Advance(deliverAt)
+		registerAt(r, 7000)
+		r.clock.Advance(46*time.Minute - deliverAt)
+		return v.last().Today[0]
+	}
+	if d := run(46*time.Minute - 10*time.Second); !d.NeedsGrid || d.State != loop.TodayActive {
+		t.Errorf("already urgent: %+v, want it to keep needing grid after delivery", d)
+	}
+	if d := run(time.Minute); d.NeedsGrid || d.State != loop.TodayActive {
+		t.Errorf("never urgent: %+v, want no grid needed with its target nearly reached", d)
+	}
+}
