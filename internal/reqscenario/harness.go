@@ -71,6 +71,7 @@
 //	Rig.Progress()/Progresses()  the demand the load serves as a decision showed it (target, delivered, deadline, latest start, urgent, overdue)
 //	Rig.Outcomes()           the load's ended deadline occurrences, met or missed
 //	Rig.RequestTarget(wh, by) a one-off target with a deadline, through the loop's request path
+//	Load.RequestTarget(wh, by) the second load's one-off target, through the loop's request path
 //	Rig.RequestForcedFor(w, d) a one-off forced run at w for d, through the loop's request path
 //	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
 //	Setup.CautiousRateW      the load's cautious rate as the installation states it
