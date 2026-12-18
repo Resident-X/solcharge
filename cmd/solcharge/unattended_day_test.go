@@ -103,6 +103,10 @@ type dayStretch struct {
 	d            time.Duration
 	solar, house float64
 	stale        bool
+	// down drops the load's link at the stretch's start and keeps it down
+	// until a stretch that is not down brings it back (the load is dialled
+	// again).
+	down bool
 }
 
 const dayMin = time.Minute
@@ -193,6 +197,33 @@ var dayStart = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 type daySpec struct {
 	scale  int
 	tuning string
+	// script, policy and demands, where set, replace the shared day's: the
+	// stretches as written, the standing policy the file carries and the
+	// deadline demands the verdict reads.
+	script  []dayStretch
+	policy  func(daySpec) string
+	demands func(daySpec) []scn.Demand
+}
+
+func (d daySpec) script0() []dayStretch {
+	if d.script != nil {
+		return d.script
+	}
+	return dayStretches
+}
+
+func (d daySpec) standingPolicy() string {
+	if d.policy != nil {
+		return d.policy(d)
+	}
+	return dayPolicy(d)
+}
+
+func (d daySpec) deadlineDemands() []scn.Demand {
+	if d.demands != nil {
+		return d.demands(d)
+	}
+	return dayDemands(d)
 }
 
 func (d daySpec) clock(minute int) string {
@@ -203,7 +234,7 @@ func (d daySpec) clock(minute int) string {
 func (d daySpec) seconds(minute int) int { return 12*3600 + minute*d.scale*60 }
 
 func (d daySpec) stretches() []dayStretch {
-	out := append([]dayStretch(nil), dayStretches...)
+	out := append([]dayStretch(nil), d.script0()...)
 	for i := range out {
 		out[i].d *= time.Duration(d.scale)
 	}
@@ -232,7 +263,7 @@ func playUnattendedDay(t *testing.T, spec daySpec) *unattendedPlay {
 			// limit is lifted: the day's guaranteed draws import.
 			cfg = strings.Replace(cfg, "\nloads:\n", "\nprofiles:\n  heater: heater.yaml\nloads:\n"+dayHeaterLoad, 1)
 			cfg = strings.Replace(cfg, "  import_limit_w: 500\n", "  import_limit_w: 0\n", 1)
-			return cfg + "\n" + dayPolicy(spec)
+			return cfg + "\n" + spec.standingPolicy()
 		}})
 	r.pubOn = true
 	r.step = time.Second
@@ -247,12 +278,17 @@ func playUnattendedDay(t *testing.T, spec daySpec) *unattendedPlay {
 	first := r.dir
 	code, log, tap := r.control(func() {
 		p.snaps["start"] = readLedgerIfAny(first)
+		linkIsDown := false
 		for _, s := range spec.stretches() {
 			p.begins[s.name] = r.vclk.Now()
 			solar, house := s.solar, s.house
 			r.solar = func(time.Time) float64 { return solar }
 			r.house = func(time.Time) float64 { return house }
 			r.pubOn = !s.stale
+			if s.down != linkIsDown {
+				linkDown(s.down)(r)
+				linkIsDown = s.down
+			}
 			for done := time.Duration(0); done < s.d; {
 				step := min(r.step, s.d-done)
 				done += step
@@ -348,9 +384,10 @@ type dayWindow struct {
 
 func (p *unattendedPlay) window(name string) dayWindow {
 	prev := "start"
-	for i, s := range dayStretches {
+	script := p.spec.script0()
+	for i, s := range script {
 		if s.name == name && i > 0 {
-			prev = dayStretches[i-1].name
+			prev = script[i-1].name
 		}
 	}
 	w := dayWindow{name: name, prev: prev, this: name, from: p.snaps[prev], to: p.snaps[name]}
@@ -458,7 +495,7 @@ func (p *unattendedPlay) trace(t *testing.T) scenariorun.MultiTrace {
 // observe is the day as the benchmark's verdict reads it, built while the
 // program's state directory is still there.
 func (p *unattendedPlay) observe() scenariorun.MultiTrace {
-	o := scenariorun.ObservedDay{ID: "unattended-day", Start: p.start, Interval: p.r.step, Demands: dayDemands(p.spec),
+	o := scenariorun.ObservedDay{ID: "unattended-day", Start: p.start, Interval: p.r.step, Demands: p.spec.deadlineDemands(),
 		Available: map[string][]bool{}, DrawW: map[string][]float64{}, StateDir: p.r.dir}
 	for _, s := range p.samples {
 		if s.at.Before(p.start) {

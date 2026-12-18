@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T23:52:35.581251Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/unattended_lostlink_test.go::TestLostLinkUnderAGuaranteeHeldThroughoutIsIntendedUpToIt,TestLostLinkWhereTheGuaranteeLapsesInsideTheGapIsIntendedOnlyWhileInForce,TestLostLinkWhereTheGuaranteeLapsesAtTheSettlingDecisionIsCreditedInFull
+  artifact_version: 9622f5fbe49d6c9e52759bfea0fc276676c2ce5d
+attested_by: crun-ef353a399a79d884
+links:
+  - target: SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION.C2
+    type: satisfies
