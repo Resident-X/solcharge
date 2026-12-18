@@ -1,0 +1,12 @@
+id: SOL-HA-ALERTS.C3
+type: criterion
+title: Cleared alerts stay readable in a bounded history
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Cleared alerts remain readable in the home-automation view with when each was raised and cleared, in a history bounded by the configured length, newest first, the oldest dropped when the bound is reached. Positive: an alert raised and cleared shows both times. Boundary: a history at its bound drops exactly the oldest entry when one more clears. Not in scope: keeping the history across a restart of the system.
+links:
+  - target: SOL-HA-ALERTS
+    type: criterion-of

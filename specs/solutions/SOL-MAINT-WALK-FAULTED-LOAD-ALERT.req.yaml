@@ -21,5 +21,5 @@ links:
     type: justified-by
   - target: JRN-CONFIGURE-SITE-001.C3
     type: targets
-  - target: TSK-HOME-AUTOMATION
+  - target: SOL-HA-ALERTS
     type: depends-on

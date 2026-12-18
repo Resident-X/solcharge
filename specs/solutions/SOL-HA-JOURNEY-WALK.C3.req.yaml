@@ -1,0 +1,12 @@
+id: SOL-HA-JOURNEY-WALK.C3
+type: criterion
+title: Ordering, grouping and weighting demands from the home-automation contract changes the allocation without a restart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Within the walk the owner reorders two demands, puts demands of the two loads into one share group, weights one member, and sends an invalid grouping. The allocation follows each accepted change from the next decision without a restart (the higher-ranked demand served first; spare surplus split equally, then by weight), and the invalid grouping is refused with each problem named and changes nothing. Out of scope: any new allocation behaviour.
+links:
+  - target: SOL-HA-JOURNEY-WALK
+    type: criterion-of

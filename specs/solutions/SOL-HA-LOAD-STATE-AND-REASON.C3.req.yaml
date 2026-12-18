@@ -1,0 +1,12 @@
+id: SOL-HA-LOAD-STATE-AND-REASON.C3
+type: criterion
+title: A load held back for the battery names the battery
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On a site with a declared battery, while a load is held back because the battery is covering the site's draw (its demand may not draw from the battery, per the standing policy), its shown reason names the battery in plain words, and stops naming it at the decision where the battery stops discharging or the load is no longer held for it. Near-miss: a load held for want of sustained surplus on a battery site whose battery is not discharging does not name the battery. Boundary: the battery is named from the first decision at which the hold applies. Out of scope: how the battery setting is set in the standing policy, and the battery's own rank.
+links:
+  - target: SOL-HA-LOAD-STATE-AND-REASON
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-HA-ALERTS.C4
+type: criterion
+title: Alerts extend the existing view and are documented in the contract
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Alerts are delivered through the existing home-automation publisher and the loop's existing condition tracking, announced by MQTT discovery on the site device and each load's device, published without holding up control and recovered as every other entity is; no second publishing path is added. A whole-program run against simulated devices over a test broker shows an alert raised, cleared and kept in the history. The MQTT contract document lists the alert entities, topics, payloads and the configured alert time and history length, with no reference to the source tree. Out of scope: a dashboard or card that lays alerts out.
+links:
+  - target: SOL-HA-ALERTS
+    type: criterion-of

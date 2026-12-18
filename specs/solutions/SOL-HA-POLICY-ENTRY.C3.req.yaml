@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C3
+type: criterion
+title: An accepted policy survives a restart and replaces the file's starting policy
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After an accepted policy change and a restart of the program, the changed policy is in force and is the one published back, not the installation configuration's standing-policy section. A state file without a kept policy starts from the file's section. A kept policy that no longer fits the installation configuration (for example a load removed from it) is not used: the program starts from the file's section and reports why. Out of scope: migrating a kept policy across a change of its shape.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of

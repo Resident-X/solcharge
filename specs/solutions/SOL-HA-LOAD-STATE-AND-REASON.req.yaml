@@ -1,0 +1,58 @@
+id: SOL-HA-LOAD-STATE-AND-REASON
+type: deliverable
+category: solution
+title: Each load's home-automation device shows its state, its draw and, in plain words, the constraint behind the current choice, including a battery hold
+status: active
+version: 1
+text: |-
+  Every controlled load's device in the home-automation view shows the load's state (reached and idle told apart from faulted) and, in plain words, the binding constraint behind its current command, naming the site battery whenever the battery holds it back.
+links:
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C3
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C4
+    type: targets
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEC-BATTERY-DRAW-PER-DEMAND
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: DEF-SITE-BATTERY
+    type: uses-term
+  - target: DEF-DEVICE-PROTECTION
+    type: uses-term
+design_question_answers:
+  - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C2
+    class: new-condition
+  - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C1
+    class: whole-set
+  - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C1
+    class: served-statement
+  - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C4
+    class: existing-capability
+  - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C1
+    class: consumer-intent
+  - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C4
+    class: consumer-self-sufficiency
+interfaces:
+  - the home-automation MQTT discovery contract
+  - the decision core's binding constraints (internal/core Binding)
+  - the loop's observation of each decision
+locus:
+  - marking: existing
+    ref: home-automation view publisher (internal/ha)
+  - marking: existing
+    ref: the decision observation handed to the view (internal/loop Observation, LoadView)
+  - marking: existing
+    ref: MQTT contract document (docs/MQTT.md)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-HOME-AUTOMATION-R1
+  target: TSK-HOME-AUTOMATION

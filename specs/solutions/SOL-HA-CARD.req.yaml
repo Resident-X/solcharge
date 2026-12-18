@@ -1,0 +1,43 @@
+id: SOL-HA-CARD
+type: deliverable
+category: solution
+title: The released no-build card lays out the site and every load and puts each role's common actions close at hand
+status: active
+version: 1
+text: |
+  The shipped home-automation view: one dependency-free card with no build step (DEC-HA-CARD-AND-ANSWERED-COMMANDS), released with the artefact. It reads only what the system announces by discovery and acts only by publishing the system's commands. It lays out the site (measurements, surplus, alerts and their history, the standing policy and today's plan) and each load (state, reason, demand, progress, expected completion, energy and sessions), and puts each role's common actions close to where that role looks: on a load, a session target with deadline, a forced run, a stop and withdrawing a request; on the site, the policy editor with its ordered list, share groups and weights. Every action shows its preview before it is confirmed and then its answer. The release gains the card and its installation steps beside the setup documentation.
+
+  Scope boundary: the card, its packaging in the release and its documentation. It adds no entity, command or answer of its own: anything it needs that the contract lacks is a defect in the slice that owns that part of the contract.
+links:
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: TSK-HOME-AUTOMATION.C2
+    type: derives-from
+  - target: OBL-USABILITY-001.C2
+    type: targets
+  - target: OBL-USABILITY-001.C6
+    type: targets
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
+    type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEC-RELEASE-ON-DEMAND-FROM-MAIN
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-HA-LOAD-STATE-AND-REASON
+    type: depends-on
+  - target: SOL-HA-LOAD-PROGRESS
+    type: depends-on
+  - target: SOL-HA-ALERTS
+    type: depends-on
+  - target: SOL-HA-REQUEST-ENTRY
+    type: depends-on
+  - target: SOL-HA-POLICY-ENTRY
+    type: depends-on
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: depends-on

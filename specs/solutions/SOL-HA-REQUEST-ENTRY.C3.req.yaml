@@ -1,0 +1,12 @@
+id: SOL-HA-REQUEST-ENTRY.C3
+type: criterion
+title: The answer is visible within the configured answer time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The answer to every request, accepted or refused, is published within the configured answer time of the request reaching the program, including while the broker is slow, without holding up control. Positive: an answer within the time; boundary: an answer at exactly the configured time meets it; near-miss: a test that holds the answer back past the time fails. Out of scope: how quickly the decision acts on an accepted request, which the request rules already prove.
+links:
+  - target: SOL-HA-REQUEST-ENTRY
+    type: criterion-of

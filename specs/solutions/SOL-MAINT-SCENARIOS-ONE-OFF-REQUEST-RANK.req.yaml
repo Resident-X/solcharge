@@ -29,7 +29,7 @@ links:
     type: justified-by
   - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
     type: justified-by
-  - target: TSK-HOME-AUTOMATION
-    type: depends-on
   - target: SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT
+    type: depends-on
+  - target: SOL-HA-REQUEST-ENTRY
     type: depends-on

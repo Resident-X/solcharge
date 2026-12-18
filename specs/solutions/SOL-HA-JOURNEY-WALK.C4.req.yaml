@@ -1,0 +1,12 @@
+id: SOL-HA-JOURNEY-WALK.C4
+type: criterion
+title: Both roles complete their journeys from a home-automation instance with the released card
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  A one-off demonstration: in a home-automation instance with the card from a release candidate, against simulated devices, the site owner completes setting the policy (including ordering, a share group and a weight), reviewing energy and seeing an alert, and the household member completes a session target and a forced run, each from the home-automation system alone, with no command line and no file edited. Recorded with the steps taken and what was shown at each success outcome. Out of scope: a real device, a real site and the release acceptance walk of every journey on the released artefact.
+links:
+  - target: SOL-HA-JOURNEY-WALK
+    type: criterion-of

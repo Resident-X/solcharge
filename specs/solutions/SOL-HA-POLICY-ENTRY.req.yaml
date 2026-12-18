@@ -1,0 +1,49 @@
+id: SOL-HA-POLICY-ENTRY
+type: deliverable
+category: solution
+title: The owner changes the whole standing policy, its order, share groups and weights included, from the home-automation system without a restart
+status: active
+version: 1
+text: |
+  The site owner changes the standing policy at run time from the home-automation system. A policy change is one command on the site's policy command topic carrying the whole policy (DEC-HA-CARD-AND-ANSWERED-COMMANDS): the standing demands with their targets, deadlines, windows, schedules and grid allowances, the scheduled forced runs and what each load allows (forced runs and their power, stop requests), the battery setting of every demand entitled to grid draw on a battery site, the peak-import cap and battery threshold, and the priority list with its share groups and weights (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). It is checked by the same checker as the installation configuration's standing-policy section and bounded by the installation's hard limits. An accepted policy takes effect at the next decision without a restart, is kept in the state file and used in place of the file's section across restarts (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET, DEC-STATE-IN-ONE-ATOMIC-FILE), and is published back whole. A refused policy leaves the previous one in force and is answered with every problem named. It shares the answer topic and the ignore rules for retained and pre-start commands with the one-off request entry.
+
+  Scope boundary: receiving, checking, applying, keeping and publishing the policy. Not the presentation of the policy and today's plan, nor previews, nor the card's editor.
+links:
+  - target: TSK-HOME-AUTOMATION.C2
+    type: derives-from
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C5
+    type: targets
+  - target: JRN-SET-POLICY-001.C1
+    type: targets
+  - target: JRN-SET-POLICY-001.C2
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C2
+    type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
+    type: justified-by
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+  - target: DEC-BATTERY-DRAW-PER-DEMAND
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-HA-REQUEST-ENTRY
+    type: depends-on
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: targets
+  - target: OBL-SAFETY-001.C14
+    type: targets

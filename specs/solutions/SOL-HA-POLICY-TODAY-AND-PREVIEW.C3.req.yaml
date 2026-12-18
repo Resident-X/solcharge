@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-TODAY-AND-PREVIEW.C3
+type: criterion
+title: A deadline demand is shown with what happens if its deadline is missed
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  Wherever a deadline demand is presented or previewed, the presentation says in plain words that a demand still short of its target at its deadline keeps drawing, from the grid if needed, until its target is reached or its window or session ends. A one-off demonstration on the published view against simulated devices. Out of scope: changing what happens at a missed deadline.
+links:
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: criterion-of
