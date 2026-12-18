@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T07:24:50.077048Z"
+artifact:
+  kind: external
+  references:
+    - internal/ocpp/suspended_test.go::TestSuspendedVehicleIsSatisfiedByTheConfiguredTolerance,TestSuspendedVehicleIsSatisfiedOnlyWhilePowerIsOnOffer,TestSuspendedVehicleIsNotSatisfiedOnUnreliableOrOtherStates,TestSuspendedVehicleIsIdleNotNotResponding,TestSuspendedVehicleIsSatisfiedAtTheResponseTimeBoundary,TestSuspendedVehicleIsSatisfiedOnlyWhileItsDrawIsFresh,TestSuspendedVehicleIsNotSatisfiedWithoutWhatItRestsOn
+    - internal/core/lost_test.go::TestSatisfiedLoadThatHasLeftIsNotResumed
+  artifact_version: d8529e4910916db403e6fb88b57f22d15a881353
+attested_by: crun-b163829da56962b6
+links:
+  - target: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE.C1
+    type: satisfies
