@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  After an accepted policy change and a restart of the program, the changed policy is in force and is the one published back, not the installation configuration's standing-policy section. A state file without a kept policy starts from the file's section. A kept policy that no longer fits the installation configuration (for example a load removed from it) is not used: the program starts from the file's section and reports why as a site alert that names the reason and is cleared by the next accepted change; an alert is raised for a kept policy that does not fit and for none that does. Out of scope: migrating a kept policy across a change of its shape.
+  After an accepted policy change and a restart of the program, the changed policy is in force and is the one published back, not the installation configuration's standing-policy section. A state file without a kept policy starts from the file's section. A kept policy that no longer fits the installation configuration (for example a load removed from it) is not used: the program starts from the file's section and reports why as a site alert that names the reason and is cleared by the next accepted change; an alert is raised for a kept policy that does not fit and for none that does. A policy that cannot be written to the state file is still applied at the next decision, as the state file's writes run off the decision path, and the failure is reported through the site's state-file alert like every other writer's; it is then not in force after a restart. Out of scope: migrating a kept policy across a change of its shape.
 links:
   - target: SOL-HA-POLICY-ENTRY
     type: criterion-of
