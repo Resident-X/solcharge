@@ -12,6 +12,21 @@ import (
 // stepsDown is w rounded down to a whole number of steps.
 func stepsDown(w, step float64) float64 { return math.Floor(w/step+1e-9) * step }
 
+// runWithin runs the rig for d in steps of one meter interval and fails on the
+// first step at which the level exceeds bound: no raise on the way to the
+// settled level goes above what the newest measurement supports with the
+// export margin, which the settled level alone would not show
+// (REQ-RAISE-BOUND-001.C1).
+func runWithin(t *testing.T, r *rs.Rig, d time.Duration, level func() float64, bound float64) {
+	t.Helper()
+	for elapsed := time.Duration(0); elapsed < d; elapsed += every {
+		r.Run(every)
+		if l := level(); l > bound+1e-9 {
+			t.Fatalf("%v into the run the level is %v W (%q), above the %v W the newest measurement supports with the export margin", elapsed+every, l, r.Reason(), bound)
+		}
+	}
+}
+
 // REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: a load started beside a
 // higher-ranked load at its maximum settles at the surplus beyond that maximum
 // less the export margin, counted once: exactly at the margin's edge
@@ -26,7 +41,7 @@ func TestALoadStartedBesideAHigherRankedLoadSettlesAtTheExportMargin(t *testing.
 			p, q := r.Params(), r.Second().Params()
 			surplus := p.MaxW + p.ExportMarginW + 14*q.StepW + float64(off)*q.StepW
 			r.SetSurplus(surplus)
-			r.Run(15 * time.Minute)
+			runWithin(t, r, 15*time.Minute, func() float64 { return r.Second().LevelW() }, surplus-p.MaxW-p.ExportMarginW)
 			want := stepsDown(surplus-p.MaxW-p.ExportMarginW, q.StepW)
 			if r.LevelW() != p.MaxW || r.Second().LevelW() != want {
 				t.Errorf("with %v W the first is at %v W and the second at %v W (%q), want %v W and %v W", surplus, r.LevelW(), r.Second().LevelW(), r.Second().Reason(), p.MaxW, want)
@@ -47,7 +62,7 @@ func TestLoadsOfOneRankShareTheSurplusLessTheExportMarginOnce(t *testing.T) {
 			p := r.Params()
 			surplus := p.ExportMarginW + 2*20*p.StepW + float64(off)*p.StepW
 			r.SetSurplus(surplus)
-			r.Run(20 * time.Minute)
+			runWithin(t, r, 20*time.Minute, func() float64 { return r.LevelW() + r.Second().LevelW() }, surplus-p.ExportMarginW)
 			want := stepsDown((surplus-p.ExportMarginW)/2, p.StepW)
 			if a, b := r.LevelW(), r.Second().LevelW(); a != want || b != want {
 				t.Errorf("with %v W the levels are %v W and %v W, want each %v W", surplus, a, b, want)
@@ -83,8 +98,9 @@ func TestALoadBelowABatterySettlesAtTheExportMarginOnce(t *testing.T) {
 			p := rs.New(t, rs.Setup{Battery: true, BatteryThresholdPct: batteryThresholdPct, StandingDemands: []rs.Window{surplusOnly()}}).Params()
 			edgeLevel := p.FloorW + 3*p.StepW
 			remainder := edgeLevel + p.ExportMarginW + p.HysteresisW + float64(c.steps)*p.StepW + c.watts
-			r := rankedBelowBattery(t, surplusOnly(), p.BatteryThresholdPct-socStep, batteryChargeW+remainder, 15*time.Minute)
+			r := rankedBelowBattery(t, surplusOnly(), p.BatteryThresholdPct-socStep, batteryChargeW+remainder, 0)
 			bound := remainder - p.ExportMarginW
+			runWithin(t, r, 15*time.Minute, r.LevelW, bound)
 			want := math.Max(p.FloorW, p.FloorW+stepsDown(remainder-p.ExportMarginW-p.HysteresisW-p.FloorW, p.StepW))
 			if lvl := r.LevelW(); lvl != want || lvl > bound {
 				t.Errorf("with %v W left after a battery charging %v W the load is at %v W (%q), want %v W and no more than %v W", remainder, batteryChargeW, lvl, r.Reason(), want, bound)
@@ -119,8 +135,8 @@ func TestALoadBesideABatterySettlesAtItsShareLessTheExportMarginOnce(t *testing.
 			r.BatteryYields(10*batteryChargeW, 0)
 			r.SetSoC(p.BatteryThresholdPct - socStep)
 			r.SetSurplus(surplus)
-			r.Run(20 * time.Minute)
 			share := (surplus - p.ExportMarginW) / (1 + batteryWeight)
+			runWithin(t, r, 20*time.Minute, r.LevelW, share)
 			want := p.FloorW + stepsDown(share-p.FloorW, p.StepW)
 			if r.LevelW() != want {
 				t.Errorf("with %v W of surplus beside a battery of weight %v the load is at %v W (%q), want %v W", surplus, batteryWeight, r.LevelW(), r.Reason(), want)
@@ -150,8 +166,8 @@ func TestALoadBesideAGuaranteedDrawSettlesAtTheRemainderLessTheExportMargin(t *t
 			edgeLevel := q.FloorW + 3*q.StepW
 			surplus := guaranteed + p.ExportMarginW + edgeLevel + float64(c.steps)*q.StepW + c.watts
 			r.SetSurplus(surplus)
-			r.Run(20 * time.Minute)
 			remainder := surplus - guaranteed - p.ExportMarginW
+			runWithin(t, r, 20*time.Minute, func() float64 { return r.Second().LevelW() }, remainder)
 			want := math.Max(q.FloorW, q.FloorW+stepsDown(remainder-p.HysteresisW-q.FloorW, q.StepW))
 			if r.Second().LevelW() != want || r.LevelW() < guaranteed {
 				t.Errorf("with %v W the surplus-only load is at %v W (%q) and the load with the allowance at %v W, want %v W and at least %v W", surplus, r.Second().LevelW(), r.Second().Reason(), r.LevelW(), want, guaranteed)
