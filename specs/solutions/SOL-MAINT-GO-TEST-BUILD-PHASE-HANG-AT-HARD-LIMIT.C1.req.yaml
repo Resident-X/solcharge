@@ -1,0 +1,16 @@
+id: SOL-MAINT-GO-TEST-BUILD-PHASE-HANG-AT-HARD-LIMIT.C1
+type: criterion
+title: A test run's build phase that hangs is stopped and named at the hard time limit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the checks tool run against a throwaway module, with the compile-only pass of the test binaries given a command that never finishes and a configured hard time limit:
+  - The round and the full run each stop the pass at the limit and fail naming it as a failed check, not as a time warning, before any test runs (positive).
+  - A pass that finishes just under the limit passes and the tests then run (near-miss).
+  - A pass given a zero or missing limit is refused before any check runs, as for the other non-test checks (boundary).
+  Out of scope: the test binaries' own limit.
+links:
+  - target: SOL-MAINT-GO-TEST-BUILD-PHASE-HANG-AT-HARD-LIMIT
+    type: criterion-of

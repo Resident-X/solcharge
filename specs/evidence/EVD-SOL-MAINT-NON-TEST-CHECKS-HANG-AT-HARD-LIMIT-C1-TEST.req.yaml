@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T00:15:29.251484Z"
+artifact:
+  kind: external
+  references:
+    - internal/tools/checks/bounded_test.go::TestBoundedRunStopsAHangWithItsChildren,TestBoundedOutputReturnsWhenAChildHoldsThePipe,TestBoundedRunStopsOnInterrupt
+    - internal/tools/checks/checks_test.go::TestChecksRefuseAMissingTuningFlag,TestCheckTimeoutFlagBoundary
+    - internal/tools/checks/e2e_test.go::TestChecksStopAHungCompileCheck,TestChecksNameAHungModuleRead,TestChecksStopOnInterrupt,TestChecksNameAHungFetchOfMain
+  artifact_version: 36e8564dd557162ff2d666e5632a04d35ce39b69
+attested_by: crun-11202e9d0ea3dce5
+links:
+  - target: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT.C1
+    type: satisfies

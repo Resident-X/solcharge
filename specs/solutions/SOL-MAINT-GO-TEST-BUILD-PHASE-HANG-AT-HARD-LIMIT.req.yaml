@@ -1,0 +1,27 @@
+id: SOL-MAINT-GO-TEST-BUILD-PHASE-HANG-AT-HARD-LIMIT
+type: deliverable
+category: solution
+title: A hung build of the test binaries fails by name at the configured hard time limit
+status: active
+version: 1
+text: |
+  Restores PER-MAINTAINER-001.C5 ("a check that hangs fails within the configured hard time limit") for the part of a test run that comes before any test binary starts. The test limit counts from a binary's start, and the non-test hard time limit bounds the vet, build and lint commands, so a `go test` that hangs while loading modules, compiling or linking the test binaries is stopped by nothing but the CI job's own limit and ends as a timed-out job that names no check. Found by the attestation of C5 after the non-test checks' hard time limit was built: with a fake `go` that sleeps on `test`, a round with a short non-test limit waited out the whole sleep.
+
+  Approach: the round and the full run first build every test binary without running a test (a compile-only pass over the same packages the tests run) as one more non-test check, under the same configured hard time limit, run through the same bounded runner and failing by name like the vet and build. The test run that follows then finds the binaries built, so its time before a binary starts is the toolchain's cache lookup, and the test limit bounds everything after. No new flag and no new limit: the existing non-test hard time limit and the guard that holds it below the job limits apply unchanged.
+
+  Placement: add the compile-only pass beside the vet and build in the checks tool's compile checks, so it flows through the one bounded runner. Tests drive it with the fake slow `go` in the existing throwaway-module end-to-end test, sleeping on the compile-only invocation.
+
+  Out of scope: the test binaries' own limit, the slow tests' speed, and the job limits themselves.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT
+    type: depends-on

@@ -3,15 +3,15 @@ type: deliverable
 category: solution
 title: A hung vet, build or lint check fails by name at the configured hard time limit
 status: active
-version: 1
+version: 3
 text: |
-  Restores PER-MAINTAINER-001.C5 ("a check that hangs fails within the configured hard time limit") for the checks that are not tests. The hard time limit today bounds only the test binaries: a hung vet, build or lint step is stopped by nothing but the CI job's own limit, and the run ends as a timed-out job that names no check. Per DEC-BUILD-TIME-REPORTED-NOT-JUDGED, a check that hangs fails and is named, on every runner and for the daily full run.
+  Restores PER-MAINTAINER-001.C5 ("a check that hangs fails within the configured hard time limit") for the checks that are not tests. The hard time limit today bounds only the test binaries: a hung vet, build or lint step, or the lint run's fetch of origin/main, is stopped by nothing but the CI job's own limit, and the run ends as a timed-out job that names no check. Per DEC-BUILD-TIME-REPORTED-NOT-JUDGED, a check that hangs fails and is named, on every runner and for the daily full run.
 
-  Approach: the checks tool runs each non-test check (the vet and compile checks, the build, the lint run) under a configured hard time limit, passed as a required flag with no default as the test limit is, and configured in the Taskfile next to it. A check still running at the limit is stopped and the round or full run fails, naming the check. The guard that holds the full run's test limit below the daily job limit also holds this limit below the job limits of the workflows that run the round and the full run. The value is a tuning value, sized from the checks' measured times and settled when the solution is built; the limit is called the hard time limit, never the hard limit.
+  Approach: the checks tool runs every command the round and the full run start, except the test binaries (which keep their own limit), under one configured hard time limit: the vet and compile checks, the build, the lint run including its fetch of origin/main (the one network fetch the checks tool makes), and the module and version reads. The limit is passed as a required flag with no default, as the test limit is, from one Taskfile variable next to it; a missing or zero value is refused with the usage exit before any check runs. A command still running at the limit is stopped together with every process it started (its whole process group, so a surviving child holding the output cannot block the stop), and the run fails with a failure line naming the check and the limit, recorded through the same failure path as any other check so the run summary and the daily verdict carry it by name. An interrupt or a cancelled job stops the group the same way. The guard that holds the full run's test limit below the daily job limit becomes one table that also holds this limit below the job limit of each workflow job that runs the round or the full run, keeping its bypass checks. The value is a tuning value, sized from the checks' measured times with wide margin and settled when the solution is built; the limit is called the hard time limit, never the hard limit.
 
-  Placement: extend the checks tool's one command runner, so every non-test check flows through the same limit instead of each applying its own. Tests drive it with a fake slow command in the existing throwaway-module end-to-end test and unit tests on the flags, as the test limit's are.
+  Placement: one bounded command runner in the checks tool that every non-test command flows through, replacing the separate runner the linter has, so no check applies its own limit. The existing runners are extended and merged, not duplicated. Tests drive it with a fake slow `go` first on the path in the existing throwaway-module end-to-end test (the linter is pinned and cannot be faked), a fast unit test that a stopped command's child process is gone, and unit tests on the flags, as the test limit's are. Existing callers of the checks tool in tests pass the new required flag.
 
-  Out of scope: the test binaries' limit, the slow tests' speed, and the job limits themselves.
+  Out of scope: the test binaries' limit, the slow tests' speed, the job limits themselves, the linter download task and the darwin vet and build step, which run outside the checks tool, and the sum of checks and tests together against a job limit (each command is given the full limit, so the limit is sized for the slowest single command and the guard compares it with the job limit only; the second criterion judges the per-command limit against each job limit).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 3cd0043720b1d3befd4491c02170b2f38505bae69d3b1e67f1c1ecb7f016e94d
+  gating_profile: ""

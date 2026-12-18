@@ -3,12 +3,12 @@ type: decision
 category: tactical
 title: Build checks pass or fail on results; time is reported against targets, never judged
 status: active
-version: 1
+version: 2
 decided_by: david
 risk_level: low
 text: |
   A build's checks pass or fail on what the tests and checks find, never on how long they took. Time measured on a shared runner varies with the runner's load, with how many tests run beside each other, and with the times the test cache replays from earlier runs, so a check that judges it fails sound changes and passes on a rerun. Every round reports how long the checks took, the fast suite's time and its slowest tests against their configured targets, marks a time served from the test cache as cached, and names each fast test over the per-test target as a candidate to mark slow, as a warning that does not fail the round. A test or check that hangs still fails: the configured hard time limit stops it and the round reports it as a failure. The targets and the hard limit are tuning values, not nodes. This holds on every runner the checks run on, and for the daily full run.
-rationale: |
+rationale: |-
   ## Context
   The check round judged the per-test, suite and build times against budgets. On the main branch it failed with every test passing: the fast suite measured 34s cold and 43s with cached times replayed, against a 30s budget, while the same suite measured 23s cold on another run. Fixes that tuned the judgement (a rerun alone, cached times not judged per test, a headroom share) each moved the failure elsewhere, and fitting the suite under a share meant cutting cases out of the fast tests. The owner decided on 2026-12-15 that tests must run whole and the checks must be robust to a slow or inconsistent runner.
   ## Trade-offs
@@ -17,6 +17,8 @@ rationale: |
   Additive: judging a time again is a new rule in the round's time report, and the targets stay configured.
   ## Consequences
   The check round's time budgets become reported targets and a configured hard limit stops a hang; the headroom decision and the items that enforced or fitted it are retired. Which tests are slow is decided by a maintainer reading the round's report, not by a red build.
+  ## The guard that holds a limit below the job limits
+  The guard judges reachability, not spellings. Every workflow job is judged as a whole: the steps of the job, the Taskfile tasks they run and those tasks' dependencies and commands are followed to see whether the round or the full run can start, and the configured limit must be strictly below the job limit of every job that reaches them. The one allowed way to start them is the two guarded tasks. A job that starts them any other way (the tool run directly or built then run, a task that wraps them, a local script or action that is not itself scanned) is refused, and so is a job whose path the guard cannot resolve; an unresolvable path is never skipped. A new path then fails the guard instead of passing it unseen.
 options_considered:
   - option: Judge only results; report times against configured targets; stop a hang at a configured hard limit
     reason_rejected: ""

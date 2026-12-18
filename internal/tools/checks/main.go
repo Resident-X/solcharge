@@ -3,8 +3,8 @@
 // which it takes as required flags with no defaults of its own; CI runs the
 // same tasks.
 //
-//	checks round -build-target <duration> -suite-target <duration> -test-target <duration> -test-timeout <duration>
-//	checks full -test-timeout <duration>
+//	checks round -build-target <duration> -suite-target <duration> -test-target <duration> -test-timeout <duration> -check-timeout <duration>
+//	checks full -test-timeout <duration> -check-timeout <duration>
 //	checks daily -workflow <workflow file>
 //	checks release -workflow <workflow file> -step patch|minor|major -notes <file>
 //	checks repo-settings apply -confirm <owner/name> -recency <duration>
@@ -31,8 +31,11 @@
 // test's original time, so it is measured the same warm or cold) and its
 // slowest tests against their targets, marks a time from the test cache, and
 // names each fast test over the per-test target as a candidate to mark slow.
-// A test still running at the hard time limit is stopped and fails the round,
-// named as a failure.
+// A test still running at the hard time limit (-test-timeout) is stopped and
+// fails the round, named as a failure; so is every other command the round
+// starts (vet, the linter and its fetch of the main branch's ref, the build)
+// at its own hard time limit (-check-timeout), stopped with every process it
+// started.
 //
 // full runs the same compile checks and static-analysis gate, and every test, slow ones included, with
 // the cache's results never reused (-count=1), so anything the cache would
@@ -48,15 +51,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -73,9 +79,12 @@ type Targets struct {
 	Suite time.Duration
 	// Test is the time one fast test aims to take.
 	Test time.Duration
-	// Timeout is the hard limit: a test binary still running at it is
+	// Timeout is the hard time limit: a test binary still running at it is
 	// stopped and the round fails. Unlike the targets, it is judged.
 	Timeout time.Duration
+	// CheckTimeout is the hard time limit of each non-test command: one still
+	// running at it is stopped and the round fails.
+	CheckTimeout time.Duration
 }
 
 // run dispatches one check; a missing or invalid tuning flag refuses to run
@@ -92,14 +101,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			sayln(stderr, "checks round:", err)
 			return 2
 		}
-		return round(stdout, t)
+		ctx, stop := interruptContext()
+		defer stop()
+		return round(stdout, limited{ctx, t.CheckTimeout}, t)
 	case "full":
-		limit, err := fullFlags(args[1:], stderr)
+		limit, checkLimit, err := fullFlags(args[1:], stderr)
 		if err != nil {
 			sayln(stderr, "checks full:", err)
 			return 2
 		}
-		return full(stdout, limit)
+		ctx, stop := interruptContext()
+		defer stop()
+		return full(stdout, limited{ctx, checkLimit}, limit)
 	case "daily":
 		workflow, err := dailyFlags(args[1:], stderr)
 		if err != nil {
@@ -146,7 +159,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// roundFlags reads the round's targets and hard limit, each required and
+// interruptContext is cancelled by the first interrupt or termination signal,
+// which stops the run's commands and the run; the default handling is restored
+// at once, so a second signal ends the process outright.
+func interruptContext() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	return ctx, stop
+}
+
+// roundFlags reads the round's targets and hard time limits, each required and
 // above zero.
 func roundFlags(args []string, stderr io.Writer) (Targets, error) {
 	fs := flag.NewFlagSet("round", flag.ContinueOnError)
@@ -155,17 +180,18 @@ func roundFlags(args []string, stderr io.Writer) (Targets, error) {
 	fs.DurationVar(&t.Build, "build-target", 0, "the time the checks aim to take by the wall clock (required)")
 	fs.DurationVar(&t.Suite, "suite-target", 0, "the time the fast suite's top-level tests aim to take together (required)")
 	fs.DurationVar(&t.Test, "test-target", 0, "the time one fast test aims to take (required)")
-	fs.DurationVar(&t.Timeout, "test-timeout", 0, "the hard limit a test binary may run before it is stopped and the round fails (required)")
+	fs.DurationVar(&t.Timeout, "test-timeout", 0, "the hard time limit a test binary may run before it is stopped and the round fails (required)")
+	fs.DurationVar(&t.CheckTimeout, "check-timeout", 0, "the hard time limit each non-test command (vet, lint, build) may run before it is stopped and the round fails (required)")
 	if err := fs.Parse(args); err != nil {
 		return t, err
 	}
 	if err := noArgs(fs); err != nil {
 		return t, err
 	}
-	if err := required(fs, "build-target", "suite-target", "test-target", "test-timeout"); err != nil {
+	if err := required(fs, "build-target", "suite-target", "test-target", "test-timeout", "check-timeout"); err != nil {
 		return t, err
 	}
-	for name, d := range map[string]time.Duration{"build-target": t.Build, "suite-target": t.Suite, "test-target": t.Test, "test-timeout": t.Timeout} {
+	for name, d := range map[string]time.Duration{"build-target": t.Build, "suite-target": t.Suite, "test-target": t.Test, "test-timeout": t.Timeout, "check-timeout": t.CheckTimeout} {
 		if d <= 0 {
 			return t, fmt.Errorf("-%s must be above zero, got %s", name, d)
 		}
@@ -173,26 +199,28 @@ func roundFlags(args []string, stderr io.Writer) (Targets, error) {
 	return t, nil
 }
 
-// fullFlags reads the full run's hard time limit, required and above zero;
-// any other flag or argument is refused.
-func fullFlags(args []string, stderr io.Writer) (time.Duration, error) {
+// fullFlags reads the full run's hard time limits, each required and above
+// zero; any other flag or argument is refused.
+func fullFlags(args []string, stderr io.Writer) (testLimit, checkLimit time.Duration, err error) {
 	fs := flag.NewFlagSet("full", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	var limit time.Duration
-	fs.DurationVar(&limit, "test-timeout", 0, "the hard time limit a test binary may run before it is stopped and the full run fails (required)")
+	fs.DurationVar(&testLimit, "test-timeout", 0, "the hard time limit a test binary may run before it is stopped and the full run fails (required)")
+	fs.DurationVar(&checkLimit, "check-timeout", 0, "the hard time limit each non-test command (vet, lint, build) may run before it is stopped and the full run fails (required)")
 	if err := fs.Parse(args); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := noArgs(fs); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	if err := required(fs, "test-timeout"); err != nil {
-		return 0, err
+	if err := required(fs, "test-timeout", "check-timeout"); err != nil {
+		return 0, 0, err
 	}
-	if limit <= 0 {
-		return 0, fmt.Errorf("-test-timeout must be above zero, got %s", limit)
+	for name, d := range map[string]time.Duration{"test-timeout": testLimit, "check-timeout": checkLimit} {
+		if d <= 0 {
+			return 0, 0, fmt.Errorf("-%s must be above zero, got %s", name, d)
+		}
 	}
-	return limit, nil
+	return testLimit, checkLimit, nil
 }
 
 // noArgs refuses arguments left after the flags.
@@ -244,6 +272,8 @@ func sayln(w io.Writer, a ...any) { _, _ = fmt.Fprintln(w, a...) }
 
 func platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
+// gh and runGit below run unbounded: daily, release and repo-settings
+// are outside round and full, whose commands all go through limited.
 func gh(args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("gh", args...)
@@ -256,29 +286,23 @@ func gh(args ...string) (string, error) {
 
 // runGit is the production git runner: it runs git and returns its
 // standard output.
-func runGit(args ...string) (string, error) { return output("git", args...) }
-
-// output runs a command and returns its standard output.
-func output(name string, args ...string) (string, error) {
+func runGit(args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command("git", args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
 }
 
-// step runs one compile check, streaming its output, and returns a failure
-// name when it fails.
-func step(w io.Writer, env []string, name string, args ...string) []string {
+// step runs one compile check under the hard time limit, streaming its
+// output, and returns a failure name when it fails or is stopped.
+func step(w io.Writer, b limited, env []string, name string, args ...string) []string {
 	label := strings.Join(append(append([]string{}, env...), append([]string{name}, args...)...), " ")
 	sayf(w, "== %s\n", label)
-	cmd := exec.Command(name, args...)
-	cmd.Stdout, cmd.Stderr = w, w
-	cmd.Env = append(os.Environ(), env...)
-	if err := cmd.Run(); err != nil {
-		return []string{"(" + label + " failed)"}
+	if err := b.run(label, env, w, w, name, args...); err != nil {
+		return []string{stoppedFailure(label, err)}
 	}
 	return nil
 }
@@ -286,10 +310,16 @@ func step(w io.Writer, env []string, name string, args ...string) []string {
 // compileChecks vets every package, which compiles every test including slow
 // ones, runs the static-analysis gate, and builds the release target
 // statically.
-func compileChecks(w io.Writer) []string {
-	failed := step(w, nil, "go", "vet", "./...")
-	failed = append(failed, lint(w)...)
-	return append(failed, step(w, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", compileBuildArgs...)...)
+func compileChecks(w io.Writer, b limited) []string {
+	failed := step(w, b, nil, "go", "vet", "./...")
+	if b.ctx.Err() != nil {
+		return failed
+	}
+	failed = append(failed, lint(w, b)...)
+	if b.ctx.Err() != nil {
+		return failed
+	}
+	return append(failed, step(w, b, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", compileBuildArgs...)...)
 }
 
 // compileBuildArgs is the compile check's build. It leaves version stamping
@@ -316,12 +346,13 @@ func fullTestArgs(limit time.Duration) []string {
 
 // goTest runs go with args (a go test -json invocation) and reports its
 // results.
-func goTest(w io.Writer, module string, args []string) (Results, error) {
+func goTest(ctx context.Context, w io.Writer, module string, args []string) (Results, error) {
 	sayf(w, "== go %s\n", strings.Join(args, " "))
-	cmd := exec.Command("go", args...)
 	var stdout bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, w
-	runErr := cmd.Run()
+	runErr := runGroup(ctx, nil, &stdout, w, "go", args...)
+	if ctx.Err() != nil {
+		return Results{}, &stoppedError{label: "go test", interrupted: true}
+	}
 	res, err := ParseResults(&stdout, module)
 	if err != nil {
 		return res, err
@@ -337,25 +368,38 @@ func goTest(w io.Writer, module string, args []string) (Results, error) {
 	return res, nil
 }
 
-func modulePath() (string, error) {
-	out, err := output("go", "list", "-m")
+// stoppedFailure is the failure name of a command's error: the stop's own text
+// for a stopped command, otherwise the label failed.
+func stoppedFailure(label string, err error) string {
+	var stopped *stoppedError
+	if errors.As(err, &stopped) {
+		return "(" + stopped.Error() + ")"
+	}
+	return "(" + label + " failed)"
+}
+
+func modulePath(b limited) (string, error) {
+	out, err := b.output("go", "list", "-m")
 	return strings.TrimSpace(out), err
 }
 
 // round passes or fails on results alone (PER-MAINTAINER-001.C5): timeReport
 // has no result, so no time can fail it.
-func round(w io.Writer, t Targets) int {
+func round(w io.Writer, b limited, t Targets) int {
 	start := time.Now()
-	module, err := modulePath()
+	module, err := modulePath(b)
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Build checks", []string{stoppedFailure("go list -m", err)})
 	}
-	failed := compileChecks(w)
-	res, err := goTest(w, module, roundTestArgs(t.Timeout))
+	failed := compileChecks(w, b)
+	if b.ctx.Err() != nil {
+		return finish(w, "Build checks", failed)
+	}
+	res, err := goTest(b.ctx, w, module, roundTestArgs(t.Timeout))
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Build checks", append(failed, stoppedFailure("go test", err)))
 	}
 	report(w, res)
 	ranReport(w, res)
@@ -402,17 +446,20 @@ func timeReport(w io.Writer, res Results, took time.Duration, t Targets) {
 // slowestNamed is how many of the slowest tests every round names.
 const slowestNamed = 5
 
-func full(w io.Writer, limit time.Duration) int {
-	module, err := modulePath()
+func full(w io.Writer, b limited, limit time.Duration) int {
+	module, err := modulePath(b)
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Full run", []string{stoppedFailure("go list -m", err)})
 	}
-	failed := compileChecks(w)
-	res, err := goTest(w, module, fullTestArgs(limit))
+	failed := compileChecks(w, b)
+	if b.ctx.Err() != nil {
+		return finish(w, "Full run", failed)
+	}
+	res, err := goTest(b.ctx, w, module, fullTestArgs(limit))
 	if err != nil {
 		sayln(w, err)
-		return 1
+		return finish(w, "Full run", append(failed, stoppedFailure("go test", err)))
 	}
 	report(w, res)
 	return finish(w, "Full run", append(failed, res.Failed...))

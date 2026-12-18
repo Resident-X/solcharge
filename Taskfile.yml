@@ -27,6 +27,13 @@ vars:
   TEST_TARGET: 1s
   TEST_TIMEOUT: 3m
   FULL_TEST_TIMEOUT: 20m
+  # CHECK_TIMEOUT is the hard time limit of each non-test command the round and the full run start (vet, the
+  # linter and its fetch of the main branch's ref, the build): one still running at it is stopped with everything
+  # it started and the run fails, naming it (PER-MAINTAINER-001.C5). It applies to each command separately, so it
+  # is sized for the slowest one (a cold hosted-runner vet, build or lint measured in tens of seconds to a few
+  # minutes), with wide margin, and sits below ci.yml's 10-minute job limit, the smaller of the two jobs that run
+  # it, so a hang is named before the job is cut off.
+  CHECK_TIMEOUT: 5m
   DAILY_WORKFLOW: daily.yml
   # The repository settings' apply sets the ruleset only when the required check's latest hosted run started within
   # this long and executed (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC): a required check that cannot run holds every pull
@@ -172,16 +179,16 @@ tasks:
         {{.LINT_BIN}} version
 
   check:round:
-    desc: A build's checks (CI runs this on every pull request and every push to main) — vet and compile every test, lint the whole module, build linux/amd64 statically, and run the whole fast suite through the test cache, reporting its times against the build, suite and per-test targets, failing on a result or a hang
+    desc: A build's checks (CI runs this on every pull request and every push to main) — vet and compile every test, lint the whole module, build linux/amd64 statically, and run the whole fast suite through the test cache, reporting its times against the build, suite and per-test targets, failing on a result or a hang (a test or any other command)
     deps: [lint:install]
     cmds:
-      - go run ./internal/tools/checks round -build-target {{.BUILD_TARGET}} -suite-target {{.SUITE_TARGET}} -test-target {{.TEST_TARGET}} -test-timeout {{.TEST_TIMEOUT}}
+      - go run ./internal/tools/checks round -build-target {{.BUILD_TARGET}} -suite-target {{.SUITE_TARGET}} -test-target {{.TEST_TARGET}} -test-timeout {{.TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}
 
   check:full:
     desc: Every test, slow ones included, with no cached result reused, and the whole module linted (the daily run on main runs this)
     deps: [lint:install]
     cmds:
-      - go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}}
+      - go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}
 
   check:daily:
     desc: The latest full run's verdict on main, scheduled or started by hand — first line green, red, none or unknown

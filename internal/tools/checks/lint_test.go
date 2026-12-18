@@ -563,7 +563,7 @@ func TestLintRunsOnlyThePinnedLinter(t *testing.T) {
 	}
 	sum := sha256.Sum256([]byte(stand))
 	var w bytes.Buffer
-	findings, err := runLinter(&w, bin)
+	findings, err := runLinter(&w, testBound(), bin)
 	if err == nil || findings != nil || !strings.Contains(err.Error(), bin+" not run: its SHA-256 is "+hex.EncodeToString(sum[:])+", not the pinned "+pin) {
 		t.Errorf("stand-in linter: %v, %v", findings, err)
 	}

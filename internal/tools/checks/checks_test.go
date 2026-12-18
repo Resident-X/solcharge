@@ -3,12 +3,17 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -222,29 +227,35 @@ func TestTimeReportMarksCachedTimes(t *testing.T) {
 // or a main ref, and full takes no flag or argument at all.
 // PER-MAINTAINER-001.C5, PER-MAINTAINER-001.C6
 func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
-	targets := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"}
+	targets := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"}
 	with := func(args ...string) []string { return append(slices.Clone(targets), args...) }
 	cases := []struct {
 		args []string
 		want string
 	}{
-		{[]string{"round", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"}, "missing required flag -build-target"},
-		{[]string{"round", "-build-target", "60s", "-test-target", "1s", "-test-timeout", "3m"}, "missing required flag -suite-target"},
-		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-timeout", "3m"}, "missing required flag -test-target"},
-		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s"}, "missing required flag -test-timeout"},
-		{[]string{"round"}, "missing required flag -build-target, -suite-target, -test-target, -test-timeout"},
-		{[]string{"round", "-build-target", "60s", "-suite-target", "0s", "-test-target", "1s", "-test-timeout", "3m"}, "-suite-target must be above zero"},
-		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "0s"}, "-test-timeout must be above zero"},
+		{[]string{"round", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"}, "missing required flag -build-target"},
+		{[]string{"round", "-build-target", "60s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"}, "missing required flag -suite-target"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-timeout", "3m", "-check-timeout", "5m"}, "missing required flag -test-target"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-check-timeout", "5m"}, "missing required flag -test-timeout"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"}, "missing required flag -check-timeout"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "0s"}, "-check-timeout must be above zero"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "-1s"}, "-check-timeout must be above zero"},
+		{[]string{"round"}, "missing required flag -build-target, -suite-target, -test-target, -test-timeout, -check-timeout"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "0s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"}, "-suite-target must be above zero"},
+		{[]string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "0s", "-check-timeout", "5m"}, "-test-timeout must be above zero"},
 		{with("-base", "main"), "flag provided but not defined: -base"},
 		{with("-lint-config", "lax.json"), "flag provided but not defined: -lint-config"},
 		{with("-lint-exceptions", "other/lint-exceptions.json"), "flag provided but not defined: -lint-exceptions"},
 		{with("-lint-main-ref", "HEAD"), "flag provided but not defined: -lint-main-ref"},
 		{with("-lint", "/bin/true"), "flag provided but not defined: -lint"},
 		{with("extra"), `unexpected argument "extra"`},
-		{[]string{"full"}, "missing required flag -test-timeout"},
-		{[]string{"full", "-test-timeout", "0s"}, "-test-timeout must be above zero"},
-		{[]string{"full", "-test-timeout", "20m", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
-		{[]string{"full", "-test-timeout", "20m", "extra"}, `unexpected argument "extra"`},
+		{[]string{"full"}, "missing required flag -test-timeout, -check-timeout"},
+		{[]string{"full", "-check-timeout", "5m"}, "missing required flag -test-timeout"},
+		{[]string{"full", "-test-timeout", "20m"}, "missing required flag -check-timeout"},
+		{[]string{"full", "-test-timeout", "0s", "-check-timeout", "5m"}, "-test-timeout must be above zero"},
+		{[]string{"full", "-test-timeout", "20m", "-check-timeout", "0s"}, "-check-timeout must be above zero"},
+		{[]string{"full", "-test-timeout", "20m", "-check-timeout", "5m", "-lint-main-ref", "HEAD"}, "flag provided but not defined: -lint-main-ref"},
+		{[]string{"full", "-test-timeout", "20m", "-check-timeout", "5m", "extra"}, `unexpected argument "extra"`},
 		{[]string{"daily"}, "missing required flag -workflow"},
 		{[]string{"daily", "-workflow", ""}, "-workflow must name a workflow file"},
 	}
@@ -255,11 +266,15 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit 2 and %q", c.args, code, stdout.String(), stderr.String(), c.want)
 		}
 	}
-	if b, err := roundFlags(targets[1:], &bytes.Buffer{}); err != nil || b != (Targets{time.Minute, 30 * time.Second, time.Second, 3 * time.Minute}) {
+	if b, err := roundFlags(targets[1:], &bytes.Buffer{}); err != nil || b != (Targets{time.Minute, 30 * time.Second, time.Second, 3 * time.Minute, 5 * time.Minute}) {
 		t.Errorf("%q: %+v, %v", targets, b, err)
 	}
-	if l, err := fullFlags([]string{"-test-timeout", "20m"}, &bytes.Buffer{}); err != nil || l != 20*time.Minute {
-		t.Errorf("full -test-timeout 20m: %v, %v", l, err)
+	if l, c, err := fullFlags([]string{"-test-timeout", "20m", "-check-timeout", "5m"}, &bytes.Buffer{}); err != nil || l != 20*time.Minute || c != 5*time.Minute {
+		t.Errorf("full -test-timeout 20m -check-timeout 5m: %v, %v, %v", l, c, err)
+	}
+	// The smallest positive limit is accepted: the refusal is at zero.
+	if _, c, err := fullFlags([]string{"-test-timeout", "1ns", "-check-timeout", "1ns"}, &bytes.Buffer{}); err != nil || c != time.Nanosecond {
+		t.Errorf("full -check-timeout 1ns: %v, %v", c, err)
 	}
 	if w, err := dailyFlags([]string{"-workflow", "daily.yml"}, &bytes.Buffer{}); err != nil || w != "daily.yml" {
 		t.Errorf("daily -workflow daily.yml: %q, %v", w, err)
@@ -309,12 +324,37 @@ func TestFullRunRunsTestsUnderTheHardLimit(t *testing.T) {
 	}
 }
 
-// fullLimitRefusal is the guard that the full run's hard time limit sits
-// strictly below the daily workflow's job limit: it reads the Taskfile and the
-// workflow and returns why they break that, or "" when they hold. The limit
-// counts only when the check:full command passes the FULL_TEST_TIMEOUT variable
-// as its -test-timeout and the workflow's check-full job runs that task.
-func fullLimitRefusal(taskfile, workflow []byte) string {
+// limitRow is one hard time limit the Taskfile defines and the task that must
+// pass it as the one command of the task.
+type limitRow struct {
+	variable, task, command string
+}
+
+// fullCommand and roundCommand are the one command each check task must run,
+// which passes its hard time limits from the Taskfile's variables.
+const (
+	fullCommand  = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}"
+	roundCommand = "go run ./internal/tools/checks round -build-target {{.BUILD_TARGET}} -suite-target {{.SUITE_TARGET}} -test-target {{.TEST_TARGET}} -test-timeout {{.TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}"
+)
+
+// limitRows is every hard time limit held below a job limit: the full run's
+// test limit (against the daily job), and the non-test commands' limit of the
+// round and of the full run (against every workflow job discovered running
+// them).
+var limitRows = []limitRow{
+	{"FULL_TEST_TIMEOUT", "check:full", fullCommand},
+	{"CHECK_TIMEOUT", "check:full", fullCommand},
+	{"CHECK_TIMEOUT", "check:round", roundCommand},
+}
+
+// dailyJob is the one job the daily full run's test limit is held below.
+const dailyWorkflow, dailyJob = "daily.yml", "check-full"
+
+// taskLimit reads the hard time limit variable from the Taskfile and returns
+// it, or why it cannot count. The limit counts only when the task's one command
+// is exactly the wanted command, which passes the variable, and no task-level
+// var or env shadows it.
+func taskLimit(r limitRow, taskfile []byte) (time.Duration, string) {
 	var tf struct {
 		Vars  map[string]string `yaml:"vars"`
 		Tasks map[string]struct {
@@ -324,25 +364,43 @@ func fullLimitRefusal(taskfile, workflow []byte) string {
 		} `yaml:"tasks"`
 	}
 	if err := yaml.Unmarshal(taskfile, &tf); err != nil {
-		return "Taskfile: " + err.Error()
+		return 0, "Taskfile: " + err.Error()
 	}
-	limit, err := time.ParseDuration(tf.Vars["FULL_TEST_TIMEOUT"])
+	limit, err := time.ParseDuration(tf.Vars[r.variable])
 	if err != nil || limit <= 0 {
-		return "FULL_TEST_TIMEOUT " + strconv.Quote(tf.Vars["FULL_TEST_TIMEOUT"]) + " is not a positive duration"
+		return 0, r.variable + " " + strconv.Quote(tf.Vars[r.variable]) + " is not a positive duration"
 	}
-	full := tf.Tasks["check:full"]
-	if _, shadowed := full.Vars["FULL_TEST_TIMEOUT"]; shadowed {
-		return "check:full overrides FULL_TEST_TIMEOUT in its own vars"
+	task := tf.Tasks[r.task]
+	if _, shadowed := task.Vars[r.variable]; shadowed {
+		return 0, r.task + " overrides " + r.variable + " in its own vars"
 	}
-	if _, shadowed := full.Env["FULL_TEST_TIMEOUT"]; shadowed {
-		return "check:full overrides FULL_TEST_TIMEOUT in its own env"
+	if _, shadowed := task.Env[r.variable]; shadowed {
+		return 0, r.task + " overrides " + r.variable + " in its own env"
 	}
-	const want = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}}"
-	if len(full.Cmds) != 1 {
-		return "the check:full command does not pass {{.FULL_TEST_TIMEOUT}} as its -test-timeout: it must be exactly one command"
+	if len(task.Cmds) != 1 {
+		return 0, "the " + r.task + " command does not pass {{." + r.variable + "}}: it must be exactly one command"
 	}
-	if cmd, ok := full.Cmds[0].(string); !ok || strings.TrimSpace(cmd) != want {
-		return "the check:full command does not pass {{.FULL_TEST_TIMEOUT}} as its -test-timeout: it must be exactly " + strconv.Quote(want)
+	if cmd, ok := task.Cmds[0].(string); !ok || strings.TrimSpace(cmd) != r.command {
+		return 0, "the " + r.task + " command does not pass {{." + r.variable + "}}: it must be exactly " + strconv.Quote(r.command)
+	}
+	return limit, ""
+}
+
+// belowJob is why limit is not strictly below minutes, or "".
+func belowJob(limit time.Duration, minutes int) string {
+	if jl := time.Duration(minutes) * time.Minute; limit >= jl {
+		return "hard time limit " + limit.String() + " is not below the job limit " + jl.String()
+	}
+	return ""
+}
+
+// dailyRefusal is the guard that the full run's test limit sits strictly below
+// the daily job's limit: it reads the Taskfile and the workflow and returns why
+// they break that, or "" when they hold.
+func dailyRefusal(r limitRow, taskfile, workflow []byte) string {
+	limit, why := taskLimit(r, taskfile)
+	if why != "" {
+		return why
 	}
 	var d struct {
 		Jobs map[string]struct {
@@ -355,82 +413,628 @@ func fullLimitRefusal(taskfile, workflow []byte) string {
 	if err := yaml.Unmarshal(workflow, &d); err != nil {
 		return "workflow: " + err.Error()
 	}
-	job := d.Jobs["check-full"].With
-	if job.Task != "check:full" {
-		return "the daily check-full job runs task " + strconv.Quote(job.Task) + ", not check:full"
+	job := d.Jobs[dailyJob].With
+	if job.Task != r.task {
+		return "the " + dailyWorkflow + " " + dailyJob + " job runs task " + strconv.Quote(job.Task) + ", not " + r.task
 	}
 	if job.Minutes <= 0 {
-		return "the daily check-full job has no timeout-minutes"
+		return "the " + dailyWorkflow + " " + dailyJob + " job has no timeout-minutes"
 	}
-	if jl := time.Duration(job.Minutes) * time.Minute; limit >= jl {
-		return "hard time limit " + limit.String() + " is not below the job limit " + jl.String()
-	}
-	return ""
+	return belowJob(limit, job.Minutes)
 }
 
-func fullLimitFiles(limit, task string, minutes int) (taskfile, workflow []byte) {
-	taskfile = []byte("vars:\n  FULL_TEST_TIMEOUT: " + limit + "\ntasks:\n  check:full:\n    cmds:\n      - " + task + "\n")
-	workflow = []byte("jobs:\n  check-full:\n    with:\n      task: check:full\n      timeout-minutes: " + strconv.Itoa(minutes) + "\n")
+// taskGraph is what the Taskfile's tasks start: the tasks each one calls
+// (through deps or cmds), whether it runs the checks tool's round or full
+// itself, and whether it calls a task by a name that cannot be resolved.
+type taskGraph struct {
+	calls      map[string][]string
+	direct     map[string]bool
+	unresolved map[string]string
+	names      map[string]bool // every task name: the Taskfile's and the guarded two
+	includes   bool            // the Taskfile has includes: tasks the graph cannot see
+}
+
+// guarded reports whether name is one of the two tasks allowed to start the
+// round or the full run; their one command is already pinned by taskLimit.
+func guarded(name string) bool {
+	for _, r := range limitRows {
+		if r.task == name {
+			return true
+		}
+	}
+	return false
+}
+
+// reaches reports whether running task name can start the round or the full
+// run: it is a guarded task, runs the tool itself, or calls (transitively) a
+// task that does.
+func (g taskGraph) reaches(name string, visiting map[string]bool) bool {
+	if guarded(name) || g.direct[name] {
+		return true
+	}
+	if visiting[name] {
+		return false
+	}
+	visiting[name] = true
+	for _, c := range g.calls[name] {
+		if g.reaches(c, visiting) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	// taskCall matches `task [flags] <name>` in a command line; it is read only to
+	// refuse a name that is a variable or expression, never to find what is called.
+	taskCall = regexp.MustCompile(`(?:^|[\s;&|(])task((?:\s+-{1,2}[\w-]+)*)\s+([^\s;&|)]+)`)
+	// valueFlag matches a `task` invocation with a flag that takes a value (another
+	// Taskfile or directory), whose tasks the graph cannot see.
+	valueFlag = regexp.MustCompile(`(?:^|[\s;&|(])task(?:\s+-\S+)*?\s+(?:-t|--taskfile|-d|--dir)(?:[=\s]|$)`)
+	// continuation is a shell line continuation, folded before scanning.
+	continuation = regexp.MustCompile(`\\\r?\n`)
+	// toolPath and toolArg together match the checks tool started with its round
+	// or full subcommand in any spelling (run, or built and then run, even in
+	// another step): the text names the tool and some command is given round or
+	// full as an argument. Other subcommands (pin-times, lint-pin, daily) do not
+	// match.
+	toolPath = regexp.MustCompile(`internal/tools/checks`)
+	toolArg  = regexp.MustCompile(`(?:^|[\s;&|(])[^\s;&|()\\]+(?:\s|\\\n)+(?:round|full)(?:\s|$)`)
+	// localScript matches a step that runs a script file this guard does not
+	// read.
+	localScript = regexp.MustCompile(`(?:^|[\s;&|(])(?:\./[^\s;&|]*\.(?:sh|bash|py|js|rb|pl|ps1)\b|(?:(?:ba|z)?sh(?:\s+-[a-zA-Z-]+)*\s+[^\s"'$-][^\s;&|]*|source\s+\S+))`)
+)
+
+// nameChar reports whether r can be part of a task name; any other character
+// (whitespace, quotes, ; | & ( ) \\ =) ends a word.
+func nameChar(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_:.-", r)
+}
+
+// scanCommands judges command text by name presence, not by parsing calls: the
+// task names it contains as whole words wherever they appear (an argument list,
+// a pipe, xargs, echo, an env value), whether the checks tool's round or full is
+// started, why a task name cannot be resolved ("" when every one can), and why
+// a call takes a flag that points at tasks the graph cannot see ("" when none).
+// A remote `uses: <owner>/<repo>@...` action is out of scope.
+func scanCommands(text string, names map[string]bool) (tasks []string, direct bool, unresolved, flagged string) {
+	text = continuation.ReplaceAllString(text, " ")
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !nameChar(r) }) {
+		if names[w] {
+			tasks = append(tasks, w)
+		}
+	}
+	for _, m := range taskCall.FindAllStringSubmatch(text, -1) {
+		name := strings.Trim(m[2], `"'`)
+		if strings.ContainsAny(name[:min(len(name), 1)], "$`{") || strings.Contains(name, "{{") {
+			unresolved = "task " + strconv.Quote(name) + " is a variable or expression"
+		}
+	}
+	if m := valueFlag.FindString(text); m != "" {
+		flagged = "a task call with a flag that names another Taskfile or directory: " + strconv.Quote(strings.TrimSpace(m))
+	}
+	return tasks, toolPath.MatchString(text) && toolArg.MatchString(text), unresolved, flagged
+}
+
+// readTaskGraph reads the tasks and their calls from the Taskfile. The calls
+// of the guarded tasks are not read: their one command is pinned elsewhere.
+func readTaskGraph(taskfile []byte) (taskGraph, error) {
+	var tf struct {
+		Tasks map[string]struct {
+			Deps []any `yaml:"deps"`
+			Cmds []any `yaml:"cmds"`
+		} `yaml:"tasks"`
+		Includes map[string]any `yaml:"includes"`
+	}
+	g := taskGraph{calls: map[string][]string{}, direct: map[string]bool{}, unresolved: map[string]string{}, names: map[string]bool{}}
+	if err := yaml.Unmarshal(taskfile, &tf); err != nil {
+		return g, errors.New("Taskfile: " + err.Error())
+	}
+	g.includes = len(tf.Includes) > 0
+	for _, r := range limitRows {
+		g.names[r.task] = true
+	}
+	for name := range tf.Tasks {
+		g.names[name] = true
+	}
+	for name, t := range tf.Tasks {
+		if guarded(name) {
+			continue
+		}
+		var visit func(e any, isDep bool)
+		visit = func(e any, isDep bool) {
+			switch v := e.(type) {
+			case string:
+				if isDep {
+					v = "task " + v
+				}
+				tasks, direct, why, flagged := scanCommands(v, g.names)
+				g.calls[name] = append(g.calls[name], tasks...)
+				g.direct[name] = g.direct[name] || direct
+				if why == "" {
+					why = flagged
+				}
+				if why != "" {
+					g.unresolved[name] = why
+				}
+			case map[string]any:
+				for _, k := range []string{"task", "cmd", "defer"} {
+					if s, ok := v[k].(string); ok {
+						if k == "task" {
+							s = "task " + s
+						}
+						visit(s, false)
+					} else if k == "defer" && v[k] != nil {
+						visit(v[k], false)
+					}
+				}
+			}
+		}
+		for _, d := range t.Deps {
+			visit(d, true)
+		}
+		for _, c := range t.Cmds {
+			visit(c, false)
+		}
+	}
+	return g, nil
+}
+
+// workflowJob is the part of a workflow job the discovery reads.
+type workflowJob struct {
+	Uses    string         `yaml:"uses"`
+	With    map[string]any `yaml:"with"`
+	Timeout any            `yaml:"timeout-minutes"`
+	Steps   []struct {
+		Uses string `yaml:"uses"`
+		Run  string `yaml:"run"`
+	} `yaml:"steps"`
+}
+
+// checkJob is one workflow job that reaches the round or the full run, or
+// cannot be judged: the guarded tasks it names, the minutes of its job limit,
+// and why it is refused outright ("" when it can be compared).
+type checkJob struct {
+	where   string
+	ran     []string
+	reaches bool
+	minutes int
+	why     string
+}
+
+var inputRef = regexp.MustCompile(`\$\{\{\s*inputs\.([\w-]+)\s*\}\}`)
+
+// judgeJob judges one job as a whole: its steps' commands are scanned together,
+// so a build step and a run step are one scan. A job is returned when it
+// reaches the round or the full run, or has a step this guard cannot resolve;
+// otherwise it is out of scope. A reaching job's limit must be a plain
+// integer; the comparison with the hard time limit is the caller's.
+func judgeJob(g taskGraph, where string, j workflowJob, timeout any, substitute func(string) string) (checkJob, bool) {
+	cj := checkJob{where: where}
+	var runs []string
+	for _, st := range j.Steps {
+		if strings.HasPrefix(st.Uses, "./") {
+			cj.why = "a step uses the local action " + strconv.Quote(st.Uses) + ", which this guard does not read"
+		}
+		runs = append(runs, substitute(st.Run))
+	}
+	text := strings.Join(runs, "\n")
+	tasks, direct, why, flagged := scanCommands(text, g.names)
+	if why != "" {
+		cj.why = why
+	}
+	if localScript.MatchString(text) {
+		cj.why = "a step runs a local script this guard does not read"
+	}
+	for _, t := range tasks {
+		if g.reaches(t, map[string]bool{}) {
+			cj.reaches = true
+			if guarded(t) {
+				cj.ran = append(cj.ran, t)
+			}
+		}
+	}
+	if flagged != "" && (cj.reaches || direct) {
+		cj.why = flagged
+	}
+	if direct {
+		cj.reaches = true
+		cj.why = "a step runs the checks tool's round or full outside the guarded tasks, with a limit this guard cannot compare; the only allowed path is task check:round or task check:full"
+	}
+	if cj.why == "" && cj.reaches {
+		cj.minutes, cj.why = plainMinutes(substitute(fmt.Sprint(timeout)))
+	}
+	return cj, cj.reaches || cj.why != ""
+}
+
+// discoverCheckJobs judges every job of every workflow in dir against the
+// Taskfile's task graph. A workflow another calls with `uses: ./.github/...` is
+// judged through each of its callers, with the caller's inputs substituted in;
+// a caller whose workflow cannot be read is returned with why set. A job it
+// cannot resolve is returned with why set, never skipped.
+func discoverCheckJobs(g taskGraph, dir string) ([]checkJob, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.y*ml"))
+	if err != nil {
+		return nil, err
+	}
+	workflows := map[string]map[string]workflowJob{}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		var w struct {
+			Jobs map[string]workflowJob `yaml:"jobs"`
+		}
+		if err := yaml.Unmarshal(raw, &w); err != nil {
+			return nil, errors.New(filepath.Base(f) + ": " + err.Error())
+		}
+		workflows[filepath.Base(f)] = w.Jobs
+	}
+	const local = "./.github/workflows/"
+	callee := map[string]bool{}
+	for _, jobs := range workflows {
+		for _, j := range jobs {
+			if j.Uses != "" {
+				callee[strings.TrimPrefix(j.Uses, local)] = true
+			}
+		}
+	}
+	var out []checkJob
+	for _, file := range slices.Sorted(maps.Keys(workflows)) {
+		for _, name := range slices.Sorted(maps.Keys(workflows[file])) {
+			j := workflows[file][name]
+			where := file + " " + name
+			switch {
+			case j.Uses == "":
+				if callee[file] {
+					continue // judged through its callers
+				}
+				if cj, ok := judgeJob(g, where, j, j.Timeout, func(s string) string { return s }); ok {
+					out = append(out, cj)
+				}
+			case !strings.HasPrefix(j.Uses, local) || workflows[strings.TrimPrefix(j.Uses, local)] == nil:
+				out = append(out, checkJob{where: where, why: "its reusable workflow " + strconv.Quote(j.Uses) + " is not one of this directory"})
+			default:
+				with := func(s string) string {
+					return inputRef.ReplaceAllStringFunc(s, func(m string) string {
+						if v, ok := j.With[inputRef.FindStringSubmatch(m)[1]]; ok && v != nil {
+							return fmt.Sprint(v)
+						}
+						return m
+					})
+				}
+				for _, cn := range slices.Sorted(maps.Keys(workflows[strings.TrimPrefix(j.Uses, local)])) {
+					cj, ok := judgeJob(g, where, workflows[strings.TrimPrefix(j.Uses, local)][cn], workflows[strings.TrimPrefix(j.Uses, local)][cn].Timeout, with)
+					if ok {
+						out = append(out, cj)
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// plainMinutes reads a job limit that is a plain positive integer.
+func plainMinutes(v any) (int, string) {
+	switch m := v.(type) {
+	case int:
+		if m > 0 {
+			return m, ""
+		}
+	case string:
+		if n, err := strconv.Atoi(m); err == nil && n > 0 {
+			return n, ""
+		}
+	}
+	return 0, "its timeout-minutes " + strconv.Quote(fmt.Sprint(v)) + " is not a plain positive integer"
+}
+
+// checkTimeoutRefusals holds the non-test commands' hard time limit strictly
+// below the job limit of every workflow job found in dir that can reach the
+// round or the full run through the Taskfile; the only tasks that may start
+// them are the guarded two, so any other task that reaches them is refused,
+// and so is a job or task it cannot resolve. Finding no job that runs a
+// guarded task is one too.
+func checkTimeoutRefusals(taskfile []byte, dir string) []string {
+	g, err := readTaskGraph(taskfile)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var refusals []string
+	if g.includes {
+		refusals = append(refusals, "the Taskfile has includes: the tasks they add cannot be seen, so none can be judged")
+	}
+	for _, name := range slices.Sorted(maps.Keys(maps.Collect(func(yield func(string, bool) bool) {
+		for n := range g.calls {
+			yield(n, true)
+		}
+		for n := range g.direct {
+			yield(n, true)
+		}
+	}))) {
+		if g.reaches(name, map[string]bool{}) {
+			refusals = append(refusals, "task "+name+" starts the round or the full run; only check:round and check:full may")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(g.unresolved)) {
+		refusals = append(refusals, "task "+name+" cannot be judged: "+g.unresolved[name])
+	}
+	jobs, err := discoverCheckJobs(g, dir)
+	if err != nil {
+		return append(refusals, err.Error())
+	}
+	limits := map[string]time.Duration{}
+	for _, r := range limitRows {
+		if r.variable != "CHECK_TIMEOUT" {
+			continue
+		}
+		limit, why := taskLimit(r, taskfile)
+		if why != "" {
+			refusals = append(refusals, why)
+		}
+		limits[r.task] = limit
+	}
+	seen := map[string]bool{}
+	for _, j := range jobs {
+		for _, t := range j.ran {
+			seen[t] = true
+		}
+		if j.why != "" {
+			refusals = append(refusals, "the job "+j.where+" cannot be judged: "+j.why)
+			continue
+		}
+		for _, t := range slices.Sorted(maps.Keys(limits)) {
+			if why := belowJob(limits[t], j.minutes); limits[t] > 0 && why != "" {
+				refusals = append(refusals, "the job "+j.where+" ("+t+"): "+why)
+			}
+		}
+	}
+	for task := range limits {
+		if !seen[task] {
+			refusals = append(refusals, "no workflow job runs "+task)
+		}
+	}
+	return refusals
+}
+
+// limitFiles writes a Taskfile and the daily workflow for r with the
+// variable's value, the task's one command and the job's limit.
+func limitFiles(r limitRow, limit, command string, minutes int) (taskfile, workflow []byte) {
+	taskfile = []byte("vars:\n  " + r.variable + ": " + limit + "\ntasks:\n  " + r.task + ":\n    cmds:\n      - " + command + "\n")
+	workflow = []byte("jobs:\n  " + dailyJob + ":\n    with:\n      task: " + r.task + "\n      timeout-minutes: " + strconv.Itoa(minutes) + "\n")
 	return
 }
 
-// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: the full run's hard time
-// limit in the real Taskfile sits strictly below the real daily workflow's job
-// limit, so a hung test is stopped and named before the job is cut off.
-// PER-MAINTAINER-001.C5
-func TestFullHardLimitIsBelowTheJobLimit(t *testing.T) {
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: the real Taskfile and workflows hold the full run's test
+// limit strictly below the daily job's limit, and the non-test commands' limit
+// strictly below the job limit of every workflow job that runs the round or
+// the full run, found by scanning the workflows.
+func TestHardTimeLimitsAreBelowTheJobLimits(t *testing.T) {
 	task, err := os.ReadFile("../../../Taskfile.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf, err := os.ReadFile("../../../.github/workflows/daily.yml")
+	daily, err := os.ReadFile("../../../.github/workflows/" + dailyWorkflow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if why := fullLimitRefusal(task, wf); why != "" {
-		t.Error(why)
+	if why := dailyRefusal(limitRows[0], task, daily); why != "" {
+		t.Errorf("%s for %s: %s", limitRows[0].variable, limitRows[0].task, why)
+	}
+	for _, why := range checkTimeoutRefusals(task, "../../../.github/workflows") {
+		t.Errorf("CHECK_TIMEOUT: %s", why)
 	}
 }
 
-// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: against a 30-minute job a
-// limit of 29 minutes holds, 30 (equal) and 31 (above) are refused, a command
-// with a hardcoded limit is refused whatever the variable says, and a job that
-// runs another task is refused.
-// PER-MAINTAINER-001.C5
-func TestFullLimitGuardBoundaryAndBypass(t *testing.T) {
-	const viaVar = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}}"
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: the daily job's
+// guard of the full run's test limit: a limit one minute below the job limit
+// holds, the job limit itself (equal) and one minute above it are refused, a
+// hardcoded limit is refused whatever the variable says, and a job that runs
+// another task is refused; the Taskfile bypasses (a second command, a task-level
+// override) are refused for every hard time limit the Taskfile defines.
+func TestHardTimeLimitGuardBoundaryAndBypass(t *testing.T) {
+	r := limitRows[0]
+	for _, jobMinutes := range []int{10, 30} {
+		below, equal, above := strconv.Itoa(jobMinutes-1)+"m", strconv.Itoa(jobMinutes)+"m", strconv.Itoa(jobMinutes+1)+"m"
+		for _, c := range []struct{ name, limit, command, want string }{
+			{"one minute below", below, r.command, ""},
+			{"equal", equal, r.command, "is not below the job limit"},
+			{"above", above, r.command, "is not below the job limit"},
+			{"hardcoded", below, strings.Replace(r.command, "{{."+r.variable+"}}", "45m", 1), "does not pass"},
+		} {
+			tf, wf := limitFiles(r, c.limit, c.command, jobMinutes)
+			got := dailyRefusal(r, tf, wf)
+			if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+				t.Errorf("job %dm, %s: refusal %q, want %q", jobMinutes, c.name, got, c.want)
+			}
+		}
+	}
+	tf, wf := limitFiles(r, "9m", r.command, 10)
+	wf = bytes.Replace(wf, []byte("task: "+r.task), []byte("task: other"), 1)
+	if got := dailyRefusal(r, tf, wf); !strings.Contains(got, "not "+r.task) {
+		t.Errorf("wrong task: refusal %q", got)
+	}
+	for _, r := range limitRows {
+		// The command in force is judged, not any command that mentions the variable.
+		base, _ := limitFiles(r, "9m", r.command, 10)
+		for _, c := range []struct{ name, old, new, want string }{
+			{"hardcoded", "{{." + r.variable + "}}", "45m", "does not pass"},
+			{"second hardcoded command", "      - " + r.command + "\n", "      - " + r.command + "\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
+			{"leading echo naming the variable", "      - " + r.command + "\n", "      - echo \"{{." + r.variable + "}}\"\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
+			{"task-level var override", "    cmds:\n", "    vars:\n      " + r.variable + ": 45m\n    cmds:\n", "overrides " + r.variable},
+			{"task-level env override", "    cmds:\n", "    env:\n      " + r.variable + ": 45m\n    cmds:\n", "overrides " + r.variable},
+		} {
+			tf := bytes.Replace(base, []byte(c.old), []byte(c.new), 1)
+			if _, got := taskLimit(r, tf); !strings.Contains(got, c.want) {
+				t.Errorf("%s %s %s: refusal %q, want %q", r.variable, r.task, c.name, got, c.want)
+			}
+		}
+	}
+}
+
+// reusableWorkflow is a synthetic reusable workflow that runs the task its
+// caller names, with the job limit its caller gives.
+const reusableWorkflow = `on:
+  workflow_call:
+jobs:
+  check:
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - run: task ${{ inputs.task }}
+`
+
+// checkTimeoutFixture writes a Taskfile that holds both check tasks to their
+// one command with CHECK_TIMEOUT at limit, and a workflow directory with a
+// reusable workflow, a round caller at 10 minutes and a full caller at 30,
+// plus the extra workflow files.
+func checkTimeoutFixture(t *testing.T, limit string, extra map[string]string) (taskfile []byte, dir string) {
+	t.Helper()
+	taskfile = []byte("vars:\n  CHECK_TIMEOUT: " + limit + "\ntasks:\n  check:round:\n    cmds:\n      - " + roundCommand + "\n  check:full:\n    cmds:\n      - " + fullCommand + "\n")
+	dir = t.TempDir()
+	files := map[string]string{
+		"checks.yml": reusableWorkflow,
+		"ci.yml":     "jobs:\n  check-round:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: check:round\n      timeout-minutes: 10\n",
+		"daily.yml":  "jobs:\n  check-full:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: check:full\n      timeout-minutes: 30\n",
+	}
+	for k, v := range extra {
+		files[k] = v
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return taskfile, dir
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: the guard of the
+// non-test commands' hard time limit finds every job that runs the round or the
+// full run by scanning the workflows, so a job added later is held to the
+// limit too: one minute below its limit passes, equal and above are refused,
+// and a job it cannot judge is refused, never skipped.
+func TestCheckTimeoutIsBelowEveryDiscoveredJob(t *testing.T) {
+	newJob := func(minutes string) map[string]string {
+		return map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: check:round\n      timeout-minutes: " + minutes + "\n"}
+	}
+	direct := func(minutes string) map[string]string {
+		return map[string]string{"direct.yml": "jobs:\n  mine:\n    timeout-minutes: " + minutes + "\n    steps:\n      - run: task check:full\n"}
+	}
+	directStep := func(run string) map[string]string {
+		return map[string]string{"direct.yml": "jobs:\n  mine:\n    timeout-minutes: 1000\n    steps:\n      - run: |\n          " + strings.ReplaceAll(run, "\n", "\n          ") + "\n"}
+	}
 	for _, c := range []struct {
-		name, limit, task string
-		want              string
+		name, limit string
+		extra       map[string]string
+		want        string // "" holds
 	}{
-		{"below", "29m", viaVar, ""},
-		{"equal", "30m", viaVar, "is not below the job limit"},
-		{"above", "31m", viaVar, "is not below the job limit"},
-		{"hardcoded", "29m", "go run ./internal/tools/checks full -test-timeout 45m", "does not pass"},
+		{"the workflows as they are", "9m", nil, ""},
+		{"the shortest job at its limit", "10m", nil, "ci.yml check-round"},
+		{"a new job whose limit is one minute above the hard time limit", "9m", newJob("10"), ""},
+		{"a new job whose limit is one minute below the hard time limit", "9m", newJob("8"), "extra.yml more"},
+		{"a new job whose limit equals the hard time limit", "9m", newJob("9"), "is not below the job limit 9m0s"},
+		{"a new job whose limit is below the hard time limit", "9m", newJob("7"), "extra.yml more"},
+		{"a new job far above a short hard time limit", "5m", newJob("6"), ""},
+		{"a new direct job one minute above the limit", "9m", direct("10"), ""},
+		{"a new direct job equal to the limit", "9m", direct("9"), "direct.yml mine"},
+		{"a new job with an expression limit", "9m", newJob("${{ vars.MINUTES }}"), "cannot be judged"},
+		{"a new job with no limit", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: check:round\n"}, "cannot be judged"},
+		{"a new job whose task is an expression", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: ${{ vars.T }}\n      timeout-minutes: 30\n"}, "cannot be judged"},
+		{"a direct run of the round", "9m", directStep("go run ./internal/tools/checks round -check-timeout 99h"), "direct.yml mine"},
+		{"a direct run of the full run", "9m", directStep("go run ./internal/tools/checks full -test-timeout 3m -check-timeout 99h"), "direct.yml mine"},
+		{"a direct run across a line continuation", "9m", directStep("go run ./internal/tools/checks \\\n  round -check-timeout 99h"), "direct.yml mine"},
+		{"a built tool run directly", "9m", directStep("go build -o c ./internal/tools/checks && ./c full -check-timeout 99h"), "direct.yml mine"},
+		{"a direct pin-times", "9m", directStep("go run ./internal/tools/checks pin-times ."), ""},
+		{"a caller without the task input", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      timeout-minutes: 30\n"}, "extra.yml more"},
+		{"a new job of another task", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: release:clean-host\n      timeout-minutes: 1\n"}, ""},
 	} {
-		tf, wf := fullLimitFiles(c.limit, c.task, 30)
-		got := fullLimitRefusal(tf, wf)
+		tf, dir := checkTimeoutFixture(t, c.limit, c.extra)
+		got := strings.Join(checkTimeoutRefusals(tf, dir), "; ")
 		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
 		}
 	}
-	// The command in force is judged, not any command that mentions the variable.
-	base, wf := fullLimitFiles("29m", viaVar, 30)
-	for _, c := range []struct{ name, old, new, want string }{
-		{"second hardcoded command", "      - " + viaVar + "\n", "      - " + viaVar + "\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
-		{"leading echo naming the variable", "      - " + viaVar + "\n", "      - echo \"-test-timeout {{.FULL_TEST_TIMEOUT}}\"\n      - go run ./internal/tools/checks full -test-timeout 45m\n", "exactly one command"},
-		{"task-level var override", "    cmds:\n", "    vars:\n      FULL_TEST_TIMEOUT: 45m\n    cmds:\n", "overrides FULL_TEST_TIMEOUT"},
-		{"task-level env override", "    cmds:\n", "    env:\n      FULL_TEST_TIMEOUT: 45m\n    cmds:\n", "overrides FULL_TEST_TIMEOUT"},
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: the guard judges
+// reachability, not spellings. The only tasks that may start the round or the
+// full run are the two guarded ones; a task that wraps them (through deps, a
+// command or another wrapper) is refused, and a job is judged as a whole: one
+// that reaches them has its limit compared, one with a step the guard cannot
+// resolve is refused, and one that does neither is out of scope.
+func TestCheckTimeoutGuardJudgesReachability(t *testing.T) {
+	job := func(minutes string, steps ...string) map[string]string {
+		body := "jobs:\n  mine:\n"
+		if minutes != "" {
+			body += "    timeout-minutes: " + minutes + "\n"
+		}
+		body += "    steps:\n"
+		for _, st := range steps {
+			body += st
+		}
+		return map[string]string{"mine.yml": body}
+	}
+	run := func(cmd string) string {
+		return "      - run: |\n          " + strings.ReplaceAll(cmd, "\n", "\n          ") + "\n"
+	}
+	ciCmd := "  ci:\n    cmds:\n      - task check:round\n"
+	ciDep := "  ci:\n    deps: [check:round]\n"
+	ciTask := "  ci:\n    cmds:\n      - task: check:round\n"
+	ciTool := "  ci:\n    cmds:\n      - go run ./internal/tools/checks round -check-timeout 99h\n"
+	outer := "  all:\n    deps: [ci]\n"
+	for _, c := range []struct {
+		name  string
+		tasks string // appended to the Taskfile
+		extra map[string]string
+		want  string // "" holds
+	}{
+		{"a wrapper task with a command, run by a workflow", ciCmd, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper task with a dep", ciDep, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper task with a task command", ciTask, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper task that runs the tool itself", ciTool, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper of a wrapper", ciCmd + outer, job("10", run("task all")), "task all starts"},
+		{"a wrapper no workflow runs", ciCmd, nil, "task ci starts"},
+		{"a wrapper job at the limit is also judged", ciCmd, job("9", run("task ci")), "mine.yml mine"},
+		{"a task that reaches nothing", "  other:\n    cmds:\n      - echo hi\n", job("1", run("task other")), ""},
+		{"a reaching job one minute above the limit", "", job("10", run("task check:round")), ""},
+		{"a reaching job at the limit", "", job("9", run("task check:round")), "mine.yml mine (check:"},
+		{"a reaching job below the limit", "", job("8", run("task check:full")), "is not below the job limit 8m0s"},
+		{"a reaching job well above the limit", "", job("60", run("task check:full")), ""},
+		{"a reaching job with no limit", "", job("", run("task check:round")), "cannot be judged"},
+		{"a reaching job with an expression limit", "", job("${{ vars.M }}", run("task check:round")), "cannot be judged"},
+		{"the tool built in one step and run in another", "", job("1000", run("go build -o c ./internal/tools/checks"), run("./c round -check-timeout 99h")), "mine.yml mine"},
+		{"the tool run directly", "", job("1000", run("go run ./internal/tools/checks full")), "mine.yml mine"},
+		{"the tool's pin-times", "", job("1000", run("go run ./internal/tools/checks pin-times .")), ""},
+		{"a local script", "", job("1", run("./scripts/go.sh")), "local script"},
+		{"a script run by bash", "", job("1", run("bash go.sh")), "local script"},
+		{"a script run by sh", "", job("1", run("sh -e go.sh")), "local script"},
+		{"an inline shell command", "", job("1", run("bash -c 'echo hi'")), ""},
+		{"a local action", "", job("1", "      - uses: ./.github/actions/mine\n"), "local action"},
+		{"a task named by an expression", "", job("1000", run("task ${{ matrix.t }}")), "cannot be judged"},
+		{"a task named by a variable", "", job("1000", run("task \"$T\"")), "cannot be judged"},
+		{"a job that reaches nothing and has nothing unresolvable", "", job("", run("go vet ./...")), ""},
+		{"several task names in one call", "  lint:install:\n    cmds:\n      - echo hi\n", job("9", run("task lint:install check:round")), "mine.yml mine"},
+		{"several task names with a flag", "  lint:install:\n    cmds:\n      - echo hi\n", job("9", run("task -p lint:install check:full")), "mine.yml mine"},
+		{"a name on a continuation line", "", job("9", run("task \\\ncheck:round")), "mine.yml mine"},
+		{"a name after another Taskfile flag", "", job("9", run("task -t other.yml check:round")), "names another Taskfile"},
+		{"a name after a directory flag", "", job("9", run("task --dir . check:round")), "names another Taskfile"},
+		{"a name after a directory flag with a value", "", job("9", run("task -d=sub check:round")), "names another Taskfile"},
+		{"a name piped to xargs", "", job("9", run("echo check:round | xargs task")), "mine.yml mine"},
+		{"a quoted name in an env value", "", job("9", run("T='check:full' sh -c \"task $T\"")), "mine.yml mine"},
+		{"a name followed by a semicolon", "", job("9", run("(task check:round;echo ok)")), "mine.yml mine"},
+		{"a longer name does not count", "", job("1", run("task check:round-foo")), ""},
+		{"a name with a prefix does not count", "", job("1", run("task xcheck:round")), ""},
+		{"a value flag in a job that reaches nothing", "", job("1", run("task -t other.yml hello")), ""},
+		{"a Taskfile with includes", "includes:\n  sub: ./sub\n", job("1", run("go vet ./...")), "has includes"},
+		{"a Taskfile task with a value flag", "  ci:\n    cmds:\n      - task -d sub hello\n", job("1", run("go vet ./...")), "task ci cannot be judged"},
 	} {
-		tf := bytes.Replace(base, []byte(c.old), []byte(c.new), 1)
-		if got := fullLimitRefusal(tf, wf); !strings.Contains(got, c.want) {
+		tf, dir := checkTimeoutFixture(t, "9m", c.extra)
+		tf = append(tf, c.tasks...)
+		got := strings.Join(checkTimeoutRefusals(tf, dir), "; ")
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
 		}
-	}
-	tf, wf := fullLimitFiles("29m", viaVar, 30)
-	wf = bytes.Replace(wf, []byte("task: check:full"), []byte("task: check:round"), 1)
-	if got := fullLimitRefusal(tf, wf); !strings.Contains(got, "not check:full") {
-		t.Errorf("wrong task: refusal %q", got)
 	}
 }
 
@@ -702,5 +1306,29 @@ func TestRoundNamesThePackagesThatRanNotCached(t *testing.T) {
 	ranReport(&w, allCached)
 	if w.Len() != 0 {
 		t.Errorf("every package cached, yet the round named packages: %q", w.String())
+	}
+}
+
+// PER-MAINTAINER-001.C5: the hard time limit for the non-test checks is
+// refused at zero and below, before any check runs, and accepted at the
+// smallest positive step above it, in both the round and the full run.
+func TestCheckTimeoutFlagBoundary(t *testing.T) {
+	round := func(limit string) error {
+		_, err := roundFlags([]string{"-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", limit}, &bytes.Buffer{})
+		return err
+	}
+	full := func(limit string) error {
+		_, _, err := fullFlags([]string{"-test-timeout", "3m", "-check-timeout", limit}, &bytes.Buffer{})
+		return err
+	}
+	for name, f := range map[string]func(string) error{"round": round, "full": full} {
+		for _, limit := range []string{"0s", "-1ns"} {
+			if err := f(limit); err == nil || !strings.Contains(err.Error(), "-check-timeout must be above zero") {
+				t.Errorf("%s -check-timeout %s: %v, want a refusal", name, limit, err)
+			}
+		}
+		if err := f("1ns"); err != nil {
+			t.Errorf("%s -check-timeout 1ns: %v, want it accepted", name, err)
+		}
 	}
 }

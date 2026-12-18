@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -8,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -88,7 +92,7 @@ func TestChecksEndToEnd(t *testing.T) {
 		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {\n\tif !testing.Short() {\n\t\tt.Fatal(\"slow part ran\")\n\t}\n}\n",
 	})
 	noLint(t, dir)
-	round := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"}
+	round := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"}
 	p := platform()
 
 	// The fast tests pass; a's slow test is skipped.
@@ -105,6 +109,10 @@ func TestChecksEndToEnd(t *testing.T) {
 		{"daily"},
 		{"full"},
 		{"full", "-test-timeout", "0s"},
+		{"full", "-test-timeout", "3m"},
+		{"full", "-test-timeout", "3m", "-check-timeout", "0s"},
+		{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m"},
+		{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "0s"},
 	} {
 		if out, code := checks(t, bin, dir, nil, args...); code != 2 || strings.Contains(out, "== go") {
 			t.Errorf("%q: exit %d, want a refusal before any check\n%s", args, code, out)
@@ -123,7 +131,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	// C1, C3: every time over its target with all tests passing passes, with a
 	// warning for each, and the round reports its times, the cached ones marked.
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestB(t *testing.T) { time.Sleep(300 * time.Millisecond) }\n"})
-	over := []string{"round", "-build-target", "1ms", "-suite-target", "200ms", "-test-target", "100ms", "-test-timeout", "3m"}
+	over := []string{"round", "-build-target", "1ms", "-suite-target", "200ms", "-test-target", "100ms", "-test-timeout", "3m", "-check-timeout", "5m"}
 	out, code = checks(t, bin, dir, nil, over...)
 	for _, want := range []string{
 		"Build checks: all passed on " + p,
@@ -147,7 +155,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	// C2: a test still running at the hard limit is stopped and fails the
 	// round, named as a failure and not as a time warning.
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestHang(t *testing.T) { time.Sleep(time.Hour) }\n"})
-	hang := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "2s"}
+	hang := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "2s", "-check-timeout", "5m"}
 	began := time.Now()
 	out, code = checks(t, bin, dir, nil, hang...)
 	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang") || !strings.Contains(out, "test timed out after 2s") || strings.Contains(out, "warning: b.TestHang") {
@@ -159,7 +167,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	// PER-MAINTAINER-001.C5: the full run stops a hung test at its hard time
 	// limit too, naming it as a failure.
 	began = time.Now()
-	out, code = checks(t, bin, dir, nil, "full", "-test-timeout", "2s")
+	out, code = checks(t, bin, dir, nil, "full", "-test-timeout", "2s", "-check-timeout", "5m")
 	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang") || !strings.Contains(out, "test timed out after 2s") {
 		t.Fatalf("full run hanging test: exit %d\n%s", code, out)
 	}
@@ -171,7 +179,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	// The full run runs slow tests too and names each failure with its
 	// platform, in the log and the run summary.
 	summary := filepath.Join(t.TempDir(), "summary.md")
-	out, code = checks(t, bin, dir, []string{"GITHUB_STEP_SUMMARY=" + summary}, "full", "-test-timeout", "10m")
+	out, code = checks(t, bin, dir, []string{"GITHUB_STEP_SUMMARY=" + summary}, "full", "-test-timeout", "10m", "-check-timeout", "5m")
 	for _, want := range []string{marker + p + " a.TestSlowA", marker + p + " c.TestSlowC", marker + p + " c.TestC"} {
 		if code == 0 || !strings.Contains(out, want) {
 			t.Errorf("full run: exit %d, want %q\n%s", code, want, out)
@@ -186,6 +194,83 @@ func TestChecksEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "`"+p+"` `a.TestSlowA`") || !strings.Contains(string(b), "`"+p+"` `c.TestSlowC`") {
 		t.Errorf("run summary:\n%s", b)
+	}
+}
+
+// fakeGo writes a go wrapper first on the path that sleeps for secs seconds
+// before the named subcommand and then runs the real go, and returns the
+// environment that puts it there.
+func fakeGo(t *testing.T, sub string, secs int) []string {
+	t.Helper()
+	real, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go not installed")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = " + sub + " ]; then sleep " + strconv.Itoa(secs) + "; fi\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end in a
+// throwaway module, a vet or build that hangs past the hard time limit for the
+// non-test checks is stopped and fails the round and the full run, named with
+// the platform in the log and the run summary as a failure and not a time
+// warning, and the checks that follow still run; one that takes about a
+// second under a ten-second limit passes.
+// Slow: it builds and runs go several times.
+func TestChecksStopAHungCompileCheck(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go in a throwaway module")
+	}
+	noSummaryLeak(t)
+	bin := buildChecks(t)
+	dir := t.TempDir()
+	fixture(t, dir, map[string]string{
+		"go.mod":      "module example.com/fx\n\ngo 1.26\n",
+		"a/a.go":      "package a\n\nfunc A() int { return 1 }\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
+	})
+	p := platform()
+	round := func(limit string) []string {
+		return []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", limit}
+	}
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	for _, c := range []struct {
+		sub, name string
+		args      []string
+	}{
+		{"vet", "go vet ./...", round("2s")},
+		{"build", "CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false ./...", round("2s")},
+		{"vet", "go vet ./...", []string{"full", "-test-timeout", "3m", "-check-timeout", "2s"}},
+	} {
+		began := time.Now()
+		out, code := checks(t, bin, dir, append(fakeGo(t, c.sub, 600), "GITHUB_STEP_SUMMARY="+summary), c.args...)
+		stopped := "(" + c.name + " stopped at the hard time limit 2s)"
+		if code != 1 || !strings.Contains(out, marker+p+" "+stopped) {
+			t.Fatalf("hung %s in %s: exit %d\n%s", c.sub, c.args[0], code, out)
+		}
+		if got := FailuresInLog(out); !slices.Contains(got, p+" "+stopped) {
+			t.Errorf("hung %s in %s: the daily verdict reads %v", c.sub, c.args[0], got)
+		}
+		if !strings.Contains(out, "== go test") {
+			t.Errorf("hung %s in %s: the tests did not run after it\n%s", c.sub, c.args[0], out)
+		}
+		if took := time.Since(began); took > time.Minute {
+			t.Errorf("a hung %s at a 2s limit took %s", c.sub, took)
+		}
+	}
+	b, err := os.ReadFile(summary)
+	if err != nil || !strings.Contains(string(b), "`"+p+"` `(go vet ./... stopped at the hard time limit 2s)`") {
+		t.Errorf("run summary: %v\n%s", err, b)
+	}
+
+	// Near-miss: a vet that takes about a second under a ten-second limit passes.
+	out, code := checks(t, bin, dir, fakeGo(t, "vet", 1), round("10s")...)
+	if strings.Contains(out, "stopped at the hard time limit") || strings.Contains(out, "(go vet ./... failed)") {
+		t.Errorf("a vet under its limit: exit %d\n%s", code, out)
 	}
 }
 
@@ -291,7 +376,7 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 		return failed, out, code
 	}
 	noLint(t, dir)
-	round := []string{"round", "-build-target", "10m", "-suite-target", "10m", "-test-target", "1m", "-test-timeout", "10m"}
+	round := []string{"round", "-build-target", "10m", "-suite-target", "10m", "-test-target", "1m", "-test-timeout", "10m", "-check-timeout", "5m"}
 	// warm runs the round with no sentinel, so every test passes and its
 	// result is cached, then sets the sentinel.
 	warm := func(step string) {
@@ -345,7 +430,7 @@ func TestCheckRoundReRunsOnlyAffectedTests(t *testing.T) {
 
 	// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full run reuses none of the
 	// cached results: every test re-runs.
-	failed, out, code := checksRun("full", "-test-timeout", "10m")
+	failed, out, code := checksRun("full", "-test-timeout", "10m", "-check-timeout", "5m")
 	if code != 1 || !slices.Equal(failed, all) {
 		t.Errorf("full run on a warm cache: exit %d, re-ran %v, want every test %v\n%s", code, failed, all, out)
 	}
@@ -418,4 +503,197 @@ func noSummaryLeak(t *testing.T) {
 			t.Errorf("a fixture run wrote the parent's run summary:\n%s", b)
 		}
 	})
+}
+
+// syncBuffer is an output buffer a test reads while the program writes it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// fixtureModule writes a one-package throwaway module.
+func fixtureModule(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	fixture(t, dir, map[string]string{
+		"go.mod":      "module example.com/fx\n\ngo 1.26\n",
+		"a/a.go":      "package a\n\nfunc A() int { return 1 }\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
+	})
+	return dir
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end, a
+// module-path read that hangs past the hard time limit for the non-test
+// checks fails the round and the full run through the same failure path as
+// any check: named with the platform in the log and the run summary, and the
+// run ends with a failing exit.
+// Slow: it builds and runs go in a throwaway module.
+func TestChecksNameAHungModuleRead(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go in a throwaway module")
+	}
+	noSummaryLeak(t)
+	bin := buildChecks(t)
+	dir := fixtureModule(t)
+	p := platform()
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	for _, args := range [][]string{
+		{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "2s"},
+		{"full", "-test-timeout", "3m", "-check-timeout", "2s"},
+	} {
+		out, code := checks(t, bin, dir, append(fakeGo(t, "list", 600), "GITHUB_STEP_SUMMARY="+summary), args...)
+		stopped := "(go list -m stopped at the hard time limit 2s)"
+		if code != 1 || !slices.Contains(FailuresInLog(out), p+" "+stopped) {
+			t.Errorf("hung module read in %s: exit %d, the daily verdict reads %v\n%s", args[0], code, FailuresInLog(out), out)
+		}
+	}
+	b, err := os.ReadFile(summary)
+	if err != nil || !strings.Contains(string(b), "`"+p+"` `(go list -m stopped at the hard time limit 2s)`") {
+		t.Errorf("run summary: %v\n%s", err, b)
+	}
+}
+
+// PER-MAINTAINER-001.C5: end to end, an interrupt (and a termination) during a
+// non-test check or during the tests stops the command and its children,
+// starts no further check or test, names what it stopped as a failure and ends
+// the process with a failing exit; the signal is not swallowed.
+// Slow: it builds and runs go in a throwaway module.
+func TestChecksStopOnInterrupt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go in a throwaway module")
+	}
+	bin := buildChecks(t)
+	for _, c := range []struct {
+		name, sub, running, stopped string
+		sig                         os.Signal
+		testsRun                    bool
+	}{
+		{"during vet", "vet", "== go vet", "(go vet ./... interrupted)", syscall.SIGINT, false},
+		{"during the tests", "test", "== go test", "(go test interrupted)", syscall.SIGTERM, true},
+	} {
+		for _, task := range [][]string{
+			{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"},
+			{"full", "-test-timeout", "3m", "-check-timeout", "5m"},
+		} {
+			dir := fixtureModule(t)
+			cmd := exec.Command(bin, task...)
+			cmd.Dir = dir
+			cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GITHUB_STEP_SUMMARY="), fakeGo(t, c.sub, 600)...)
+			var out syncBuffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			for i := 0; i < 600 && !strings.Contains(out.String(), c.running); i++ {
+				time.Sleep(100 * time.Millisecond)
+			}
+			time.Sleep(300 * time.Millisecond)
+			if err := cmd.Process.Signal(c.sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+					t.Errorf("%s %s: ended with %v, want exit 1\n%s", task[0], c.name, err, out.String())
+				}
+			case <-time.After(time.Minute):
+				_ = cmd.Process.Kill()
+				t.Fatalf("%s %s: still running a minute after the signal\n%s", task[0], c.name, out.String())
+			}
+			got := out.String()
+			if !slices.Contains(FailuresInLog(got), platform()+" "+c.stopped) {
+				t.Errorf("%s %s: the interrupt was not named %q\n%s", task[0], c.name, c.stopped, got)
+			}
+			if ran := strings.Contains(got, "== go test"); ran != c.testsRun {
+				t.Errorf("%s %s: tests started = %v, want %v\n%s", task[0], c.name, ran, c.testsRun, got)
+			}
+			if c.sub == "vet" && strings.Contains(got, "== CGO_ENABLED") {
+				t.Errorf("%s %s: the build started after the interrupt\n%s", task[0], c.name, got)
+			}
+		}
+	}
+}
+
+// slowGit writes a git wrapper first on the path that sleeps for secs seconds
+// before the named subcommand and then runs the real git, and returns the
+// environment that puts it there.
+func slowGit(t *testing.T, sub string, secs int) []string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = " + sub + " ]; then sleep " + strconv.Itoa(secs) + "; fi\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end, the
+// lint run's fetch of origin/main that hangs past the hard time limit for the
+// non-test checks is stopped and fails the round and the full run, named
+// through the log marker and the run summary, with exit 1; a fetch that
+// returns under the limit is not stopped. The fetch is the lint run's first
+// command, so the linter is not needed.
+// Slow: it builds and runs the checks in a throwaway module.
+func TestChecksNameAHungFetchOfMain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs the checks in a throwaway module")
+	}
+	noSummaryLeak(t)
+	bin := buildChecks(t)
+	p := platform()
+	// A module in a git repository whose origin/main is not fetched yet.
+	module := func() string {
+		dir := fixtureModule(t)
+		fixture(t, dir, map[string]string{exceptionsFile: "[]\n"})
+		withOrigin(t, dir)
+		gitIn(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
+		return dir
+	}
+	round := func(limit string) []string {
+		return []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", limit}
+	}
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	for _, args := range [][]string{round("3s"), {"full", "-test-timeout", "3m", "-check-timeout", "3s"}} {
+		out, code := checks(t, bin, module(), append(slowGit(t, "fetch", 600), "GITHUB_STEP_SUMMARY="+summary), args...)
+		var named []string
+		for _, f := range FailuresInLog(out) {
+			if strings.HasPrefix(f, p+" (lint: ") && strings.Contains(f, "git fetch") && strings.HasSuffix(f, "stopped at the hard time limit 3s)") {
+				named = append(named, f)
+			}
+		}
+		if code != 1 || len(named) != 1 || !strings.Contains(out, marker+named[0]) {
+			t.Errorf("hung fetch in %s: exit %d, named %v\n%s", args[0], code, named, out)
+		}
+	}
+	b, err := os.ReadFile(summary)
+	if err != nil || !strings.Contains(string(b), "git fetch") || !strings.Contains(string(b), "stopped at the hard time limit 3s)`") {
+		t.Errorf("run summary: %v\n%s", err, b)
+	}
+
+	// Near-miss: a fetch that takes about a second under a 30-second limit is
+	// not stopped.
+	out, code := checks(t, bin, module(), slowGit(t, "fetch", 1), round("30s")...)
+	if !strings.Contains(out, "== git fetch origin main") || strings.Contains(out, "stopped at the hard time limit") {
+		t.Errorf("a fetch under its limit: exit %d\n%s", code, out)
+	}
 }

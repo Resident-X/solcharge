@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T00:15:29.341986Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/checks_test.go::TestHardTimeLimitGuardBoundaryAndBypass,TestHardTimeLimitsAreBelowTheJobLimits,TestCheckTimeoutIsBelowEveryDiscoveredJob,TestCheckTimeoutGuardJudgesReachability
+  artifact_version: 36e8564dd557162ff2d666e5632a04d35ce39b69
+attested_by: crun-11202e9d0ea3dce5
+links:
+  - target: SOL-MAINT-NON-TEST-CHECKS-HANG-AT-HARD-LIMIT.C2
+    type: satisfies
