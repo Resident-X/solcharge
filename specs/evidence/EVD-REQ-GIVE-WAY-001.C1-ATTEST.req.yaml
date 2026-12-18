@@ -1,0 +1,20 @@
+id: EVD-REQ-GIVE-WAY-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-GIVE-WAY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T07:30:29Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-GIVE-WAY-001.C1","synthesised_at":"2026-12-18T07:30:29.563814Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"4e7b98ecac189e757fef45202f0b76c71a71feb6"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by a blind refute pass. TestALowerRankedLoadHeldByAProtectionIsNotStoppedToGiveWay proves the held load stays on a tick before its minimum on time ends, is stopped at the end, and only then does the higher demand start, with a no-protection contrast.
+links:
+  - target: REQ-GIVE-WAY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  With a forced run active the surplus feeds it first and its draw is covered with no import. Near-miss: the same surplus with the run inactive starts the surplus-only load. Boundary: surplus exactly the forced power plus the other load's floor starts both. Out of scope: new product behaviour; the scenario, test or gate only.
+text: |
+  With a forced run active the surplus feeds it first and its draw is covered with no import. Near-miss: the same surplus with the run inactive starts the surplus-only load. Boundary: surplus of the forced power plus the other load's start need (its floor, export margin and hysteresis) starts both; one watt less starts the forced run alone. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
     type: criterion-of
