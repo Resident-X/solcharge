@@ -651,8 +651,6 @@ func roundDown(w, step float64) float64 {
 	return math.Floor(w/step+1e-9) * step
 }
 
-func slicesClone(a []int) []int { return append([]int(nil), a...) }
-
 func removeIdx(a []int, v int) []int {
 	out := a[:0:0]
 	for _, x := range a {
