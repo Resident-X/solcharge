@@ -124,7 +124,8 @@ type Intake struct {
 	mu       sync.Mutex
 	conn     Conn
 	queue    []received
-	seen     map[string]bool
+	seen     map[string]bool // ids of accepted commands
+	pending  map[string]bool // ids queued or being judged
 	seenList []string
 	plain    int
 	panel    map[string]*PanelState
@@ -162,7 +163,7 @@ func NewIntake(o RequestOptions) *Intake {
 		o.MaxTargetKWh = demand.DefaultMaxTargetKWh
 	}
 	i := &Intake{o: o, loads: map[string]RequestLoad{}, slugs: map[string]string{}, byName: map[string]string{},
-		seen: map[string]bool{}, panel: map[string]*PanelState{},
+		seen: map[string]bool{}, pending: map[string]bool{}, panel: map[string]*PanelState{},
 		wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	names := make([]string, len(o.Loads))
 	for k, l := range o.Loads {
@@ -273,7 +274,7 @@ func (i *Intake) State(load string) PanelState {
 
 // Receive takes a message from the broker's intake. A retained or redelivered
 // one, one whose payload cannot be read or carries no id, and one whose id was
-// already answered in this run, is ignored: no answer, no change
+// already accepted in this run, or is still being judged, is ignored: no answer, no change
 // (OBL-SAFETY-001.C14). One whose id starts with "press-" is readable but takes
 // a reserved id, so it is refused and answered, changing nothing. Anything else is queued for the worker, or, when the
 // queue is full, refused with an answer asking the sender to resend. It only
@@ -317,16 +318,13 @@ func (i *Intake) Receive(m broker.Message) {
 		i.plain++
 		r.id = plainIDPrefix + strconv.Itoa(i.plain)
 	} else {
-		if i.seen[r.id] {
+		// An id is remembered only once its command is accepted (see handle);
+		// until it is judged, a repeat of it is the same command in flight.
+		if i.seen[r.id] || i.pending[r.id] {
 			i.mu.Unlock()
 			return
 		}
-		i.seen[r.id] = true
-		i.seenList = append(i.seenList, r.id)
-		if len(i.seenList) > maxRemembered {
-			delete(i.seen, i.seenList[0])
-			i.seenList = i.seenList[1:]
-		}
+		i.pending[r.id] = true
 	}
 	if i.waiting() >= maxQueuedReqs {
 		r.overflow = true
@@ -413,9 +411,9 @@ func (i *Intake) handle(r received) {
 	}
 	switch {
 	case r.overflow:
-		a.Reasons = []string{"too many requests arrived at once, so this one was not handled and nothing was changed; send it again with a new id"}
+		a.Reasons = []string{"too many requests arrived at once, so this one was not handled and nothing was changed; send it again"}
 	case i.o.Clock.Now().Sub(r.at) > i.o.AnswerTime:
-		a.Reasons = []string{fmt.Sprintf("the request could not be handled within %s of arriving, so nothing was changed; send it again with a new id", i.o.AnswerTime)}
+		a.Reasons = []string{fmt.Sprintf("the request could not be handled within %s of arriving, so nothing was changed; send it again", i.o.AnswerTime)}
 	case !known:
 		a.Reasons = []string{fmt.Sprintf("there is no load called %q; use a load's name as the home-automation system shows it", r.slug)}
 	case r.reserved:
@@ -431,6 +429,23 @@ func (i *Intake) handle(r received) {
 		a.Command, a.Reasons = i.judge(name, sp)
 	}
 	a.Accepted = len(a.Reasons) == 0
+	if r.plain == nil {
+		// The one seam where ids are recorded: an accepted command's id is
+		// remembered so it is never acted on twice; a refusal consumes
+		// nothing, so a resend under the same id is judged afresh
+		// (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+		i.mu.Lock()
+		delete(i.pending, r.id)
+		if a.Accepted {
+			i.seen[r.id] = true
+			i.seenList = append(i.seenList, r.id)
+			if len(i.seenList) > maxRemembered {
+				delete(i.seen, i.seenList[0])
+				i.seenList = i.seenList[1:]
+			}
+		}
+		i.mu.Unlock()
+	}
 	i.publish(a, name, known, r.at)
 }
 

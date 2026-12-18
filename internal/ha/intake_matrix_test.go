@@ -12,11 +12,10 @@ import (
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
-// REQ-HA-REQUEST-ANSWER-001.C1, DEC-HA-CARD-AND-ANSWERED-COMMANDS: an id is
-// answered once. A command refused as too late (or as overflow) asks to be sent
-// again with a new id; a resend under the same id is ignored (no answer, no
-// change) and a resend under a new id is accepted.
-func TestARefusedRequestIsResentUnderANewIdNotTheSame(t *testing.T) {
+// REQ-HA-REQUEST-ANSWER-001.C1, DEC-HA-CARD-AND-ANSWERED-COMMANDS: a command
+// refused as too late asks to be sent again; a resend under the same id is
+// judged afresh and accepted.
+func TestARefusedRequestIsResentUnderTheSameIdAndJudgedAfresh(t *testing.T) {
 	r := newIntakeRig(t)
 	r.loop.gate, r.loop.entered = make(chan struct{}), make(chan struct{}, 1)
 	r.send("heater", `{"id":"first","command":"stop"}`)
@@ -26,25 +25,19 @@ func TestARefusedRequestIsResentUnderANewIdNotTheSame(t *testing.T) {
 	r.clk.Advance(answerTime + time.Nanosecond)
 	close(r.loop.gate)
 	a := r.conn.answerTo(t, "second")
-	if a.Accepted || !strings.Contains(joined(a.Reasons), "send it again with a new id") {
-		t.Fatalf("the late request was answered %+v, want a refusal asking for a new id", a)
+	if a.Accepted || !strings.Contains(joined(a.Reasons), "send it again") || strings.Contains(joined(a.Reasons), "new id") {
+		t.Fatalf("the late request was answered %+v, want a refusal asking to send it again", a)
 	}
-	r.send("heater", `{"id":"second",`+body+`}`) // the same id again
-	if a := r.ask(t, "heater", body); !a.Accepted {
-		t.Fatalf("a resend under a new id was answered %+v, want accepted", a)
-	}
-	rs, _ := r.conn.answers(t)
-	if len(rs) != 3 {
-		t.Errorf("answers %+v, want first, second (once) and the resend under a new id", rs)
-	}
+	r.send("heater", `{"id":"second",`+body+`}`)
+	waitCount(t, r, 3)
 	if got := r.loop.held("heater"); len(got) != 1 || got[0].Kind != request.Forced {
-		t.Errorf("the book holds %+v, want only the forced run of the new id", got)
+		t.Errorf("the book holds %+v, want the forced run of the resend", got)
 	}
 }
 
 // REQ-HA-REQUEST-ANSWER-001.C1, DEC-HA-CARD-AND-ANSWERED-COMMANDS: the overflow
-// reason too asks for a new id, and the overflowed id resent is ignored.
-func TestAnOverflowedRequestAsksForANewIdAndItsResendIsIgnored(t *testing.T) {
+// reason asks to send again, and the overflowed id resent is judged afresh.
+func TestAnOverflowedRequestResentUnderTheSameIdIsJudgedAfresh(t *testing.T) {
 	r := newIntakeRig(t)
 	r.loop.gate, r.loop.entered = make(chan struct{}), make(chan struct{}, 1)
 	r.send("heater", `{"id":"first","command":"stop"}`)
@@ -54,18 +47,94 @@ func TestAnOverflowedRequestAsksForANewIdAndItsResendIsIgnored(t *testing.T) {
 	}
 	close(r.loop.gate)
 	a := r.conn.answerTo(t, "n65")
-	if a.Accepted || !strings.Contains(joined(a.Reasons), "send it again with a new id") {
+	if a.Accepted || !strings.Contains(joined(a.Reasons), "send it again") || strings.Contains(joined(a.Reasons), "new id") {
 		t.Fatalf("the overflowed request was answered %+v", a)
 	}
 	r.conn.answerTo(t, "n63")
 	before := r.conn.count()
 	r.send("heater", `{"id":"n65","command":"target","kwh":1}`)
-	if a := r.ask(t, "heater", `"command":"target","kwh":1`); !a.Accepted {
-		t.Fatalf("a resend under a new id was answered %+v", a)
+	waitCount(t, r, before+1)
+	if got := r.conn.lastFor(t, "n65"); !got.Accepted {
+		t.Errorf("the resend of the overflowed id was answered %+v, want accepted", got)
 	}
-	if n := r.conn.count(); n != before+1 {
-		t.Errorf("%d answers after the resends, want one more than %d", n, before)
+}
+
+// waitCount waits until the connection holds n publications.
+func waitCount(t *testing.T, r *intakeRig, n int) {
+	t.Helper()
+	for k := 0; k < 2000 && r.conn.count() < n; k++ {
+		time.Sleep(time.Millisecond)
 	}
+	if r.conn.count() != n {
+		t.Fatalf("%d publications, want %d", r.conn.count(), n)
+	}
+}
+
+// REQ-HA-REQUEST-ANSWER-001.C1, DEC-HA-CARD-AND-ANSWERED-COMMANDS: for every
+// reason a command is refused, the same id resent once the cause is cured is
+// judged afresh (a refusal consumes nothing), and once accepted an id is acted
+// on once: a further resend is ignored.
+func TestEveryRefusalReasonLeavesItsIdFreeToBeResentAfterTheCauseIsCured(t *testing.T) {
+	forced := func(w int) string { return fmt.Sprintf(`"command":"forced_run","power_w":%d,"minutes":10`, w) }
+	for _, c := range []struct {
+		name, load, bad, good string
+		break_, cure          func(r *intakeRig)
+	}{
+		{"commissioning", "heater", forced(2000), forced(2000),
+			func(r *intakeRig) { r.loop.mu.Lock(); r.loop.checked["heater"] = true; r.loop.mu.Unlock() },
+			func(r *intakeRig) { r.loop.mu.Lock(); r.loop.checked["heater"] = false; r.loop.mu.Unlock() }},
+		{"no session", "heater", forced(2000), forced(2000),
+			func(r *intakeRig) { r.loop.mu.Lock(); r.loop.closedS["heater"] = true; r.loop.mu.Unlock() },
+			func(r *intakeRig) { r.loop.mu.Lock(); r.loop.closedS["heater"] = false; r.loop.mu.Unlock() }},
+		{"policy not allowed", "car", `"command":"stop"`, forced(2000), nil, nil},
+		{"over limit", "heater", forced(2500), forced(2000), nil, nil},
+		{"malformed field", "heater", `"command":"forced_run","power_w":"lots","minutes":10`, forced(2000), nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newIntakeRig(t)
+			if c.break_ != nil {
+				c.break_(r)
+			}
+			r.send(c.load, `{"id":"x",`+c.bad+`}`)
+			if a := r.conn.answerTo(t, "x"); a.Accepted {
+				t.Fatalf("answered %+v, want a refusal", a)
+			}
+			if c.cure != nil {
+				c.cure(r)
+			}
+			r.send(c.load, `{"id":"x",`+c.good+`}`)
+			waitCount(t, r, 2)
+			if a := r.conn.lastFor(t, "x"); !a.Accepted {
+				t.Fatalf("the resend under the same id was answered %+v, want accepted", a)
+			}
+			r.send(c.load, `{"id":"x",`+c.good+`}`)
+			time.Sleep(20 * time.Millisecond)
+			if r.conn.count() != 2 {
+				t.Errorf("%d answers, want an accepted id's resend ignored", r.conn.count())
+			}
+			if got := r.loop.held(c.load); len(got) != 1 {
+				t.Errorf("the book holds %+v, want one request", got)
+			}
+		})
+	}
+	t.Run("unknown load", func(t *testing.T) {
+		r := newIntakeRig(t)
+		r.send("kettle", `{"id":"x","command":"stop"}`)
+		if a := r.conn.answerTo(t, "x"); a.Accepted {
+			t.Fatalf("answered %+v", a)
+		}
+		r.send("kettle", `{"id":"x","command":"stop"}`)
+		waitCount(t, r, 2) // not ignored: answered afresh (the load is still unknown)
+	})
+	t.Run("reserved id", func(t *testing.T) {
+		r := newIntakeRig(t)
+		r.send("heater", `{"id":"press-1","command":"stop"}`)
+		if a := r.conn.answerTo(t, "press-1"); a.Accepted {
+			t.Fatalf("answered %+v", a)
+		}
+		r.send("heater", `{"id":"press-1","command":"stop"}`)
+		waitCount(t, r, 2) // judged afresh, and still refused: a reserved id cannot be cured by resending
+	})
 }
 
 // REQ-HA-REQUEST-ANSWER-001.C1, REQ-HA-REQUEST-ANSWER-001.C2: every numeric

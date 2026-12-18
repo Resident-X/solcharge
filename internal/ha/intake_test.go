@@ -27,13 +27,14 @@ type bookLoop struct {
 	mu      sync.Mutex
 	books   map[string]request.Book
 	checked map[string]bool
-	gate    chan struct{} // when set, Request waits for it
+	closedS map[string]bool // a load with no session open
+	gate    chan struct{}   // when set, Request waits for it
 	entered chan struct{}
 	calls   int
 }
 
 func newBookLoop(clk *simsite.Virtual, loads ...string) *bookLoop {
-	b := &bookLoop{clk: clk, books: map[string]request.Book{}, checked: map[string]bool{}}
+	b := &bookLoop{clk: clk, books: map[string]request.Book{}, checked: map[string]bool{}, closedS: map[string]bool{}}
 	for _, l := range loads {
 		b.books[l] = request.Book{}
 	}
@@ -48,7 +49,11 @@ func (b *bookLoop) set(name string, r request.Request) (request.Book, error) {
 		return request.Book{}, errors.New("the load is being checked for commissioning")
 	}
 	now := b.clk.Now()
-	return b.books[name].Set(r, now, request.Session{Start: now.Add(-time.Hour)}, true, request.Conversion{CapacityWh: 50000})
+	sess := request.Session{Start: now.Add(-time.Hour)}
+	if b.closedS[name] {
+		sess = request.Session{}
+	}
+	return b.books[name].Set(r, now, sess, true, request.Conversion{CapacityWh: 50000})
 }
 
 func (b *bookLoop) CheckRequest(name string, r request.Request) error {
@@ -392,7 +397,7 @@ func TestTheAnswerIsPublishedWithinTheAnswerTime(t *testing.T) {
 }
 
 // OBL-SAFETY-001.C14, REQ-HA-REQUEST-ANSWER-001.C2: a retained or redelivered
-// copy, an id already answered in this run, a payload that cannot be read and
+// copy, an id already accepted in this run, a payload that cannot be read and
 // one with no id are each ignored: no answer, no change, nothing handed to the
 // loop. A readable command with an id and a bad value is answered.
 func TestRetainedRedeliveredAndUnreadableRequestsAreIgnored(t *testing.T) {
@@ -531,4 +536,17 @@ func TestPlainControlsPublishTheSameCommandsAndAreAnswered(t *testing.T) {
 	if len(rs) != 9 {
 		t.Errorf("%d answers to 9 presses (and 2 unreadable that are ignored)", len(rs))
 	}
+}
+
+// lastFor is the latest answer published under the id.
+func (p *pubs) lastFor(t *testing.T, id string) reply {
+	t.Helper()
+	rs, _ := p.answers(t)
+	for k := len(rs) - 1; k >= 0; k-- {
+		if rs[k].ID == id {
+			return rs[k]
+		}
+	}
+	t.Fatalf("no answer to %s", id)
+	return reply{}
 }
