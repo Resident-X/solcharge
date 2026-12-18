@@ -1,0 +1,20 @@
+id: EVD-REQ-HA-LOAD-PROGRESS-001.C5-ATTEST
+type: evidence
+title: Attestation of REQ-HA-LOAD-PROGRESS-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T11:49:09Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-LOAD-PROGRESS-001.C5","synthesised_at":"2026-12-18T11:49:09.722169Z","entries":[{"input_id":"SOL-HA-LOAD-STATE-AND-REASON","kind":"solution","state":"satisfied","status":"active","artifact_version":"f5bfaf93086522fcf1609e0e84067ab003ffd3f9"}]}'
+attested_by: david
+text: |-
+  Every clause proven through the decision boundary and the loop's published reason in virtual time: stop with an end (positive; exact end instant boundary), no end on a load with sessions and without (near-misses; session-end lapse and withdrawal boundaries), named over every binding except lost and fault, a stop on a reached load shown as the stop, a stop a device protection delays shown as pending only while it will be in force (positive, near-miss, boundary). Blind refute pass found two partial clauses (session-end lapse, stop on a reached load); both added and passing. Tests: internal/core/stop_reason_test.go, internal/core/sessions_requests_test.go, internal/loop/load_state_test.go.
+links:
+  - target: REQ-HA-LOAD-PROGRESS-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 4
