@@ -617,6 +617,8 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		if drawFresh {
 			vals = append(vals, msg{p.loadTopic(s, "draw_w"), watts(l.Draw.Value)})
 		}
+		a, st, v := p.loadStateEntities(o, now, l, s, node, dev, status)
+		announce, state, vals = append(announce, a...), append(state, st...), append(vals, v...)
 	}
 	return announce, append(state, vals...)
 }
