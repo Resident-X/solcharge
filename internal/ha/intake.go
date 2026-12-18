@@ -143,6 +143,7 @@ type received struct {
 	fields   map[string]json.RawMessage
 	plain    *plainPress
 	overflow bool
+	reserved bool // the id is one the plain controls' answers use
 }
 
 // plainPress is a press of one of a load's plain controls.
@@ -272,8 +273,9 @@ func (i *Intake) State(load string) PanelState {
 
 // Receive takes a message from the broker's intake. A retained or redelivered
 // one, one whose payload cannot be read or carries no id, and one whose id was
-// already answered in this run, or that starts with "press-", is ignored: no answer, no change
-// (OBL-SAFETY-001.C14). Anything else is queued for the worker, or, when the
+// already answered in this run, is ignored: no answer, no change
+// (OBL-SAFETY-001.C14). One whose id starts with "press-" is readable but takes
+// a reserved id, so it is refused and answered, changing nothing. Anything else is queued for the worker, or, when the
 // queue is full, refused with an answer asking the sender to resend. It only
 // hands off and returns.
 func (i *Intake) Receive(m broker.Message) {
@@ -294,12 +296,11 @@ func (i *Intake) Receive(m broker.Message) {
 		if json.Unmarshal(fields["id"], &id) != nil || strings.TrimSpace(id) == "" {
 			return
 		}
-		if strings.HasPrefix(id, plainIDPrefix) {
-			// Those ids answer the plain controls' presses; a command may
-			// not take one, so no two answers share an id.
-			return
-		}
 		r.id, r.fields = id, fields
+		// Those ids answer the plain controls' presses; a command may not take
+		// one, so it is refused and answered (with its load and command, which
+		// tell it from a press's answer).
+		r.reserved = strings.HasPrefix(id, plainIDPrefix)
 	} else {
 		payload := strings.TrimSpace(string(m.Payload))
 		if !validPress(key, payload) {
@@ -417,6 +418,9 @@ func (i *Intake) handle(r received) {
 		a.Reasons = []string{fmt.Sprintf("the request could not be handled within %s of arriving, so nothing was changed; send it again", i.o.AnswerTime)}
 	case !known:
 		a.Reasons = []string{fmt.Sprintf("there is no load called %q; use a load's name as the home-automation system shows it", r.slug)}
+	case r.reserved:
+		a.Command = readSpec(r.fields).cmd
+		a.Reasons = []string{fmt.Sprintf("the id %q is reserved for the plain controls' answers (ids starting %q); send the command again with another id", r.id, plainIDPrefix)}
 	default:
 		var sp spec
 		if r.plain != nil {

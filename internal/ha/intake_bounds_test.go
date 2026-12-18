@@ -168,24 +168,62 @@ func TestAPlainPressIsAnsweredWithinTheAnswerTime(t *testing.T) {
 }
 
 // REQ-HA-REQUEST-ANSWER-001.C1: a command whose id starts with the plain
-// controls' answer ids is ignored (no answer, no change), so no two answers
-// carry one id; a press is still answered under its own.
+// controls' answer ids is readable with a bad field value, so it is refused and
+// answered saying the id is reserved, carrying its load and command, changing
+// nothing; a press is still answered under its own id. An id-less payload is
+// still ignored.
 func TestACommandCannotTakeAPlainControlsAnswerId(t *testing.T) {
 	r := newBoundsRig(t)
 	r.press("open", "stop", "ON")
 	eventually(t, "the press is held", func() bool { return len(r.loop.held("open")) == 1 })
-	r.send("atcap", `{"id":"press-1","command":"stop"}`)
 	r.send("atcap", `{"id":"press-9","command":"stop"}`)
+	a := r.conn.answerTo(t, "press-9")
+	if a.Accepted || a.Load != "atcap" || a.Command != "stop" || !strings.Contains(joined(a.Reasons), "reserved") {
+		t.Fatalf("a command with a reserved id was answered %+v, want refused as reserved with its load and command", a)
+	}
+	r.send("atcap", `{"command":"stop"}`)
 	if a := r.ask(t, "atcap", `"command":"target","kwh":1`); !a.Accepted {
 		t.Fatalf("a command with an ordinary id was answered %+v", a)
 	}
-	for _, a := range r.conn.answersOnly(t) {
-		if a.ID == "press-9" || (a.ID == "press-1" && a.Load != "open") {
-			t.Errorf("a command was answered under the plain controls' id: %+v", a)
-		}
+	rs := r.conn.answersOnly(t)
+	if len(rs) != 3 {
+		t.Errorf("answers %+v, want the press, the reserved refusal and the ordinary command only", rs)
+	}
+	press := r.conn.answerTo(t, "press-1")
+	if !press.Accepted || press.Load != "open" {
+		t.Errorf("the press was answered %+v", press)
 	}
 	if got := r.loop.held("atcap"); len(got) != 1 || got[0].Kind != request.Goal {
 		t.Errorf("a command with a reserved id changed the book: %+v", got)
+	}
+}
+
+// REQ-HA-REQUEST-ANSWER-001.C1: an accepted target is held as asked. Positive:
+// a deadline is held as given, a level target with its start and capacity is
+// held with the capacity in Wh, and kWh become Wh. Near-miss: start_percent or
+// capacity_kwh without a level target is refused and nothing is held.
+func TestAnAcceptedTargetIsHeldAsAskedAndALevelOnlyFieldNeedsALevel(t *testing.T) {
+	r := newBoundsRig(t)
+	by := t0.Add(6 * time.Hour).UTC().Format(time.RFC3339)
+	if a := r.ask(t, "open", fmt.Sprintf(`"command":"target","kwh":12.5,"by":%q`, by)); !a.Accepted {
+		t.Fatalf("a target with a deadline was answered %+v", a)
+	}
+	got := r.loop.held("open")
+	if len(got) != 1 || got[0].WantWh != 12500 || !got[0].By.Equal(t0.Add(6*time.Hour)) {
+		t.Fatalf("the held target is %+v, want 12500 Wh by %s", got, by)
+	}
+	if a := r.ask(t, "atcap", `"command":"target","level_percent":80,"start_percent":20,"capacity_kwh":40`); !a.Accepted {
+		t.Fatalf("a level target was answered %+v", a)
+	}
+	got = r.loop.held("atcap")
+	if len(got) != 1 || got[0].WantLevel == nil || *got[0].WantLevel != (request.Level{Start: 20, Goal: 80, CapacityWh: 40000}) {
+		t.Fatalf("the held level target is %+v", got)
+	}
+	for _, f := range []string{`"start_percent":20`, `"capacity_kwh":40`} {
+		a := r.ask(t, "overcap", `"command":"target","kwh":5,`+f)
+		if a.Accepted || !strings.Contains(joined(a.Reasons), `are for a level target`) || len(r.loop.held("overcap")) != 0 {
+			t.Errorf("%s without a level target was answered %+v, held %+v", f, a, r.loop.held("overcap"))
+		}
 	}
 }
 
