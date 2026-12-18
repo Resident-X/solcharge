@@ -19,7 +19,7 @@ func quietPair(t *testing.T, silence func(*pair), run time.Duration) (*pair, tim
 	p := newPairOn(t, text, daytime("car solar", "car")+daytime("van solar", "van"), "",
 		"    - {load: car, demand: car solar}\n    - {load: van, demand: van solar}\n")
 	p.site.SetHouse(simsite.Constant(500))
-	p.site.SetSolar(simsite.Constant(9700)) // 9200 W of surplus: both load at their ceilings
+	p.site.SetSolar(simsite.Constant(9800)) // 9300 W of surplus, 9200 W past the export margin: both load at their ceilings
 	p.loop.Start()
 	stop := p.site.Meter(5*time.Second, func(_ site.Reading) { p.loop.Measured() })
 	p.clock.Advance(15 * time.Minute)

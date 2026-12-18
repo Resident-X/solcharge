@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED.C1
+type: criterion
+title: A battery member and a guaranteed draw leave the export margin, and the newest measurement is the one judged
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the loop in virtual time against the simulated site, a surplus-drawn level is held to the newest measurement less the configured export margin, counted once for the site, with a near-miss one control step under the edge granted as asked and a boundary at the edge, one control step either way, for each of: a battery member allocated beside or ahead of a load; a load whose guaranteed draw is claimed first, leaving a smaller remainder; and a newer lower reading arriving after a higher one, which is the one judged (positive, near-miss, boundary). Out of scope: a change to the margin's value, and the single-load, started-beside-a-load and shared-rank cases already proven.
+links:
+  - target: SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED
+    type: criterion-of

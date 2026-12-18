@@ -151,6 +151,13 @@ type Config struct {
 	// GiveWay is how long surplus must have persisted before a load gives way
 	// (REQ-GIVE-WAY-001.C2).
 	GiveWay time.Duration
+	// ExportMarginW is the configured export margin: of the surplus the loads
+	// share, this much is left going to the grid, counted once for the site
+	// however many loads share the rest. A load's start need already holds the
+	// margin, so the start tests judge the raw surplus against it and only the
+	// ceilings handed out are cut by it (REQ-RAISE-BOUND-001.C1,
+	// OBL-OBJECTIVE-001.C3, REQ-START-SUSTAINED-001.C3).
+	ExportMarginW float64
 }
 
 // State is the allocator's memory between decisions: since when each load has
@@ -203,7 +210,7 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	}
 	rem := unclaimedSurplus(loads, pool)
 	covered := claimGuaranteed(loads, order, &rem)
-	grantSpare(loads, order, covered, &rem, res.Grants)
+	grantSpare(cfg.ExportMarginW, loads, order, covered, &rem, res.Grants)
 	for i, l := range loads {
 		if l.holdsFloor() {
 			res.Grants[i].CeilW, res.Grants[i].Wait, res.Grants[i].Why = l.FloorW, WaitNone, ""
@@ -252,7 +259,12 @@ func claimGuaranteed(loads []Load, order []int, rem *float64) []float64 {
 }
 
 // grantSpare gives the spare surplus by rank; the members of one rank share it.
-func grantSpare(loads []Load, order []int, covered []float64, rem *float64, grants []Grant) {
+// Each rank is handed what is left of the surplus less the export margin, so
+// the ceilings of all ranks together leave the margin once
+// (REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3): a running load's floor and a
+// sole load's reserved start need, which holds the margin already, are
+// judged on the raw surplus.
+func grantSpare(marginW float64, loads []Load, order []int, covered []float64, rem *float64, grants []Grant) {
 	n := len(loads)
 	var spareHolders []string
 	for k := 0; k < n; {
@@ -272,10 +284,16 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 			members = append(members, i)
 		}
 		remBefore := *rem
-		take := share(loads, members, *rem)
+		take := share(marginW, loads, members, *rem)
 		var held []string
 		for _, i := range members {
-			*rem -= take[i]
+			used := take[i]
+			if len(members) == 1 && loads[i].starting() {
+				// The reserved start need holds the margin: only the rest is
+				// used, so the ranks below count the margin once.
+				used = math.Max(used-marginW, 0)
+			}
+			*rem -= used
 			if take[i] > 0 {
 				held = append(held, loads[i].Name)
 			}
@@ -288,7 +306,7 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 				// What is reserved to start it lowers other loads' ceilings only: its
 				// own grant is as it was, the level its start may go to out of the
 				// surplus (an on/off load's is its floor).
-				g.CeilW = l.GuaranteedW + roundDown(math.Min(remBefore, math.Max(l.MaxW-l.GuaranteedW, 0)), l.StepW)
+				g.CeilW = l.GuaranteedW + roundDown(math.Min(math.Max(remBefore-marginW, 0), math.Max(l.MaxW-l.GuaranteedW, 0)), l.StepW)
 			}
 			if l.MaxW > 0 && g.CeilW > l.MaxW {
 				g.CeilW = l.MaxW
@@ -298,6 +316,13 @@ func grantSpare(loads []Load, order []int, covered []float64, rem *float64, gran
 			}
 			if g.CeilW < l.MaxW {
 				g.Wait, g.Why = waitFor(loads, i, covered, spareHolders, held)
+				// A running sole member given all the surplus left, less the
+				// margin, is held by the surplus itself, which its own control
+				// names, not by a guaranteed draw already taken out of it.
+				if g.Wait == WaitGuaranteed && len(members) == 1 && l.running() &&
+					g.CeilW >= l.GuaranteedW+roundDown(math.Max(remBefore-marginW, 0), l.StepW) {
+					g.Wait, g.Why = WaitNone, ""
+				}
 			}
 		}
 		spareHolders = append(spareHolders, held...)
@@ -433,7 +458,7 @@ func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	}
 	rem := unclaimedSurplus(alt, pool)
 	covered := claimGuaranteed(alt, order, &rem)
-	grantSpare(alt, order, covered, &rem, ag)
+	grantSpare(cfg.ExportMarginW, alt, order, covered, &rem, ag)
 	kept := 0.0
 	for _, i := range pend {
 		if ag[i].CeilW < loads[i].CmdW {
@@ -492,7 +517,7 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 // turn (REQ-START-SUSTAINED-001.C3). A share a member cannot use goes to the
 // others (REQ-GUARANTEED-DRAW-FIRST-001.C4). Shares are in whole steps, rounded
 // down, so the split holds within a step of the load.
-func share(loads []Load, members []int, rem float64) map[int]float64 {
+func share(marginW float64, loads []Load, members []int, rem float64) map[int]float64 {
 	out := map[int]float64{}
 	if len(members) == 0 || rem <= 0 {
 		return out
@@ -519,6 +544,13 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 			}
 			sumLo += lo[i]
 		}
+		// The shares are cut from the surplus less the export margin, but never
+		// below what keeps the running members at their floors; a sole load
+		// reserved its start need has the margin in the need.
+		spare := rem
+		if marginW > 0 && !(sole && loads[active[0]].starting()) {
+			spare = math.Max(rem-marginW, math.Min(rem, sumLo))
+		}
 		var s map[int]float64
 		if sumLo > rem {
 			// The surplus cannot hold every running member at its floor:
@@ -531,7 +563,7 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 				}
 			}
 		} else {
-			s = fill(loads, active, lo, hi, rem)
+			s = fill(loads, active, lo, hi, spare)
 		}
 		worst := largestStartDeficit(loads, active, s, sole)
 		if worst >= 0 {
