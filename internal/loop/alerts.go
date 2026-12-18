@@ -147,25 +147,29 @@ func (l *Loop) Alerts() Alerts { return l.alerts.view(l.o.Loads.Zone()) }
 var loadJudged = []AlertKind{AlertFault, AlertUnreadable, AlertMissingCapability, AlertFailSafeUnconfirmed,
 	AlertNotResponding, AlertUncommissioned, AlertDeadline}
 
+// judgeable is whether the decision can judge the causes of a load's alerts: it
+// has a report, no commissioning check commands it, and it is not lost. For a
+// load it cannot judge every load-scoped alert holds as it is, neither raised
+// nor cleared from absent data; a lost link is not itself an alert
+// (REQ-HA-ALERTS-001.C2).
+func judgeable(p pending, hasReport bool) bool {
+	return hasReport && !p.claimed && !p.d.Conditions.Lost
+}
+
 // settleAlerts raises and clears, at the decision, the alerts of each load and
-// of the site from the conditions the decision found. A load the decision could
-// not judge (it has no report, or a commissioning check commands it) keeps its
-// alerts as they are, and a lost load keeps its fault alert, since its fault
-// cannot be judged while it does not report; a lost link is not itself an
-// alert (REQ-HA-ALERTS-001.C2). The caller holds mu.
+// of the site from the conditions the decision found. A load the decision cannot
+// judge keeps all its alerts as they are (REQ-HA-ALERTS-001.C2). The caller
+// holds mu.
 func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 	if len(ps) == 0 {
 		return
 	}
 	for _, p := range ps {
 		r, ok := snap.Report(p.name)
-		if !ok || p.claimed {
+		if !judgeable(p, ok) {
 			continue
 		}
 		judged := loadJudged
-		if p.d.Conditions.Lost {
-			judged = slices.DeleteFunc(slices.Clone(judged), func(k AlertKind) bool { return k == AlertFault })
-		}
 		holds := map[AlertKind]string{}
 		for _, c := range r.Conditions {
 			switch c.Kind {

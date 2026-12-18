@@ -479,3 +479,124 @@ func TestADeadlineExpectedToBeMissedIsAnAlert(t *testing.T) {
 		})
 	}
 }
+
+// REQ-HA-ALERTS-001.C2 (boundary): a load whose cause the decision cannot judge
+// because its link is lost keeps every alert it had, of each kind, neither
+// cleared from absent data nor raised, until it reports again. The cause's
+// absence at the lost decision is the near-miss: it must not clear the alert.
+func TestALostLoadKeepsEveryAlertItCannotJudge(t *testing.T) {
+	cond := func(k load.ConditionKind) func(*load.Report) {
+		return func(rp *load.Report) { rp.Conditions = []load.Condition{{Kind: k, Cause: "the cause"}} }
+	}
+	for _, c := range []struct {
+		name string
+		kind loop.AlertKind
+		set  func(*load.Report)
+	}{
+		{"unreadable", loop.AlertUnreadable, cond(load.Unreadable)},
+		{"missing capability", loop.AlertMissingCapability, cond(load.MissingCapability)},
+		{"fail-safe unconfirmed", loop.AlertFailSafeUnconfirmed, cond(load.FailSafeUnconfirmed)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, v := alertRig(t, 5, load.Passes{"car": true}, nil)
+			r.start()
+			r.car.Set(c.set)
+			r.tick(5 * time.Second)
+			if got := kinds(carAlerts(t, v)); !slices.Equal(got, []loop.AlertKind{c.kind}) {
+				t.Fatalf("before the loss the alerts are %v, want %s", got, c.kind)
+			}
+			r.car.Silence()
+			r.tick(2 * time.Minute)
+			// The cause is absent from what a lost load's last report now shows.
+			r.car.Set(func(rp *load.Report) { rp.Conditions = nil })
+			r.tick(5 * time.Second)
+			l, _ := v.car(v.last().At)
+			if !l.Lost || !slices.Equal(kinds(l.Alerts), []loop.AlertKind{c.kind}) {
+				t.Fatalf("a lost load has alerts %+v (lost %v), want %s kept", l.Alerts, l.Lost, c.kind)
+			}
+			if h := r.loop.Alerts().History; len(h) != 0 {
+				t.Errorf("the history holds %+v: an alert cleared from absent data", h)
+			}
+		})
+	}
+	t.Run("not responding", func(t *testing.T) {
+		var silent atomic.Bool
+		var rg atomic.Pointer[rig]
+		r, v := alertRig(t, 5, load.Passes{"car": true}, func(o *loop.Options) {
+			o.Steps = func(string) loop.Step {
+				return conditionStep{inner: func() loop.Step { return rg.Load().rec },
+					set: func(c *core.Conditions) { c.NotResponding = silent.Load() }}
+			}
+		})
+		rg.Store(r)
+		r.start()
+		silent.Store(true)
+		r.tick(5 * time.Second)
+		r.car.Silence()
+		r.tick(2 * time.Minute)
+		silent.Store(false) // the decision no longer says so while the load is lost
+		r.tick(5 * time.Second)
+		l, _ := v.car(v.last().At)
+		if !l.Lost || !slices.Equal(kinds(l.Alerts), []loop.AlertKind{loop.AlertNotResponding}) {
+			t.Fatalf("a lost load has alerts %+v (lost %v), want not-responding kept", l.Alerts, l.Lost)
+		}
+	})
+	t.Run("uncommissioned", func(t *testing.T) {
+		r, v := alertRig(t, 5, load.Passes{}, nil)
+		r.start()
+		r.tick(5 * time.Second)
+		r.car.Silence()
+		r.tick(2 * time.Minute)
+		l, _ := v.car(v.last().At)
+		if !l.Lost || !slices.Equal(kinds(l.Alerts), []loop.AlertKind{loop.AlertUncommissioned}) {
+			t.Fatalf("a lost load has alerts %+v (lost %v), want uncommissioned kept", l.Alerts, l.Lost)
+		}
+	})
+	t.Run("deadline", func(t *testing.T) {
+		const policy = `  demands:
+    - name: by evening
+      load: car
+      days: [mon]
+      from: "09:00"
+      until: "20:00"
+      target_kwh: 8.28
+      deadline: "18:00"
+`
+		start := t0.Add(time.Hour + time.Second)
+		v := &views{}
+		r := newRigAt(t, start, windowText(policy), load.Passes{"car": true}, nil, func(o *loop.Options) {
+			o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = t.TempDir(), time.Minute, 4, 3
+			o.Observe, o.MaxAlerts = v.set, 5
+		})
+		r.site.SetHouse(simsite.Constant(500))
+		r.site.SetSolar(simsite.Constant(0))
+		t.Cleanup(r.loop.Stop)
+		r.start()
+		r.tick(5 * time.Second)
+		r.car.Silence()
+		r.tick(2 * time.Minute)
+		l, _ := v.car(v.last().At)
+		if !l.Lost || !slices.Contains(kinds(l.Alerts), loop.AlertDeadline) {
+			t.Fatalf("a lost load has alerts %+v (lost %v), want the deadline alert kept", l.Alerts, l.Lost)
+		}
+	})
+}
+
+// REQ-HA-ALERTS-001.C1 (near-miss and boundary): the site's measurements are
+// stale once the grid reading's age reaches its freshness bound (50 s: fresh
+// while younger than the bound, as the program counts the interval). A decision
+// at 49 s of age raises no alert; one at exactly 50 s does.
+func TestStaleSiteAlertAtTheFreshnessBound(t *testing.T) {
+	r, _ := alertRig(t, 5, load.Passes{"car": true}, nil)
+	r.start() // the only grid reading, received now
+	r.clock.Advance(49 * time.Second)
+	r.loop.Measured()
+	if as := r.loop.Alerts().Site; len(as) != 0 {
+		t.Fatalf("a grid reading 49 s old raises alerts %+v", as)
+	}
+	r.clock.Advance(time.Second)
+	r.loop.Measured()
+	if as := r.loop.Alerts().Site; len(as) != 1 || as[0].Kind != loop.AlertStaleSite {
+		t.Fatalf("a grid reading exactly 50 s old gives site alerts %+v, want the stale-site alert", as)
+	}
+}

@@ -100,3 +100,26 @@ func TestALoadWithNoAlertShowsNone(t *testing.T) {
 		t.Errorf("an empty list is published as %q, want []", got)
 	}
 }
+
+// REQ-HA-ALERTS-001.C1 (boundary and near-miss): an alert the loop raises between
+// the publisher's ticks is presented at the next tick, which is one decision
+// bound after the last, so within the configured alert time (never less than the
+// decision bound): not shown a millisecond before that tick, shown at it.
+func TestAnAlertIsPresentedAtTheNextPublisherTick(t *testing.T) {
+	r := newRig(t)
+	var site atomic.Pointer[loop.Alerts]
+	site.Store(&loop.Alerts{})
+	r.pub.ReadAlerts(func() loop.Alerts { return *site.Load() })
+	r.observe(-3000, 4500, up("car"))
+	r.w.expect(t, "solcharge/site/alerts", "0")
+	r.clk.Advance(interval) // a tick has run: the next is one interval on
+	time.Sleep(200 * time.Millisecond)
+	site.Store(&loop.Alerts{Site: []loop.Alert{{Kind: loop.AlertStall, Words: "deciding has stalled", Raised: t0}}})
+	r.clk.Advance(interval - time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
+	if got := r.w.get("solcharge/site/alerts"); got != "0" {
+		t.Fatalf("the alert is shown as %q a millisecond before the tick, want it not yet", got)
+	}
+	r.clk.Advance(time.Millisecond)
+	r.w.expect(t, "solcharge/site/alerts", "1")
+}
