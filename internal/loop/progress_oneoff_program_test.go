@@ -28,6 +28,7 @@ import (
 type requestProgram struct {
 	t      *testing.T
 	r      *rig
+	views  views // every decision's view, as the program's own count of the latest start
 	pub    *ha.Publisher
 	w      mqtt.Client
 	mu     sync.Mutex
@@ -89,7 +90,7 @@ func startRequestProgram(t *testing.T, start time.Time, policy string) *requestP
 			MaxTargetKWh: inst.Policy().MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime})
 		p.pub = ha.New(ha.Options{Clock: o.Clock, Names: config.HomeAutomation{BaseTopic: "solcharge", DiscoveryPrefix: "homeassistant", NodeID: "solcharge"},
 			Interval: bound, Wait: time.Second, Requests: intake})
-		o.Observe = p.pub.Observe
+		o.Observe = func(ob loop.Observation) { p.pub.Observe(ob); p.views.set(ob) }
 	})
 	rg = p.r
 	l, err := broker.Connect(broker.Options{URL: b.URL, ClientID: "solcharge-program", Topics: append(p.pub.Topics(), intake.Topics()...),
@@ -212,11 +213,10 @@ func TestOneOffTargetWithADeadlineIsShownOnTheLoadsDeviceAsSoonAsItIsAccepted(t 
 	}
 }
 
-// REQ-HA-LOAD-PROGRESS-001.C2, JRN-SESSION-TARGET-001.C5: at the program's own
-// count of the latest start the one-off target is shown as needing grid
-// import, and a target that cannot be met by its deadline is shown as missed,
-// overdue from the deadline; a second short of either it is not.
-func TestOneOffTargetShowsGridImportAtTheLatestStartAndOverdueAtItsDeadline(t *testing.T) {
+// REQ-HA-LOAD-PROGRESS-001.C2, JRN-SESSION-TARGET-001.C5: a one-off target
+// that cannot be met by its deadline is shown as missed, overdue from the
+// deadline; a second short of it it is not.
+func TestOneOffTargetShowsOverdueAtItsDeadline(t *testing.T) {
 	start := t0.Add(6*time.Hour + 30*time.Minute)
 	p := startRequestProgram(t, start, "")
 	p.sessionOpen(0)
@@ -230,6 +230,88 @@ func TestOneOffTargetShowsGridImportAtTheLatestStartAndOverdueAtItsDeadline(t *t
 	p.settle("overdue", "ON")
 	p.settle("expectation", loop.ExpectedMissed)
 	p.settle("demand_source", loop.SourceOneOff)
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C2, JRN-SESSION-TARGET-001.C5: a one-off target is
+// shown as needing grid import from the program's own count of its latest
+// start, as the decision counts it (the first decision at or after it), and
+// not at the decision before: the instant is read from the decision's own view,
+// not set by hand.
+func TestOneOffTargetShowsGridImportAtTheLatestStart(t *testing.T) {
+	p := startRequestProgram(t, t0.Add(6*time.Hour+30*time.Minute), "")
+	p.sessionOpen(0)
+	p.target(3, t0.Add(10*time.Hour)) // 21:00 local, the latest start well after now
+	latest := func() time.Time { return p.views.last().Loads[0].Progress.LatestStart }
+	ls := latest()
+	if ls.IsZero() || !ls.After(p.r.clock.Now().Add(10*time.Second)) {
+		t.Fatalf("latest start %s, want one well after now (%s)", ls, p.r.clock.Now())
+	}
+	p.r.clock.Advance(ls.Sub(p.r.clock.Now()).Truncate(time.Second) - 5*time.Second) // whole seconds, on the decisions' grid
+	for next := p.r.clock.Now().Add(time.Second); next.Before(latest()); next = p.r.clock.Now().Add(time.Second) {
+		p.r.clock.Advance(time.Second)
+	}
+	// The newest decision is the last one before the latest start.
+	decidedAtNow := func() loop.Observation {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+			if o := p.views.last(); o.At.Equal(p.r.clock.Now()) {
+				return o
+			}
+		}
+		t.Fatalf("no decision at %s, the newest is at %s", p.r.clock.Now(), p.views.last().At)
+		return loop.Observation{}
+	}
+	o := decidedAtNow()
+	if g := o.Loads[0].Progress; !o.At.Before(g.LatestStart) || g.ImportNeeded {
+		t.Fatalf("decision at %s, latest start %s, import needed %v: want the last decision before it, not needing import", o.At, g.LatestStart, g.ImportNeeded)
+	}
+	p.settle("grid_import_needed", "OFF")
+	p.r.clock.Advance(time.Second)
+	o = decidedAtNow()
+	if g := o.Loads[0].Progress; o.At.Before(g.LatestStart) || !g.ImportNeeded {
+		t.Fatalf("decision at %s, latest start %s, import needed %v: want the first decision at or after it, needing import", o.At, g.LatestStart, g.ImportNeeded)
+	}
+	p.settle("grid_import_needed", "ON")
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C1, REQ-ONE-OFF-LIFETIME-001.C1, JRN-SESSION-TARGET-001.C5:
+// a target the intake refuses leaves the entities as they were: with no
+// session open the answer is a refusal with the reason, and the load shows no
+// demand; a target with a deadline already passed is refused the same way and
+// the one-off target already shown is untouched.
+func TestRefusedTargetLeavesTheDemandShownAsItWas(t *testing.T) {
+	t.Run("no session open", func(t *testing.T) {
+		p := startRequestProgram(t, t0, "")
+		p.sessionOpen(0)
+		since := p.r.unplug(t)
+		p.r.clock.Advance(since.Add(31 * time.Second).Sub(p.r.clock.Now())) // past the configured absence
+		p.settle("demand_source", "none")
+		a := p.command(fmt.Sprintf(`{"command":"target","kwh":3,"by":%q}`, t0.Add(8*time.Hour).Format(time.RFC3339)))
+		if !strings.Contains(a, `"accepted":false`) || !strings.Contains(a, "no session is open") {
+			t.Fatalf("answer %s, want a refusal that says no session is open", a)
+		}
+		p.settle("demand_source", "none")
+		p.settle("demand", "none")
+		p.unavailable("target_wh")
+		p.unavailable("deadline")
+	})
+	t.Run("deadline already passed", func(t *testing.T) {
+		p := startRequestProgram(t, t0, "")
+		p.sessionOpen(0)
+		p.target(3, t0.Add(8*time.Hour))
+		p.settle("target_wh", "3000.0")
+		past := p.r.clock.Now()
+		a := p.command(fmt.Sprintf(`{"command":"target","kwh":5,"by":%q}`, past.Format(time.RFC3339)))
+		if !strings.Contains(a, `"accepted":false`) || !strings.Contains(a, "the deadline is not after the time of the request") {
+			t.Fatalf("answer %s, want a refusal that says the deadline is not after the request", a)
+		}
+		p.settle("demand_source", loop.SourceOneOff)
+		p.settle("target_wh", "3000.0")
+		got, err := time.Parse(time.RFC3339, p.get(carTopic+"deadline"))
+		if want := t0.Add(8 * time.Hour); err != nil || !got.Equal(want) {
+			t.Errorf("deadline shown %q, want the earlier %s untouched", p.get(carTopic+"deadline"), want.Format(time.RFC3339))
+		}
+	})
 }
 
 // REQ-HA-LOAD-PROGRESS-001.C1, JRN-SESSION-TARGET-001.C5: a one-off target
