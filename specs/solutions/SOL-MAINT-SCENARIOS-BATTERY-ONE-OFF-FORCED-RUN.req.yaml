@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: A one-off forced request's draw from the battery is proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
   Proves, from the outside, the one-off form of REQ-BATTERY-DRAW-001.C3, "a forced run … may draw from the battery whatever the demand's battery setting": a one-off forced request entered for a load that also carries a demand kept off the battery draws its guaranteed draw while the battery discharges, where the same kept-off demand without the request is held to surplus.
 
@@ -11,7 +11,7 @@ text: |
 
   It waits on the home-automation request entry: the case is driven only by a one-off forced request entered through the surface the running program receives requests on.
 
-  Placement: extend the battery-draw scenario file with the one-off request on the existing harness; no new seam. Thresholds are read from the harness's parameters. If proving it shows the shipped program holds a one-off forced request to the battery, that defect is fixed here.
+  Placement: extend the requirement-scenario harness and the battery-draw scenario file; no new package. The harness adapter overwrites the loop's own request with the rig's before every decision, so a request entered through the loop would be wiped before the core decides: the rig's request is applied only when one is set, and the existing request verbs keep their behaviour. A new harness verb enters a one-off forced run, bounded by a duration (the request book refuses an unbounded forced run), through the same request path the home-automation intake hands accepted requests to, as the one-off target verb already does. The case's end is the duration running out in virtual time; the boundary case needs fresh site data at the decision the request comes into force. Thresholds are read from the harness's parameters. If proving it shows the shipped program holds a one-off forced request to the battery, that defect is fixed here.
 rationale: |-
   The battery scenarios proved a scheduled forced run; the attestation judge found the one-off form of REQ-BATTERY-DRAW-001.C3 unproven because a one-off request cannot reach the running program until the home-automation request entry exists. Remediation of work that shipped short belongs in the maintenance lane.
 links:
@@ -29,3 +29,7 @@ links:
     type: depends-on
   - target: SOL-HA-REQUEST-ENTRY
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: af495856b3ea8bf96bd32a3f6eda274ee9832931b80f647b9f4303296579481c
+  gating_profile: ""
