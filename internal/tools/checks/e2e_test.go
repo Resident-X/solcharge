@@ -207,11 +207,84 @@ func fakeGo(t *testing.T, sub string, secs int) []string {
 		t.Skip("go not installed")
 	}
 	dir := t.TempDir()
-	script := "#!/bin/sh\nif [ \"$1\" = " + sub + " ]; then sleep " + strconv.Itoa(secs) + "; fi\nexec " + real + " \"$@\"\n"
+	// go test with -exec is the compile-only pass of the test binaries, not
+	// the test run, so the test run's delay skips it.
+	script := "#!/bin/sh\nif [ \"$1\" = " + sub + " ]; then case \" $* \" in *\" -exec \"*) ;; *) sleep " + strconv.Itoa(secs) + " ;; esac; fi\nexec " + real + " \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}
+}
+
+// fakeGoTestBuild is fakeGo for the compile-only pass of the test binaries: it
+// sleeps only when go test is given -exec, so the real test run is not delayed.
+func fakeGoTestBuild(t *testing.T, secs int) []string {
+	t.Helper()
+	real, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go not installed")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = test ]; then case \" $* \" in *\" -exec \"*) sleep " + strconv.Itoa(secs) + " ;; esac; fi\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end in a
+// throwaway module, a build of the test binaries that hangs past the hard time
+// limit is stopped and fails the round and the full run by name, as a failure
+// and not a time warning, before the tests run; one that takes about a second
+// under a ten-second limit passes and the tests then run; a zero or missing
+// limit is refused before any check.
+// Slow: it runs go several times.
+func TestChecksStopAHungTestBuildPass(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs go in a throwaway module")
+	}
+	noSummaryLeak(t)
+	bin := buildChecks(t)
+	dir := t.TempDir()
+	fixture(t, dir, map[string]string{
+		"go.mod":      "module example.com/fx\n\ngo 1.26\n",
+		"a/a.go":      "package a\n\nfunc A() int { return 1 }\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
+	})
+	noLint(t, dir)
+	p := platform()
+	round := func(limit string) []string {
+		return []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", limit}
+	}
+	name := "go test -exec true ./..."
+	stopped := "(" + name + " stopped at the hard time limit 2s)"
+	for _, args := range [][]string{round("2s"), {"full", "-test-timeout", "3m", "-check-timeout", "2s"}} {
+		began := time.Now()
+		out, code := checks(t, bin, dir, fakeGoTestBuild(t, 600), args...)
+		if code != 1 || !strings.Contains(out, marker+p+" "+stopped) {
+			t.Fatalf("hung test build in %s: exit %d\n%s", args[0], code, out)
+		}
+		if got := FailuresInLog(out); !slices.Contains(got, p+" "+stopped) {
+			t.Errorf("%s: the daily verdict reads %v", args[0], got)
+		}
+		if time.Since(began) > time.Minute {
+			t.Errorf("%s: a hung test build at a 2s limit took %s", args[0], time.Since(began))
+		}
+	}
+
+	// Near-miss: a pass of about a second under a ten-second limit passes and
+	// the tests then run.
+	out, code := checks(t, bin, dir, fakeGoTestBuild(t, 1), round("10s")...)
+	if code != 0 || strings.Contains(out, "stopped at the hard time limit") || !strings.Contains(out, "Build checks: all passed on "+p) {
+		t.Errorf("a test build under its limit: exit %d\n%s", code, out)
+	}
+
+	// Boundary: a zero or missing limit is refused before any check runs.
+	for _, args := range [][]string{round("0s"), round("")[:len(round(""))-2], {"full", "-test-timeout", "3m", "-check-timeout", "0s"}} {
+		if out, code := checks(t, bin, dir, fakeGoTestBuild(t, 600), args...); code != 2 || strings.Contains(out, "== go") {
+			t.Errorf("%q: exit %d, want a refusal before any check\n%s", args, code, out)
+		}
+	}
 }
 
 // PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end in a
