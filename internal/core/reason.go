@@ -66,11 +66,23 @@ func reason(b Binding, h *ProtectionHold, now time.Time) string {
 	if what == "" {
 		what = "a protection of the device"
 	}
-	when := h.Ends.In(now.Location()).Format("15:04:05 MST on 2 Jan")
+	when := holdEnd(*h, now)
 	if b == BindingProtection {
 		return fmt.Sprintf("The device's protection holds the load as it is: %s, until %s.", what, when)
 	}
 	return fmt.Sprintf("%s The device's protection also holds the load as it is: %s, until %s.", s, what, when)
+}
+
+// holdEnd is the time a protection ends, as a reason says it.
+func holdEnd(h ProtectionHold, now time.Time) string {
+	return h.Ends.In(now.Location()).Format("15:04:05 MST on 2 Jan")
+}
+
+// pendingStopWords is what a reason adds, after the protection's own words,
+// while a device protection delays a stop the household asked for and the
+// load keeps running (REQ-HA-LOAD-PROGRESS-001.C5).
+func pendingStopWords(h ProtectionHold, now time.Time) string {
+	return " The stop asked for takes effect when the protection ends, at " + holdEnd(h, now) + "."
 }
 
 // BindingWords is the binding constraint in plain words, as a decision's reason

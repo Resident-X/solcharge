@@ -352,7 +352,12 @@ func (r *Rig) overlay(rec *record, in core.Inputs) core.Inputs {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	in.Request, in.Observed = r.request, r.observed
+	// the rig's own request overrides the loop's only when one is set, so a
+	// one-off request entered through the loop's request path reaches the core
+	if r.request.Kind != core.RequestNone {
+		in.Request = r.request
+	}
+	in.Observed = r.observed
 	return in
 }
 
@@ -1544,6 +1549,14 @@ func (r *Rig) Outcomes() []Outcome {
 // view's request is. It lasts for the load's session.
 func (r *Rig) RequestTarget(wh float64, by time.Time) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
+// RequestForcedFor is a one-off request to run the load at w watts whatever
+// the surplus for the duration d, made through the loop's request path, as the
+// home-automation view's request is. It is decided at once and ends d after it
+// was made.
+func (r *Rig) RequestForcedFor(w float64, d time.Duration) error {
+	return r.lp.Request(carName, request.Request{Kind: request.Forced, W: w, For: d})
 }
 
 // WithdrawTarget withdraws the one-off target request through the loop's request
