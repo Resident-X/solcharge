@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: Each load's home-automation device shows its state, its draw and, in plain words, the constraint behind the current choice, including a battery hold
 status: active
-version: 2
+version: 3
 text: |
   Every controlled load's device in the home-automation view shows the load's state (reached and idle told apart from faulted) and, in plain words, the binding constraint behind its current command, naming the site battery whenever the battery holds it back.
 
-  Placement (settled): extend the existing path from the decision's observation (the load view the loop hands the publisher) to the home-automation publisher's per-load view; no new publishing path. The load view gains a State field, and the decision's demand outcome gains a reached fact: true where every covering demand has reached its target, or a one-off target is reached. State is derived from the decision's typed conditions (lost, fault, idle, not responding, unconfirmed fail-safe), the command, whether a commissioning check claims the load, and the reached fact, never by matching reason text. State values: faulted, not responding, under commissioning, reached, idle, running, held, off. A lost load is shown as unavailable through the load's availability list, not as a state value. Precedence, highest first: faulted, not responding, under commissioning, reached, idle, running (command above zero), held (command zero while a demand governs), off (no demand). The precedence is a pure function in the decision core.
+  Placement (settled): extend the existing path from the decision's observation (the load view the loop hands the publisher) to the home-automation publisher's per-load view; no new publishing path. The load view gains a State field, and the decision's demand outcome gains a reached fact: true where every covering demand has reached its target, or a one-off target is reached. State is derived from the decision's typed conditions (lost, fault, idle, not responding, unconfirmed fail-safe), the command, the load's in-force inputs (its standing demands and the effective one-off request) and whether a commissioning check claims the load, never by matching reason text, and by one function so no caller can omit an input. State values: faulted, not responding, under commissioning, reached, idle, running, held, off. A lost load is shown as unavailable through the load's availability list, not as a state value. Precedence, highest first: faulted, not responding, under commissioning, reached (only when no forced run is in force), idle, running (command above zero), off (a stop request in force, or no demand), held (command zero while a demand or a forced run governs). The precedence is a pure function in the decision core.
+
+  Requests (settled): a forced run is a demand in force, so at zero command (stale reading, fail-safe hold, import cap) it is held, and it masks reached: a load drawing power under a forced run shows running, not reached. A member's stop request asks for no energy, so it shows off, not held, even where a standing demand would otherwise govern, and a stop request on a reached load shows off. A load that reports itself satisfied still shows idle under a forced run.
 
   Ownership (settled): this solution owns publishing the decision's existing reason (unchanged in content) and the State field with its set of values. The sibling load-progress solution must not publish, parse or change the reason; it reads each load's demand, source, target, deadline and urgency itself, and "overdue" is its own entity, not a state value. This solution adds the decision-freshness availability topic for state and reason, which the sibling reuses rather than adding a second.
 
@@ -15,7 +17,7 @@ text: |
 
   Freshness (settled): state and reason go unavailable when the decision is older than the decision bound; a decision exactly at the bound is still fresh.
 
-  Idle (settled): a load is idle only when it reports itself satisfied; a load at zero command under a governing demand is held. A charger whose vehicle stops taking offered power being shown as idle is separate maintenance work and is not part of this solution.
+  Idle (settled): a load is idle only when it reports itself satisfied; a load at zero command under a governing demand is held, and a stop request is off, not held. A charger whose vehicle stops taking offered power being shown as idle is separate maintenance work and is not part of this solution.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
