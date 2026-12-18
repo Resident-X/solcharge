@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C1
+type: criterion
+title: An ended session records its energy, solar share and grid cost, and a bounded history is kept
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  An ended session's record carries its delivered energy, solar share and grid cost; a session drawing all from the grid has a solar share of zero (near-miss). With the configured history length L, L ended sessions are all kept, L plus one drops the oldest (boundary), and an unset length uses the documented default. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

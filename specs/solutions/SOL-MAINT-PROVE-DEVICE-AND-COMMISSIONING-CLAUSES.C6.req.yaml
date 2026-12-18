@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C6
+type: criterion
+title: One load is commissioned while the system keeps controlling the others
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The released program with two simulated loads runs the check for one through its channel while solar is available: the other keeps being commanded and following, the checked load is left to the check and controlled again afterwards. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C3
+type: criterion
+title: A demand whose deadline passed unmet stays urgent until target or window end
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After the deadline passes unmet the load keeps drawing urgently; one step before the window end it is still urgent and it stops at the window end; a target reached ends urgency; a one-off session ended stops it. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

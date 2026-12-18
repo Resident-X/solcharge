@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-BATTERY.C1
+type: criterion
+title: A load kept off the battery draws no more than surplus allows while the battery discharges
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On a battery site with the load's battery setting off the battery and a grid allowance, a scenario shows the commanded level equals the surplus-only level (zero with no surplus, the surplus level with surplus) when the battery discharges one watt above the configured threshold, and equals the grid entitlement at the threshold and below. Positive, near-miss and boundary at the threshold. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY
+    type: criterion-of

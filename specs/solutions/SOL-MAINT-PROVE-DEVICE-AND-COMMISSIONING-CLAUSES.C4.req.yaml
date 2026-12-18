@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C4
+type: criterion
+title: The check can be repeated for one load while the others stay controlled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With two simulated loads, the check is run twice for one load: the other is commanded throughout, the checked load receives only check commands, and its pass is restored or kept; boundary: control of the checked load resumes after the check. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+    type: criterion-of

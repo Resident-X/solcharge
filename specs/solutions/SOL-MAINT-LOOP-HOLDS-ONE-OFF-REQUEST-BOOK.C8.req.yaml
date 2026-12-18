@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C8
+type: criterion
+title: A target with a starting level is reached once the converted delivered energy covers the difference
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With a starting level and a goal, the target counts as reached once delivered energy, converted at the request's capacity or else the configured capacity and the configured efficiency, covers the difference: just under is not reached, exactly covering is reached, over stays reached. Proven through the decision boundary against simulated devices in virtual time. Out of scope: the channel the request arrives on and the standing policy's permissions.
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+    type: criterion-of

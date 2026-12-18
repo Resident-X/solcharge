@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-BATTERY.C3
+type: criterion
+title: A forced run and a deadline demand at its latest start draw their guaranteed draw while the battery discharges
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Scenarios show a one-off forced run drawing its guaranteed draw while the battery discharges whatever the battery setting, and a deadline demand held one step before its latest start, drawing at it, and still drawing after the deadline passes. Positive, near-miss and boundary. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY
+    type: criterion-of

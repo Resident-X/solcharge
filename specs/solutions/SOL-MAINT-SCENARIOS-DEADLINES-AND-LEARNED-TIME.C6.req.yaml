@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C6
+type: criterion
+title: The latest start is planned on the draw the load can receive and on protections that delay its start
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  An import cap just sufficient meets the deadline, one step short misses it with urgency beginning earlier than uncapped, a hard limit below the demand's rate moves it earlier, and a minimum off time that delays the start moves the latest start earlier by that time. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

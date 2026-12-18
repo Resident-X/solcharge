@@ -1,0 +1,47 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+type: deliverable
+category: solution
+title: Start, pass-on, one-load demands, silent site readings and link re-establishment are proven by scenarios
+status: active
+version: 1
+text: |-
+  Restores nine requirement-chain criteria (REQ-START-SUSTAINED-001.C1 and .C3, REQ-SURPLUS-PASSES-ON-001.C1, REQ-DEMANDS-ON-ONE-LOAD-001.C1 and .C2, REQ-NO-OVERSTATED-SURPLUS-001.C4, OBL-OBJECTIVE-001.C7, OBL-SAFETY-001.C12, REQ-LINK-ESTABLISHMENT-001.C4) whose re-judge found a clause with no near-miss or boundary, no multi-load case, or no proof at all at the outside. The work is black-box scenarios on the requirement-scenario harness: readings and requests in, commands and reasons out, in virtual time on synthetic data.
+
+  Scope boundary: scenario tests and the harness's own test support only; no new product behaviour. A defect a scenario exposes in delivered behaviour is fixed in the same change.
+
+  Settled before building:
+  - Locus: the existing scenario files and the loop's share-group tests, with the two-load rig for the multi-load cases and the site-silence and load-meter-silence faults the harness already has; no new seam.
+  - Test support allowed, named in the PR text: a hook that renews a load's link time without ageing its report (a re-establishment with no loss), a second load that stops by itself with a stale reading, a share-group setup in the harness, and two windows on one load with different grid allowances.
+  - Thresholds (start time, margin, hysteresis, freshness bound, stale grace, link bound) are harness parameters, so each boundary follows the configured value.
+  - Each clause has a positive, a near-miss and a boundary case; scenarios fit the fast-suite budget; trace comments cite requirement and obligation criteria only.
+rationale: |-
+  The 2026-12-15 re-judge found these clauses unproven at the outside or lacking the near-miss or boundary case. They share the scenario files, harness faults and two-load rig.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: REQ-START-SUSTAINED-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C3
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C1
+    type: targets
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001.C1
+    type: targets
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001.C2
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: OBL-OBJECTIVE-001.C7
+    type: targets
+  - target: OBL-SAFETY-001.C12
+    type: targets
+  - target: REQ-LINK-ESTABLISHMENT-001.C4
+    type: targets

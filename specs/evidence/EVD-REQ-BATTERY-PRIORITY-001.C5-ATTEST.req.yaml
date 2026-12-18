@@ -1,0 +1,30 @@
+id: EVD-REQ-BATTERY-PRIORITY-001.C5-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-PRIORITY-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-PRIORITY-001.C5","synthesised_at":"2026-12-18T01:57:10.933897Z","entries":[{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-BATTERY-PRIORITY-001.C5.
+
+  Final-state intent: a battery in a shared rank, below threshold, keeps its weighted share; the group's demands take no more than their weight of the rank's spare surplus.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned | test | cases | outside ok | |---|---|---|---|---| | group takes no more than weighted share while below threshold | yes | loop::TestBatterySharingARankKeepsItsWeightedShare | positive (<= half share +1 step); near-miss/contrast: battery entry with no threshold lets car exceed the share | whole-loop, real config | | weights | yes | loop::TestBatterySharingARankHonoursUnequalWeights | 1:2, 1:1, 2:1, monotone | yes | | threshold/unknown | yes | loop::TestBatterySharingARankStopsClaimingAtItsThreshold | 79.9 and unknown keep share; 80 and 90 claim nothing (boundary pinned) | yes | | benchmark corroboration | | scenariorun::TestBenchmarkBatterySharingARankKeepsItsShare | with/without battery policy | whole-program tool | Run: all four loop tests PASS, scenariorun PASS. Caveats (not blocking): assertions are upper bounds on the car's measured draw with a one-step (230 W) tolerance; only one demand in the group besides the battery, so "demands of its group" plural is not exercised.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-BATTERY-PRIORITY-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

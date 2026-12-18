@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C7
+type: criterion
+title: A grid allowance or forced run keeps its draw while site readings are stale or missing
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With the site silent past the freshness bound, and in a never-reported start, an allowance load stays at its allowance (never zero, never above it), surplus-drawn excess drops to the allowance, and a forced run stays within the maximum and an on/off minimum on time. One decision either side of the bound is the near-miss and boundary. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of

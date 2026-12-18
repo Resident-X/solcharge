@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-REPORTING-JOURNEY.C3
+type: criterion
+title: Every report is closed with one outcome from the published set and its reason
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The demonstration closes reports of each kind through the closing step; a check fails a closed report lacking an outcome label or a closing comment with a reason, and an accepted one lacking the named requirement; it runs against a recorded fixture in the fast suite and against the live reports in the daily run. Scope: the demonstration and checks only; no new behaviour.
+links:
+  - target: SOL-MAINT-PROVE-REPORTING-JOURNEY
+    type: criterion-of

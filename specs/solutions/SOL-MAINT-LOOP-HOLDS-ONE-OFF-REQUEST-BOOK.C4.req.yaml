@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C4
+type: criterion
+title: A request lapses at its session's end or stated time and a later conflicting request replaces the earlier
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A one-off request applies one tick before its session ends or its stated time passes and not at the instant (positive, near-miss, boundary); a later conflicting request on the same load replaces the earlier whether of the same or a different kind, and the earlier no longer applies. Proven through the decision boundary against simulated devices in virtual time. Out of scope: the channel the request arrives on and the standing policy's permissions.
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+    type: criterion-of

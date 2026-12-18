@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR.C1
+type: criterion
+title: Reported-only profile values that are missing use the system's own substitute
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A profile whose voltage is unreadable is controlled at the variant's nominal volts and one readable at another value differs (near-miss); a profile load that draws but whose energy is unreadable has the day's draw counted as import while a readable energy attributes it. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR
+    type: criterion-of

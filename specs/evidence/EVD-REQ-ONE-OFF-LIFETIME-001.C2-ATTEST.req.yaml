@@ -1,0 +1,20 @@
+id: EVD-REQ-ONE-OFF-LIFETIME-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-ONE-OFF-LIFETIME-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T02:21:34Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-ONE-OFF-LIFETIME-001.C2","synthesised_at":"2026-12-18T02:21:34.405758Z","entries":[{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"25cd627c4d331588da73e89d628a4a413b31ee59"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Restart persistence proven by loop restarts over the saved state directory for a forced run, a target with deadline, a stop and an energy-bounded run: in force mid-request, one second before the end, lapsed at the exact end and after it, a session ended in the outage not in force, hostile or unreadable saved content never raises a load. Fresh refute pass found only same-mechanism gaps (target session end in outage; stop stated-time lapse through a loop restart).
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

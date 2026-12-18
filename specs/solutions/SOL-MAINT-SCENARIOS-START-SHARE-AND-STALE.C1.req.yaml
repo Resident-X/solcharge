@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C1
+type: criterion
+title: A load is not started if surplus after higher-ranked loads dipped below its floor within the start time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Beside a running higher-ranked load, surplus one watt short of the second load's floor with margin and hysteresis leaves it off, and a one-measurement dip restarts its start time; the start comes exactly at the start time after the dip. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of

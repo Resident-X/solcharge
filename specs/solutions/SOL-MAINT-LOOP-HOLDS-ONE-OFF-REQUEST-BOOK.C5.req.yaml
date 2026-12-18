@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C5
+type: criterion
+title: A forced run runs at its requested power whatever the surplus and ends on its bound, cancel or an unavailable load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A forced run draws its requested power within the hard limits and the site limit whatever the surplus (near-miss: one watt over a limit is held to the limit), and ends at its duration or energy bound (one tick or watt-hour short it continues), on cancel, and when the load becomes unavailable. Proven through the decision boundary against simulated devices in virtual time. Out of scope: the channel the request arrives on and the standing policy's permissions.
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+    type: criterion-of

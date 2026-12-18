@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C2
+type: criterion
+title: Every ended deadline occurrence leaves a met or missed record
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A target reached at the deadline instant is recorded met with when reached; one step later it is recorded missed with the shortfall; a window ending unmet with no target reached is missed with a shortfall and no reached time; a one-off session ended mid-occurrence leaves a record. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

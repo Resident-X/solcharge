@@ -1,0 +1,30 @@
+id: EVD-REQ-DISCRETE-ON-DRAW-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-DISCRETE-ON-DRAW-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:18Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DISCRETE-ON-DRAW-001.C1","synthesised_at":"2026-12-18T01:57:18.43903Z","entries":[{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DISCRETE-ON-DRAW-001.C1.
+
+  Final-state intent: an on/off load that has not run is started only on surplus covering its declared on draw (plus margin).
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | ok | |---|---|---|---|---| | not-yet-run load judged on declared draw | yes (surplus vs declared+margin) | reqscenario/req_priority_order_test.go::TestSurplusAtTheStartNeedStartsTheHigherRankedLoadAndOneWattShortStartsNothing (declared+margin -1 starts nothing; exactly starts; +1 starts); req_onoff_test.go::TestOnOffLearnedDrawBelowTheDeclaredLetsItStartOnLess (surplus between learned and declared: not started before any run) | near-miss, boundary, positive | yes (rig readings in, commands out, virtual time) | Note: the boundary test is cited to OBL-OBJECTIVE-001/REQ-SURPLUS-PASSES-ON-001, not this ID, but exercises the load (never run, declared draw). PASS. Owner: none open.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DISCRETE-ON-DRAW-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -10,11 +10,13 @@
 package loop
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/state"
@@ -175,10 +178,11 @@ type Loop struct {
 	steps map[string]Step
 	alloc allocate.State           // the allocator's memory between decisions
 	lastD map[string]core.Decision // each load's latest decision, for what holds it
-	// requests is each load's accepted one-off request, in force until cleared.
-	requests map[string]core.Request
-	tick     clock.Timer
-	stopped  bool
+	// reqs is each load's request book: the one-off requests in force on it,
+	// kept in the state file across a restart (REQ-ONE-OFF-LIFETIME-001.C2).
+	reqs    map[string]request.Book
+	tick    clock.Timer
+	stopped bool
 
 	// standing is each load's standing demands, and windows the record of each
 	// one's occurrences, kept in the state file across a restart
@@ -191,6 +195,11 @@ type Loop struct {
 	// REQ-DEADLINE-OUTCOME-001).
 	learners map[string]*deadline.Learner
 	books    map[string]*deadline.Book
+	// deadlined is the loads whose learned rate and deadline occurrences are
+	// kept in the state file: those with a standing deadline demand and those
+	// a one-off deadline has been asked of. Every load is planned toward a
+	// one-off deadline, but a load with none keeps nothing for it.
+	deadlined map[string]bool
 	// saved is what the state file kept of each on/off load's learned draw,
 	// read once at the start; learnedNow is what is kept now, by load.
 	saved      map[string]onoff.Saved
@@ -216,22 +225,24 @@ func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:      map[string]core.Decision{},
-		requests:   map[string]core.Request{},
+		reqs:       map[string]request.Book{},
 		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
-	l.learners, l.books = map[string]*deadline.Learner{}, map[string]*deadline.Book{}
+	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
 	for _, n := range o.Loads.Names() {
 		if es := o.Loads.StandingDemands(n); len(es) > 0 {
 			l.standing[n], l.windows[n] = es, &demand.Tracker{}
-			if slices.ContainsFunc(es, func(e demand.Entry) bool { return e.HasDeadline }) {
-				l.learners[n], l.books[n] = &deadline.Learner{}, &deadline.Book{}
-			}
 		}
+		// Every load is planned toward a deadline, since a one-off deadline can
+		// be asked of any load (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+		l.learners[n], l.books[n] = &deadline.Learner{}, &deadline.Book{}
+		l.deadlined[n] = slices.ContainsFunc(l.standing[n], func(e demand.Entry) bool { return e.HasDeadline })
 	}
 	if o.StateDir != "" {
 		l.restoreWindows()
 		l.restoreDeadlines()
+		l.restoreRequests()
 		l.restore()
 		l.saver = state.NewNotifyingWriterWith(o.StateDir, o.Write, l.written)
 	}
@@ -291,21 +302,180 @@ func (l *Loop) Stop() {
 // source into the decision's snapshot, never handed over here.
 func (l *Loop) Measured() { l.decide() }
 
-// request sets the accepted one-off request of the named load, in force until
-// a request of kind none clears it, and decides on it at once
-// (REQ-REQUEST-PROMPTNESS-001.C2). It is unexported on purpose: the entry that
-// accepts a request from outside, with the bounds the installation
-// configuration and the standing policy set (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION),
-// is not built yet, so only the loop's own tests reach it.
-func (l *Loop) request(name string, q core.Request) {
+// RequestsSection is the section of the state file the one-off requests in
+// force are kept in, by load name, beside the sections of other records
+// (DEC-STATE-IN-ONE-ATOMIC-FILE).
+const RequestsSection = "one-off-requests"
+
+// Request hands one load a one-off request and decides on it at once
+// (REQ-REQUEST-PROMPTNESS-001.C2). It goes through the load's request book,
+// whose one validation names every problem it finds; a refused request changes
+// nothing, neither the book nor what the load is commanded. The bounds the
+// installation configuration and the standing policy set are the caller's
+// (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION). A request is judged against
+// the session the energy record holds, so it survives a restart with it.
+func (l *Loop) Request(name string, r request.Request) error {
 	l.mu.Lock()
-	if q.Kind == core.RequestNone {
-		delete(l.requests, name)
-	} else {
-		l.requests[name] = q
+	if !slices.Contains(l.o.Loads.Names(), name) {
+		l.mu.Unlock()
+		return fmt.Errorf("there is no load %q to make the request of", name)
 	}
+	snap := l.o.Loads.Snapshot()
+	cfg, now := snap.Config(name), snap.Time()
+	sess, _ := l.sessionAt(name, cfg, snap.Inputs(name), now)
+	book, err := l.reqs[name].Set(r, now, sess, !cfg.Load.AlwaysAvailable, cfg.Load.Conversion())
+	if err != nil {
+		l.mu.Unlock()
+		return err
+	}
+	l.reqs[name] = book
+	if !r.By.IsZero() {
+		l.deadlined[name] = true
+	}
+	// The session the request was made in is in the energy record by the time
+	// the request is: that record is handed to the writer with this decision.
+	l.lastPut = time.Time{}
+	l.keepRequests()
 	l.mu.Unlock()
 	l.decide()
+	return nil
+}
+
+// Withdraw ends the request of one kind on the named load, and no other, and
+// decides at once. Withdrawing a kind none holds changes nothing.
+func (l *Loop) Withdraw(name string, kind request.Kind) error {
+	l.mu.Lock()
+	if !slices.Contains(l.o.Loads.Names(), name) {
+		l.mu.Unlock()
+		return fmt.Errorf("there is no load %q to withdraw the request of", name)
+	}
+	l.reqs[name] = l.reqs[name].Withdraw(kind)
+	l.keepRequests()
+	l.mu.Unlock()
+	l.decide()
+	return nil
+}
+
+// sessionAt is the load's session at now as the energy record will hold it
+// after this decision, with the load's delivered total: the record's open
+// session stepped by the load's availability, the same step the record takes,
+// so a request's session and the session record agree in the same decision.
+// A lost load keeps its session as it is, and one declared always available
+// has none (REQ-SESSION-RECORD-001.C1). The caller holds mu.
+func (l *Loop) sessionAt(name string, cfg core.Config, in core.Inputs, now time.Time) (s request.Session, ended bool) {
+	if !cfg.Load.AlwaysAvailable {
+		open := l.ledger.Open[name]
+		s = request.Session{Start: open.Start, AbsentSince: open.AbsentSince}
+		if !cfg.Lost(in, now) {
+			s, ended = s.Step(in.Available, cfg.SessionAbsence, now)
+		}
+	}
+	s.TotalWh = l.ledger.Loads[name].Total.Sum()
+	return s, ended
+}
+
+// requestsAt brings the load's request book to now, keeping the book without
+// the requests that lapsed, and gives the decision's inputs what it says: the
+// stop or forced run in force, the one-off target and the override the
+// standing demands are resolved with. The caller holds mu.
+func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, now time.Time) (core.Inputs, demand.Override) {
+	sess, ended := l.sessionAt(name, cfg, in, now)
+	book, v := l.reqs[name].At(now, sess, ended, cfg.Load.Conversion())
+	if len(v.Lapsed) > 0 {
+		l.reqs[name] = book
+		for _, lp := range v.Lapsed {
+			l.log.say("load %s: the one-off %s ended: %s", name, lp.Kind.Words(), lp.Why)
+		}
+		l.keepRequests()
+	}
+	in.Request = core.Request{}
+	switch v.Command {
+	case request.Stop:
+		in.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends}
+	case request.Forced:
+		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
+	}
+	in.OneOff = v.Target
+	ov := demand.Override{}
+	if v.Target.Set() {
+		// A target counts the session's energy, or for a load with no sessions
+		// the energy since it was set (DEF-SESSION).
+		delivered := max(sess.TotalWh-v.Target.BaseWh, 0)
+		if !cfg.Load.AlwaysAvailable {
+			delivered = l.ledger.Open[name].EnergyWh()
+		}
+		ov = demand.Override{TargetWh: v.Target.Wh, DeliveredWh: delivered, Text: v.Target.Text, Ends: v.TargetEnds,
+			By: v.Target.By, Since: v.Target.Since}
+	}
+	return in, ov
+}
+
+// keepRequests hands the requests in force to the state file's writer, off the
+// decision path, whenever a request is accepted, withdrawn or lapses. The
+// caller holds mu.
+func (l *Loop) keepRequests() {
+	if l.saver == nil {
+		return
+	}
+	held := map[string]request.Book{}
+	for n, b := range l.reqs {
+		if len(b.Requests()) > 0 {
+			held[n] = b
+		}
+	}
+	if err := l.saver.PutSection(RequestsSection, held); err != nil {
+		l.written(err)
+	}
+}
+
+// restoreRequests resumes each load's requests from the state file, so a
+// request in force at a restart is in force afterwards to its own session, end
+// or energy, and one that ended during the outage lapses at the first decision
+// (REQ-ONE-OFF-LIFETIME-001.C2). A record that is unreadable starts with no
+// requests and says so once, so each load falls back to its demands and is
+// never raised.
+func (l *Loop) restoreRequests() {
+	f, err := state.Read(l.o.StateDir)
+	if err != nil {
+		return
+	}
+	var raw map[string]json.RawMessage
+	ok, err := f.Get(RequestsSection, &raw)
+	if err != nil {
+		l.log.say("the one-off requests are lost: %v; every load goes on from its demands", err)
+		return
+	}
+	if !ok {
+		return
+	}
+	var bad []string
+	snap := l.o.Loads.Snapshot()
+	for _, n := range l.o.Loads.Names() {
+		data, has := raw[n]
+		if !has {
+			continue
+		}
+		var b request.Book
+		if err := json.Unmarshal(data, &b); err != nil {
+			bad = append(bad, n)
+			continue
+		}
+		// A request of a load with sessions that names none has no session to
+		// lapse with, so it would never end.
+		if !snap.Config(n).Load.AlwaysAvailable && slices.ContainsFunc(b.Requests(), func(r request.Request) bool { return r.Session.IsZero() }) {
+			bad = append(bad, n)
+			continue
+		}
+		l.reqs[n] = b
+		for _, r := range b.Requests() {
+			if !r.By.IsZero() {
+				l.deadlined[n] = true
+			}
+		}
+	}
+	if len(bad) > 0 {
+		l.log.say("the one-off requests of %s could not be read back; each goes on from its demands", strings.Join(bad, ", "))
+	}
 }
 
 // Keep hands the state file's writer the content one section is to hold, off
@@ -395,8 +565,9 @@ func (l *Loop) decide() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.foldChecked(n, snap), claimed: l.o.Loads.Claimed(n)}
 		// The inputs carry the load's standing demands and its accepted one-off
 		// request, if any.
-		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now)
-		p.in.Request = l.requests[n]
+		var ov demand.Override
+		p.in, ov = l.requestsAt(n, p.in, p.cfg, now)
+		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now, ov)
 		ps = append(ps, p)
 	}
 	// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken while any
@@ -704,17 +875,21 @@ func (l *Loop) restoreWindows() {
 // sessions of one occurrence adds up. A load with no standing demands is left as
 // it was (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). The caller
 // holds mu.
-func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time) core.Inputs {
+func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
-	if len(entries) == 0 {
+	if len(entries) == 0 && ov.TargetWh <= 0 {
 		return in
 	}
 	r, _ := snap.Report(name)
 	tr, zone := l.windows[name], l.o.Loads.Zone()
 	drawFresh := snap.Config(name).DrawFresh(r.Draw, now)
-	tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), drawFresh && r.Draw.Value > 0, l.bound)
-	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, entries, tr, zone, now)
-	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, demand.Override{}, plans)
+	if tr == nil { // a one-off target served as a demand of its own
+		tr = &demand.Tracker{}
+	} else {
+		tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), drawFresh && r.Draw.Value > 0, l.bound)
+	}
+	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, entries, tr, zone, now, ov)
+	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, ov, plans)
 	in.AllowanceW = in.Standing.AllowanceW
 	if in.Standing.Urgent {
 		// An urgent demand's guaranteed draw is the most its load can draw, so
@@ -732,7 +907,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 // (REQ-LATEST-START-001, REQ-LATE-DEADLINE-001). A load with no deadline demand
 // has none. The caller holds mu.
 func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev core.State, cfg core.Config, drawFresh bool,
-	entries []demand.Entry, tr *demand.Tracker, zone *time.Location, now time.Time) map[string]deadline.Plan {
+	entries []demand.Entry, tr *demand.Tracker, zone *time.Location, now time.Time, ov demand.Override) map[string]deadline.Plan {
 	book, lr := l.books[name], l.learners[name]
 	if book == nil {
 		return nil
@@ -752,7 +927,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(prev, now),
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound}
-	return book.Step(cfg.Deadline, *lr, facts, demand.Deadlines(zone, entries, tr.Occ, now, demand.Override{}))
+	return book.Step(cfg.Deadline, *lr, facts, demand.Deadlines(zone, entries, tr.Occ, now, ov))
 }
 
 // observe hands what the decision saw to the observer, which only enqueues.
@@ -858,7 +1033,7 @@ func (l *Loop) restoreDeadlines() {
 	if ok, err := f.Get(LearnedRateSection, &rates); ok && err == nil {
 		for n, v := range rates {
 			if _, has := l.learners[n]; has && v != nil {
-				l.learners[n] = v
+				l.learners[n], l.deadlined[n] = v, true
 			}
 		}
 	}
@@ -866,7 +1041,7 @@ func (l *Loop) restoreDeadlines() {
 	if ok, err := f.Get(DeadlinesSection, &books); ok && err == nil {
 		for n, v := range books {
 			if _, has := l.books[n]; has && v != nil {
-				l.books[n] = v
+				l.books[n], l.deadlined[n] = v, true
 			}
 		}
 	}
@@ -931,12 +1106,20 @@ func (l *Loop) persist(now time.Time) {
 			l.written(err)
 		}
 	}
-	if len(l.books) > 0 {
-		if err := l.saver.PutSection(LearnedRateSection, l.learners); err != nil {
-			l.written(err)
+	if len(l.deadlined) > 0 {
+		rates, books := map[string]*deadline.Learner{}, map[string]*deadline.Book{}
+		for n, kept := range l.deadlined {
+			if kept {
+				rates[n], books[n] = l.learners[n], l.books[n]
+			}
 		}
-		if err := l.saver.PutSection(DeadlinesSection, l.books); err != nil {
-			l.written(err)
+		if len(books) > 0 {
+			if err := l.saver.PutSection(LearnedRateSection, rates); err != nil {
+				l.written(err)
+			}
+			if err := l.saver.PutSection(DeadlinesSection, books); err != nil {
+				l.written(err)
+			}
 		}
 	}
 }

@@ -1,0 +1,30 @@
+id: EVD-REQ-DEVICE-PROFILE-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-PROFILE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:12Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-PROFILE-001.C1","synthesised_at":"2026-12-18T01:57:12.962472Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-PROFILE-001.C1.
+
+  Final-state intent: a new broker device type of an existing control shape, with a device-owned fail-safe and values needing no computation, works from a profile alone, with no code or release change.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned? | test | cases | outside ok? | |---|---|---|---|---| | a profile-only load is read and commanded (both shapes) | yes (shape known, fail-safe, no computation) | internal/profiledev/read_command_test.go::TestProfileOnlyLoadsAreReadAndCommandedThroughTheGate (synthetic profiles, through the one gate, virtual time) | positive both shapes | adapter at load interface: ok | | whole program commissions and controls it | | cmd/solcharge/profile_simulation_test.go::TestSimulateCommissionsAndControlsProfileDevicesOfBothShapes (slow, run without -short: pass) | commissioning run against simulated device, then control, draw raised above floor | ok | | conditions (no fail-safe / no computation / unknown shape) refused | yes | profile_files_exact_test.go (fail-safe missing, shape refused), profile_files_test.go (expr/template/include refused) | near-miss refused | ok | Tests run: all pass. Owner: SOL-ONBOARD-PROFILE-ADAPTER, SOL-ONBOARD-PROFILE-FILES (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-PROFILE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

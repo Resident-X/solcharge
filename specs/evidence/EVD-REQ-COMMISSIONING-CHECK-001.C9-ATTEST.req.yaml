@@ -1,0 +1,30 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C9-ATTEST
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C9
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:12Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C9","synthesised_at":"2026-12-18T01:57:12.057272Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C9.
+
+  Final-state intent: progress the load reports must move the right way at a plausible rate; slow-but-working is not a mismatch; progress that does not move within the time the minimum rate needs is reported as not moved.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | outside ok | |---|---|---|---|---| | direction + rate within configured range | threshold | simprofile_test.go::TestProgressIsComparedWithThePlausibleRate; boundary_test.go::TestProgressNearMissesAndTheAllowedStep | at min, at max (boundary pass), just under/over inside allowed step (pass), beyond (finding), falling, stuck | yes | | slow but working not a mismatch for time to show movement | cond | boundary_test.go::TestProgressThatMovesOnceWithinTheBoundIsJudgedByItsRate, TestASecondProgressChangeIsCountedUpToTheBoundAndNotAfter | near (bound-1s pass), boundary (exactly bound pass), bound+1s reported | yes | | not-moved reported after the minimum-rate time | cond | simprofile_test.go::TestProgressThatDoesNotMoveIsHeldForTheMinimumRateTime; TestALimitHeldSweep... (limit-held sweep makes no progress finding, unheld is stuck) | held >=1h, not >1h30 | yes | Tests run: all PASS. Safe to attest. Owner: SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C9
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

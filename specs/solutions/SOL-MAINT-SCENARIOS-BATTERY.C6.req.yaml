@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-BATTERY.C6
+type: criterion
+title: At or above its threshold the battery's charging is offered to loads as surplus
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The ranked-below scenarios show the lower-ranked load receiving the battery's charging at the threshold and above it, and not one step of state of charge below it. Positive, near-miss and boundary at the configured threshold. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY
+    type: criterion-of
