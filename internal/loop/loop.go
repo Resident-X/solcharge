@@ -710,7 +710,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	r, _ := snap.Report(name)
 	tr, zone := l.windows[name], l.o.Loads.Zone()
 	drawFresh := snap.Config(name).DrawFresh(r.Draw, now)
-	tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), drawFresh && r.Draw.Value > 0, l.bound)
+	tr.Observe(zone, entries, now, r.Energy.Value, energyReadable(r.Energy), drawFresh && r.Draw.Value > 0, l.bound)
 	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, entries, tr, zone, now)
 	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, demand.Override{}, plans)
 	in.AllowanceW = in.Standing.AllowanceW
@@ -721,6 +721,15 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
 	}
 	return in
+}
+
+// energyReadable reports whether a load's cumulative energy reading is a
+// number it can count: one that never arrived, or arrived unreadable (a profile
+// load whose energy could not be read through its profile), is passed on as no
+// energy, as for a device type that reports none, and counting resumes at the
+// next readable value (REQ-DEVICE-PROFILE-001.C5).
+func energyReadable(e site.Reading) bool {
+	return !e.Received.IsZero() && !math.IsNaN(e.Value) && !math.IsInf(e.Value, 0)
 }
 
 // planDeadlines brings the load's learned rate and deadline occurrences up to
@@ -735,7 +744,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	if book == nil {
 		return nil
 	}
-	lr.Observe(cfg.Deadline, now, r.Energy.Value, !r.Energy.Received.IsZero(), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
+	lr.Observe(cfg.Deadline, now, r.Energy.Value, energyReadable(r.Energy), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 	achievable := cfg.AchievableW(in)
 	// A load commanded the most it can draw is held there by its limit: the
 	// import cap where that is what bounds it, and its full draw otherwise,
