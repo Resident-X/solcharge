@@ -48,6 +48,6 @@ links:
   - target: REQ-LINK-ESTABLISHMENT-001.C4
     type: targets
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 9521b62e5278a9a35d813fbc91c5d7413e49962615d7869f15dfd9ac9b054bea
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 9542f9bdbc4e57437f9f273a3c133807cc98f8ec2225f85cb636d91c2c58af64
   gating_profile: ""
