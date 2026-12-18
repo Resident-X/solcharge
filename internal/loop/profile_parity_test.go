@@ -14,10 +14,12 @@ import (
 )
 
 // genericProfile is a synthetic continuous load commanded in watts, with the
-// same limits as the compiled charger in watts at 230 V: a 1380 W floor (6 A),
-// (counted at the low end of its voltage range, a load commanded in watts is
-// limited to 3565 W at a 20 A hard limit, the 15.5 A the car is limited to), a
-// 115 W step (0.5 A), a 10 s response and a fail-safe at the floor after 5 min.
+// same limits as the compiled charger in watts at 230 V: a 1380 W floor
+// (6 A x 230 V), a 115 W step (0.5 A x 230 V), a 10 s response and a fail-safe
+// at the floor after 5 min. Its declared 3600 W maximum, in whole 115 W steps
+// above the floor, tops out at 3565 W (1380 + 19 x 115 = 3565); the car's
+// 15.5 A limit is 15.5 x 230 = 3565 W, so the two are equal limits (the 20 A
+// hard limit is the charger's, above both).
 const genericProfile = `declaration:
   shape: continuous
   unit: W

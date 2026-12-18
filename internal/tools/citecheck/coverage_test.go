@@ -113,6 +113,45 @@ func TestCoverageGateRules(t *testing.T) {
 	}
 }
 
+// PER-MAINTAINER-001.C2: a scenario is a test whose comment cites the
+// criterion: a citation in the doc comment of a top-level Test function
+// counts (positive, with a bare suffix continuing the full ID), and one in a
+// helper's comment, a method, a test with no doc comment or a free-floating
+// comment does not (near-miss).
+func TestOnlyATestsDocCommentCountsAsACitation(t *testing.T) {
+	src := `package x
+
+// REQ-A-001.C1 and .C2: a scenario.
+func TestScenario(t *testing.T) {}
+
+// REQ-B-001.C1: a helper, not a scenario.
+func helper() {}
+
+// REQ-C-001.C1: a method named like a test.
+func (s *S) TestMethod() {}
+
+// REQ-D-001.C1: free-floating.
+
+func TestUndocumented(t *testing.T) {
+	// REQ-E-001.C1: inside the body.
+}
+`
+	f, err := parser.ParseFile(token.NewFileSet(), "x_test.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := citedCriteria(f)
+	want := map[string]bool{"REQ-A-001.C1": true, "REQ-A-001.C2": true}
+	if len(got) != len(want) {
+		t.Fatalf("cited %v, want only %v", got, want)
+	}
+	for id := range want {
+		if !got[id] {
+			t.Errorf("%s in a test's doc comment is not counted: %v", id, got)
+		}
+	}
+}
+
 // PER-MAINTAINER-001.C2: the exception list holds no entry the main branch's
 // list lacks. Without an origin/main ref (a checkout with no remote) the
 // comparison is skipped and reported; CI always has it.

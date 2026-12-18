@@ -622,21 +622,24 @@ func TestFreshnessBoundaryAndOneTickEitherSide(t *testing.T) {
 	r.observe(-3000, 4500, loop.LoadView{Name: "car", Linked: true, Draw: r.reading(1000)})
 	topic := siteTopic("real_grid_w") + "/freshness"
 	r.w.expect(t, topic, "online")
-	// step advances the clock one tick and gives the publisher time to judge
-	// freshness at the new time (it publishes only a change).
-	step := func(d time.Duration) string {
+	// settle advances the clock one tick and waits, against a deadline, until
+	// the publisher has finished judging freshness at the new time (a round is
+	// asked for as the timer fires, so none pending means it has judged).
+	settle := func(d time.Duration) {
+		t.Helper()
 		r.clk.Advance(d)
-		time.Sleep(60 * time.Millisecond)
-		return r.w.get(topic)
+		eventually(t, "the publisher judged freshness at the new time", func() bool { return !r.pub.RoundPending() })
 	}
 	for age := interval; age < 50*time.Second; age += interval {
-		if got := step(interval); got != "online" {
+		settle(interval)
+		if got := r.w.get(topic); got != "online" {
 			t.Fatalf("at %v, inside the 50 s bound: %s", age, got)
 		}
 	}
-	r.clk.Advance(interval) // exactly the bound
+	settle(interval) // exactly the bound
 	r.w.expect(t, topic, "offline")
-	if got := step(interval); got != "offline" {
+	settle(interval)
+	if got := r.w.get(topic); got != "offline" {
 		t.Errorf("one tick past the bound: %s", got)
 	}
 }

@@ -56,13 +56,20 @@ func (g graph) controlCriteria() []string {
 	return out
 }
 
-// citedCriteria are the full criterion IDs cited in the comments of f, a bare
-// suffix continuing the full ID before it in the same comment group.
+// citedCriteria are the full criterion IDs cited in the doc comments of the
+// top-level `func Test...` declarations of f: a scenario is a test whose
+// comment cites the criterion, so a citation in a helper's comment or a
+// free-floating comment does not count. A bare suffix continues the full ID
+// before it in the same comment group.
 func citedCriteria(f *ast.File) map[string]bool {
 	out := map[string]bool{}
-	for _, cg := range f.Comments {
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Doc == nil || !strings.HasPrefix(fn.Name.Name, "Test") {
+			continue
+		}
 		prev := ""
-		for _, c := range cg.List {
+		for _, c := range fn.Doc.List {
 			for _, loc := range livingCitation.FindAllStringIndex(c.Text, -1) {
 				id := c.Text[loc[0]:loc[1]]
 				if strings.HasPrefix(id, ".") {
