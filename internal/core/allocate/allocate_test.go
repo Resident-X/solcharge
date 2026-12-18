@@ -773,6 +773,43 @@ func TestAGiveWayIsNotJudgedFromAMidChangePool(t *testing.T) {
 	}
 }
 
+// DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN: a satisfied
+// continuous load that is offered power is granted its floor, never more, at
+// whatever rank, and its floor is not counted against the spare it passes
+// down; a higher-ranked load that wants to rise never takes it below the floor.
+func TestSatisfiedLoadIsGrantedItsFloorAndPassesItsSpareDown(t *testing.T) {
+	car := ev("car", 2)
+	car.CmdW, car.Satisfied, car.TakesSpare = 5000, true, false
+	van := ev("van", 1)
+	van.CmdW, van.DrawW = 3000, 3000
+	// Positive: the higher-ranked van takes the whole pool, which the car's
+	// floor does not reduce, and the car is granted its floor and no give-way wait.
+	r := alloc(7000, van, car)
+	ceil(t, r, 0, 7000)
+	ceil(t, r, 1, 1400)
+	if r.Grants[1].Wait != allocate.WaitNone {
+		t.Errorf("the satisfied car waits for %v, want it held at its floor with no wait", r.Grants[1].Wait)
+	}
+	// Even after the give-way time a higher-ranked load that wants more
+	// never lowers the satisfied one below its floor (positive), where a load
+	// that is not satisfied gives way and is withdrawn (near-miss).
+	since := allocate.State{Since: map[string]time.Time{"car": t0.Add(-time.Hour)}}
+	pool := allocate.Pool{W: 7000, OK: true}
+	late, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay}, since, t0, pool, []allocate.Load{van, car})
+	ceil(t, late, 1, 1400)
+	notSat := car
+	notSat.Satisfied, notSat.TakesSpare = false, true
+	gone, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay}, since, t0, pool, []allocate.Load{van, notSat})
+	ceil(t, gone, 1, 0)
+	// A load that is not running (no command in force) is not held at a floor
+	// it was never offered.
+	off := car
+	off.CmdW = 0
+	if g := alloc(7000, van, off).Grants[1].CeilW; g != 0 {
+		t.Errorf("a satisfied load with no offer is granted %v W, want none", g)
+	}
+}
+
 // REQ-GUARANTEED-DRAW-FIRST-001.C4, REQ-START-SUSTAINED-001.C3: a running
 // member of a share group above its weighted share lowers toward it, after the
 // configured give-way time, for a group-mate that is off and whose start the
