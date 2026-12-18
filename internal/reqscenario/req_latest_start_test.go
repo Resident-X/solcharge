@@ -459,6 +459,23 @@ func TestASlowLoadStillRunningTurnsUrgentAtThePaceBasedLatestStart(t *testing.T)
 			t.Errorf("urgent from %v (seen %v), latest start at the decision %v, want urgent at %v with the latest start half a step before it", u.Sub(epoch), ok, res.at.LatestStart.Sub(epoch), res.knownAt.Sub(epoch))
 		}
 	})
+	t.Run("boundary: a pace-based latest start exactly at the decision is urgent at it", func(t *testing.T) {
+		// The target is in hours as a float, so the latest start lands a few
+		// nanoseconds either side of the aim; find the aim at which it is exactly the
+		// decision.
+		for off := -8 * time.Nanosecond; off <= 8*time.Nanosecond; off += time.Nanosecond {
+			res := run(t, slow, aimed(off))
+			if !res.at.LatestStart.Equal(res.knownAt) {
+				continue
+			}
+			u, before, ok := firstUrgent(res.r)
+			if !ok || !u.Equal(res.knownAt) || before.Urgent {
+				t.Errorf("urgent from %v (seen %v) with the latest start exactly at the decision, want urgent at %v and not the decision before", u.Sub(epoch), ok, res.knownAt.Sub(epoch))
+			}
+			return
+		}
+		t.Fatal("no target puts the pace-based latest start exactly at the decision")
+	})
 	t.Run("near-miss: a pace-based latest start half a step after the decision keeps the load not urgent while it runs", func(t *testing.T) {
 		res := run(t, slow, aimed(big.step/2))
 		if !sameTime(res.at.LatestStart, res.knownAt.Add(res.step/2)) {
