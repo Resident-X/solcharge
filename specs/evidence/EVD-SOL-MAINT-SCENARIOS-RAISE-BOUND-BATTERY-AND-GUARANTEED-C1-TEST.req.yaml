@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T12:49:52.115811Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_raise_bound_margin_test.go::TestALoadBelowABatterySettlesAtTheExportMarginOnce,TestALoadBesideABatterySettlesAtItsShareLessTheExportMarginOnce,TestALoadBesideAGuaranteedDrawSettlesAtTheRemainderLessTheExportMargin,TestTheNewestLowerReadingIsTheOneJudgedForARaise
+  artifact_version: 290a8ef020ccd51d24ec6544825f220d9e165416
+attested_by: crun-b03ec9c405ab261e
+links:
+  - target: SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED.C1
+    type: satisfies

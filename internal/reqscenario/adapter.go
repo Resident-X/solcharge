@@ -644,10 +644,33 @@ func standingPolicy(t *testing.T, s Setup) string {
 	if s.BatteryThresholdPct > 0 {
 		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
 	}
-	if s.RunsFirst {
-		return out + "  priority:\n" + battery + runs + demands
+	return out + "  priority:\n" + priorityEntries(t, s, battery, demands, runs)
+}
+
+// priorityEntries orders the site-wide priority entries: the battery beside
+// the first demand when it holds a share, runs ahead of demands when the setup
+// asks, otherwise the battery, then demands, then runs.
+func priorityEntries(t *testing.T, s Setup, battery, demands, runs string) string {
+	if s.BatteryShareWeight > 0 {
+		return batteryBesideFirstDemand(t, s, demands) + runs
 	}
-	return out + "  priority:\n" + battery + demands + runs
+	if s.RunsFirst {
+		return battery + runs + demands
+	}
+	return battery + demands + runs
+}
+
+// batteryBesideFirstDemand renders the priority entries with the battery in one
+// share group with the first load's first standing demand.
+func batteryBesideFirstDemand(t *testing.T, s Setup, demands string) string {
+	if s.BatteryThresholdPct <= 0 || len(s.StandingDemands) == 0 {
+		t.Fatal("Setup.BatteryShareWeight needs Setup.BatteryThresholdPct and a standing demand")
+	}
+	first := "    - {load: car, demand: demand0}\n"
+	group := "    - group:\n        - {load: car, demand: demand0, weight: 1}\n        - battery:\n            weight: " +
+		strconv.FormatFloat(s.BatteryShareWeight, 'f', -1, 64) + "\n            threshold:\n              - state_of_charge: " +
+		strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
+	return mustReplace(demands, first, group)
 }
 
 // checkStandingSetup refuses a setup whose second-load or share fields have
@@ -1536,6 +1559,13 @@ func (r *Rig) Outcomes() []Outcome {
 // view's request is. It lasts for the load's session.
 func (r *Rig) RequestTarget(wh float64, by time.Time) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
+// RequestTarget is a one-off request for the second load to reach wh watt-hours
+// by the given time (none when zero), made through the loop's request path as
+// [Rig.RequestTarget] is for the first load. It lasts for the load's session.
+func (l *Load) RequestTarget(wh float64, by time.Time) error {
+	return l.r.lp.Request(secondName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
 }
 
 // RequestForcedFor is a one-off request to run the load at w watts whatever
