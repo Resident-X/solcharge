@@ -72,7 +72,8 @@ var edgeCases = []edgeCase{{"a step under the edge", -1, 0}, {"a watt under the 
 // that is charging and below its threshold is raised to no more than the
 // surplus less the battery's charging less the export margin, counted once. It
 // settles at the highest level the surplus supports with the margin and the
-// hysteresis, which is under that bound by less than a step; at the edge of
+// hysteresis, which is under that bound by the hysteresis plus the round-down
+// to a step; at the edge of
 // the level the surplus supports (boundary), a step or a watt under it
 // (near-misses) and a step over it, the level follows the surplus.
 func TestALoadBelowABatterySettlesAtTheExportMarginOnce(t *testing.T) {
@@ -97,7 +98,12 @@ func TestALoadBelowABatterySettlesAtTheExportMarginOnce(t *testing.T) {
 // less one export margin: a weight of one against the battery's three leaves
 // it a quarter, rounded down to a step. At the edge of a level (boundary), a
 // step or a watt under it (near-misses) and a step over it the level follows;
-// the margin counted twice would put it a step lower.
+// the margin counted twice would put it a step lower. A running member's share
+// carries no margin-plus-hysteresis reserve, which applies only to members
+// that are off and starting, so the expected level has no hysteresis term. That
+// the battery is a member only below its threshold is
+// REQ-BATTERY-PRIORITY-001.C1's, proven at and above the threshold in
+// req_battery_priority_test.go.
 func TestALoadBesideABatterySettlesAtItsShareLessTheExportMarginOnce(t *testing.T) {
 	const batteryWeight = 3.0
 	for _, c := range edgeCases {
@@ -108,6 +114,8 @@ func TestALoadBesideABatterySettlesAtItsShareLessTheExportMarginOnce(t *testing.
 			p := r.Params()
 			edgeLevel := p.FloorW + 3*p.StepW
 			surplus := p.ExportMarginW + (1+batteryWeight)*(edgeLevel+float64(c.steps)*p.StepW) + c.watts
+			// ten times the usual charging, so the battery can absorb its whole
+			// share and the share is what limits the load
 			r.BatteryYields(10*batteryChargeW, 0)
 			r.SetSoC(p.BatteryThresholdPct - socStep)
 			r.SetSurplus(surplus)
@@ -179,12 +187,14 @@ func TestTheNewestLowerReadingIsTheOneJudgedForARaise(t *testing.T) {
 				if after, bound := total(), low-p.ExportMarginW; after > before && after > bound {
 					t.Fatalf("after %d readings of %v W the loads were raised from %v W to %v W on a newest reading of %v W, above the %v W it supports", held, high, before, after, low, bound)
 				}
-				// A load already raised keeps what the margin still allows and is
-				// not lowered further, so the loads settle between the level the
-				// hysteresis allows and the level the margin allows, and no
-				// higher than they were: a raise made before the low reading
-				// stands, one not yet made does not happen
-				// (REQ-RAISE-BOUND-001.C1).
+				// The loads settle between the level the margin and the hysteresis
+				// allow on the low reading and the level the margin alone allows,
+				// and no higher than they were: a raise warranted only at the
+				// high reading does not happen, and a load already raised is cut
+				// to what the low reading supports with the margin
+				// (REQ-RAISE-BOUND-001.C1). The clamp to the newest reading is
+				// not separable here from the sustained-surplus check, which
+				// demands the margin plus the hysteresis on the same readings.
 				r.Run(20 * time.Minute)
 				want := math.Max(p.FloorW, p.FloorW+stepsDown(low-p.ExportMarginW-p.HysteresisW-p.FloorW, q.StepW))
 				most := math.Max(want, math.Min(before, p.FloorW+stepsDown(low-p.ExportMarginW-p.FloorW, q.StepW)))
