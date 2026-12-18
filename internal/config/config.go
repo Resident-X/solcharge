@@ -330,7 +330,38 @@ type Policy struct {
 	// (REQ-DEMAND-WINDOWS-001). A load with none is not listed and runs as it
 	// would with no standing policy.
 	Demands map[string][]demand.Entry
+	// OneOff holds, by load name, the bounds the standing policy sets on the
+	// one-off requests made of the load; a load with none is not listed, and
+	// nothing about its requests is constrained beyond the installation
+	// configuration (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+	OneOff map[string]OneOffLimits
 }
+
+// OneOffLimits are the bounds the standing policy sets on one load's one-off
+// requests: whether forced runs are allowed and the most power one may draw,
+// and whether stop requests are allowed. A setting left unstated constrains
+// nothing, so an unset allowance allows and an unset power is the load's hard
+// limit (JRN-OVERRIDE-001.C4).
+type OneOffLimits struct {
+	// ForcedRunsSet and ForcedRuns are whether the policy states that forced
+	// runs are allowed; StopsSet and Stops the same for stop requests.
+	ForcedRunsSet, ForcedRuns bool
+	StopsSet, Stops           bool
+	// MaxForcedRunW is the most a forced run may draw; zero where unset.
+	MaxForcedRunW float64
+}
+
+// ForcedRunsAllowed is whether forced runs are allowed: unless the policy says
+// they are not.
+func (l OneOffLimits) ForcedRunsAllowed() bool { return !l.ForcedRunsSet || l.ForcedRuns }
+
+// StopsAllowed is whether stop requests are allowed: unless the policy says
+// they are not.
+func (l OneOffLimits) StopsAllowed() bool { return !l.StopsSet || l.Stops }
+
+// OneOffOf is the standing policy's bounds on the named load's one-off
+// requests.
+func (p Policy) OneOffOf(load string) OneOffLimits { return p.OneOff[load] }
 
 // DemandsOf is the named load's standing demands and scheduled forced runs.
 func (p Policy) DemandsOf(load string) []demand.Entry { return slices.Clone(p.Demands[load]) }
@@ -399,7 +430,8 @@ var (
 	haKeys           = []string{"base_topic", "discovery_prefix", "node_id"}
 	simKeys          = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
 	ocppKeys         = []string{"listen"}
-	policyKeys       = []string{"max_target_kwh", "demands", "forced_runs", "priority"}
+	policyKeys       = []string{"max_target_kwh", "demands", "forced_runs", "priority", "one_off_requests"}
+	oneOffKeys       = []string{"load", "forced_runs_allowed", "forced_run_max_w", "stops_allowed"}
 	priorityKeys     = []string{"load", "demand", "weight"}
 	batteryEntryKeys = []string{"threshold", "weight"}
 	batteryPointKeys = []string{"state_of_charge"}

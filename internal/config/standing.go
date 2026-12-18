@@ -44,6 +44,7 @@ func (f *file) readStanding(top *section, in *Installation) {
 			}
 		}
 	}
+	oneOff := f.readOneOff(s)
 	battery := f.readPriority(s, byLoad)
 	for name, entries := range byLoad {
 		i := f.loadIndex(name)
@@ -56,6 +57,9 @@ func (f *file) readStanding(top *section, in *Installation) {
 		in.policy.Battery = battery
 		if len(byLoad) > 0 {
 			in.policy.Demands = byLoad
+		}
+		if len(oneOff) > 0 {
+			in.policy.OneOff = oneOff
 		}
 	}
 }
@@ -418,4 +422,53 @@ func (f *file) readRun(s *section, e *demand.Entry) {
 	if kind != "energy" && s.has("energy_kwh") {
 		s.r.add(s.vals["energy_kwh"], join(s.path, "energy_kwh"), "only a run bounded by energy has one: set bound to energy, or remove it")
 	}
+}
+
+// readOneOff reads the standing policy's bounds on one-off requests, each
+// against the load it names: whether forced runs and stop requests are
+// allowed, and the most a forced run may draw. A setting left out constrains
+// nothing, and a load is listed once (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+func (f *file) readOneOff(s *section) map[string]OneOffLimits {
+	n := s.vals["one_off_requests"]
+	if n == nil {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		s.r.add(n, join(s.path, "one_off_requests"), "must be a list (each entry starting with \"- \"), not %s", describe(n))
+		return nil
+	}
+	out := map[string]OneOffLimits{}
+	for i, item := range n.Content {
+		es := s.r.section(item, item, fmt.Sprintf("%s[%d]", join(s.path, "one_off_requests"), i), oneOffKeys)
+		var l OneOffLimits
+		load, _ := es.text("load")
+		switch {
+		case !es.has("load"):
+			es.missing("load", "the controlled load these bounds on one-off requests are for")
+		case load != "" && f.loadIndex(load) < 0:
+			es.r.add(es.vals["load"], join(es.path, "load"), "%q is not a load in this file; the loads are %s", load, f.loadNames())
+		case load != "":
+			if _, dup := out[load]; dup {
+				es.r.add(es.vals["load"], join(es.path, "load"), "%q is listed more than once; give each load one entry", load)
+			}
+		}
+		l.ForcedRuns, l.ForcedRunsSet = es.flag("forced_runs_allowed")
+		l.Stops, l.StopsSet = es.flag("stops_allowed")
+		if w, ok := es.atLeast("forced_run_max_w", 0, true); ok {
+			l.MaxForcedRunW = w
+		}
+		if load != "" {
+			out[load] = l
+		}
+	}
+	return out
+}
+
+// PowerLimits are the lowest power load i runs at and the most it may be
+// commanded to, in watts at its nominal voltage: what a one-off request of the
+// load is judged against, as a standing demand's values are
+// (OBL-SAFETY-001.C3).
+func (in *Installation) PowerLimits(i int) (floorW, ceilingW float64) {
+	c := in.coreAt(i, in.loads[i].Variant.NominalV)
+	return c.Load.FloorW, c.CeilingW()
 }

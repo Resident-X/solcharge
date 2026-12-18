@@ -297,6 +297,14 @@ loads:
 #   # The most energy, in kilowatt-hours, a demand's target_kwh or a forced
 #   # run's energy_kwh may be; a larger one is refused. Left out: 100.
 #   max_target_kwh: 100
+#   # What a household member may ask of a load by a one-off request. A load
+#   # left out, and any setting left out, constrains nothing: forced runs and
+#   # stops are allowed, and a forced run may draw up to the load's hard limit.
+#   one_off_requests:
+#     - load: charger
+#       forced_runs_allowed: true
+#       forced_run_max_w: 7000
+#       stops_allowed: true
 
 # Control tuning. Every value below is optional and shown at its built-in
 # default; remove the leading "# " from a line to change it.
@@ -361,6 +369,9 @@ loads:
 #   # How soon after a new site reading, or a timer falling due, a decision
 #   # is taken; a longer gap in deciding is reported as a stall.
 #   decision_bound: 5s
+#   # How soon after a one-off request reaches the system its answer, accepted
+#   # or refused, is published.
+#   answer_time: 5s
 #   # How long a charger has to answer each message the system sends it.
 #   call_timeout: 10s
 #   # How long a charger's connection may stay silent before it is dropped,
