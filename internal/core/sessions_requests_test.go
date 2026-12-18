@@ -77,7 +77,7 @@ func (p *plan) tick() core.Decision {
 	in.Request = core.Request{}
 	switch v.Command {
 	case request.Stop:
-		in.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends}
+		in.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends, EndsAt: v.EndsAt}
 	case request.Forced:
 		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
 	}
@@ -245,7 +245,7 @@ func TestStopHoldsUntilItsStatedTimeThenTheLoadReturnsToSurplus(t *testing.T) {
 		if d.Command.W() != 0 || d.Binding != core.BindingRequest {
 			t.Fatalf("at %s before its stated time: %+v, want off naming the request", until.Sub(p.l.Now), d)
 		}
-		if !strings.Contains(d.Reason, "until the session ends") || !strings.Contains(d.Reason, "stated time passes at 12:") {
+		if !strings.Contains(d.Reason, "Stopped at the household's request until 12:") || !strings.Contains(d.Reason, "its session ends or it is withdrawn") {
 			t.Errorf("reason %q lacks what ends the stop", d.Reason)
 		}
 		plainWords(t, "the stop's reason", d.Reason)
@@ -291,6 +291,89 @@ func TestStopLastsForTheSessionAndEndsWithIt(t *testing.T) {
 	if d := p.l.D; d.Binding == core.BindingRequest || d.Command.W() == 0 {
 		t.Errorf("the next session inherited the stop: %+v", d)
 	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
+// stop with no stated end is shown as a stop in the reason for as long as it
+// will be in force, through the decision one step short of its session ending,
+// and not at the decision the session ends, when it has lapsed.
+func TestStopWithoutEndIsNamedUntilTheSessionEndsAndNotAfter(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.SessionAbsence = 30 * time.Second
+	p := newPlan(t, cfg, 3000)
+	p.set(request.Request{Kind: request.Stop})
+	const named = "until its session ends or it is withdrawn"
+	d := p.run(time.Minute)
+	if !strings.Contains(d.Reason, named) {
+		t.Fatalf("setup: the stop in force: %q", d.Reason)
+	}
+	p.l.Available = false
+	var steps int
+	for {
+		d = p.tick()
+		steps++
+		if len(p.view.Lapsed) > 0 {
+			break // the decision the session ends
+		}
+		if steps > 20 {
+			t.Fatal("the session never ended")
+		}
+		// Positive, and near-miss at the step just short of the end.
+		if !strings.Contains(d.Reason, named) {
+			t.Fatalf("step %d, before the session ends: reason %q does not name the stop", steps, d.Reason)
+		}
+	}
+	// Boundary: the session ends at the absence, 30 s after the load was first
+	// seen unavailable, the step after the 25 s one.
+	if steps != 7 {
+		t.Errorf("the session ended at step %d, want 7 (the configured absence)", steps)
+	}
+	if strings.Contains(d.Reason, named) || strings.Contains(d.Reason, "Stopped at the household's request") {
+		t.Errorf("at the decision the session ends: reason %q still names the stop", d.Reason)
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
+// stop on a load whose session target is already reached is shown as the stop
+// (its reason, the state off), not as the target reached; without the stop the
+// load is shown as reached as before.
+func TestStopOnALoadWhoseTargetIsReachedIsShownAsTheStop(t *testing.T) {
+	// The standing demands' outcome is reached (a demand's target met), given
+	// to the decision as the plan layer gives it; a one-off goal would not do,
+	// as a later stop request ends it.
+	decide := func(t *testing.T, stop bool) (core.Decision, core.LoadState) {
+		l := coretest.NewLoop(t, coretest.Cfg)
+		l.SurplusW = 3000
+		l.Run(time.Minute)
+		l.In.Standing = demand.Outcome{Governed: true, Reached: true,
+			Reason: "every standing demand in its window has reached its target or bound, so the load is off"}
+		l.In.Request = core.Request{}
+		if stop {
+			l.In.Request = core.Request{Kind: core.RequestStop, Ends: "until its session ends or it is withdrawn"}
+		}
+		d := l.Tick()
+		return d, core.StateOf(d, false, l.In)
+	}
+	t.Run("near-miss: no stop shows the target reached", func(t *testing.T) {
+		d, st := decide(t, false)
+		if st != core.StateReached || !strings.Contains(d.Reason, "reached its target") || d.Command.W() != 0 {
+			t.Errorf("state %q reason %q command %v, want reached", st, d.Reason, d.Command.W())
+		}
+	})
+	t.Run("positive: a stop shows the stop", func(t *testing.T) {
+		d, st := decide(t, true)
+		if st != core.StateOff {
+			t.Errorf("state %q, want off", st)
+		}
+		if !strings.Contains(d.Reason, "Stopped at the household's request") ||
+			!strings.Contains(d.Reason, "until its session ends or it is withdrawn") ||
+			strings.Contains(d.Reason, "reached") {
+			t.Errorf("reason %q, want the stop's wording and not the target's", d.Reason)
+		}
+		if d.Command.W() != 0 {
+			t.Errorf("command %v, want off", d.Command.W())
+		}
+	})
 }
 
 // REQ-ONE-OFF-LIFETIME-001.C3: the
@@ -374,7 +457,13 @@ func TestDecisionReasonsSayWhatEndsAStopAndAForcedRun(t *testing.T) {
 		p.set(r)
 		d := p.run(10 * time.Second)
 		plainWords(t, name+" reason", d.Reason)
-		for _, want := range []string{"until the session ends", "a later request replaces it", "it is withdrawn"} {
+		wants := []string{"until the session ends", "a later request replaces it", "it is withdrawn"}
+		if r.Kind == request.Stop {
+			// REQ-HA-LOAD-PROGRESS-001.C5: a stop is named as a stop, and a
+			// later request does not replace it (a conflicting one ends it).
+			wants = []string{"Stopped at the household's request", "until its session ends or it is withdrawn"}
+		}
+		for _, want := range wants {
 			if !strings.Contains(d.Reason, want) {
 				t.Errorf("%s: reason %q lacks %q", name, d.Reason, want)
 			}

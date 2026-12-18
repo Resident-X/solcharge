@@ -488,6 +488,8 @@ type Request struct {
 	// Ends says in plain words what ends the request, which the decision's
 	// reason states.
 	Ends string
+	// EndsAt is the instant the request lapses at, zero where it states none.
+	EndsAt time.Time
 }
 
 // Observed are the load's characteristics observed at run time; a zero field
@@ -803,7 +805,28 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 		// ends them beside the binding.
 		d.Reason += " " + in.Standing.Reason
 	}
-	if d.Binding == BindingRequest && in.Request.Ends != "" {
+	stopNamed := in.Request.Kind == RequestStop && !d.Conditions.Lost && !d.Conditions.Fault &&
+		!d.Command.Keep() && d.Command.W() == 0
+	if stopNamed {
+		// A stop holding the load off is named whatever else binds the
+		// command: never as waiting on surplus, reached or faulted
+		// (REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN).
+		d.Reason = "Stopped at the household's request"
+		if in.Request.Ends != "" {
+			d.Reason += " " + in.Request.Ends
+		}
+		d.Reason += "."
+	} else if in.Request.Kind == RequestStop && !d.Conditions.Lost && !d.Conditions.Fault &&
+		d.Hold != nil && d.Command.W() > 0 &&
+		(in.Request.EndsAt.IsZero() || in.Request.EndsAt.After(d.Hold.Ends)) {
+		// A stop a device protection delays, the load still running: the
+		// protection's own words, and when the stop takes effect. A stop that
+		// lapses at or before the protection's end never takes effect, so it
+		// shows the protection's words alone; one with no stated end is
+		// shown pending, its session end being unknowable here
+		// (REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN).
+		d.Reason += pendingStopWords(*d.Hold, now)
+	} else if d.Binding == BindingRequest && in.Request.Ends != "" {
 		d.Reason += " It holds " + in.Request.Ends + "."
 	}
 	// The allocator's waiting reasons name what holds the load back
