@@ -1,7 +1,7 @@
 id: SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY.C1
 type: criterion
 title: A commissioning run on a profile load whose energy is unreadable raises no energy finding
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
