@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Each load's home-automation device shows its state, its draw and, in plain words, the constraint behind the current choice, including a battery hold
 status: active
-version: 7
+version: 8
 text: |-
   Every controlled load's device in the home-automation view shows the load's state (reached and idle told apart from faulted) and, in plain words, the binding constraint behind its current command, naming the site battery whenever the battery holds it back.
 
@@ -21,7 +21,7 @@ text: |-
 
   Proof limit (settled): raising a standing target mid-window is a configuration change that the running program does not receive until a one-off target entry ships, so that exit is proven at the demand outcome (just short of, at and over the target) and is left unattested through the loop until then.
 
-  Stop in force (settled): a load held off by a stop request is named as stopped in its reason, in the household member's terms: stopped at the household's request, with the end the request states or, when it states none, how it ends: on a load with sessions, when its session ends or it is withdrawn, whichever is first, and on a load without sessions, the words until withdrawn. The reason never shows a clock end the stop was not given and never says until withdrawn where the session would end it, and the stop is no longer named at the decision it lapses or is withdrawn. The stop is named whatever other rule binds the command (a standing demand outside its window, a stale reading, the import cap, the allocator's wait), except a lost load, which is shown unavailable, and a faulted load, which shows its fault. A stop is never shown as waiting on surplus, as reached or as a fault.
+  Stop in force (settled): a load held off by a stop request is named as stopped in its reason, in the household member's terms: stopped at the household's request, with the end the request states or, when it states none, how it ends: on a load with sessions, when its session ends or it is withdrawn, whichever is first, and on a load without sessions, the words until withdrawn. The reason never shows a clock end the stop was not given and never says until withdrawn where the session would end it, and the stop is no longer named at the decision it lapses or is withdrawn. The stop is named whatever other rule binds the command (a standing demand outside its window, a stale reading, the import cap, the allocator's wait), except a lost load, which is shown unavailable, and a faulted load, which shows its fault. A stop is never shown as waiting on surplus, as reached or as a fault. Pending stop (settled by the owner, 2026-12-18): while a device protection (a minimum on time its device type declares) delays a stop and the load keeps running, the reason keeps the protection's own words and adds that the stop asked for takes effect when the protection ends, with that time; the stop is then named as stopped from the first decision at or after the protection ends. The owner chose this so that a household member never sees a stop they asked for look ignored.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from

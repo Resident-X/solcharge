@@ -2,11 +2,11 @@ id: SOL-HA-LOAD-STATE-AND-REASON.C5
 type: criterion
 title: A stop in force is named as stopped, with its end or until withdrawn
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |-
-  A load held off by a stop request is named as stopped at the household's request, with its stated end or, when it states none, how it ends: until its session ends or it is withdrawn on a load with sessions, until withdrawn on a load without. A stop in force is named in the load's reason and never with an end it was not given; it is not named once the stop lapses or is withdrawn, and is never shown as waiting on surplus, reached or faulted. Proven through the decision boundary and the published view in virtual time: a stop with an end names it (positive), a stop with none says until withdrawn and names no end on a load without sessions, and its session or withdrawal on a load with sessions (near-miss), and the reason changes at exactly the decision the stop lapses or is withdrawn (boundary). Out of scope: accepting a stop from the home-automation system, which the request-entry solution owns.
+  A load held off by a stop request is named as stopped at the household's request, with its stated end or, when it states none, how it ends: until its session ends or it is withdrawn on a load with sessions, until withdrawn on a load without. A stop in force is named in the load's reason and never with an end it was not given; it is not named once the stop lapses or is withdrawn, and is never shown as waiting on surplus, reached or faulted. Proven through the decision boundary and the published view in virtual time: a stop with an end names it (positive), a stop with none says until withdrawn and names no end on a load without sessions, and its session or withdrawal on a load with sessions (near-miss), and the reason changes at exactly the decision the stop lapses or is withdrawn (boundary). A stop that a device protection delays (a minimum on time the load's device type declares) is shown, while the load keeps running, as a stop asked for that takes effect when the protection ends, with that time, so the request never looks ignored. Out of scope: accepting a stop from the home-automation system, which the request-entry solution owns.
 links:
   - target: SOL-HA-LOAD-STATE-AND-REASON
     type: criterion-of
