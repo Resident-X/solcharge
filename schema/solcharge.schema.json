@@ -685,6 +685,13 @@
           "type": "integer",
           "exclusiveMinimum": 0
         },
+        "alert_time": {
+          "$ref": "#/$defs/duration"
+        },
+        "alert_history_len": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
         "session_absence": {
           "$ref": "#/$defs/duration"
         },

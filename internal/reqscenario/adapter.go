@@ -580,13 +580,16 @@ func (r *Rig) build() {
 	}
 	r.cpath = ps.Commissioning
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: passes,
-		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
+		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(), MaxAlerts: r.inst.Tuning().AlertHistoryLen,
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
 			}
 		}})
 	r.t.Cleanup(r.lp.Stop)
+	if r.view.pub != nil {
+		r.view.pub.ReadAlerts(r.lp.Alerts)
+	}
 	r.lp.Start()
 	r.schedule()
 }

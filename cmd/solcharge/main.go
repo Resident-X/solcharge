@@ -388,7 +388,8 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		Keep:       func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) },
 		ConfigPath: path, Ended: func(name, failure string) { l.CheckEnded(name, failure) }})
 	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path, Passed: fin.Passed,
-		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, Write: stateWrite})
+		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, MaxAlerts: inst.Tuning().AlertHistoryLen, Write: stateWrite})
+	pub.ReadAlerts(l.Alerts)
 	loopMade(l)
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
@@ -670,7 +671,10 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	record, stopRecording := startRecording(inst, clk, true, stderr)
 	defer stopRecording()
 	sec := commission.Section{Loads: map[string]commission.Record{}}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
+	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path, MaxAlerts: inst.Tuning().AlertHistoryLen})
+	if pub != nil {
+		pub.ReadAlerts(l.Alerts)
+	}
 	// The control loop decides only once every simulated device has been
 	// checked: until then the site's reading is kept current for the check
 	// alone.
