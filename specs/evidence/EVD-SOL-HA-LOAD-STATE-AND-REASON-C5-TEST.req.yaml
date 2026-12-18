@@ -1,0 +1,19 @@
+id: EVD-SOL-HA-LOAD-STATE-AND-REASON-C5-TEST
+type: evidence
+title: test evidence for SOL-HA-LOAD-STATE-AND-REASON.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T11:43:51.692067Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/stop_reason_test.go::TestAStopWithAnEndIsNamedUntilThatEndExactly,TestAFarOffStopEndNamesItsYear,TestAStopWithNoEndOnALoadWithSessionsNamesSessionAndWithdrawal,TestAStopWithNoEndOnALoadWithoutSessionsSaysUntilWithdrawn,TestAStopIsNamedWhateverElseBindsButNotOverAFault,TestAStopOnALostLoadIsNotNamedUntilItReportsAgain,TestAStopStaysNamedThroughTheStaleGraceAndAfter,TestAStopIsNamedOverAnAllocatorWaitAndTheImportCap,TestAStopDeferredByMinimumOnTimeIsNamedWhenTheLoadIsStopped,TestPendingStopWordingAppliesOnlyToAStopAProtectionDelays,TestADelayedStopIsPendingOnlyWhileItWillStillBeInForce,TestADelayedStopRevertsToTheProtectionAtItsWithdrawalOrLapse,TestADelayedStopOnALostOrFaultedLoadShowsNoStopWords,TestAPendingStopReasonSurvivesTheLengthCut,TestAStopOnANotRespondingOrUnconfirmedLoadIsNamed
+    - internal/core/sessions_requests_test.go::TestDecisionReasonsSayWhatEndsAStopAndAForcedRun,TestStopHoldsUntilItsStatedTimeThenTheLoadReturnsToSurplus
+    - internal/loop/load_state_test.go::TestAStopIsShownInTheReasonUntilItLapsesOrIsWithdrawn,TestAStopOnALoadWithoutSessionsSaysUntilWithdrawnThroughTheLoop,TestAStopUnderAMinimumOnTimeIsPendingThenNamedThroughThePublishedView
+  artifact_version: f5bfaf93086522fcf1609e0e84067ab003ffd3f9
+attested_by: crun-881fc09eb7f0b45e
+links:
+  - target: SOL-HA-LOAD-STATE-AND-REASON.C5
+    type: satisfies
