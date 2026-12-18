@@ -26,6 +26,6 @@ links:
   - target: SOL-HA-ALERTS
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: cbfad6fbe3388fdd65c687d92ac3d62dbbcb11f2bd61069f6e288197901414b2
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 89d24ff39a37683ade5d665358caa9c7c37592c1f76a60282652bc4e98773f6f
   gating_profile: ""
