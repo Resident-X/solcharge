@@ -102,8 +102,8 @@ func TestALoadBelowABatterySettlesAtTheExportMarginOnce(t *testing.T) {
 // carries no margin-plus-hysteresis reserve, which applies only to members
 // that are off and starting, so the expected level has no hysteresis term. That
 // the battery is a member only below its threshold is
-// REQ-BATTERY-PRIORITY-001.C1's, proven at and above the threshold in
-// req_battery_priority_test.go.
+// REQ-BATTERY-PRIORITY-001's: C1 (not raided below it) and C2 (offered to
+// loads at and above it), proven in req_battery_priority_test.go.
 func TestALoadBesideABatterySettlesAtItsShareLessTheExportMarginOnce(t *testing.T) {
 	const batteryWeight = 3.0
 	for _, c := range edgeCases {
