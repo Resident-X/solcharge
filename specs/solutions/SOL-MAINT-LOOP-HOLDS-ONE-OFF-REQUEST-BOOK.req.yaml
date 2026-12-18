@@ -1,0 +1,33 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+type: deliverable
+category: solution
+title: The loop holds every kind of one-off request in one request book per load, decides on each at once and keeps them across a restart
+status: active
+version: 1
+text: |
+  The running program holds each load's one-off requests in one request book per load, so every kind a household member can ask for is carried by the loop and decided on at once: a session target with an optional deadline and starting value, a forced run bounded by a duration, an amount of energy or a stated end, a stop, and the withdrawal of one kind of request. Every request passes the book's one validation (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION): a request made while no session is open is refused with that reason, and a refusal changes nothing. The requests in force are kept with the program's other state, so a request in force when the program restarts is still in force afterwards, to its original session, end time or energy.
+
+  Today the loop keeps one stop-or-forced-run request per load with no bound and no target, clears it rather than withdrawing a kind, never passes a target to the decision, and loses it on a restart; the request book exists in the core but is reached only by tests. This closes that shortfall, so the intake from home automation has something to hand a request to.
+
+  Scope boundary: the loop's holding, deciding on and persisting requests. Not the MQTT channel, the policy's permission settings, or the answers.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-ONE-OFF-LIFETIME-001.C2
+    type: targets
+  - target: JRN-OVERRIDE-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-SESSION
+    type: uses-term
