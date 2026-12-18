@@ -3,13 +3,15 @@ type: deliverable
 category: solution
 title: A household member's one-off requests reach the running program from the home-automation system and each is answered
 status: active
-version: 2
-text: |
+version: 3
+text: |-
   The running program receives one-off requests from the home-automation system and answers every one. A household member asks one load, by a command on that load's command topic (DEC-HA-CARD-AND-ANSWERED-COMMANDS), for a session target with an optional deadline (and, for a quantity the load does not report, a starting value), a forced run for a duration or an amount of energy, a stop, or the withdrawal of a request. The standing policy states, per load, whether forced runs are allowed and at what greatest forced power, and whether stop requests are allowed; a setting left unstated constrains nothing (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET), and the installation configuration's hard limits always bind. The program checks every request against the installation configuration and those settings, collecting every problem found rather than the first, hands an accepted request to the loop's request book, which decides on it at once, and publishes the answer: acceptance, or refusal with every problem named in plain words. A refused request changes nothing and nothing is adjusted to fit. A retained or redelivered command, one published before the program started, and a payload that cannot be read or carries no command id are ignored and never acted on or answered; a readable command with an id and a bad field value is refused and answered. The commonest household actions are also plain discovered controls on each load's device (stop, forced run, session target).
 
   This is the bounded entry through which anything outside the core reaches it with a one-off request; the loop's request book is reachable from outside only through it.
 
   Scope boundary: the channel, the intake check, the policy's permission settings, the answers and the controls. Not how the loop holds, decides on and keeps requests (the request book), the whole-policy change, previews, or the card.
+
+  Settled for the plain controls: each load's device also shows its latest request's answer, accepted or refused with every reason in plain words, so a household member without the card still sees why a request was refused (for example a target above the configured maximum, or no session to attach it to). A control is announced only where the standing policy allows its action, so a stop that is not allowed is not offered. The forced-run control is a number of minutes: it starts a forced run at the greatest power the standing policy allows for that load, the hard limit when unset; the session-target control is in energy units only; power and energy forms of a forced run and a level target stay on the command. A plain control gets a fresh command id for each press, so repeated presses are each answered. The configured answer time is a tuning value.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
