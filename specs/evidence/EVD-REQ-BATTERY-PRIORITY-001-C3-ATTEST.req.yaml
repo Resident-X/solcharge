@@ -1,0 +1,20 @@
+id: EVD-REQ-BATTERY-PRIORITY-001-C3-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-PRIORITY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T06:57:23Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-PRIORITY-001.C3","synthesised_at":"2026-12-18T06:57:23.524376Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-BATTERY","kind":"solution","state":"satisfied","status":"active","artifact_version":"07a4fe2d16d19ae40be0bbfb53dabd27001c15fa"},{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the decision boundary (TestAnUnknownStateOfChargeIsBelowTheThreshold): a state of charge never reported, silent past its freshness bound (rise one interval inside, at and after the bound) and out of range (above the plausible maximum, at it) are treated as below the threshold; control at the threshold is offered the charging.
+links:
+  - target: REQ-BATTERY-PRIORITY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
