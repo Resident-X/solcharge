@@ -548,7 +548,7 @@ func TestAForcedRunKeepsItsDrawWhileSiteReadingsAreStale(t *testing.T) {
 		forced float64
 	}{
 		{"continuous load", rs.Setup{}, 3000},
-		{"on/off load inside its minimum on time", rs.Setup{OnOff: true}, 2000},
+		{"on/off load", rs.Setup{OnOff: true}, 2000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := rs.New(t, c.setup)
@@ -575,26 +575,104 @@ func TestAForcedRunKeepsItsDrawWhileSiteReadingsAreStale(t *testing.T) {
 	}
 }
 
-// OBL-OBJECTIVE-001.C7: in a start that never saw a site reading (the system
-// restarts with the site silent), a load at its allowance is never taken off
-// and never above its allowance: it is held at its floor until its own
-// fail-safe is confirmed, between the two.
-func TestAnAllowanceLoadInAStartThatNeverSawASiteReadingIsNeitherOffNorAboveItsAllowance(t *testing.T) {
-	for _, allowance := range []float64{1500, 2500} {
-		want := settledLevel(t, allowanceAllDay(allowance, 0))
-		r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(allowance, 0)}})
-		p := r.Params()
-		r.SetSurplus(4000)
-		r.Run(10 * time.Minute)
-		r.SiteSilent(true)
-		r.Run(2 * p.SiteFreshness)
-		r.Restart()
-		for r.Elapsed() < 25*time.Minute {
-			r.Run(2500 * time.Millisecond)
-			if lvl := r.LevelW(); lvl == 0 || lvl > want {
-				t.Fatalf("allowance %v W: at %v after the restart the load is at %v W, want it neither off nor above its allowance level %v W", allowance, r.Elapsed(), lvl, want)
-			}
+// OBL-OBJECTIVE-001.C7: a forced run of an on/off load that the site goes
+// silent on inside its minimum on time keeps its draw through the stale bound
+// and through the end of the minimum on time: at the decision before the
+// minimum on time ends (near-miss), at it (boundary) and at the one after
+// (positive) it is still drawing.
+func TestAForcedOnOffRunSilentInsideItsMinimumOnTimeIsNotStoppedAtItsEnd(t *testing.T) {
+	const tick = 2500 * time.Millisecond
+	r := rs.New(t, rs.Setup{OnOff: true, Protections: map[string]string{"min_on": "20m"}})
+	p := r.Params()
+	if p.MinOn != 20*time.Minute {
+		t.Fatalf("minimum on time %v, want the 20m placed in the protections", p.MinOn)
+	}
+	r.SetSurplus(0)
+	r.RequestForced(2000)
+	r.Run(5 * time.Minute)
+	started, ok := startedAt(r)
+	if !ok {
+		t.Fatalf("the forced run never started")
+	}
+	want := r.LevelW()
+	last := silenceAt(r)
+	r.Run(started + p.MinOn + 10*time.Minute - r.Elapsed())
+	stale, ok := firstStaleAfter(r, last)
+	if !ok || stale.Sub(r.Epoch()) >= started+p.MinOn {
+		t.Fatalf("the first stale decision is at %v (%v), want it inside the minimum on time ending at %v", stale.Sub(r.Epoch()), ok, started+p.MinOn)
+	}
+	for _, c := range []struct {
+		name string
+		at   time.Duration
+	}{
+		{"near-miss: the decision before the minimum on time ends", started + p.MinOn - tick},
+		{"boundary: the decision the minimum on time ends", started + p.MinOn},
+		{"positive: the decision after", started + p.MinOn + tick},
+	} {
+		if got := levelAt(r, c.at); got != want {
+			t.Errorf("%s: the forced run is at %v W at %v, want it kept at %v W", c.name, got, c.at, want)
 		}
+	}
+	if off, ok := offAt(r, last.Sub(r.Epoch())); ok {
+		t.Errorf("the forced run was stopped at %v with the site silent", off)
+	}
+}
+
+// OBL-OBJECTIVE-001.C7: in a start that never saw a site reading (the system
+// restarts with the site silent), a load on an allowance, and a forced run, are
+// never taken off and never raised: each is commanded exactly its floor from
+// the first decision after the restart, for as long as the site stays silent
+// (positive), and neither is stuck there: once a site reading arrives the
+// allowance level, or the forced draw, is reached again (near-miss).
+func TestALoadInAStartThatNeverSawASiteReadingIsHeldAtItsFloorNotOff(t *testing.T) {
+	const tick = 2500 * time.Millisecond
+	cases := []struct {
+		name      string
+		allowance float64
+		forced    float64
+	}{
+		{"allowance of 1500 W", 1500, 0},
+		{"allowance of 2500 W", 2500, 0},
+		{"forced run", 0, 3000},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var want float64
+			if c.forced > 0 {
+				f := rs.New(t, rs.Setup{})
+				f.SetSurplus(0)
+				f.RequestForced(c.forced)
+				f.Run(10 * time.Minute)
+				want = f.LevelW()
+			} else {
+				want = settledLevel(t, allowanceAllDay(c.allowance, 0))
+			}
+			r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(c.allowance, 0)}})
+			p := r.Params()
+			r.SetSurplus(4000)
+			r.Run(10 * time.Minute)
+			r.SiteSilent(true)
+			r.Run(2 * p.SiteFreshness)
+			r.Restart()
+			if c.forced > 0 {
+				r.RequestForced(c.forced)
+			}
+			if want <= p.FloorW {
+				t.Fatalf("the level to come back to, %v W, is not above the floor %v W: the case shows nothing", want, p.FloorW)
+			}
+			restarted := r.Elapsed()
+			for r.Elapsed() < restarted+20*time.Minute {
+				r.Run(tick)
+				if lvl := r.LevelW(); lvl != p.FloorW {
+					t.Fatalf("at %v after the restart the load is at %v W with no site reading ever seen, want exactly its floor %v W", r.Elapsed()-restarted, lvl, p.FloorW)
+				}
+			}
+			r.SiteSilent(false)
+			r.Run(15 * time.Minute)
+			if lvl := r.LevelW(); lvl < want {
+				t.Errorf("with a site reading again the load is at %v W, want it back at %v W", lvl, want)
+			}
+		})
 	}
 }
 
@@ -716,32 +794,39 @@ func decisionAt(r *rs.Rig, at time.Duration) rs.Decided {
 // the grace (boundary, the case above).
 func TestTheStopAfterTheStaleGraceWaitsOutTheMinimumOnTime(t *testing.T) {
 	const tick = 2500 * time.Millisecond
-	r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, Protections: map[string]string{"min_on": "20m"}})
-	p := r.Params()
-	if p.MinOn != 20*time.Minute {
-		t.Fatalf("minimum on time %v, want the 20m placed in the protections", p.MinOn)
-	}
-	r.SetSurplus(4000)
-	r.Run(5 * time.Minute)
-	started, ok := startedAt(r)
-	if !ok {
-		t.Fatalf("the load never started")
-	}
-	last := silenceAt(r)
-	r.Run(40 * time.Minute)
-	off, ok := offAt(r, last.Sub(r.Epoch()))
-	if !ok {
-		t.Fatalf("the load was never stopped")
-	}
-	graceEnd := last.Sub(r.Epoch()) + p.SiteFreshness + p.StaleGrace
-	if graceEnd >= started+p.MinOn {
-		t.Fatalf("the grace ends at %v, not before the minimum on time ends at %v, so the case shows nothing", graceEnd, started+p.MinOn)
-	}
-	if want := started + p.MinOn; off < want || off > want+tick {
-		t.Errorf("stopped at %v, want at the end of the minimum on time %v (the grace ended at %v)", off, want, graceEnd)
-	}
-	if got := levelAt(r, off-tick); got == 0 {
-		t.Errorf("the load was already off one decision before the minimum on time ended")
+	for _, s := range silences {
+		t.Run(s.name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, Protections: map[string]string{"min_on": "20m"}})
+			p := r.Params()
+			if p.MinOn != 20*time.Minute {
+				t.Fatalf("minimum on time %v, want the 20m placed in the protections", p.MinOn)
+			}
+			r.SetSurplus(4000)
+			r.Run(5 * time.Minute)
+			started, ok := startedAt(r)
+			if !ok {
+				t.Fatalf("the load never started")
+			}
+			last := s.silence(r)
+			r.Run(40 * time.Minute)
+			off, ok := offAt(r, last.Sub(r.Epoch()))
+			if !ok {
+				t.Fatalf("the load was never stopped")
+			}
+			graceEnd := last.Sub(r.Epoch()) + s.bound(p) + p.StaleGrace
+			if graceEnd >= started+p.MinOn {
+				t.Fatalf("the grace ends at %v, not before the minimum on time ends at %v, so the case shows nothing", graceEnd, started+p.MinOn)
+			}
+			if want := started + p.MinOn; off != want {
+				t.Errorf("stopped at %v, want at the end of the minimum on time %v (the grace ended at %v)", off, want, graceEnd)
+			}
+			if got := levelAt(r, started+p.MinOn-tick); got == 0 {
+				t.Errorf("the load was already off one decision before the minimum on time ended")
+			}
+			if got := levelAt(r, graceEnd+tick); got == 0 {
+				t.Errorf("the load was off just after the grace, inside its minimum on time")
+			}
+		})
 	}
 }
 
@@ -799,6 +884,28 @@ func TestSustainedSurplusFromBeforeALinkRenewalIsNotUsedAfterIt(t *testing.T) {
 			}
 		})
 	}
+	t.Run("an interruption just after the start leaves it started", func(t *testing.T) {
+		r := rs.New(t, rs.Setup{})
+		r.SetSurplus(surplus)
+		r.Run(base + every)
+		if r.LevelW() == 0 {
+			t.Fatalf("the load is not started at %v, just after the start at %v", r.Elapsed(), base)
+		}
+		was := r.LevelW()
+		renewed := r.Elapsed()
+		r.RenewLink()
+		r.ArmFailSafe()
+		r.Run(15 * time.Minute)
+		// The load stays started: whatever the link's loss does to the command,
+		// it is not made to wait out a start time again, so it is back at its
+		// level well before one start time has passed.
+		if got := levelAt(r, renewed+p.StartTime/2); got != was {
+			t.Errorf("half a start time after the interruption the load is at %v W, want the %v W it had: it was started", got, was)
+		}
+		if got := levelAt(r, renewed+2*decisionEvery); got == 0 {
+			t.Errorf("the load is still off %v after an interruption just after its start", 2*decisionEvery)
+		}
+	})
 	t.Run("near-miss: no interruption starts on time", func(t *testing.T) {
 		first := every // the first site measurement
 		if base < first+p.StartTime || base > first+p.StartTime+2*every {
@@ -812,8 +919,8 @@ func TestSustainedSurplusFromBeforeALinkRenewalIsNotUsedAfterIt(t *testing.T) {
 // established again and the fail-safe confirmed only for the link before, the
 // load is commanded to its floor and held there for as long as the confirmation
 // is awaited, however high the surplus; it is raised again only once the
-// fail-safe is confirmed for the new link (boundary: not before the decision
-// after the confirmation), and an immediate confirmation raises it at once
+// fail-safe is confirmed for the new link (boundary: not at or before the decision
+// the confirmation is given at; the first after it is no longer held), and an immediate confirmation raises it at once
 // (near-miss).
 func TestAFailSafeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *testing.T) {
 	const surplus = 4000
@@ -854,8 +961,17 @@ func TestAFailSafeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *t
 		if !ok || r.LevelW() != before {
 			t.Errorf("after the confirmation the load is at %v W (raised: %v), want it back at the %v W it held", r.LevelW(), ok, before)
 		}
-		if ok && at < confirmed {
-			t.Errorf("raised at %v, before the confirmation at %v", at, confirmed)
+		if !ok || at <= confirmed {
+			t.Errorf("raised at %v (raised: %v), want it after the confirmation at %v", at, ok, confirmed)
+		}
+		if got := levelAt(r, confirmed); got != p.FloorW {
+			t.Errorf("at the decision the confirmation was given the load is at %v W, want its floor %v W", got, p.FloorW)
+		}
+		if d := decisionAt(r, confirmed); d.Binding != "fail-safe-unconfirmed" {
+			t.Errorf("the decision at the confirmation shows %q, want fail-safe-unconfirmed: the confirmation counts from the decision after", d.Binding)
+		}
+		if d := decisionAt(r, confirmed+2500*time.Millisecond); d.Binding == "fail-safe-unconfirmed" || d.Binding == "" {
+			t.Errorf("the first decision after the confirmation shows %q, want it no longer held for the fail-safe", d.Binding)
 		}
 	})
 	t.Run("near-miss: an immediate confirmation raises it again", func(t *testing.T) {
