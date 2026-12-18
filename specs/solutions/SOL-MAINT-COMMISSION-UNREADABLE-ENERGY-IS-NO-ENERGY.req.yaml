@@ -2,7 +2,7 @@ id: SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY
 type: deliverable
 category: solution
 title: Commissioning treats a profile load's unreadable energy as no energy
-status: active
+status: deprecated
 version: 1
 text: |
   Restores REQ-DEVICE-PROFILE-001.C5 for the commissioning path. The commissioning check treats a profile load's unreadable cumulative energy as a fresh reading, so the installer is told the reported energy disagrees with the load's draw when no energy was reported at all. The control loop already treats an unreadable energy as no energy. The defect fails safe (no load is raised on it); the harm is a misleading finding at commissioning.
@@ -23,3 +23,5 @@ links:
     type: justified-by
   - target: REQ-DEVICE-PROFILE-001.C5
     type: targets
+attributes:
+  deprecation_reason: 'No defect: a commissioning run on a profile load with an unreadable energy never raises an energy-disagreement finding. It stops as not ready and names the topic and why the payload is not a number (probed against the simulated profile device). That matches REQ-DEVICE-PROFILE-001.C5 (the load is not held; control runs on measured draw) and the established rule that a load declaring energy it does not deliver fails commissioning with a clear finding. Nothing for an installer to change in behaviour.'

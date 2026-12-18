@@ -156,6 +156,9 @@ type LoadView struct {
 	Outcomes []deadline.Record
 	// State is what the load is doing, in one word (core.StateOf).
 	State string
+	// StopHeld and ForcedHeld are whether a one-off stop or forced run is in
+	// force on the load at this decision.
+	StopHeld, ForcedHeld bool
 	// Alerts are the load's active alerts, in the order raised
 	// (REQ-HA-ALERTS-001).
 	Alerts []Alert
@@ -350,14 +353,7 @@ const RequestsSection = "one-off-requests"
 // the session the energy record holds, so it survives a restart with it.
 func (l *Loop) Request(name string, r request.Request) error {
 	l.mu.Lock()
-	if !slices.Contains(l.o.Loads.Names(), name) {
-		l.mu.Unlock()
-		return fmt.Errorf("there is no load %q to make the request of", name)
-	}
-	snap := l.o.Loads.Snapshot()
-	cfg, now := snap.Config(name), snap.Time()
-	sess, _ := l.sessionAt(name, cfg, snap.Inputs(name), now)
-	book, err := l.reqs[name].Set(r, now, sess, !cfg.Load.AlwaysAvailable, cfg.Load.Conversion())
+	book, err := l.admit(name, r)
 	if err != nil {
 		l.mu.Unlock()
 		return err
@@ -373,6 +369,33 @@ func (l *Loop) Request(name string, r request.Request) error {
 	l.mu.Unlock()
 	l.decide()
 	return nil
+}
+
+// CheckRequest says what [Loop.Request] would answer to the request, naming
+// every problem the request rules find, and changes nothing: not the load's
+// requests, not its command.
+func (l *Loop) CheckRequest(name string, r request.Request) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, err := l.admit(name, r)
+	return err
+}
+
+// admit is the one admission of a request: the load must exist and not be
+// held by a commissioning check, which alone commands it, and the load's
+// request book must take the request. It returns the book with the request,
+// leaving the loop's own as it was. The caller holds mu.
+func (l *Loop) admit(name string, r request.Request) (request.Book, error) {
+	if !slices.Contains(l.o.Loads.Names(), name) {
+		return request.Book{}, fmt.Errorf("there is no load %q to make the request of", name)
+	}
+	if l.o.Loads.Claimed(name) {
+		return request.Book{}, fmt.Errorf("load %q is being checked for commissioning, which alone commands it until the check ends, so the request is refused; ask again once the check has ended", name)
+	}
+	snap := l.o.Loads.Snapshot()
+	cfg, now := snap.Config(name), snap.Time()
+	sess, _ := l.sessionAt(name, cfg, snap.Inputs(name), now)
+	return l.reqs[name].Set(r, now, sess, !cfg.Load.AlwaysAvailable, cfg.Load.Conversion())
 }
 
 // Withdraw ends the request of one kind on the named load, and no other, and
@@ -737,6 +760,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	var draws []site.PairedDraw
 	midChange := false
 	var giveWay time.Duration
+	var marginW float64
 	loads := make([]allocate.Load, len(ps))
 	for i, p := range ps {
 		r, _ := snap.Report(p.name)
@@ -746,6 +770,8 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 			midChange = true
 		}
 		giveWay = max(giveWay, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
+		// One margin per site (OBL-OBJECTIVE-001.C3): every load's margin is the one site tuning value, so the max is that value.
+		marginW = max(marginW, p.cfg.Control.ExportMarginW, p.cfg.OnOff.ExportMarginW)
 		o := p.in.Standing
 		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
 			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
@@ -780,7 +806,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
-	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, MidChange: midChange}, loads)
+	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, MidChange: midChange}, loads)
 	l.alloc = st
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
@@ -1005,7 +1031,8 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 			why = "its latest commissioning check failed: " + fail
 		}
 		v := LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, State: string(core.StateOf(p.d, p.claimed, p.in)), Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name]}
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, State: string(core.StateOf(p.d, p.claimed, p.in)), Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name],
+			StopHeld: p.in.Request.Kind == core.RequestStop, ForcedHeld: p.in.Request.Kind == core.RequestForced}
 		l.recordsOf(&v)
 		l.alertsOf(&v)
 		o.Loads = append(o.Loads, v)

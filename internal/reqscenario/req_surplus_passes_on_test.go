@@ -344,12 +344,10 @@ func TestSurplusPassesOnBeyondTheHigherRankedLoadsMaximum(t *testing.T) {
 				// It runs on what lies beyond the first's maximum, less the
 				// export margin, to within one step.
 				beyond := surplus - p.MaxW - p.ExportMarginW
-				// The second never takes more than what lies beyond the first's maximum
-				// (no import), and takes it to within a step of the margin's edge. The
-				// export margin on a start the allocator grants (REQ-RAISE-BOUND-001.C1)
-				// is a known gap that is tracked in the graph's maintenance lane, so
-				// no upper bound at the margin is asserted here.
-				if r.LevelW() != p.MaxW || got > surplus-p.MaxW || got <= beyond-q.StepW {
+				// The second settles no higher than what lies beyond the first's maximum
+				// less the export margin, and within a step of it
+				// (REQ-RAISE-BOUND-001.C1).
+				if r.LevelW() != p.MaxW || got > beyond || got <= beyond-q.StepW {
 					t.Errorf("with %v W the first is at %v W and the second at %v W, want the first at its maximum %v W and the second within a step of the %v W beyond it", surplus, r.LevelW(), got, p.MaxW, beyond)
 				}
 			}

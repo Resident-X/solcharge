@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: A faulted load's alert shows on its home-automation device while the fault holds and clears with it, shown by a whole-program walk
 status: active
-version: 1
+version: 3
 text: |
-  Proves the "reported" clause of JRN-CONFIGURE-SITE-001.C3 for a load that fails, by walking it: the whole program runs with two configured loads against simulated devices over a test broker, one load reports a fault while its link stays up, and the walk shows the fault presented as an alert on that load's home-automation device while the fault holds and gone once it clears, with the load not shown as unavailable and the other load's device unaffected. Near-miss: a fault reading that is clear raises no alert. Boundary: the alert is present at the decision at which the fault is reported and absent once the fault has cleared. No new behaviour beyond what the home-automation alerts are delivered with; a walk that exposes a defect is fixed in the same change.
+  Proves the "reported" clause of JRN-CONFIGURE-SITE-001.C3 for a load that fails, by walking it: the whole program runs with two configured loads against simulated devices over a test broker, one load reports a fault while its link stays up, and the walk shows the fault presented as an alert on that load's home-automation device while the fault holds and gone once it clears, with the load not shown as unavailable and the other load's device unaffected. Near-miss: a fault reading that is clear raises no alert. Boundary: the alert is present by the configured alert time after the fault is reported, still present until the fault clears, and absent by the alert time after it clears; the requirements state no earlier or tighter time. No new behaviour beyond what the home-automation alerts are delivered with; a walk that exposes a defect is fixed in the same change.
 
   Split from the walk of a faulted load that is stopped and left, because the shipped program publishes a load's fault on no surface yet and the alert is delivered under the home-automation task.
+
+  Placement: the change is confined to the existing whole-program walks of a faulted load in cmd/solcharge/journey_faulted_load_test.go; no production code changes. Both walks gain alert assertions rather than a new walk: the positive and boundary walk reads the faulted load's alerts count and its fault entry (absent just before the fault is reported, present by the configured alert time after it, still present just before it clears, gone by the alert time after it clears); a fault that clears within the alert time leaves no alert, that the load's availability stays online and that the other load's alerts stay at none throughout; the near-miss walk asserts a clear fault reading leaves the faulted load's alerts at none. The fault is raised only by the simulated device reporting it, and the walk reads only published topics. Like the sibling walks it is slow and skipped under the short flag. Rejected: a separate new walk (a second slow run of the same scenario) and the general alerts walk (it proves the alerts requirement, not this journey clause).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -23,3 +25,7 @@ links:
     type: targets
   - target: SOL-HA-ALERTS
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 89d24ff39a37683ade5d665358caa9c7c37592c1f76a60282652bc4e98773f6f
+  gating_profile: ""

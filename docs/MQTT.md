@@ -180,6 +180,66 @@ it, each listing only the system status:
 | `missed_surplus_today_wh` (Missed surplus today) | `<base>/site/missed_surplus_today_wh` | Watt-hours, for the local day so far. |
 | `missed_surplus_total_wh` (Missed surplus total) | `<base>/site/missed_surplus_total_wh` | Watt-hours, in total. |
 
+## One-off requests: ask a load, and see the answer
+
+A household member asks one load for something once, from the home-automation system, by publishing a JSON command on that load's command topic, and every command is answered. Nothing is applied in part and nothing is adjusted to fit: a request that is refused changes nothing, and the answer names every reason, in words, so the request can be corrected and sent again.
+
+| What | Topic | Payload |
+| --- | --- | --- |
+| a command to one load | `<base>/load/<load>/command` | JSON, below. Not retained. |
+| the answer to every command | `<base>/answer` | JSON, below. Not retained. |
+
+Every command carries `id` (any text of the sender's own, unique to the command) and `command`, and then the fields of its kind. A field a command does not take is refused.
+
+| `command` | Fields | What it asks |
+| --- | --- | --- |
+| `target` | `kwh` (a number above 0), or `level_percent` with `start_percent` (and optionally `capacity_kwh`); optionally `by`, a deadline written like `2026-01-02T15:04:05+10:00` | a target for the load's session. `level_percent` is for a quantity the load does not report, such as a vehicle's percent charge, with the value it starts from |
+| `forced_run` | `power_w` (above 0), and `minutes` or `energy_kwh` or both | run the load at that power whatever the surplus until the minutes have passed or the energy has been delivered |
+| `stop` | none | hold the load at zero |
+| `withdraw` | `request`: `target`, `forced_run` or `stop` | end that request; withdrawing one that is not held is accepted and changes nothing |
+
+The answer is JSON: `id` (the command's), `load`, `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that has waited that long before the system could start judging it is not acted on and is answered asking to send it again; one already being judged when the time runs out is acted on and answered as soon as it is decided. A refused command's `id` may be used again: a resend under it, once the problem is corrected, is judged afresh. An accepted command's `id` is acted on once: a resend under it is ignored.
+
+The reasons a command is refused, each in the words it is answered in:
+
+| Reason | When |
+| --- | --- |
+| `forced runs are not allowed for <load>` | the standing policy's `forced_runs_allowed` is `false` for the load |
+| `the forced power <W> W is above the most allowed for <load>, <W> W` | above the standing policy's `forced_run_max_w` for the load, or, where it states none, the load's hard limit |
+| `the forced power <W> W is below the lowest <load> can run at, <W> W` | below the load's lowest running power |
+| `stop requests are not allowed for <load>` | the standing policy's `stops_allowed` is `false` for the load |
+| `the target <kWh> kWh is not above 0 and at most the most allowed, <kWh> kWh` | above `standing_policy.max_target_kwh` (100 kWh where unset) |
+| `the energy <kWh> kWh is not above 0 and at most <kWh> kWh` | a forced run's energy bound, against the same most |
+| `the minutes <n> are not above 0 and at most 10080` | a forced run's duration |
+| `no session is open, so the request has nothing to apply to; make it once the load is available` | a load that has sessions has none open |
+| `a forced run needs an end: a duration, a stated end or an amount of energy` | a forced run with neither `minutes` nor `energy_kwh` |
+| `the target ... is not above its start within 0 to 100 %`, `no capacity is given with the request or configured for the load` | a level target that cannot be converted to energy |
+| `the deadline is not after the time of the request` | a deadline already past |
+| `load "<load>" is being checked for commissioning, which alone commands it until the check ends, so the request is refused; ask again once the check has ended` | a request while the installer's check runs; a withdrawal is still accepted |
+| `there is no load called "<name>"` | a command on the topic of a load the system does not know |
+| `"<field>" must be a number` (or `text`), `"<field>" is not a field of a <command> command`, `"command" is missing`, `"<name>" is not a command`, `"request" must say what to withdraw ...` | a field value that is not valid |
+| `the id "<id>" is reserved for the plain controls' answers ...` | a command whose `id` starts with `press-` |
+| `too many requests arrived at once, so this one was not handled and nothing was changed; send it again` | requests arrived faster than they can be handled |
+| `the request could not be handled within <answer time> of arriving, so nothing was changed; send it again` | the request waited longer than `tuning.answer_time` before it could be handled |
+
+A command is ignored, with no answer, no change and no command to any load, when it was retained on the broker before the system started, when the broker redelivers it, when its `id` was already accepted since the system started, when its payload cannot be read as JSON, or when it carries no `id`. A command published after the system started is acted on. A command whose `id` starts with `press-` is readable but takes an id reserved for the answers to the plain controls, so it is refused with an answer saying so (carrying its `load` and `command`), and nothing changes.
+
+The standing policy sets, per load, what may be asked, in `standing_policy.one_off_requests`: `forced_runs_allowed`, `forced_run_max_w` and `stops_allowed`. A setting left out constrains nothing, and the installation configuration's hard limits always bind.
+
+### Plain controls on a load's device
+
+The commonest actions are also controls on each load's device, so they can be used without writing a command. Each is announced only where the standing policy allows its action for that load (a stop that is not allowed is not offered), publishes the same command and gets the same answer on the answer topic under an id of its own for each press.
+
+| Entity | Command topic | State topic | Payload |
+| --- | --- | --- | --- |
+| `stop` (switch) | `<base>/load/<load>/stop/set` | `<base>/load/<load>/stop` | `ON` holds a stop; `OFF` withdraws it. The state is `ON` while a stop is held |
+| `forced_run_minutes` (number, minutes) | `<base>/load/<load>/forced_run_minutes/set` | `<base>/load/<load>/forced_run_minutes` | minutes from 1 to 10080. It starts nothing; it shows the minutes last asked for, not a countdown |
+| `forced_run` (switch) | `<base>/load/<load>/forced_run/set` | `<base>/load/<load>/forced_run` | `ON` starts a forced run for the minutes last entered at the greatest power the standing policy allows the load (its hard limit where the policy states none); with no minutes entered it is refused, answering `set the minutes for the forced run first, then turn it on`, and the switch stays `OFF`. `OFF` withdraws the forced run. The state is `ON` while a forced run is held |
+| `session_target_kwh` (number, kWh) | `<base>/load/<load>/session_target_kwh/set` | `<base>/load/<load>/session_target_kwh` | an energy to deliver in the session, up to the most `standing_policy.max_target_kwh` allows; power and level forms of a forced run or target are made by command |
+| `request_answer` (sensor, "Latest request answer") | | `<base>/load/<load>/request_answer` | the latest request's answer: `Accepted: <what>` or `Refused: <every reason>`, retained, cut at a word boundary to at most 255 characters and ending with `…`; the whole answer is in `<base>/load/<load>/request_answer/attributes` as `{"answer": "..."}` |
+
+A press that is not one of the payloads above is ignored.
+
 ## Alerts
 
 Every condition the system must tell the site owner of is an **alert**, shown
@@ -246,6 +306,10 @@ Each entity is announced, retained, as JSON on
 <prefix>/sensor/<node>_<load>/reason/config         a load's reason
 <prefix>/sensor/<node>_<load>/<entity>/config       a load's progress and energy entities
 <prefix>/binary_sensor/<node>_<load>/<entity>/config  a load's grid_import_needed and overdue
+<prefix>/switch/<node>_<load>/stop/config           a load's plain stop control
+<prefix>/switch/<node>_<load>/forced_run/config     a load's plain forced-run control
+<prefix>/number/<node>_<load>/<entity>/config       a load's forced-run minutes and session target controls
+<prefix>/sensor/<node>_<load>/request_answer/config a load's latest request answer
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode
 <prefix>/switch/<node>_<load>/vehicle_connected/config   a simulated load's controls
 <prefix>/number/<node>_<load>/state_of_charge/config

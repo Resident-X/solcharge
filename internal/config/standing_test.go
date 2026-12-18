@@ -209,3 +209,48 @@ func TestDeadlineTuningAndCautiousRateAreConfigured(t *testing.T) {
 	}
 	refused(t, edit(t, "    charge_point_id:", "    cautious_rate_w: -1\n    charge_point_id:"), [2]string{"loads[0].cautious_rate_w", ""})
 }
+
+// REQ-HA-REQUEST-ANSWER-001.C1, JRN-OVERRIDE-001.C4: the standing policy's
+// bounds on one-off requests are read as written, so a stop or a forced run
+// that is switched off is read as off and one left out as unconstrained; a
+// load listed twice, or one the file does not have, is refused naming it.
+func TestOneOffBoundsReadFalseAndRefuseDuplicateAndUnknownLoads(t *testing.T) {
+	file := func(entries string) string {
+		return validFile + "standing_policy:\n  one_off_requests:\n" + entries
+	}
+	p := accepted(t, file("    - load: car\n      forced_runs_allowed: false\n      stops_allowed: false\n      forced_run_max_w: 3000\n")).Policy().OneOffOf("car")
+	if p.ForcedRunsAllowed() || p.StopsAllowed() || !p.ForcedRunsSet || !p.StopsSet || p.MaxForcedRunW != 3000 {
+		t.Errorf("false values read as %+v, want neither forced runs nor stops allowed", p)
+	}
+	p = accepted(t, file("    - load: car\n      forced_runs_allowed: true\n      stops_allowed: true\n")).Policy().OneOffOf("car")
+	if !p.ForcedRunsAllowed() || !p.StopsAllowed() {
+		t.Errorf("true values read as %+v, want both allowed", p)
+	}
+	p = accepted(t, file("    - load: car\n      forced_run_max_w: 3000\n")).Policy().OneOffOf("car")
+	if !p.ForcedRunsAllowed() || !p.StopsAllowed() || p.ForcedRunsSet || p.StopsSet {
+		t.Errorf("left-out settings read as %+v, want both allowed and unset", p)
+	}
+	refused(t, file("    - load: car\n    - load: car\n"), [2]string{"standing_policy.one_off_requests[1].load", "listed more than once"})
+	refused(t, file("    - load: boiler\n"), [2]string{"standing_policy.one_off_requests[0].load", `"boiler" is not a load`})
+}
+
+// REQ-HA-REQUEST-ANSWER-001.C1, REQ-CONFIG-REFUSED-001.C4: a one-off bound on a
+// forced run's power must be above zero: zero, a negative and a value that is
+// not a number are refused naming the key; a value just above zero and a
+// whole value are accepted as written.
+func TestOneOffForcedRunMaxMustBeAboveZero(t *testing.T) {
+	file := func(w string) string {
+		return validFile + "standing_policy:\n  one_off_requests:\n    - load: car\n      forced_run_max_w: " + w + "\n"
+	}
+	for _, c := range []struct {
+		w    string
+		want float64
+	}{{"0.5", 0.5}, {"3000", 3000}} {
+		if got := accepted(t, file(c.w)).Policy().OneOffOf("car").MaxForcedRunW; got != c.want {
+			t.Errorf("forced_run_max_w %s read as %v", c.w, got)
+		}
+	}
+	for _, bad := range []string{"0", "-1", "-0.5", "fast", `"3000"`} {
+		refused(t, file(bad), [2]string{"standing_policy.one_off_requests[0].forced_run_max_w", ""})
+	}
+}

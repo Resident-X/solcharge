@@ -416,33 +416,7 @@ func installationText(t *testing.T, s Setup) string {
 			text = mustReplace(text, anchor, anchor+"    on_draw_w: "+s.OnDrawW+"\n")
 		}
 	}
-	if s.CautiousRateW != "" {
-		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
-			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
-		}
-		text = mustReplace(text, anchor, anchor+"    cautious_rate_w: "+s.CautiousRateW+"\n")
-	}
-	if s.ImportValue != "" {
-		text = setValue(t, text, "import_value", s.ImportValue)
-	}
-	if s.ExportValue != "" {
-		text = setValue(t, text, "export_value", s.ExportValue)
-	}
-	if len(s.Protections) > 0 {
-		keys := make([]string, 0, len(s.Protections))
-		for k := range s.Protections {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		block := "    protections:\n"
-		for _, k := range keys {
-			if strings.ContainsFunc(k+s.Protections[k], unicode.IsControl) {
-				t.Fatalf("protection value %q: control characters are not allowed", k)
-			}
-			block += "      " + k + ": " + s.Protections[k] + "\n"
-		}
-		text = mustReplace(text, anchor, anchor+block)
-	}
+	text = loadFieldText(t, text, s, anchor)
 	if s.SecondLoad {
 		if s.Alternative || s.Sessionless {
 			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off) and declares no alternative reduction or sessionless type")
@@ -476,6 +450,47 @@ func installationText(t *testing.T, s Setup) string {
 	text += "state_dir: " + strconv.Quote(t.TempDir()) + "\n"
 	if loc := recordingLocation(t, s.Recording); loc != "" {
 		text += "recording:\n  location: " + strconv.Quote(loc) + "\n"
+	}
+	return text
+}
+
+// loadFieldText is text with the setup's load fields applied: the load's hard
+// limit, cautious rate, import and export values and protections. The anchor is
+// the line the load's optional fields follow.
+func loadFieldText(t *testing.T, text string, s Setup, anchor string) string {
+	t.Helper()
+	if s.LoadHardLimitA != "" {
+		if strings.ContainsFunc(s.LoadHardLimitA, unicode.IsControl) {
+			t.Fatalf("load hard limit %q: control characters are not allowed", s.LoadHardLimitA)
+		}
+		text = mustReplace(text, "    hard_limit_a: "+loadLimitA(text)+"\n", "    hard_limit_a: "+s.LoadHardLimitA+"\n")
+	}
+	if s.CautiousRateW != "" {
+		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
+			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
+		}
+		text = mustReplace(text, anchor, anchor+"    cautious_rate_w: "+s.CautiousRateW+"\n")
+	}
+	if s.ImportValue != "" {
+		text = setValue(t, text, "import_value", s.ImportValue)
+	}
+	if s.ExportValue != "" {
+		text = setValue(t, text, "export_value", s.ExportValue)
+	}
+	if len(s.Protections) > 0 {
+		keys := make([]string, 0, len(s.Protections))
+		for k := range s.Protections {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		block := "    protections:\n"
+		for _, k := range keys {
+			if strings.ContainsFunc(k+s.Protections[k], unicode.IsControl) {
+				t.Fatalf("protection value %q: control characters are not allowed", k)
+			}
+			block += "      " + k + ": " + s.Protections[k] + "\n"
+		}
+		text = mustReplace(text, anchor, anchor+block)
 	}
 	return text
 }
@@ -518,6 +533,12 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	t.Cleanup(r.view.close)
 	t.Cleanup(r.view.release)
 	return r
+}
+
+// loadLimitA is the first load's hard limit in amps as the installation text
+// has it now, which the template or the on/off kind set.
+func loadLimitA(text string) string {
+	return regexp.MustCompile(`(?m)^    hard_limit_a: (.*)$`).FindStringSubmatch(text)[1]
 }
 
 // parse reads installation text through the real configuration path.

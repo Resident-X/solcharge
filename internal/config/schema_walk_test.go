@@ -118,6 +118,11 @@ standing_policy:
       power_w: 3000
       bound: energy
       energy_kwh: 2
+  one_off_requests:
+    - load: car
+      forced_runs_allowed: true
+      forced_run_max_w: 7000
+      stops_allowed: true
   priority:
     - {load: car, demand: overnight minimum}
     - group:

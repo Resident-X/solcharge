@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T11:30:10.16724Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_latest_start_test.go::TestLatestStartAllowsForTheLoadsOwnLimitAndACapAtThePredictedRate
+  artifact_version: 738da0a0bcdbf350729a28c7db5a18513416379e
+attested_by: crun-b6541f6caf781e40
+links:
+  - target: SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES.C2
+    type: satisfies
