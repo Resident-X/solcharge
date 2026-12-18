@@ -1,0 +1,20 @@
+id: EVD-REQ-UNOBSERVED-ENERGY-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-UNOBSERVED-ENERGY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T00:12:17Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNOBSERVED-ENERGY-001.C2","synthesised_at":"2026-12-18T00:12:17.005281Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT","kind":"solution","state":"satisfied","status":"active","artifact_version":"5a4b9d7893f21868d974e562189b1b4ce6d22781"},{"input_id":"SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT","kind":"solution","state":"satisfied","status":"active","artifact_version":"03d8c175cfe2b984da7a1938d61a0ec5366d5ac2"},{"input_id":"SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"9622f5fbe49d6c9e52759bfea0fc276676c2ce5d"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every clause is proven through a played day on the released program (cmd/solcharge unattended lost-link walk, gaps A-G): never solar and every unit import in each gap; intended only while a guarantee was in force: held throughout (positive), lapsing inside the gap (near-miss), beginning inside the gap (near-miss), lapsing at the settling decision (boundary); no guarantee in force gives no intended import; intended capped at what the load drew: just below the guarantee (near-miss) and exactly at it (boundary). Boundaries are pinned by mutation of the gap rule. A restart gap is proven by the accounting day and the persistence proof. A fresh refute pass first found the no-guarantee, begins-inside and cap cases missing; they were added and the cold re-check found every clause covered.
+links:
+  - target: REQ-UNOBSERVED-ENERGY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
