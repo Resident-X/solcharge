@@ -1,0 +1,20 @@
+id: EVD-REQ-USER-REPORT-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-USER-REPORT-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T03:49:07Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-USER-REPORT-001.C2","synthesised_at":"2026-12-18T03:49:07.700546Z","entries":[{"input_id":"SOL-MAINT-PROVE-REPORTING-JOURNEY","kind":"solution","state":"satisfied","status":"active","artifact_version":"4650e385aaa6faa9f6a6a1bd872dedce299f4d79"},{"input_id":"SOL-PUBLIC-READINESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  The journey was walked live on three outcomes (issues 194-196: accepted naming what it became, declined with its reason, already covered with its reason) and read back; the closed-report judge proves exactly one outcome label, a closing reason and a named node on a recorded fixture with positive, near-miss and boundary cases, and the live check read match. Not walked: accepted in part, reframed, needs information.
+links:
+  - target: REQ-USER-REPORT-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
