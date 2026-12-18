@@ -589,6 +589,8 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		}))
 		state = append(state, msg{p.siteTopic("run_mode"), sim.Mode()})
 	}
+	ann, st := p.siteEnergy(o, site1, device, status)
+	announce, state = append(announce, ann...), append(state, st...)
 	for i, s := range slugs(o.Loads) {
 		l := o.Loads[i]
 		node := site1 + "_" + s
@@ -617,6 +619,8 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		if drawFresh {
 			vals = append(vals, msg{p.loadTopic(s, "draw_w"), watts(l.Draw.Value)})
 		}
+		ann, st := p.loadEntities(l, s, node, dev, status, avail)
+		announce, vals = append(announce, ann...), append(vals, st...)
 	}
 	return announce, append(state, vals...)
 }

@@ -121,6 +121,9 @@ type Observation struct {
 	Real, Control site.Inputs
 	// Loads is every load, in the installation's order.
 	Loads []LoadView
+	// Site is the site's energy totals as the ledger holds them: the energy
+	// exported while a demand could have absorbed it is in its losses.
+	Site core.Totals
 }
 
 // LoadView is what one decision saw of one load.
@@ -135,6 +138,19 @@ type LoadView struct {
 	// Reason is what governs the load by its standing demands and what ends it,
 	// in plain words; empty for a load with none.
 	Reason string
+	// Progress is the demand the decision served and how far it has come
+	// (REQ-HA-LOAD-PROGRESS-001), worked out once by the decision.
+	Progress Progress
+	// Energy is the load's energy for the local day so far and in total, in
+	// the three classes with their cost and losses, as the ledger holds it.
+	Energy core.Totals
+	// Open is the load's session in progress, nil for none, and Sessions its
+	// recent ended sessions, the newest last.
+	Open     *core.Session
+	Sessions []core.Session
+	// Outcomes are the load's recent deadline occurrences that ended, the
+	// newest last, in the site's zone.
+	Outcomes []deadline.Record
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -198,6 +214,9 @@ type Loop struct {
 	// a one-off deadline has been asked of. Every load is planned toward a
 	// one-off deadline, but a load with none keeps nothing for it.
 	deadlined map[string]bool
+	// progress is each load's latest demand and its progress, worked out by
+	// the decision for the view.
+	progress map[string]Progress
 	// saved is what the state file kept of each on/off load's learned draw,
 	// read once at the start; learnedNow is what is kept now, by load.
 	saved      map[string]onoff.Saved
@@ -228,6 +247,7 @@ func New(o Options) *Loop {
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
+	l.progress = map[string]Progress{}
 	for _, n := range o.Loads.Names() {
 		if es := o.Loads.StandingDemands(n); len(es) > 0 {
 			l.standing[n], l.windows[n] = es, &demand.Tracker{}
@@ -888,6 +908,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	}
 	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, entries, tr, zone, now, ov)
 	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, ov, plans)
+	l.progress[name] = l.progressOf(name, in.Standing, entries, tr, plans, cfg, in, zone, now)
 	in.AllowanceW = in.Standing.AllowanceW
 	if in.Standing.Urgent {
 		// An urgent demand's guaranteed draw is the most its load can draw, so
@@ -948,9 +969,12 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 		case fail != "":
 			why = "its latest commissioning check failed: " + fail
 		}
-		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why})
+		v := LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name]}
+		l.recordsOf(&v)
+		o.Loads = append(o.Loads, v)
 	}
+	o.Site = l.ledger.Site.Totals
 	l.o.Observe(o)
 }
 

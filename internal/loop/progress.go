@@ -1,0 +1,146 @@
+package loop
+
+import (
+	"slices"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/demand"
+)
+
+// The sources of a demand the view names (REQ-HA-LOAD-PROGRESS-001.C1).
+const (
+	SourceStanding    = "standing policy"
+	SourceForcedRun   = "scheduled forced run"
+	SourceNone        = "none"
+	ExpectedByIt      = "expected by its deadline"
+	ExpectedMissed    = "will miss its deadline"
+	ExpectedNoTarget  = "no target"
+	ExpectedUnknown   = "not expected"
+	ExpectedPredicted = "expected"
+)
+
+// Progress is what the decision served and how far it has come: the demand in
+// force for the load, where it comes from, its target, deadline and progress,
+// when the target is expected and whether the load is overdue
+// (REQ-HA-LOAD-PROGRESS-001.C1, .C2, .C4). It is worked out once by the
+// decision from the deadline plan the decision used, so the view and the
+// recorded outcome agree.
+type Progress struct {
+	// Demand is the name of the demand in force, as the standing policy names
+	// it; empty when the load serves none.
+	Demand string
+	// Source is [SourceStanding] or [SourceForcedRun], empty with no demand.
+	Source string
+	// HasTarget says the demand has a target, TargetWh and DeliveredWh being
+	// the energy that reaches it and the energy delivered toward it in the
+	// occurrence.
+	HasTarget             bool
+	TargetWh, DeliveredWh float64
+	// Deadline is the demand's deadline, zero for none; LatestStart when it
+	// turns urgent.
+	Deadline, LatestStart time.Time
+	// Expected is when the target is predicted to be reached, zero when it is
+	// not expected at all.
+	Expected time.Time
+	// WillMiss says a deadline demand's target is not expected by its deadline,
+	// ImportNeeded that meeting it needs grid import: the latest start has
+	// passed with the target short (DEF-LATEST-START).
+	WillMiss, ImportNeeded bool
+	// Overdue says the deadline passed with the target short and the demand is
+	// still being served (DEC-MISSED-DEADLINE-STAYS-URGENT).
+	Overdue bool
+}
+
+// Expectation is the plain words of when the target is expected.
+func (p Progress) Expectation() string {
+	switch {
+	case !p.HasTarget:
+		return ExpectedNoTarget
+	case p.Deadline.IsZero() && p.Expected.IsZero():
+		return ExpectedUnknown
+	case p.Deadline.IsZero():
+		return ExpectedPredicted
+	case p.WillMiss:
+		return ExpectedMissed
+	}
+	return ExpectedByIt
+}
+
+// progressOf is the load's demand in force and its progress at the decision,
+// from the plans the deadline model gave. The caller holds mu.
+func (l *Loop) progressOf(name string, out demand.Outcome, entries []demand.Entry, tr *demand.Tracker,
+	plans map[string]deadline.Plan, cfg core.Config, in core.Inputs, zone *time.Location, now time.Time) Progress {
+	var p Progress
+	i := slices.IndexFunc(entries, func(e demand.Entry) bool { return e.Name == out.Entry })
+	if out.Entry == "" || i < 0 {
+		return p
+	}
+	e := entries[i]
+	p.Demand = e.Name
+	if e.Kind == demand.KindRun {
+		p.Source = SourceForcedRun
+		return p
+	}
+	p.Source = SourceStanding
+	if e.TargetWh <= 0 {
+		return p
+	}
+	start, _, _ := e.Schedule.Active(zone, now)
+	o := tr.Occ[e.Name]
+	if !o.Start.Equal(start) {
+		o = demand.Occurrence{}
+	}
+	p.HasTarget, p.TargetWh, p.DeliveredWh = true, e.TargetWh, o.EnergyWh
+	remaining := max(e.TargetWh-o.EnergyWh, 0)
+	ttt := time.Duration(0)
+	plan, planned := plans[e.Name]
+	switch {
+	case planned:
+		ttt = plan.TimeToTarget
+	case l.learners[name] != nil:
+		ttt = l.learners[name].TimeToTarget(cfg.Deadline, remaining, cfg.AchievableW(in))
+	default:
+		ttt = deadline.Forever
+	}
+	if ttt < deadline.Forever {
+		p.Expected = now.Add(ttt).In(zone)
+	}
+	if !planned {
+		return p
+	}
+	p.Deadline, p.LatestStart = plan.Deadline.In(zone), plan.LatestStart.In(zone)
+	p.WillMiss = p.Expected.IsZero() || p.Expected.After(p.Deadline)
+	p.ImportNeeded = plan.Urgent
+	if occ := l.books[name].Pending[e.Name]; occ != nil {
+		p.Overdue = occ.Judged && occ.Missed && !occ.Done
+	}
+	return p
+}
+
+// recordsOf gives the view the load's open session, its recent ended sessions
+// and its recent deadline outcomes, copied from the records the loop keeps,
+// in the site's zone. The caller holds mu.
+func (l *Loop) recordsOf(v *LoadView) {
+	zone := l.o.Loads.Zone()
+	local := func(s core.Session) core.Session {
+		s.Start, s.End = s.Start.In(zone), s.End.In(zone)
+		return s
+	}
+	for _, s := range l.ledger.Sessions {
+		if s.Load == v.Name {
+			v.Sessions = append(v.Sessions, local(s))
+		}
+	}
+	if s, ok := l.ledger.Open[v.Name]; ok {
+		s = local(s)
+		v.Open = &s
+	}
+	if b := l.books[v.Name]; b != nil {
+		for _, r := range b.Records {
+			r.Deadline, r.EndedAt = r.Deadline.In(zone), r.EndedAt.In(zone)
+			v.Outcomes = append(v.Outcomes, r)
+		}
+	}
+}
