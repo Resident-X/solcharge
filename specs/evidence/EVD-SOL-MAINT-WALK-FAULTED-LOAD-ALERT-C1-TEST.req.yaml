@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-WALK-FAULTED-LOAD-ALERT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WALK-FAULTED-LOAD-ALERT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T11:13:44.631079Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_faulted_load_test.go::TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled,TestWalkAClearFaultReadingStopsNothing,TestWalkAFaultClearedWithinTheAlertTimeLeavesNoAlert
+  artifact_version: ae5144909b4a7cd7a665d4646ffe4a84c88fc2a0
+attested_by: crun-99c4b3ffbc082df0
+links:
+  - target: SOL-MAINT-WALK-FAULTED-LOAD-ALERT.C1
+    type: satisfies

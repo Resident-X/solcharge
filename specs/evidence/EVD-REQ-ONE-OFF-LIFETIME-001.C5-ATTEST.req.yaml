@@ -1,0 +1,20 @@
+id: EVD-REQ-ONE-OFF-LIFETIME-001.C5-ATTEST
+type: evidence
+title: Attestation of REQ-ONE-OFF-LIFETIME-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T11:09:52Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-ONE-OFF-LIFETIME-001.C5","synthesised_at":"2026-12-18T11:09:52.241963Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-STOP-WITHOUT-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"9058248ca482013b10278c2980e22509d88c438e"}]}'
+attested_by: david
+text: |-
+  Proven through the loop's decision boundary in virtual time on the simulated site: a stop with no end on a load without sessions holds the load at zero draw at every decision through an hour, a day and a week of available surplus (positive); a stop that states an end holds one second before it and lapses at the end instant (near-miss and boundary); a withdrawal is decided at once without the stop and the load then starts within the confirmation allowance. Blind refute pass attested. The week case is slow and runs in the daily run.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

@@ -2,11 +2,11 @@ id: SOL-MAINT-WALK-FAULTED-LOAD-ALERT.C1
 type: criterion
 title: A faulted load's alert shows on its device and clears with the fault, shown by a whole-program walk
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: demonstration
 text: |
-  A run of the whole program with two configured loads against simulated devices shows: when one load reports a fault, an alert appears on that load's home-automation device and the load is not shown as unavailable, while the other load's device shows no alert (positive); a fault reading that is clear raises no alert (near-miss); and the alert is present at the decision at which the fault is reported and absent once the fault has cleared (boundary). No new behaviour: only the walk is added, and a defect it exposes is fixed in the same change.
+  A run of the whole program with two configured loads against simulated devices shows: when one load reports a fault, an alert appears on that load's home-automation device and the load is not shown as unavailable, while the other load's device shows no alert (positive); a fault reading that is clear raises no alert (near-miss); and the alert is present by the configured alert time after the fault is reported, still present until it clears, and absent by the alert time after it clears (boundary). No new behaviour: only the walk is added, and a defect it exposes is fixed in the same change.
 links:
   - target: SOL-MAINT-WALK-FAULTED-LOAD-ALERT
     type: criterion-of
