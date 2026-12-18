@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:24:49.080098Z"
+artifact:
+  kind: external
+  references:
+    - internal/profiledev/voltage_substitute_test.go::TestAMissingVoltageControlsAnAmpsLoadAtNominal,TestAVoltageOlderThanTheDrawsFreshnessBoundFallsBackToNominal
+    - internal/loop/unreadable_energy_test.go::TestUnreadableEnergyDoesNotPoisonAnEnergyBoundedDemand,TestUnreadableEnergyDoesNotPoisonDeadlineLearning,TestAnUnreadableEnergyAccountsTheLoadFromItsMeasuredDraw
+    - cmd/solcharge/profile_energy_substitute_test.go::TestAnUnreadableEnergyDoesNotHoldASimulatedProfileLoad
+  artifact_version: c87a26fce74d431e83fcd987d44cd25a9b7d6f9c
+attested_by: crun-887f6ab58d158caa
+links:
+  - target: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR.C1
+    type: satisfies

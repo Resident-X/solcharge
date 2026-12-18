@@ -2,11 +2,11 @@ id: REQ-DEVICE-PROFILE-001.C5
 type: criterion
 title: A value that cannot be read through its profile is treated as missing
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
-text: |
-  A value a device profile locates that is absent or cannot be interpreted when it arrives is treated as missing and the problem is reported. For a value the load's control or safety relies on (its run state, availability, fault and own draw), the load is not raised on it and falls to its floor while it stays missing. A value that is only reported or accounted for (voltage, cumulative energy and progress) does not hold the load, because the system's own substitute for it is safe: the variant's nominal voltage, and energy counted as import.
+text: |-
+  A value a device profile locates that is absent or cannot be interpreted when it arrives is treated as missing and the problem is reported. For a value the load's control or safety relies on (its run state, availability, fault and own draw), the load is not raised on it and falls to its floor while it stays missing. A value that is only reported or accounted for (voltage, cumulative energy and progress) does not hold the load, because the system's own substitute for it is safe: the variant's nominal voltage, and, for cumulative energy, the load accounted from its measured draw as for a device type that reports no energy.
 links:
   - target: REQ-DEVICE-PROFILE-001
     type: criterion-of

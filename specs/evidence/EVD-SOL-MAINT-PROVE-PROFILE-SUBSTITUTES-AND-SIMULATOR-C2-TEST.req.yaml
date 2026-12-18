@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:24:49.453857Z"
+artifact:
+  kind: external
+  references:
+    - internal/simprofile/units_scales_test.go::TestADeviceInAmpsWithAScaleAndKilowattsPassesItsCheck,TestADeviceWhoseCommandScaleDiffersFromTheProfileIsReported
+    - cmd/solcharge/profile_energy_substitute_test.go::TestSimulateDrivesAProfileInAmpsWithAScaleAndKilowatts
+  artifact_version: c87a26fce74d431e83fcd987d44cd25a9b7d6f9c
+attested_by: crun-887f6ab58d158caa
+links:
+  - target: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR.C2
+    type: satisfies
