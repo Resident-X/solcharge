@@ -1103,6 +1103,10 @@ func changesOf(ds []Delivery) []Delivery {
 	return out
 }
 
+// LoadMeterPhase is how long after each multiple of its cadence the load's own
+// meter takes a reading.
+func (r *Rig) LoadMeterPhase() time.Duration { return r.setup.Load.MeterOffset }
+
 // Epoch is the virtual time the rig began at; every elapsed time a scenario
 // reads is counted from it.
 func (r *Rig) Epoch() time.Time { return r.start }

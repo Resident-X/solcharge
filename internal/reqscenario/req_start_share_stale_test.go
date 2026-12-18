@@ -1243,14 +1243,34 @@ func TestTheNextDemandOfALoadTakesOverAtItsOwnRankWhenTheFirstReachesItsTarget(t
 // the command that put it there, so later than it would have been (positive).
 func TestAChangeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *testing.T) {
 	const meterEvery, lag = 20 * time.Second, 5 * time.Second
-	model := rs.LoadModel{FollowLag: lag, MeterEvery: meterEvery}
+	model := rs.LoadModel{FollowLag: lag, MeterEvery: meterEvery, MeterOffset: 3 * time.Second}
 	probe := rs.New(t, rs.Setup{Load: model})
-	floor := probe.Params().FloorW
+	params := probe.Params()
+	floor, response, phase := params.FloorW, params.ResponseTime, probe.LoadMeterPhase()
+	// readingAfter is the first reading of the load's meter that the program
+	// counts as taken once a change at cmd has had its response time: strictly
+	// later than cmd plus the response time.
+	readingAfter := func(cmd time.Duration) time.Duration {
+		x := cmd + response - phase
+		if x < 0 {
+			return phase
+		}
+		return phase + (x/meterEvery+1)*meterEvery
+	}
+	// raisedAt is when the load is raised again, for a change confirmed by the
+	// reading at evidence: a rise is judged on the load's readings, so it goes
+	// ahead at the first reading after the evidence that is at or past the
+	// configured time the surplus must have been sustained for a rise of that
+	// size (a decision after it, at most).
+	raisedAt := func(evidence time.Duration, riseW float64) time.Duration {
+		x := evidence + max(params.RiseEvidence(riseW), time.Nanosecond) - phase
+		return phase + (x+meterEvery-1)/meterEvery*meterEvery
+	}
 	// run settles a load at its floor-side level, steps the surplus so the first
 	// raise is commanded 20 s later, then raises it again at 25 s, with the
 	// link renewed (and its fail-safe confirmed at once) the given time after
 	// the first step, where renewAt is not negative.
-	run := func(renewAt time.Duration) (r *rs.Rig, t0, first, confirmed, raised, renewedAt time.Duration) {
+	run := func(renewAt time.Duration) (r *rs.Rig, t0, first, confirmed, raised, renewedAt time.Duration, riseW float64) {
 		r = rs.New(t, rs.Setup{Load: model})
 		r.SetSurplus(1900)
 		r.Run(10 * time.Minute)
@@ -1281,27 +1301,34 @@ func TestAChangeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *tes
 		if raised, ok = firstChange(r, first+decisionEvery, func(w float64) bool { return w > firstLevel }); !ok {
 			t.Fatalf("the load was not raised again from %v W", firstLevel)
 		}
+		riseW = levelAt(r, raised) - levelAt(r, raised-time.Nanosecond)
 		return
 	}
-	_, t0, first, confirmed, baseRaised, _ := run(-1)
+	_, t0, first, confirmed, baseRaised, _, baseRiseW := run(-1)
 	if confirmed <= first || baseRaised <= confirmed {
 		t.Fatalf("with no interruption the first raise is at %v, its confirmation counted at %v and the further raise at %v, want them in that order", first, confirmed, baseRaised)
 	}
 	t.Run("near-miss: no interruption, the further raise goes ahead once confirmed", func(t *testing.T) {
-		if baseRaised-confirmed > 2*time.Minute {
-			t.Errorf("the further raise came %v after the confirmation counted", baseRaised-confirmed)
+		if want := raisedAt(readingAfter(first), baseRiseW); baseRaised < want-decisionEvery || baseRaised > want+decisionEvery {
+			t.Errorf("the further raise came at %v, want it within a decision of %v: the first reading of the load after the first raise's response time (%v) and the configured sustained-surplus time", baseRaised, want, readingAfter(first))
 		}
 	})
+	// awaiting is a decision part way between the first raise and the decision
+	// its confirmation counted at, from the surplus step.
+	awaiting := (first + (confirmed-first)/2 - t0) / decisionEvery * decisionEvery
+	if awaiting <= first-t0 || awaiting >= confirmed-t0-decisionEvery {
+		t.Fatalf("no decision between the first raise at %v and the decision before its confirmation at %v", first, confirmed)
+	}
 	for _, c := range []struct {
 		name string
 		at   time.Duration // the renewal, from the first raise's surplus step
 	}{
-		{"positive: renewed while the confirmation is awaited", confirmed - t0 - 7500*time.Millisecond},
+		{"positive: renewed while the confirmation is awaited", awaiting},
 		{"boundary: renewed at the decision before the confirmation would have counted", confirmed - t0 - decisionEvery},
 		{"boundary: renewed at the decision the confirmation counted", confirmed - t0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r, _, _, _, raised, renewed := run(c.at)
+			r, _, _, _, raised, renewed, riseW := run(c.at)
 			if renewed == 0 {
 				t.Fatalf("the link was not renewed")
 			}
@@ -1311,9 +1338,9 @@ func TestAChangeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *tes
 			if !ok {
 				t.Fatalf("the load was never held at its floor %v W after the renewal at %v", floor, renewed)
 			}
-			evidence := (cmd + lag + meterEvery - 1) / meterEvery * meterEvery
-			if raised < evidence || raised <= baseRaised {
-				t.Errorf("renewed at %v the load was raised again at %v, want it after the first reading of the load since its command at %v (%v) and later than the %v it was raised with no interruption", renewed, raised, cmd, evidence, baseRaised)
+			evidence := readingAfter(cmd)
+			if want := raisedAt(evidence, riseW); raised < want-decisionEvery || raised > want+decisionEvery {
+				t.Errorf("renewed at %v the load was raised again at %v, want it within a decision of %v: the first reading of the load after its command at %v (%v) and the configured sustained-surplus time", renewed, raised, want, cmd, evidence)
 			}
 			for at := renewed + decisionEvery; at < raised; at += decisionEvery {
 				if lvl := levelAt(r, at); lvl > floor {
@@ -1327,7 +1354,7 @@ func TestAChangeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *tes
 		r.SetSurplus(1900)
 		r.Run(10 * time.Minute)
 		r.SetSurplus(3000)
-		r.Run(confirmed - t0 - 7500*time.Millisecond)
+		r.Run(awaiting)
 		r.RenewLink()
 		renewed := r.Elapsed()
 		r.SetSurplus(6000)
