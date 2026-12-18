@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C6
+type: criterion
+title: A peak-import cap set in the policy is checked and honoured from the next decision
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A peak-import cap set in the policy, from the file or the owner's change, is checked like every other key and honoured from the next decision: a negative cap is refused naming it, an unset cap constrains nothing, and a cap changed from the home-automation system holds site import under it as far as reducing controlled loads can. Proven through the whole program over a test broker with a simulated site: positive (a cap set by command is held on a day where import would pass it), near-miss (the same day with no cap is not reduced), boundary (import exactly at the cap is not reduced; one watt over is). Out of scope: how the core holds the cap, which the allocation work already proves.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of
