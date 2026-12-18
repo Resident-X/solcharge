@@ -1,0 +1,16 @@
+id: EVD-SOL-HA-LOAD-STATE-AND-REASON-C3-TEST
+type: evidence
+title: test evidence for SOL-HA-LOAD-STATE-AND-REASON.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:40:57.116759Z"
+artifact:
+  kind: external
+  reference: internal/loop/load_state_test.go::TestLoadHeldForTheBatteryNamesIt,TestBatteryIsNamedFromWhenItDischargesToWhenItStops
+  artifact_version: 14f24ea2078e2d075d7b1d13727deeae85ce8098
+attested_by: crun-33544ae42d67f336
+links:
+  - target: SOL-HA-LOAD-STATE-AND-REASON.C3
+    type: satisfies

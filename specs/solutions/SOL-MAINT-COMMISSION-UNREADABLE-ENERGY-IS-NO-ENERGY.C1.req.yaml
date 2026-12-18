@@ -1,0 +1,12 @@
+id: SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY.C1
+type: criterion
+title: A commissioning run on a profile load whose energy is unreadable raises no energy finding
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A commissioning run against a simulated profile device that draws while its cumulative energy is unreadable raises no energy-disagreement finding and makes no energy comparison for that load, as for a device type that reports no energy; the other checks on the load are unaffected. Near-miss: a readable energy whose rise disagrees with the measured draw is still reported as a disagreement, and a readable energy that agrees raises none. Boundary: the first readable value after an unreadable one is compared as a fresh start, with no rise counted across the gap. Out of scope: new product behaviour; the scenario or test only.
+links:
+  - target: SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY
+    type: criterion-of

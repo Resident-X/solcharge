@@ -222,6 +222,13 @@ func newRig(t *testing.T, edits ...[3]string) *rig {
 // given, before the load interface binds it.
 func newRigWrapping(t *testing.T, wrap func(name string, d load.Driver) load.Driver, edits ...[3]string) *rig {
 	t.Helper()
+	return newRigSimulated(t, wrap, nil, edits...)
+}
+
+// readFixture reads the fixture with each edit made, as the validate command
+// does.
+func readFixture(t *testing.T, edits ...[3]string) *config.Installation {
+	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{"site.yaml": strings.Replace(siteText, "STATE", filepath.Join(dir, "state"), 1),
 		"cont.yaml": contProfile, "sw.yaml": onoffProfile}
@@ -240,6 +247,20 @@ func newRigWrapping(t *testing.T, wrap func(name string, d load.Driver) load.Dri
 	if err != nil {
 		t.Fatalf("the fixture is refused: %v", err)
 	}
+	return inst
+}
+
+// newRigSimulated is newRigWrapping whose simulated devices are driven by a
+// copy of the fixture with simEdits made as well, where given: the system is
+// run against a device that differs from what its profile declares.
+func newRigSimulated(t *testing.T, wrap func(name string, d load.Driver) load.Driver, simEdits [][3]string, edits ...[3]string) *rig {
+	t.Helper()
+	inst := readFixture(t, edits...)
+	simInst := inst
+	if simEdits != nil {
+		simInst = readFixture(t, append(append([][3]string(nil), edits...), simEdits...)...)
+	}
+	var err error
 	r := &rig{t: t, clk: simsite.NewVirtual(t0), inst: inst}
 	r.site = simsite.New(r.clk)
 	r.site.SetHouse(simsite.Constant(500))
@@ -255,7 +276,7 @@ func newRigWrapping(t *testing.T, wrap func(name string, d load.Driver) load.Dri
 	if r.paths, err = load.New(inst, r.clk, r.site, ds); err != nil {
 		t.Fatal(err)
 	}
-	r.fleet = simprofile.Start(inst, r.clk, r.site, r.a)
+	r.fleet = simprofile.Start(simInst, r.clk, r.site, r.a)
 	t.Cleanup(r.fleet.Close)
 	r.a.Attach(r.fleet)
 	r.site.Measure()

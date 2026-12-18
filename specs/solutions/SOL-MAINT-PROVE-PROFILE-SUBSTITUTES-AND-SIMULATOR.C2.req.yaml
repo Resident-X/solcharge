@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  A profile with commands in amps, a command scale other than one, a draw role in kilowatts and a nested dotted field passes its check and the site's grid change equals the commanded amps times nominal volts; near-miss: a profile whose scale disagrees with its declaration is reported, not passed. Out of scope: new product behaviour; the scenario, test or gate only.
+  A profile with commands in amps, a command scale other than one, a draw role in kilowatts and a nested dotted field passes its check and the site's grid change equals the commanded amps times nominal volts; near-miss: the same system run against a simulated device whose command scale differs from the profile's declaration has the disagreement reported by the check, not passed. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR
     type: criterion-of
