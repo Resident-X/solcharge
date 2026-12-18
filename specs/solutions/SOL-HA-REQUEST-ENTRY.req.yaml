@@ -49,3 +49,7 @@ links:
     type: depends-on
   - target: DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: cd9357a7f11045737be322d9c8d134de34e175e9cb242a7611398e7246a2e21f
+  gating_profile: ""
