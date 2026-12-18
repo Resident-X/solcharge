@@ -44,8 +44,8 @@ links:
   - target: DEF-DEVICE-PROTECTION
     type: uses-term
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: f9b09decb5de578baa9d703f54173d36b5f4ce5da2bf2bdd9414503fdef9833b
+  confirmer: claude-sonnet-5-5
+  fingerprint: 62d77fae7c8519f013235b46b5d69efcedc1cc74cc8c562a5258a1a83cb7e4fc
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C2
