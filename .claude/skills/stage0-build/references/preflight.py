@@ -34,7 +34,11 @@ for key in resp:
     if key not in declared:
         fails.append(f"key the schema does not declare: {key}")
 
-entries = resp.get("test_mapping") or []
+entries = []
+for e in resp.get("test_mapping") or []:
+    r = e.get("test_ref", "")
+    for one in (r if isinstance(r, list) else [r]):
+        entries.append({**e, "test_ref": one})
 for e in entries:
     ref = e.get("test_ref", "")
     method = e.get("method", "test")
