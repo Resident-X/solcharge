@@ -514,3 +514,132 @@ func TestLoadSlugs(t *testing.T) {
 		}
 	}
 }
+
+// checkConfig is the view gate over one discovery configuration: it lists
+// every way the configuration lets a value look current when it is not.
+func checkConfig(cfg map[string]any, status string) (problems []string) {
+	var topics []string
+	avail, _ := cfg["availability"].([]any)
+	for _, a := range avail {
+		if m, ok := a.(map[string]any); ok {
+			topics = append(topics, m["topic"].(string))
+		}
+	}
+	if !slicesContains(topics, status) {
+		problems = append(problems, "availability lacks the system status")
+	}
+	if cfg["state_class"] == "measurement" {
+		fresh := false
+		for _, tp := range topics {
+			fresh = fresh || strings.HasSuffix(tp, "/freshness")
+		}
+		if !fresh {
+			problems = append(problems, "a time-varying value lists no freshness topic")
+		}
+		if cfg["availability_mode"] != "all" {
+			problems = append(problems, "availability_mode is not all, so one source alone shows the value")
+		}
+	}
+	return problems
+}
+
+func slicesContains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// discovered is every discovery configuration the watcher saw, by topic.
+func discovered(t *testing.T, w *watcher) map[string]map[string]any {
+	t.Helper()
+	out := map[string]map[string]any{}
+	for _, m := range w.seen() {
+		if !strings.HasSuffix(m.topic, "/config") {
+			continue
+		}
+		var cfg map[string]any
+		if err := json.Unmarshal([]byte(m.payload), &cfg); err != nil {
+			t.Fatalf("%s is not a JSON configuration: %v", m.topic, err)
+		}
+		out[m.topic] = cfg
+	}
+	return out
+}
+
+// OBL-USABILITY-001.C5: a gate over every discovered entity configuration, of
+// the plain site and of a run with simulated devices and controls, fails any
+// configuration that lacks the system status in its availability or, for a
+// time-varying value, a freshness topic requiring every source. Near-miss: a
+// configuration missing either is caught.
+func TestEveryDiscoveredEntityIsAvailableAndAValueIsFresh(t *testing.T) {
+	r := newRig(t)
+	r.observe(-3000, 4500, loop.LoadView{Name: "car", Linked: true, Draw: r.reading(1000)})
+	r.w.expect(t, siteTopic("surplus_w"), "4000.0")
+	sim := newSimRig(t, false, nil)
+	sim.w.expect(t, "solcharge/site/run_mode", "simulated devices on scripted site measurements")
+	total := 0
+	for _, w := range []*watcher{r.w, sim.w} {
+		for topic, cfg := range discovered(t, w) {
+			total++
+			if p := checkConfig(cfg, "solcharge/status"); len(p) > 0 {
+				t.Errorf("%s: %v", topic, p)
+			}
+		}
+	}
+	if total < 10 {
+		t.Fatalf("the gate walked only %d configurations", total)
+	}
+	good := map[string]any{"state_class": "measurement", "availability_mode": "all",
+		"availability": []any{map[string]any{"topic": "solcharge/status"}, map[string]any{"topic": "x/freshness"}}}
+	if p := checkConfig(good, "solcharge/status"); len(p) != 0 {
+		t.Fatalf("a complete configuration fails: %v", p)
+	}
+	for name, mutate := range map[string]func(map[string]any){
+		"no status": func(c map[string]any) { c["availability"] = []any{map[string]any{"topic": "x/freshness"}} },
+		"no fresh":  func(c map[string]any) { c["availability"] = []any{map[string]any{"topic": "solcharge/status"}} },
+		"not all":   func(c map[string]any) { delete(c, "availability_mode") },
+		"no avail":  func(c map[string]any) { delete(c, "availability") },
+	} {
+		c := map[string]any{}
+		for k, v := range good {
+			c[k] = v
+		}
+		mutate(c)
+		if len(checkConfig(c, "solcharge/status")) == 0 {
+			t.Errorf("%s: the gate passed a configuration that can show a stale value as current", name)
+		}
+	}
+}
+
+// REQ-HA-SITE-VIEW-001.C1: at exactly the configured freshness bound a reading
+// is shown stale, one publisher tick before it is shown fresh, and one tick
+// after it is still stale (OBL-USABILITY-001.C5).
+func TestFreshnessBoundaryAndOneTickEitherSide(t *testing.T) {
+	r := newRig(t)
+	r.observe(-3000, 4500, loop.LoadView{Name: "car", Linked: true, Draw: r.reading(1000)})
+	topic := siteTopic("real_grid_w") + "/freshness"
+	r.w.expect(t, topic, "online")
+	// settle advances the clock one tick and waits, against a deadline, until
+	// the publisher has finished judging freshness at the new time (a round is
+	// asked for as the timer fires, so none pending means it has judged).
+	settle := func(d time.Duration) {
+		t.Helper()
+		r.clk.Advance(d)
+		eventually(t, "the publisher judged freshness at the new time", func() bool { return !r.pub.RoundPending() })
+	}
+	for age := interval; age < 50*time.Second; age += interval {
+		settle(interval)
+		if got := r.w.get(topic); got != "online" {
+			t.Fatalf("at %v, inside the 50 s bound: %s", age, got)
+		}
+	}
+	settle(interval) // exactly the bound
+	r.w.expect(t, topic, "offline")
+	settle(interval)
+	if got := r.w.get(topic); got != "offline" {
+		t.Errorf("one tick past the bound: %s", got)
+	}
+}

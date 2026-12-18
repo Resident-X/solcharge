@@ -61,6 +61,12 @@ func newPairOn(t *testing.T, base, demands, forced, priority string) *pair {
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
 	}
+	return newPairFor(t, inst)
+}
+
+// newPairFor is newPair on an installation already read, of loads car and van.
+func newPairFor(t *testing.T, inst *config.Installation) *pair {
+	t.Helper()
 	if n := len(inst.Loads()); n != 2 {
 		t.Fatalf("the installation describes %d loads, want 2", n)
 	}
