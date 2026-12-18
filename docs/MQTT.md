@@ -106,6 +106,61 @@ unavailable alone: the site and every other load keep their state. This is the
 load's reachability, not whether a vehicle is plugged in, which is a different
 report.
 
+### A load's state and reason
+
+Two entities on each load's device say what the load is doing and why, in
+words a household member can read:
+
+| Entity | Topic | Meaning |
+| --- | --- | --- |
+| `state` (State, an enum sensor) | `<base>/load/<load>/state` | One of `faulted`, `not responding`, `under commissioning`, `reached`, `idle`, `running`, `held` or `off`, retained. The first that applies wins, in that order. `reached`: the load's demands have reached their target (a request in force masks it: a forced run is held, a stop is off). `idle`: the load reports itself satisfied, which is never a fault. `running`: it is commanded above zero. `off`: a stop request, or no demand covers the time, or the load has no standing demand at all. `held`: command zero while a demand or a forced run governs it. A lost load shows unavailable, not a state. |
+| `reason` (Reason) | `<base>/load/<load>/reason` | The reason for the load's current command in plain words, retained. Where it is longer than 255 characters, the state is cut at a word boundary to at most 255 characters and ends with `…`. |
+| attributes | `<base>/load/<load>/reason/attributes` | JSON `{"reason": "<the whole reason>"}`, retained: the reason is always here in full. |
+| freshness | `<base>/load/<load>/decision/freshness` | `online` or `offline`, retained: `offline` once the latest decision is older than the decision bound (`tuning.decision_bound`); a decision exactly that old is still `online`. |
+
+Both entities list, with `availability_mode: all`, the system status, the
+load's own availability and the decision freshness, so each shows
+**unavailable**, never its last value, while the load is lost or the decision
+is too old. They go unavailable on the publisher's tick, so up to one tick (one decision bound) after the decision goes stale, the same granularity as the load's other entities. When the battery is covering the site's draw and a demand is kept
+off it, the reason says so and names the battery.
+
+### What a load serves and has done
+
+Each load's device also shows the demand the latest decision served and what the
+load has done. Every entity below is announced on the load's device and lists,
+with `availability_mode: all`, the system status, the load's own availability
+and its own availability topic `<base>/load/<load>/<entity>/availability`
+(`online` or `offline`, retained). An entity whose value does not apply (a
+target the demand does not have, a deadline it does not have) or cannot be kept
+current (the load is unreachable) shows **unavailable**, never its last value.
+Times are ISO 8601 in the site's local zone; energy is in watt-hours with one
+decimal; a standing demand is named as the standing policy names it.
+
+| Entity | Topic | Meaning |
+| --- | --- | --- |
+| `demand` (Demand) | `<base>/load/<load>/demand` | The name of the demand in force, or `none` when the load serves none. |
+| `demand_source` (Demand source) | `<base>/load/<load>/demand_source` | `standing policy`, `scheduled forced run` or `one-off request` (a one-off target replacing a standing target, or served as a demand of its own; its target and delivered energy are the request's), or `none`. |
+| `target_wh` (Target) | `<base>/load/<load>/target_wh` | The energy that reaches the demand's target. Only while the demand has a target. |
+| `delivered_wh` (Delivered toward target) | `<base>/load/<load>/delivered_wh` | The energy delivered toward the target in the demand's occurrence. |
+| `progress_pct` (Progress) | `<base>/load/<load>/progress_pct` | Delivered as a percentage of the target, at most 100. |
+| `deadline` (Deadline) | `<base>/load/<load>/deadline` | When the target is to be reached by. Only for a deadline demand. |
+| `expected_completion` (Expected completion) | `<base>/load/<load>/expected_completion` | When the target is predicted to be reached, from the load's learned time to target. Unavailable when it is not expected at all. |
+| `expectation` (Expectation) | `<base>/load/<load>/expectation` | `expected by its deadline` (a predicted time equal to the deadline counts), `will miss its deadline`, `expected` (a target with no deadline), `not expected`. |
+| `grid_import_needed` (Grid import needed) | `<base>/load/<load>/grid_import_needed` | `ON` once the demand's latest start has passed with its target still short, `OFF` before. Only for a deadline demand. |
+| `overdue` (Overdue) | `<base>/load/<load>/overdue` | `ON` while the deadline has passed with the target short and the demand is still being served; `OFF` otherwise, including at the decision where the target is reached or the window or session ends. |
+| `solar_today_wh`, `intended_import_today_wh`, `other_import_today_wh` | `<base>/load/<load>/solar_today_wh`, `<base>/load/<load>/intended_import_today_wh`, `<base>/load/<load>/other_import_today_wh` | The load's energy for the local day so far, in the three classes: drawn from solar surplus, intended import and other load-caused import. They restart at local midnight and add up to the energy shown. |
+| `solar_total_wh`, `intended_import_total_wh`, `other_import_total_wh` | `<base>/load/<load>/solar_total_wh`, `<base>/load/<load>/intended_import_total_wh`, `<base>/load/<load>/other_import_total_wh` | The same, in total. |
+| `recent_sessions` (Recent sessions) | `<base>/load/<load>/recent_sessions` | The number of recent sessions listed, with the list as JSON on `<base>/load/<load>/recent_sessions/attributes` (the entity's `json_attributes_topic`, `<base>/load/<load>/<entity>/attributes`): `start`, `end`, `current`, `energy_wh`, `solar_wh`, `intended_import_wh`, `other_import_wh`, `solar_share_pct` and `cost`, the newest last. A session still open is listed with `current: true` and no `end`. |
+| `deadline_outcomes` (Latest deadline outcome) | `<base>/load/<load>/deadline_outcomes` | `met`, `missed` or `none` for the latest recent deadline occurrence, with the list as JSON on `<base>/load/<load>/deadline_outcomes/attributes`: `demand`, `deadline`, `met`, `shortfall_wh`, `cause` (the constraint that held the load back, in words) and `words`, the newest last. |
+
+The site's device shows the energy exported while a demand could have absorbed
+it, each listing only the system status:
+
+| Entity | Topic | Meaning |
+| --- | --- | --- |
+| `missed_surplus_today_wh` (Missed surplus today) | `<base>/site/missed_surplus_today_wh` | Watt-hours, for the local day so far. |
+| `missed_surplus_total_wh` (Missed surplus total) | `<base>/site/missed_surplus_total_wh` | Watt-hours, in total. |
+
 ## A simulated run
 
 A run of `solcharge simulate` adds to the view, so a trial is never taken for a live system.
@@ -139,6 +194,10 @@ Each entity is announced, retained, as JSON on
 <prefix>/sensor/<node>/<entity>/config              site sensors
 <prefix>/binary_sensor/<node>/<entity>_fresh/config site fresh/stale indicators
 <prefix>/sensor/<node>_<load>/draw_w/config         a load's draw
+<prefix>/sensor/<node>_<load>/state/config          a load's state
+<prefix>/sensor/<node>_<load>/reason/config         a load's reason
+<prefix>/sensor/<node>_<load>/<entity>/config       a load's progress and energy entities
+<prefix>/binary_sensor/<node>_<load>/<entity>/config  a load's grid_import_needed and overdue
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode
 <prefix>/switch/<node>_<load>/vehicle_connected/config   a simulated load's controls
 <prefix>/number/<node>_<load>/state_of_charge/config

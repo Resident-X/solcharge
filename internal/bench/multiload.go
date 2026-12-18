@@ -145,8 +145,13 @@ func (v MultiVerdict) Text() string {
 // MultiText is the verdicts of a set of days, one section per day.
 func MultiText(vs []MultiVerdict) string {
 	var b strings.Builder
+	var met, due int
 	for _, v := range vs {
 		b.WriteString(v.Text())
+		met, due = met+v.DeadlinesMet, due+v.DeadlinesDue
+	}
+	if due > 0 {
+		fmt.Fprintf(&b, "multi-load\ttotal\tdeadlines met %d of %d\n", met, due)
 	}
 	return b.String()
 }

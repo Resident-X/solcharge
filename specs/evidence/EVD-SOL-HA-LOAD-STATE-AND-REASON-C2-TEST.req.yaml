@@ -1,0 +1,21 @@
+id: EVD-SOL-HA-LOAD-STATE-AND-REASON-C2-TEST
+type: evidence
+title: test evidence for SOL-HA-LOAD-STATE-AND-REASON.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:40:56.959358Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/load_state_test.go::TestStateFollowsPrecedenceFromTypedConditions
+    - internal/core/demand/reached_test.go::TestOutcomeReachedWhereEveryCoveringDemandReachedItsTarget
+    - cmd/solcharge/journey_load_state_test.go::TestWalkLoadStateAndReasonAreAnnouncedAndFollowTheLoad
+    - internal/loop/load_state_test.go::TestStateFollowsATargetThroughItsDecisions,TestStateLeavesReachedAtTheFirstDecisionOfEachExit,TestForcedRunFlooredAtZeroByAStaleReadingIsHeld,TestStateLeavesReachedWhenASecondDemandWindowOpens
+    - internal/ha/loadstate_test.go::TestStateAndReasonGoUnavailableWithNoFurtherDecision
+  artifact_version: 14f24ea2078e2d075d7b1d13727deeae85ce8098
+attested_by: crun-33544ae42d67f336
+links:
+  - target: SOL-HA-LOAD-STATE-AND-REASON.C2
+    type: satisfies

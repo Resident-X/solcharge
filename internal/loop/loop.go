@@ -121,6 +121,9 @@ type Observation struct {
 	Real, Control site.Inputs
 	// Loads is every load, in the installation's order.
 	Loads []LoadView
+	// Site is the site's energy totals as the ledger holds them: the energy
+	// exported while a demand could have absorbed it is in its losses.
+	Site core.Totals
 }
 
 // LoadView is what one decision saw of one load.
@@ -132,9 +135,24 @@ type LoadView struct {
 	// Lost is whether the decision carries the lost condition, and Linked
 	// whether the load's report has a link.
 	Lost, Linked bool
-	// Reason is what governs the load by its standing demands and what ends it,
-	// in plain words; empty for a load with none.
+	// Reason is the decision's reason for the load's command in plain words:
+	// its binding constraint, and what governs it by its standing demands.
 	Reason string
+	// Progress is the demand the decision served and how far it has come
+	// (REQ-HA-LOAD-PROGRESS-001), worked out once by the decision.
+	Progress Progress
+	// Energy is the load's energy for the local day so far and in total, in
+	// the three classes with their cost and losses, as the ledger holds it.
+	Energy core.Totals
+	// Open is the load's session in progress, nil for none, and Sessions its
+	// recent ended sessions, the newest last.
+	Open     *core.Session
+	Sessions []core.Session
+	// Outcomes are the load's recent deadline occurrences that ended, the
+	// newest last, in the site's zone.
+	Outcomes []deadline.Record
+	// State is what the load is doing, in one word (core.StateOf).
+	State string
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -194,10 +212,13 @@ type Loop struct {
 	learners map[string]*deadline.Learner
 	books    map[string]*deadline.Book
 	// deadlined is the loads whose learned rate and deadline occurrences are
-	// kept in the state file: those with a standing deadline demand and those
+	// kept in the state file: those with a standing target demand and those
 	// a one-off deadline has been asked of. Every load is planned toward a
 	// one-off deadline, but a load with none keeps nothing for it.
 	deadlined map[string]bool
+	// progress is each load's latest demand and its progress, worked out by
+	// the decision for the view.
+	progress map[string]Progress
 	// saved is what the state file kept of each on/off load's learned draw,
 	// read once at the start; learnedNow is what is kept now, by load.
 	saved      map[string]onoff.Saved
@@ -228,6 +249,7 @@ func New(o Options) *Loop {
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
+	l.progress = map[string]Progress{}
 	for _, n := range o.Loads.Names() {
 		if es := o.Loads.StandingDemands(n); len(es) > 0 {
 			l.standing[n], l.windows[n] = es, &demand.Tracker{}
@@ -235,7 +257,11 @@ func New(o Options) *Loop {
 		// Every load is planned toward a deadline, since a one-off deadline can
 		// be asked of any load (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 		l.learners[n], l.books[n] = &deadline.Learner{}, &deadline.Book{}
-		l.deadlined[n] = slices.ContainsFunc(l.standing[n], func(e demand.Entry) bool { return e.HasDeadline })
+		// A target with no deadline is predicted by the same learned rate, so a
+		// load with any target demand keeps its rate (REQ-HA-LOAD-PROGRESS-001.C2).
+		l.deadlined[n] = slices.ContainsFunc(l.standing[n], func(e demand.Entry) bool {
+			return e.HasDeadline || (e.Kind == demand.KindDemand && e.TargetWh > 0)
+		})
 	}
 	if o.StateDir != "" {
 		l.restoreWindows()
@@ -875,6 +901,7 @@ func (l *Loop) restoreWindows() {
 // holds mu.
 func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
+	l.progress[name] = Progress{} // this tick's demand only, none until one is served
 	if len(entries) == 0 && ov.TargetWh <= 0 {
 		return in
 	}
@@ -884,10 +911,12 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	if tr == nil { // a one-off target served as a demand of its own
 		tr = &demand.Tracker{}
 	} else {
-		tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), drawFresh && r.Draw.Value > 0, l.bound)
+		tr.Observe(zone, entries, now, r.Energy.Value, energyReadable(r.Energy), drawFresh && r.Draw.Value > 0, l.bound)
 	}
-	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, entries, tr, zone, now, ov)
+	served := demand.ServedDemands(zone, entries, tr.Occ, now, ov)
+	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, served, zone, now)
 	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, ov, plans)
+	l.progress[name] = l.progressOf(name, in.Standing, served, plans, cfg, in, zone, now)
 	in.AllowanceW = in.Standing.AllowanceW
 	if in.Standing.Urgent {
 		// An urgent demand's guaranteed draw is the most its load can draw, so
@@ -898,6 +927,15 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	return in
 }
 
+// energyReadable reports whether a load's cumulative energy reading is a
+// number it can count: one that never arrived, or arrived unreadable (a profile
+// load whose energy could not be read through its profile), is passed on as no
+// energy, as for a device type that reports none, and counting resumes at the
+// next readable value (REQ-DEVICE-PROFILE-001.C5).
+func energyReadable(e site.Reading) bool {
+	return !e.Received.IsZero() && !math.IsNaN(e.Value) && !math.IsInf(e.Value, 0)
+}
+
 // planDeadlines brings the load's learned rate and deadline occurrences up to
 // date at the decision and gives each deadline demand's plan: its latest start
 // from the energy still to deliver, the learned rate, what the load can draw and
@@ -905,12 +943,12 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 // (REQ-LATEST-START-001, REQ-LATE-DEADLINE-001). A load with no deadline demand
 // has none. The caller holds mu.
 func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev core.State, cfg core.Config, drawFresh bool,
-	entries []demand.Entry, tr *demand.Tracker, zone *time.Location, now time.Time, ov demand.Override) map[string]deadline.Plan {
+	served []demand.Served, zone *time.Location, now time.Time) map[string]deadline.Plan {
 	book, lr := l.books[name], l.learners[name]
 	if book == nil {
 		return nil
 	}
-	lr.Observe(cfg.Deadline, now, r.Energy.Value, !r.Energy.Received.IsZero(), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
+	lr.Observe(cfg.Deadline, now, r.Energy.Value, energyReadable(r.Energy), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 	achievable := cfg.AchievableW(in)
 	// A load commanded the most it can draw is held there by its limit: the
 	// import cap where that is what bounds it, and its full draw otherwise,
@@ -925,7 +963,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(prev, now),
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound}
-	return book.Step(cfg.Deadline, *lr, facts, demand.Deadlines(zone, entries, tr.Occ, now, ov))
+	return book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
 }
 
 // observe hands what the decision saw to the observer, which only enqueues.
@@ -948,9 +986,12 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 		case fail != "":
 			why = "its latest commissioning check failed: " + fail
 		}
-		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why})
+		v := LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, State: string(core.StateOf(p.d, p.claimed, p.in)), Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name]}
+		l.recordsOf(&v)
+		o.Loads = append(o.Loads, v)
 	}
+	o.Site = l.ledger.Site.Totals
 	l.o.Observe(o)
 }
 

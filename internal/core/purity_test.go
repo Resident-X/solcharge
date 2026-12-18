@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Resident-X/solcharge/internal/device"
 )
 
 const module = "github.com/Resident-X/solcharge/"
@@ -103,6 +105,10 @@ func purityViolations(fset *token.FileSet, pkg string, f *ast.File) []string {
 
 // DEC-LAYERED-PURE-DECISION-CORE: no core package uses a clock, file, network or
 // process facility or reads the wall clock, and no layer imports one above it.
+// PER-MAINTAINER-001.C2: this is the gate that fails if the decision core reads
+// the clock or does I/O, so every control behaviour is a deterministic test.
+// PER-MAINTAINER-001.C4: it also fails on an import of any driver or device
+// package, which sit outside the core's layers.
 func TestCoreIsPureAndLayered(t *testing.T) {
 	fset := token.NewFileSet()
 	seen := map[string]bool{}
@@ -171,6 +177,104 @@ func TestPurityCheckCatchesViolations(t *testing.T) {
 		}
 		if got := purityViolations(fset, c.pkg, f); len(got) != c.want {
 			t.Errorf("%s in %s: %d findings %v, want %d", c.src, c.pkg, len(got), got, c.want)
+		}
+	}
+}
+
+// namingViolations lists every identifier and string literal of a core file
+// that equals (ignoring case) one of the names, which are device types and
+// driver packages. Comments are not looked at.
+func namingViolations(fset *token.FileSet, f *ast.File, names []string) []string {
+	var out []string
+	hit := func(pos token.Pos, s, kind string) {
+		for _, n := range names {
+			if strings.EqualFold(s, n) {
+				out = append(out, fset.Position(pos).String()+": "+kind+" "+strconv.Quote(s)+" names the device type or driver "+n)
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.Ident:
+			hit(x.Pos(), x.Name, "identifier")
+		case *ast.BasicLit:
+			if x.Kind == token.STRING {
+				if s, err := strconv.Unquote(x.Value); err == nil {
+					hit(x.Pos(), s, "string literal")
+				}
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// driverPackages are the packages that drive a load: no core file may name them.
+var driverPackages = []string{"ocpp", "profiledev"}
+
+// PER-MAINTAINER-001.C4: the decision core imports no device or driver package
+// (the layering check above) and names no compiled device type or driver
+// package in an identifier or string literal, so a device of an existing
+// control shape is supported without changing scheduling, allocation or
+// safety.
+func TestCoreNamesNoDeviceTypeOrDriver(t *testing.T) {
+	names := append(device.Compiled().Supported(), driverPackages...)
+	if len(names) < 3 {
+		t.Fatalf("names to refuse %v: the compiled registry is not read", names)
+	}
+	fset := token.NewFileSet()
+	files := 0
+	err := filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, p, nil, 0) // no comments: they may say "charger"
+		if err != nil {
+			return err
+		}
+		files++
+		for _, v := range namingViolations(fset, f, names) {
+			t.Error(v)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files < 10 {
+		t.Errorf("the walk found %d core files: it is not scanning the core", files)
+	}
+}
+
+// PER-MAINTAINER-001.C4: the naming check catches an identifier and a string
+// literal that equal a device type or driver, and passes names that merely
+// contain one and comments (near-misses).
+func TestNamingCheckCatchesDeviceTypesAndDrivers(t *testing.T) {
+	cases := []struct {
+		src  string
+		want int
+	}{
+		{"package core\nvar charger = 1", 1},
+		{"package core\nvar x = \"Charger\"", 1},
+		{"package core\nvar x = \"ocpp\"", 1},
+		{"package core\nfunc profiledev() {}", 1},
+		{"package core\nvar chargerLimit, x = 1, \"charger limit\"", 0},
+		{"package core\n// a charger over ocpp\nvar x = 1", 0},
+	}
+	for _, c := range cases {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "x.go", c.src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := namingViolations(fset, f, []string{"charger", "ocpp", "profiledev"}); len(got) != c.want {
+			t.Errorf("%q: %d findings %v, want %d", c.src, len(got), got, c.want)
 		}
 	}
 }

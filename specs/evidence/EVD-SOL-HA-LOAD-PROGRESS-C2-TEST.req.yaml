@@ -1,0 +1,16 @@
+id: EVD-SOL-HA-LOAD-PROGRESS-C2-TEST
+type: evidence
+title: test evidence for SOL-HA-LOAD-PROGRESS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:44:09.304951Z"
+artifact:
+  kind: external
+  reference: internal/loop/progress_test.go::TestViewExpectsASurplusMetDeadlineWithNoImport,TestViewNeedsImportOnceTheLatestStartHasPassed,TestViewExpectedTimeEqualToTheDeadlineIsExpectedByIt,TestViewPredictsATargetWithNoDeadlineAndKeepsItsLearner,TestViewGivesADemandWithNoTargetNoExpectation,TestViewShowsATargetReachedAsMetAndOneWattHourShortAsStillServed,TestViewFollowsTheOneOffTargetThatReplacesTheStandingTarget,TestViewShowsAOneOffTargetServedAsADemandOfItsOwn,TestViewImportAtTheLatestStartDependsOnTheTargetBeingShort
+  artifact_version: 1c9f4d85b94c418304b14f06df763c066e943df4
+attested_by: crun-56d9bfa687f10005
+links:
+  - target: SOL-HA-LOAD-PROGRESS.C2
+    type: satisfies

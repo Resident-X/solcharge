@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  The demonstration closes reports of each kind through the closing step; a check fails a closed report lacking an outcome label or a closing comment with a reason, and an accepted one lacking the named requirement; it runs against a recorded fixture in the fast suite and against the live reports in the daily run. Scope: the demonstration and checks only; no new behaviour.
+  The demonstration closes reports of each kind through the closing step; a check fails a closed report lacking exactly one outcome label from the published set, or a closing comment with a reason, and an accepted, accepted-in-part or reframed one lacking the named requirement or work; it runs against a recorded fixture in the fast suite and against the live reports in a daily scheduled check that does not gate a release. Scope: the demonstration and checks only; no new behaviour.
 links:
   - target: SOL-MAINT-PROVE-REPORTING-JOURNEY
     type: criterion-of

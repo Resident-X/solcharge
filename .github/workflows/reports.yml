@@ -1,0 +1,33 @@
+# The daily check of the public repository's closed reports: each closed report carries exactly one published
+# outcome label and a closing comment with its reason (and, for an accepted, accepted in part or reframed one,
+# the work it became). It is its own scheduled workflow, apart from the daily full run, so a closing slip shows
+# red without turning that run red and blocking a release of verified code (DEC-RELEASE-ON-DEMAND-FROM-MAIN).
+# It is never a pull-request check and is not the required check (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC).
+name: reports
+
+on:
+  schedule:
+    - cron: "41 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  closed-reports:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Judge the closed reports
+        run: go run ./internal/tools/checks reports

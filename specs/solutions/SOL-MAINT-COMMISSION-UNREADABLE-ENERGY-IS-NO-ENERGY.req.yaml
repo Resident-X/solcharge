@@ -1,0 +1,25 @@
+id: SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY
+type: deliverable
+category: solution
+title: Commissioning treats a profile load's unreadable energy as no energy
+status: active
+version: 1
+text: |
+  Restores REQ-DEVICE-PROFILE-001.C5 for the commissioning path. The commissioning check treats a profile load's unreadable cumulative energy as a fresh reading, so the installer is told the reported energy disagrees with the load's draw when no energy was reported at all. The control loop already treats an unreadable energy as no energy. The defect fails safe (no load is raised on it); the harm is a misleading finding at commissioning.
+
+  Scope boundary: the commissioning check's use of the energy reading; no change to the loop's handling and no new product behaviour.
+
+  Settled before building:
+  - Locus: the commissioning check (its freshness test on the energy reading, at both places it is applied) and its tests against simulated profile devices.
+  - An unreadable energy is a missing value, as for a device type that reports no energy: the check makes no energy comparison and raises no energy finding for it.
+  - Near-miss: a readable energy whose rise disagrees with the measured draw is still reported as a disagreement; a readable energy that agrees raises none.
+  - Trace comments cite requirement criteria only.
+rationale: |-
+  A commissioning run on a profile load whose energy could not be read reported an energy disagreement from a non-number. The loop already treats the same reading as missing; commissioning must agree so the installer is not misled.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: REQ-DEVICE-PROFILE-001.C5
+    type: targets

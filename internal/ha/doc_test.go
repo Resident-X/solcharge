@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+var progressConfig = regexp.MustCompile(`/<node>_<load>/(demand|demand_source|target_wh|delivered_wh|progress_pct|deadline|expected_completion|expectation|grid_import_needed|overdue|(solar|intended_import|other_import)_(today|total)_wh|recent_sessions|deadline_outcomes)/config`)
+
+var progressEntity = regexp.MustCompile(`/<load>/(demand|demand_source|target_wh|delivered_wh|progress_pct|deadline|expected_completion|expectation|grid_import_needed|overdue|(solar|intended_import|other_import)_(today|total)_wh|recent_sessions|deadline_outcomes)\b`)
+
 // DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION:
 // docs/MQTT.md states every topic the system publishes (read back from a real
 // broker, for a site with solar and two loads), every payload word, the
@@ -44,7 +48,10 @@ func TestDocumentationStatesEveryPublishedTopic(t *testing.T) {
 			d = strings.Replace(d, "solcharge/", "<base>/", 1)
 			d = slug.ReplaceAllString(d, "<load>")
 		}
-		d = regexp.MustCompile(`/(real_grid_w|control_grid_w|solar_w|surplus_w)`).ReplaceAllString(d, "/<entity>")
+		d = regexp.MustCompile(`/(real_grid_w|control_grid_w|solar_w|surplus_w|missed_surplus_today_wh|missed_surplus_total_wh)`).ReplaceAllString(d, "/<entity>")
+		// A load's progress and energy entities, each documented in its table.
+		d = progressEntity.ReplaceAllString(d, "/<load>/<entity>")
+		d = progressConfig.ReplaceAllString(d, "/<node>_<load>/<entity>/config")
 		if !strings.Contains(doc, d) {
 			t.Errorf("docs/MQTT.md does not state the topic %s (as %s)", topic, d)
 		}

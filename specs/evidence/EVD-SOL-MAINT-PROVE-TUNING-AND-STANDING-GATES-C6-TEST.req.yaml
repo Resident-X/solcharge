@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES-C6-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C6
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:51:32.57805Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/purity_test.go::TestCoreNamesNoDeviceTypeOrDriver,TestNamingCheckCatchesDeviceTypesAndDrivers
+    - internal/loop/profile_parity_test.go::TestProfileOnlyLoadIsAllocatedAndCutExactlyAsTheCharger
+  artifact_version: 3b98aa03855d521298145cca3ff4e4fa16e6bcdd
+attested_by: crun-56c01a9570b13de7
+links:
+  - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C6
+    type: satisfies

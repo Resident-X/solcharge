@@ -1,0 +1,20 @@
+id: EVD-REQ-USER-REPORT-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-USER-REPORT-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T04:00:36Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-USER-REPORT-001.C1","synthesised_at":"2026-12-18T04:00:36.904411Z","entries":[{"input_id":"SOL-MAINT-PROVE-REPORTING-JOURNEY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1697934f83792a68046e51c7833223fe97d060c"},{"input_id":"SOL-PUBLIC-READINESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Each clause of what a report form asks (goal, what happened, importance and reproduction where they apply, area, optional suggestion, no knowledge of how the system is specified, site-identifier warning) is judged on mutated copies of all three forms, with the canonical form accepted and each near-miss refused; the three reports of the live walk were closed with outcomes. Limit: the walk's reports bypassed the web form, so the forms are proven by the form check, not by a submitted report.
+links:
+  - target: REQ-USER-REPORT-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 2
