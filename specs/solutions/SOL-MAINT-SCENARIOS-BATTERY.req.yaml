@@ -3,16 +3,20 @@ type: deliverable
 category: solution
 title: The battery-draw and battery-priority clauses are proven by scenarios
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Restores eight requirement criteria (REQ-BATTERY-DRAW-001.C1, .C2, .C3, .C6 and REQ-BATTERY-PRIORITY-001.C1, .C2, .C3, .C4) whose re-judge found proof only inside the core or in one-off loop tests, with no battery-draw scenario at the outside and no case at the state-of-charge threshold or the battery freshness bound. The work is black-box scenarios on the requirement-scenario harness with a battery site: readings and requests in, commands and reasons out, in virtual time on synthetic data.
 
   Scope boundary: scenario tests and the harness's own test support only; no new product behaviour. If a scenario shows the shipped behaviour differs from the criterion, that defect is fixed in the same change.
 
   Settled before building:
-  - Locus: a new battery-draw scenario file and extensions to the loop's battery-rank tests, on the existing harness and one simulated site; no new seam.
-  - Test support allowed, named in the PR text: a fault that silences only the battery's state-of-charge reading while its power reading stays fresh (the shipped fault targets the power reading only); a deadline demand in the battery-rank fixture.
-  - Thresholds (battery discharge threshold, state-of-charge threshold, freshness bound) are read from the harness parameters, never hard-coded, so each boundary case follows the configured value.
+  - Locus: two new scenario files in the requirement-scenario package, one per requirement (battery draw, battery priority), on the existing harness and one simulated site; no new seam. The loop's own battery-rank tests are not extended: the coverage gate counts only citations inside the scenario package, and the eight criteria leave the gate's uncovered list in this change.
+  - Harness support allowed, named in the PR text: an opt-in state-of-charge binding on the battery site; a battery priority-list entry with a threshold, ranked above the load's demand, whose threshold is also given to the simulated site as the running program gives it; a per-demand battery setting (kept off the battery or not); a verb that sets the state of charge; parameters for the battery discharge threshold, battery freshness bound and state-of-charge freshness bound, read from the configuration; and a simulated-site fault target that silences only the state-of-charge reading (or only the battery power reading) while the other stays fresh, with state of charge delivered on the meter's cadence so a silent reading ages. The simulated site is also linked into the shipped simulation mode, so the PR text says so.
+  - Thresholds (discharge threshold, state-of-charge threshold, freshness bounds) are read from the harness parameters, never hard-coded, so each boundary case follows the configured value. One state-of-charge step is 0.1 percentage point. A reading exactly at the discharge threshold is not discharging; a reading whose age equals its freshness bound is stale.
+  - Surplus-only reference (C1, C2, C4): the level an identical rig reaches with a surplus-only demand, as the battery-surplus scenarios do. Where a case needs the battery not discharging or charging, use the battery-yields verb with zero, so the battery's own discharge cannot hide grid import.
+  - Forced run (C3): proven with a scheduled forced run on a demand kept off the battery. A one-off forced run cannot reach the running program until household one-off requests enter it, so that form is not proven here and is named as left open in the criterion's coverage. A deadline demand is proven before, at and after its latest start, derived from a control run (the deadline-lead precedent), and the target stays unmet at the deadline so the demand does not simply end.
+  - Silent battery meter (C4): a kept-off demand is held to surplus while the battery discharges; with the battery power reading silent it stays held one tick inside the battery freshness bound, takes its entitlement at the bound, and keeps it after.
+  - Guaranteed draw (C8): fed from the battery's charging at any state of charge, with grid import within one allocation step. The near-miss is the same load with the battery not charging, whose draw then shows as grid import.
   - Each clause has a positive, a near-miss and a boundary case; scenarios fit the fast-suite budget; trace comments cite requirement criteria only.
 rationale: |-
   The 2026-12-15 re-judge found these clauses proven only by core-internal tests or by single loop cases without near-miss or boundary. Remediation of work that shipped short belongs in the maintenance lane.
@@ -43,3 +47,7 @@ links:
     type: targets
   - target: REQ-BATTERY-PRIORITY-001.C4
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 7fbba7f13bd2ab4b1143ccb90a370d69fa13127b72076ef22108e7b9fb31cd35
+  gating_profile: ""

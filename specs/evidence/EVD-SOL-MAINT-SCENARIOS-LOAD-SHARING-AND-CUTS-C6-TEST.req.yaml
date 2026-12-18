@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS-C6-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C6
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T07:24:30.240682Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_load_sharing_cuts_test.go::TestAForcedRunIsFedFromSurplusBeforeASurplusOnlyDemand
+  artifact_version: 4e7b98ecac189e757fef45202f0b76c71a71feb6
+attested_by: crun-034f4b14e6de81a3
+links:
+  - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C6
+    type: satisfies

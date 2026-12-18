@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME-C6-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C6
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T07:15:08.635311Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_latest_start_test.go::TestLatestStartAllowsForWhatCanBeDrawn
+  artifact_version: 3fd46a44e1c43e97ddaa836019d400402aee99aa
+attested_by: crun-0527c1d29dbb3bff
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C6
+    type: satisfies

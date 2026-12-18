@@ -1,0 +1,17 @@
+id: SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN.C1
+type: criterion
+title: A one-off forced request draws its guaranteed draw while the battery discharges, whatever the demand's battery setting
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary in virtual time on a battery site, with a demand kept off the battery on the load and no surplus:
+  - With the battery discharging above the configured discharge threshold, a one-off forced request entered for the load draws its guaranteed draw (positive).
+  - The same load without the request is held to surplus while the battery discharges (near-miss).
+  - At the decision at which the request comes into force the load starts drawing it, and when the request ends the demand is held again (boundary).
+  Thresholds are read from the harness's parameters, never restated.
+  Out of scope: a scheduled forced run (proven with the battery scenarios), any change to how requests are entered or held.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN
+    type: criterion-of

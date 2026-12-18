@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  With both loads running on surplus and an import step larger than either's headroom, both are commanded down in the decision that sees it, timed against the single-load twin at the same decision tick; an on/off load stops with no evidence wait inside its protections. Near-miss: no import changes nothing. Boundary: one watt of import. Out of scope: new product behaviour; the scenario, test or gate only.
+text: |
+  With both loads running on surplus and an import step larger than either's headroom, both are commanded down in the decision that sees it, within one decision tick of the single-load twin; an on/off load is held at its draw and stopped when its floor hold ends, never later, and is cut at once at the import limit. Near-miss: no import changes nothing. Boundary: for a continuous load, one watt of import cuts it at the twin's tick; an on/off load is not stopped by that watt. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
     type: criterion-of

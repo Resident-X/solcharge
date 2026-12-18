@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY.C2
+type: criterion
+title: Import caused by a one-off forced run is attributed to the load and classed as intended
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A one-off forced run entered through the home-automation surface shows attributed import, intended import, unintended import and solar split correctly when the surplus is one watt under, equal to and one watt over the run's power. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY
+    type: criterion-of

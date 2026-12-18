@@ -1,0 +1,20 @@
+id: EVD-REQ-INTENDED-IMPORT-001.C5-ATTEST
+type: evidence
+title: Attestation of REQ-INTENDED-IMPORT-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T07:30:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-INTENDED-IMPORT-001.C5","synthesised_at":"2026-12-18T07:30:30.436413Z","entries":[{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"4e7b98ecac189e757fef45202f0b76c71a71feb6"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by a blind refute pass, which first found the within-one-rank clause lacked its near-miss and boundary; they were added and re-reviewed. TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight proves both clauses: across ranks (higher rank claims first, boundary at exactly the first rank's draw and one watt under, either draw ranked first) and within one rank (shared by guaranteed draw whatever the weights, boundary at exactly the two draws covered and one watt under, equal draws with unequal weights).
+links:
+  - target: REQ-INTENDED-IMPORT-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
