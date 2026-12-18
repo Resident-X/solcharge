@@ -33,3 +33,7 @@ links:
     type: depends-on
   - target: SOL-HA-REQUEST-ENTRY
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 3db3dbff46b2f0e7b9e6d5538d6126d259e9e8e9a18b3a0bf4cfbe6a6904e823
+  gating_profile: ""
