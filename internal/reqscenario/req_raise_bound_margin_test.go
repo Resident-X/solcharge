@@ -153,37 +153,44 @@ func TestALoadBesideAGuaranteedDrawSettlesAtTheRemainderLessTheExportMargin(t *t
 }
 
 // REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: of two readings the newest is
-// the one judged. Readings that alternate high and low every meter interval
-// raise no load past what the newest of them supports with the export margin:
-// after each reading the loads' commanded total is no more than it was or the
-// newest reading less the margin, and a load held on the lower reading settles
-// at it: at its edge (boundary), a step or a watt under it (near-misses) and a
-// step over it.
+// the one judged. The surplus is held high for a stretch that varies from run
+// to run, so that in some runs a raise is warranted at the high level when a
+// single lower reading arrives: that reading raises no load past what it
+// supports with the export margin (the commanded total is no more than it was
+// or the lower reading less the margin), and a load held on it settles at the
+// level it supports: at its edge (boundary), a step or a watt under it
+// (near-misses) and a step over it.
 func TestTheNewestLowerReadingIsTheOneJudgedForARaise(t *testing.T) {
 	for _, c := range edgeCases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r := rs.New(t, passOnSetup)
-			p, q := r.Params(), r.Second().Params()
-			total := func() float64 { return r.LevelW() + r.Second().LevelW() }
-			edgeLevel := p.FloorW + 3*p.StepW
-			low := edgeLevel + p.ExportMarginW + float64(c.steps)*q.StepW + c.watts
-			high := low + 20*q.StepW
-			for i := 0; i < 90; i++ {
-				for _, w := range []float64{high, low} {
-					before := total()
-					r.SetSurplus(w)
-					r.Run(every)
-					if after, bound := total(), w-p.ExportMarginW; after > before && after > bound {
-						t.Fatalf("at %v the loads were raised from %v W to %v W on a newest reading of %v W, above the %v W it supports", r.Elapsed(), before, after, w, bound)
-					}
+			for held := 1; held <= 45; held++ {
+				r := rs.New(t, passOnSetup)
+				p, q := r.Params(), r.Second().Params()
+				total := func() float64 { return r.LevelW() + r.Second().LevelW() }
+				edgeLevel := p.FloorW + 3*p.StepW
+				low := edgeLevel + p.ExportMarginW + float64(c.steps)*q.StepW + c.watts
+				high := low + 20*q.StepW
+				r.SetSurplus(high)
+				r.Run(time.Duration(held) * every)
+				before := total()
+				r.SetSurplus(low)
+				r.Run(every)
+				if after, bound := total(), low-p.ExportMarginW; after > before && after > bound {
+					t.Fatalf("after %d readings of %v W the loads were raised from %v W to %v W on a newest reading of %v W, above the %v W it supports", held, high, before, after, low, bound)
 				}
-			}
-			r.SetSurplus(low)
-			r.Run(20 * time.Minute)
-			want := math.Max(p.FloorW, p.FloorW+stepsDown(low-p.ExportMarginW-p.HysteresisW-p.FloorW, q.StepW))
-			if r.LevelW() != want || r.Second().LevelW() != 0 {
-				t.Errorf("held on a reading of %v W the loads settle at %v W and %v W (%q), want %v W and 0 W", low, r.LevelW(), r.Second().LevelW(), r.Reason(), want)
+				// A load already raised keeps what the margin still allows and is
+				// not lowered further, so the loads settle between the level the
+				// hysteresis allows and the level the margin allows, and no
+				// higher than they were: a raise made before the low reading
+				// stands, one not yet made does not happen
+				// (REQ-RAISE-BOUND-001.C1).
+				r.Run(20 * time.Minute)
+				want := math.Max(p.FloorW, p.FloorW+stepsDown(low-p.ExportMarginW-p.HysteresisW-p.FloorW, q.StepW))
+				most := math.Max(want, math.Min(before, p.FloorW+stepsDown(low-p.ExportMarginW-p.FloorW, q.StepW)))
+				if got := total(); got < want || got > most {
+					t.Fatalf("after %d readings of %v W, held on %v W the loads settle at %v W and %v W (%q), want a total from %v W to %v W", held, high, low, r.LevelW(), r.Second().LevelW(), r.Reason(), want, most)
+				}
 			}
 		})
 	}
